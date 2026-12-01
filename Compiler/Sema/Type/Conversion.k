@@ -627,18 +627,18 @@ pub class Conversion {
     /// SemaContext::same_types holds them: from `f`'s own `requires`,
     /// its record's, its extension's, and the extended record's read at
     /// the extension's target.
-    fn same_type_facts(self, f: unsafe *FunctionDecl, out: unsafe *[unsafe *Type]) {
+    fn same_type_facts(self, f: *FunctionDecl?, out: unsafe *[unsafe *Type]) {
         if f == &null {
             return
         }
 
         self._same_from(f->requires_clause, &null, out)
-        var unsafe *ext = decl_extension_of(f)
+        var *ext? = decl_extension_of(f)
         if ext != &null {
             self._same_from(decl_requires_clause(ext), &null, out)
             if ext->target != &null && ext->target->canonical != &null {
-                var unsafe *tc = canon_unqual(ext->target->canonical)
-                var unsafe *rd = self.tu.record_decl(tc)
+                var unsafe *tc  = canon_unqual(ext->target->canonical)
+                var        *rd? = self.tu.record_decl(tc)
                 if rd != &null {
                     var s = Substitution(self.sc)
                     s.keep_unbound = true
@@ -690,7 +690,7 @@ pub class Conversion {
             return
         }
 
-        var unsafe *callee = callee_decl(c)
+        var *callee? = callee_decl(c)
         if callee == &null || self.tu.decl_name(callee) != "__builtin_is_same" {
             return
         }
@@ -863,8 +863,8 @@ pub class Conversion {
                 return ImplicitRank::None
             }
 
-            var unsafe *fd = self.tu.record_decl(fp)
-            var unsafe *td = self.tu.record_decl(tp)
+            var *fd? = self.tu.record_decl(fp)
+            var *td? = self.tu.record_decl(tp)
             if fd != &null
                 && td != &null
                 && fd != td
@@ -1059,8 +1059,8 @@ pub class Conversion {
     /// A member and an extension, or two extensions, that both declare the
     /// conversion are still one answer here (a rank is asked many times per
     /// call); implicit_ops lists them for the site that accepts one.
-    fn implicit_op(self, from: unsafe *Type, to: unsafe *Type) -> unsafe *FunctionDecl {
-        var all: [unsafe *FunctionDecl]
+    fn implicit_op(self, from: unsafe *Type, to: unsafe *Type) -> *FunctionDecl? {
+        var all: [*FunctionDecl]
         self.implicit_ops(from, to, unsafe &all, true)
         return if (all.size() > 0) => (all[0]) else => &null
     }
@@ -1071,7 +1071,7 @@ pub class Conversion {
     fn implicit_ops(self,
                     from:  unsafe *Type,
                     to:    unsafe *Type,
-                    out:   unsafe *[unsafe *FunctionDecl],
+                    out:   unsafe *[*FunctionDecl],
                     first: bool = false) {
         var unsafe *fu = canon_unqual(from)
         var unsafe *tq = canon_unqual(to)
@@ -1079,7 +1079,7 @@ pub class Conversion {
             return
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -1087,7 +1087,7 @@ pub class Conversion {
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null || f->is_poisoned() || !OperatorFacts::is_implicit_conv(f) {
                 continue
             }
@@ -1113,22 +1113,19 @@ pub class Conversion {
     /// `[i32]` yields `Box<i32>`). An extension is asked whether it applies
     /// to `fu` at all first: its members are indexed by the target's
     /// primary, so `extend Wrap<i32>` is a candidate on every `Wrap<X>`.
-    fn conversion_yields(self,
-                         f:  unsafe *FunctionDecl,
-                         fu: unsafe *Type,
-                         tq: unsafe *Type) -> bool {
+    fn conversion_yields(self, f: *FunctionDecl?, fu: unsafe *Type, tq: unsafe *Type) -> bool {
         if f == &null || f->return_type == &null || f->return_type->canonical == &null {
             return false
         }
 
-        var unsafe *rt  = canon_unqual(f->return_type->canonical)
-        var unsafe *ext = decl_extension_of(f)
+        var unsafe *rt   = canon_unqual(f->return_type->canonical)
+        var        *ext? = decl_extension_of(f)
         if ext == &null {
             if !isa<RecordType>(fu) {
                 return rt == tq
             }
 
-            var unsafe *pat = NameLookup::representative(
+            var *pat? = NameLookup::representative(
                 self.tu.pattern_of(self.tu.record_decl(fu)),
             )
 
@@ -1153,10 +1150,10 @@ pub class Conversion {
     /// `binds`. False when the extension does not apply to `fu`, or when
     /// its target leaves a parameter unfixed.
     fn extension_binds(self,
-                       f:     unsafe *FunctionDecl,
+                       f:     *FunctionDecl,
                        fu:    unsafe *Type,
                        binds: unsafe *[unsafe *Type]) -> bool {
-        var unsafe *ext = decl_extension_of(f)
+        var *ext? = decl_extension_of(f)
         if ext == &null || ext->target == &null || ext->target->canonical == &null {
             return false
         }
@@ -1194,7 +1191,7 @@ pub class Conversion {
     priv fn _bind_through(self,
                           pattern:  unsafe *Type,
                           concrete: unsafe *Type,
-                          owner:    unsafe *Decl,
+                          owner:    *Decl,
                           binds:    unsafe *[unsafe *Type]) -> bool {
         if pattern == &null || concrete == &null {
             return false
@@ -1269,11 +1266,11 @@ pub class Conversion {
                 return false
             }
 
-            var unsafe *pd = NameLookup::representative(
+            var *pd? = NameLookup::representative(
                 self.tu.pattern_of(self.tu.record_decl(pattern)),
             )
 
-            var unsafe *cd = NameLookup::representative(
+            var *cd? = NameLookup::representative(
                 self.tu.pattern_of(self.tu.record_decl(concrete)),
             )
 
@@ -1320,14 +1317,14 @@ pub class Conversion {
     fn cxx_conversion_op(self,
                          from:         unsafe *Type,
                          to:           unsafe *Type,
-                         any_explicit: bool = false) -> unsafe *FunctionDecl {
+                         any_explicit: bool = false) -> *FunctionDecl? {
         var unsafe *fu = canon_unqual(from)
         var unsafe *tq = canon_unqual(to)
         if fu == &null || tq == &null || (!isa<RecordType>(fu)) {
             return &null
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
@@ -1335,7 +1332,7 @@ pub class Conversion {
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null
                 || f->is_poisoned()
                 || (!f->is_imported())
@@ -1374,7 +1371,7 @@ pub class Conversion {
     priv fn _same_through(self,
                           pattern:  unsafe *Type,
                           concrete: unsafe *Type,
-                          owner:    unsafe *Decl,
+                          owner:    *Decl?,
                           args:     unsafe *FrozenList<unsafe *Type>) -> bool {
         if pattern == &null || concrete == &null {
             return false
@@ -1444,11 +1441,11 @@ pub class Conversion {
                 return false
             }
 
-            var unsafe *pd = NameLookup::representative(
+            var *pd? = NameLookup::representative(
                 self.tu.pattern_of(self.tu.record_decl(pattern)),
             )
 
-            var unsafe *cd = NameLookup::representative(
+            var *cd? = NameLookup::representative(
                 self.tu.pattern_of(self.tu.record_decl(concrete)),
             )
 
@@ -1585,8 +1582,8 @@ pub class Conversion {
             return ImplicitRank::Exact
         }
 
-        var unsafe *fd = self.tu.record_decl(src)
-        var unsafe *td = self.tu.record_decl(ru)
+        var *fd? = self.tu.record_decl(src)
+        var *td? = self.tu.record_decl(ru)
         if fd != &null && td != &null && fd != td && Substitution(self.sc).derives_from(src, ru) {
             return ImplicitRank::Converted
         }
@@ -1671,8 +1668,8 @@ pub class Conversion {
             return RefRel::Same
         }
 
-        var unsafe *fd = self.tu.record_decl(su)
-        var unsafe *td = self.tu.record_decl(ru)
+        var *fd? = self.tu.record_decl(su)
+        var *td? = self.tu.record_decl(ru)
         if fd != &null && td != &null && fd != td && Substitution(self.sc).derives_from(su, ru) {
             return RefRel::Derived
         }

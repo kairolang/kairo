@@ -407,13 +407,13 @@ pub class <T: type> StmtParse {
     /// A local `fn` belongs to the function it is written in, as a
     /// local type does (_parse_decl_stmt): codegen hoists both.
     priv fn _parse_local_fn(self) -> *Stmt? {
-        var unsafe *d = self.dyn()->parse_decl(true)
+        var d: *Decl? = self.dyn()->parse_decl(true)
         if d == &null {
             return &null
         }
 
         self._attach_local_decl(d)
-        return Statements::DeclStmt::create(self.dyn()->ctx, d->range, d)
+        return Statements::DeclStmt::create(self.dyn()->ctx, unwrap!(d)->range, unwrap!(d))
     }
 
     /// A named decl at statement scope is reachable only through its DeclStmt;
@@ -429,7 +429,7 @@ pub class <T: type> StmtParse {
     /// program->items, and adding it to tu->dc_decls too would index it twice
     /// and make N call it a redefinition of itself. Type bodies never reach
     /// here (members are routed by the body parser, not as statements).
-    priv fn _attach_local_decl(self, d: unsafe *Decl) {
+    priv fn _attach_local_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
@@ -1243,7 +1243,7 @@ pub class <T: type> StmtParse {
     priv fn _parse_decl_stmt(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
 
-        var decl = self.dyn()->parse_decl()
+        var decl: *Decl? = self.dyn()->parse_decl()
         if decl == &null {
             // failure: guarantee forward progress before syncing,
             // since _sync_stmt may no-op when sitting on a stmt lead-in.
@@ -1260,8 +1260,8 @@ pub class <T: type> StmtParse {
         self._attach_local_decl(decl)
         var ds = Statements::DeclStmt::create(
             self.dyn()->ctx,
-            decl->range,
-            decl,
+            unwrap!(decl)->range,
+            unwrap!(decl),
         )
 
         return ds
@@ -2479,7 +2479,7 @@ pub class <T: type> StmtParse {
                 continue
             }
 
-            var decl = self.dyn()->parse_decl()
+            var decl: *Decl? = self.dyn()->parse_decl()
             if decl == &null {
                 self.dyn()->advance()
                 // non-decl content: recover to a boundary.
@@ -2493,7 +2493,7 @@ pub class <T: type> StmtParse {
                 continue
             }
 
-            decls.push_back(decl)
+            decls.push_back(unwrap!(decl))
             self._consume_terminator()
         }
 

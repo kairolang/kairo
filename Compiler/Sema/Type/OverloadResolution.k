@@ -198,7 +198,7 @@ pub const RANGE_HAS_END:   u32 = 2
 /// (DeclImport), so every reader of the mode asks this too. A bare template
 /// `T&` is @inout only when the argument is marked: unmarked, C++'s own
 /// deduction (T may become `const U`) still decides, as it did before.
-pub fn cxx_lref_inout(f: unsafe *FunctionDecl, p: unsafe *ParamDecl, marked: bool) -> bool {
+pub fn cxx_lref_inout(f: *FunctionDecl?, p: *ParamDecl?, marked: bool) -> bool {
     if f == &null || p == &null || p->is_self || p->is_pack || p->mode != ParamMode::Value {
         return false
     }
@@ -497,11 +497,11 @@ pub enum Verdict derives u8 {
 }
 
 pub class Candidate {
-    pub var  f:        unsafe *FunctionDecl = &null
-    priv var _verdict: Verdict              = Verdict::Viable
-    pub var  rank:     u8                   = CAND_EXACT ///< CAND_EXACT / CAND_CONVERTED / CAND_USER_CONV.
-    pub var  generic:  bool                 = false
-    pub var  free:     bool                 = false ///< from resolve_mixed's free list: judged with no receiver.
+    pub var  f:        *FunctionDecl? = null
+    priv var _verdict: Verdict        = Verdict::Viable
+    pub var  rank:     u8             = CAND_EXACT ///< CAND_EXACT / CAND_CONVERTED / CAND_USER_CONV.
+    pub var  generic:  bool           = false
+    pub var  free:     bool           = false ///< from resolve_mixed's free list: judged with no receiver.
     /// Rejected because the object or an `@inout` argument is const.
     pub var const_reject: bool = false
     /// Judged in defer mode: a dependent parameter or argument is viable and
@@ -542,7 +542,7 @@ pub class Candidate {
     /// Viable (migration tolerance); CallTyping warns after selection. The
     /// two are parallel: arg index, the parameter it landed on.
     pub var inout_unmarked: [usize]
-    pub var inout_params:   [unsafe *ParamDecl]
+    pub var inout_params:   [*ParamDecl]
     /// Arguments a C++ callee takes through ONE implicit user-defined
     /// conversion (-fcxx-implicit-conv): ranked below every standard
     /// conversion (rank 2), emitted as written for C++ to convert.
@@ -607,10 +607,10 @@ pub class Candidate {
 }
 
 pub class OvlResult {
-    pub var outcome:      OvlOutcome           = OvlOutcome::Empty
-    pub var decl:         unsafe *FunctionDecl = &null
+    pub var outcome:      OvlOutcome     = OvlOutcome::Empty
+    pub var decl:         *FunctionDecl? = null
     pub var arg_to_param: [usize]
-    pub var via_free:     bool                 = false ///< winner came from the free list: arg_to_param indexes fargs.
+    pub var via_free:     bool           = false ///< winner came from the free list: arg_to_param indexes fargs.
     /// The receiver was bound to the winner's `self`, which then matched no
     /// argument: arg_to_param indexes the params AFTER `self`.
     /// finish_call_args reads this rather than guessing.
@@ -628,7 +628,7 @@ pub class OvlResult {
     pub var receiver: unsafe *Type = &null
     /// Copied off the winner; see Candidate.
     pub var inout_unmarked: [usize]
-    pub var inout_params:   [unsafe *ParamDecl]
+    pub var inout_params:   [*ParamDecl]
     pub var user_convs:     [usize]
     /// The instance a GENERIC winner was registered as (call_result_type),
     /// null for a non-generic one or a dependent call.
@@ -742,7 +742,7 @@ pub class OverloadResolution {
     ///   before any argument is ranked, as an extension's are
     ///   by the receiver. Null on every other call.
     fn resolve(self,
-               cands:        unsafe *[unsafe *Decl],
+               cands:        unsafe *[*Decl],
                args:         unsafe *[ArgInfo],
                has_receiver: bool,
                at:           SourceRange,
@@ -776,7 +776,7 @@ pub class OverloadResolution {
     /// constructor taking `Self`. A tie that exists only through an assumed
     /// candidate is OvlOutcome::Deferred, silently.
     fn resolve_deferred(self,
-                        cands:        unsafe *[unsafe *Decl],
+                        cands:        unsafe *[*Decl],
                         args:         unsafe *[ArgInfo],
                         has_receiver: bool,
                         at:           SourceRange,
@@ -810,10 +810,10 @@ pub class OverloadResolution {
     /// even with `!=` overloads in scope. libc++ declares only `==` on its
     /// iterators, beside a std full of `!=` for optional, variant, pair.
     fn any_viable(self,
-                  members:      unsafe *[unsafe *Decl],
+                  members:      unsafe *[*Decl],
                   margs:        unsafe *[ArgInfo],
                   has_receiver: bool,
-                  frees:        unsafe *[unsafe *Decl],
+                  frees:        unsafe *[*Decl],
                   fargs:        unsafe *[ArgInfo],
                   receiver:     unsafe *Type = &null) -> bool {
         if self._any_dependent(margs) || self._any_dependent(fargs) {
@@ -859,7 +859,7 @@ pub class OverloadResolution {
     /// and `members` are its (imported) members.
     priv fn _dependent_foreign_receiver(self,
                                         receiver: unsafe *Type,
-                                        members:  unsafe *[unsafe *Decl]) -> bool {
+                                        members:  unsafe *[*Decl]) -> bool {
         if receiver == &null || members == &null || members->size() == 0 {
             return false
         }
@@ -874,7 +874,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < members->size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((*members)[i])
+            var *f? = dyn_cast<FunctionDecl>((*members)[i])
             if f != &null && f->is_imported() {
                 return true
             }
@@ -890,7 +890,7 @@ pub class OverloadResolution {
     /// when the object is not const or any candidate is const, static or
     /// not a function: C++ then decides the call per instance.
     priv fn _reject_const_dependent(self,
-                                    members:    unsafe *[unsafe *Decl],
+                                    members:    unsafe *[*Decl],
                                     receiver:   unsafe *Type,
                                     at:         SourceRange,
                                     const name: string) -> bool {
@@ -900,7 +900,7 @@ pub class OverloadResolution {
 
         var cs: [Candidate]
         for var i: usize = 0; i < members->size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((*members)[i])
+            var *f? = dyn_cast<FunctionDecl>((*members)[i])
             if f == &null {
                 return false
             }
@@ -937,7 +937,7 @@ pub class OverloadResolution {
 
     /// The name a candidate's diagnostics spell: an operator's symbol
     /// (`op +=`), since its name token is empty.
-    priv fn _callee_name(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _callee_name(self, f: *FunctionDecl) -> string {
         if f->is_operator {
             return "op " + OperatorFacts::symbol(f)
         }
@@ -946,10 +946,10 @@ pub class OverloadResolution {
     }
 
     fn resolve_mixed(self,
-                     members:      unsafe *[unsafe *Decl],
+                     members:      unsafe *[*Decl],
                      margs:        unsafe *[ArgInfo],
                      has_receiver: bool,
-                     frees:        unsafe *[unsafe *Decl],
+                     frees:        unsafe *[*Decl],
                      fargs:        unsafe *[ArgInfo],
                      at:           SourceRange,
                      const name:   string,
@@ -1176,7 +1176,7 @@ pub class OverloadResolution {
                 var *c = &cs[winners[i]]
                 if c->generic
                     && c->f != &null
-                    && !c->f->is_imported()
+                    && !unwrap!(c->f)->is_imported()
                     && ConformanceChecking(self.sc).report_hidden_tie(
                         c->f,
                         unsafe &c->ded,
@@ -1245,7 +1245,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            if c->f == &null || c->f->is_imported() || c->verdict() != Verdict::Viable {
+            if c->f == &null || unwrap!(c->f)->is_imported() || c->verdict() != Verdict::Viable {
                 held += 1
                 continue
             }
@@ -1328,13 +1328,13 @@ pub class OverloadResolution {
     /// `f` is a member of a generic extension (`extend <T> Box<T>`): a
     /// template in C++ through the extension's parameters, whether or not
     /// it declares its own.
-    priv fn _of_generic_extension(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _of_generic_extension(self, f: *FunctionDecl?) -> bool {
         if f == &null {
             return false
         }
 
-        var unsafe *ext = decl_extension_of(unsafe (f as unsafe *Decl))
-        return ext != &null && decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0
+        var *ext? = decl_extension_of(unsafe (f as *Decl))
+        return ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
     }
 
     /// [temp.func.order]/2-6: `a` is more specialized than `b` when it is
@@ -1368,7 +1368,7 @@ pub class OverloadResolution {
     /// it, and C++ would call the other candidate. A tie this leaves in a
     /// generic body is _report_open_tie's.
     priv fn _clause_open(self, c: *Candidate) -> bool {
-        if c->f == &null || c->f->is_imported() {
+        if c->f == &null || unwrap!(c->f)->is_imported() {
             return true
         }
 
@@ -1384,8 +1384,8 @@ pub class OverloadResolution {
     /// parameter types position for position (`(x: T, y: U)` against `(x:
     /// U, y: T)` is not equivalent, so its constraints order nothing).
     priv fn _equivalent_heads(self, a: *Candidate, b: *Candidate) -> bool {
-        var ga = a->f->generic_params
-        var gb = b->f->generic_params
+        var ga = unwrap!(a->f)->generic_params
+        var gb = unwrap!(b->f)->generic_params
         if ga.size() != gb.size() || self._own_param_count(a) != self._own_param_count(b) {
             return false
         }
@@ -1413,15 +1413,13 @@ pub class OverloadResolution {
             }
         }
 
-        var unsafe *fa = NameLookup::representative(
-            unsafe (a->f as unsafe *Decl),
-        )
+        var *fa? = NameLookup::representative(unsafe (a->f as *Decl?))
 
         for var k: usize = 0; k < gb.size(); ++k {
-            var unsafe *x = d.lookup(unsafe (b->f as unsafe *Decl), k as u32)
+            var unsafe *x = d.lookup(unsafe (b->f as *Decl?), k as u32)
             if x == &null {
                 x = d.lookup(
-                    NameLookup::representative(unsafe (b->f as unsafe *Decl)),
+                    NameLookup::representative(unsafe (b->f as *Decl?)),
                     k as u32,
                 )
             }
@@ -1448,8 +1446,8 @@ pub class OverloadResolution {
     /// equivalent ([temp.over.link]), whatever the call passes.
     priv fn _own_param_count(self, c: *Candidate) -> usize {
         var n: usize = 0
-        for var i: usize = 0; i < c->f->params.size(); ++i {
-            var unsafe *p = c->f->params[i]
+        for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
+            var *p = unwrap!(c->f)->params[i]
             if p != &null && !(p->is_self && !c->free) {
                 n += 1
             }
@@ -1495,9 +1493,9 @@ pub class OverloadResolution {
     /// The parameter types `c`'s arguments landed on, in argument order;
     /// empty if one landed on a pack or C `...` tail, or a type is missing.
     priv fn _ordering_params(self, c: *Candidate) -> [unsafe *Type] {
-        var params: [unsafe *ParamDecl]
-        for var i: usize = 0; i < c->f->params.size(); ++i {
-            var unsafe *p = c->f->params[i]
+        var params: [*ParamDecl]
+        for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
+            var *p = unwrap!(c->f)->params[i]
             if p == &null {
                 continue
             }
@@ -1516,7 +1514,7 @@ pub class OverloadResolution {
                 return Vector<unsafe *Type>()
             }
 
-            var unsafe *p = params[(k)]
+            var *p = params[(k)]
             if p->type_ == &null || p->type_->canonical == &null {
                 return Vector<unsafe *Type>()
             }
@@ -1653,7 +1651,7 @@ pub class OverloadResolution {
         if x->recv_bind != RefBind::None && y->recv_bind != RefBind::None {
             var ra = ArgInfo()
             ra.cat = Expr::ValueCategory::LValue
-            if x->f->ffi_ref_qualifier != 0 && y->f->ffi_ref_qualifier != 0 {
+            if unwrap!(x->f)->ffi_ref_qualifier != 0 && unwrap!(y->f)->ffi_ref_qualifier != 0 {
                 ra.cat = self.recv_cat
             }
 
@@ -1766,7 +1764,7 @@ pub class OverloadResolution {
     priv fn _enable_if(self, c: *Candidate) {
         var why = ""
         var state = ForeignInstantiate::decl_enable_if(
-            unsafe (c->f as unsafe *Decl),
+            unsafe (c->f as *Decl?),
             &why,
         )
 
@@ -2035,8 +2033,8 @@ pub class OverloadResolution {
     /// derived from the parameter's: an ordinary `Base(d)` is still not a
     /// slicing copy, and a Base argument ranks as it always did.
     priv fn _transfer_upcast(self,
-                             f:            unsafe *FunctionDecl,
-                             p:            unsafe *ParamDecl,
+                             f:            *FunctionDecl,
+                             p:            *ParamDecl,
                              a:            *ArgInfo,
                              pt:           unsafe *Type,
                              has_receiver: bool) -> bool {
@@ -2048,7 +2046,7 @@ pub class OverloadResolution {
             return false
         }
 
-        var first: unsafe *ParamDecl = &null
+        var first: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && !f->params[i]->is_self {
                 first = f->params[i]
@@ -2079,9 +2077,7 @@ pub class OverloadResolution {
             return &null
         }
 
-        var unsafe *want = NameLookup::representative(
-            self.tu.pattern_of(pr->decl),
-        )
+        var *want? = NameLookup::representative(self.tu.pattern_of(pr->decl))
 
         if NameLookup::representative(self.tu.pattern_of(ar->decl)) == want {
             return &null
@@ -2090,7 +2086,7 @@ pub class OverloadResolution {
         return self._base_instance(ar, want, 0)
     }
 
-    priv fn _base_instance(self, t: unsafe *Type, want: unsafe *Decl, depth: u32) -> unsafe *Type {
+    priv fn _base_instance(self, t: unsafe *Type, want: *Decl?, depth: u32) -> unsafe *Type {
         var unsafe *r = dyn_cast<RecordType>(canon_unqual(t))
         if r == &null || r->decl == &null || depth > DERIVES_WALK_DEPTH_MAX {
             return &null
@@ -2100,12 +2096,15 @@ pub class OverloadResolution {
             return r
         }
 
-        var unsafe *body = self.sc->record_body(r)
+        var *body? = self.sc->record_body(r)
         if body == &null {
             return &null
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(NameLookup::representative(body))
+        var *cd? = dyn_cast_if_present<ClassDecl>(
+            NameLookup::representative(body),
+        )
+
         if cd == &null {
             return &null
         }
@@ -2164,7 +2163,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *oy = self._method_owner(y->f)
+            var *oy? = self._method_owner(y->f)
             if oy == &null {
                 continue
             }
@@ -2179,12 +2178,12 @@ pub class OverloadResolution {
                     continue
                 }
 
-                var unsafe *ox = self._method_owner(x->f)
+                var *ox? = self._method_owner(x->f)
                 if ox == &null || ox == oy {
                     continue
                 }
 
-                var seen: [unsafe *Decl]
+                var seen: [*Decl]
                 if !self._class_derives(ox, oy, unsafe &seen, 0) {
                     continue
                 }
@@ -2194,7 +2193,7 @@ pub class OverloadResolution {
                 }
 
                 y->reject()
-                y->reason = f"hidden by '{self.tu.decl_name(ox)}::{self.tu.decl_name((unsafe (x->f as unsafe *Decl)))}', which takes the same parameters"
+                y->reason = f"hidden by '{self.tu.decl_name(ox)}::{self.tu.decl_name((unsafe (x->f as *Decl?)))}', which takes the same parameters"
                 break
             }
         }
@@ -2206,31 +2205,31 @@ pub class OverloadResolution {
     /// (`GB<i32>`'s `h(self, t: T)` is `h(self, t: i32)`); one that stays
     /// dependent never matches.
     priv fn _same_signature(self, x: *Candidate, y: *Candidate) -> bool {
-        var unsafe *fx = x->f
-        var unsafe *fy = y->f
-        if fx->generic_params.size() > 0 || fy->generic_params.size() > 0 {
+        var *fx? = x->f
+        var *fy? = y->f
+        if unwrap!(fx)->generic_params.size() > 0 || unwrap!(fy)->generic_params.size() > 0 {
             return false
         }
 
-        if fx->is_method() != fy->is_method() {
+        if unwrap!(fx)->is_method() != unwrap!(fy)->is_method() {
             return false
         }
 
-        if fx->is_method() && self._self_const(fx) != self._self_const(fy) {
+        if unwrap!(fx)->is_method() && self._self_const(unwrap!(fx)) != self._self_const(unwrap!(fy)) {
             return false
         }
 
-        var px: [unsafe *ParamDecl]
-        var py: [unsafe *ParamDecl]
-        for var i: usize = 0; i < fx->params.size(); ++i {
-            if fx->params[i] != &null && !fx->params[i]->is_self {
-                px.push(fx->params[i])
+        var px: [*ParamDecl]
+        var py: [*ParamDecl]
+        for var i: usize = 0; i < unwrap!(fx)->params.size(); ++i {
+            if unwrap!(fx)->params[i] != &null && !unwrap!(fx)->params[i]->is_self {
+                px.push(unwrap!(fx)->params[i])
             }
         }
 
-        for var i: usize = 0; i < fy->params.size(); ++i {
-            if fy->params[i] != &null && !fy->params[i]->is_self {
-                py.push(fy->params[i])
+        for var i: usize = 0; i < unwrap!(fy)->params.size(); ++i {
+            if unwrap!(fy)->params[i] != &null && !unwrap!(fy)->params[i]->is_self {
+                py.push(unwrap!(fy)->params[i])
             }
         }
 
@@ -2239,7 +2238,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < px.size(); ++i {
-            if self._sig_mode(fx, px[i]) != self._sig_mode(fy, py[i])
+            if self._sig_mode(unwrap!(fx), px[i]) != self._sig_mode(unwrap!(fy), py[i])
                 || px[i]->is_pack != py[i]->is_pack {
                 return false
             }
@@ -2255,8 +2254,8 @@ pub class OverloadResolution {
     }
 
     /// `const self`: the receiver's own canonical carries the const.
-    priv fn _self_const(self, f: unsafe *FunctionDecl) -> bool {
-        var unsafe *p = f->params[0]
+    priv fn _self_const(self, f: *FunctionDecl) -> bool {
+        var *p = f->params[0]
         if p == &null || p->type_ == &null || p->type_->canonical == &null {
             return false
         }
@@ -2270,7 +2269,7 @@ pub class OverloadResolution {
     /// leave the mode Value. Without this a Kairo `override` of
     /// `BeginSourceFile(const LangOptions&, ...)` never hid the base's
     /// virtual, and every call on the derived type was SC064E.
-    priv fn _sig_mode(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> ParamMode {
+    priv fn _sig_mode(self, f: *FunctionDecl, p: *ParamDecl) -> ParamMode {
         if !f->is_imported() || p->type_ == &null || p->type_->canonical == &null {
             return p->mode
         }
@@ -2294,7 +2293,7 @@ pub class OverloadResolution {
         return p->mode
     }
 
-    priv fn _sig_type(self, c: *Candidate, p: unsafe *ParamDecl) -> unsafe *Type {
+    priv fn _sig_type(self, c: *Candidate, p: *ParamDecl) -> unsafe *Type {
         if p->type_ == &null || p->type_->canonical == &null {
             return &null
         }
@@ -2302,7 +2301,7 @@ pub class OverloadResolution {
         var unsafe *t = canon_unqual(p->type_->canonical)
         // The reference itself is the mode (see _sig_mode); the referee is
         // the type, as the Kairo spelling gives it.
-        if c->f->is_imported() && t != &null {
+        if unwrap!(c->f)->is_imported() && t != &null {
             if isa<CXXLValueRefType>(t) {
                 t = cast<CXXLValueRefType>(t)->referee
             } else if isa<CXXRValueRefType>(t) {
@@ -2332,7 +2331,7 @@ pub class OverloadResolution {
     /// instance's members and the pattern's are one class for this
     /// question); null for a free function, an extension member or an
     /// interface requirement.
-    priv fn _method_owner(self, f: unsafe *FunctionDecl) -> unsafe *Decl {
+    priv fn _method_owner(self, f: *FunctionDecl?) -> *Decl? {
         if f == &null || f->semantic_dc == &null {
             return &null
         }
@@ -2342,7 +2341,7 @@ pub class OverloadResolution {
             return &null
         }
 
-        var unsafe *owner = unwrap!(dc)->owner_decl()
+        var *owner? = unwrap!(dc)->owner_decl()
         if owner == &null || !isa<ClassDecl>(owner) {
             return &null
         }
@@ -2354,9 +2353,9 @@ pub class OverloadResolution {
     /// edges, by entity: the edge's arguments do not matter, because
     /// `base` is a pattern too and only the pattern's relation is asked.
     priv fn _class_derives(self,
-                           d:     unsafe *Decl,
-                           base:  unsafe *Decl,
-                           seen:  unsafe *[unsafe *Decl],
+                           d:     *Decl?,
+                           base:  *Decl?,
+                           seen:  unsafe *[*Decl],
                            depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
@@ -2369,7 +2368,7 @@ pub class OverloadResolution {
         }
 
         seen->push(d)
-        var unsafe *cd = cast<ClassDecl>(d)
+        var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
@@ -2390,7 +2389,7 @@ pub class OverloadResolution {
                 }
 
                 if r != &null && r->decl != &null {
-                    var s2: [unsafe *Decl]
+                    var s2: [*Decl]
                     if self._class_derives(
                         base,
                         NameLookup::representative(self.tu.pattern_of(r->decl)),
@@ -2406,9 +2405,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *bd = NameLookup::representative(
-                self.tu.pattern_of(r->decl),
-            )
+            var *bd? = NameLookup::representative(self.tu.pattern_of(r->decl))
 
             if bd == base {
                 return true
@@ -2490,7 +2487,7 @@ pub class OverloadResolution {
     /// RedeclMerge; and a decl reached as both member and ADL free is one).
     priv fn _collect(self,
                      cs:           unsafe *[Candidate],
-                     cands:        unsafe *[unsafe *Decl],
+                     cands:        unsafe *[*Decl],
                      args:         unsafe *[ArgInfo],
                      has_receiver: bool,
                      receiver:     unsafe *Type,
@@ -2502,7 +2499,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < cands->size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((*cands)[i])
+            var *f? = dyn_cast<FunctionDecl>((*cands)[i])
             if f == &null {
                 continue
             }
@@ -2514,22 +2511,22 @@ pub class OverloadResolution {
                 f = f->where_lead
             }
 
-            if f->is_poisoned() {
+            if unwrap!(f)->is_poisoned() {
                 continue
             }
 
             // A specialization is never a candidate: C++ selects among primary
             // templates, and the call names the primary whose body (or a
             // member specialization's, FunctionDecl::member_spec_of) runs.
-            if NameLookup::is_specialization(unsafe (f as unsafe *Decl))
-                || f->member_spec_of != &null {
+            if NameLookup::is_specialization(unsafe (f as *Decl?))
+                || unwrap!(f)->member_spec_of != &null {
                 continue
             }
 
             var seen = false
             for var j: usize = 0; j < cs->size(); ++j {
                 if NameLookup::representative((*cs)[j].f) == NameLookup::representative(
-                    unsafe (f as unsafe *Decl),
+                    unsafe (f as *Decl?),
                 ) {
                     seen = true
                     break
@@ -2541,22 +2538,22 @@ pub class OverloadResolution {
             }
 
             var c = Candidate()
-            c.f       = f
-            c.free    = free
-            c.defer   = defer
-            c.generic = f->generic_params.size() > 0
-            c.ded     = Deduction(self.sc, self.conv)
+            c.f     = f
+            c.free  = free
+            c.defer = defer
+            c.generic = unwrap!(f)->generic_params.size() > 0
+            c.ded = Deduction(self.sc, self.conv)
             if !self._bind_explicit(&c) {
                 cs->push(c)
                 continue
             }
 
             self._judge(unsafe &c, args, has_receiver, receiver, qualifier)
-            if c.viable() && f->is_imported() {
+            if c.viable() && unwrap!(f)->is_imported() {
                 self._enable_if(&c)
             }
 
-            if c.viable() && c.generic && f->is_imported() && c.verdict() != Verdict::Assumed {
+            if c.viable() && c.generic && unwrap!(f)->is_imported() && c.verdict() != Verdict::Assumed {
                 self._clang_substitute(&c, args, has_receiver)
             }
 
@@ -2585,10 +2582,10 @@ pub class OverloadResolution {
             return
         }
 
-        var unsafe *f                          = c->f
-        var        params: [unsafe *ParamDecl]
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+        var *f?                  = c->f
+        var params: [*ParamDecl]
+        for var i: usize = 0; i < unwrap!(f)->params.size(); ++i {
+            var *p = unwrap!(f)->params[i]
             if p == &null {
                 continue
             }
@@ -2716,19 +2713,19 @@ pub class OverloadResolution {
         // The specialization's return type is wanted only where Kairo's
         // import of it is opaque: a return type that IS the SFINAE
         // (`enable_if_t<cond, int>`, `-> decltype(...)`) has no Kairo shape.
-        var want_ret = f->return_type != &null
-            && f->return_type->canonical != &null
-            && has_opaque_ffi(f->return_type->canonical)
+        var want_ret = unwrap!(f)->return_type != &null
+            && unwrap!(f)->return_type->canonical != &null
+            && has_opaque_ffi(unwrap!(f)->return_type->canonical)
         // So is one Kairo's deduction cannot finish: a parameter only
         // clang deduces (from a derived-class argument, `out << s` on an
         // ofstream against `basic_ostream<C, T>& operator<<(basic_ostream<C,
         // T>&, const basic_string<C, T, A>&)`) leaves the declared return
         // type dependent, and the call ended untyped.
         if !want_ret
-            && f->return_type != &null
-            && f->return_type->canonical != &null
-            && f->return_type->canonical->is_dependent()
-            && c->ded.substitute(f->return_type->canonical) == &null {
+            && unwrap!(f)->return_type != &null
+            && unwrap!(f)->return_type->canonical != &null
+            && unwrap!(f)->return_type->canonical->is_dependent()
+            && c->ded.substitute(unwrap!(f)->return_type->canonical) == &null {
             want_ret = true
         }
 
@@ -2774,7 +2771,7 @@ pub class OverloadResolution {
         // declaration's `__libcpp_remove_reference_t<_Tp>&&` binds nothing.
         // The same opaque as declared (an undeduced `auto`) adds no
         // information and keeps the declared type.
-        var same_as_declared = f->return_type != &null && ret == f->return_type->canonical
+        var same_as_declared = unwrap!(f)->return_type != &null && ret == unwrap!(f)->return_type->canonical
         if keep == 1 && ret != &null && (!has_opaque_ffi(ret) || !same_as_declared) {
             c->cxx_ret = ret
         }
@@ -2802,7 +2799,7 @@ pub class OverloadResolution {
             return true
         }
 
-        var gps = c->f->generic_params
+        var gps = unwrap!(c->f)->generic_params
         // A type pack among the parameters takes every written argument from
         // its slot on ([temp.arg.explicit]/9), so the count cannot overflow.
         var has_pack = false
@@ -2819,7 +2816,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < n; ++i {
-            var unsafe *gp = gps[i]
+            var        *gp = gps[i]
             var unsafe *a  = self.explicit_args[i]
             if gp == &null || a == &null || gp->owner == &null {
                 continue
@@ -2833,8 +2830,8 @@ pub class OverloadResolution {
             // checks yet, so that stays rejected.
             if gp->is_pack {
                 var in_params = false
-                for var k: usize = 0; k < c->f->params.size(); ++k {
-                    if c->f->params[k] != &null && c->f->params[k]->is_pack {
+                for var k: usize = 0; k < unwrap!(c->f)->params.size(); ++k {
+                    if unwrap!(c->f)->params[k] != &null && unwrap!(c->f)->params[k]->is_pack {
                         in_params = true
                     }
                 }
@@ -2904,7 +2901,7 @@ pub class OverloadResolution {
     /// either object binds `const self`. `receiver`'s own cv is the
     /// object's; null means no object is known, and nothing is judged.
     /// `f` is declared in the body of a partial specialization.
-    priv fn _member_of_partial(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _member_of_partial(self, f: *FunctionDecl) -> bool {
         if f->semantic_dc == &null {
             return false
         }
@@ -2914,14 +2911,14 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *owner = unwrap!(dc)->owner_decl()
+        var *owner? = unwrap!(dc)->owner_decl()
         return owner != &null && decl_spec_kind(owner) == SpecKind::Partial
     }
 
     /// `f` is declared in the body of the pattern `receiver` is a
     /// concrete instance of (`Opt<i32>` for a member of `class <T> Opt`).
     /// An inherited member is not: its parameters are its own record's.
-    priv fn _member_of_instance(self, f: unsafe *FunctionDecl, receiver: unsafe *Type) -> bool {
+    priv fn _member_of_instance(self, f: *FunctionDecl, receiver: unsafe *Type) -> bool {
         if f->semantic_dc == &null {
             return false
         }
@@ -2931,7 +2928,7 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *owner = unwrap!(dc)->owner_decl()
+        var *owner? = unwrap!(dc)->owner_decl()
         if owner == &null {
             return false
         }
@@ -2941,7 +2938,7 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *own = NameLookup::representative(owner)
+        var *own? = NameLookup::representative(owner)
         if r->args.size() > 0 && own == NameLookup::representative(self.tu.pattern_of(r->decl)) {
             return true
         }
@@ -2982,10 +2979,7 @@ pub class OverloadResolution {
         return &null
     }
 
-    priv fn _judge_receiver(self,
-                            c:        unsafe *Candidate,
-                            p:        unsafe *ParamDecl,
-                            receiver: unsafe *Type) {
+    priv fn _judge_receiver(self, c: unsafe *Candidate, p: *ParamDecl, receiver: unsafe *Type) {
         if receiver == &null || p->type_ == &null || p->type_->canonical == &null {
             return
         }
@@ -2998,14 +2992,14 @@ pub class OverloadResolution {
         // the const and non-const overloads both bound as non-const and tied
         // in _ref_better. clang's rule needs the method's constness, not the
         // type's.
-        if c->f->is_imported() && p->is_const {
+        if unwrap!(c->f)->is_imported() && p->is_const {
             sq = sq | QUAL_CONST
         }
 
         var oq = canon_quals(receiver)
         if (oq & ~sq) != 0 {
             c->reject()
-            c->reason = f"'{self._callee_name(c->f)}' is not const; it cannot be called on a const object"
+            c->reason = f"'{self._callee_name(unwrap!(c->f))}' is not const; it cannot be called on a const object"
             c->const_reject = true
             return
         }
@@ -3017,14 +3011,14 @@ pub class OverloadResolution {
         // ([over.match.funcs]/4) and binds like one: `q() &` an lvalue
         // only (`const &` anything), `q() &&` an rvalue only. Without a
         // qualifier any object binds, rvalues included (/5), as above.
-        var rq = c->f->ffi_ref_qualifier
+        var rq = unwrap!(c->f)->ffi_ref_qualifier
         if rq == 0 {
             return
         }
 
         var rvalue = self.recv_cat == Expr::ValueCategory::RValue
             || self.recv_cat == Expr::ValueCategory::XValue
-        var mname = self._callee_name(c->f)
+        var mname = self._callee_name(unwrap!(c->f))
         if rq == 1 && rvalue && (sq & QUAL_CONST) == 0 {
             c->reject()
             c->reason = f"'{mname}' is '&'-qualified; it cannot be called on a temporary"
@@ -3048,12 +3042,12 @@ pub class OverloadResolution {
                    has_receiver: bool,
                    receiver:     unsafe *Type,
                    qualifier:    unsafe *Type = &null) {
-        var unsafe *f = c->f
+        var *f? = c->f
 
         // parameter slots, skipping the receiver when it is bound elsewhere.
-        var params: [unsafe *ParamDecl]
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+        var params: [*ParamDecl]
+        for var i: usize = 0; i < unwrap!(f)->params.size(); ++i {
+            var *p = unwrap!(f)->params[i]
             if p == &null {
                 continue
             }
@@ -3091,10 +3085,10 @@ pub class OverloadResolution {
         // `Opt<i32>(NullT {})` and tied the exact `fn Opt(self, n: NullT)`;
         // a constructor has no `self` argument to bind T first. A dependent
         // receiver is defer mode's (member_through), or deduces as before.
-        if receiver != &null && self._member_of_partial(f) {
+        if receiver != &null && self._member_of_partial(unwrap!(f)) {
             c->ded.bind_from_record(canon_unqual(receiver))
             c->ded.seeded = true
-        } else if receiver != &null && !c->defer && self._member_of_instance(f, receiver) {
+        } else if receiver != &null && !c->defer && self._member_of_instance(unwrap!(f), receiver) {
             c->ded.bind_from_record(canon_unqual(receiver))
             c->ded.seeded = true
         }
@@ -3238,7 +3232,7 @@ pub class OverloadResolution {
                 // C `...`: a positional argument past the declared ones has
                 // no parameter to judge it against; C's default promotions
                 // are the callee's contract, not a Kairo conversion.
-                if f->ffi_c_variadic {
+                if unwrap!(f)->ffi_c_variadic {
                     c->arg_to_param[i] = ARG_C_VARARG
                     continue
                 }
@@ -3278,7 +3272,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            if self.tu.param_default(f, self.tu.param_index(f, params[j])) != &null {
+            if self.tu.param_default(f, self.tu.param_index(unwrap!(f), params[j])) != &null {
                 continue
             }
 
@@ -3293,8 +3287,8 @@ pub class OverloadResolution {
         //     C++ call can only omit TRAILING arguments. A named argument that
         //     fills a parameter after an unfilled defaulted one has no C++
         //     spelling.
-        if f->is_imported() {
-            var skipped: unsafe *ParamDecl = &null
+        if unwrap!(f)->is_imported() {
+            var skipped: *ParamDecl? = null
             for var j: usize = 0; j < nparams; ++j {
                 if j == pack_at {
                     continue
@@ -3331,8 +3325,8 @@ pub class OverloadResolution {
         var order: [usize]
         var later: [usize]
         for var i: usize = 0; i < args->size(); ++i {
-            var pj                    = c->arg_to_param[i]
-            var pd: unsafe *ParamDecl = &null
+            var pj              = c->arg_to_param[i]
+            var pd: *ParamDecl? = null
             if pj == ARG_PACK_TAIL {
                 pd = params[pack_at]
             } else if pj != ARG_C_VARARG {
@@ -3365,8 +3359,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var p: unsafe *ParamDecl = if (pi != ARG_PACK_TAIL) => (params[pi])
-                                       else => params[pack_at]
+            var p:  *ParamDecl   = if (pi != ARG_PACK_TAIL) => (params[pi]) else => params[pack_at]
             var pt: unsafe *Type = &null
             if p->type_ != &null {
                 pt = p->type_->canonical
@@ -3477,7 +3470,7 @@ pub class OverloadResolution {
             }
 
             var r = ImplicitRank::None
-            if self._transfer_upcast(f, p, a, pt, has_receiver) {
+            if self._transfer_upcast(unwrap!(f), p, a, pt, has_receiver) {
                 r = ImplicitRank::Converted
             } else if self._c_string_literal_arg(f, a, pt, mode) {
                 // Exact, as in C++: `"ab"` is `const char[3]`, whose decay to
@@ -3548,7 +3541,7 @@ pub class OverloadResolution {
                 && mode != ParamMode::Inout
                 && cxx_conv
                 && c->generic
-                && f->is_imported()
+                && unwrap!(f)->is_imported()
                 && (!a->marked)
                 && has_opaque_ffi(pt)
                 && (self.tu.c_string_literal(a->expr) != &null
@@ -3601,11 +3594,11 @@ pub class OverloadResolution {
                                    self.tu.strip_parens(ca->operand),
                                ))
                                else => (&null)
-                    var unsafe *cf = if (cs != &null
-                                         && cs->resolved_op != &null) => (dyn_cast<FunctionDecl>(
-                                         cs->resolved_op,
-                                     ))
-                                     else => (unsafe (&null as unsafe *FunctionDecl))
+                    var *cf? = if (cs != &null
+                                   && cs->resolved_op != &null) => (dyn_cast_if_present<FunctionDecl>(
+                                   cs->resolved_op,
+                               ))
+                               else => null
                     if cf != &null && OperatorFacts::reads_setter_only(cf) {
                         c->reason += "; its type declares only the setter form of 'op []=', so declare the place form, 'fn op []= (self, k: K) -> *V'"
                     }
@@ -3659,7 +3652,7 @@ pub class OverloadResolution {
                     } else {
                         c->reason += "; a 'fn' value may hold a capturing closure, which has no function pointer: only a named function or a closure that captures nothing is a raw 'unsafe fn'"
                     }
-                } else if f->is_imported()
+                } else if unwrap!(f)->is_imported()
                     && a->ty != &null
                     && self.tu.is_string(a->ty)
                     && self.tu.is_c_string_param(pt)
@@ -3738,7 +3731,7 @@ pub class OverloadResolution {
             // `cxx::std::to_string(n)` with n: usize tied `to_string(unsigned
             // long)` and `to_string(unsigned long long)`, which clang does not.
             if r == ImplicitRank::Converted
-                && f->is_imported()
+                && unwrap!(f)->is_imported()
                 && a->lit == LitKind::None
                 && a->ty != &null {
                 var ak = self.tu.kind_of(self.tu.as_value(a->ty))
@@ -3773,7 +3766,7 @@ pub class OverloadResolution {
             // Exact and `f(7)` would be ambiguous. Same code space and
             // tiebreak as a float literal. Kairo's own overloads keep the
             // documented closed list of tiebreaks: none orders an int literal.
-            if r == ImplicitRank::Exact && a->lit == LitKind::Int && f->is_imported() {
+            if r == ImplicitRank::Exact && a->lit == LitKind::Int && unwrap!(f)->is_imported() {
                 c->judged[i].flit_kind = self._ilit_code(pt, p->cxx_int_alias)
             }
 
@@ -3786,7 +3779,7 @@ pub class OverloadResolution {
         // 5. a generic candidate must have deduced every param. In defer mode
         //    an assumed argument deduced nothing, so a gap is assumed too.
         //    An imported template's undeduced defaults are bound first.
-        if c->generic && f->is_imported() {
+        if c->generic && unwrap!(f)->is_imported() {
             c->ded.fill_ffi_defaults(f)
         }
 
@@ -3800,7 +3793,7 @@ pub class OverloadResolution {
             return
         }
 
-        var unsafe *ext = decl_extension_of(f)
+        var *ext? = decl_extension_of(f)
         if ext != &null && !c->ded.is_complete(ext) {
             c->reject()
             c->reason = "could not deduce the extension's generic parameters"
@@ -3818,7 +3811,7 @@ pub class OverloadResolution {
     priv fn _keyword_only_meant(self,
                                 c:        unsafe *Candidate,
                                 a:        *ArgInfo,
-                                params:   unsafe *[unsafe *ParamDecl],
+                                params:   unsafe *[*ParamDecl],
                                 pack_at:  usize,
                                 nparams:  usize,
                                 receiver: unsafe *Type) -> usize {
@@ -3853,10 +3846,10 @@ pub class OverloadResolution {
     /// top-level cv dropped, `Self` resolved through the receiver.
     priv fn _param_target(self,
                           c:            unsafe *Candidate,
-                          const params: [unsafe *ParamDecl],
+                          const params: [*ParamDecl],
                           j:            usize,
                           receiver:     unsafe *Type) -> unsafe *Type {
-        var unsafe *p = (params)[j]
+        var *p = (params)[j]
         if p->type_ == &null {
             return &null
         }
@@ -3927,7 +3920,7 @@ pub class OverloadResolution {
                 // from a derived argument too ([temp.deduct.call]/4.3):
                 // getline's `basic_istream<C, T>&` from an istringstream.
                 // Unification does that through the reference form.
-                if d == ImplicitRank::None && c->f != &null && c->f->is_imported() {
+                if d == ImplicitRank::None && c->f != &null && unwrap!(c->f)->is_imported() {
                     d = c->ded.unify(self.sc->types->cxx_lref(pt), ty, true)
                 }
 
@@ -4113,7 +4106,7 @@ pub class OverloadResolution {
         var r = self.conv->implicit_arg(a->ty, pt, cat, a->is_const)
         // A C/C++ signature reads `size_t` at the target's width: `u32` into
         // `write(int, const void*, size_t)` widens there (Conversion::abi_widen).
-        if r == ImplicitRank::None && c->f != &null && c->f->is_imported() {
+        if r == ImplicitRank::None && c->f != &null && unwrap!(c->f)->is_imported() {
             r = self.conv->abi_widen(a->ty, pt)
         }
 
@@ -4221,13 +4214,13 @@ pub class OverloadResolution {
                     return ImplicitRank::None
                 }
 
-                var unsafe *en = cast<EnumDecl>(
-                    self.tu.pattern_of(self.tu.record_decl(et)),
+                var *en = cast<EnumDecl>(
+                    unwrap!(self.tu.pattern_of(self.tu.record_decl(et))),
                 )
 
                 for var i: usize = 0; i < en->variants.size(); ++i {
-                    var unsafe *v = en->variants[i]
-                    if v != &null && self.tu.decl_name(unsafe (v as unsafe *Decl)) == a->lit_name {
+                    var *v = en->variants[i]
+                    if v != &null && self.tu.decl_name(unsafe (v as *Decl)) == a->lit_name {
                         return ImplicitRank::Exact
                     }
                 }
@@ -4260,12 +4253,12 @@ pub class OverloadResolution {
             return &null
         }
 
-        var unsafe *rd = self.tu.record_decl(t)
+        var *rd? = self.tu.record_decl(t)
         if rd == &null {
             return &null
         }
 
-        if dyn_cast<EnumDecl>(self.tu.pattern_of(rd)) == &null {
+        if dyn_cast_if_present<EnumDecl>(self.tu.pattern_of(rd)) == &null {
             return &null
         }
 
@@ -4583,7 +4576,7 @@ pub class OverloadResolution {
     /// only: a Kairo function's `*const u8` parameter keeps its own
     /// rules, and never `@inout`, which needs a place.
     priv fn _c_string_literal_arg(self,
-                                  f:    unsafe *FunctionDecl,
+                                  f:    *FunctionDecl?,
                                   a:    *ArgInfo,
                                   pt:   unsafe *Type,
                                   mode: ParamMode) -> bool {
@@ -4605,7 +4598,7 @@ pub class OverloadResolution {
     /// which Kairo cannot spell; the decayed pointer is what every such
     /// template also takes. Also true for `pt` already substituted to
     /// `const char*&&`.
-    priv fn _forwards_cstr(self, f: unsafe *FunctionDecl, a: *ArgInfo, pt: unsafe *Type) -> bool {
+    priv fn _forwards_cstr(self, f: *FunctionDecl?, a: *ArgInfo, pt: unsafe *Type) -> bool {
         if f == &null || (!f->is_imported()) || a->marked || pt == &null {
             return false
         }
@@ -4649,7 +4642,7 @@ pub class OverloadResolution {
                                 c:  unsafe *Candidate,
                                 a:  *ArgInfo,
                                 pt: unsafe *Type) -> unsafe *Type {
-        if c->f == &null || (!c->f->is_imported()) || a->marked {
+        if c->f == &null || (!unwrap!(c->f)->is_imported()) || a->marked {
             return a->ty
         }
 
@@ -4695,7 +4688,7 @@ pub class OverloadResolution {
     /// value, `const T&` or `T&&` (a temporary binds neither `T&` nor a
     /// Kairo `@inout`), T a C++ class.
     priv fn _cxx_conv_target(self,
-                             f:  unsafe *FunctionDecl,
+                             f:  *FunctionDecl?,
                              a:  *ArgInfo,
                              pt: unsafe *Type) -> unsafe *Type {
         if f == &null || (!f->is_imported()) || a->marked || pt == &null || pt->is_dependent() {
@@ -4728,7 +4721,7 @@ pub class OverloadResolution {
     /// template (`std::string` is a registry shell of basic_string, which
     /// is not itself marked imported).
     priv fn _is_cxx_record(self, t: unsafe *Type) -> bool {
-        var unsafe *d = self.tu.record_decl(t)
+        var *d? = self.tu.record_decl(t)
         if d == &null {
             return false
         }
@@ -4743,11 +4736,11 @@ pub class OverloadResolution {
     /// so the constructor's parameter is judged on the builtin lattice; a
     /// string literal is C++'s `const char[N]`, which a C string parameter
     /// takes.
-    priv fn _cxx_conv_via(self, f: unsafe *FunctionDecl, a: *ArgInfo, to: unsafe *Type) -> string {
+    priv fn _cxx_conv_via(self, f: *FunctionDecl?, a: *ArgInfo, to: unsafe *Type) -> string {
         var unsafe *from = if (a->ty != &null) => (self.tu.as_value(a->ty)) else => &null
         var lit = self.tu.c_string_literal(a->expr) != &null
         if from != &null && (!lit) {
-            var unsafe *cop = self.conv->cxx_conversion_op(from, to)
+            var *cop? = self.conv->cxx_conversion_op(from, to)
             if cop != &null {
                 return f"'operator {self.tu.str(to)}\x27"
             }
@@ -4812,8 +4805,8 @@ pub class OverloadResolution {
                               from: unsafe *Type,
                               lit:  bool,
                               to:   unsafe *Type) -> string {
-        var unsafe *body = self.sc->body_of(self.tu.record_decl(to))
-        var        *dc?  = NameLookup::context_of(body)
+        var *body? = self.sc->body_of(self.tu.record_decl(to))
+        var *dc?   = NameLookup::context_of(body)
         if dc == &null {
             return ""
         }
@@ -4824,7 +4817,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < cell.cell->size(); ++i {
-            var unsafe *k = dyn_cast<FunctionDecl>(cell.cell->get(i))
+            var *k? = dyn_cast_if_present<FunctionDecl>(cell.cell->get(i))
             if k == &null
                 || k->is_poisoned()
                 || k->ffi_explicit
@@ -4832,8 +4825,8 @@ pub class OverloadResolution {
                 continue
             }
 
-            var nreal: usize             = 0
-            var only:  unsafe *ParamDecl = &null
+            var nreal: usize       = 0
+            var only:  *ParamDecl? = null
             for var j: usize = 0; j < k->params.size(); ++j {
                 if k->params[j] != &null && (!k->params[j]->is_self) {
                     nreal += 1
@@ -4841,11 +4834,11 @@ pub class OverloadResolution {
                 }
             }
 
-            if nreal != 1 || only->type_ == &null || only->type_->canonical == &null {
+            if nreal != 1 || unwrap!(only)->type_ == &null || unwrap!(only)->type_->canonical == &null {
                 continue
             }
 
-            var unsafe *qt = only->type_->canonical
+            var unsafe *qt = unwrap!(only)->type_->canonical
             var        ok  = false
             if lit {
                 ok = self.tu.is_c_string_param(qt)
@@ -4923,7 +4916,7 @@ pub class OverloadResolution {
     priv fn _borrowed_in_call(self,
                               cs:    unsafe *[Candidate],
                               margs: unsafe *[ArgInfo],
-                              fargs: unsafe *[ArgInfo]) -> unsafe *VariableDecl {
+                              fargs: unsafe *[ArgInfo]) -> *VariableDecl? {
         var const_reject = false
         for var i: usize = 0; i < cs->size(); ++i {
             if (*cs)[i].const_reject {
@@ -4932,7 +4925,7 @@ pub class OverloadResolution {
         }
 
         if const_reject && self.call_callee != &null {
-            var unsafe *cb = borrowed_binder_of(self.call_callee)
+            var *cb? = borrowed_binder_of(self.call_callee)
             if cb != &null {
                 return cb
             }
@@ -4958,7 +4951,7 @@ pub class OverloadResolution {
                     && isa<UnaryOperatorExpr>(x)
                     && cast<UnaryOperatorExpr>(x)->op_token.kind == TokenKind::OpAmp
                 if addr || const_reject {
-                    var unsafe *ab = borrowed_binder_of(e)
+                    var *ab? = borrowed_binder_of(e)
                     if ab != &null {
                         return ab
                     }
@@ -4975,7 +4968,7 @@ pub class OverloadResolution {
                               const name: string,
                               margs:      unsafe *[ArgInfo] = &null,
                               fargs:      unsafe *[ArgInfo] = &null) {
-        var unsafe *bb = self._borrowed_in_call(cs, margs, fargs)
+        var *bb? = self._borrowed_in_call(cs, margs, fargs)
         // One candidate: the rule that rejected it IS the error, named at the
         // call. "no matching overload" plus a single note says the same thing
         // twice and buries the part the user can act on.
@@ -4989,8 +4982,8 @@ pub class OverloadResolution {
                 )
 
                 sb.first(at)
-                sb.note(only->f->range.start, declared_here())->child_first(
-                    only->f->range,
+                sb.note(unwrap!(only->f)->range.start, declared_here())->child_first(
+                    unwrap!(only->f)->range,
                 )
 
                 if bb != &null {
@@ -5042,8 +5035,8 @@ pub class OverloadResolution {
         var fixed        = utargets.size() > 1
         for var i: usize = 0; i < cs->size() && shown < 6; ++i {
             var *c = &(*cs)[i]
-            b.note(c->f->range.start, f"candidate not viable: {c->reason}")->child_first(
-                c->f->range,
+            b.note(unwrap!(c->f)->range.start, f"candidate not viable: {c->reason}")->child_first(
+                unwrap!(c->f)->range,
             )
 
             // One edit per call: two candidates' casts cannot both apply.
@@ -5201,7 +5194,7 @@ pub class OverloadResolution {
         for var i: usize = 0; i < winners->size(); ++i {
             var *c          = &(*cs)[(*winners)[i]]
             var os: [*Expr]
-            if c->generic && c->f != &null && !c->f->is_imported() {
+            if c->generic && c->f != &null && !unwrap!(c->f)->is_imported() {
                 cc.open_conjuncts(c->f, unsafe &c->ded, unsafe &os)
             }
 
@@ -5268,8 +5261,8 @@ pub class OverloadResolution {
                 msg = "no bound selects this candidate: its clause tests the parameter with a condition no bound can promise"
             }
 
-            b.note(DiagCode(DiagID::SC320N), c->f->range.start, msg)->child_first(
-                c->f->range,
+            b.note(DiagCode(DiagID::SC320N), unwrap!(c->f)->range.start, msg)->child_first(
+                unwrap!(c->f)->range,
             )
         }
 
@@ -5298,8 +5291,8 @@ pub class OverloadResolution {
         b.first(at)
         for var i: usize = 0; i < winners->size() && i < 6; ++i {
             var *c = &(*cs)[(((*winners)[i]))]
-            b.note(c->f->range.start, "candidate declared here")->child_first(
-                c->f->range,
+            b.note(unwrap!(c->f)->range.start, "candidate declared here")->child_first(
+                unwrap!(c->f)->range,
             )
         }
 

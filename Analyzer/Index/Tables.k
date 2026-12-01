@@ -132,7 +132,7 @@ extend IndexWalker {
 
     /// `d`'s visibility as a VIS_* word, the default applied: as
     /// AccessCheck reads it (its own reading, `visibility_of`).
-    fn vis_of_(self, d: unsafe *Decl) -> i64 {
+    fn vis_of_(self, d: *Decl) -> i64 {
         var v = d->visibility
         if self.t_ac_ != null {
             v = self.t_ac_->visibility_of(d)
@@ -153,7 +153,7 @@ extend IndexWalker {
 
     /// Whether the walk has written `d` already: a method is in its
     /// class's typed list and in its DeclContext.
-    fn t_once_(self, d: unsafe *Decl) -> bool {
+    fn t_once_(self, d: *Decl) -> bool {
         var key = (d as usize) as u64
         if self.t_seen_.get(key) != null {
             return false
@@ -164,7 +164,7 @@ extend IndexWalker {
     }
 
     /// Where record `td` is declared, as a table key. False for none.
-    fn t_key_(self, td: unsafe *Decl, fi: *i64, off: *i64) -> bool {
+    fn t_key_(self, td: *Decl?, fi: *i64, off: *i64) -> bool {
         if td == &null {
             return false
         }
@@ -245,15 +245,15 @@ extend IndexWalker {
     }
 
     /// One declaration's row, and under it what it declares. -1: no row.
-    fn t_decl_(self, w: *JsonWriter, d: unsafe *Decl, parent: i64, depth: u32) -> i64 {
+    fn t_decl_(self, w: *JsonWriter, d: *Decl?, parent: i64, depth: u32) -> i64 {
         if (d == &null) || (depth > 6) || (!self.t_once_(d)) {
             return -1
         }
 
         if isa<Declarations::ExtensionDecl>(d) {
-            var unsafe *e        = cast<Declarations::ExtensionDecl>(d)
-            var        tfi:  i64 = -1
-            var        toff: i64 = -1
+            var *e        = cast<Declarations::ExtensionDecl>(d)
+            var tfi:  i64 = -1
+            var toff: i64 = -1
             self.t_key_(self.type_decl_(e->target, 0), &tfi, &toff)
             // A primitive has no record to point at (`extend i32`): the
             // row's detail spells it, which is how `i32::` finds the
@@ -288,12 +288,7 @@ extend IndexWalker {
             )
 
             for var i: usize = 0; i < e->methods.size(); ++i {
-                self.t_decl_(
-                    w,
-                    unsafe (e->methods[i] as unsafe *Decl),
-                    row,
-                    depth + 1,
-                )
+                self.t_decl_(w, unsafe (e->methods[i] as *Decl), row, depth + 1)
             }
 
             return row
@@ -319,7 +314,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
+            && (unsafe (unwrap!(mctx->tu)->module_self as *Decl?) == d) {
             if mctx->fid == self.fid {
                 return -1
             }
@@ -401,7 +396,7 @@ extend IndexWalker {
             &eoff,
         )
 
-        var kids: [unsafe *Decl]
+        var kids: [*Decl]
         if dc != &null {
             self.own_members_(d, &kids)
             // A type's row: what a subscript of a value of it is, the
@@ -461,7 +456,7 @@ extend IndexWalker {
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var bfi:  i64 = -1
                 var boff: i64 = -1
@@ -482,14 +477,14 @@ extend IndexWalker {
     }
 
     /// `macro name!(a, b = d, ...rest)`: its row, the invocation as its detail.
-    fn t_macro_(self, w: *JsonWriter, d: unsafe *Decl) {
+    fn t_macro_(self, w: *JsonWriter, d: *Decl?) {
         if (d == &null) || (!isa<Declarations::MacroDecl>(d)) || (!self.t_once_(d)) {
             return
         }
 
-        var unsafe *m   = cast<Declarations::MacroDecl>(d)
-        var        off  = self.own_off_(m->name.range.start)
-        var        name = self.ast_()->get_spelling(m->name)
+        var *m   = cast<Declarations::MacroDecl>(d)
+        var off  = self.own_off_(m->name.range.start)
+        var name = self.ast_()->get_spelling(m->name)
         if name.ends_with("!") {
             name = name.subslice(0, name.size() - 1)
         }
@@ -565,7 +560,7 @@ extend IndexWalker {
             self.t_macro_(&w, *unwrap!(tu)->macros.get(i))
         }
 
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         self.tu_decls_(unwrap!(tu), &all)
         for var i: usize = 0; i < all.size(); ++i {
             self.t_decl_(&w, all[i], -1, 0)
@@ -633,7 +628,7 @@ extend IndexWalker {
 
     /// Where `extend` block `e` is, as a DF_EXT row's file and `DC_EOFF`
     /// name it. False when it has no place.
-    fn ext_key_(self, e: unsafe *Declarations::ExtensionDecl, fid: *u32, off: *i64) -> bool {
+    fn ext_key_(self, e: *Declarations::ExtensionDecl?, fid: *u32, off: *i64) -> bool {
         if (e == &null) || (!e->range.start.is_valid()) {
             return false
         }
@@ -646,7 +641,7 @@ extend IndexWalker {
 
     /// The `xb` rows of table row `row`, whose value has type `vt`.
     fn t_bounds_(self, row: i64, vt: unsafe *Type) {
-        var exts:  [unsafe *Declarations::ExtensionDecl]
+        var exts:  [*Declarations::ExtensionDecl]
         var holds: [bool]
         self.bounded_verdicts_(
             self.xb_ml_,
@@ -669,8 +664,8 @@ extend IndexWalker {
 
     /// The `lxb` rows of the local, parameter or `self` `d` this file
     /// declares at byte `off`.
-    fn local_bounds_(self, d: unsafe *Decl, off: u32) {
-        var exts:  [unsafe *Declarations::ExtensionDecl]
+    fn local_bounds_(self, d: *Decl, off: u32) {
+        var exts:  [*Declarations::ExtensionDecl]
         var holds: [bool]
         self.bounded_verdicts_(
             self.xb_ml_,
@@ -710,25 +705,21 @@ extend IndexWalker {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
 
             for_each_unwrapped_decl(
                 d,
-                fn (x: unsafe *Decl) { self.gate_decl_(x, fid, depth) },
+                fn (x: *Decl) { self.gate_decl_(x, fid, depth) },
             )
         }
     }
 
-    fn gate_decl_(self, d: unsafe *Decl, fid: u32, depth: u32) {
+    fn gate_decl_(self, d: *Decl, fid: u32, depth: u32) {
         if isa<Declarations::ModuleDecl>(d) {
-            self.gates_of_(
-                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
-                fid,
-                depth + 1,
-            )
+            self.gates_of_(cast<Declarations::ModuleDecl>(d), fid, depth + 1)
 
             return
         }
@@ -737,7 +728,7 @@ extend IndexWalker {
             return
         }
 
-        var unsafe *e = cast<Declarations::ExtensionDecl>(d)
+        var *e = cast<Declarations::ExtensionDecl>(d)
         if (e->gate == &null) || (!extension_visible(unwrap!(self.sc), e, fid)) {
             return
         }
@@ -752,7 +743,7 @@ extend IndexWalker {
 
     /// What a scope row says of `d` (Snapshot.k, ScopeFact): the same for
     /// every file that imports it.
-    fn scope_fact_(self, d: unsafe *Decl) -> ScopeFact {
+    fn scope_fact_(self, d: *Decl) -> ScopeFact {
         var f = ScopeFact{}
         if d->is_implicit {
             return f
@@ -777,7 +768,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
+            && (unsafe (unwrap!(mctx->tu)->module_self as *Decl?) == d) {
             f.fid = mctx->fid
             f.off = -1
             return f
@@ -802,7 +793,7 @@ extend IndexWalker {
 
     /// One name the overlay brings in, as a scope row. The filters are
     /// item_'s: the same names are offered whichever way the list is made.
-    fn scope_row_(self, d: unsafe *Decl, sort: u32) {
+    fn scope_row_(self, d: *Decl?, sort: u32) {
         if d == &null {
             return
         }

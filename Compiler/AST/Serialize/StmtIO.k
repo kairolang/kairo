@@ -202,7 +202,7 @@ fn io_continue_stmt(ar: *ASTArchive, n: *Statements::ContinueStmt) {
 fn io_panic_stmt(ar: *ASTArchive, n: *Statements::PanicStmt) {
     ar->expr<Expr>(&n->payload)
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->repanic, "PanicStmt::repanic")
+        ar->sema_none<Decl>(n->repanic, "PanicStmt::repanic")
     }
 }
 
@@ -273,7 +273,7 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
             "RangedForStmt::iter_kind",
         )
 
-        ar->sema_null<Decl>(n->iter_op, "RangedForStmt::iter_op")
+        ar->sema_none<Decl>(n->iter_op, "RangedForStmt::iter_op")
         ar->sema_null<Type>(n->iter_elem, "RangedForStmt::iter_elem")
         ar->sema_is(n->iter_inst == &null, "RangedForStmt::iter_inst")
         ar->sema_is(
@@ -283,16 +283,16 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
 
         ar->sema_false(n->binds_yielded_ptr, "RangedForStmt::binds_yielded_ptr")
 
-        ar->sema_null<Decl>(n->cxx_begin_fn, "RangedForStmt::cxx_begin_fn")
-        ar->sema_null<Decl>(n->cxx_end_fn, "RangedForStmt::cxx_end_fn")
+        ar->sema_none<Decl>(n->cxx_begin_fn, "RangedForStmt::cxx_begin_fn")
+        ar->sema_none<Decl>(n->cxx_end_fn, "RangedForStmt::cxx_end_fn")
         ar->sema_false(n->cxx_free, "RangedForStmt::cxx_free")
         ar->sema_false(n->cxx_dependent, "RangedForStmt::cxx_dependent")
         ar->sema_false(n->inst_range, "RangedForStmt::inst_range")
         ar->sema_is(n->inst_elem == &null, "RangedForStmt::inst_elem")
         ar->sema_is(n->cxx_begin_inst == &null, "RangedForStmt::cxx_begin_inst")
         ar->sema_is(n->cxx_end_inst == &null, "RangedForStmt::cxx_end_inst")
-        ar->sema_null<VariableDecl>(n->cxx_it, "RangedForStmt::cxx_it")
-        ar->sema_null<VariableDecl>(n->cxx_end, "RangedForStmt::cxx_end")
+        ar->sema_none<VariableDecl>(n->cxx_it, "RangedForStmt::cxx_it")
+        ar->sema_none<VariableDecl>(n->cxx_end, "RangedForStmt::cxx_end")
         ar->sema_none<Expr>(n->cxx_cond, "RangedForStmt::cxx_cond")
         ar->sema_none<Expr>(n->cxx_deref, "RangedForStmt::cxx_deref")
         ar->sema_none<Expr>(n->cxx_next, "RangedForStmt::cxx_next")

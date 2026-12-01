@@ -48,7 +48,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -115,7 +117,7 @@ import Token::TokenKind::TokenKind
 /// it. The plan roots each one as an own declaration and EmitIR emits each
 /// one's bodies at namespace scope, so both walk the same list.
 pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
-    pub var found: [unsafe *Decl]
+    pub var found: [*Decl]
 
     fn HoistedLocals(self) { }
 
@@ -144,9 +146,9 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
 /// these on the lowered tree; EvalUsageChecking::EvalNeeds is the Sema
 /// side, which reports what no order satisfies.
 pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
-    pub var items:       [unsafe *Decl]
-    pub var const_items: [unsafe *Decl]
-    pub var recs:        [unsafe *Decl]
+    pub var items:       [*Decl]
+    pub var const_items: [*Decl]
+    pub var recs:        [*Decl]
     /// > 0 inside an eval local's initializer: what it reads is a const item.
     priv var _const: u32 = 0
 
@@ -155,20 +157,20 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     /// A compile-time body or an eval binding, as an item: the defining
     /// link of a function (what EmitIR emits), an eval field as its thunk;
     /// null for anything else.
-    static fn item_of(d: unsafe *Decl) -> unsafe *Decl {
+    static fn item_of(d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f != &null {
             if !f->is_eval() && !f->is_constexpr() {
                 return &null
             }
 
-            var unsafe *def = f
+            var *def? = f
             if !def->has_body() {
-                def = f->definition()
+                def = unsafe (f->definition() as *FunctionDecl?)
             }
 
             if def == &null || def->is_poisoned() || def->body_kind != FnBodyKind::Block {
@@ -178,7 +180,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             return def
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v != &null && v->is_eval() && v->init != &null && !v->is_poisoned() {
             var *dc? = v->semantic_dc
             if dc != &null
@@ -190,7 +192,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             return &null
         }
 
-        var unsafe *fd = dyn_cast<FieldDecl>(d)
+        var *fd? = dyn_cast<FieldDecl>(d)
         if fd != &null && fd->is_eval() && fd->init_fold == FieldFold::Thunk {
             return EarlyNeeds::item_of(fd->init_thunk)
         }
@@ -198,7 +200,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         return &null
     }
 
-    fn named(self, d: unsafe *Decl) {
+    fn named(self, d: *Decl?) {
         if d == &null {
             return
         }
@@ -211,7 +213,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             self._rec(dc->owner_decl())
         }
 
-        var unsafe *it = EarlyNeeds::item_of(d)
+        var *it? = EarlyNeeds::item_of(d)
         if it == &null {
             return
         }
@@ -222,7 +224,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         }
     }
 
-    static fn _once(@inout v: [unsafe *Decl], d: unsafe *Decl) {
+    static fn _once(@inout v: [*Decl], d: *Decl) {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return
@@ -232,7 +234,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         v.push(d)
     }
 
-    priv fn _rec(self, d: unsafe *Decl) {
+    priv fn _rec(self, d: *Decl?) {
         if d != &null {
             EarlyNeeds::_once(&self.recs, d)
         }
@@ -298,11 +300,11 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 self._members(sr->decl)
             }
         } else if v->vdecl != &null && (v->vop == ValueOp::Call || v->vop == ValueOp::Decl) {
-            if isa<ClassDecl>(v->vdecl) || isa<StructDecl>(v->vdecl) {
+            if isa_and_present<ClassDecl>(v->vdecl) || isa_and_present<StructDecl>(v->vdecl) {
                 self._rec(v->vdecl)
                 self._members(v->vdecl)
             } else {
-                var local = v->vdecl->semantic_dc == &null || Speller::in_function_scope(v->vdecl)
+                var local = unwrap!(v->vdecl)->semantic_dc == &null || Speller::in_function_scope(v->vdecl)
                 if !local {
                     self.named(v->vdecl)
                 }
@@ -317,15 +319,15 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     }
 
     /// Every compile-time member of record `d` with a body, as items.
-    priv fn _members(self, d: unsafe *Decl) {
+    priv fn _members(self, d: *Decl?) {
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m == &null {
                 continue
             }
 
-            var unsafe *it = EarlyNeeds::item_of(unsafe (m as unsafe *Decl))
+            var *it? = EarlyNeeds::item_of(unsafe (m as *Decl))
             if it == &null {
                 continue
             }
@@ -381,7 +383,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         return true
     }
 
-    fn visit_decl(self, d: unsafe *Decl) -> bool {
+    fn visit_decl(self, d: *Decl) -> bool {
         if d == &null {
             return true
         }
@@ -390,7 +392,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             case DeclKind::VariableDecl {
                 self.rec_type(cast<VariableDecl>(d)->type_)
             } case DeclKind::ParamDecl {
-                var unsafe *p = cast<ParamDecl>(d)
+                var *p = cast<ParamDecl>(d)
                 if !p->is_self {
                     self.rec_type(p->type_)
                 }
@@ -404,15 +406,15 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
     /// An eval local's initializer is a constant expression C++ evaluates
     /// at the definition (`constexpr T k = g(1);`).
-    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         var ev = n->is_eval()
             && n->semantic_dc != &null
-            && Speller::in_function_scope(unsafe (n as unsafe *Decl))
+            && Speller::in_function_scope(unsafe (n as *Decl?))
         if ev {
             self._const += 1
         }
 
-        var unsafe *r = RecursiveASTVisitor<EarlyNeeds>::traverse_variable_decl(
+        var *r? = RecursiveASTVisitor<EarlyNeeds>::traverse_variable_decl(
             self,
             n,
         )
@@ -445,7 +447,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
 
     fn GlobalInitReach(self) { }
 
-    static fn needs_thunk(spell: unsafe *Speller, v: unsafe *VariableDecl) -> bool {
+    static fn needs_thunk(spell: unsafe *Speller, v: *VariableDecl?) -> bool {
         if v == &null || v->init == &null || v->is_eval() || v->is_poisoned() {
             return false
         }
@@ -465,7 +467,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
         return r.hit
     }
 
-    priv fn _see(self, d: unsafe *Decl) {
+    priv fn _see(self, d: *Decl?) {
         if d == &null || self.hit || decl_is_imported(d) {
             return
         }
@@ -554,8 +556,8 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
 /// captures. Its capture of `x` is a write when it takes a by-copy `x` by
 /// mutable pointer or moves it.
 pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
-    pub var  written: bool           = false
-    priv var _held:   [unsafe *Decl]
+    pub var  written: bool          = false
+    priv var _held:   [*Decl?]
     priv var _mode:   [CaptureMode]
     priv var _reads:  [*Expr]
     /// A call's callee is a read (run_var).
@@ -582,7 +584,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     /// that can name it: whether anything there can change `d` itself. A
     /// call THROUGH `d` (a `fn` value) reads it. EmitIR asks this of a
     /// local bound to a small closure (EmitIR::_direct_closure).
-    fn run_var(self, d: unsafe *Decl, body: *Stmt?) {
+    fn run_var(self, d: *Decl, body: *Stmt?) {
         self._held.push(d)
         self._mode.push(CaptureMode::Copy)
         self._calls = true
@@ -591,7 +593,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         }
     }
 
-    priv fn _slot(self, d: unsafe *Decl) -> usize {
+    priv fn _slot(self, d: *Decl?) -> usize {
         for var i: usize = 0; i < self._held.size(); ++i {
             if self._held[i] == d {
                 return i
@@ -726,8 +728,8 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
             return false
         }
 
-        var d:   unsafe *Decl = &null
-        var *ni?              = dyn_cast<NamedIdentExpr>(n->callee)
+        var d:   *Decl? = null
+        var *ni?        = dyn_cast<NamedIdentExpr>(n->callee)
         if ni != &null {
             d = ni->resolved_decl
         }
@@ -737,14 +739,14 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
             d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f != &null {
             if decl_is_imported(d) {
                 return false
             }
 
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p == &null || p->is_pack || p->mode != ParamMode::Value {
                     return false
                 }
@@ -806,7 +808,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
         return true
     }
 
-    fn visit_variable_decl(self, n: unsafe *VariableDecl) -> bool {
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         // A local that is a reference to its initializer (a borrowing
         // binder, a bound place) reads nothing: writes can follow through it.
         if !n->borrows && !n->borrow_inst && !n->snap_inst && !n->place_ref {
@@ -925,7 +927,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
             return true
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(n->decl)
+        var *vd? = dyn_cast<VariableDecl>(n->decl)
         if vd != &null && vd->is_static() || Speller::is_hoisted_local(n->decl) {
             self.blocked = true
         }
@@ -958,7 +960,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
 }
 
 /// `T` of generator `f`'s `Yield<T>` result, or null.
-pub fn generator_elem(f: unsafe *FunctionDecl) -> unsafe *Type {
+pub fn generator_elem(f: *FunctionDecl?) -> unsafe *Type {
     if f == &null || f->return_type == &null || f->return_type->canonical == &null {
         return &null
     }
@@ -979,7 +981,7 @@ pub fn generator_elem(f: unsafe *FunctionDecl) -> unsafe *Type {
 /// pointer or a builtin value. A record taken by value is not one: the
 /// coroutine moves it into its frame, a move the push form has no place
 /// for.
-priv fn _push_param(p: unsafe *ParamDecl) -> bool {
+priv fn _push_param(p: *ParamDecl) -> bool {
     if p->is_pack || p->type_ == &null || p->type_->canonical == &null {
         return false
     }
@@ -1024,14 +1026,14 @@ priv fn _push_param(p: unsafe *ParamDecl) -> bool {
 /// conditional extension block; one with a pack, or a parameter the push
 /// form cannot take as the coroutine does (_push_param); one whose body
 /// cannot be written twice (GenBodyScan).
-pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationRegistry) -> bool {
+pub fn generator_push_form(f0: *FunctionDecl?, reg: unsafe *InstantiationRegistry) -> bool {
     if f0 == &null {
         return false
     }
 
-    var unsafe *f = f0
+    var *f? = f0
     if !f->has_body() {
-        f = f->definition()
+        f = unsafe (f->definition() as *FunctionDecl?)
     }
 
     if f == &null
@@ -1054,7 +1056,7 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
         return false
     }
 
-    var unsafe *d = unsafe (f as unsafe *Decl)
+    var *d = unsafe (f as *Decl)
     if decl_is_imported(d) || f->call_conv != 0 || f->ci_split > 0 || f->dynamic_layout != 0 {
         return false
     }
@@ -1063,7 +1065,7 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
         return false
     }
 
-    var unsafe *x = decl_extension_of(d)
+    var *x? = decl_extension_of(d)
     if x != &null && x->gate != &null {
         return false
     }
@@ -1073,7 +1075,7 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
     }
 
     for var i: usize = 0; i < f->params.size(); ++i {
-        var unsafe *p = f->params[i]
+        var *p = f->params[i]
         if p == &null || p->is_self {
             continue
         }
@@ -1083,7 +1085,7 @@ pub fn generator_push_form(f0: unsafe *FunctionDecl, reg: unsafe *InstantiationR
         }
     }
 
-    var specs: [unsafe *Decl]
+    var specs: [*Decl]
     Speller::member_specs_of(d, unsafe &specs, reg)
     if !specs.is_empty() {
         return false

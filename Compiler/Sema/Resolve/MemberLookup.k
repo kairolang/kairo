@@ -88,6 +88,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -122,15 +123,13 @@ import Token::TokenKind::TokenKind
 /// after the file rule and whichever arm of it held, the builtin subtree
 /// included: this TU declares the paths its clause asks about
 /// (extension_gate_holds).
-pub fn extension_visible(sc:   *SemaContext,
-                         e:    unsafe *Declarations::ExtensionDecl,
-                         efid: u32) -> bool {
+pub fn extension_visible(sc: *SemaContext, e: *Declarations::ExtensionDecl?, efid: u32) -> bool {
     return extension_file_visible(sc, e, efid) && extension_gate_holds(sc, e)
 }
 
 /// A conditional extension exists in TU `sc`: DeclaredQuery::gate_holds,
 /// asked once per TU and extension. True for an extension with no gate.
-pub fn extension_gate_holds(sc: *SemaContext?, e: unsafe *Declarations::ExtensionDecl) -> bool {
+pub fn extension_gate_holds(sc: *SemaContext?, e: *Declarations::ExtensionDecl?) -> bool {
     if e == &null || e->gate == &null || sc == &null {
         return true
     }
@@ -148,7 +147,7 @@ pub fn extension_gate_holds(sc: *SemaContext?, e: unsafe *Declarations::Extensio
 
 /// extension_visible's file rule alone.
 pub fn extension_file_visible(sc:   *SemaContext?,
-                              e:    unsafe *Declarations::ExtensionDecl,
+                              e:    *Declarations::ExtensionDecl?,
                               efid: u32) -> bool {
     if sc == &null || sc->sees_extension_file(efid) {
         return true
@@ -163,7 +162,7 @@ pub fn extension_file_visible(sc:   *SemaContext?,
         return false
     }
 
-    var unsafe *rd = cast<RecordType>(c)->decl
+    var *rd? = cast<RecordType>(c)->decl
     if rd != &null && decl_is_instance(rd) && decl_instantiated_from(rd) != &null {
         rd = decl_instantiated_from(rd)
     }
@@ -175,13 +174,13 @@ pub fn extension_file_visible(sc:   *SemaContext?,
 /// `a::b::Point<T>` -> `Point`: the name the written target of extension
 /// `e` ends with, read off its path node; "" for a target that is no path
 /// (`[T]`, `*T`, `T?`). Spelling only; for a note, never for lookup.
-pub fn extension_target_leaf(e: unsafe *Declarations::ExtensionDecl) -> string {
+pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
     if e == &null {
         return ""
     }
 
     var unsafe *ct  = dyn_cast<ChainType>(e->target)
-    var        *ec? = NameLookup::ctx_of(unsafe (e as unsafe *Decl))
+    var        *ec? = NameLookup::ctx_of(unsafe (e as *Decl))
     if ct == &null || ec == &null || ct->segments.size() == 0 {
         return ""
     }
@@ -205,19 +204,19 @@ pub class MemberLookup {
     // themselves on first use, so a lookup can never answer from an index
     // nobody built (Conversion and FnPurityCheck missed every
     // extension operator).
-    priv var _ext_by_decl: llvm::DenseMap<u64, cxx::std::vector<unsafe *Declarations::ExtensionDecl>>
+    priv var _ext_by_decl: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
     /// canonical non-record type -> extensions targeting it.
-    priv var _ext_by_type: llvm::DenseMap<u64, cxx::std::vector<unsafe *Declarations::ExtensionDecl>>
+    priv var _ext_by_type: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
     /// The same two indexes for the extensions this TU does NOT see
     /// (extension_visible): never answered by a lookup, only read by
     /// hidden_extension for the "import it to use it" note.
-    priv var _hidden_by_decl: llvm::DenseMap<u64, cxx::std::vector<unsafe *Declarations::ExtensionDecl>>
-    priv var _hidden_by_type: llvm::DenseMap<u64, cxx::std::vector<unsafe *Declarations::ExtensionDecl>>
+    priv var _hidden_by_decl: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
+    priv var _hidden_by_type: llvm::DenseMap<u64, cxx::std::vector<*Declarations::ExtensionDecl>>
     /// Unseen extensions whose target T has not resolved yet (their file is
     /// checked after this one): matched by the target's spelled leaf, so
     /// the note does not depend on check order either.
-    priv var _hidden_unresolved: [unsafe *Declarations::ExtensionDecl]
-    priv var _indexed:           bool                                  = false
+    priv var _hidden_unresolved: [*Declarations::ExtensionDecl]
+    priv var _indexed:           bool                           = false
 
     // No _ext_by_shape index: `extend <T> [T]` targets
     // record(Vector, [T]) and keys on the Vector primary through
@@ -286,21 +285,21 @@ pub class MemberLookup {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
 
             for_each_unwrapped_decl(
                 d,
-                fn (x: unsafe *Decl) { self._index_decl(x, fid) },
+                fn (x: *Decl) { self._index_decl(x, fid) },
             )
         }
     }
 
-    priv fn _index_decl(self, d: unsafe *Decl, fid: u32) {
+    priv fn _index_decl(self, d: *Decl, fid: u32) {
         if isa<Declarations::ExtensionDecl>(d) {
-            var unsafe *e = cast<Declarations::ExtensionDecl>(d)
+            var *e = cast<Declarations::ExtensionDecl>(d)
             if e->target == &null {
                 return
             }
@@ -322,7 +321,8 @@ pub class MemberLookup {
                 // Keyed by DECL: `extend <T> Vec<T>` contributes to every
                 // Vec<X> at name level. RecordType::decl for a dependent
                 // target is the primary (#12), which is the key we want.
-                var key = (cast<RecordType>(c)->decl as usize as u64)
+                var *key_decl? = cast<RecordType>(c)->decl
+                var key = (if (key_decl != null) => (unwrap!(key_decl) as usize) else => (0 as usize)) as u64
                 if seen {
                     self._ext_by_decl[key].push_back(e)
                 } else {
@@ -342,19 +342,16 @@ pub class MemberLookup {
         // Extensions may sit inside modules; the caller unwraps visibility
         // groups and `eval` blocks.
         if isa<Declarations::ModuleDecl>(d) {
-            self._index_dc(
-                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
-                fid,
-            )
+            self._index_dc(cast<Declarations::ModuleDecl>(d), fid)
 
             return
         }
     }
 
     pub fn extensions_of_decl(self,
-                              d: unsafe *Decl) -> unsafe *cxx::std::vector<unsafe *Declarations::ExtensionDecl> {
+                              d: *Decl?) -> unsafe *cxx::std::vector<*Declarations::ExtensionDecl> {
         self.index_extensions()
-        var it = self._ext_by_decl.find(d as usize as u64)
+        var it = self._ext_by_decl.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
         if it == self._ext_by_decl.end() {
             return &null
         }
@@ -376,12 +373,12 @@ pub class MemberLookup {
             )
 
             if ic != &null && isa<RecordType>(ic) && cast<RecordType>(ic)->decl != &null {
-                var unsafe *d = cast<RecordType>(ic)->decl
+                var *d? = cast<RecordType>(ic)->decl
                 if decl_is_instance(d) && decl_instantiated_from(d) != &null {
                     d = decl_instantiated_from(d)
                 }
 
-                return (d as usize as u64) + 1
+                return ((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64) + 1
             }
         }
 
@@ -391,7 +388,7 @@ pub class MemberLookup {
     /// The `extend` blocks of non-record canonical `c` this TU sees (the
     /// language server lists a primitive's statics from them), or null.
     pub fn extensions_of_type(self,
-                              c: unsafe *Type) -> unsafe *cxx::std::vector<unsafe *Declarations::ExtensionDecl> {
+                              c: unsafe *Type) -> unsafe *cxx::std::vector<*Declarations::ExtensionDecl> {
         self.index_extensions()
         var it = self._ext_by_type.find(MemberLookup::_type_key(c))
         if it == self._ext_by_type.end() {
@@ -403,9 +400,7 @@ pub class MemberLookup {
 
     /// An extension of `c` this TU does not see that declares `name`, or
     /// null: the lookup's miss is then "import it", not "no such member".
-    fn hidden_extension(self,
-                        c_in: unsafe *Type,
-                        name: DeclName) -> unsafe *Declarations::ExtensionDecl {
+    fn hidden_extension(self, c_in: unsafe *Type, name: DeclName) -> *Declarations::ExtensionDecl? {
         self.index_extensions()
         var unsafe *c = canon_unqual(c_in)
         if c == &null {
@@ -416,12 +411,12 @@ pub class MemberLookup {
         var hit = self._hidden_by_type.find(key)
         var end = self._hidden_by_type.end()
         if isa<RecordType>(c) {
-            var unsafe *d = cast<RecordType>(c)->decl
+            var *d? = cast<RecordType>(c)->decl
             if d != &null && decl_is_instance(d) && decl_instantiated_from(d) != &null {
                 d = decl_instantiated_from(d)
             }
 
-            key = d as usize as u64
+            key = (if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64
             hit = self._hidden_by_decl.find(key)
             end = self._hidden_by_decl.end()
         }
@@ -429,12 +424,8 @@ pub class MemberLookup {
         var spelled = self._spell(name)
         if hit != end {
             for var i: usize = 0; i < hit->second.size(); ++i {
-                var unsafe *e = hit->second[i]
-                if self.in_scope(
-                    unsafe (e as *Declarations::ExtensionDecl),
-                    name,
-                    spelled,
-                ) != &null {
+                var *e = hit->second[i]
+                if self.in_scope(e, name, spelled) != &null {
                     return e
                 }
             }
@@ -444,24 +435,20 @@ pub class MemberLookup {
             return &null
         }
 
-        var unsafe *rd  = cast<RecordType>(c)->decl
-        var        *rc? = NameLookup::ctx_of(rd)
+        var *rd? = cast<RecordType>(c)->decl
+        var *rc? = NameLookup::ctx_of(rd)
         if rc == &null {
             return &null
         }
 
         var leaf = rc->get_spelling(decl_name_tok(rd))
         for var i: usize = 0; i < self._hidden_unresolved.size(); ++i {
-            var unsafe *e = self._hidden_unresolved[i]
+            var *e = self._hidden_unresolved[i]
             if e->target == &null || extension_target_leaf(e) != leaf {
                 continue
             }
 
-            if self.in_scope(
-                unsafe (e as *Declarations::ExtensionDecl),
-                name,
-                spelled,
-            ) != &null {
+            if self.in_scope(e, name, spelled) != &null {
                 return e
             }
         }
@@ -473,27 +460,20 @@ pub class MemberLookup {
     /// for `c`, appended to `out`: what ConformanceChecking matches a
     /// requirement against when lookup (which skips that extension) found
     /// no witness, so the miss says "import it" rather than "no member".
-    fn hidden_extension_members(self,
-                                c:    unsafe *Type,
-                                name: DeclName,
-                                out:  unsafe *[unsafe *Decl]) {
-        var unsafe *e = self.hidden_extension(c, name)
+    fn hidden_extension_members(self, c: unsafe *Type, name: DeclName, out: unsafe *[*Decl]) {
+        var *e? = self.hidden_extension(c, name)
         if e == &null || out == &null {
             return
         }
 
-        var unsafe *cell = self.in_scope(
-            unsafe (e as *Declarations::ExtensionDecl),
-            name,
-            self._spell(name),
-        )
+        var unsafe *cell = self.in_scope(e, name, self._spell(name))
 
         if cell == &null {
             return
         }
 
         for var i: usize = 0; i < cell->size(); ++i {
-            out->push(cell->get(i))
+            out->push(unwrap!(cell->get(i)))
         }
     }
 
@@ -508,7 +488,7 @@ pub class MemberLookup {
     /// true if anything was found. A const vector has vector's
     /// members; which of them may be called on a const object is decided
     /// where the call is typed, by the receiver's conversion.
-    pub fn lookup(self, c_in: unsafe *Type, name: DeclName, out: unsafe *[unsafe *Decl]) -> bool {
+    pub fn lookup(self, c_in: unsafe *Type, name: DeclName, out: unsafe *[*Decl]) -> bool {
         var unsafe *c = canon_unqual(c_in)
         if c == &null {
             return false
@@ -528,9 +508,9 @@ pub class MemberLookup {
             // A dependent `Store<*P>` whose pattern a partial specialization
             // matches has that partial's members, not the primary's (an
             // instance carries the same choice; 2b below).
-            var unsafe *root = cast<RecordType>(c)->decl
+            var *root? = cast<RecordType>(c)->decl
             if root != &null && !decl_is_instance(root) && self.sc != &null {
-                var unsafe *b = self.sc->record_body(c)
+                var *b? = self.sc->record_body(c)
                 if b != &null {
                     root = b
                 }
@@ -647,7 +627,7 @@ pub class MemberLookup {
 
         var surface = false
         for var i: usize = 0; i < entry->targets.size(); ++i {
-            var unsafe *o = dyn_cast<Declarations::ImportDecl>(
+            var *o? = dyn_cast_if_present<Declarations::ImportDecl>(
                 entry->targets[i].origin,
             )
 
@@ -671,10 +651,10 @@ pub class MemberLookup {
     /// Own table -> extensions -> bases. `seen` dedups the DAG so a virtual
     /// base reached twice contributes once.
     priv fn _walk_record(self,
-                         d:              unsafe *Decl,
+                         d:              *Decl?,
                          name:           DeclName,
                          const spelling: string,
-                         out:            unsafe *[unsafe *Decl],
+                         out:            unsafe *[*Decl],
                          seen:           unsafe *llvm::DenseSet<u64>,
                          of:             unsafe *Type = &null) {
         if d == &null {
@@ -705,10 +685,10 @@ pub class MemberLookup {
         // (InterfaceComposition): own and derived, deduplicated, `-` and `&`
         // applied. Not its table plus a walk of its derives edges, which
         // would answer `X - Y` with Y's members too.
-        var unsafe *cid = dyn_cast<Declarations::InterfaceDecl>(d)
+        var *cid? = dyn_cast<Declarations::InterfaceDecl>(d)
         if cid != &null && cid->compose_state == (Declarations::ComposeState::Done as u8) {
             for var i: usize = 0; i < cid->requirements.size(); ++i {
-                var unsafe *rd = cid->requirements.get(i)->decl
+                var *rd = cid->requirements.get(i)->decl
                 if !self._names(rd, name, spelling) {
                     continue
                 }
@@ -752,7 +732,7 @@ pub class MemberLookup {
             self._append_from_extensions(*exts, name, spelling, out)
         }
 
-        var unsafe *pat = decl_instantiated_from(d)
+        var *pat? = decl_instantiated_from(d)
         if pat != &null && pat != d {
             var unsafe *pexts = self.extensions_of_decl(pat)
             if pexts != &null {
@@ -766,7 +746,7 @@ pub class MemberLookup {
             //     The pattern is the partial specialization the registry
             //     selected for these args, when one was.
             if MemberLookup::unfilled(d) {
-                var unsafe *body = if (self.sc != &null) => (self.sc->body_of(d)) else => pat
+                var *body? = if (self.sc != &null) => (self.sc->body_of(d)) else => pat
                 self._walk_record(body, name, spelling, out, seen, of)
                 return
             }
@@ -832,7 +812,7 @@ pub class MemberLookup {
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *cd = cast<Declarations::ClassDecl>(d)
+            var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 self._walk_edge(
                     cd->derives_list.get(i),
@@ -852,7 +832,7 @@ pub class MemberLookup {
         }
 
         if isa<Declarations::InterfaceDecl>(d) {
-            var unsafe *id = cast<Declarations::InterfaceDecl>(d)
+            var *id = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < id->derives_list.size(); ++i {
                 self._walk_edge(
                     id->derives_list.get(i),
@@ -876,7 +856,7 @@ pub class MemberLookup {
     /// filled foreign instance walking its pattern would see the pattern's
     /// dependent spellings (`size_type` unresolved) instead of clang's.
     /// Public because TypeResolve asks the same question of a `::` head.
-    static fn unfilled(d: unsafe *Decl) -> bool {
+    static fn unfilled(d: *Decl?) -> bool {
         return decl_is_instance(d) && !decl_instantiated(d)
     }
 
@@ -888,7 +868,7 @@ pub class MemberLookup {
     /// sticky (one no set tried could spell is retried for another TU's
     /// set) and leaves `d` unfilled; callers fall back exactly as they did
     /// before fills existed. True when `d`'s own table is readable.
-    static fn ensure_filled(sc: *SemaContext, d: unsafe *Decl) -> bool {
+    static fn ensure_filled(sc: *SemaContext, d: *Decl?) -> bool {
         if !MemberLookup::unfilled(d) {
             return true
         }
@@ -947,11 +927,11 @@ pub class MemberLookup {
     /// SKIP it, and its members come from ForeignInstantiate::fill (clang's
     /// own instantiation, imported), not from substituting into the pattern.
     /// Public because M2 is the other reader.
-    static fn filled_by_clang(d: unsafe *Decl) -> bool {
+    static fn filled_by_clang(d: *Decl?) -> bool {
         return decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d))
     }
 
-    static fn primary_is_imported(p: unsafe *Decl) -> bool {
+    static fn primary_is_imported(p: *Decl?) -> bool {
         return decl_is_imported(p)
     }
 
@@ -1008,13 +988,13 @@ pub class MemberLookup {
             return
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null {
             return
         }
 
         if d->semantic_dc == &null {
-            var unsafe *p = decl_instantiated_from(d)
+            var *p? = decl_instantiated_from(d)
             if p != &null {
                 d = p
             }
@@ -1039,8 +1019,8 @@ pub class MemberLookup {
                       scopes:         unsafe *[*DeclContext],
                       name:           DeclName,
                       const spelling: string,
-                      skip:           unsafe *[unsafe *Decl],
-                      out:            unsafe *[unsafe *Decl]) {
+                      skip:           unsafe *[*Decl],
+                      out:            unsafe *[*Decl]) {
         for var s: usize = 0; s < scopes->size(); ++s {
             var unsafe *cell = self.in_scope((*scopes)[s], name, spelling)
             if cell == &null {
@@ -1048,7 +1028,7 @@ pub class MemberLookup {
             }
 
             for var i: usize = 0; i < cell->size(); ++i {
-                var unsafe *d = cell->get(i)
+                var *d? = cell->get(i)
                 if d == &null || !isa<Declarations::FunctionDecl>(d) {
                     continue
                 }
@@ -1143,18 +1123,18 @@ pub class MemberLookup {
     /// the global namespace associates no scope, so a global `operator<<` for
     /// it is not found this way.
     priv fn _enclosing_modules(self,
-                               d:          unsafe *Decl,
+                               d:          *Decl?,
                                @inout out: [*DeclContext],
                                seen:       unsafe *llvm::DenseSet<u64>) {
         if d == &null {
             return
         }
 
-        var unsafe *src = d
+        var *src? = d
         // An implicit instance may not carry a semantic_dc of its own; its
         // primary's is the answer either way.
         if src->semantic_dc == &null {
-            var unsafe *p = decl_instantiated_from(d)
+            var *p? = decl_instantiated_from(d)
             if p != &null {
                 src = p
             }
@@ -1190,7 +1170,7 @@ pub class MemberLookup {
         }
     }
 
-    priv fn _has(self, v: unsafe *[unsafe *Decl], d: unsafe *Decl) -> bool {
+    priv fn _has(self, v: unsafe *[*Decl], d: *Decl) -> bool {
         if v == &null {
             return false
         }
@@ -1215,8 +1195,8 @@ pub class MemberLookup {
     }
 
     /// `d` is a class with a base that is a type parameter.
-    priv fn _derives_param(self, d: unsafe *Decl) -> bool {
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(d)
+    priv fn _derives_param(self, d: *Decl) -> bool {
+        var *cd? = dyn_cast<Declarations::ClassDecl>(d)
         if cd == &null {
             return false
         }
@@ -1238,7 +1218,7 @@ pub class MemberLookup {
                        e:              unsafe *Declarations::InheritEdge,
                        name:           DeclName,
                        const spelling: string,
-                       out:            unsafe *[unsafe *Decl],
+                       out:            unsafe *[*Decl],
                        seen:           unsafe *llvm::DenseSet<u64>,
                        of:             unsafe *Type = &null) {
         if e == &null || e->base == &null {
@@ -1264,9 +1244,9 @@ pub class MemberLookup {
                     continue
                 }
 
-                var unsafe *rd = cast<RecordType>(bt)->decl
+                var *rd? = cast<RecordType>(bt)->decl
                 if rd != &null && !decl_is_instance(rd) && self.sc != &null {
-                    var unsafe *b = self.sc->record_body(bt)
+                    var *b? = self.sc->record_body(bt)
                     if b != &null {
                         rd = b
                     }
@@ -1288,16 +1268,14 @@ pub class MemberLookup {
         )
     }
 
-    priv fn _append_from_extensions(
-        self,
-        const exts:     cxx::std::vector<unsafe *Declarations::ExtensionDecl>,
-        name:           DeclName,
-        const spelling: string,
-        out:            unsafe *[unsafe *Decl],
-    ) {
+    priv fn _append_from_extensions(self,
+                                    const exts:     cxx::std::vector<*Declarations::ExtensionDecl>,
+                                    name:           DeclName,
+                                    const spelling: string,
+                                    out:            unsafe *[*Decl]) {
         for var i: usize = 0; i < exts.size(); ++i {
-            var unsafe *e    = (exts)[i]
-            var        *dc   = unsafe (e as *Declarations::ExtensionDecl)
+            var        *e    = (exts)[i]
+            var        *dc   = e
             var unsafe *cell = self.in_scope(dc, name, spelling)
             if cell != &null {
                 self._append_cell(cell, &*out)
@@ -1310,8 +1288,8 @@ pub class MemberLookup {
     /// Requirement `d` is named `name`. The requirement may be another
     /// TU's, so an identifier compares by `spelling` (this TU's spelling
     /// of `name`), not imm.
-    priv fn _names(self, d: unsafe *Decl, name: DeclName, const spelling: string) -> bool {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    priv fn _names(self, d: *Decl, name: DeclName, const spelling: string) -> bool {
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
         if f != &null && f->is_operator {
             if name.kind != DeclNameKind::Operator {
                 return false
@@ -1334,9 +1312,9 @@ pub class MemberLookup {
         return ctx->get_spelling(decl_name_tok(d)) == spelling
     }
 
-    priv fn _append_cell(self, cell: unsafe *OverloadCell, @inout out: [unsafe *Decl]) {
+    priv fn _append_cell(self, cell: unsafe *OverloadCell, @inout out: [*Decl]) {
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d == &null {
                 continue
             }
@@ -1372,7 +1350,7 @@ pub class MemberLookup {
     /// type's own name, which answers from the scope around it. Nested
     /// modules are scopes too but are not warned: `Self::` reads as a type,
     /// and a module is not one.
-    static fn is_member_type_of(d: unsafe *Decl, owner: unsafe *Decl) -> bool {
+    static fn is_member_type_of(d: *Decl?, owner: *Decl?) -> bool {
         if d == &null || owner == &null {
             return false
         }
@@ -1391,13 +1369,13 @@ pub class MemberLookup {
             return false
         }
 
-        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(d->semantic_dc))->owner_decl()
         if home == &null {
             return false
         }
 
-        var unsafe *a = NameLookup::representative(home)
-        var unsafe *b = NameLookup::representative(owner)
+        var *a? = NameLookup::representative(home)
+        var *b? = NameLookup::representative(owner)
         return a == b
     }
 
@@ -1405,8 +1383,8 @@ pub class MemberLookup {
     /// a note at its name, and the fix-it that writes `Self::`.
     static fn warn_unqualified_member_type(sc:    *SemaContext,
                                            at:    SourceRange,
-                                           d:     unsafe *Decl,
-                                           owner: unsafe *Decl) {
+                                           d:     *Decl,
+                                           owner: *Decl?) {
         if !at.is_valid() {
             return
         }
@@ -1430,8 +1408,8 @@ pub class MemberLookup {
         var nm = dctx->get_spelling(tok)
         var on = octx->get_spelling(otok)
 
-        var        what = "nested type"
-        var unsafe *ta  = dyn_cast<Declarations::TypeAliasDecl>(d)
+        var what = "nested type"
+        var *ta? = dyn_cast<Declarations::TypeAliasDecl>(d)
         if ta != &null {
             what = "type alias"
             if ta->is_associated {
@@ -1495,7 +1473,7 @@ pub class MemberLookup {
         )
 
         b.first(at)
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         for var i: usize = 0; i < entry->targets.size(); ++i {
             var t = entry->targets[i]
             if t.kind != OverlayTargetKind::Type {
@@ -1532,7 +1510,7 @@ pub class MemberLookup {
     }
 
     /// The word a note uses for `d`'s kind ("class", "typedef", ...).
-    pub static fn kind_word(d: unsafe *Decl) -> string {
+    pub static fn kind_word(d: *Decl) -> string {
         if isa<Declarations::VariableDecl>(d) {
             return "variable"
         }

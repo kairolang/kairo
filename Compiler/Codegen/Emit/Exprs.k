@@ -55,6 +55,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     InterfaceDecl,
@@ -417,18 +418,18 @@ extend EmitIR {
             )
         }
 
-        var unsafe *idecl = Speller::rep(
+        var *idecl? = Speller::rep(
             decl_pattern(Speller::rep(cast<RecordType>(rhs)->decl)),
         )
 
-        if !isa<InterfaceDecl>(idecl) {
+        if !isa_and_present<InterfaceDecl>(idecl) {
             self._ice(
                 e->range,
                 "EmitIR: an 'impl' test against a type that is not an interface",
             )
         }
 
-        var unsafe *gp = Speller::_bound_param(c)
+        var *gp? = Speller::_bound_param(c)
         if gp == &null || gp->owner == &null {
             self._ice(
                 e->range,
@@ -436,7 +437,7 @@ extend EmitIR {
             )
         }
 
-        var subj = self._spell.tparam_name(gp, Speller::rep(gp->owner))
+        var subj = self._spell.tparam_name(unwrap!(gp), Speller::rep(unwrap!(gp)->owner))
         self._cg->sink->spell(
             e->range,
             "(" + self._spell.concept_name(idecl) + self._spell.witness_args(
@@ -460,14 +461,16 @@ extend EmitIR {
             opnd = cast<ParenExpr>(opnd)->inner
         }
 
-        var p: unsafe *ParamDecl = &null
+        var p: *ParamDecl? = null
         if opnd != &null && isa<NamedIdentExpr>(opnd) {
-            p = dyn_cast<ParamDecl>(cast<NamedIdentExpr>(opnd)->resolved_decl)
+            p = dyn_cast_if_present<ParamDecl>(
+                cast<NamedIdentExpr>(opnd)->resolved_decl,
+            )
         }
 
         if Speller::forwarding_pack(p) && !n->reread {
             var unsafe *g = cast<GenericParamType>(
-                canon_unqual(p->type_->canonical),
+                canon_unqual(unwrap!(p)->type_->canonical),
             )
 
             self._cg->sink->spell(
@@ -538,7 +541,7 @@ extend EmitIR {
         var caps = self._capture_list(n)
         var head = "[" + caps + "]("
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if i > 0 {
                 head += ", "
             }
@@ -650,7 +653,7 @@ extend EmitIR {
     /// holds are the same closure for as long as `f` is not rebound, which
     /// CaptureWrites::run_var checks over the body that can name it.
     /// Returns false when `n` is not such a local; nothing is written then.
-    prot fn _direct_closure(self, n: unsafe *VariableDecl) -> bool {
+    prot fn _direct_closure(self, n: *VariableDecl) -> bool {
         if n->init == &null
             || n->type_ == &null
             || n->type_->canonical == &null
@@ -673,14 +676,14 @@ extend EmitIR {
         }
 
         var *body? = if (self._closure != &null) => (self._closure->body_block)
-                     else => self._cur_fn->body_block
+                     else => unwrap!(self._cur_fn)->body_block
         var w = CaptureWrites()
-        w.run_var(unsafe (n as unsafe *Decl), body)
+        w.run_var(unsafe (n as *Decl), body)
         if w.written {
             return false
         }
 
-        var nm = self._local_name(unsafe (n as unsafe *Decl))
+        var nm = self._local_name(unsafe (n as *Decl))
         var cl = LowerTargets::closure_direct(nm)
         var wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
             fp,
@@ -693,13 +696,13 @@ extend EmitIR {
             "; " + (if (n->storage == StorageClass::Const) => ("const ") else => "") + "auto ",
         )
 
-        self._local_ref(unsafe (n as unsafe *Decl), n->name)
+        self._local_ref(unsafe (n as *Decl), n->name)
         self._cg->sink->spell(
             n->name.range,
             " = " + wrap + "::" + LowerTargets::fn_value_small() + "(" + cl + ")",
         )
 
-        self._dc_decl.push(unsafe (n as unsafe *Decl))
+        self._dc_decl.push(unsafe (n as *Decl))
         self._dc_ctx.push(self._closure)
         return true
     }
@@ -749,12 +752,12 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *pd = dyn_cast<ParamDecl>(n->held[i].decl)
+            var *pd? = dyn_cast_if_present<ParamDecl>(n->held[i].decl)
             if pd != &null && pd->is_pack {
                 return false
             }
 
-            var unsafe *t = self._capture_type(n->held[i].decl)
+            var unsafe *t = self._capture_type(unwrap!(n->held[i].decl))
             if isa<PointerType>(t) {
                 continue
             }
@@ -789,9 +792,9 @@ extend EmitIR {
     priv fn _capture_list(self, n: *ClosureExpr) -> string {
         var s = ""
         for var i: usize = 0; i < n->held.size(); ++i {
-            var unsafe *d  = n->held[i].decl
-            var        m   = n->held[i].mode
-            var        via = n->held[i].via_ptr
+            var *d? = n->held[i].decl
+            var m   = n->held[i].mode
+            var via = n->held[i].via_ptr
             if s.size() > 0 {
                 s += ", "
             }
@@ -807,7 +810,7 @@ extend EmitIR {
             // global, so the copy is an init-capture from its qualified name,
             // unless an enclosing closure holds it already under `nm`.
             var origin = nm.copy()
-            if (!self._is_local(d)) && (!self._captures_global(self._closure, d)) {
+            if (!self._is_local(unwrap!(d))) && (!self._captures_global(self._closure, d)) {
                 origin = self._spell.qual_name(d)
             }
 
@@ -824,7 +827,7 @@ extend EmitIR {
                     s += if (origin == nm) => (nm) else => nm + " = " + origin
                 } case CaptureMode::Move {
                     var mv = "static_cast<" + self._spell._type(
-                        self._capture_type(d),
+                        self._capture_type(unwrap!(d)),
                     ) + "&&>(" + origin + ")"
                     // A disarmed move (ClosureExpr::Held::disarms): flagged,
                     // the flag is cleared as the capture is built.
@@ -848,7 +851,7 @@ extend EmitIR {
                 } case CaptureMode::ConstPtr {
                     var src = if (via) => (place) else => "&" + place
                     s += nm + " = static_cast<const " + self._spell._type(
-                        self._capture_type(d),
+                        self._capture_type(unwrap!(d)),
                     ) + "*>(" + src + ")"
                 } default {
                     self._ice(
@@ -864,8 +867,8 @@ extend EmitIR {
 
     /// Closure `c` captures the global `d` (a script's top-level `var`):
     /// inside it, `d` is the closure's own copy, named bare.
-    prot fn _captures_global(self, c: *ClosureExpr?, d: unsafe *Decl) -> bool {
-        if c == &null || self._is_local(d) {
+    prot fn _captures_global(self, c: *ClosureExpr?, d: *Decl?) -> bool {
+        if c == &null || self._is_local(unwrap!(d)) {
             return false
         }
 
@@ -880,9 +883,9 @@ extend EmitIR {
 
     /// The captured binding's own type, top-level cv dropped (a capture's
     /// spelling adds what it needs).
-    priv fn _capture_type(self, d: unsafe *Decl) -> unsafe *Type {
-        var        t: unsafe *Type = &null
-        var unsafe *p              = dyn_cast<ParamDecl>(d)
+    priv fn _capture_type(self, d: *Decl) -> unsafe *Type {
+        var t:  unsafe *Type = &null
+        var *p?              = dyn_cast<ParamDecl>(d)
         if p != &null {
             t = if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
         } else {

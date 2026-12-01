@@ -34,7 +34,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::OperatorFacts::OperatorFacts
@@ -210,13 +212,13 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
-            var unsafe *d = self._plan->entries[i].decl
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+            var *d? = self._plan->entries[i].decl
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
             if f != &null && f->is_eval() {
                 return true
             }
 
-            var unsafe *v = dyn_cast<Declarations::VariableDecl>(d)
+            var *v? = dyn_cast_if_present<Declarations::VariableDecl>(d)
             if v != &null && v->is_eval() {
                 return true
             }
@@ -229,10 +231,10 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _has_eval_member(self, d: unsafe *Decl) -> bool {
+    priv fn _has_eval_member(self, d: *Decl?) -> bool {
         var ms = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m != &null && m->is_eval() {
                 return true
             }
@@ -264,13 +266,14 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _rebuilds(self, d: unsafe *Decl) -> bool {
+    priv fn _rebuilds(self, d: *Decl?) -> bool {
         var form = self._assign_form_of(d)
         if form == Declarations::AssignForm::Body || form == Declarations::AssignForm::Constrained {
             return true
         }
 
-        if (!isa<Declarations::ClassDecl>(d)) && !isa<Declarations::StructDecl>(d) {
+        if (!isa_and_present<Declarations::ClassDecl>(d))
+            && !isa_and_present<Declarations::StructDecl>(d) {
             return false
         }
 
@@ -280,7 +283,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null || isa<Declarations::VisibilityGroupDecl>(nd) || !self._is_type(nd) {
                 continue
             }
@@ -306,12 +309,12 @@ extend InterfaceEmitter {
     /// not written; nor is `!=` beside a declared `==`, which C++20 rewrites
     /// exactly as Kairo derives it. A generic `<=>` has no one operand to
     /// spell and derives nothing here. Returns the access in force.
-    prot fn _derived_cmps(self, d: unsafe *Decl, cur: u8, at: SourceRange) -> u8 {
+    prot fn _derived_cmps(self, d: *Decl, cur: u8, at: SourceRange) -> u8 {
         var methods  = DeclFacts::decl_methods(d)
         var has_eq   = false
         var declared = llvm::SmallVector<TokenKind, 2>()
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || !m->is_operator {
                 continue
             }
@@ -347,7 +350,7 @@ extend InterfaceEmitter {
         var acc = cur
         var sc8 = builtin_info(BuiltinKind::I8)->cxx.copy()
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || !m->is_operator || !m->is_method() {
                 continue
             }
@@ -356,7 +359,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if self._spell->template_head(unsafe (m as unsafe *Decl)).size() > 0 {
+            if self._spell->template_head(unsafe (m as *Decl)).size() > 0 {
                 continue
             }
 
@@ -367,9 +370,9 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var other: unsafe *Declarations::ParamDecl = &null
+            var other: *Declarations::ParamDecl? = null
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *p = m->params[j]
+                var *p = m->params[j]
                 if p != &null && !p->is_self {
                     other = p
                     break
@@ -430,9 +433,9 @@ extend InterfaceEmitter {
     /// constructor takes it exactly: `const X&` from `@copy fn X(self,
     /// const other: Self)`, `X&` without the `const`, `X&&` from `@move`.
     /// Anchored on the constructor, which it is derived from.
-    prot fn _derived_assign(self, d: unsafe *Decl) {
-        var        form = self._assign_form_of(d)
-        var unsafe *x   = self._assign_from_of(d)
+    prot fn _derived_assign(self, d: *Decl) {
+        var form = self._assign_form_of(d)
+        var *x?  = self._assign_from_of(d)
         if x == &null {
             self._ice(
                 self._at(d),
@@ -440,9 +443,9 @@ extend InterfaceEmitter {
             )
         }
 
-        var other: unsafe *Declarations::ParamDecl = &null
-        for var i: usize = 0; i < x->params.size(); ++i {
-            var unsafe *p = x->params[i]
+        var other: *Declarations::ParamDecl? = null
+        for var i: usize = 0; i < unwrap!(x)->params.size(); ++i {
+            var *p = unwrap!(x)->params[i]
             if p != &null && !p->is_self {
                 other = p
                 break
@@ -451,12 +454,12 @@ extend InterfaceEmitter {
 
         if other == &null {
             self._ice(
-                self._at(unsafe (x as unsafe *Decl)),
+                self._at(unsafe (x as *Decl?)),
                 "InterfaceEmitter: a transfer constructor with no `other`; ClassLifecycle gate failure",
             )
         }
 
-        var xat  = self._at(unsafe (x as unsafe *Decl))
+        var xat  = self._at(unsafe (x as *Decl?))
         var head = self._spell->leaf(d) + "& operator=("
         // noexcept exactly when the transfer constructor it rebuilds through
         // is (a Kairo constructor cannot unwind unless -funwind / @unwind):
@@ -465,12 +468,12 @@ extend InterfaceEmitter {
         // forms with a body: `= default` deduces its own noexcept and a
         // deleted one is never called.
         var ne = ""
-        if x->no_unwind {
+        if unwrap!(x)->no_unwind {
             ne = " noexcept"
         }
 
-        var bare = head.copy() + self._spell->param_decl(other, "", &null, d) + ")"
-        var named = head + self._spell->param_decl(other, "o", &null, d) + ")" + ne
+        var bare  = head.copy() + self._spell->param_decl(unwrap!(other), "", &null, d) + ")"
+        var named = head + self._spell->param_decl(unwrap!(other), "o", &null, d) + ")" + ne
         // The constructor's own requires-clause, if it has one: the record's
         // explicit instantiation (`template class V<X>;`) instantiates every
         // unconstrained member, so an `op =` that rebuilds through a copy
@@ -483,7 +486,7 @@ extend InterfaceEmitter {
             } case Declarations::AssignForm::Deleted {
                 self._cg->sink->spell(xat, bare + " = delete;")
             } case Declarations::AssignForm::Body {
-                self._cg->sink->spell(xat, named + xreq + self._rebuild(d, x))
+                self._cg->sink->spell(xat, named + xreq + self._rebuild(d, unwrap!(x)))
             } case Declarations::AssignForm::Constrained {
                 // Exactly one is viable in an instance, as with a generic
                 // ADT's special members; the deleted one leaves an instance
@@ -491,7 +494,7 @@ extend InterfaceEmitter {
                 var ok = self._rebuild_constraint(d)
                 self._cg->sink->spell(
                     xat,
-                    named + " requires (" + ok + ")" + self._rebuild(d, x),
+                    named + " requires (" + ok + ")" + self._rebuild(d, unwrap!(x)),
                 )
 
                 self._cg->sink->spell(
@@ -514,7 +517,7 @@ extend InterfaceEmitter {
     /// constructor cannot leave the record half-assigned. `::new` is the
     /// global placement form (<new>, _needs_new); X is the injected class
     /// name, template or not.
-    priv fn _rebuild(self, d: unsafe *Decl, x: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _rebuild(self, d: *Decl, x: *Declarations::FunctionDecl) -> string {
         var nm = self._spell->leaf(d)
         var src = if (x->transfer == Declarations::TransferKind::Move) => ("static_cast<" + nm + "&&>(o)")
                   else => "o"
@@ -528,7 +531,7 @@ extend InterfaceEmitter {
     /// lists with the same test). Traits over the parts, never over the
     /// record: inside its own body the record is incomplete, and clang
     /// rejects a trait on it there.
-    priv fn _rebuild_constraint(self, d: unsafe *Decl) -> string {
+    priv fn _rebuild_constraint(self, d: *Decl) -> string {
         var s     = ""
         var bases = self._dependent_parts(d, true)
         for var i: usize = 0; i < bases.size(); ++i {
@@ -560,11 +563,11 @@ extend InterfaceEmitter {
 
     /// The C++ spelling of each part of `d` whose type depends on a
     /// generic parameter: its bases (`bases`), or its by-value fields.
-    priv fn _dependent_parts(self, d: unsafe *Decl, bases: bool) -> [string] {
+    priv fn _dependent_parts(self, d: *Decl, bases: bool) -> [string] {
         var out: [string]
         if bases {
             if isa<Declarations::ClassDecl>(d) {
-                var unsafe *c = cast<Declarations::ClassDecl>(d)
+                var *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->derives_list.size(); ++i {
                     var unsafe *e = c->derives_list.get(i)
                     if e != &null && self._dependent(e->base) {
@@ -578,7 +581,7 @@ extend InterfaceEmitter {
 
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f != &null && !f->is_static() && self._dependent(f->type_) {
                 out.push(self._spell->_type(f->type_, &null, d))
             }
@@ -592,7 +595,7 @@ extend InterfaceEmitter {
     /// `= default`: memberwise, and defined as deleted where a part cannot
     /// take it. Declaring the move pair alone leaves the implicit copy
     /// deleted, so a MOVE record gets exactly its move.
-    prot fn _implicit_transfers(self, d: unsafe *Decl) {
+    prot fn _implicit_transfers(self, d: *Decl) {
         var nm   = self._spell->leaf(d)
         var dat  = self._at(d)
         var move = ""
@@ -644,7 +647,7 @@ extend InterfaceEmitter {
     /// (InstanceEntry::copy_denied). Empty for a record it does not serve:
     /// not generic, nested in a record (a variable template there would be
     /// a member), or a partial specialization.
-    priv fn _copy_var(self, d: unsafe *Decl) -> string {
+    priv fn _copy_var(self, d: *Decl) -> string {
         if DeclFacts::decl_generic_params(d).size() == 0 || self._spell->spec_suffix(d).size() > 0 {
             return ""
         }
@@ -662,7 +665,7 @@ extend InterfaceEmitter {
     }
 
     /// The default of _copy_var's template, ahead of the record.
-    prot fn _copy_var_primary(self, d: unsafe *Decl) {
+    prot fn _copy_var_primary(self, d: *Decl) {
         var vt = self._copy_var(d)
         if vt.size() > 0 {
             self._cg->sink->spell(
@@ -674,7 +677,7 @@ extend InterfaceEmitter {
 
     /// _copy_var's specializations, after the record: one per instance of
     /// it this TU names that Kairo does not let copy.
-    prot fn _copy_var_instances(self, d: unsafe *Decl) {
+    prot fn _copy_var_instances(self, d: *Decl) {
         var vt = self._copy_var(d)
         if vt.size() == 0 {
             return
@@ -700,7 +703,7 @@ extend InterfaceEmitter {
     /// and by-value field whose type depends on a generic parameter copies,
     /// an array by its element. "" when no part depends on one. Traits over
     /// the parts, as in _rebuild_constraint.
-    priv fn _copy_constraint(self, d: unsafe *Decl) -> string {
+    priv fn _copy_constraint(self, d: *Decl) -> string {
         var s = ""
         for var pass: i32 = 0; pass < 2; ++pass {
             var parts = self._dependent_parts(d, pass == 0)
@@ -733,12 +736,12 @@ extend InterfaceEmitter {
     /// in force for the field, so no specifier goes inside. Each member is
     /// spelled as an ordinary field would be, `owner`'s body being the
     /// scope its types are named from. The layout is clang's.
-    prot fn _anon_union_field(self, f: unsafe *Declarations::FieldDecl, owner: unsafe *Decl) {
-        var unsafe *u  = self._plan->anon_union_of(f)
-        var        fat = self._at(unsafe (f as unsafe *Decl))
+    prot fn _anon_union_field(self, f: *Declarations::FieldDecl, owner: *Decl) {
+        var *u? = self._plan->anon_union_of(f)
+        var fat = self._at(unsafe (f as *Decl))
         // A lang item's aligned payload (EnumDecl::adt_union_align): every
         // payload starts at that boundary, whatever the tag before it.
-        var unsafe *oe = dyn_cast<Declarations::EnumDecl>(owner)
+        var *oe? = dyn_cast<Declarations::EnumDecl>(owner)
         if oe != &null && oe->adt_payload_offset != &null {
             // max(floor, alignof(payloads)): never weaker than the members'
             // own, which an `alignas` may not be.
@@ -750,21 +753,21 @@ extend InterfaceEmitter {
             self._cg->sink->spell(fat, "union {")
         }
 
-        for var i: usize = 0; i < u->fields.size(); ++i {
-            var unsafe *m = u->fields[i]
+        for var i: usize = 0; i < unwrap!(u)->fields.size(); ++i {
+            var *m = unwrap!(u)->fields[i]
             if m == &null {
                 continue
             }
 
-            var unsafe *mps = self._member_payload(m)
+            var *mps? = self._member_payload(m)
             if mps != &null && mps->adt_pack_param != &null {
                 // One payload per element of the pack (_pack_union).
                 self._cg->sink->spell(
-                    self._at(unsafe (m as unsafe *Decl)),
+                    self._at(unsafe (m as *Decl)),
                     "::" + LowerTargets::adt_pack_union() + "<" + self._pack_payload(
                         mps,
                         owner,
-                    ) + "...> " + self._spell->leaf(unsafe (m as unsafe *Decl)) + ";",
+                    ) + "...> " + self._spell->leaf(unsafe (m as *Decl)) + ";",
                 )
 
                 continue
@@ -772,13 +775,13 @@ extend InterfaceEmitter {
 
             var ms = self._spell->decl(
                 m->type_,
-                self._spell->leaf(unsafe (m as unsafe *Decl)),
+                self._spell->leaf(unsafe (m as *Decl)),
                 &null,
                 owner,
             )
 
             ms += ";"
-            self._cg->sink->spell(self._at(unsafe (m as unsafe *Decl)), ms)
+            self._cg->sink->spell(self._at(unsafe (m as *Decl)), ms)
         }
 
         self._cg->sink->spell(fat, "};")

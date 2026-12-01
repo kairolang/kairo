@@ -57,6 +57,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -114,7 +115,7 @@ extend EmitIR {
     /// silent leak.
     prot fn _ul_leave(self, mark: usize) {
         for var i: usize = mark; i < self._ul_decl.size(); ++i {
-            var unsafe *v = self._ul_decl[i]
+            var *v = self._ul_decl[i]
             // Storage that starts empty is ended by its flag alone.
             if v->dtor_mode != LocalDtor::Cleanup && self._ul_ends[i] == 0 && !v->starts_empty {
                 self._ice(
@@ -137,7 +138,7 @@ extend EmitIR {
     /// `d`'s row when it is a union-stored local a use here spells through
     /// its storage, else usize(-1). Inside a closure that captures it, the
     /// name is the closure's own copy (_capture_list), spelled bare.
-    prot fn _ul_use(self, d: unsafe *Decl) -> usize {
+    prot fn _ul_use(self, d: *Decl?) -> usize {
         if d == &null || self._ul_decl.is_empty() {
             return usize::MAX
         }
@@ -172,7 +173,7 @@ extend EmitIR {
     /// `{}` for `var x: T` value-initializes as `T x{}`
     /// does. False when this declaration cannot take the storage: only a
     /// Cleanup local, which is then the plain `T x` it is equivalent to.
-    priv fn _union_local_decl(self, n: unsafe *VariableDecl, in_for_init: bool) -> bool {
+    priv fn _union_local_decl(self, n: *VariableDecl, in_for_init: bool) -> bool {
         var m   = n->dtor_mode
         var why = ""
         if in_for_init {
@@ -206,7 +207,7 @@ extend EmitIR {
 
         // From the local's own C++ name: a shadowing local (its rebind)
         // has storage and a hook of its own beside the binding it hides.
-        var nm    = self._local_name(unsafe (n as unsafe *Decl))
+        var nm    = self._local_name(unsafe (n as *Decl))
         var store = LowerTargets::union_local_store(nm)
         var ul    = "::" + LowerTargets::union_local() + "<" + ty + ">"
         var st = if (m == LocalDtor::Flagged) => ("::" + LowerTargets::union_local_flagged() + "<" + ty + ">")
@@ -281,9 +282,9 @@ extend EmitIR {
     /// its class in reverse declaration order, as the implicit destructor
     /// would run them, a field with a moved part of its own taken apart
     /// the same way. The object is the hook's `v` (_union_local_decl).
-    priv fn _residual(self, n: unsafe *VariableDecl) -> string {
+    priv fn _residual(self, n: *VariableDecl) -> string {
         var unsafe *r = dyn_cast<RecordType>(canon_unqual(n->type_->canonical))
-        if r == &null || r->decl == &null || !isa<ClassDecl>(decl_pattern(r->decl)) {
+        if r == &null || r->decl == &null || !isa_and_present<ClassDecl>(decl_pattern(r->decl)) {
             self._ice(
                 n->range,
                 "EmitIR: moved parts on a local that is not a class; LocalDisposition gives them only to one",
@@ -302,7 +303,7 @@ extend EmitIR {
         }
 
         return self._residual_of(
-            cast<ClassDecl>(decl_pattern(r->decl)),
+            cast<ClassDecl>(unwrap!(decl_pattern(r->decl))),
             LowerTargets::union_local_obj(),
             n,
             starts,
@@ -316,9 +317,9 @@ extend EmitIR {
     /// own. Every path must name one of `c`'s fields: one that names none
     /// would leave a field undestroyed, so it is an ICE.
     priv fn _residual_of(self,
-                         c:            unsafe *ClassDecl,
+                         c:            *ClassDecl,
                          const obj:    string,
-                         n:            unsafe *VariableDecl,
+                         n:            *VariableDecl,
                          const starts: [usize],
                          depth:        usize) -> string {
         var s              = ""
@@ -326,14 +327,14 @@ extend EmitIR {
         var i              = c->fields.size()
         while i > 0 {
             i -= 1
-            var unsafe *fd = c->fields[i]
+            var *fd = c->fields[i]
             if fd == &null || fd->is_static() {
                 continue
             }
 
             var nm = self._spell.tok_name(
                 fd->name,
-                Speller::fid_of(unsafe (fd as unsafe *Decl)),
+                Speller::fid_of(unsafe (fd as *Decl)),
             )
 
             // By name: an instance's fields and the pattern's that a
@@ -342,11 +343,11 @@ extend EmitIR {
             var whole         = false
             var sub:  [usize]
             for var k: usize = 0; k < starts.size(); ++k {
-                var unsafe *pf = n->moved_parts[starts[k] + depth]
+                var *pf? = n->moved_parts[starts[k] + depth]
                 if pf == &null
                     || self._spell.tok_name(
                         pf->name,
-                        Speller::fid_of(unsafe (pf as unsafe *Decl)),
+                        Speller::fid_of(unsafe (pf as *Decl)),
                     ) != nm {
                     continue
                 }
@@ -377,10 +378,10 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *next                   = n->moved_parts[sub[0] + depth + 1]
-            var        nc:   unsafe *ClassDecl = &null
-            if next->semantic_dc != &null && unwrap!(next->semantic_dc)->dc_owner != &null {
-                nc = dyn_cast<ClassDecl>(unwrap!(next->semantic_dc)->dc_owner)
+            var *next?             = n->moved_parts[sub[0] + depth + 1]
+            var nc:    *ClassDecl? = null
+            if unwrap!(next)->semantic_dc != &null && unwrap!(next->semantic_dc)->dc_owner != &null {
+                nc = dyn_cast_if_present<ClassDecl>(unwrap!(next->semantic_dc)->dc_owner)
             }
 
             if nc == &null {
@@ -390,7 +391,7 @@ extend EmitIR {
                 )
             }
 
-            s += self._residual_of(nc, at, n, sub, depth + 1)
+            s += self._residual_of(unwrap!(nc), at, n, sub, depth + 1)
         }
 
         if matched != starts.size() {
@@ -446,7 +447,7 @@ extend EmitIR {
     prot fn _disarm_site(self, n: *TypeCastExpr) {
         // A move out of a parameter its body consumes: the guard's flag
         // is cleared with the move, as a flagged local's is.
-        var unsafe *pd = dyn_cast<ParamDecl>(n->disarms)
+        var *pd? = dyn_cast_if_present<ParamDecl>(n->disarms)
         if pd != &null {
             if !self._param_guarded(self._cur_fn, pd) {
                 self._cast(n)
@@ -490,7 +491,7 @@ extend EmitIR {
 
     /// `p`, a parameter of `f`, has a guard in `f`'s body: the body
     /// consumes it (ParamOwner::Consumed) and C++ passes it as `T&&`.
-    priv fn _param_guarded(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
+    priv fn _param_guarded(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
         return f != &null
             && p != &null
             && p->owner == ParamOwner::Consumed
@@ -502,16 +503,16 @@ extend EmitIR {
     /// cleared `live`, the guard moves the value into a temporary and
     /// destroys that, so the caller's object is moved-from on every path
     /// out of the body (Compiler/Spec/Ownership.md#by-value-parameters).
-    prot fn _param_guards(self, f: unsafe *FunctionDecl, at: SourceRange) {
+    prot fn _param_guards(self, f: *FunctionDecl, at: SourceRange) {
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if !self._param_guarded(f, p) {
                 continue
             }
 
             var nm = self._spell.tok_name(
                 p->name,
-                Speller::fid_of(unsafe (f as unsafe *Decl)),
+                Speller::fid_of(unsafe (f as *Decl)),
             )
 
             self._cg->sink->spell(
@@ -618,7 +619,7 @@ extend EmitIR {
     /// `[const|static|constexpr] TYPE name [= init]`; no trailing `;`.
     /// After X `type_` is never null on a checked tree; `auto` is the
     /// pre-X fallback and is a bug if it ever prints for real code.
-    prot fn _var_decl(self, n: unsafe *VariableDecl) {
+    prot fn _var_decl(self, n: *VariableDecl) {
         if n->kind == DeclKind::RecoveryDecl {
             self._ice(n->range, "EmitIR: poisoned VariableDecl reached codegen")
         }
@@ -641,7 +642,7 @@ extend EmitIR {
                 ) + ">",
             )
 
-            self._local_ref(unsafe (n as unsafe *Decl), n->name)
+            self._local_ref(unsafe (n as *Decl), n->name)
             return
         }
 
@@ -660,7 +661,7 @@ extend EmitIR {
                 if (n->place_ref) => ("auto&&") else => "auto",
             )
 
-            self._local_ref(unsafe (n as unsafe *Decl), n->name)
+            self._local_ref(unsafe (n as *Decl), n->name)
             self._cg->sink->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
             self._cg->sink->spell(n->name.range, ")")
@@ -678,7 +679,7 @@ extend EmitIR {
                 ) + ">",
             )
 
-            self._local_ref(unsafe (n as unsafe *Decl), n->name)
+            self._local_ref(unsafe (n as *Decl), n->name)
             self._cg->sink->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
             self._cg->sink->spell(n->name.range, ")")
@@ -744,7 +745,7 @@ extend EmitIR {
             && canon_unqual(cast<PointerType>(c)->pointee)->kind == TypeKind::FixedArrayType
         if c != &null && (c->kind == TypeKind::FixedArrayType || ptr_to_array) {
             // `T name[N]`: the name sits inside the declarator.
-            var nm = self._local_name(unsafe (n as unsafe *Decl))
+            var nm = self._local_name(unsafe (n as *Decl))
             var ds = if (ptr_const) => (self._spell.const_decl(n->type_, nm))
                      else => self._spell.decl(n->type_, nm)
             self._cg->sink->spell(n->name.range, ds)
@@ -775,7 +776,7 @@ extend EmitIR {
                 self._cg->sink->kw_const(n->name)
             }
 
-            self._local_ref(unsafe (n as unsafe *Decl), n->name)
+            self._local_ref(unsafe (n as *Decl), n->name)
         }
 
         self._var_init(n, c)
@@ -789,13 +790,13 @@ extend EmitIR {
     /// skips function-scope records), Speller names it by leaf, and every
     /// member is public: Kairo visibility is AccessCheck's. Only the shape
     /// the lowering mints is accepted: plain fields and one `op delete`.
-    priv fn _local_record(self, n: unsafe *StructDecl) {
-        var unsafe *d = unsafe (n as unsafe *Decl)
-        var        at = Speller::at(d)
-        var        nm = self._spell.leaf(d)
+    priv fn _local_record(self, n: *StructDecl) {
+        var *d = unsafe (n as *Decl)
+        var at = Speller::at(d)
+        var nm = self._spell.leaf(d)
         self._cg->sink->spell(at, "struct " + nm + " {")
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *f = n->fields[i]
+            var *f = n->fields[i]
             if f == &null {
                 continue
             }
@@ -814,7 +815,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < n->methods.size(); ++i {
-            var unsafe *m = n->methods[i]
+            var *m = n->methods[i]
             if m == &null {
                 continue
             }
@@ -838,7 +839,7 @@ extend EmitIR {
 
     /// `= init` for a variable whose declarator is already out; `c` is its
     /// unqualified canonical, or null.
-    priv fn _var_init(self, n: unsafe *VariableDecl, c: unsafe *Type) {
+    priv fn _var_init(self, n: *VariableDecl, c: unsafe *Type) {
         // `var x: T` is default-constructed (InitCheck proved T has one):
         // `T x{}` value-initializes: a number or pointer to zero, an array
         // element-wise, a record through its default constructor. A bare
@@ -864,8 +865,8 @@ extend EmitIR {
     /// agree and a `const` keeps the external linkage that prior `extern`
     /// gave it. Definitions come in source order, which is C++'s dynamic
     /// initialization order within a TU: `B = A + 1` after `A` sees it set.
-    prot fn _global_var(self, n: unsafe *VariableDecl) {
-        if self._in_pch(unsafe (n as unsafe *Decl)) { // an eval binding the PCH defines.
+    prot fn _global_var(self, n: *VariableDecl) {
+        if self._in_pch(unsafe (n as *Decl)) { // an eval binding the PCH defines.
             return
         }
 
@@ -876,9 +877,9 @@ extend EmitIR {
             )
         }
 
-        var unsafe *d   = unsafe (n as unsafe *Decl)
-        var        at   = Speller::at(d)
-        var        wrap = self._open_ns(d, at)
+        var *d   = unsafe (n as *Decl)
+        var at   = Speller::at(d)
+        var wrap = self._open_ns(d, at)
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.
@@ -888,7 +889,7 @@ extend EmitIR {
             c = canon_unqual(n->type_->canonical)
         }
 
-        var unsafe *saved = self._cur_global
+        var *saved? = self._cur_global
         self._cur_global = n
         // An initializer that reaches a private member is checked by C++ in
         // the variable's context, which no record can befriend: it becomes
@@ -938,9 +939,9 @@ extend EmitIR {
     /// of the same name (VariableDecl::rebind) a name of its own, so C++
     /// neither sees a redefinition nor reads the new binding in the
     /// initializer that still names the old one.
-    prot fn _local_name(self, d: unsafe *Decl) -> string {
-        var nm = self._spell.tok_name(decl_name_tok(d), self._owning_fid())
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+    prot fn _local_name(self, d: *Decl?) -> string {
+        var nm  = self._spell.tok_name(decl_name_tok(d), self._owning_fid())
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
         if v != &null && v->rebind > 0 {
             return LowerTargets::rebound_local(nm, v->rebind)
         }
@@ -949,8 +950,8 @@ extend EmitIR {
     }
 
     /// `t`, a declaration or use of local `d`, spelled as _local_name.
-    prot fn _local_ref(self, d: unsafe *Decl, t: Token) {
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+    prot fn _local_ref(self, d: *Decl?, t: Token) {
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
         if v == &null || v->rebind == 0 {
             self._name(t)
             return

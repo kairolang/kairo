@@ -74,7 +74,7 @@ pub class NamedIdentExpr derives Expr {
     ///   failure:         both null, node poisoned, one diagnostic (N(b)).
     /// One-writer rule: N writes these; inference promotes cell -> decl;
     /// nobody else touches them.
-    pub var resolved_decl:  unsafe *Decl         = &null
+    pub var resolved_decl:  *Decl?               = null
     pub var candidate_cell: unsafe *OverloadCell = &null
 
     /// The EnumVariantDecl this name builds: a payload-less ADT variant named
@@ -82,7 +82,7 @@ pub class NamedIdentExpr derives Expr {
     /// everywhere else, a plain enum's variant included: that is the value
     /// `resolved_decl` already names. One writer: X (ControlTyping); read
     /// through variant_decl_of (Expressions.k).
-    pub var variant_decl: unsafe *Decl = &null
+    pub var variant_decl: *Decl? = null
 
     /// A narrowed read (Compiler/Spec/Nullables.md#narrowed-reads): this use names a `T?` place the
     /// nullness analysis proved non-null where the value is needed, so it
@@ -235,7 +235,7 @@ pub class ChainExpr derives Expr {
         pub var resolved_type: unsafe *Type
 
         /// resolved declaration this step refers to. set by sema, null before.
-        pub var resolved_decl: unsafe *Decl
+        pub var resolved_decl: *Decl?
 
         /// deferred overload set for this step: points INTO the frozen
         /// SymbolTable when overload resolution needs type info to pick.
@@ -277,7 +277,7 @@ pub class ChainExpr derives Expr {
         /// `hop_conv` with a `hop_type` is a fixed array's member found on
         /// its slice view, `hop_type` (TypeUtil::array_view): the view is
         /// written around the receiver instead of a conversion.
-        pub var hop_conv: unsafe *Decl = &null
+        pub var hop_conv: *Decl?       = null
         pub var hop_type: unsafe *Type = &null
 
         pub fn is_operator(self) -> bool {
@@ -302,7 +302,7 @@ pub class ChainExpr derives Expr {
     /// Null for a head (`Shape::Rect` before its braces) and for a plain
     /// enum's variant, which is the value it names. One writer: X
     /// (ControlTyping); read through variant_decl_of (Expressions.k).
-    pub var variant_decl: unsafe *Decl = &null
+    pub var variant_decl: *Decl? = null
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, base: *Expr?) -> *ChainExpr {
         var *node = unsafe (ctx->alloc<ChainExpr>() as *ChainExpr)
@@ -953,8 +953,8 @@ pub class FloatingLiteralExpr derives Expr {
 pub struct FormatHole {
     pub var kind:    FormatKind ///< the put_* row; never None.
     pub var spec:    u64 ///< packed; 0 = defaults (fmt_pack_spec).
-    pub var put:     unsafe *Decl ///< FmtBuf::put_<kind>, bound by X.
-    pub var conv:    unsafe *Decl ///< the `repr` / `op as -> string` applied first, or null.
+    pub var put:     *Decl? ///< FmtBuf::put_<kind>, bound by X.
+    pub var conv:    *Decl? ///< the `repr` / `op as -> string` applied first, or null.
     pub var cast_to: unsafe *Type ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
     pub var by_addr: bool ///< Ptr with no pointer: the value's ADDRESS is printed.
     /// `put` is the VALUE's method, called `v.put(&buf, spec)`: f256 / f512,
@@ -991,12 +991,12 @@ pub class StringLiteralExpr derives Expr {
     pub var imm:         unsafe *Immediate::StringData = &null ///< pointer to the immediate table entry
 
     /// Written by X (LiteralTyping), read by the lowerings; nobody else.
-    pub var string_ctor: unsafe *Decl           = &null ///< string(data, len, cp_len). Every literal but a byte string.
-    pub var bytes_ctor:  unsafe *Decl           = &null ///< Slice(data, len).           Byte strings.
-    pub var fmt_ctor:    unsafe *Decl           = &null ///< FmtBuf(cap).            Format literals.
-    pub var fmt_text:    unsafe *Decl           = &null ///< FmtBuf::text.
-    pub var fmt_finish:  unsafe *Decl           = &null ///< FmtBuf::finish.
-    pub var fmt_len:     unsafe *Decl           = &null ///< string::length, the method (the capacity sum calls it).
+    pub var string_ctor: *Decl?                 = null ///< string(data, len, cp_len). Every literal but a byte string.
+    pub var bytes_ctor:  *Decl?                 = null ///< Slice(data, len).           Byte strings.
+    pub var fmt_ctor:    *Decl?                 = null ///< FmtBuf(cap).            Format literals.
+    pub var fmt_text:    *Decl?                 = null ///< FmtBuf::text.
+    pub var fmt_finish:  *Decl?                 = null ///< FmtBuf::finish.
+    pub var fmt_len:     *Decl?                 = null ///< string::length, the method (the capacity sum calls it).
     pub var fmt_holes:   FrozenList<FormatHole>
     /// C++ reads this literal at compile time (Compiler/Spec/Eval.md#strings-at-compile-time): it stands in an
     /// eval context, or in an argument of an eval call made from run-time
@@ -1018,7 +1018,7 @@ pub class StringLiteralExpr derives Expr {
     /// The imported C++ `operator""_x` a suffixed literal (`"hi"_x`) calls:
     /// written by LiteralTyping, read by StringLowering, which makes the
     /// literal that call. Null for a plain literal.
-    pub var udl_op: unsafe *Decl = &null
+    pub var udl_op: *Decl? = null
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,

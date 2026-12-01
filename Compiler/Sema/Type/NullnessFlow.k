@@ -141,6 +141,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -365,8 +366,8 @@ pub enum NullWhy derives u8 {
 /// `*const` parameter), any call may write through it, and so may any
 /// write the analysis cannot place (`*p = ...`).
 pub struct NullEscape {
-    var node:  *Expr?         = null
-    var place: [unsafe *Decl]
+    var node:  *Expr?      = null
+    var place: [*Decl]
     var at:    SourceRange
 }
 
@@ -378,11 +379,11 @@ extend NullEscape impl Copyable {
 
 /// One fact: `place` holds `state` here.
 pub struct NullFact {
-    var place:  [unsafe *Decl]
-    var state:  Nullness       = Nullness::Maybe
-    var why:    NullWhy        = NullWhy::None
+    var place:  [*Decl]
+    var state:  Nullness    = Nullness::Maybe
+    var why:    NullWhy     = NullWhy::None
     var at:     SourceRange
-    var global: bool           = false
+    var global: bool        = false
 }
 
 extend NullFact impl Copyable {
@@ -453,7 +454,7 @@ extend NullHeld impl Copyable {
 /// `a? && y`, where `a` is Maybe. Parenthesizing `y || z` puts z on the
 /// checked path (4.1).
 pub struct NullTrap {
-    var place:    [unsafe *Decl]
+    var place:    [*Decl]
     var open_at:  SourceLocation ///< the start of y.
     var close_at: SourceLocation ///< the end of z.
     var held:     [NullHeld]
@@ -481,8 +482,8 @@ pub struct NullNote {
 /// carries `{x}`; `var clear = fn ()|*x| { ... }` carries `{x}`; a copy
 /// carries what its source does. A `*const` one carries nothing.
 pub struct NullCarrier {
-    var decl:   unsafe *Decl     = &null
-    var places: [[unsafe *Decl]]
+    var decl:   *Decl?    = null
+    var places: [[*Decl]]
 }
 
 extend NullCarrier impl Copyable {
@@ -495,8 +496,8 @@ extend NullCarrier impl Copyable {
 /// carrier carries (none: storage no place is under); else anywhere a
 /// pointer escaped to.
 pub struct NullThrough {
-    var known:  bool             = false
-    var places: [[unsafe *Decl]]
+    var known:  bool      = false
+    var places: [[*Decl]]
 }
 
 extend NullThrough impl Copyable {
@@ -539,7 +540,7 @@ extend NullLoop impl Copyable {
 }
 
 /// `a` and `b` name the same place.
-pub fn null_place_eq(a: unsafe *[unsafe *Decl], b: unsafe *[unsafe *Decl]) -> bool {
+pub fn null_place_eq(a: unsafe *[*Decl], b: unsafe *[*Decl]) -> bool {
     if a->size() != b->size() {
         return false
     }
@@ -554,7 +555,7 @@ pub fn null_place_eq(a: unsafe *[unsafe *Decl], b: unsafe *[unsafe *Decl]) -> bo
 }
 
 /// `p` is `root` or a path under it.
-pub fn null_place_under(const p: [unsafe *Decl], const root: [unsafe *Decl]) -> bool {
+pub fn null_place_under(const p: [*Decl], const root: [*Decl]) -> bool {
     if p.size() < root.size() {
         return false
     }
@@ -578,7 +579,7 @@ pub fn null_join_state(a: Nullness, b: Nullness) -> Nullness {
 }
 
 /// The index of `place`'s fact in `env`, or -1.
-pub fn null_env_find(env: unsafe *NullEnv, place: unsafe *[unsafe *Decl]) -> i64 {
+pub fn null_env_find(env: unsafe *NullEnv, place: unsafe *[*Decl]) -> i64 {
     for var i: usize = 0; i < env->facts.size(); ++i {
         if null_place_eq(unsafe &env->facts[i].place, place) {
             return i as i64
@@ -602,7 +603,7 @@ pub fn null_env_put(env: unsafe *NullEnv, f: NullFact) {
 
 /// Drop the fact of `place` and of every path under it: what an
 /// assignment to `place` does to them before it sets its own.
-pub fn null_env_kill_under(env: unsafe *NullEnv, place: unsafe *[unsafe *Decl]) {
+pub fn null_env_kill_under(env: unsafe *NullEnv, place: unsafe *[*Decl]) {
     var keep: [NullFact]
     for var i: usize = 0; i < env->facts.size(); ++i {
         if !null_place_under(env->facts[i].place, *place) {
@@ -618,7 +619,7 @@ pub fn null_env_kill_under(env: unsafe *NullEnv, place: unsafe *[unsafe *Decl]) 
 /// write the analysis cannot see the value of does (3.4). The facts are
 /// kept, Maybe, so the access error can say what ended the check.
 pub fn null_env_weaken_under(env:    *NullEnv,
-                             place:  unsafe *[unsafe *Decl],
+                             place:  unsafe *[*Decl],
                              strict: bool,
                              why:    NullWhy,
                              at:     SourceRange) {
@@ -699,7 +700,7 @@ pub fn null_env_join(a: unsafe *NullEnv, b: unsafe *NullEnv) -> NullEnv {
 
 /// `d` is a global or a static: a VariableDecl outside every function
 /// body, or one declared `static` in one. Any call may write it (3.8).
-pub fn null_flow_is_global(d: unsafe *Decl) -> bool {
+pub fn null_flow_is_global(d: *Decl?) -> bool {
     if d == &null {
         return false
     }
@@ -736,7 +737,7 @@ pub fn null_flow_is_global(d: unsafe *Decl) -> bool {
 /// `.` / `->` chains and subscripts; null when `e` names none (a call, a
 /// dereference). Used only for the conservative "this root may be written
 /// somewhere" scans.
-pub fn null_root_decl(e: *Expr?) -> unsafe *Decl {
+pub fn null_root_decl(e: *Expr?) -> *Decl? {
     var *x? = null_flow_strip_parens(e)
     while x != &null {
         if isa<NamedIdentExpr>(x) {
@@ -769,9 +770,9 @@ pub fn null_root_decl(e: *Expr?) -> unsafe *Decl {
 /// then any number of `.` steps naming instance fields. Syntactic over
 /// bound steps; an unbound step (one the typer has not reached yet) ends
 /// it, and so does a capture the typer has not marked yet (capture_ptr).
-pub fn null_place_of(e: *Expr?) -> [unsafe *Decl] {
-    var out: [unsafe *Decl]
-    var *x?                 = null_flow_strip_parens(e)
+pub fn null_place_of(e: *Expr?) -> [*Decl] {
+    var out: [*Decl]
+    var *x?          = null_flow_strip_parens(e)
     if x == &null {
         return out
     }
@@ -782,7 +783,7 @@ pub fn null_place_of(e: *Expr?) -> [unsafe *Decl] {
             return out
         }
 
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
             out.push(d)
         }
@@ -806,7 +807,7 @@ pub fn null_place_of(e: *Expr?) -> [unsafe *Decl] {
             return out
         }
 
-        var unsafe *d = on->resolved_decl
+        var *d? = on->resolved_decl
         if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
             out.push(d)
         }
@@ -827,8 +828,8 @@ pub fn null_place_of(e: *Expr?) -> [unsafe *Decl] {
 }
 
 /// The place `c.base` + steps 0..=`upto` names, or an empty one.
-pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [unsafe *Decl] {
-    var out: [unsafe *Decl]
+pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [*Decl] {
+    var out: [*Decl]
     if c->base == &null || upto >= c->steps.size() {
         return out
     }
@@ -847,7 +848,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [unsafe *Decl] {
             return []
         }
 
-        var unsafe *d = st->resolved_decl
+        var *d? = st->resolved_decl
         if d == &null || (!isa<FieldDecl>(d)) || cast<FieldDecl>(d)->is_static() {
             return []
         }
@@ -859,7 +860,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [unsafe *Decl] {
 }
 
 /// `into` with every place of `from` it does not hold yet.
-pub fn null_places_union(into: unsafe *[[unsafe *Decl]], from: unsafe *[[unsafe *Decl]]) {
+pub fn null_places_union(into: unsafe *[[*Decl]], from: unsafe *[[*Decl]]) {
     for var i: usize = 0; i < from->size(); ++i {
         var dup = false
         for var j: usize = 0; j < into->size(); ++j {
@@ -876,7 +877,7 @@ pub fn null_places_union(into: unsafe *[[unsafe *Decl]], from: unsafe *[[unsafe 
 }
 
 /// The carrier of `d` in `list`, or -1.
-pub fn null_carrier_find(const list: [NullCarrier], d: unsafe *Decl) -> i64 {
+pub fn null_carrier_find(const list: [NullCarrier], d: *Decl?) -> i64 {
     if d == &null {
         return -1
     }
@@ -892,7 +893,7 @@ pub fn null_carrier_find(const list: [NullCarrier], d: unsafe *Decl) -> i64 {
 
 /// `d` is a local or a parameter (not a global or static): a carrier can
 /// only be one, since anything else is reachable from any call.
-pub fn null_flow_is_local(d: unsafe *Decl) -> bool {
+pub fn null_flow_is_local(d: *Decl?) -> bool {
     if d == &null || (!isa<VariableDecl>(d)) && !isa<ParamDecl>(d) {
         return false
     }
@@ -904,8 +905,8 @@ pub fn null_flow_is_local(d: unsafe *Decl) -> bool {
 /// by non-const pointer (named, or every outer local it names under `|*|`)
 /// and what each carrier it captures by copy carries (`carriers`).
 pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
-                           carriers: unsafe *[NullCarrier]) -> [[unsafe *Decl]] {
-    var out: [[unsafe *Decl]]
+                           carriers: unsafe *[NullCarrier]) -> [[*Decl]] {
+    var out: [[*Decl]]
     if c == &null {
         return out
     }
@@ -925,7 +926,7 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
         }
 
         named = true
-        var unsafe *d = unwrap!(cap->name)->resolved_decl
+        var *d? = unwrap!(cap->name)->resolved_decl
         if !null_flow_is_local(d) {
             continue
         }
@@ -935,9 +936,9 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
                 continue
             }
 
-            var p: [unsafe *Decl]
-            p.push(d)
-            var one: [[unsafe *Decl]]
+            var p: [*Decl]
+            p.push(unwrap!(d))
+            var one: [[*Decl]]
             one.push(p)
             null_places_union(unsafe &out, unsafe &one)
             continue
@@ -965,7 +966,7 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
         }
 
         for var i: usize = 0; i < fv.free.size(); ++i {
-            var unsafe *d = fv.free[i]
+            var *d = fv.free[i]
             if !null_flow_is_local(d) {
                 continue
             }
@@ -975,9 +976,9 @@ pub fn null_closure_places(c:        *Expressions::ClosureExpr?,
                     continue
                 }
 
-                var p: [unsafe *Decl]
+                var p: [*Decl]
                 p.push(d)
-                var one: [[unsafe *Decl]]
+                var one: [[*Decl]]
                 one.push(p)
                 null_places_union(unsafe &out, unsafe &one)
                 continue
@@ -1076,23 +1077,23 @@ pub fn null_scan_is_scalar(t: unsafe *Type) -> bool {
 }
 
 /// The declared type of the decl `d` names, if it is known yet.
-pub fn null_scan_decl_type(d: unsafe *Decl) -> unsafe *Type {
+pub fn null_scan_decl_type(d: *Decl?) -> unsafe *Type {
     if d == &null {
         return &null
     }
 
     if isa<VariableDecl>(d) {
-        var unsafe *v = cast<VariableDecl>(d)
+        var *v = cast<VariableDecl>(d)
         return if (v->type_ != &null) => (v->type_->canonical) else => &null
     }
 
     if isa<ParamDecl>(d) {
-        var unsafe *p = cast<ParamDecl>(d)
+        var *p = cast<ParamDecl>(d)
         return if (p->type_ != &null) => (p->type_->canonical) else => &null
     }
 
     if isa<FieldDecl>(d) {
-        var unsafe *f = cast<FieldDecl>(d)
+        var *f = cast<FieldDecl>(d)
         return if (f->type_ != &null) => (f->type_->canonical) else => &null
     }
 
@@ -1101,12 +1102,12 @@ pub fn null_scan_decl_type(d: unsafe *Decl) -> unsafe *Type {
 
 /// `f` is known to return no nullable: a declared, non-dependent,
 /// non-nullable return type (a block body with none returns nothing).
-pub fn null_scan_returns_value(d: unsafe *Decl) -> bool {
+pub fn null_scan_returns_value(d: *Decl?) -> bool {
     if d == &null || !isa<FunctionDecl>(d) {
         return false
     }
 
-    var unsafe *f = cast<FunctionDecl>(d)
+    var *f = cast<FunctionDecl>(d)
     if f->return_type == &null {
         return f->body_kind != FnBodyKind::Expr
     }
@@ -1135,12 +1136,12 @@ pub fn null_scan_cell_returns_value(cell: unsafe *OverloadCell) -> bool {
 }
 
 /// `d` is a function with no `@inout` parameter.
-pub fn null_scan_no_inout(d: unsafe *Decl) -> bool {
+pub fn null_scan_no_inout(d: *Decl?) -> bool {
     if d == &null || !isa<FunctionDecl>(d) {
         return false
     }
 
-    var unsafe *f = cast<FunctionDecl>(d)
+    var *f = cast<FunctionDecl>(d)
     for var i: usize = 0; i < f->params.size(); ++i {
         if f->params[i] != &null && f->params[i]->mode == ParamMode::Inout {
             return false
@@ -1165,12 +1166,12 @@ pub fn null_scan_cell_no_inout(cell: unsafe *OverloadCell) -> bool {
 }
 
 /// `d` is a method taking a `const self`.
-pub fn null_scan_const_method(d: unsafe *Decl) -> bool {
+pub fn null_scan_const_method(d: *Decl?) -> bool {
     if d == &null || !isa<FunctionDecl>(d) {
         return false
     }
 
-    var unsafe *f = cast<FunctionDecl>(d)
+    var *f = cast<FunctionDecl>(d)
     if !f->is_method() {
         return false
     }
@@ -1325,13 +1326,13 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
         if isa<NamedIdentExpr>(callee) {
             var *id = cast<NamedIdentExpr>(callee)
             if id->resolved_decl != &null {
-                var unsafe *d = id->resolved_decl
-                if isa<FunctionDecl>(d) {
+                var *d? = id->resolved_decl
+                if isa_and_present<FunctionDecl>(d) {
                     return null_scan_returns_value(d)
                 }
 
                 // A record's name called is its constructor.
-                return isa<StructDecl>(d) || isa<ClassDecl>(d)
+                return isa_and_present<StructDecl>(d) || isa_and_present<ClassDecl>(d)
             }
 
             return null_scan_cell_returns_value(id->candidate_cell)
@@ -1350,12 +1351,12 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
 
             var unsafe *st = c->steps.get(c->steps.size() - 1)
             if st->resolved_decl != &null {
-                var unsafe *d = st->resolved_decl
-                if isa<FunctionDecl>(d) {
+                var *d? = st->resolved_decl
+                if isa_and_present<FunctionDecl>(d) {
                     return null_scan_returns_value(d)
                 }
 
-                return isa<StructDecl>(d) || isa<ClassDecl>(d)
+                return isa_and_present<StructDecl>(d) || isa_and_present<ClassDecl>(d)
             }
 
             return null_scan_cell_returns_value(st->candidate_cell)
@@ -1389,13 +1390,13 @@ pub fn mode_marker_like(e: *Expr?) -> *Expr? {
 
 /// The function `d` takes its argument `i` `@inout` (`recv`: called
 /// through a receiver, so a method's `self` is no argument).
-pub fn null_scan_inout_at(d: unsafe *Decl, i: usize, recv: bool) -> bool {
+pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
     if d == &null || !isa<FunctionDecl>(d) {
         return false
     }
 
-    var unsafe *f = cast<FunctionDecl>(d)
-    var        k  = i
+    var *f = cast<FunctionDecl>(d)
+    var k  = i
     if recv && f->is_method() {
         k = k + 1
     }
@@ -1404,7 +1405,7 @@ pub fn null_scan_inout_at(d: unsafe *Decl, i: usize, recv: bool) -> bool {
         return false
     }
 
-    var unsafe *p = f->params[k]
+    var *p = f->params[k]
     return p != &null && p->mode == ParamMode::Inout && !p->is_pack
 }
 
@@ -1429,7 +1430,7 @@ pub fn null_scan_inout_at(d: unsafe *Decl, i: usize, recv: bool) -> bool {
 /// written, and a by-pointer capture is followed elsewhere.
 pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     pub var sc:    *SemaContext
-    pub var cands: [[unsafe *Decl]]
+    pub var cands: [[*Decl]]
     pub var st:    NullScanState
     pub var loops: [NullScanLoop]
     /// > 0: inside a part whose order is not followed; an effect adds to
@@ -1560,7 +1561,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `q = rhs`: `q` itself takes the value, every path under it is lost.
-    priv fn _write(self, q: unsafe *[unsafe *Decl], value: bool, at: SourceRange) {
+    priv fn _write(self, q: unsafe *[*Decl], value: bool, at: SourceRange) {
         for var i: usize = 0; i < self.cands.size(); ++i {
             var *p = &self.cands[i]
             if !null_place_under(*p, *q) {
@@ -1581,7 +1582,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// `q` and every path under it (only those strictly under it, when
     /// `strict`) may hold anything.
-    priv fn _lose(self, q: unsafe *[unsafe *Decl], strict: bool, at: SourceRange) {
+    priv fn _lose(self, q: unsafe *[*Decl], strict: bool, at: SourceRange) {
         if q->size() == 0 {
             return
         }
@@ -1601,7 +1602,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// Every place of `set` may hold anything, and stays so at the head.
-    priv fn _lose_sticky(self, @inout set: [[unsafe *Decl]], at: SourceRange) {
+    priv fn _lose_sticky(self, @inout set: [[*Decl]], at: SourceRange) {
         for var j: usize = 0; j < set.size(); ++j {
             var unsafe *q = unsafe &(set)[j]
             for var i: usize = 0; i < self.cands.size(); ++i {
@@ -1615,14 +1616,14 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
     }
 
-    priv fn _lose_set(self, @inout set: [[unsafe *Decl]], at: SourceRange) {
+    priv fn _lose_set(self, @inout set: [[*Decl]], at: SourceRange) {
         for var j: usize = 0; j < set.size(); ++j {
             self._lose(unsafe &(set)[j], false, at)
         }
     }
 
     /// The places `d` carries, if it is a carrier.
-    priv fn _carried(self, d: unsafe *Decl) -> [[unsafe *Decl]] {
+    priv fn _carried(self, d: *Decl?) -> [[*Decl]] {
         var k = null_carrier_find(self.carriers, d)
         if k < 0 {
             return []
@@ -1633,8 +1634,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// Every place any carrier carries: what a call through a function
     /// value the scan cannot follow may write.
-    priv fn _all_carried(self) -> [[unsafe *Decl]] {
-        var out: [[unsafe *Decl]]
+    priv fn _all_carried(self) -> [[*Decl]] {
+        var out: [[*Decl]]
         for var i: usize = 0; i < self.carriers.size(); ++i {
             null_places_union(unsafe &out, unsafe &self.carriers[i].places)
         }
@@ -1644,9 +1645,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
 
     /// The places the value `e` carries, read before typing: `&place`, a
     /// carrier's name, a closure.
-    priv fn _carry_of(self, e: *Expr?) -> [[unsafe *Decl]] {
-        var out: [[unsafe *Decl]]
-        var *x?                   = null_flow_strip_parens(e)
+    priv fn _carry_of(self, e: *Expr?) -> [[*Decl]] {
+        var out: [[*Decl]]
+        var *x?            = null_flow_strip_parens(e)
         if x == &null {
             return out
         }
@@ -1685,7 +1686,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     /// `d` now (also) holds what `value` carries.
-    priv fn _carry_into(self, d: unsafe *Decl, value: *Expr?) {
+    priv fn _carry_into(self, d: *Decl, value: *Expr?) {
         if !null_flow_is_local(d) {
             return
         }
@@ -1771,9 +1772,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         if q.size() == 0 {
             // A step not bound yet: the whole root may be the target; and a
             // write through a carrier (`*p = v`) lands in what it carries.
-            var unsafe *d = null_root_decl(n->lhs)
+            var *d? = null_root_decl(n->lhs)
             if d != &null && (isa<VariableDecl>(d) || isa<ParamDecl>(d)) {
-                var r: [unsafe *Decl]
+                var r: [*Decl]
                 r.push(d)
                 self._lose(unsafe &r, false, n->range)
                 var cs = self._carried(d)
@@ -1802,7 +1803,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             // `@inout` marker (visit_call_expr skips those).
             var q = null_place_of(n->operand)
             if q.size() > 0 {
-                var one: [[unsafe *Decl]]
+                var one: [[*Decl]]
                 one.push(q)
                 self._lose_sticky(&one, n->range)
             }
@@ -1932,7 +1933,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         // Calling a carrier writes what it carries; calling a function value
         // the scan cannot follow may write what any carrier does.
         if callee != &null && isa<NamedIdentExpr>(callee) {
-            var unsafe *cd = cast<NamedIdentExpr>(callee)->resolved_decl
+            var *cd? = cast<NamedIdentExpr>(callee)->resolved_decl
             if null_carrier_find(self.carriers, cd) >= 0 {
                 var cs = self._carried(cd)
                 self._lose_set(&cs, n->range)
@@ -1998,7 +1999,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         var cell: unsafe *OverloadCell = &null
-        var one:  unsafe *Decl         = &null
+        var one:  *Decl?               = null
         var recv                       = false
         if isa<NamedIdentExpr>(callee) {
             one  = cast<NamedIdentExpr>(callee)->resolved_decl
@@ -2041,8 +2042,8 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         if isa<NamedIdentExpr>(callee) {
-            var        *id = cast<NamedIdentExpr>(callee)
-            var unsafe *d  = id->resolved_decl
+            var *id = cast<NamedIdentExpr>(callee)
+            var *d? = id->resolved_decl
             if d == &null {
                 return !null_scan_cell_no_inout(id->candidate_cell)
             }
@@ -2182,9 +2183,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             } case StmtKind::ExpressionStmt {
                 self.scan_expr(cast<Statements::ExpressionStmt>(s)->expr)
             } case StmtKind::DeclStmt {
-                var unsafe *d = cast<Statements::DeclStmt>(s)->decl
+                var *d = cast<Statements::DeclStmt>(s)->decl
                 if d != &null && isa<VariableDecl>(d) {
-                    var unsafe *v = cast<VariableDecl>(d)
+                    var *v = cast<VariableDecl>(d)
                     self.scan_expr(v->init)
                     if v->init != &null {
                         self._carry_into(d, v->init)
@@ -2351,7 +2352,7 @@ pub class NullnessFlow {
     priv var _carriers: [NullCarrier]
     /// closure node -> index in _closure_list: what calling it may write.
     priv var _closure_sets: llvm::DenseMap<u64, u64>
-    priv var _closure_list: [[[unsafe *Decl]]]
+    priv var _closure_list: [[[*Decl]]]
     /// expr -> index in _read_list: the fact its place had where it was written.
     priv var _reads:     llvm::DenseMap<u64, u64>
     priv var _read_list: [NullFact]
@@ -2424,8 +2425,8 @@ pub class NullnessFlow {
                 continue
             }
 
-            var unsafe *d      = f.place[0]
-            var        by_copy = !named && !all_ptr && !c->explicit_no_capture
+            var *d      = f.place[0]
+            var by_copy = !named && !all_ptr && !c->explicit_no_capture
             for var k: usize = 0; k < c->captures.size(); ++k {
                 var unsafe *cap = c->captures.get(k)
                 if cap->name == &null || unwrap!(cap->name)->resolved_decl != d {
@@ -2507,7 +2508,7 @@ pub class NullnessFlow {
 
     /// `place`'s fact here. An address-taken root is never narrowed, and
     /// unreachable code reads every place as NonNull (nothing runs there).
-    fn get(self, place: unsafe *[unsafe *Decl]) -> NullFact {
+    fn get(self, place: unsafe *[*Decl]) -> NullFact {
         var f = NullFact{}
         f.place = (*place).copy()
         if place->size() == 0 {
@@ -2550,7 +2551,7 @@ pub class NullnessFlow {
     /// was passed `@inout`, or a pointer to it was written through. Noted
     /// `why` at `at`. A nullable place with no fact gets a Maybe one, so
     /// the access error names this write rather than the declaration.
-    fn weaken(self, place: unsafe *[unsafe *Decl], why: NullWhy, at: SourceRange) {
+    fn weaken(self, place: unsafe *[*Decl], why: NullWhy, at: SourceRange) {
         if self.env.dead || place->size() == 0 {
             return
         }
@@ -2570,7 +2571,7 @@ pub class NullnessFlow {
     /// Every path strictly under `place` may now hold anything, `place`
     /// itself not: a call took it as mutable `self` (3.4), which can write
     /// its fields but not make the value itself null.
-    fn weaken_inside(self, place: unsafe *[unsafe *Decl], at: SourceRange) {
+    fn weaken_inside(self, place: unsafe *[*Decl], at: SourceRange) {
         if self.env.dead || place->size() == 0 {
             return
         }
@@ -2662,9 +2663,9 @@ pub class NullnessFlow {
             return
         }
 
-        var        k                     = callee->steps.size()
-        var unsafe *last                 = callee->steps.get(k - 1)
-        var        place: [unsafe *Decl]
+        var        k              = callee->steps.size()
+        var unsafe *last          = callee->steps.get(k - 1)
+        var        place: [*Decl]
         if last->access_kind == ChainExpr::AccessKind::Dot {
             place = if (k == 1) => (null_place_of(callee->base))
                     else => null_chain_place(callee, k - 2)
@@ -2703,9 +2704,9 @@ pub class NullnessFlow {
     /// The places the typed value `e` carries: `&place` (unless it is a
     /// `*const`), a carrier's name, a closure that captures by pointer, the
     /// arms of an if-expression, a cast's operand.
-    fn carry_of(self, e: *Expr?) -> [[unsafe *Decl]] {
-        var out: [[unsafe *Decl]]
-        var *x?                   = null_flow_strip_parens(e)
+    fn carry_of(self, e: *Expr?) -> [[*Decl]] {
+        var out: [[*Decl]]
+        var *x?            = null_flow_strip_parens(e)
         if x == &null {
             return out
         }
@@ -2772,7 +2773,7 @@ pub class NullnessFlow {
         return out
     }
 
-    priv fn _carried(self, d: unsafe *Decl) -> [[unsafe *Decl]] {
+    priv fn _carried(self, d: *Decl?) -> [[*Decl]] {
         var k = null_carrier_find(self._carriers, d)
         if k < 0 {
             return []
@@ -2781,7 +2782,7 @@ pub class NullnessFlow {
         return self._carriers[k as usize].places.copy()
     }
 
-    priv fn _escape_set(self, node: *Expr, const set: [[unsafe *Decl]], at: SourceRange) {
+    priv fn _escape_set(self, node: *Expr, const set: [[*Decl]], at: SourceRange) {
         for var i: usize = 0; i < set.size(); ++i {
             var esc = NullEscape{}
             esc.node  = node
@@ -2795,7 +2796,7 @@ pub class NullnessFlow {
     /// fresh `&` may (address_taken): until a consumer accounts for it (a
     /// dereference, `->`, a call of it, a copy into a local, a `*const`
     /// parameter), what it carries has escaped.
-    fn note_use(self, n: *Expr, d: unsafe *Decl) {
+    fn note_use(self, n: *Expr, d: *Decl?) {
         var k = null_carrier_find(self._carriers, d)
         if k < 0 {
             return
@@ -2847,7 +2848,7 @@ pub class NullnessFlow {
     /// The local `d` is given `value` (of type `t`): it now also holds
     /// what `value` carries, and the value went no further. A `*const`
     /// local carries nothing.
-    priv fn _carry_into(self, d: unsafe *Decl, value: *Expr?, t: unsafe *Type) {
+    priv fn _carry_into(self, d: *Decl, value: *Expr?, t: unsafe *Type) {
         if !null_flow_is_local(d) || value == &null {
             return
         }
@@ -2996,12 +2997,12 @@ pub class NullnessFlow {
     /// The user operator `fd` ran with `operand` as its receiver (its
     /// left side): a method taking a mutable `self` may write any field of
     /// it, as mutable_self_call.
-    fn operator_call(self, fd: unsafe *Decl, operand: *Expr, at: SourceRange) {
+    fn operator_call(self, fd: *Decl?, operand: *Expr, at: SourceRange) {
         if fd == &null || !isa<FunctionDecl>(fd) {
             return
         }
 
-        var unsafe *f = cast<FunctionDecl>(fd)
+        var *f = cast<FunctionDecl>(fd)
         if !f->is_method() || f->is_const() || f->params[0]->is_const {
             return
         }
@@ -3111,17 +3112,13 @@ pub class NullnessFlow {
     /// `var v ... = init` (or none: a `T?` defaults to null) for a local
     /// whose type is nullable. Globals and statics are never defined here:
     /// each function sees them Maybe (3.8).
-    fn define(self, v: unsafe *VariableDecl) {
+    fn define(self, v: *VariableDecl?) {
         if v == &null || v->is_poisoned() || v->type_ == &null {
             return
         }
 
         // `var p = &x`, `var clear = fn ()|*x| { ... }`: a carrier (3.7).
-        self._carry_into(
-            unsafe (v as unsafe *Decl),
-            v->init,
-            v->type_->canonical,
-        )
+        self._carry_into(unsafe (v as *Decl), v->init, v->type_->canonical)
 
         if !null_flow_type_is_nullable(v->type_->canonical) {
             return
@@ -3542,7 +3539,7 @@ pub class NullnessFlow {
     }
 
     /// The declared type of `place`'s last decl, or null.
-    priv fn _place_type(self, const place: [unsafe *Decl]) -> unsafe *Type {
+    priv fn _place_type(self, const place: [*Decl]) -> unsafe *Type {
         if place.size() == 0 {
             return &null
         }
@@ -3554,7 +3551,7 @@ pub class NullnessFlow {
 
     /// `e`, a use of the nullable `place`, was just typed: remember the
     /// state the place has HERE, for the consumer that may read its value.
-    fn note_read(self, e: *Expr?, place: unsafe *[unsafe *Decl]) {
+    fn note_read(self, e: *Expr?, place: unsafe *[*Decl]) {
         if e == &null || place->size() == 0 {
             return
         }
@@ -3742,7 +3739,7 @@ pub class NullnessFlow {
     /// `a`, `o.cache`, `(*x).cache`: how a place is written. A place rooted
     /// at a pointer capture is the dereference, parenthesized so the
     /// suggested `if (*x)?` tests the value and not the pointer.
-    fn place_name(self, const place: [unsafe *Decl]) -> string {
+    fn place_name(self, const place: [*Decl]) -> string {
         var s = ""
         for var i: usize = 0; i < place.size(); ++i {
             if i > 0 {
@@ -3866,9 +3863,9 @@ pub class NullnessFlow {
             return n
         }
 
-        var unsafe *root = f.place[0]
+        var *root = f.place[0]
         if f.place.size() > 1 {
-            var unsafe *last = f.place[f.place.size() - 1]
+            var *last = f.place[f.place.size() - 1]
             n.at  = last->range.start
             n.msg = f"'{self.tu->decl_name(last)}' is declared nullable here"
             return n
@@ -3901,7 +3898,7 @@ pub class NullnessFlow {
 
     /// The current body is a closure's and `d` is declared outside it: a
     /// capture (closure_declares; a decl from another file is outside too).
-    priv fn _captured(self, d: unsafe *Decl) -> bool {
+    priv fn _captured(self, d: *Decl?) -> bool {
         if self._frames.is_empty() {
             return false
         }
@@ -3918,7 +3915,7 @@ pub class NullnessFlow {
     /// so the place rooted at it is `*x` (null_place_of). The walk is
     /// ExprTyper::_capture_view's: an inner closure that copies an outer
     /// one's pointer capture holds the pointer too.
-    priv fn _ptr_captured(self, d: unsafe *Decl) -> bool {
+    priv fn _ptr_captured(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -3965,7 +3962,7 @@ pub class NullnessFlow {
     /// capture, whose variable anything holding a pointer to it may write
     /// while the closure runs (3.7). Such a fact is `global`: every call
     /// makes it Maybe, and a loop or a `try` drops it at its head.
-    priv fn _shared(self, d: unsafe *Decl) -> bool {
+    priv fn _shared(self, d: *Decl) -> bool {
         return null_flow_is_global(d) || self._ptr_captured(d)
     }
 

@@ -94,8 +94,8 @@ pub class RequiresDesugar {
         // Walk through `module` blocks and the other wrappers (scope_decls).
         // A bound on a generic declared in `module m { }` must be hoisted
         // too, or ConstraintExtraction never sees it.
-        var *items                = &tu->program->items
-        var decls: [unsafe *Decl]
+        var *items         = &tu->program->items
+        var decls: [*Decl]
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Decl {
@@ -108,7 +108,7 @@ pub class RequiresDesugar {
         }
     }
 
-    priv fn _visit_decl(self, d: unsafe *Decl) {
+    priv fn _visit_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
@@ -117,7 +117,7 @@ pub class RequiresDesugar {
         // recurse into the DeclContext members for context-bearing kinds.
         match d->kind {
             case DeclKind::FunctionDecl {
-                var unsafe *n = cast<FunctionDecl>(d)
+                var *n = cast<FunctionDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -125,7 +125,7 @@ pub class RequiresDesugar {
 
                 self._recurse_members(unsafe (n as *FunctionDecl?))
             } case DeclKind::StructDecl {
-                var unsafe *n = cast<StructDecl>(d)
+                var *n = cast<StructDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -134,7 +134,7 @@ pub class RequiresDesugar {
                 self._recurse_members(unsafe (n as *StructDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
-                var unsafe *n = cast<ClassDecl>(d)
+                var *n = cast<ClassDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -143,7 +143,7 @@ pub class RequiresDesugar {
                 self._recurse_members(unsafe (n as *ClassDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
-                var unsafe *n = cast<InterfaceDecl>(d)
+                var *n = cast<InterfaceDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -152,7 +152,7 @@ pub class RequiresDesugar {
                 self._recurse_members(unsafe (n as *InterfaceDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
-                var unsafe *n = cast<EnumDecl>(d)
+                var *n = cast<EnumDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -160,7 +160,7 @@ pub class RequiresDesugar {
 
                 self._recurse_members(unsafe (n as *EnumDecl?))
             } case DeclKind::UnionDecl {
-                var unsafe *n = cast<UnionDecl>(d)
+                var *n = cast<UnionDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -169,7 +169,7 @@ pub class RequiresDesugar {
                 self._recurse_members(unsafe (n as *UnionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
-                var unsafe *n = cast<ExtensionDecl>(d)
+                var *n = cast<ExtensionDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -181,7 +181,7 @@ pub class RequiresDesugar {
                 // Alias bounds are meaningless (no body); still normalized so
                 // the inline lists are uniformly empty. ConstraintExtraction
                 // owns the diagnostic. Aliases carry no DeclContext members.
-                var unsafe *n = cast<TypeAliasDecl>(d)
+                var *n = cast<TypeAliasDecl>(d)
                 self._hoist_bounds(
                     &n->generic_params,
                     unsafe &n->requires_clause,
@@ -194,7 +194,7 @@ pub class RequiresDesugar {
     /// Recurse into a type body's methods. A type body's dc_decls holds only
     /// nested types and visibility-group wrappers; its methods live in the
     /// flat `methods` list (grouped ones included), so they are walked here.
-    priv fn _recurse_methods(self, ms: *FrozenList<unsafe *FunctionDecl>) {
+    priv fn _recurse_methods(self, ms: *FrozenList<*FunctionDecl>) {
         for var i: usize = 0; i < ms->size(); i++ {
             self._visit_decl(*ms->get(i))
         }
@@ -214,7 +214,7 @@ pub class RequiresDesugar {
     /// conjuncts, then clear the inline lists. Conjunction order: existing
     /// requires, then per param derives, then impl.
     priv fn _hoist_bounds(self,
-                          params:   *FrozenList<unsafe *GenericParamDecl>,
+                          params:   *FrozenList<*GenericParamDecl>,
                           req_slot: unsafe *(*Expr?)) {
         if params->is_empty() {
             return
@@ -223,7 +223,7 @@ pub class RequiresDesugar {
         var acc: *Expr? = *req_slot // existing requires (may be null)
 
         for var pi: usize = 0; pi < params->size(); pi++ {
-            var unsafe *gp = *params->get(pi)
+            var *gp = *params->get(pi)
             if gp == &null {
                 continue
             }
@@ -262,7 +262,7 @@ pub class RequiresDesugar {
     /// Build `<param> impl/derives <base>` as a ConstraintExpr, reusing the
     /// param's own name token for the LHS so ranges point at real source.
     priv fn _make_constraint(self,
-                             gp:   unsafe *GenericParamDecl,
+                             gp:   *GenericParamDecl,
                              base: unsafe *Type,
                              opr:  TokenKind) -> *Expr {
         var *lhs = NamedIdentExpr::create(self.ctx, gp->name.range, gp->name)

@@ -85,8 +85,8 @@ import Sema::Type::TypeUtil::TypeUtil
 pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
     pub var  sc:       *SemaContext
     priv var tu:       TypeUtil
-    priv var _en:      unsafe *EnumDecl = &null ///< the Null lang item's pattern.
-    priv var _null_ix: u32              = 0     ///< its payload-less variant's tag.
+    priv var _en:      *EnumDecl?   = null ///< the Null lang item's pattern.
+    priv var _null_ix: u32          = 0    ///< its payload-less variant's tag.
 
     fn NullableTypeLowering(self, sc: *SemaContext) {
         self.sc  = sc
@@ -137,7 +137,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
 
         var found = false
         for var i: usize = 0; i < self._en->variants.size(); ++i {
-            var unsafe *v = self._en->variants[i]
+            var *v = self._en->variants[i]
             if v != &null && v->payload.is_empty() {
                 self._null_ix = (i as u32)
                 found         = true
@@ -214,7 +214,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         var *vi = VariantInitExpr::create(
             self.ctx,
             n->range,
-            self._en,
+            unwrap!(self._en),
             self._null_ix,
         )
 

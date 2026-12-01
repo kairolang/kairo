@@ -64,7 +64,9 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtRole,
@@ -94,7 +96,7 @@ import Sema::Type::TypeUtil::TypeUtil
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 
 /// A method named after the record it is declared in.
-pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
+pub fn base_init_is_ctor(f: *FunctionDecl?) -> bool {
     if f == &null || f->is_operator || !f->is_method() || f->adt_role != AdtRole::None {
         return false
     }
@@ -103,7 +105,7 @@ pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
     if dc == &null
         || !dc->is_type_scope()
         || dc->dc_owner == &null
-        || !isa<ClassDecl>(dc->dc_owner) {
+        || !isa_and_present<ClassDecl>(dc->dc_owner) {
         return false
     }
 
@@ -120,7 +122,7 @@ pub fn base_init_is_ctor(f: unsafe *FunctionDecl) -> bool {
 
 /// The constructor `n` calls BY NAME (`Animal::Animal(self, 4)`), or null.
 /// A construction (`Animal(4)`) names the type and carries ctor_decl.
-pub fn base_init_ctor_of(n: *CallExpr?) -> unsafe *FunctionDecl {
+pub fn base_init_ctor_of(n: *CallExpr?) -> *FunctionDecl? {
     if n == &null || n->ctor_decl != &null {
         return &null
     }
@@ -135,7 +137,7 @@ pub fn base_init_ctor_of(n: *CallExpr?) -> unsafe *FunctionDecl {
         return &null
     }
 
-    var unsafe *f = dyn_cast<FunctionDecl>(st->resolved_decl)
+    var *f? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
     if !base_init_is_ctor(f) {
         return &null
     }
@@ -160,7 +162,7 @@ pub fn base_init_stmt(s: *Stmt) -> *CallExpr? {
 }
 
 /// The record a constructor builds, as its pattern's representative.
-pub fn base_init_owner(f: unsafe *FunctionDecl) -> unsafe *Decl {
+pub fn base_init_owner(f: *FunctionDecl) -> *Decl? {
     var *dc? = f->semantic_dc
     return NameLookup::representative(decl_pattern(unwrap!(dc)->dc_owner))
 }
@@ -171,7 +173,7 @@ pub class BaseInitSelfFind derives RecursiveASTVisitor<BaseInitSelfFind> {
     pub var found: bool        = false
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        var unsafe *p = dyn_cast<ParamDecl>(n->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(n->resolved_decl)
         if p != &null && p->is_self {
             self.found = true
             self.at    = n->range
@@ -208,23 +210,23 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
         if n->is_poisoned()
-            || decl_is_instance(unsafe (n as unsafe *Decl))
-            || decl_is_imported(unsafe (n as unsafe *Decl)) {
+            || decl_is_instance(unsafe (n as *Decl))
+            || decl_is_imported(unsafe (n as *Decl)) {
             return true
         }
 
-        var cname    = self._tu.decl_name(unsafe (n as unsafe *Decl))
+        var cname    = self._tu.decl_name(unsafe (n as *Decl))
         var any_ctor = false
         for var i: usize = 0; i < n->methods.size(); ++i {
-            var unsafe *m = n->methods[i]
+            var *m = n->methods[i]
             if m == &null || m->is_poisoned() || !base_init_is_ctor(m) {
                 continue
             }
 
             any_ctor = true
-            var unsafe *def = m
+            var *def = m
             if !m->has_body() {
-                def = m->definition()
+                def = unsafe (m->definition() as *FunctionDecl)
             }
 
             if def == &null || def->is_poisoned() {
@@ -264,7 +266,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
                 b.first(def->name.range, "base not initialized")
                 var hint = f"'{bname}' is a base here; call one of its constructors first in the body: '{bname}::{self._leaf(e->base)}(self, ...)'"
-                var unsafe *brd = self._tu.default_record(
+                var *brd? = self._tu.default_record(
                     canon_unqual(e->base->canonical),
                 )
 
@@ -333,7 +335,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             return ""
         }
 
-        var unsafe *rd = self._tu.default_record(c)
+        var *rd? = self._tu.default_record(c)
         if rd == &null || !isa<ClassDecl>(rd) || decl_only_forward(rd) {
             return ""
         }
@@ -342,8 +344,8 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             return ""
         }
 
-        var        nm  = self._tu.decl_name(rd)
-        var unsafe *dc = self._tu.default_ctor_of(rd)
+        var nm   = self._tu.decl_name(rd)
+        var *dc? = self._tu.default_ctor_of(rd)
         if dc != &null {
             if dc->body_kind == FnBodyKind::Delete {
                 return f"the default constructor of '{nm}' is deleted"
@@ -356,10 +358,10 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         // lost the implicit one. A declared transfer constructor (even a
         // deleted `@copy`) counts, in Kairo as in C++: `X()` is refused
         // for it (CallTyping), and clang would refuse the derived class.
-        var unsafe *cd           = cast<ClassDecl>(rd)
-        var        transfer_only = false
+        var *cd           = cast<ClassDecl>(rd)
+        var transfer_only = false
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || !base_init_is_ctor(m) {
                 continue
             }
@@ -383,7 +385,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     /// The base's own name, the constructor's spelling after `::`.
     priv fn _leaf(self, t: unsafe *Type) -> string {
-        var unsafe *rd = self._tu.record_decl(canon_unqual(t->canonical))
+        var *rd? = self._tu.record_decl(canon_unqual(t->canonical))
         if rd == &null {
             return "?"
         }
@@ -392,20 +394,20 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     }
 
     /// Constructor `f` has a leading base initializer for base `t`.
-    priv fn _inits(self, f: unsafe *FunctionDecl, t: unsafe *Type) -> bool {
+    priv fn _inits(self, f: *FunctionDecl, t: unsafe *Type) -> bool {
         if f->body_kind != FnBodyKind::Block || f->body_block == &null {
             return false
         }
 
-        var unsafe *want = self._base_rep(t)
-        var        stmts = unwrap!(f->body_block)->body
+        var *want? = self._base_rep(t)
+        var stmts  = unwrap!(f->body_block)->body
         for var i: usize = 0; i < stmts.size(); ++i {
             var *n? = base_init_stmt(stmts[i])
             if n == &null {
                 break
             }
 
-            if base_init_owner(base_init_ctor_of(n)) == want {
+            if base_init_owner(unwrap!(base_init_ctor_of(n))) == want {
                 return true
             }
         }
@@ -413,12 +415,12 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         return false
     }
 
-    priv fn _base_rep(self, t: unsafe *Type) -> unsafe *Decl {
+    priv fn _base_rep(self, t: unsafe *Type) -> *Decl? {
         if t == &null || t->canonical == &null {
             return &null
         }
 
-        var unsafe *rd = self._tu.record_decl(canon_unqual(t->canonical))
+        var *rd? = self._tu.record_decl(canon_unqual(t->canonical))
         if rd == &null {
             return &null
         }
@@ -428,7 +430,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     /// # one constructor: its leading base initializers
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         var saved = self._ok
         self._ok = []
         if !n->is_poisoned()
@@ -438,7 +440,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             self._lead(n)
         }
 
-        var unsafe *r = RecursiveASTVisitor<BaseInitCheck>::traverse_function_decl(
+        var *r = RecursiveASTVisitor<BaseInitCheck>::traverse_function_decl(
             self,
             n,
         )
@@ -449,20 +451,20 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
     /// Judge the leading run of constructor-by-name statements of `f` and
     /// admit the good ones into _ok.
-    priv fn _lead(self, f: unsafe *FunctionDecl) {
-        var unsafe *owner                = base_init_owner(f)
-        var        stmts                 = unwrap!(f->body_block)->body
-        var        done:  [unsafe *Decl]
+    priv fn _lead(self, f: *FunctionDecl) {
+        var *owner?         = base_init_owner(f)
+        var stmts           = unwrap!(f->body_block)->body
+        var done:   [*Decl]
         for var i: usize = 0; i < stmts.size(); ++i {
             var *n? = base_init_stmt(stmts[i])
             if n == &null {
                 break
             }
 
-            var unsafe *ctor = base_init_ctor_of(n)
-            var unsafe *base = base_init_owner(ctor)
-            var        bname = self._tu.decl_name(base)
-            var        cname = self._tu.decl_name(owner)
+            var *ctor? = base_init_ctor_of(n)
+            var *base? = base_init_owner(unwrap!(ctor))
+            var bname  = self._tu.decl_name(base)
+            var cname  = self._tu.decl_name(owner)
             if n->is_poisoned() {
                 self._ok.push(n)
                 continue
@@ -526,7 +528,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                 continue
             }
 
-            done.push(base)
+            done.push(unwrap!(base))
             self._args(n, bname)
             self._ok.push(n)
         }
@@ -542,7 +544,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var *p0?  = dyn_cast<NamedIdentExpr>(a0)
         var self0 = false
         if p0 != &null {
-            var unsafe *pd = dyn_cast<ParamDecl>(p0->resolved_decl)
+            var *pd? = dyn_cast_if_present<ParamDecl>(p0->resolved_decl)
             self0 = pd != &null && pd->is_self
         }
 
@@ -589,19 +591,19 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     }
 
     /// `base` is a direct base of `d`, or (`virt`) a virtual base above.
-    priv fn _is_base(self, d: unsafe *Decl, base: unsafe *Decl, virt: bool, depth: u32) -> bool {
+    priv fn _is_base(self, d: *Decl?, base: *Decl?, virt: bool, depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
         }
 
-        var unsafe *cd = cast<ClassDecl>(d)
+        var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e = cd->derives_list.get(i)
             if e == &null || e->base == &null {
                 continue
             }
 
-            var unsafe *bd = self._base_rep(e->base)
+            var *bd? = self._base_rep(e->base)
             if bd == &null {
                 continue
             }
@@ -625,7 +627,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             return true
         }
 
-        var unsafe *ctor = base_init_ctor_of(n)
+        var *ctor? = base_init_ctor_of(n)
         if ctor == &null {
             return true
         }

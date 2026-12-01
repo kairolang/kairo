@@ -661,7 +661,7 @@ pub class LangBuiltins {
 /// CodegenContext. A missing entry is an error only at USE, diagnosed
 /// by the pass that needs it.
 pub class WellKnownDecls {
-    priv var _decls: [unsafe *Decl] ///< indexed by WellKnownType; COUNT slots.
+    priv var _decls: [*Decl?] ///< indexed by WellKnownType; COUNT slots.
     /// The builtin root declares LangModules::library_edition: its string,
     /// Vector, HashMap and HashSet are move-only two-word records with the
     /// member names and literal entry points that go with them. Written
@@ -670,7 +670,7 @@ pub class WellKnownDecls {
     priv var _two_word: bool = false
     /// AllocFn -> its overloads, ALLOC_FN_OVERLOADS slots each, null past
     /// the last. Written by alloc.k's own TU.
-    priv var _alloc: [unsafe *Decl]
+    priv var _alloc: [*Decl?]
 
     fn WellKnownDecls(self) {
         for var i: usize = 0; i < (WellKnownType::COUNT as u8 as usize); ++i {
@@ -682,7 +682,7 @@ pub class WellKnownDecls {
         }
     }
 
-    pub fn _set_alloc(self, k: AllocFn, i: usize, d: unsafe *Decl) {
+    pub fn _set_alloc(self, k: AllocFn, i: usize, d: *Decl) {
         if i < ALLOC_FN_OVERLOADS {
             self._alloc[(k as u8 as usize) * ALLOC_FN_OVERLOADS + i] = d
         }
@@ -691,7 +691,7 @@ pub class WellKnownDecls {
     /// Overload `i` of the alloc.k function `k`, or null: past the last one,
     /// or alloc.k is not in this build (`--no-prelude`, a custom builtins
     /// directory).
-    pub fn alloc_fn(self, k: AllocFn, i: usize = 0) -> unsafe *Decl {
+    pub fn alloc_fn(self, k: AllocFn, i: usize = 0) -> *Decl? {
         if i >= ALLOC_FN_OVERLOADS {
             return &null
         }
@@ -701,7 +701,7 @@ pub class WellKnownDecls {
 
     /// Which alloc.k function `d` is the first overload of; COUNT for any
     /// other declaration.
-    pub fn alloc_fn_of(self, d: unsafe *Decl) -> AllocFn {
+    pub fn alloc_fn_of(self, d: *Decl?) -> AllocFn {
         if d == &null {
             return AllocFn::COUNT
         }
@@ -715,12 +715,12 @@ pub class WellKnownDecls {
         return AllocFn::COUNT
     }
 
-    pub fn _set(self, k: WellKnownType, d: unsafe *Decl) {
-        self._decls[k as u8 as usize] = d
+    pub fn _set(self, k: WellKnownType, d: *Decl?) {
+        self._decls[k as u8 as usize] = unwrap!(d)
     }
 
     /// Canonical decl for the lang item, or null if not (yet) resolved.
-    pub fn get(self, k: WellKnownType) -> unsafe *Decl {
+    pub fn get(self, k: WellKnownType) -> *Decl? {
         return self._decls[k as u8 as usize]
     }
 

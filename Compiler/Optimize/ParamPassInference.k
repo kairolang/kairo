@@ -172,6 +172,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -229,10 +230,10 @@ import Token::TokenKind::{
 
 /// One candidate parameter of a function being walked.
 pub struct PassCand {
-    pub var param: unsafe *ParamDecl = &null
-    pub var refs:  usize             = 0     ///< its references seen.
-    pub var oks:   usize             = 0     ///< the references approved.
-    pub var depth: usize             = 0     ///< the closure depth it was declared at.
+    pub var param: *ParamDecl? = null
+    pub var refs:  usize       = 0    ///< its references seen.
+    pub var oks:   usize       = 0    ///< the references approved.
+    pub var depth: usize       = 0    ///< the closure depth it was declared at.
     /// A use inside a closure already ruled it out.
     pub var bad: bool = false
     /// Its lint slot, or usize::MAX for a by-value one SC224W decides.
@@ -243,7 +244,7 @@ pub struct PassCand {
 /// watches: `levels` is how many of its pointee levels, from the first,
 /// every use seen so far leaves unwritten.
 pub struct PointeeCand {
-    pub var decl:    unsafe *Decl = &null
+    pub var decl:    *Decl?       = null
     pub var written: unsafe *Type = &null ///< its written type, a pointer node.
     pub var depth:   u32          = 0     ///< pointer levels of its type.
     pub var levels:  u32          = 0
@@ -282,17 +283,17 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     priv var _lint: bool = false
     /// Lint slots, for the whole TU: the parameter (`self` or an `@inout`
     /// one), its function, and whether it is still const-able.
-    priv var _s_param: [unsafe *ParamDecl]
-    priv var _s_fn:    [unsafe *FunctionDecl]
+    priv var _s_param: [*ParamDecl]
+    priv var _s_fn:    [*FunctionDecl]
     priv var _s_ok:    [u8]
     /// A method's first declaration -> its `self` slot, plus one.
     priv var _s_self: llvm::DenseMap<u64, u64>
     /// Fixpoint edges: slot _e_from[i] stays const-able only if the method
     /// _e_to[i] (a first declaration) does.
     priv var _e_from:       [usize]
-    priv var _e_to:         [unsafe *FunctionDecl]
-    pub var  n_const_self:  usize                  = 0
-    pub var  n_const_inout: usize                  = 0
+    priv var _e_to:         [*FunctionDecl]
+    pub var  n_const_self:  usize           = 0
+    pub var  n_const_inout: usize           = 0
     /// -Wconst-self's pointee half: the candidates of the functions being
     /// walked (innermost last), their index plus one by declaration, and
     /// for each reference a parent use claimed, the levels that use leaves
@@ -332,7 +333,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// # functions
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         if n == &null {
             return n
         }
@@ -345,7 +346,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         var pl_on = false
         if eligible {
             for var i: usize = 0; i < n->params.size(); ++i {
-                var unsafe *p = n->params[i]
+                var *p = n->params[i]
                 if !self._eligible_param(p) {
                     continue
                 }
@@ -366,14 +367,14 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         if pl_on {
             for var i: usize = 0; i < n->params.size(); ++i {
-                var unsafe *p = n->params[i]
+                var *p = n->params[i]
                 if p != &null
                     && !p->is_self
                     && !p->is_pack
                     && p->mode == ParamMode::Value
                     && !param_is_type_pack(p)
                     && p->name.range.is_valid() {
-                    self._pl_add(unsafe (p as unsafe *Decl), p->type_)
+                    self._pl_add(unsafe (p as *Decl), p->type_)
                 }
             }
         }
@@ -381,7 +382,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         self._pl_fns.push(if (pl_on) => (1 as u8) else => (0 as u8))
 
         self._ret.push(n->return_type)
-        var unsafe *out = RecursiveASTVisitor<ParamPassInference>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<ParamPassInference>::traverse_function_decl(
             self,
             n,
         )
@@ -390,28 +391,27 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         // Decide this function's candidates, then drop them: a reference to
         // one can only be in its own body.
         while self._cand.size() > first {
-            var        k         = self._cand.size() - 1
-            var unsafe *p        = self._cand[k].param
-            var        unmutated = (!self._cand[k].bad) && self._cand[k].oks == self._cand[k].refs
-            var        slot      = self._cand[k].slot
+            var k         = self._cand.size() - 1
+            var *p?       = self._cand[k].param
+            var unmutated = (!self._cand[k].bad) && self._cand[k].oks == self._cand[k].refs
+            var slot      = self._cand[k].slot
             if slot != usize::MAX {
                 if !unmutated {
                     self._s_ok[slot] = 0
                 }
             } else if unmutated {
-                self._infer(n, p, stamp)
+                self._infer(n, unwrap!(p), stamp)
             }
 
-            self._index.erase(p as usize as u64)
+            self._index.erase((if (p != null) => (unwrap!(p) as usize) else => (0 as usize)) as u64)
             self._cand.pop()
         }
 
         self._pl_fns.pop()
         while self._pl.size() > pl_first {
             self._pl_decide(self._pl.size() - 1)
-            self._pl_index.erase(
-                self._pl[self._pl.size() - 1].decl as usize as u64,
-            )
+            var *top? = self._pl[self._pl.size() - 1].decl
+            self._pl_index.erase(if (top != null) => (unwrap!(top) as usize as u64) else => 0)
 
             self._pl.pop()
         }
@@ -433,15 +433,15 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// Stamp `p`, and the same parameter of every other link of `f`'s
     /// redeclaration chain (an out-of-line definition's declaration spells
     /// the signature in the class), when `stamp`; then warn either way.
-    priv fn _infer(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl, stamp: bool) {
-        var        idx                        = (p->index as usize)
-        var unsafe *head                      = f->first_decl()
-        var unsafe *cur                       = head
-        var        guard: usize               = 0
-        var        links: [unsafe *ParamDecl]
+    priv fn _infer(self, f: *FunctionDecl, p: *ParamDecl, stamp: bool) {
+        var        idx                 = (p->index as usize)
+        var unsafe *head               = f->first_decl()
+        var unsafe *cur                = head
+        var        guard: usize        = 0
+        var        links: [*ParamDecl]
         while cur != &null && guard < 64 {
             if idx < cur->params.size() {
-                var unsafe *q = cur->params[idx]
+                var *q = cur->params[idx]
                 if q != &null {
                     q->inferred_const = stamp
                     // A link that already spells `const` needs no edit.
@@ -481,8 +481,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         // alone is a signature the declaration does not match, which C++
         // rejects as an out-of-line definition of nothing.
         for var i: usize = 0; i < links.size(); ++i {
-            var unsafe *q = links[i]
-            var        at = q->name.range.start
+            var *q = links[i]
+            var at = q->name.range.start
             if at == p->name.range.start {
                 continue
             }
@@ -494,7 +494,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         b.emit()
     }
 
-    priv fn _eligible_fn(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _eligible_fn(self, f: *FunctionDecl) -> bool {
         if !self._signature_ours(f) {
             return false
         }
@@ -528,7 +528,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `f`'s signature is its own to change: a Kairo function with a body,
     /// not a transfer, requirement, override or entry point, and not part
     /// of a generic.
-    priv fn _signature_ours(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _signature_ours(self, f: *FunctionDecl) -> bool {
         if f->is_implicit || f->is_poisoned() || f->body_kind != FnBodyKind::Block {
             return false
         }
@@ -584,7 +584,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         return true
     }
 
-    priv fn _push_cand(self, p: unsafe *ParamDecl, slot: usize) {
+    priv fn _push_cand(self, p: *ParamDecl, slot: usize) {
         var c = PassCand{}
         c.param = p
         c.depth = self._closures
@@ -595,14 +595,14 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// -Wconst-self: `f`'s `self` and `@inout` parameters become lint
     /// candidates, each with a slot. `f` already passed _eligible_fn.
-    priv fn _lint_cands(self, f: unsafe *FunctionDecl) {
+    priv fn _lint_cands(self, f: *FunctionDecl) {
         var method = f->is_method()
         if method && !self._lint_method_ok(f) {
             return
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_const || p->is_pack || p->is_poisoned() {
                 continue
             }
@@ -639,8 +639,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// A method whose signature is its own to change: see the header's
     /// -Wconst-self paragraph for each exclusion.
-    priv fn _lint_method_ok(self, f: unsafe *FunctionDecl) -> bool {
-        if f->is_out_of_line() || f->first_decl() != f {
+    priv fn _lint_method_ok(self, f: *FunctionDecl) -> bool {
+        if f->is_out_of_line() || (f->first_decl() as usize) != (f as usize) {
             return false
         }
 
@@ -651,7 +651,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
         }
 
-        var unsafe *ext = decl_extension_of(f)
+        var *ext? = decl_extension_of(f)
         if ext != &null {
             return ext->implements.size() == 0
         }
@@ -661,7 +661,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o == &null {
             return false
         }
@@ -693,14 +693,14 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `m` that is not `const self`: for a lint candidate, an edge to m
     /// (m's own verdict decides), and the reference is approved. Nothing for
     /// SC224W's candidates, whose rule has no edges.
-    priv fn _defer(self, r: *NamedIdentExpr, m: unsafe *FunctionDecl) {
+    priv fn _defer(self, r: *NamedIdentExpr, m: *FunctionDecl) {
         var k = self._cand_of(r->resolved_decl)
         if k == usize::MAX || self._cand[k].slot == usize::MAX {
             return
         }
 
         self._e_from.push(self._cand[k].slot)
-        self._e_to.push(m->first_decl())
+        self._e_to.push(unsafe (m->first_decl() as *FunctionDecl))
         self._claim(r)
     }
 
@@ -730,8 +730,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 continue
             }
 
-            var unsafe *p = self._s_param[s]
-            var unsafe *f = self._s_fn[s]
+            var *p = self._s_param[s]
+            var *f = self._s_fn[s]
             if p->is_self {
                 self.n_const_self += 1
                 var fname = self._tu.decl_name(f)
@@ -761,16 +761,16 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `d` sits in a generic record or a generic extension, at any depth.
-    priv fn _in_generic(self, d: unsafe *Decl) -> bool {
-        var unsafe *ext = decl_extension_of(d)
-        if ext != &null && decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0 {
+    priv fn _in_generic(self, d: *Decl) -> bool {
+        var *ext? = decl_extension_of(d)
+        if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
             return true
         }
 
         var *dc?       = d->semantic_dc
         var depth: u32 = 0
         while dc != &null && depth < 64 {
-            var unsafe *o = dc->owner_decl()
+            var *o? = dc->owner_decl()
             if o == &null {
                 break
             }
@@ -794,13 +794,15 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// The program's entry point: its signature is the C runtime's.
-    priv fn _is_main(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_main(self, f: *FunctionDecl) -> bool {
         if f->is_operator || f->is_method() {
             return false
         }
 
         var *dc? = f->semantic_dc
-        if dc != &null && dc->owner_decl() != &null && !isa<ModuleDecl>(dc->owner_decl()) {
+        if dc != &null
+            && dc->owner_decl() != &null
+            && !isa_and_present<ModuleDecl>(dc->owner_decl()) {
             return false
         }
 
@@ -811,7 +813,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// override of a base virtual (a C++ base's, or a Kairo one the class
     /// redeclares), and a `const T&` parameter would make it a new function
     /// that hides the slot.
-    priv fn _overrides_maybe(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _overrides_maybe(self, f: *FunctionDecl) -> bool {
         if !f->is_method() {
             return false
         }
@@ -821,7 +823,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o == &null || !isa<ClassDecl>(o) {
             return false
         }
@@ -834,7 +836,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         return facts == &null || facts->polymorphic != LifecycleTri::No
     }
 
-    priv fn _eligible_param(self, p: unsafe *ParamDecl) -> bool {
+    priv fn _eligible_param(self, p: *ParamDecl?) -> bool {
         if p == &null || p->is_self || p->is_const || p->is_pack || p->unname {
             return false
         }
@@ -863,7 +865,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *rd = self._tu.record_decl(c)
+        var *rd? = self._tu.record_decl(c)
         if rd == &null || isa<InterfaceDecl>(rd) || decl_is_imported(rd) {
             return false
         }
@@ -882,7 +884,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// # references
 
-    priv fn _cand_of(self, d: unsafe *Decl) -> usize {
+    priv fn _cand_of(self, d: *Decl?) -> usize {
         if d == &null || !isa<ParamDecl>(d) {
             return usize::MAX
         }
@@ -1024,7 +1026,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 return &null
             }
 
-            if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+            if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
                 return &null
             }
 
@@ -1077,7 +1079,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// A value passed to `p` is only read: by value (a copy), `const`, or
     /// a C++ `const T&`.
-    priv fn _reads_param(self, p: unsafe *ParamDecl) -> bool {
+    priv fn _reads_param(self, p: *ParamDecl?) -> bool {
         if p == &null {
             return false
         }
@@ -1136,10 +1138,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             self._pl_call(n)
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(callee_expr_decl(n->callee))
-        var is_ctor = n->ctor_decl != &null && isa<FunctionDecl>(n->ctor_decl)
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(n->callee))
+        var is_ctor = n->ctor_decl != &null && isa_and_present<FunctionDecl>(n->ctor_decl)
         if is_ctor {
-            f = cast<FunctionDecl>(n->ctor_decl)
+            f = cast<FunctionDecl>(unwrap!(n->ctor_decl))
         }
 
         var *callee? = self._tu.strip_parens(n->callee)
@@ -1178,9 +1180,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if f != &null {
-            var view: [unsafe *ParamDecl]
+            var view: [*ParamDecl]
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p == &null {
                     continue
                 }
@@ -1371,7 +1373,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(r->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(r->resolved_decl)
         return p != &null && p->is_self
     }
 
@@ -1441,7 +1443,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             && !n->raw_slot
             && n->name.range.is_valid()
             && (n->storage == StorageClass::Var || n->storage == StorageClass::Const) {
-            self._pl_add(unsafe (n as unsafe *Decl), n->type_)
+            self._pl_add(unsafe (n as *Decl), n->type_)
         }
 
         if self._pl.size() > 0 && n->init != &null && !n->place_ref && !n->raw_slot {
@@ -1587,7 +1589,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// Watch `d`, a parameter or local whose written type `w` is a pointer
     /// with a pointee level that is not const. A type behind an alias, a
     /// dependent one or one with no source has nowhere for the fix-it.
-    priv fn _pl_add(self, d: unsafe *Decl, w: unsafe *Type) {
+    priv fn _pl_add(self, d: *Decl, w: unsafe *Type) {
         if w == &null || w->canonical == &null || !w->range.is_valid() {
             return
         }
@@ -1622,7 +1624,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         self._pl_index[d as usize as u64] = (self._pl.size() as u64)
     }
 
-    priv fn _pl_of(self, d: unsafe *Decl) -> usize {
+    priv fn _pl_of(self, d: *Decl?) -> usize {
         if d == &null {
             return usize::MAX
         }
@@ -1771,7 +1773,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             var field = st->target == ChainExpr::StepTarget::TupleIndex
                 || st->target == ChainExpr::StepTarget::Name
                     && st->resolved_decl != &null
-                    && isa<FieldDecl>(st->resolved_decl)
+                    && isa_and_present<FieldDecl>(st->resolved_decl)
             if !field {
                 return none
             }
@@ -1877,9 +1879,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// A call: its receiver object, written unless the method is `const`,
     /// and each argument as its parameter takes it.
     priv fn _pl_call(self, n: *Expressions::CallExpr) {
-        var unsafe *f = dyn_cast<FunctionDecl>(callee_expr_decl(n->callee))
-        if n->ctor_decl != &null && isa<FunctionDecl>(n->ctor_decl) {
-            f = cast<FunctionDecl>(n->ctor_decl)
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(n->callee))
+        if n->ctor_decl != &null && isa_and_present<FunctionDecl>(n->ctor_decl) {
+            f = cast<FunctionDecl>(unwrap!(n->ctor_decl))
         }
 
         var *callee? = self._tu.strip_parens(n->callee)
@@ -1911,9 +1913,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if f != &null {
-            var view: [unsafe *ParamDecl]
+            var view: [*ParamDecl]
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p == &null || p->is_self && (bound || n->ctor_decl != &null) {
                     continue
                 }
@@ -1932,7 +1934,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     continue
                 }
 
-                var unsafe *p = view[i]
+                var *p = view[i]
                 // An extension member's receiver, an argument once lowered:
                 // read only through `const self`.
                 if p->is_self {
@@ -2042,9 +2044,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         want += self._tu.str(t)
         self.n_pointee += 1
-        var unsafe *d = c.decl
-        var        nm = self._tu.decl_name(d)
-        var what = if (isa<ParamDecl>(d)) => ("parameter") else => "variable"
+        var *d? = c.decl
+        var nm  = self._tu.decl_name(d)
+        var what = if (isa_and_present<ParamDecl>(d)) => ("parameter") else => "variable"
         var b = self.sc->diag->report(
             DiagID::SC360W,
             c.written->range.start,

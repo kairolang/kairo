@@ -470,7 +470,7 @@ pub class GlobalDisambigTable {
     /// builtin root (TupleRecords). Null without a root or outside
     /// [2, TUPLE_MAX_ARITY]. `root_dc`: the root TU as a DeclContext --
     /// the caller (Sema) casts, since this layer cannot name TranslationUnit.
-    pub fn tuple_pattern(self, arity: usize, root_dc: *DeclContext) -> unsafe *Decl {
+    pub fn tuple_pattern(self, arity: usize, root_dc: *DeclContext) -> *Decl? {
         var fid = self.builtin_fid()
         if fid == u32::MAX {
             return &null

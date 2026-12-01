@@ -32,7 +32,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::TypeExpr
@@ -63,7 +65,7 @@ extend EmitPlan {
         // type cannot be forward-declared outside its owner.
         var t0: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d = self._set[i]
+            var *d = self._set[i]
             if !self._is_type_decl(d) {
                 continue
             }
@@ -170,7 +172,7 @@ extend EmitPlan {
         // Tier 1: definitions, toposorted on Complete edges.
         var t1: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d = self._set[i]
+            var *d = self._set[i]
             if !self._is_type_decl(d) {
                 continue
             }
@@ -236,7 +238,7 @@ extend EmitPlan {
         // their scope's definition and never listed here.
         var t2: [PlanEntry]
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d = self._set[i]
+            var *d = self._set[i]
             if d->kind != DeclKind::FunctionDecl && d->kind != DeclKind::VariableDecl {
                 continue
             }
@@ -255,12 +257,12 @@ extend EmitPlan {
         // `extern`, because the header ships with that root's objects.
         var t3: [PlanEntry]
         for var i: usize = 0; i < self._insts.size(); ++i {
-            var        *ie   = self._insts[i]
-            var unsafe *prim = Speller::rep(ie->primary)
+            var *ie    = self._insts[i]
+            var *prim? = Speller::rep(ie->primary)
             // An explicit specialization is the instance's definition; an
             // explicit instantiation after it would have no effect
             // ([temp.explicit]/4) and draws clang's warning.
-            if isa<Declarations::FunctionDecl>(prim)
+            if isa_and_present<Declarations::FunctionDecl>(prim)
                 && Speller::fn_spec_for(
                     prim,
                     unsafe &ie->args,
@@ -405,19 +407,19 @@ extend EmitPlan {
         return true
     }
 
-    priv fn _entry(self, d: unsafe *Decl, need: PlanNeed, tier: PlanTier) -> PlanEntry {
+    priv fn _entry(self, d: *Decl?, need: PlanNeed, tier: PlanTier) -> PlanEntry {
         var e = PlanEntry()
         e.decl = d
         e.need = need
         e.tier = tier
         e.fid  = Speller::fid_of(d)
-        e.off  = self._off_of(d)
-        e.own  = e.fid == self._home
+        e.off  = self._off_of(unwrap!(d))
+        e.own = e.fid == self._home
         // A tuple record (TupleRecords) is minted from no file and sits in no
         // module's header: it is OWN everywhere, so a header defines it (under
         // InterfaceEmitter's guard) instead of including the builtin root's,
         // which never declares it.
-        var unsafe *ts = dyn_cast<Declarations::StructDecl>(d)
+        var *ts? = dyn_cast_if_present<Declarations::StructDecl>(d)
         if ts != &null && ts->tuple_arity > 0 {
             e.own = true
         }
@@ -509,7 +511,7 @@ extend EmitPlan {
                 for var i: usize = 0; i < n; ++i {
                     if taken[i] == 0 && (v)[i].eval_item != &null {
                         self._ice(
-                            (v)[i].decl->range,
+                            unwrap!(v[i].decl)->range,
                             "EmitPlan: no order defines the eval items a declaration's type computes from ahead of it; EvalUsageChecking::_check_order should have reported the cycle",
                         )
                     }
@@ -694,7 +696,7 @@ extend EmitPlan {
     }
 
     /// The template a record decl is an instance of, or the decl itself.
-    priv fn _template_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _template_of(self, d: *Decl?) -> *Decl? {
         return Speller::rep(DeclFacts::decl_pattern(Speller::rep(d)))
     }
 
@@ -710,16 +712,14 @@ extend EmitPlan {
             moved = false
             guard += 1
             for var i: usize = 0; i < v.size(); ++i {
-                var unsafe *d = (v)[i].decl
+                var *d? = (v)[i].decl
                 if (v)[i].scope != &null
                     || (v)[i].witness != &null
                     || !Speller::is_record_spec(d) && !Speller::is_fn_spec(d) {
                     continue
                 }
 
-                var unsafe *prim = Speller::rep(
-                    DeclFacts::decl_instantiated_from(d),
-                )
+                var *prim? = Speller::rep(DeclFacts::decl_instantiated_from(d))
 
                 var at = usize::MAX
                 for var j: usize = i + 1; j < v.size(); ++j {
@@ -748,7 +748,7 @@ extend EmitPlan {
     /// True when `who`'s definition requires `dep`'s definition first. An
     /// ADT's definition is its layout record's (adt_record); LayoutSpine sees
     /// through its anonymous union and payload structs.
-    priv fn _needs_complete(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
+    priv fn _needs_complete(self, who: *Decl?, dep: *Decl?) -> bool {
         if who == &null || dep == &null {
             return false
         }
@@ -760,7 +760,8 @@ extend EmitPlan {
             return true
         }
 
-        return r->layout.contains(self.layout_decl(dep) as usize as u64)
+        var *ld? = self.layout_decl(dep)
+        return r->layout.contains(if (ld != null) => (unwrap!(ld) as usize as u64) else => 0)
     }
 
     /// What `who`'s definition needs complete before it, for every dep at once:
@@ -776,8 +777,8 @@ extend EmitPlan {
     /// do; an Entry reached only through a template argument (`vector<Entry>`)
     /// or not at all would otherwise leave the outer record ahead of a field
     /// type it needs complete. Its row is folded in.
-    priv fn _need_row(self, who: unsafe *Decl) -> usize {
-        var key = (who as usize as u64)
+    priv fn _need_row(self, who: *Decl?) -> usize {
+        var key = ((if (who != null) => (unwrap!(who) as usize) else => (0 as usize)) as u64)
         var hit = self._need_memo.find(key)
         if hit != self._need_memo.end() {
             return hit->second as usize
@@ -786,7 +787,7 @@ extend EmitPlan {
         var row = NeedRow()
         var gps = DeclFacts::decl_generic_params(who)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null
                 || !gp->is_const_param
                 || gp->value_type == &null
@@ -799,9 +800,9 @@ extend EmitPlan {
                 continue
             }
 
-            row.direct.insert(
-                Speller::rep(cast<RecordType>(c)->decl) as usize as u64,
-            )
+            var *key? = Speller::rep(cast<RecordType>(c)->decl)
+
+            row.direct.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
         }
 
         {
@@ -816,11 +817,11 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *rec  = self.adt_record(who)
-        var        *ndc? = Speller::dc_of(rec)
+        var *rec? = self.adt_record(who)
+        var *ndc? = Speller::dc_of(rec)
         if ndc != &null {
             for var i: usize = 0; i < ndc->dc_decls.size(); ++i {
-                var unsafe *nd = *ndc->dc_decls.get(i)
+                var *nd = *ndc->dc_decls.get(i)
                 if nd == &null || !self._is_type_decl(nd) {
                     continue
                 }
@@ -830,7 +831,7 @@ extend EmitPlan {
                     continue
                 }
 
-                var unsafe *nr = Speller::rep(nd)
+                var *nr? = Speller::rep(nd)
                 if nr == who {
                     continue
                 }
@@ -849,22 +850,22 @@ extend EmitPlan {
 
         var probe = LayoutSpine(&self, who)
         probe.collect = unsafe &row.layout
-        match rec->kind {
+        match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<Declarations::ClassDecl>(rec)
+                var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 probe.bases(&n->derives_list)
                 probe.fields(unsafe &n->fields)
                 probe.defaults(&n->methods)
             } case DeclKind::StructDecl {
-                var unsafe *sn = cast<Declarations::StructDecl>(rec)
+                var *sn = cast<Declarations::StructDecl>(unwrap!(rec))
                 probe.fields(unsafe &sn->fields)
                 probe.defaults(&sn->methods)
             } case DeclKind::UnionDecl {
-                probe.fields(unsafe &cast<Declarations::UnionDecl>(rec)->fields)
+                probe.fields(unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields)
             } case DeclKind::EnumDecl {
-                var unsafe *n = cast<Declarations::EnumDecl>(rec)
+                var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
-                    var unsafe *vr = *n->variants.get(i)
+                    var *vr = *n->variants.get(i)
                     if vr != &null {
                         probe.fields(unsafe &vr->payload)
                     }

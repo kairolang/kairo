@@ -44,6 +44,7 @@ import AST::Node::Casting::{
     cast,
     cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     is_recovery,
     isa,
     isa_and_present,
@@ -6373,8 +6374,8 @@ pub class <T: type> ExprParse {
         var probe = self.dyn()->ctx->get_spelling(tok)
 
         for var i: usize = 0; i < tu->import_edges.size(); ++i {
-            var edge = tu->import_edges.at(i)           // *ImportEdge
-            var id   = dyn_cast<ImportDecl>(edge->decl)
+            var edge              = tu->import_edges.at(i) // *ImportEdge
+            var id:  *ImportDecl? = edge->decl
             if id == &null {
                 continue
             }

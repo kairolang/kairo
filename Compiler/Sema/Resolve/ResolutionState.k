@@ -84,9 +84,9 @@ pub enum ResolveState derives u8 {
 /// name every edge, which is the difference between a usable diagnostic
 /// and a shrug.
 pub class ResolveFrame {
-    pub var decl: unsafe *Decl = &null ///< the decl being resolved.
+    pub var decl: *Decl?      = null ///< the decl being resolved.
     pub var at:   SourceRange ///< where resolution was demanded FROM.
-    pub var lib:  bool         = false ///< `decl` is builtin or std: not counted against the user's cap.
+    pub var lib:  bool        = false ///< `decl` is builtin or std: not counted against the user's cap.
 
     fn ResolveFrame(self) { }
 }
@@ -127,13 +127,13 @@ pub class ResolutionState {
 
     /// The cap that refuses `d`: the library's for a builtin or std
     /// declaration, the user's otherwise.
-    fn max_depth_for(self, d: unsafe *Decl) -> usize {
+    fn max_depth_for(self, d: *Decl) -> usize {
         return if (self._is_lib(d)) => (self._lib_depth) else => self._max_depth
     }
 
     /// Asked only while the two caps differ, so a build at the default
     /// cap never walks a declaration's scope chain here.
-    priv fn _is_lib(self, d: unsafe *Decl) -> bool {
+    priv fn _is_lib(self, d: *Decl?) -> bool {
         if d == &null || self._lib_depth == self._max_depth {
             return false
         }
@@ -156,7 +156,7 @@ pub class ResolutionState {
 
     /// # Decl state
 
-    fn decl_state(self, d: unsafe *Decl) -> ResolveState {
+    fn decl_state(self, d: *Decl?) -> ResolveState {
         if d == &null {
             return ResolveState::Errored
         }
@@ -172,7 +172,7 @@ pub class ResolutionState {
     /// Private: every move of a decl's state is one of the transitions
     /// below (begin / finish / settle / fail), so Errored stays permanent and
     /// the stack stays paired with InProgress.
-    priv fn _set_decl_state(self, d: unsafe *Decl, s: ResolveState) {
+    priv fn _set_decl_state(self, d: *Decl?, s: ResolveState) {
         if d == &null {
             return
         }
@@ -184,7 +184,7 @@ pub class ResolutionState {
     /// diagnosed `d` without owning its frame (re-entry, a cap, a
     /// cycle closed by someone further up). The frame, if any, stays
     /// its owner's to pop.
-    fn fail_decl(self, d: unsafe *Decl) {
+    fn fail_decl(self, d: *Decl) {
         self._set_decl_state(d, ResolveState::Errored)
     }
 
@@ -197,7 +197,7 @@ pub class ResolutionState {
     /// silent; one error, one home), a cycle, or the depth cap. The
     /// caller distinguishes those by asking decl_state / cycle_index
     /// BEFORE calling this.
-    fn begin_decl(self, d: unsafe *Decl, at: SourceRange) -> bool {
+    fn begin_decl(self, d: *Decl?, at: SourceRange) -> bool {
         if d == &null {
             return false
         }
@@ -234,7 +234,7 @@ pub class ResolutionState {
     ///        that finished a decl it never began would otherwise pop its
     ///        CALLER's frame, and every depth and cycle question after that
     ///        is asked of the wrong stack.
-    fn finish_decl(self, d: unsafe *Decl, ok: bool) {
+    fn finish_decl(self, d: *Decl?, ok: bool) {
         if d == &null {
             return
         }
@@ -266,7 +266,7 @@ pub class ResolutionState {
     ///        (SC043E on re-entry, every alias of an R035E loop) fails it
     ///        while the outer resolution is still running, and that outer
     ///        resolution's own `ok` must not resurrect it.
-    fn settle_decl(self, d: unsafe *Decl, ok: bool) {
+    fn settle_decl(self, d: *Decl?, ok: bool) {
         if d == &null || self.decl_state(d) == ResolveState::Errored {
             return
         }
@@ -280,7 +280,7 @@ pub class ResolutionState {
     /// Index of `d` in the active stack, or usize(-1) if absent.
     /// A hit IS the cycle, and the slice from here to the top is the
     /// edge list the diagnostic should name.
-    fn cycle_index(self, d: unsafe *Decl) -> usize {
+    fn cycle_index(self, d: *Decl?) -> usize {
         if d == &null {
             return usize::MAX
         }
@@ -294,7 +294,7 @@ pub class ResolutionState {
         return usize::MAX
     }
 
-    fn in_progress(self, d: unsafe *Decl) -> bool {
+    fn in_progress(self, d: *Decl) -> bool {
         return self.decl_state(d) == ResolveState::InProgress
     }
 
@@ -303,7 +303,7 @@ pub class ResolutionState {
     }
 
     /// begin_decl(d) would be refused for depth.
-    fn at_depth_limit(self, d: unsafe *Decl) -> bool {
+    fn at_depth_limit(self, d: *Decl) -> bool {
         return self._refuses(self._is_lib(d))
     }
 

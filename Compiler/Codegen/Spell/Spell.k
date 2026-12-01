@@ -217,7 +217,7 @@ pub class Speller {
     /// `Self` (an argument-less record of it) is spelled `self_spelling`:
     /// `__kairo_Self` in the primary, the conformer in a specialization.
     /// Null everywhere else, where an interface type is still an ICE.
-    pub var self_iface: unsafe *Decl = &null
+    pub var self_iface: *Decl? = null
     /// While EmitWitness writes a CONCEPT: the witness an associated type
     /// over Self is a member of, spelled (`::ns::I_witness<__kairo_Self>`).
     /// Empty inside a specialization, whose own `using Node = ...;` the
@@ -235,12 +235,12 @@ pub class Speller {
     /// (a template over one element): the enum's pack parameter, which
     /// spells there as that element, LowerTargets::adt_pack_elem(). Null
     /// everywhere else.
-    pub var pack_alias: unsafe *Declarations::GenericParamDecl = &null
+    pub var pack_alias: *Declarations::GenericParamDecl? = null
     /// While InterfaceEmitter writes the payload structs of an ADT whose
     /// layout holds a `void` argument as an empty struct (EnumDecl::
     /// adt_void_unit, the Panic lang item): that enum, whose own non-pack
     /// parameters spell as `::__kairo_nv<T>` there. Null everywhere else.
-    pub var void_unit_owner: unsafe *Decl = &null
+    pub var void_unit_owner: *Decl? = null
     /// While set (EmitPlan's instance key): `usize` / `isize` spell
     /// as the fixed-width builtin they ARE in C++ on this target
     /// (size_fold), so two Kairo instances that are one C++ entity spell
@@ -258,12 +258,12 @@ pub class Speller {
     /// record inside a class template must not redeclare the class's own
     /// parameter names ([temp.local]/6), and a redeclaration's parameters
     /// may be named anything (InterfaceEmitter::_friends).
-    pub var rename_tparams: unsafe *Decl = &null
+    pub var rename_tparams: *Decl? = null
     /// rename_tparams's parameters (template_params), filled on first use:
     /// a parameter is matched by entity, so a default-argument thunk spelling
     /// its function's parameters is renamed with them.
-    prot var _renamed:     [unsafe *Declarations::GenericParamDecl]
-    prot var _renamed_for: unsafe *Decl                             = &null
+    prot var _renamed:     [*Declarations::GenericParamDecl]
+    prot var _renamed_for: *Decl?                            = null
     /// While set (EmitPlan::dump): a top namespace segment is spelled as
     /// the Kairo module names it, not as its renamed C++ form (NsTops),
     /// so a dump shows `::main::f` for the module the source calls `main`.

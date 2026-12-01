@@ -260,7 +260,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// `"..."_x` means, so the emitter needs nothing new. The first parameter
     /// is the C string (`const char *`), cast as a C string argument is.
     priv fn _udl_call(self, n: *StringLiteralExpr, bytes: unsafe *[u8]) -> *Expr {
-        var unsafe *f = cast<FunctionDecl>(n->udl_op)
+        var *f = cast<FunctionDecl>(unwrap!(n->udl_op))
         var unsafe *u8t = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
             QUAL_CONST,

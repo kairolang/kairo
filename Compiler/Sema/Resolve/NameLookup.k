@@ -77,7 +77,7 @@ pub class SemaLookupResult {
         return self.found() && self.cell->is_overloaded()
     }
 
-    fn first(self) -> unsafe *Decl {
+    fn first(self) -> *Decl? {
         if !self.found() {
             return &null
         }
@@ -222,7 +222,7 @@ pub class NameLookup {
             // if both had been written as one block. Tried only on a miss,
             // so a name this block declares still wins and the common
             // (single-block) case costs one extra isa.
-            var unsafe *owner = dc->owner_decl()
+            var *owner? = dc->owner_decl()
             if owner != &null && isa<ModuleDecl>(owner) {
                 var scopes: [*DeclContext]
                 NameLookup::module_scopes(owner, &scopes)
@@ -347,7 +347,7 @@ pub class NameLookup {
     /// text ("$FALLBACK-MISSING-INTERN$ ...") rather than the name. Anything
     /// that renders a decl (a diagnostic, a dump) has to ask the decl
     /// where its names live first.
-    pub static fn ctx_of(d: unsafe *Decl) -> *ASTContext? {
+    pub static fn ctx_of(d: *Decl?) -> *ASTContext? {
         if d == &null {
             return &null
         }
@@ -373,7 +373,7 @@ pub class NameLookup {
     /// decls. Type aliases return null on purpose: alias expansion is
     /// TypeResolution's job; qualified lookup through an alias must go
     /// through T's expansion, not silently through here.
-    pub static fn context_of(d: unsafe *Decl) -> *DeclContext? {
+    pub static fn context_of(d: *Decl?) -> *DeclContext? {
         return DeclFacts::dc_of(d)
     }
 
@@ -385,7 +385,7 @@ pub class NameLookup {
     /// running BEFORE R (N(b), which runs before T) still sees each function
     /// as its own canonical, because that is what the chain says at that
     /// point.
-    static fn chain_canonical(d: unsafe *Decl) -> unsafe *Decl {
+    static fn chain_canonical(d: *Decl?) -> *Decl? {
         return DeclFacts::chain_canonical(d)
     }
 
@@ -402,7 +402,7 @@ pub class NameLookup {
     /// unconditionally on any scope's owner. A scope already in `out` is
     /// not appended again: two candidates of one ring (a cell holding both
     /// reopenings) would otherwise push the ring twice.
-    static fn module_scopes(d: unsafe *Decl, @inout out: [*DeclContext]) {
+    static fn module_scopes(d: *Decl?, @inout out: [*DeclContext]) {
         if d == &null {
             return
         }
@@ -430,7 +430,7 @@ pub class NameLookup {
             return
         }
 
-        var links: [unsafe *Decl]
+        var links: [*Decl]
         NameLookup::collect_chain(d, &links)
         // A module reopened across hundreds of files has a ring that long,
         // and the linear out scan below made one call quadratic (and the
@@ -491,7 +491,7 @@ pub class NameLookup {
     /// cell. module_scopes rebuilds its set from `out` on every call, which
     /// for such a cell is (blocks * scopes) probes per expansion; this is
     /// one probe per candidate and one per scope. Same scopes, same order.
-    static fn module_scopes_once(d:           unsafe *Decl,
+    static fn module_scopes_once(d:           *Decl?,
                                  @inout have: llvm::DenseSet<u64>,
                                  @inout out:  [*DeclContext]) {
         if d == &null {
@@ -535,7 +535,7 @@ pub class NameLookup {
     /// Ring walks go through here: a link is never null and the ring always
     /// closes on its head (Redeclarable), so a caller iterates `out` and
     /// needs no step bound of its own. Appends; `out` is not cleared.
-    pub static fn collect_chain(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
+    pub static fn collect_chain(d: *Decl?, @inout out: [*Decl]) {
         if d == &null {
             return
         }
@@ -562,7 +562,7 @@ pub class NameLookup {
     /// Walk one typed ring from first_decl() back to the head. Bounded by
     /// the ring, which Redeclarable guarantees is circular and finite.
     // TODO(DUCK-GENERIC): T uses first_decl. Stage 0 was duck-typed; bound it or keep `: type`.
-    priv static fn <T: type> _ring(d: unsafe *T, @inout out: [unsafe *Decl]) {
+    priv static fn <T: type> _ring(d: *T, @inout out: [*Decl]) {
         var head = d->first_decl()
         var cur  = head
         while true {
@@ -577,13 +577,13 @@ pub class NameLookup {
     /// The decl that REPRESENTS the entity `d` belongs to: the chain's
     /// canonical (the definition once N(a) retargeted it), else `d` itself.
     /// THE identity every canonical type keys on. Use nothing else.
-    pub static fn representative(d: unsafe *Decl) -> unsafe *Decl {
+    pub static fn representative(d: *Decl?) -> *Decl? {
         return DeclFacts::representative(d)
     }
 
     /// Explicit/partial specialization: its own entity, never a chain link,
     /// never a RecordType::decl. M1 pairs it with its primary.
-    static fn is_specialization(d: unsafe *Decl) -> bool {
+    static fn is_specialization(d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -626,16 +626,14 @@ pub class NameLookup {
     /// The owner's name is compared by spelling, each side through the
     /// context its token lives in: an imported owner's name is interned in
     /// the header's TU, so the two imms are not comparable.
-    static fn member_key(ctx:  *ASTContext,
-                         f:    unsafe *FunctionDecl,
-                         home: *DeclContext) -> DeclName {
+    static fn member_key(ctx: *ASTContext, f: *FunctionDecl, home: *DeclContext) -> DeclName {
         if f->is_operator {
             return op_decl_name(f)
         }
 
         var im = ctx->get_ident_imm(f->name)
         if im != u32::MAX && home->is_type_scope() {
-            var unsafe *owner = home->owner_decl()
+            var *owner? = home->owner_decl()
             if owner != &null {
                 var *oc? = NameLookup::ctx_of(owner)
                 if oc == &null {
@@ -660,7 +658,7 @@ pub class NameLookup {
     /// reached through whichever link the previous segment bound; N(a)
     /// links chains before N(b) binds, so canonical/most-recent choice is
     /// the caller's policy, not this primitive's.
-    fn qualified_step(self, prev: unsafe *Decl, name: DeclName) -> SemaLookupResult {
+    fn qualified_step(self, prev: *Decl?, name: DeclName) -> SemaLookupResult {
         var *dc? = NameLookup::context_of(prev)
         if dc == &null {
             return SemaLookupResult::not_found()

@@ -290,7 +290,7 @@ pub class CodegenBackend derives TokenFiller {
         var strays: usize = 0
         // The records whose definitions the PCH holds: the TU still writes
         // their dynamic statics (InterfaceEmitter::keep_pch_statics).
-        var pch_defs: [unsafe *Decl]
+        var pch_defs: [*Decl?]
         if pch != &null {
             var kept: [PlanEntry]
             for var i: usize = 0; i < plan->entries.size(); ++i {

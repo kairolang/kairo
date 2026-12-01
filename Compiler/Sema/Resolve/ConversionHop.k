@@ -71,20 +71,20 @@ import Token::TokenKind::TokenKind
 pub class ConversionHop {
     /// The conversion to apply and its result for this receiver; null when
     /// none is a candidate the receiver may use, or when two are (`other`).
-    pub var conv:   unsafe *FunctionDecl = &null
-    pub var target: unsafe *Type         = &null
+    pub var conv:   *FunctionDecl? = null
+    pub var target: unsafe *Type   = &null
     /// The two conversions of an ambiguity, with their results.
-    pub var other:        unsafe *FunctionDecl = &null
-    pub var other_target: unsafe *Type         = &null
+    pub var other:        *FunctionDecl? = null
+    pub var other_target: unsafe *Type   = &null
     /// A `self` conversion whose result has the member, which the const
     /// receiver asked about cannot use.
-    pub var blocked:        unsafe *FunctionDecl = &null
-    pub var blocked_target: unsafe *Type         = &null
+    pub var blocked:        *FunctionDecl? = null
+    pub var blocked_target: unsafe *Type   = &null
     /// Some conversion's result has the member, whatever the receiver's
     /// constness: the question is worth asking again once it is known.
     pub var any: bool = false
     /// The members of the name on `target`, in lookup order.
-    pub var members: [unsafe *Decl]
+    pub var members: [*Decl]
 
     fn ConversionHop(self) { }
 
@@ -93,7 +93,7 @@ pub class ConversionHop {
     }
 
     /// The `op as` `f` takes a `const self`.
-    pub static fn const_self(f: unsafe *FunctionDecl) -> bool {
+    pub static fn const_self(f: *FunctionDecl) -> bool {
         return f->is_const() || f->params.size() > 0 && f->params[0]->is_const
     }
 
@@ -110,19 +110,19 @@ pub class ConversionHop {
             return out
         }
 
-        var ops: [unsafe *Decl]
+        var ops: [*Decl]
         ml->lookup(
             ty,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
             unsafe &ops,
         )
 
-        var mut_ops:   [unsafe *FunctionDecl]
+        var mut_ops:   [*FunctionDecl]
         var mut_tys:   [unsafe *Type]
-        var const_ops: [unsafe *FunctionDecl]
+        var const_ops: [*FunctionDecl]
         var const_tys: [unsafe *Type]
         for var i: usize = 0; i < ops.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(ops[i])
+            var *f? = dyn_cast<FunctionDecl>(ops[i])
             if f == &null || f->is_poisoned() || !OperatorFacts::is_implicit_conv(f) {
                 continue
             }
@@ -132,7 +132,7 @@ pub class ConversionHop {
                 continue
             }
 
-            var found: [unsafe *Decl]
+            var found: [*Decl]
             if !ml->lookup(to, name, unsafe &found) || !ConversionHop::_all_functions(&found) {
                 continue
             }
@@ -170,7 +170,7 @@ pub class ConversionHop {
     }
 
     /// The first of `ops` is the answer; a second makes it an ambiguity.
-    priv fn _take(self, ops: *[unsafe *FunctionDecl], tys: *[unsafe *Type]) {
+    priv fn _take(self, ops: *[*FunctionDecl], tys: *[unsafe *Type]) {
         self.conv   = (*ops)[0]
         self.target = (*tys)[0]
         if ops->size() > 1 {
@@ -182,9 +182,7 @@ pub class ConversionHop {
     /// What `f` yields for a source of type `ty`, cv dropped: a member's
     /// result read through the instance's arguments (`-> View<T>` on a
     /// `Buf<i32>` is `View<i32>`). Null when the result is not known here.
-    priv static fn _result(sc: *SemaContext,
-                           f:  unsafe *FunctionDecl,
-                           ty: unsafe *Type) -> unsafe *Type {
+    priv static fn _result(sc: *SemaContext, f: *FunctionDecl, ty: unsafe *Type) -> unsafe *Type {
         if f->return_type == &null || f->return_type->canonical == &null {
             return &null
         }
@@ -198,7 +196,7 @@ pub class ConversionHop {
         return canon_unqual(ded.member_through(ty, rt))
     }
 
-    priv static fn _all_functions(ds: *[unsafe *Decl]) -> bool {
+    priv static fn _all_functions(ds: *[*Decl]) -> bool {
         for var i: usize = 0; i < ds->size(); ++i {
             if !isa<FunctionDecl>((*ds)[i]) {
                 return false

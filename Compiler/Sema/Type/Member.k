@@ -114,6 +114,7 @@ import Sema::Type::NullnessFlow::{
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
+    OvlResult,
 }
 import Sema::Type::Substitution::Substitution
 import Token::TokenKind::TokenKind
@@ -168,11 +169,11 @@ pub enum ChainKind derives u8 {
 /// (`.` on a value) is orthogonal to what the last step names, and a
 /// chain that failed sets neither of the other two.
 pub class ChainInfo {
-    pub var receiver:       unsafe *Type   = &null ///< value type before the last step, if any.
-    pub var has_receiver:   bool           = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
-    pub var last_is_type:   bool           = false ///< last step names a type.
-    pub var callable_cands: [unsafe *Decl] ///< last step is a method / set / operator.
-    pub var unknown:        bool           = false ///< dependent or foreign; nothing to say.
+    pub var receiver:       unsafe *Type = &null ///< value type before the last step, if any.
+    pub var has_receiver:   bool         = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
+    pub var last_is_type:   bool         = false ///< last step names a type.
+    pub var callable_cands: [*Decl] ///< last step is a method / set / operator.
+    pub var unknown:        bool         = false ///< dependent or foreign; nothing to say.
     /// The receiver OBJECT's value category: what a ref-qualified method's
     /// implicit object parameter binds (`q() &` an lvalue, `q() &&` an
     /// rvalue). `p->m()` and a field of an lvalue are lvalues, a field of
@@ -208,7 +209,7 @@ pub class <T: type> MemberTyping {
 
         b.first(SourceRange(st->range.start, st->range.start.with_offset(1)))
         // The declaration that gave it the non-nullable type.
-        var d: unsafe *Decl = &null
+        var d: *Decl? = null
         if i > 0 {
             d = n->steps.get(i - 1)->resolved_decl
         } else if isa_and_present<NamedIdentExpr>(
@@ -321,28 +322,28 @@ pub class <T: type> MemberTyping {
 
     /// The method's own `self` parameter when `n`'s base is it; null
     /// otherwise.
-    fn chain_self_param(self, n: *ChainExpr) -> unsafe *ParamDecl {
+    fn chain_self_param(self, n: *ChainExpr) -> *ParamDecl? {
         var b:   *Expr? = self.dyn()->tu.strip_parens(n->base)
         var *id?        = dyn_cast_if_present<NamedIdentExpr>(b)
         if id == &null || id->resolved_decl == &null {
             return &null
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(id->resolved_decl)
-        return if (p != &null && p->is_self) => (p) else => &null
+        var p: *ParamDecl? = dyn_cast_if_present<ParamDecl>(id->resolved_decl)
+        return if (p != &null && unwrap!(p)->is_self) => (p) else => &null
     }
 
     fn type_chain(self, n: *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
         var info = self.dyn()->new_chain_info(n)
         // typed: a generic base's body resolves members by name
-        var cands: *[unsafe *Decl] = &info->callable_cands
+        var cands: *[*Decl] = &info->callable_cands
 
         /// ## base
-        var cur:          unsafe *Type            = &null // value type of the current position
-        var cur_kind:     ChainKind               = ChainKind::Value
-        var cur_type:     unsafe *Type            = &null // the type named, while cur_kind is Type
-        var saw_optional                          = false
-        var last_variant: unsafe *EnumVariantDecl = &null // the chain ends naming this variant
+        var cur:          unsafe *Type      = &null // value type of the current position
+        var cur_kind:     ChainKind         = ChainKind::Value
+        var cur_type:     unsafe *Type      = &null // the type named, while cur_kind is Type
+        var saw_optional                    = false
+        var last_variant: *EnumVariantDecl? = null // the chain ends naming this variant
 
         if n->base == &null {
             cur_kind = ChainKind::Module
@@ -627,7 +628,7 @@ pub class <T: type> MemberTyping {
                     self.dyn()->sc->conversion_hops += 1
                     if st->hop_conv != &null {
                         self.dyn()->sc->implicit_convs[n as usize as u64] = cast<FunctionDecl>(
-                            st->hop_conv,
+                            unwrap!(st->hop_conv),
                         )
                     }
                 }
@@ -679,7 +680,16 @@ pub class <T: type> MemberTyping {
                 cur = self._member_of_object(elems[st->index as usize], recv_q)
 
                 st->resolved_type = cur
-                st->resolved_decl = unsafe (self.dyn()->tu.tuple_field(val, st->index as usize) as unsafe *Decl)
+                var tf: *FieldDecl? = self.dyn()->tu.tuple_field(
+                    val,
+                    st->index as usize,
+                )
+
+                st->resolved_decl = null
+                if tf != null {
+                    st->resolved_decl = unwrap!(tf)
+                }
+
                 n->value_category = MemberTyping::_field_category( // a field: `t.0 = x` assigns through.
                     cur_kind,
                     st,
@@ -751,14 +761,14 @@ pub class <T: type> MemberTyping {
             }
 
             /// ### named step
-            var unsafe *d = st->resolved_decl
+            var d: *Decl? = st->resolved_decl
             if d == &null && st->candidate_cell != &null {
                 // `Box<T>::f` names the pattern's overloads; the instance
                 // (or the dependent pattern) is what spells them.
                 st->through = self._instance_through(st, cur_kind, cur_type)
                 cands->clear()
                 for var j: usize = 0; j < st->candidate_cell->size(); ++j {
-                    cands->push(st->candidate_cell->get(j))
+                    cands->push(unwrap!(st->candidate_cell->get(j)))
                 }
 
                 cur_kind = ChainKind::Callable
@@ -774,7 +784,7 @@ pub class <T: type> MemberTyping {
 
             match d->kind {
                 case DeclKind::FieldDecl {
-                    var unsafe *f  = cast<FieldDecl>(d)
+                    var        *f  = cast<FieldDecl>(d)
                     var unsafe *ft = if (f->type_ != &null) => (f->type_->canonical) else => &null
                     if ft == &null {
                         info->unknown = true
@@ -810,7 +820,7 @@ pub class <T: type> MemberTyping {
                     cur_kind          = ChainKind::Value
                     st->resolved_type = cur
                 } case DeclKind::VariableDecl {
-                    var unsafe *v = cast<VariableDecl>(d)
+                    var *v = cast<VariableDecl>(d)
                     cur = self.dyn()->var_type(v)
                     if cur == &null {
                         info->unknown = true
@@ -841,7 +851,7 @@ pub class <T: type> MemberTyping {
                     n->value_category = Expr::ValueCategory::LValue
                 } case DeclKind::EnumVariantDecl {
                     var *edc? = d->semantic_dc
-                    var unsafe *ed = if (edc != &null) => (edc->owner_decl()) else => &null
+                    var *ed? = if (edc != &null) => (edc->owner_decl()) else => &null
                     if ed == &null {
                         self.dyn()->fail(
                             n,
@@ -904,7 +914,7 @@ pub class <T: type> MemberTyping {
                                     self.dyn()->tu.decl_name(d),
                                 )
                             } else if self.dyn()->tu.record_decl(ct0) != &null
-                                && isa<InterfaceDecl>(
+                                && isa_and_present<InterfaceDecl>(
                                     NameLookup::representative(
                                         self.dyn()->tu.pattern_of(
                                             self.dyn()->tu.record_decl(ct0),
@@ -917,7 +927,7 @@ pub class <T: type> MemberTyping {
                                     at = Substitution(self.dyn()->sc).assoc_type(
                                         ct0,
                                         ai,
-                                        d,
+                                        unwrap!(d),
                                         &sargs,
                                     )
                                 }
@@ -1024,7 +1034,7 @@ pub class <T: type> MemberTyping {
             } case ChainKind::Callable {
                 // a unique non-method function named through a path is a value.
                 if cands->size() == 1 && !info->has_receiver {
-                    var f = dyn_cast<FunctionDecl>((*cands)[0])
+                    var *f? = dyn_cast<FunctionDecl>((*cands)[0])
                     if f != &null && !f->is_method() && f->generic_params.size() == 0 {
                         n->value_category = Expr::ValueCategory::RValue
                         return self.dyn()->fn_pointer_type(f)
@@ -1099,7 +1109,7 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             cands,
             &args,
             true,
@@ -1122,12 +1132,12 @@ pub class <T: type> MemberTyping {
         // construction; assigned from r anyway so the two never drift.
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
-        r.ded.bind_from_record(recv)
-        self.dyn()->finish_call_args(r.decl, &args, &r)
+        r.ded.bind_from_record(unsafe (recv as unsafe *Type))
+        self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         // Already through the receiver's generic args: bind_from_record
         // seeded r.ded, and call_result_type substitutes a dependent
         // result through it.
-        var rt = self.dyn()->call_result_type(r.decl, &r)
+        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         // call_result_type registers a generic winner's instance, so
         // EmitIR spells its arguments rather than leaving them to
         // C++ deduction (resolve_user_op's order).
@@ -1144,7 +1154,7 @@ pub class <T: type> MemberTyping {
         // the place as `T&`, and one returning a real `T*` means the
         // pointer: its result is taken as declared. Decided by the
         // declaring TU, not by the result's shape, for that reason.
-        var oc:   *ASTContext? = NameLookup::ctx_of(r.decl)
+        var oc:   *ASTContext? = NameLookup::ctx_of(unwrap!(r.decl))
         var *otu?              = if (oc != &null) => (oc->tu) else => &null
         if otu != &null && otu->is_foreign {
             // Only a reference result is a place. A by-value result (a
@@ -1171,7 +1181,7 @@ pub class <T: type> MemberTyping {
         // other result is a value operator: the subscript is that
         // value, an rvalue, so `&b[0..1]` is the ordinary
         // address-of-rvalue error.
-        var fd = cast<FunctionDecl>(r.decl)
+        var *fd = cast<FunctionDecl>(unwrap!(r.decl))
         if OperatorFacts::is_place(fd) {
             n->value_category = Expr::ValueCategory::LValue
             var place = self.dyn()->tu.pointee(rt)
@@ -1309,9 +1319,7 @@ pub class <T: type> MemberTyping {
         var places:  [*Decl]
         var setters: [*Decl]
         for var i: usize = 0; i < sets->size(); ++i {
-            var unsafe *sf = dyn_cast<FunctionDecl>(
-                unsafe ((*sets)[i] as unsafe *Decl),
-            )
+            var *sf? = dyn_cast<FunctionDecl>((*sets)[i])
 
             if sf != &null && OperatorFacts::is_subscript_setter(sf) && !sf->is_poisoned() {
                 setters.push((*sets)[i])
@@ -1453,7 +1461,7 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             setters,
             args,
             true,
@@ -1474,13 +1482,13 @@ pub class <T: type> MemberTyping {
 
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
-        r.ded.bind_from_record(recv)
-        self.dyn()->finish_call_args(r.decl, args, &r)
+        r.ded.bind_from_record(unsafe (recv as unsafe *Type))
+        self.dyn()->finish_call_args(unwrap!(r.decl), args, &r)
         // Registers a generic winner's instance, as _type_subscript_op does.
-        self.dyn()->call_result_type(r.decl, &r)
+        self.dyn()->call_result_type(unwrap!(r.decl), &r)
         n->op_instance = r.instance
-        var fd                    = cast<FunctionDecl>(r.decl)
-        var vp: unsafe *ParamDecl = &null
+        var *fd             = cast<FunctionDecl>(unwrap!(r.decl))
+        var vp: *ParamDecl? = null
         for var i: usize = 0; i < fd->params.size(); ++i {
             if fd->params[i] != &null && !fd->params[i]->is_self {
                 vp = fd->params[i]
@@ -1559,10 +1567,8 @@ pub class <T: type> MemberTyping {
 
             b.first(n->range)
             if sets->size() > 0 && (*sets)[0] != &null {
-                var d = (*sets)[0]
-                var unsafe *df = dyn_cast<FunctionDecl>(
-                    unsafe (d as unsafe *Decl),
-                )
+                var d    = (*sets)[0]
+                var *df? = dyn_cast<FunctionDecl>(d)
 
                 var only = "only the place form, 'op []=', is declared"
                 if df != &null && OperatorFacts::is_subscript_setter(df) {
@@ -1592,17 +1598,17 @@ pub class <T: type> MemberTyping {
             return
         }
 
-        var b0:  *Expr?       = self.dyn()->tu.strip_parens(n->base)
-        var d:   unsafe *Decl = &null
-        var *id?              = dyn_cast_if_present<NamedIdentExpr>(b0)
+        var b0:  *Expr? = self.dyn()->tu.strip_parens(n->base)
+        var d:   *Decl? = null
+        var *id?        = dyn_cast_if_present<NamedIdentExpr>(b0)
         if id != &null {
             d = id->resolved_decl
         }
 
-        var unsafe *vd = if (d != &null) => (dyn_cast<VariableDecl>(d)) else => &null
-        var unsafe *pd = if (d != &null) => (dyn_cast<ParamDecl>(d)) else => &null
-        var nm = ""
-        var at = SourceRange::invalid()
+        var *vd? = if (d != &null) => (dyn_cast<VariableDecl>(d)) else => &null
+        var *pd? = if (d != &null) => (dyn_cast<ParamDecl>(d)) else => &null
+        var nm   = ""
+        var at   = SourceRange::invalid()
         if vd != &null && vd->is_const() {
             nm = self.dyn()->sc->ctx->get_spelling(vd->name)
             at = vd->name.range
@@ -1616,8 +1622,8 @@ pub class <T: type> MemberTyping {
         if !direct {
             var unsafe *od = self.dyn()->const_root(n, &by_ptr)
             if od != &null {
-                vd = dyn_cast<VariableDecl>(od)
-                pd = dyn_cast<ParamDecl>(od)
+                vd = dyn_cast_if_present<VariableDecl>(od)
+                pd = dyn_cast_if_present<ParamDecl>(od)
                 if vd != &null {
                     nm = self.dyn()->sc->ctx->get_spelling(vd->name)
                     at = vd->name.range
@@ -1671,7 +1677,7 @@ pub class <T: type> MemberTyping {
     /// pointer, and `->` is not marked a receiver at all). The
     /// two forms name one element (OperatorSignatureCheck::_agree), so only
     /// const changes, and nothing the call resolved against.
-    fn settle_receiver_subscript(self, ce: *ChainExpr?, w: unsafe *Decl) {
+    fn settle_receiver_subscript(self, ce: *ChainExpr?, w: *Decl?) {
         if ce == &null || ce->base == &null || ce->steps.size() == 0 {
             return
         }
@@ -1684,7 +1690,7 @@ pub class <T: type> MemberTyping {
 
         // Through a conversion of the receiver, the conversion is what
         // takes the element, not the member found on its result.
-        var unsafe *hop = ce->steps.get(upto)->hop_conv
+        var *hop? = ce->steps.get(upto)->hop_conv
         self._settle_walk(
             ce->base,
             self._takes_self(if (hop != &null) => (hop) else => w),
@@ -1694,14 +1700,14 @@ pub class <T: type> MemberTyping {
     /// `for e in x[i]`: as settle_receiver_subscript, for the iteration's
     /// `op in` `w` (RangedForStmt::iter_op). Null is an iteration with no
     /// user operator (an array, a slice): a read.
-    fn settle_iterable_subscript(self, iterable: *Expr, w: unsafe *Decl) {
+    fn settle_iterable_subscript(self, iterable: *Expr, w: *Decl?) {
         self._settle_walk(iterable, self._takes_self(w))
     }
 
     /// `w` is a method taking a mutable `self`. Null (no method was
     /// chosen: a `fn` value called through a field, an error) is a read.
-    priv fn _takes_self(self, w: unsafe *Decl) -> bool {
-        var unsafe *wf = if (w != &null) => (dyn_cast<FunctionDecl>(w)) else => &null
+    priv fn _takes_self(self, w: *Decl?) -> bool {
+        var *wf? = if (w != &null) => (dyn_cast<FunctionDecl>(w)) else => &null
         return wf != &null
             && wf->is_method()
             && !wf->is_const()
@@ -1752,7 +1758,7 @@ pub class <T: type> MemberTyping {
             return false
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(s->resolved_op)
+        var *f? = dyn_cast_if_present<FunctionDecl>(s->resolved_op)
         return f != &null && OperatorFacts::is_subscript_set(f)
     }
 

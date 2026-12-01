@@ -100,7 +100,7 @@ pub class ScopedAllocatorCheck {
     /// `d` may carry the attribute here: a function, a class or struct, or
     /// an `extend` (to be told it cannot). Any other declaration is a
     /// misplaced attribute, AttributeCheck's to report.
-    pub static fn decl_target(d: unsafe *Decl) -> bool {
+    pub static fn decl_target(d: *Decl) -> bool {
         return isa<FunctionDecl>(d)
             || isa<ClassDecl>(d)
             || isa<StructDecl>(d)
@@ -113,7 +113,7 @@ pub class ScopedAllocatorCheck {
     }
 
     /// Attribute `e` on declaration `d`, a decl_target.
-    pub fn check_decl(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) {
+    pub fn check_decl(self, d: *Decl, e: unsafe *AnnotationEntry) {
         if isa<ExtensionDecl>(d) {
             self._on_extend(cast<ExtensionDecl>(d), e)
             return
@@ -128,7 +128,7 @@ pub class ScopedAllocatorCheck {
             return
         }
 
-        var unsafe *fd = dyn_cast<FunctionDecl>(d)
+        var *fd? = dyn_cast<FunctionDecl>(d)
         if fd == &null {
             return
         }
@@ -166,7 +166,7 @@ pub class ScopedAllocatorCheck {
     }
 
     /// `e` is the last `@set_scoped_allocator` written on `d`.
-    priv fn _innermost(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) -> bool {
+    priv fn _innermost(self, d: *Decl, e: unsafe *AnnotationEntry) -> bool {
         var last: unsafe *AnnotationEntry = &null
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *a = d->annotations.get(i)
@@ -212,7 +212,7 @@ pub class ScopedAllocatorCheck {
 
     /// # the positions
 
-    priv fn _no_body(self, fd: unsafe *FunctionDecl, e: unsafe *AnnotationEntry) {
+    priv fn _no_body(self, fd: *FunctionDecl, e: unsafe *AnnotationEntry) {
         var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
         var msg = an.copy() + " needs a function body to open the scope in; this function has none"
         if fd->body_kind == FnBodyKind::Expr {
@@ -237,7 +237,7 @@ pub class ScopedAllocatorCheck {
     /// fields: the build has no alloc.k to take ObjectArena from
     /// (`--no-prelude`, a builtins directory without it), and the attribute
     /// would otherwise be accepted and do nothing.
-    priv fn _no_arena_classes(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _no_arena_classes(self, d: *Decl, e: unsafe *AnnotationEntry) {
         if ScopedAllocatorExpand::record_attr(self.sc, d) != e
             || ScopedAllocatorExpand::arena_field(self.sc->well_known, d, false) != &null {
             return
@@ -257,7 +257,7 @@ pub class ScopedAllocatorCheck {
 
     /// SC366E when `e` is not the use that gives record `d` its arena
     /// (ScopedAllocatorExpand::record_attr): an object owns one.
-    priv fn _second_on_record(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _second_on_record(self, d: *Decl, e: unsafe *AnnotationEntry) {
         var unsafe *first = ScopedAllocatorExpand::record_attr(self.sc, d)
         if first == &null || first == e {
             return
@@ -281,7 +281,7 @@ pub class ScopedAllocatorCheck {
         b.emit()
     }
 
-    priv fn _on_extend(self, ext: unsafe *ExtensionDecl, e: unsafe *AnnotationEntry) {
+    priv fn _on_extend(self, ext: *ExtensionDecl, e: unsafe *AnnotationEntry) {
         var an = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
         var b = self.sc->diag->report(
             DiagID::SC366E,
@@ -290,7 +290,7 @@ pub class ScopedAllocatorCheck {
         )
 
         b.first(e->range)
-        var unsafe *rd = self._extended(ext)
+        var *rd? = self._extended(ext)
         if rd != &null {
             var nm = self._tu.decl_name(rd)
             b.note(
@@ -306,7 +306,7 @@ pub class ScopedAllocatorCheck {
 
     /// The record an `extend` extends, its pattern for a generic one; null
     /// when the target is no record (or did not resolve).
-    priv fn _extended(self, ext: unsafe *ExtensionDecl) -> unsafe *Decl {
+    priv fn _extended(self, ext: *ExtensionDecl) -> *Decl? {
         if ext->target == &null || ext->target->canonical == &null {
             return &null
         }
@@ -322,7 +322,7 @@ pub class ScopedAllocatorCheck {
         return self._tu.pattern_of(rt->decl)
     }
 
-    priv fn _name_range(self, d: unsafe *Decl) -> SourceRange {
+    priv fn _name_range(self, d: *Decl) -> SourceRange {
         if isa<ClassDecl>(d) {
             return cast<ClassDecl>(d)->name.range
         }

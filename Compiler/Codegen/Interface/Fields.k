@@ -34,6 +34,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -52,7 +53,7 @@ extend InterfaceEmitter {
     /// default member initializer sees the whole class, that member's later
     /// declaration included). Either way the text names nothing outside the
     /// record, so the class stays a pure function of the decl.
-    prot fn _field_default(self, f: unsafe *Declarations::FieldDecl) -> string {
+    prot fn _field_default(self, f: *Declarations::FieldDecl) -> string {
         match f->init_fold {
             case Declarations::FieldFold::Int {
                 var c = Declarations::IntConst{}
@@ -135,7 +136,7 @@ extend InterfaceEmitter {
     /// braces: `{{t0(), t1()}, {t2(), t3()}}`. Brace elision would accept
     /// the flat list too; the nesting says what the Kairo literal said.
     priv fn _elems_braced(self,
-                          f:    unsafe *Declarations::FieldDecl,
+                          f:    *Declarations::FieldDecl,
                           at:   unsafe *Type,
                           next: unsafe *usize) -> string {
         var unsafe *a = dyn_cast<FixedArrayType>(at)
@@ -192,7 +193,7 @@ extend InterfaceEmitter {
     /// enum with payloads (likewise), an imported C++ type and anything
     /// else not listed (clang's to decide, as for a local), and a union's
     /// members (C++ allows at most one initializer there).
-    prot fn _zero_by_default(self, f: unsafe *Declarations::FieldDecl) -> bool {
+    prot fn _zero_by_default(self, f: *Declarations::FieldDecl) -> bool {
         if f->is_const() || f->init != &null || f->type_ == &null {
             return false
         }
@@ -232,7 +233,7 @@ extend InterfaceEmitter {
             }
         }
 
-        var unsafe *rd = cast<RecordType>(c)->decl
+        var *rd? = cast<RecordType>(c)->decl
         if rd != &null && DeclFacts::decl_is_instance(rd) {
             rd = DeclFacts::decl_pattern(rd)
         }
@@ -281,7 +282,7 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _has_split_ctor(self, d: unsafe *Decl) -> bool {
+    priv fn _has_split_ctor(self, d: *Decl?) -> bool {
         if d == &null || (!isa<Declarations::ClassDecl>(d)) && !isa<Declarations::StructDecl>(d) {
             return false
         }
@@ -299,7 +300,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd != &null && self._has_split_ctor(Speller::rep(nd)) {
                 return true
             }
@@ -643,7 +644,7 @@ extend InterfaceEmitter {
     /// locals the class itself never needs complete, and it is defined
     /// beside the bodies (EmitIR::_split_ctor). The trailing return keeps a
     /// generic owner's out-of-line definition free of `typename`.
-    prot fn _split_ctor_decls(self, m: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) {
+    prot fn _split_ctor_decls(self, m: *Declarations::FunctionDecl, owner: *Decl) {
         var at = self._at(m)
         var ci = LowerTargets::ctor_slots(m->ci_index)
         var sa = LowerTargets::ctor_slot_arg()
@@ -668,12 +669,10 @@ extend InterfaceEmitter {
     }
 
     /// `, __kairo_lref<P> p` per parameter but `self`, in order.
-    priv fn _lref_params(self,
-                         m:     unsafe *Declarations::FunctionDecl,
-                         owner: unsafe *Decl) -> string {
+    priv fn _lref_params(self, m: *Declarations::FunctionDecl, owner: *Decl) -> string {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -686,7 +685,7 @@ extend InterfaceEmitter {
             ) + "> "
             s += self._spell->tok_name(
                 p->name,
-                Speller::fid_of(unsafe (m as unsafe *Decl)),
+                Speller::fid_of(unsafe (m as *Decl)),
             )
         }
 
@@ -699,14 +698,14 @@ extend InterfaceEmitter {
     /// With `only_dynamic`, only the definitions the interface PCH leaves
     /// to the TU (_dynamic_static): a TU under the PCH writes those for
     /// each record whose definition the PCH holds (pch_static_owners).
-    priv fn _static_defs(self, d: unsafe *Decl, only_dynamic: bool = false) {
+    priv fn _static_defs(self, d: *Decl?, only_dynamic: bool = false) {
         if !self._has_statics(d) {
             return
         }
 
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || !f->is_static() || f->is_anonymous_union {
                 continue
             }
@@ -725,7 +724,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null {
                 continue
             }
@@ -738,14 +737,14 @@ extend InterfaceEmitter {
 
     /// `d` or a record nested in it has a static the interface PCH leaves
     /// to the TU (_dynamic_static).
-    priv fn _has_dynamic_statics(self, d: unsafe *Decl) -> bool {
+    priv fn _has_dynamic_statics(self, d: *Decl?) -> bool {
         if !self._has_statics(d) {
             return false
         }
 
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f != &null
                 && f->is_static()
                 && !f->is_anonymous_union
@@ -760,7 +759,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd != &null && self._has_dynamic_statics(Speller::rep(nd)) {
                 return true
             }
@@ -788,7 +787,7 @@ extend InterfaceEmitter {
     /// whose graph lacks the owner could not link the object another tool
     /// stored. So the PCH leaves these out (pch_stream) and each TU writes
     /// the ones of the records its own plan defines.
-    priv fn _dynamic_static(self, f: unsafe *Declarations::FieldDecl, owner: unsafe *Decl) -> bool {
+    priv fn _dynamic_static(self, f: *Declarations::FieldDecl, owner: *Decl?) -> bool {
         if f->is_eval() {
             return false
         }
@@ -804,16 +803,16 @@ extend InterfaceEmitter {
     }
 
     /// The kinds that declare static fields: a class, a struct or a union.
-    priv fn _has_statics(self, d: unsafe *Decl) -> bool {
-        return isa<Declarations::ClassDecl>(d)
-            || isa<Declarations::StructDecl>(d)
-            || isa<Declarations::UnionDecl>(d)
+    priv fn _has_statics(self, d: *Decl?) -> bool {
+        return isa_and_present<Declarations::ClassDecl>(d)
+            || isa_and_present<Declarations::StructDecl>(d)
+            || isa_and_present<Declarations::UnionDecl>(d)
     }
 
     /// `[template <...>] inline [constinit] [thread_local] T R::s = init;`.
     /// The initializer of a static member's definition is in its class's
     /// scope, so a thunk is called by leaf, as a default calls it.
-    priv fn _static_def(self, f: unsafe *Declarations::FieldDecl, owner: unsafe *Decl) {
+    priv fn _static_def(self, f: *Declarations::FieldDecl, owner: *Decl?) {
         // A thunked eval field is defined after its consteval thunk's body,
         // which a constant expression needs DEFINED (EmitIR::_eval_field_def).
         if f->is_eval() && f->init_fold == Declarations::FieldFold::Thunk {
@@ -839,7 +838,7 @@ extend InterfaceEmitter {
         // The class body declared it `static const T s;` (`static const`
         // member); C++ rejects a definition whose type drops the const.
         var nm = self._spell->owner_qual(owner) + "::" + self._spell->leaf(
-            unsafe (f as unsafe *Decl),
+            unsafe (f as *Decl),
         )
 
         s += if (f->is_const() || f->is_eval()) => (self._spell->const_decl(

@@ -39,7 +39,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Program::TopLevelKind
@@ -71,12 +73,12 @@ extend EmitPlan {
 
     /// Everything funnels through here. Decides what is plannable, redirects
     /// instances to their primary and nested types to their outermost owner.
-    fn _admit(self, d: unsafe *Decl, need: PlanNeed) {
+    fn _admit(self, d: *Decl?, need: PlanNeed) {
         if d == &null {
             return
         }
 
-        var unsafe *c = Speller::rep(d)
+        var *c? = Speller::rep(d)
         if c == &null {
             return
         }
@@ -111,7 +113,7 @@ extend EmitPlan {
         // An extension member reached through a use (`l.pos.len()`) is not a
         // member by _member_owner, so without this it is admitted a second time
         // as an ordinary function; it is its scope's static member instead.
-        var unsafe *x = DeclFacts::decl_extension_of(c)
+        var *x? = DeclFacts::decl_extension_of(c)
         if x != &null {
             self._scope_for(x, true)
             return
@@ -139,7 +141,7 @@ extend EmitPlan {
         }
 
         // A nested type is part of its outermost owner's definition.
-        var unsafe *outer = self._outermost_type(c)
+        var *outer = self._outermost_type(c)
         if outer != c {
             self._admit(outer, need)
             return
@@ -149,7 +151,7 @@ extend EmitPlan {
         // enum), so the fold above always takes it to the enum, whose layout
         // record defines it. One planned here as a record of its own would be
         // defined twice: inside the ADT and again beside it.
-        var unsafe *ps = dyn_cast<Declarations::StructDecl>(c)
+        var *ps? = dyn_cast<Declarations::StructDecl>(c)
         if ps != &null && ps->is_adt_payload {
             self._ice(
                 c->range,
@@ -190,13 +192,13 @@ extend EmitPlan {
 
     /// `d` is in the set at Complete for the declarations themselves (a
     /// layout, a signature's default argument), not only for a body.
-    fn decl_complete(self, d: unsafe *Decl) -> bool {
+    fn decl_complete(self, d: *Decl?) -> bool {
         var at = self._index_of(d)
         return at != usize::MAX && self._decl_need[at] == (PlanNeed::Complete as u8)
     }
 
     /// `d` is reached from the declarations at any strength.
-    fn decl_reached(self, d: unsafe *Decl) -> bool {
+    fn decl_reached(self, d: *Decl?) -> bool {
         var at = self._index_of(d)
         return at != usize::MAX && self._decl_need[at] != u8::MAX
     }
@@ -207,7 +209,7 @@ extend EmitPlan {
     /// instantiates the primary for it ([temp.expl.spec]/7, no diagnostic
     /// required). A Complete primary admits them Complete so an instance
     /// selected into a partial is laid out by it.
-    priv fn _admit_specs(self, c: unsafe *Decl, need: PlanNeed) {
+    priv fn _admit_specs(self, c: *Decl, need: PlanNeed) {
         // A function specialization is declared after its primary, which a
         // file that specializes an imported one may otherwise never name.
         if Speller::is_fn_spec(c) {
@@ -227,7 +229,7 @@ extend EmitPlan {
             return
         }
 
-        var specs: [unsafe *Decl]
+        var specs: [*Decl]
         // A generic function's explicit specializations, the same way: a
         // TU that declares `p` and calls `p<int>()` without having seen
         // `template <> int p<int>()` instantiates the primary's body. A
@@ -247,7 +249,7 @@ extend EmitPlan {
 
         self._cg->instances->specs_of(c, unsafe &specs)
         for var i: usize = 0; i < specs.size(); ++i {
-            var unsafe *sd = Speller::rep(specs[i])
+            var *sd? = Speller::rep(specs[i])
             if sd == &null || sd->is_poisoned() {
                 continue
             }
@@ -256,22 +258,22 @@ extend EmitPlan {
         }
     }
 
-    priv fn _admit_member_specs(self, c: unsafe *Decl) {
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(c)
+    priv fn _admit_member_specs(self, c: *Decl) {
+        var *cd? = dyn_cast<Declarations::ClassDecl>(c)
         if cd == &null {
             return
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null
                 || m->generic_params.size() == 0 && DeclFacts::decl_generic_params(c).size() == 0 {
                 continue
             }
 
-            var ms: [unsafe *Decl]
+            var ms: [*Decl]
             Speller::member_specs_of(
-                unsafe (m as unsafe *Decl),
+                unsafe (m as *Decl),
                 unsafe &ms,
                 self._cg->instances,
             )
@@ -286,7 +288,7 @@ extend EmitPlan {
     /// where the primary stores it by value, else Fwd; the instance itself
     /// recorded for tier 3.
     priv fn _admit_instance(self, e: *InstanceEntry, need: PlanNeed) {
-        var unsafe *prim = Speller::rep(e->primary)
+        var *prim? = Speller::rep(e->primary)
         // clang instantiates it from the PCH, but its arguments are spelled in
         // THIS TU's text: `std::vector<Loc::File::File *>` in a foreign class's
         // field needs `File` declared here, or the qualified name does not
@@ -302,7 +304,9 @@ extend EmitPlan {
         // `new T(a)`) is instantiated in this TU at its arguments whatever the
         // call's strength, so each is complete (O36b), as a Kairo one's is below.
         if DeclFacts::decl_is_imported(prim) {
-            var imp_need = if (isa<Declarations::FunctionDecl>(prim)) => (PlanNeed::Complete)
+            var imp_need = if (isa_and_present<Declarations::FunctionDecl>(
+                               prim,
+                           )) => (PlanNeed::Complete)
                            else => need
             for var i: usize = 0; i < e->args.size(); ++i {
                 self._admit_type(e->args[i], imp_need)
@@ -406,15 +410,15 @@ extend EmitPlan {
         // where a declaration only names it (a header's `Panic<T, E...> f()`):
         // its tier-3 line asserts its size, and a C++ caller receives it by
         // value and reads its error (Compiler/Spec/Panic.md#the-c-view).
-        var unsafe *en   = dyn_cast<Declarations::EnumDecl>(prim)
-        var        whole = en != &null && en->adt_explicit_tags
+        var *en?  = dyn_cast_if_present<Declarations::EnumDecl>(prim)
+        var whole = en != &null && en->adt_explicit_tags
         // A FUNCTION template is instantiated here at its arguments: its
         // tier-3 line in the home TU, implicitly in any TU that sees the body
         // and a `<T: type>` body may do anything with T (`T::classof(p)`
         // in Casting's isa): each argument is complete, a pointer one at Fwd
         // as _admit_type has it. A record's argument is held as its
         // layout says.
-        var fn_inst = isa<Declarations::FunctionDecl>(prim)
+        var fn_inst = isa_and_present<Declarations::FunctionDecl>(prim)
         for var i: usize = 0; i < e->args.size(); ++i {
             var n = if (whole || fn_inst) => (PlanNeed::Complete) else => need
             if !fn_inst && !self._arg_by_value(prim, i) {
@@ -427,7 +431,7 @@ extend EmitPlan {
         // Laid out by a partial specialization: what IT holds by value is what
         // the instance needs complete, read off its own parameters' bindings.
         if e->pattern != &null {
-            var unsafe *part = Speller::rep(e->pattern)
+            var *part? = Speller::rep(e->pattern)
             for var i: usize = 0; i < e->pattern_args.size(); ++i {
                 if self.param_by_value(part, i as u32) {
                     self._admit_type(e->pattern_args[i], need)
@@ -453,8 +457,8 @@ extend EmitPlan {
             case TypeKind::QualifiedType {
                 self._admit_type(cast<QualifiedType>(c)->inner, need)
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
-                var unsafe *d = Speller::rep(r->decl)
+                var unsafe *r  = cast<RecordType>(c)
+                var        *d? = Speller::rep(r->decl)
                 // Naming `L<i32>::P` at all, through a pointer too, looks P
                 // up inside L<i32>, which C++ must have instantiated.
                 if r->outer != &null {
@@ -470,7 +474,7 @@ extend EmitPlan {
                     // ChainType::GenericArg>`)) is a nested-name-specifier: C++
                     // needs Outer complete, whatever the layout needs of Inner.
                     if d != &null && d->semantic_dc != &null {
-                        var unsafe *own = self._outermost_type(d)
+                        var *own = self._outermost_type(d)
                         if own != d {
                             self._admit(own, PlanNeed::Complete)
                         }
@@ -547,7 +551,7 @@ extend EmitPlan {
 
                 // Not an `eval for` binding: a local, declared where it stands.
                 var local = v->vdecl != &null
-                    && (v->vdecl->semantic_dc == &null || Speller::in_function_scope(v->vdecl))
+                    && (unwrap!(v->vdecl)->semantic_dc == &null || Speller::in_function_scope(v->vdecl))
                 if v->vdecl != &null && !local {
                     self._admit_use(v->vdecl)
                 }
@@ -621,7 +625,7 @@ extend EmitPlan {
         self._in_body = outer
     }
 
-    priv fn _expand(self, d: unsafe *Decl, need: PlanNeed) {
+    priv fn _expand(self, d: *Decl, need: PlanNeed) {
         if isa<Declarations::FunctionDecl>(d) {
             self._expand_fn(cast<Declarations::FunctionDecl>(d))
             return
@@ -645,7 +649,7 @@ extend EmitPlan {
         // at the forward declaration too (InterfaceEmitter::_vp_fwd_decls).
         var vgps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < vgps.size(); ++i {
-            var unsafe *gp = vgps[i]
+            var *gp = vgps[i]
             if gp != &null
                 && gp->is_const_param
                 && gp->value_type != &null
@@ -667,13 +671,13 @@ extend EmitPlan {
     /// a call needs the thunk's return type COMPLETE, whatever the shape of the
     /// parameter: a signature alone only names it. Function templates carry
     /// no C++ default (their friend line declares them first), so they add nothing.
-    priv fn _admit_default_returns(self, n: unsafe *Declarations::FunctionDecl) {
-        if Speller::template_params(unsafe (n as unsafe *Decl)).size() > 0 {
+    priv fn _admit_default_returns(self, n: *Declarations::FunctionDecl) {
+        if Speller::template_params(unsafe (n as *Decl)).size() > 0 {
             return
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p == &null
                 || p->is_self
                 || p->is_pack
@@ -686,11 +690,11 @@ extend EmitPlan {
         }
     }
 
-    fn _expand_fn(self, n: unsafe *Declarations::FunctionDecl) {
-        self._witness_bounds(unsafe (n as unsafe *Decl))
+    fn _expand_fn(self, n: *Declarations::FunctionDecl) {
+        self._witness_bounds(unsafe (n as *Decl))
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p == &null || p->is_self {
                 continue
             }
@@ -711,36 +715,36 @@ extend EmitPlan {
     /// extension members that will be named as friends. An ADT is defined as
     /// its layout record (adt_record): its fields, role functions, nested tag
     /// enum and payload structs, and the friends written on it.
-    priv fn _expand_type(self, d: unsafe *Decl) {
+    priv fn _expand_type(self, d: *Decl?) {
         // A value parameter's class (Compiler/Spec/Eval.md#eval-classes) is part of the template's head.
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp != &null && gp->is_const_param && gp->value_type != &null {
                 self._admit_type(gp->value_type, PlanNeed::Complete)
             }
         }
 
-        var unsafe *rec = self.adt_record(d)
-        match rec->kind {
+        var *rec? = self.adt_record(d)
+        match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<Declarations::ClassDecl>(rec)
+                var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 self._bases(&n->derives_list)
                 self._fields(&n->fields)
                 self._methods(&n->methods)
             } case DeclKind::StructDecl {
-                var unsafe *n = cast<Declarations::StructDecl>(rec)
+                var *n = cast<Declarations::StructDecl>(unwrap!(rec))
                 self._fields(&n->fields)
                 self._methods(&n->methods)
             } case DeclKind::UnionDecl {
-                var unsafe *n = cast<Declarations::UnionDecl>(rec)
+                var *n = cast<Declarations::UnionDecl>(unwrap!(rec))
                 self._fields(&n->fields)
                 self._methods(&n->methods)
             } case DeclKind::EnumDecl {
                 // A plain enum, or an ADT whose record was never built.
-                var unsafe *n = cast<Declarations::EnumDecl>(rec)
+                var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
-                    var unsafe *v = *n->variants.get(i)
+                    var *v = *n->variants.get(i)
                     if v == &null {
                         continue
                     }
@@ -749,7 +753,7 @@ extend EmitPlan {
                 }
             } case DeclKind::TypeAliasDecl {
                 self._admit_type(
-                    cast<Declarations::TypeAliasDecl>(rec)->aliased,
+                    cast<Declarations::TypeAliasDecl>(unwrap!(rec))->aliased,
                     PlanNeed::Complete,
                 )
             } default { }
@@ -763,7 +767,7 @@ extend EmitPlan {
         var *dc? = Speller::dc_of(rec)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *nd = *dc->dc_decls.get(i)
+                var *nd = *dc->dc_decls.get(i)
                 if nd == &null {
                     continue
                 }
@@ -808,9 +812,9 @@ extend EmitPlan {
         }
     }
 
-    priv fn _fields(self, fields: *FrozenList<unsafe *Declarations::FieldDecl>) {
+    priv fn _fields(self, fields: *FrozenList<*Declarations::FieldDecl>) {
         for var i: usize = 0; i < fields->size(); ++i {
-            var unsafe *f = *fields->get(i)
+            var *f = *fields->get(i)
             if f == &null {
                 continue
             }
@@ -820,7 +824,7 @@ extend EmitPlan {
             // same strength as an ordinary field's. Admitting the union type
             // itself would only land on the owner again (_outermost_type).
             if f->is_anonymous_union {
-                self._fields(&self.anon_union_of(f)->fields)
+                self._fields(&unwrap!(self.anon_union_of(f))->fields)
                 continue
             }
 
@@ -828,9 +832,9 @@ extend EmitPlan {
         }
     }
 
-    priv fn _methods(self, methods: *FrozenList<unsafe *Declarations::FunctionDecl>) {
+    priv fn _methods(self, methods: *FrozenList<*Declarations::FunctionDecl>) {
         for var i: usize = 0; i < methods->size(); ++i {
-            var unsafe *m = *methods->get(i)
+            var *m = *methods->get(i)
             if m == &null {
                 continue
             }
@@ -854,11 +858,11 @@ extend EmitPlan {
     /// Strength only, never ORDER: _needs_complete reads bases and fields, so a
     /// method returning a type that returns this one is two definitions in
     /// either order, not a tier-1 cycle.
-    priv fn _expand_member_sig(self, n: unsafe *Declarations::FunctionDecl) {
-        self._witness_bounds(unsafe (n as unsafe *Decl)) // a bounded member template's head.
+    priv fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
+        self._witness_bounds(unsafe (n as *Decl)) // a bounded member template's head.
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p == &null || p->is_self {
                 continue
             }
@@ -877,7 +881,7 @@ extend EmitPlan {
     /// definition's friend struct (Compiler/Spec/Generics.md#partial-selection), so it must be declared
     /// before it. Touched, not reached. Found by walking that file's program;
     /// an extension index lives in sema and codegen keeps no second one.
-    priv fn _collect_same_file_extensions(self, d: unsafe *Decl) {
+    priv fn _collect_same_file_extensions(self, d: *Decl?) {
         var *tu? = Speller::tu_of(d)
         if tu == &null || tu->program == &null {
             return
@@ -894,13 +898,13 @@ extend EmitPlan {
         }
     }
 
-    priv fn _collect_ext_in(self, cand: unsafe *Decl, target: unsafe *Decl) {
+    priv fn _collect_ext_in(self, cand: *Decl?, target: *Decl?) {
         if cand == &null {
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(cand) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(cand)
+            var *g = cast<Declarations::VisibilityGroupDecl>(cand)
             for var i: usize = 0; i < g->members.size(); ++i {
                 self._collect_ext_in(g->members[i], target)
             }
@@ -909,7 +913,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::FFIBlockDecl>(cand) {
-            var unsafe *g = cast<Declarations::FFIBlockDecl>(cand)
+            var *g = cast<Declarations::FFIBlockDecl>(cand)
             for var i: usize = 0; i < g->body.size(); ++i {
                 self._collect_ext_in(g->body[i], target)
             }
@@ -918,7 +922,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
+            var *dc = cast<Declarations::ModuleDecl>(cand)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._collect_ext_in(*dc->dc_decls.get(i), target)
             }
@@ -926,7 +930,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(cand)
+        var *x? = dyn_cast<Declarations::ExtensionDecl>(cand)
         if x == &null {
             return
         }
@@ -952,7 +956,7 @@ extend EmitPlan {
     }
 
     /// The layout decl an extension targets: the primary for a generic one.
-    fn _ext_target(self, x: unsafe *Declarations::ExtensionDecl) -> unsafe *Decl {
+    fn _ext_target(self, x: *Declarations::ExtensionDecl?) -> *Decl? {
         if x == &null || x->target == &null {
             return &null
         }
@@ -982,7 +986,7 @@ extend EmitPlan {
         self._cg->instances->reached_of(e, unsafe &rs)
         for var i: usize = 0; i < rs.size(); ++i {
             var *r = rs[i]
-            if isa<Declarations::FunctionDecl>(r->primary) {
+            if isa_and_present<Declarations::FunctionDecl>(r->primary) {
                 self._admit_instance(r, PlanNeed::Fwd)
             } else if r->decl != &null {
                 self._admit(r->decl, PlanNeed::Complete)

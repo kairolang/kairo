@@ -42,6 +42,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -107,7 +108,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *gp = gps[g->param_index as usize]
+        var *gp = gps[g->param_index as usize]
         return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
     }
 
@@ -156,7 +157,7 @@ extend EmitIR {
     /// it is depends on T, so clang picks it in each instantiation, as it
     /// does for a duck operand; the record's operators are emitted as C++
     /// operator members, so the plain spelling finds them.
-    prot fn _deferred_record_op(self, rop: unsafe *Decl, a: *Expr?, b: *Expr?) -> bool {
+    prot fn _deferred_record_op(self, rop: *Decl?, a: *Expr?, b: *Expr?) -> bool {
         if rop != &null {
             return false
         }
@@ -194,13 +195,13 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *d  = cast<RecordType>(c)->decl
-        var unsafe *en = dyn_cast<EnumDecl>(d)
+        var *d?  = cast<RecordType>(c)->decl
+        var *en? = dyn_cast_if_present<EnumDecl>(d)
         if en != &null {
             return en->is_adt
         }
 
-        return !isa<InterfaceDecl>(d)
+        return !isa_and_present<InterfaceDecl>(d)
     }
 
     /// `t` is a generic parameter (or a witness's member type) of the body:
@@ -721,11 +722,7 @@ extend EmitIR {
     /// types: left as written, it needs the C++ operator its type may not
     /// declare, the second of the pair OperatorLowering derives from. `ck`
     /// is the compound twin, TkUnknown for an operator with none.
-    priv fn _derived_dependent_op(self,
-                                  ro: unsafe *Decl,
-                                  a:  *Expr,
-                                  b:  *Expr,
-                                  ck: TokenKind) -> bool {
+    priv fn _derived_dependent_op(self, ro: *Decl?, a: *Expr, b: *Expr, ck: TokenKind) -> bool {
         if ro != &null || ck == TokenKind::TkUnknown {
             return false
         }
@@ -744,7 +741,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(ni->resolved_decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(ni->resolved_decl)
         return vd != &null && vd->auto_copy
     }
 
@@ -774,7 +771,7 @@ extend EmitIR {
             var *sub? = dyn_cast<SubscriptExpr>(n->lhs)
             var esi   = usize::MAX
             if sub != &null {
-                var unsafe *ef = self._self_field(sub->base)
+                var *ef? = self._self_field(sub->base)
                 if ef != &null {
                     esi = self._slot_of(ef, true)
                 }
@@ -804,7 +801,7 @@ extend EmitIR {
         }
 
         if self._ci_pre && n->op_token.kind == TokenKind::OpEqual {
-            var unsafe *f = self._self_field(n->lhs)
+            var *f? = self._self_field(n->lhs)
             // A base's field exists in S_pre (the base is built first): it
             // is assigned in place.
             if f != &null && self._inherited_field(f) {

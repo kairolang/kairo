@@ -85,7 +85,7 @@ pub class ScriptRules {
 
     /// The binding a top-level item declares, or null: a `var` / `const`
     /// statement, or a `static` / `thread` / `eval` declaration.
-    fn binding_of(self, item: TopLevelItem) -> unsafe *VariableDecl {
+    fn binding_of(self, item: TopLevelItem) -> *VariableDecl? {
         if item.kind == TopLevelKind::Decl {
             return dyn_cast<VariableDecl>(item.as_decl())
         }
@@ -112,8 +112,8 @@ pub class ScriptRules {
     }
 
     /// A free function named `main` at file scope (Speller::is_main's test).
-    fn is_main(self, d: unsafe *Decl) -> bool {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    fn is_main(self, d: *Decl) -> bool {
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || f->is_method() || f->is_operator {
             return false
         }
@@ -122,7 +122,7 @@ pub class ScriptRules {
     }
 
     /// The file's `fn main`, or null.
-    fn main_of(self) -> unsafe *Decl {
+    fn main_of(self) -> *Decl? {
         var unsafe *items = self._items()
         if items == &null {
             return &null
@@ -175,7 +175,7 @@ pub class ScriptRules {
 
     /// The binding's initializer runs at its line in main (file header):
     /// not `eval`, not `thread`, and not a constant.
-    fn defers(self, v: unsafe *VariableDecl) -> bool {
+    fn defers(self, v: *VariableDecl?) -> bool {
         if v == &null {
             return false
         }

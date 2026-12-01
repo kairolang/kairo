@@ -40,6 +40,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::FunctionDecl
@@ -725,7 +726,7 @@ pub fn operator_row(k: TokenKind) -> unsafe *OperatorRow {
 /// tokens with the `l` / `r` fixity marker dropped (OperatorFacts::key), so
 /// `op l++` and `op r++` share a name. Null and non-operator functions have
 /// no operator name: the answer is `DeclName()`, which matches no cell.
-pub fn op_decl_name(f: unsafe *FunctionDecl) -> DeclName {
+pub fn op_decl_name(f: *FunctionDecl?) -> DeclName {
     if f == &null || !f->is_operator {
         return DeclName()
     }
@@ -738,7 +739,7 @@ pub class OperatorFacts {
     /// ctx_of's walk, restated here because the AST layer cannot import
     /// Sema: the function's own scope chain first, then its semantic and
     /// lexical parents for a decl whose own chain is not linked.
-    priv static fn _ctx(f: unsafe *FunctionDecl) -> *ASTContext? {
+    priv static fn _ctx(f: *FunctionDecl?) -> *ASTContext? {
         if f == &null {
             return &null
         }
@@ -763,7 +764,7 @@ pub class OperatorFacts {
     /// `l` / `r` written in front of `++` / `--`. By KIND: a bare identifier
     /// is never an operator token, and the marker's spelling depends on how
     /// the parser cut the ranges.
-    pub static fn has_fixity(f: unsafe *FunctionDecl) -> bool {
+    pub static fn has_fixity(f: *FunctionDecl?) -> bool {
         if f == &null || !f->is_operator || f->op_token.size() != 2 {
             return false
         }
@@ -777,7 +778,7 @@ pub class OperatorFacts {
     }
 
     /// `op r++` / `op r--`. An unmarked `op ++` is prefix (OperatorSignatureCheck warns).
-    pub static fn is_postfix(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_postfix(f: *FunctionDecl) -> bool {
         if !OperatorFacts::has_fixity(f) {
             return false
         }
@@ -792,12 +793,12 @@ pub class OperatorFacts {
     }
 
     /// Index of the first token that is the operator itself.
-    priv static fn _first(f: unsafe *FunctionDecl) -> usize {
+    priv static fn _first(f: *FunctionDecl) -> usize {
         return if (OperatorFacts::has_fixity(f)) => (1) else => 0
     }
 
     /// The operator's token kind (the first one: `[` for `op []`).
-    pub static fn op_kind(f: unsafe *FunctionDecl) -> TokenKind {
+    pub static fn op_kind(f: *FunctionDecl?) -> TokenKind {
         if f == &null || f->op_token.size() == 0 {
             return TokenKind::TkUnknown
         }
@@ -813,7 +814,7 @@ pub class OperatorFacts {
     /// THE table key. Fixity is a fact about the decl, not part of its name:
     /// `op l++` and `op r++` are one cell, and X picks by is_postfix.
     /// ASTParse::_op_decl_name keys the parser side by the same rule.
-    pub static fn key(f: unsafe *FunctionDecl) -> DeclName {
+    pub static fn key(f: *FunctionDecl) -> DeclName {
         var k0 = TokenKind::TkUnknown
         var k1 = TokenKind::TkUnknown
         var k2 = TokenKind::TkUnknown
@@ -837,7 +838,7 @@ pub class OperatorFacts {
     /// `+`, `+=`, `[]`, `<=>`, `in`: the spelling with the marker dropped.
     /// A marked `++`/`--` is spelled from its kind: the token's own range may
     /// include the marker.
-    pub static fn symbol(f: unsafe *FunctionDecl) -> string {
+    pub static fn symbol(f: *FunctionDecl) -> string {
         if OperatorFacts::has_fixity(f) {
             return if (f->op_token[1].kind == TokenKind::OpPlusPlus) => ("++") else => "--"
         }
@@ -861,7 +862,7 @@ pub class OperatorFacts {
     /// rejects the declaration), so they never reach here. The place/value
     /// decision is is_place's. Signature identity (RedeclMerge's const
     /// exemption) keys on is_subscript alone: `op []=` has no const pair.
-    pub static fn is_place_kind(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_place_kind(f: *FunctionDecl?) -> bool {
         if f == &null || !f->is_operator || !f->is_method() {
             return false
         }
@@ -873,7 +874,7 @@ pub class OperatorFacts {
     /// after `[`), with the l/r marker, which `[]` never has, dropped. The
     /// read form when its type also declares `op []=`; otherwise today's
     /// one operator, place or value by its return.
-    pub static fn is_subscript(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_subscript(f: *FunctionDecl?) -> bool {
         if f == &null {
             return false
         }
@@ -888,7 +889,7 @@ pub class OperatorFacts {
     /// `op in` (is_iteration) an operator a `self` / `const self` pair may
     /// declare (operator-overloading.mdx, "Const Overloading Operators");
     /// Substitution::arrow_target picks by the receiver's const.
-    pub static fn is_arrow(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_arrow(f: *FunctionDecl) -> bool {
         return OperatorFacts::single_kind(f) == TokenKind::OpArrow
     }
 
@@ -897,7 +898,7 @@ pub class OperatorFacts {
     /// containment, never this. The third operator a `self` / `const self`
     /// pair may declare (operator-overloading.mdx); StmtTyping::_iter_own_op
     /// picks by the iterable's const.
-    pub static fn is_iteration(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_iteration(f: *FunctionDecl) -> bool {
         if OperatorFacts::single_kind(f) != TokenKind::KwIn || !f->is_method() {
             return false
         }
@@ -915,7 +916,7 @@ pub class OperatorFacts {
     /// the `=` touching the `]`; DeclParse): the place form, or the setter
     /// (is_subscript_setter). Keyed apart from `op []`
     /// (DeclName::op_name_of), so a lookup of one never finds the other.
-    pub static fn is_subscript_set(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_subscript_set(f: *FunctionDecl?) -> bool {
         if f == &null {
             return false
         }
@@ -932,13 +933,13 @@ pub class OperatorFacts {
     /// An `op []=` that declares a return type is the place form. The two
     /// share one name (DeclName::subscript_set_name), so a lookup finds both
     /// and every reader tells them apart here.
-    pub static fn is_subscript_setter(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_subscript_setter(f: *FunctionDecl) -> bool {
         return OperatorFacts::is_subscript_set(f) && f->return_type == &null
     }
 
     /// `f` is the read form of a type whose `op []=` is only the setter
     /// form: no use of its element is a place.
-    pub static fn reads_setter_only(f: unsafe *FunctionDecl) -> bool {
+    pub static fn reads_setter_only(f: *FunctionDecl?) -> bool {
         if f == &null || !OperatorFacts::is_subscript(f) {
             return false
         }
@@ -958,7 +959,7 @@ pub class OperatorFacts {
         }
 
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *g = dyn_cast<FunctionDecl>(cell->get(i))
+            var *g? = dyn_cast_if_present<FunctionDecl>(cell->get(i))
             if g != &null && !OperatorFacts::is_subscript_setter(g) {
                 return false
             }
@@ -972,7 +973,7 @@ pub class OperatorFacts {
     /// with none keeps today's single `op []`, place or value by its return.
     /// By the record's own table: `op []=` is member-only, so it is always
     /// declared in the body the lookup scope is.
-    pub static fn in_split_subscript(f: unsafe *FunctionDecl) -> bool {
+    pub static fn in_split_subscript(f: *FunctionDecl?) -> bool {
         if f == &null || !f->is_operator {
             return false
         }
@@ -1001,7 +1002,7 @@ pub class OperatorFacts {
             return false
         }
 
-        var unsafe *p = decl_instantiated_from(dc->owner_decl())
+        var *p? = decl_instantiated_from(dc->owner_decl())
         for var guard: usize = 0; p != &null && guard < 8; ++guard {
             if OperatorFacts::declares_subscript_set(dc_of(p)) {
                 return true
@@ -1027,7 +1028,7 @@ pub class OperatorFacts {
     /// operator's tokens unwrapped (DeclParse::_stored_op_token),
     /// so this is a backstop for a declaration built any other way, where
     /// symbol() would spell through the wrapper and the kind must agree.
-    priv static fn _kind_at(f: unsafe *FunctionDecl, i: usize) -> TokenKind {
+    priv static fn _kind_at(f: *FunctionDecl, i: usize) -> TokenKind {
         var t = f->op_token[i]
         if t.kind != TokenKind::TkMacroExpand {
             return t.kind
@@ -1045,7 +1046,7 @@ pub class OperatorFacts {
     /// `and`, `as`, `finally`, a marked `++`); TkUnknown for `[]` / `()`.
     /// Each kind has one spelling, so comparing it is comparing symbol()
     /// without building the string. A minted `op delete` token is KwFinally.
-    pub static fn single_kind(f: unsafe *FunctionDecl) -> TokenKind {
+    pub static fn single_kind(f: *FunctionDecl?) -> TokenKind {
         if f == &null {
             return TokenKind::TkUnknown
         }
@@ -1127,11 +1128,11 @@ pub class OperatorFacts {
         return ac == bc
     }
 
-    pub static fn returns_place(f: unsafe *FunctionDecl) -> bool {
+    pub static fn returns_place(f: *FunctionDecl?) -> bool {
         return f != &null && (f->cxx_ref_return || OperatorFacts::is_place(f))
     }
 
-    pub static fn is_place(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_place(f: *FunctionDecl) -> bool {
         if !OperatorFacts::is_place_kind(f) {
             return false
         }
@@ -1149,7 +1150,7 @@ pub class OperatorFacts {
     /// DECL'S OWN imm table: attribute names are per-fid imms, and the
     /// operator is usually declared in another TU (Lib/builtin). Never
     /// interned: a name its file never spelled is on no decl there.
-    pub static fn is_implicit_conv(f: unsafe *FunctionDecl) -> bool {
+    pub static fn is_implicit_conv(f: *FunctionDecl?) -> bool {
         if f == &null || !f->is_operator || !f->is_method() {
             return false
         }
@@ -1163,7 +1164,7 @@ pub class OperatorFacts {
 
     /// `@implicit` written on `f`, whatever `f` is. OperatorSignatureCheck
     /// rejects it everywhere but on a member `op as`.
-    pub static fn has_implicit_attr(f: unsafe *FunctionDecl) -> bool {
+    pub static fn has_implicit_attr(f: *FunctionDecl?) -> bool {
         if f == &null {
             return false
         }
@@ -1182,10 +1183,10 @@ pub class OperatorFacts {
     }
 
     /// Parameters after `self`.
-    pub static fn arity(f: unsafe *FunctionDecl) -> usize {
+    pub static fn arity(f: *FunctionDecl) -> usize {
         var n: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }

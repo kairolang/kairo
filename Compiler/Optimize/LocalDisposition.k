@@ -76,7 +76,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -107,8 +109,8 @@ import Token::TokenKind::TokenKind
 /// (MoveKind::Transfer: a Kairo move construction, move assignment or
 /// return of its value). MoveCheck records it as it marks the move, for a
 /// provider to ask after the walk (is_real_transfer).
-pub fn record_real_transfer(sc: *SemaContext, site: *Expr, d: unsafe *Decl) {
-    var unsafe *v = dyn_cast<VariableDecl>(d)
+pub fn record_real_transfer(sc: *SemaContext, site: *Expr, d: *Decl) {
+    var *v? = dyn_cast<VariableDecl>(d)
     if v == &null || v->is_static() {
         return
     }
@@ -119,7 +121,7 @@ pub fn record_real_transfer(sc: *SemaContext, site: *Expr, d: unsafe *Decl) {
 /// The query a provider asks before it disarms: the move at `site` is a
 /// real transfer of the WHOLE local `v`. Every other move MoveCheck
 /// counts (MoveKind) may leave the object owning its resource.
-pub fn is_real_transfer(sc: *SemaContext, site: *Expr, v: unsafe *VariableDecl) -> bool {
+pub fn is_real_transfer(sc: *SemaContext, site: *Expr, v: *VariableDecl) -> bool {
     var it = sc->real_moves.find(site as usize as u64)
     return it != sc->real_moves.end() && it->second == (v as usize as u64)
 }
@@ -140,7 +142,7 @@ pub fn is_real_transfer(sc: *SemaContext, site: *Expr, v: unsafe *VariableDecl) 
 /// destructor call: flagged, it clears `live` with the move; elided,
 /// nothing runs at the scope's end. A site on a local whose mode does
 /// not end it, or an ending mode with no site, is an ICE there.
-pub fn disarm_local_at(sc: *SemaContext, site: *Expr, v: unsafe *VariableDecl, mode: LocalDtor) {
+pub fn disarm_local_at(sc: *SemaContext, site: *Expr, v: *VariableDecl, mode: LocalDtor) {
     if mode != LocalDtor::Elided && mode != LocalDtor::Flagged {
         kairo::std::ice_fail(
             "LocalDisposition: a disarmed move with a mode that destroys the object",
@@ -178,7 +180,7 @@ pub fn join_local_dtor(a: LocalDtor, b: LocalDtor) -> LocalDtor {
 
 /// Whether `v`'s destructor is non-trivial: Yes / No / Unknown (a type
 /// that depends on a generic parameter, or none known yet).
-pub fn local_has_dtor(sc: *SemaContext, v: unsafe *VariableDecl) -> LifecycleTri {
+pub fn local_has_dtor(sc: *SemaContext, v: *VariableDecl) -> LifecycleTri {
     if v->type_ == &null || v->type_->canonical == &null || v->type_->canonical->is_dependent() {
         return LifecycleTri::Unknown
     }
@@ -212,7 +214,7 @@ pub fn destructive_type(sc: *SemaContext, t: unsafe *Type) -> LifecycleTri {
 /// stored in a union (""  when it can). Each reason is a local whose C++
 /// declaration has no single `T` to wrap or whose storage is not
 /// automatic.
-pub fn union_storage_refusal(v: unsafe *VariableDecl) -> string {
+pub fn union_storage_refusal(v: *VariableDecl) -> string {
     if v->storage == StorageClass::Static || v->is_thread {
         return "it has static storage"
     }
@@ -281,7 +283,7 @@ pub fn names_cxx_member_type(t: unsafe *Type) -> bool {
     return r->outer != &null && names_cxx_member_type(r->outer)
 }
 
-priv fn _in_type_scope(d: unsafe *Decl) -> bool {
+priv fn _in_type_scope(d: *Decl?) -> bool {
     return d != &null && d->semantic_dc != &null && unwrap!(d->semantic_dc)->is_type_scope()
 }
 
@@ -295,7 +297,7 @@ priv fn _in_type_scope(d: unsafe *Decl) -> bool {
 /// `T x` for a declaration it cannot wrap and ICEs on an ending mode
 /// there, so every such case is refused here first: an attribute covers
 /// `@align`.
-pub fn disarm_refusal(sc: *SemaContext, v: unsafe *VariableDecl) -> string {
+pub fn disarm_refusal(sc: *SemaContext, v: *VariableDecl) -> string {
     var u = disarm_storage_refusal(v)
     if u.size() > 0 {
         return u
@@ -312,7 +314,7 @@ pub fn disarm_refusal(sc: *SemaContext, v: unsafe *VariableDecl) -> string {
 /// move out of `v`, whole or a part of it, cannot change how the rest of
 /// it is destroyed ("" when it can). A part's type is asked on its own
 /// (part_moved_refusal).
-pub fn disarm_storage_refusal(v: unsafe *VariableDecl) -> string {
+pub fn disarm_storage_refusal(v: *VariableDecl) -> string {
     var u = union_storage_refusal(v)
     if u.size() > 0 {
         return u
@@ -352,7 +354,9 @@ pub fn part_moved_refusal(sc: *SemaContext, t: unsafe *Type) -> string {
     }
 
     var unsafe *r = dyn_cast<RecordType>(canon_unqual(t->canonical))
-    if r == &null || r->decl == &null || !(isa<ClassDecl>(r->decl) || isa<StructDecl>(r->decl)) {
+    if r == &null
+        || r->decl == &null
+        || !(isa_and_present<ClassDecl>(r->decl) || isa_and_present<StructDecl>(r->decl)) {
         return "it is not a class"
     }
 
@@ -377,22 +381,22 @@ pub fn part_moved_refusal(sc: *SemaContext, t: unsafe *Type) -> string {
 /// allows only to the functions the record befriends; a free function of
 /// the record's own file and namespace is one (EmitPlan::file_friends),
 /// and anything else is refused.
-pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: unsafe *FunctionDecl) -> string {
+pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: *FunctionDecl?) -> string {
     if t == &null || t->canonical == &null || t->canonical->is_dependent() {
         return "its type is not known"
     }
 
     var unsafe *r = dyn_cast<RecordType>(canon_unqual(t->canonical))
-    if r == &null || r->decl == &null || !isa<ClassDecl>(r->decl) {
+    if r == &null || r->decl == &null || !isa_and_present<ClassDecl>(r->decl) {
         return "it is not a class"
     }
 
-    var unsafe *c = dyn_cast<ClassDecl>(decl_pattern(r->decl))
-    if c == &null || decl_is_imported(r->decl) || decl_is_imported(unsafe (c as unsafe *Decl)) {
+    var *c? = dyn_cast_if_present<ClassDecl>(decl_pattern(r->decl))
+    if c == &null || decl_is_imported(r->decl) || decl_is_imported(unsafe (c as *Decl)) {
         return "it is not a Kairo class"
     }
 
-    if c->derives_list.size() > 0 || cast<ClassDecl>(r->decl)->derives_list.size() > 0 {
+    if c->derives_list.size() > 0 || cast<ClassDecl>(unwrap!(r->decl))->derives_list.size() > 0 {
         return "it has a base"
     }
 
@@ -401,7 +405,7 @@ pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: unsafe *Functio
     }
 
     for var i: usize = 0; i < c->methods.size(); ++i {
-        var unsafe *m = c->methods[i]
+        var *m = c->methods[i]
         if m != &null
             && m->is_operator
             && m->op_token.size() > 0
@@ -428,11 +432,11 @@ pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: unsafe *Functio
 /// One local a body declares, as both providers follow it, or one by-value
 /// parameter of the function whose body it is (`p`).
 pub class LocalEndRow {
-    pub var d: unsafe *VariableDecl = &null
+    pub var d: *VariableDecl? = null
     /// The parameter this row follows, null for a local's row; `key` is
     /// the declaration a use resolves to, either one.
-    pub var p:   unsafe *ParamDecl = &null
-    pub var key: unsafe *Decl      = &null
+    pub var p:   *ParamDecl? = null
+    pub var key: *Decl?      = null
     /// `p` only: a guard may end it where the body did not move it
     /// (ParamOwner::Consumed). False where no guard can be declared (a
     /// constructor, whose parameters cross its split; a generic type; an
@@ -491,7 +495,7 @@ pub class LocalEndRow {
     /// Each path a part move takes out of it, once, and the fields of
     /// each (MovePlace::segs), every path's ended by a null.
     pub var ppaths: [string]
-    pub var psegs:  [unsafe *Decl]
+    pub var psegs:  [*Decl?]
     /// The exits of its scope seen, and the parts moved out at the first:
     /// every other exit must have exactly these moved out, on every path.
     pub var pexits: usize    = 0
@@ -541,14 +545,14 @@ pub class LocalEnds {
     /// `d` is a local this body declares (a DeclStmt of one of its blocks);
     /// `refusal` as LocalEndRow::refusal, `cand` as LocalEndRow::cand.
     /// `pcand` as LocalEndRow::pcand.
-    pub fn declare(self, d: unsafe *VariableDecl, const refusal: string, cand: bool, pcand: bool) {
+    pub fn declare(self, d: *VariableDecl, const refusal: string, cand: bool, pcand: bool) {
         if self.index_of(d) != usize::MAX {
             return
         }
 
         var r = LocalEndRow()
         r.d       = d
-        r.key     = unsafe (d as unsafe *Decl)
+        r.key     = d
         r.refusal = refusal.copy()
         r.cand    = cand && refusal.size() == 0
         r.pcand   = pcand && refusal.size() == 0
@@ -559,14 +563,14 @@ pub class LocalEnds {
     /// C++ passes as `T&&` (or may, at an instance: `dep`). Its real
     /// transfers are followed as a local's are; `guard_ok` as
     /// LocalEndRow::guard_ok.
-    pub fn declare_param(self, p: unsafe *ParamDecl, dep: bool, guard_ok: bool) {
-        if self.index_of(unsafe (p as unsafe *Decl)) != usize::MAX {
+    pub fn declare_param(self, p: *ParamDecl, dep: bool, guard_ok: bool) {
+        if self.index_of(unsafe (p as *Decl)) != usize::MAX {
             return
         }
 
         var r = LocalEndRow()
         r.p        = p
-        r.key      = unsafe (p as unsafe *Decl)
+        r.key      = p
         r.cand     = true
         r.dep      = dep
         r.guard_ok = guard_ok && !dep
@@ -574,23 +578,23 @@ pub class LocalEnds {
     }
 
     /// `d` is a parameter's row.
-    pub fn is_param(self, d: unsafe *Decl) -> bool {
+    pub fn is_param(self, d: *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].p != &null
     }
 
     /// `d` is a parameter's row whose type an instance decides.
-    pub fn is_dep_param(self, d: unsafe *Decl) -> bool {
+    pub fn is_dep_param(self, d: *Decl) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].p != &null && self.rows[i].dep
     }
 
     /// The parameter rows, in declaration order.
-    pub fn params(self) -> [unsafe *Decl] {
-        var out: [unsafe *Decl]
+    pub fn params(self) -> [*Decl] {
+        var out: [*Decl]
         for var i: usize = 0; i < self.rows.size(); ++i {
             if self.rows[i].p != &null {
-                out.push(self.rows[i].key)
+                out.push(unwrap!(self.rows[i].key))
             }
         }
 
@@ -599,7 +603,7 @@ pub class LocalEnds {
 
     /// `e` is one of the real transfers the row of `d` counts (a site or a
     /// `return`).
-    pub fn is_site(self, d: unsafe *Decl, e: *Expr?) -> bool {
+    pub fn is_site(self, d: *Decl, e: *Expr?) -> bool {
         var i = self.index_of(d)
         if i == usize::MAX || e == &null {
             return false
@@ -622,7 +626,7 @@ pub class LocalEnds {
 
     /// The parameter `d` may be moved some other way than by one of its
     /// row's real transfers (LocalEndRow::dirty).
-    pub fn dirty_at_exit(self, d: unsafe *Decl) {
+    pub fn dirty_at_exit(self, d: *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].dirty = true
@@ -631,18 +635,14 @@ pub class LocalEnds {
 
     /// `d` is a row whose part moves may be left out of its destruction
     /// (LocalEndRow::pcand).
-    pub fn is_pcand(self, d: unsafe *Decl) -> bool {
+    pub fn is_pcand(self, d: *Decl?) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].pcand
     }
 
     /// A real transfer moves the part `path` (fields `segs`) out of `d`;
     /// `ok` false when this one cannot be left out, which rules out all.
-    pub fn part_moved_at(self,
-                         d:          unsafe *Decl,
-                         const path: string,
-                         const segs: [unsafe *Decl],
-                         ok:         bool) {
+    pub fn part_moved_at(self, d: *Decl?, const path: string, const segs: [*Decl?], ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].pcand {
             return
@@ -668,7 +668,7 @@ pub class LocalEnds {
 
     /// An exit of `d`'s scope is reached with the parts `may` moved out on
     /// some path and `must` on every path (`""`: the whole of it).
-    pub fn part_exit(self, d: unsafe *Decl, const may: [string], const must: [string]) {
+    pub fn part_exit(self, d: *Decl, const may: [string], const must: [string]) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].pcand {
             return
@@ -689,7 +689,7 @@ pub class LocalEnds {
     }
 
     /// No part move of `d` may be left out of its destruction.
-    pub fn spoil_parts(self, d: unsafe *Decl) {
+    pub fn spoil_parts(self, d: *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].pbad = true
@@ -697,12 +697,12 @@ pub class LocalEnds {
     }
 
     /// LocalEndRow::refusal of `d` ("" when it is not a row).
-    pub fn refusal_of(self, d: unsafe *Decl) -> string {
+    pub fn refusal_of(self, d: *Decl) -> string {
         var i = self.index_of(d)
         return if (i != usize::MAX) => (self.rows[i].refusal.copy()) else => ""
     }
 
-    fn index_of(self, d: unsafe *Decl) -> usize {
+    fn index_of(self, d: *Decl?) -> usize {
         for var i: usize = 0; i < self.rows.size(); ++i {
             if self.rows[i].key == d {
                 return i
@@ -712,18 +712,18 @@ pub class LocalEnds {
         return usize::MAX
     }
 
-    pub fn has(self, d: unsafe *Decl) -> bool {
+    pub fn has(self, d: *Decl?) -> bool {
         return self.index_of(d) != usize::MAX
     }
 
     /// `d` is a row whose real transfers may disarm (LocalEndRow::cand).
-    pub fn is_cand(self, d: unsafe *Decl) -> bool {
+    pub fn is_cand(self, d: *Decl?) -> bool {
         var i = self.index_of(d)
         return i != usize::MAX && self.rows[i].cand
     }
 
     /// A site ends `d` here.
-    pub fn ended_at_site(self, d: unsafe *Decl) {
+    pub fn ended_at_site(self, d: *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].ends += 1
@@ -732,7 +732,7 @@ pub class LocalEnds {
 
     /// `site` is a real transfer of the whole local `d`; `ok` false when
     /// this one cannot disarm, which rules out all of them.
-    pub fn moved_at(self, d: unsafe *Decl, site: *Expr, ok: bool) {
+    pub fn moved_at(self, d: *Decl, site: *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -754,7 +754,7 @@ pub class LocalEnds {
 
     /// Capture row `k` of closure `c` moves the whole local `d` in; `ok`
     /// as for moved_at.
-    pub fn captured_at(self, d: unsafe *Decl, c: *Expressions::ClosureExpr, k: usize, ok: bool) {
+    pub fn captured_at(self, d: *Decl?, c: *Expressions::ClosureExpr, k: usize, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -776,7 +776,7 @@ pub class LocalEnds {
     }
 
     /// `v` is a `return d` of the whole local `d`.
-    pub fn returned_at(self, d: unsafe *Decl, v: *Expr, ok: bool) {
+    pub fn returned_at(self, d: *Decl, v: *Expr, ok: bool) {
         var i = self.index_of(d)
         if i == usize::MAX || !self.rows[i].cand {
             return
@@ -796,13 +796,13 @@ pub class LocalEnds {
     }
 
     /// LocalEndRow::visits of `d` (0 when it is not a row).
-    pub fn visits_of(self, d: unsafe *Decl) -> usize {
+    pub fn visits_of(self, d: *Decl) -> usize {
         var i = self.index_of(d)
         return if (i != usize::MAX) => (self.rows[i].visits) else => 0
     }
 
     /// None of `d`'s real transfers may disarm.
-    pub fn spoil(self, d: unsafe *Decl) {
+    pub fn spoil(self, d: *Decl?) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].bad = true
@@ -810,7 +810,7 @@ pub class LocalEnds {
     }
 
     /// `asn` constructs `d` again after a `finally()`.
-    pub fn remade_at(self, d: unsafe *Decl, asn: *Expressions::AssignOperatorExpr) {
+    pub fn remade_at(self, d: *Decl?, asn: *Expressions::AssignOperatorExpr) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -828,7 +828,7 @@ pub class LocalEnds {
     /// `asn` assigns the whole of `d` reached after a move of it, in the
     /// state `bit` (REMAKE_DEAD: moved by a real transfer on every path;
     /// REMAKE_MAYBE: on some, or by another kind of move).
-    pub fn move_remade_at(self, d: unsafe *Decl, asn: *Expressions::AssignOperatorExpr, bit: u8) {
+    pub fn move_remade_at(self, d: *Decl?, asn: *Expressions::AssignOperatorExpr, bit: u8) {
         var i = self.index_of(d)
         if i == usize::MAX {
             return
@@ -846,7 +846,7 @@ pub class LocalEnds {
     }
 
     /// An exit of `d`'s scope is reached with `d` not ended on every path.
-    pub fn alive_at_exit(self, d: unsafe *Decl) {
+    pub fn alive_at_exit(self, d: *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].alive = true
@@ -854,7 +854,7 @@ pub class LocalEnds {
     }
 
     /// ...and with `d` not moved by a real transfer on every path either.
-    pub fn alive_unmoved_at_exit(self, d: unsafe *Decl) {
+    pub fn alive_unmoved_at_exit(self, d: *Decl) {
         var i = self.index_of(d)
         if i != usize::MAX {
             self.rows[i].alive_unmoved = true
@@ -897,13 +897,13 @@ pub class LocalEnds {
             // A construction that may find an object there tests `live`.
             var maybe = _maybe_remade(r->remakes) || managed && _maybe_remade(r->mremakes)
             var partial = !managed && r->partial(may_unwind)
-            r->d->moved_parts = FrozenList<unsafe *FieldDecl>::empty()
+            unwrap!(r->d)->moved_parts = FrozenList<*FieldDecl?>::empty()
             var m = LocalDtor::Scope
             if r->refusal.size() > 0 {
                 m = LocalDtor::Scope
             } else if partial {
-                m                 = LocalDtor::Cleanup
-                r->d->moved_parts = _moved_parts(sc, *r)
+                m = LocalDtor::Cleanup
+                unwrap!(r->d)->moved_parts = _moved_parts(sc, *r)
             } else if managed {
                 m = if (r->alive_unmoved || maybe || may_unwind) => (LocalDtor::Flagged)
                     else => LocalDtor::Elided
@@ -911,12 +911,12 @@ pub class LocalEnds {
                 m = if (r->alive || maybe || may_unwind) => (LocalDtor::Flagged)
                     else => LocalDtor::Elided
             } else if sc->opts.union_locals_all
-                && union_storage_refusal(r->d).size() == 0
-                && local_has_dtor(sc, r->d) == LifecycleTri::Yes {
+                && union_storage_refusal(unwrap!(r->d)).size() == 0
+                && local_has_dtor(sc, unwrap!(r->d)) == LifecycleTri::Yes {
                 m = LocalDtor::Cleanup
             }
 
-            r->d->dtor_mode = m
+            unwrap!(r->d)->dtor_mode = m
             for var k: usize = 0; k < r->caps.size(); ++k {
                 r->caps[k]->held.get(r->cap_at[k])->disarms = managed
             }
@@ -926,12 +926,12 @@ pub class LocalEnds {
             }
 
             for var k: usize = 0; k < r->sites.size(); ++k {
-                disarm_local_at(sc, r->sites[k], r->d, m)
+                disarm_local_at(sc, r->sites[k], unwrap!(r->d), m)
             }
 
             for var k: usize = 0; k < r->rets.size(); ++k {
                 sc->move_sites.insert(r->rets[k] as usize as u64)
-                disarm_local_at(sc, r->rets[k], r->d, m)
+                disarm_local_at(sc, r->rets[k], unwrap!(r->d), m)
             }
         }
     }
@@ -950,7 +950,7 @@ pub class LocalEnds {
 /// A `return p` of such a parameter is a move site either way: the C++
 /// parameter is a reference, which no copy elision applies to.
 priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) {
-    r.p->owner = ParamOwner::Caller
+    unwrap!(r.p)->owner = ParamOwner::Caller
     for var k: usize = 0; k < r.mremakes.size(); ++k {
         var *asn = r.mremakes[k]
         asn->remake = asn->remake | Expressions::REMAKE_LIVE
@@ -977,7 +977,7 @@ priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) 
     }
 
     if !r.alive_unmoved {
-        r.p->owner = ParamOwner::Moved
+        unwrap!(r.p)->owner = ParamOwner::Moved
         return
     }
 
@@ -985,20 +985,20 @@ priv fn _settle_param(sc: *SemaContext, const r: LocalEndRow, may_unwind: bool) 
         return
     }
 
-    r.p->owner = ParamOwner::Consumed
+    unwrap!(r.p)->owner = ParamOwner::Consumed
     for var k: usize = 0; k < r.sites.size(); ++k {
-        sc->disarm_sites[r.sites[k] as usize as u64] = r.p as usize as u64
+        sc->disarm_sites[r.sites[k] as usize as u64] = (if (r.p != null) => (unwrap!(r.p) as usize) else => (0 as usize)) as u64
     }
 
     for var k: usize = 0; k < r.rets.size(); ++k {
-        sc->disarm_sites[r.rets[k] as usize as u64] = r.p as usize as u64
+        sc->disarm_sites[r.rets[k] as usize as u64] = (if (r.p != null) => (unwrap!(r.p) as usize) else => (0 as usize)) as u64
     }
 }
 
 /// The fields of each path in `r.pset`, every path's ended by a null
 /// (VariableDecl::moved_parts).
-priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<unsafe *FieldDecl> {
-    var v: [unsafe *FieldDecl]
+priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<*FieldDecl?> {
+    var v: [*FieldDecl?]
     for var k: usize = 0; k < r.pset.size(); ++k {
         var at: usize = 0
         for var p: usize = 0; p < r.ppaths.size(); ++p {
@@ -1014,14 +1014,14 @@ priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<unsaf
         }
 
         while r.psegs[at] != &null {
-            v.push(cast<FieldDecl>(r.psegs[at]))
+            v.push(cast<FieldDecl>(unwrap!(r.psegs[at])))
             at += 1
         }
 
         v.push(&null)
     }
 
-    var out = FrozenList<unsafe *FieldDecl>::empty()
+    var out = FrozenList<*FieldDecl?>::empty()
     out.from_vec(unsafe &v, sc->ctx)
     return out
 }

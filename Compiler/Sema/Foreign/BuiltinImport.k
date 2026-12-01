@@ -97,8 +97,8 @@ const BUILTIN_MAX_PARAMS: usize = 32
 ///                                     the whole diagnostic text.
 ///   bound       decl set.
 pub struct BuiltinEntry {
-    var decl: unsafe *FunctionDecl = &null
-    var why:  string               = ""
+    var decl: *FunctionDecl? = null
+    var why:  string         = ""
 }
 
 extend BuiltinEntry {
@@ -430,7 +430,7 @@ pub class BuiltinImport {
                   ti:         *TypeImport,
                   mask:       u32,
                   noreturn:   bool,
-                  nothrow:    bool) -> unsafe *FunctionDecl {
+                  nothrow:    bool) -> *FunctionDecl? {
         var it = self._name_tok.find(id)
         if it == self._name_tok.end() {
             return &null
@@ -443,15 +443,15 @@ pub class BuiltinImport {
 
         // Parented, never added: no table binds a builtin, and nothing walks
         // this TU's decls.
-        var unsafe *fd = FunctionDecl::create(ctx, at, tok, dc)
+        var *fd = FunctionDecl::create(ctx, at, tok, dc)
         fd->lexical_dc  = dc
         fd->semantic_dc = dc // NameLookup::ctx_of finds the names through it.
         fd->set_visibility(VisibilityKind::Public, at)
 
-        var params: [unsafe *ParamDecl]
+        var params: [*ParamDecl]
         for var i: usize = 0; i < ptys.size(); ++i {
             var pt = self._arg_tok[i]
-            var unsafe *kp = ParamDecl::create(
+            var *kp = ParamDecl::create(
                 ctx,
                 pt.range,
                 pt,

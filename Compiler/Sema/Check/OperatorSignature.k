@@ -75,6 +75,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -132,7 +133,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// # one declaration
 
-    fn visit_function_decl(self, f: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, f: *FunctionDecl) -> bool {
         if f == &null || f->is_poisoned() {
             return true
         }
@@ -190,7 +191,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -322,9 +323,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// The setter form (no return type, the index and the value) takes
     /// `self` for the same reason, and its value by value or `const`: the
     /// right side of `x[k] = v` is an argument, with no `&` to mark it.
-    priv fn _check_subscript_set(self, f: unsafe *FunctionDecl, const sym: string) {
+    priv fn _check_subscript_set(self, f: *FunctionDecl, const sym: string) {
         var setter = OperatorFacts::is_subscript_setter(f) && OperatorFacts::arity(f) == 2
-        var unsafe *recv = self._self_param(f)
+        var *recv? = self._self_param(f)
         if recv != &null && recv->is_const {
             var why = "it hands out the place a write goes through, and a 'const self' place form is not supported"
             if setter {
@@ -355,7 +356,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         if setter {
-            var unsafe *v = self._value_param(f)
+            var *v? = self._value_param(f)
             if v != &null && v->mode != ParamMode::Value {
                 self.sc->diag->report(
                     DiagID::SC280E,
@@ -426,7 +427,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// `op []` beside an `op []=`: the read form. A `*T` result would be a
     /// second place form, a write the selection never routes there.
-    priv fn _check_split_read(self, f: unsafe *FunctionDecl) {
+    priv fn _check_split_read(self, f: *FunctionDecl) {
         if f->return_type == &null || f->return_type->canonical == &null {
             return
         }
@@ -444,7 +445,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         )
 
         b.first(f->range)
-        var unsafe *g = self._first_set_of(f)
+        var *g? = self._first_set_of(f)
         if g != &null {
             b.note(
                 DiagCode(DiagID::SC280N),
@@ -458,7 +459,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     }
 
     /// The first `op []=` of `f`'s own type, or null.
-    priv fn _first_set_of(self, f: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    priv fn _first_set_of(self, f: *FunctionDecl) -> *FunctionDecl? {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             dc = f->lexical_dc
@@ -473,10 +474,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return &null
         }
 
-        return dyn_cast<FunctionDecl>(cell->get(0))
+        return dyn_cast_if_present<FunctionDecl>(cell->get(0))
     }
 
-    priv fn _self_param(self, f: unsafe *FunctionDecl) -> unsafe *ParamDecl {
+    priv fn _self_param(self, f: *FunctionDecl) -> *ParamDecl? {
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && f->params[i]->is_self {
                 return f->params[i]
@@ -487,8 +488,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     }
 
     /// The last operand of a setter: its value.
-    priv fn _value_param(self, f: unsafe *FunctionDecl) -> unsafe *ParamDecl {
-        var out: unsafe *ParamDecl = &null
+    priv fn _value_param(self, f: *FunctionDecl) -> *ParamDecl? {
+        var out: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && !f->params[i]->is_self {
                 out = f->params[i]
@@ -499,9 +500,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     }
 
     /// The first operand's type of a subscript form (its index), unqualified.
-    priv fn _index_of(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _index_of(self, f: *FunctionDecl) -> unsafe *Type {
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -519,9 +520,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// The element a subscript form hands out, const dropped: the pointee
     /// of `*T` / `*const T`, a view's element, or the value itself. A
     /// setter's element is the value it takes.
-    priv fn _element_of(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _element_of(self, f: *FunctionDecl) -> unsafe *Type {
         if OperatorFacts::is_subscript_setter(f) {
-            var unsafe *v = self._value_param(f)
+            var *v? = self._value_param(f)
             if v == &null || v->type_ == &null || v->type_->canonical == &null {
                 return &null
             }
@@ -563,13 +564,13 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var unsafe *sets = dc->lookup_symbol(DeclName::subscript_set_name())
         if gets != &null && sets != &null {
             for var i: usize = 0; i < gets->size(); ++i {
-                var unsafe *g = dyn_cast<FunctionDecl>(gets->get(i))
+                var *g? = dyn_cast_if_present<FunctionDecl>(gets->get(i))
                 if g == &null || g->is_poisoned() || g->is_out_of_line() {
                     continue
                 }
 
                 for var j: usize = 0; j < sets->size(); ++j {
-                    var unsafe *s = dyn_cast<FunctionDecl>(sets->get(j))
+                    var *s? = dyn_cast_if_present<FunctionDecl>(sets->get(j))
                     if s == &null || s->is_poisoned() || s->is_out_of_line() {
                         continue
                     }
@@ -581,7 +582,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         // The place form and the setter are two ways to write one element.
         for var i: usize = 0; sets != &null && i < sets->size(); ++i {
-            var unsafe *p = dyn_cast<FunctionDecl>(sets->get(i))
+            var *p? = dyn_cast_if_present<FunctionDecl>(sets->get(i))
             if p == &null
                 || p->is_poisoned()
                 || p->is_out_of_line()
@@ -590,7 +591,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             }
 
             for var j: usize = 0; j < sets->size(); ++j {
-                var unsafe *s = dyn_cast<FunctionDecl>(sets->get(j))
+                var *s? = dyn_cast_if_present<FunctionDecl>(sets->get(j))
                 if s == &null
                     || s->is_poisoned()
                     || s->is_out_of_line()
@@ -602,7 +603,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             }
         }
 
-        var bases = decl_bases(unsafe (at as unsafe *Decl))
+        var bases = decl_bases(at)
         for var i: usize = 0; i < bases.size(); ++i {
             var unsafe *e = bases.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
@@ -631,7 +632,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             }
 
             for var k: usize = 0; k < bg->size(); ++k {
-                var unsafe *g = dyn_cast<FunctionDecl>(bg->get(k))
+                var *g? = dyn_cast_if_present<FunctionDecl>(bg->get(k))
                 if g == &null || !OperatorFacts::is_place(g) {
                     continue
                 }
@@ -662,7 +663,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// `g` (`op []`) and `s` (`op []=`) taking one index type name one
     /// element, const aside.
-    priv fn _agree(self, g: unsafe *FunctionDecl, s: unsafe *FunctionDecl) {
+    priv fn _agree(self, g: *FunctionDecl, s: *FunctionDecl) {
         var unsafe *gi = self._index_of(g)
         var unsafe *si = self._index_of(s)
         if gi == &null || si == &null || gi != si {
@@ -718,10 +719,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var first: unsafe *FunctionDecl = &null
-        var form0                       = IterYield::Free
+        var first: *FunctionDecl? = null
+        var form0                 = IterYield::Free
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cell->get(i))
+            var *f? = dyn_cast_if_present<FunctionDecl>(cell->get(i))
             if f == &null
                 || f->is_poisoned()
                 || f->is_out_of_line()
@@ -762,7 +763,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// Two tuple yields of one form: the same arity, and each element a
     /// value, a pointer or an unsafe pointer in both.
-    priv fn _same_tuple_forms(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> bool {
+    priv fn _same_tuple_forms(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         var fa = self._tu.fn_iter_yield_elems(a)
         var fb = self._tu.fn_iter_yield_elems(b)
         if fa.size() != fb.size() {
@@ -778,7 +779,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         return true
     }
 
-    priv fn _yield_form_text(self, f: unsafe *FunctionDecl, form: IterYield) -> string {
+    priv fn _yield_form_text(self, f: *FunctionDecl, form: IterYield) -> string {
         if form == IterYield::Tuple {
             var forms = self._tu.fn_iter_yield_elems(f)
             var out   = "a tuple ('("
@@ -842,7 +843,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// Result-type rules. A dependent or unresolved return type is left to
     /// the instantiation.
     priv fn _check_result(self,
-                          f:         unsafe *FunctionDecl,
+                          f:         *FunctionDecl,
                           const sym: string,
                           k:         TokenKind,
                           subs:      bool,
@@ -925,12 +926,11 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         if k == TokenKind::OpLessEqualGreater {
-            var unsafe *ord = self.sc->well_known->get(WellKnownType::Ordering)
-            var unsafe *d = if (rt != &null
-                                && isa<RecordType>(canon_unqual(rt))) => (cast<RecordType>(
-                                canon_unqual(rt),
-                            )->decl)
-                            else => &null
+            var *ord? = self.sc->well_known->get(WellKnownType::Ordering)
+            var *d? = if (rt != &null && isa<RecordType>(canon_unqual(rt))) => (cast<RecordType>(
+                          canon_unqual(rt),
+                      )->decl)
+                      else => &null
             if ord == &null
                 || d == &null
                 || NameLookup::representative(d) != NameLookup::representative(
@@ -946,8 +946,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// `op panic`'s two rules, each with the edit that makes it hold. A free
     /// operator's first parameter is its receiver and is not a `self`, so
     /// only a member's (or an extension member's) `self` is judged.
-    priv fn _check_op_panic(self, f: unsafe *FunctionDecl, rt: unsafe *Type) {
-        var recv: unsafe *ParamDecl = &null
+    priv fn _check_op_panic(self, f: *FunctionDecl, rt: unsafe *Type) {
+        var recv: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && f->params[i]->is_self {
                 recv = f->params[i]
@@ -1039,9 +1039,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         if n->target != &null
             && n->target->canonical != &null
             && isa<RecordType>(canon_unqual(n->target->canonical)) {
-            var unsafe *td = cast<RecordType>(
-                canon_unqual(n->target->canonical),
-            )->decl
+            var *td? = cast<RecordType>(canon_unqual(n->target->canonical))->decl
             var *tdc? = NameLookup::context_of(decl_pattern(td))
             if tdc != &null {
                 self._pairs_across(dc, tdc, n)
@@ -1074,7 +1072,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *f = dyn_cast<FunctionDecl>(cell->get(0))
+            var *f? = dyn_cast_if_present<FunctionDecl>(cell->get(0))
             if f == &null || !f->is_operator {
                 continue
             }
@@ -1095,15 +1093,15 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *g   = base->get(0)
-            var        sym  = OperatorFacts::symbol(f)
-            var        bsym = OperatorFacts::symbol(cast<FunctionDecl>(g))
+            var *g?  = base->get(0)
+            var sym  = OperatorFacts::symbol(f)
+            var bsym = OperatorFacts::symbol(cast<FunctionDecl>(unwrap!(g)))
             self.sc->diag->report(
                 DiagID::SC054E,
                 f->range.start,
                 f"'op {sym}' and 'op {bsym}' are both declared; a type declares one of the pair and the other is derived from it",
             ).first(f->range)->note(
-                g->range.start,
+                unwrap!(g)->range.start,
                 f"'op {bsym}' is declared here",
             )->child_first(g->range)->emit()
             f->poison()
@@ -1146,7 +1144,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var unsafe *g = cmp->get(0)
+        var *g? = cmp->get(0)
         if g == &null || decl_is_imported(g) {
             return
         }
@@ -1159,7 +1157,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *f = dyn_cast<FunctionDecl>(cell->get(0))
+            var *f? = dyn_cast_if_present<FunctionDecl>(cell->get(0))
             if f == &null || !f->is_operator || f->is_poisoned() {
                 continue
             }
@@ -1188,11 +1186,11 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
     }
 
-    priv fn _err(self, f: unsafe *FunctionDecl, const msg: string) {
+    priv fn _err(self, f: *FunctionDecl, const msg: string) {
         self._err_id(f, DiagID::SC055E, msg)
     }
 
-    priv fn _err_id(self, f: unsafe *FunctionDecl, id: DiagID, const msg: string) {
+    priv fn _err_id(self, f: *FunctionDecl, id: DiagID, const msg: string) {
         self.sc->diag->report(id, f->range.start, msg.copy()).first(f->range)->emit()
         f->poison()
     }

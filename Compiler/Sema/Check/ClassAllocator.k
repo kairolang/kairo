@@ -67,7 +67,7 @@ pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
         self.run(tu)
     }
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null || n->is_poisoned() {
             return true
         }

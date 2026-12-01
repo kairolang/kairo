@@ -95,6 +95,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -1328,7 +1329,7 @@ pub class FrontendAction {
                             continue
                         }
 
-                        var unsafe *xid = Declarations::ImportDecl::create(
+                        var *xid = Declarations::ImportDecl::create(
                             xctx,
                             xrng,
                             Declarations::ImportKind::Native,
@@ -2259,7 +2260,7 @@ pub class FrontendAction {
             var *tu? = ctx->tu
             // The registry's specialization tables match every use in the
             // build, and hold the declaration.
-            var exts: [unsafe *Decl]
+            var exts: [*Decl]
             if _refresh_specs(unwrap!(tu), unsafe &exts) {
                 return "a file that declares a specialization: " + Path(
                     ctx->sm->get_filename(fid),
@@ -2269,7 +2270,7 @@ pub class FrontendAction {
             // An out-of-line definition is spliced into the redeclaration
             // ring of a class another file declares.
             for var i: usize = 0; i < unwrap!(tu)->out_of_line.size(); ++i {
-                var unsafe *d = *unwrap!(tu)->out_of_line.get(i)
+                var *d = *unwrap!(tu)->out_of_line.get(i)
                 if d == &null || d->semantic_dc == &null {
                     continue
                 }
@@ -2415,14 +2416,14 @@ pub class FrontendAction {
                 continue
             }
 
-            var exts: [unsafe *Decl]
+            var exts: [*Decl]
             _refresh_specs(
                 unwrap!(ctx->tu),
                 unsafe &exts,
             )
 
             for var i: usize = 0; i < exts.size(); ++i {
-                var unsafe *e = cast<Declarations::ExtensionDecl>(exts[i])
+                var        *e = cast<Declarations::ExtensionDecl>(exts[i])
                 var unsafe *c = e->target
                 if c != &null && c->canonical != &null {
                     c = c->canonical
@@ -2528,7 +2529,7 @@ pub class FrontendAction {
             prng = SourceRange(ploc, ploc)
         }
 
-        var unsafe *pid = Declarations::ImportDecl::create(
+        var *pid = Declarations::ImportDecl::create(
             pctx,
             prng,
             Declarations::ImportKind::Native,
@@ -2549,7 +2550,7 @@ pub class FrontendAction {
             return
         }
 
-        var unsafe *aid = Declarations::ImportDecl::create(
+        var *aid = Declarations::ImportDecl::create(
             pctx,
             prng,
             Declarations::ImportKind::Native,
@@ -2584,7 +2585,7 @@ pub class FrontendAction {
                 continue
             }
 
-            var unsafe *id = dyn_cast<Declarations::ImportDecl>(*slot)
+            var *id? = dyn_cast<Declarations::ImportDecl>(*slot)
             if id == &null || !id->has_ffi_linkage() {
                 continue
             }
@@ -2608,18 +2609,18 @@ pub class FrontendAction {
             var unsafe *ks = hs->closure_kfids(key)
             for var p: usize = 0; p < ks->size(); ++p {
                 var k = (*ks)[p]
-                if id->ffi_closure_fids.size() == 0 {
-                    id->resolved_fid = k
+                if unwrap!(id)->ffi_closure_fids.size() == 0 {
+                    unwrap!(id)->resolved_fid = k
                 }
 
-                id->ffi_closure_fids.push_back(k)
+                unwrap!(id)->ffi_closure_fids.push_back(k)
                 var e = ImportEdge{}
                 e.target_fid = k
                 e.decl       = id
                 tu->import_edges.push(e)
             }
 
-            id->file_seg_count = 0
+            unwrap!(id)->file_seg_count = 0
         }
     }
 
@@ -2847,7 +2848,7 @@ pub class FrontendAction {
         // alloc.k first, and NullTestLowering ICEd on the missing layout.
         var order: [usize]
         for var i: usize = 0; i < sems.size(); ++i {
-            var unsafe *en = sems[i]->sc.nullable_enum()
+            var *en? = sems[i]->sc.nullable_enum()
             var *home? = if (en != &null) => (tu_of(en->semantic_dc)) else => &null
             if home != &null && home == sems[i]->sc.tu {
                 order.push(i)
@@ -4856,7 +4857,10 @@ pub class FrontendAction {
             io::println(f"fid {fid}: {tu->import_edges.size()} edge(s)")
             for var i: usize = 0; i < tu->import_edges.size(); ++i {
                 var unsafe *edge = tu->import_edges.at(i) // *ImportEdge
-                var unsafe *id = dyn_cast<Declarations::ImportDecl>(edge->decl)
+                var *id? = dyn_cast_if_present<Declarations::ImportDecl>(
+                    edge->decl,
+                )
+
                 if id == &null {
                     continue
                 }
@@ -4926,7 +4930,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var unsafe *pimp = dyn_cast<Declarations::ImportDecl>(*pslot)
+                var *pimp? = dyn_cast<Declarations::ImportDecl>(*pslot)
                 if pimp == &null {
                     continue
                 }
@@ -5025,10 +5029,10 @@ pub class FrontendAction {
             // The written imports, in source order; an origin is named by its
             // index here. The prelude is listed (so indices match tu->imports)
             // but flagged: the lint never touches it.
-            var decls: [unsafe *Declarations::ImportDecl]
+            var decls: [*Declarations::ImportDecl?]
             for var pi: usize = 0; pi < tu->imports.size(); ++pi {
                 var unsafe **pslot = tu->imports.at(pi)
-                var imp: unsafe *Declarations::ImportDecl = &null
+                var imp: *Declarations::ImportDecl? = null
                 if pslot != &null {
                     imp = dyn_cast<Declarations::ImportDecl>(*pslot)
                 }
@@ -5106,7 +5110,7 @@ pub class FrontendAction {
                         continue
                     }
 
-                    var unsafe *od = dyn_cast<Declarations::ImportDecl>(
+                    var *od? = dyn_cast_if_present<Declarations::ImportDecl>(
                         tg.origin,
                     )
 
@@ -5499,9 +5503,9 @@ pub class FrontendAction {
                 // source bytes the user wrote.
                 var name = entries[ei].name.describe(ctx)
                 if entries[ei].name.is_op() {
-                    var unsafe *od = cell->get(0)
+                    var *od? = cell->get(0)
                     if od != &null && isa<Declarations::FunctionDecl>(od) {
-                        var unsafe *f = cast<Declarations::FunctionDecl>(od)
+                        var *f          = cast<Declarations::FunctionDecl>(od)
                         var opr: string = "op "
                         for var ti: usize = 0; ti < f->op_token.size(); ++ti {
                             opr += ctx->get_spelling(f->op_token[ti])
@@ -5519,7 +5523,7 @@ pub class FrontendAction {
 
                 p.newline()
                 for var di: usize = 0; di < n; ++di {
-                    var unsafe *d = cell->get(di)
+                    var *d? = cell->get(di)
                     if d == &null {
                         continue
                     }
@@ -5534,7 +5538,7 @@ pub class FrontendAction {
         io::println(f"{p.out}")
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -5543,8 +5547,8 @@ pub class FrontendAction {
             var name:  string        = ""
 
             if isa<Declarations::ClassDecl>(d) {
-                var unsafe *n = cast<Declarations::ClassDecl>(d)
-                child = unsafe (n as *Declarations::ClassDecl?)
+                var *n = cast<Declarations::ClassDecl>(d)
+                child = n
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5553,8 +5557,8 @@ pub class FrontendAction {
                     n->generic_params,
                 )
             } else if isa<Declarations::StructDecl>(d) {
-                var unsafe *n = cast<Declarations::StructDecl>(d)
-                child = unsafe (n as *Declarations::StructDecl?)
+                var *n = cast<Declarations::StructDecl>(d)
+                child = n
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5563,8 +5567,8 @@ pub class FrontendAction {
                     n->generic_params,
                 )
             } else if isa<Declarations::UnionDecl>(d) {
-                var unsafe *n = cast<Declarations::UnionDecl>(d)
-                child = unsafe (n as *Declarations::UnionDecl?)
+                var *n = cast<Declarations::UnionDecl>(d)
+                child = n
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5573,8 +5577,8 @@ pub class FrontendAction {
                     n->generic_params,
                 )
             } else if isa<Declarations::InterfaceDecl>(d) {
-                var unsafe *n = cast<Declarations::InterfaceDecl>(d)
-                child = unsafe (n as *Declarations::InterfaceDecl?)
+                var *n = cast<Declarations::InterfaceDecl>(d)
+                child = n
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5583,8 +5587,8 @@ pub class FrontendAction {
                     n->generic_params,
                 )
             } else if isa<Declarations::EnumDecl>(d) {
-                var unsafe *n = cast<Declarations::EnumDecl>(d)
-                child = unsafe (n as *Declarations::EnumDecl?)
+                var *n = cast<Declarations::EnumDecl>(d)
+                child = n
                 name = ctx->get_spelling(n->name) + _sym_spec_suffix(
                     ctx,
                     opts,
@@ -5593,12 +5597,12 @@ pub class FrontendAction {
                     n->generic_params,
                 )
             } else if isa<Declarations::ModuleDecl>(d) {
-                var unsafe *n = cast<Declarations::ModuleDecl>(d)
-                child = unsafe (n as *Declarations::ModuleDecl?)
+                var *n = cast<Declarations::ModuleDecl>(d)
+                child = n
                 name  = ctx->get_spelling(n->name)
             } else if isa<Declarations::ExtensionDecl>(d) {
-                var unsafe *n = cast<Declarations::ExtensionDecl>(d)
-                child = unsafe (n as *Declarations::ExtensionDecl?)
+                var *n = cast<Declarations::ExtensionDecl>(d)
+                child = n
                 name  = "<extension>"
             }
 
@@ -6213,7 +6217,7 @@ priv fn _defines_foreign_members(tu: *TranslationUnit?, const group: [unsafe *Se
     }
 
     for var i: usize = 0; i < tu->out_of_line.size(); ++i {
-        var unsafe *d = *tu->out_of_line.get(i)
+        var *d = *tu->out_of_line.get(i)
         if d == &null || d->semantic_dc == &null {
             continue
         }
@@ -6244,14 +6248,14 @@ priv fn _defines_foreign_members(tu: *TranslationUnit?, const group: [unsafe *Se
 /// build and hold the declaration), while an extension is not a reason to
 /// refuse: it is collected into `exts`, and the file of the record it
 /// extends joins the set (FrontendAction::refresh_extends).
-priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[unsafe *Decl]) -> bool {
+priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[*Decl]) -> bool {
     if dc == &null {
         return false
     }
 
     var found = false
     for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-        var unsafe *d = *dc->dc_decls.get(i)
+        var *d = *dc->dc_decls.get(i)
         if d != &null && _decl_refresh_specs(d, exts) {
             found = true
         }
@@ -6260,10 +6264,10 @@ priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[unsafe *Decl]) -> bool 
     return found
 }
 
-priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *[unsafe *Decl]) -> bool {
+priv fn _decl_refresh_specs(d: *Decl, exts: unsafe *[*Decl]) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
-        var unsafe *g    = cast<Declarations::VisibilityGroupDecl>(d)
-        var        found = false
+        var *g    = cast<Declarations::VisibilityGroupDecl>(d)
+        var found = false
         for var i: usize = 0; i < g->members.size(); ++i {
             if g->members[i] != &null && _decl_refresh_specs(g->members[i], exts) {
                 found = true
@@ -6274,8 +6278,8 @@ priv fn _decl_refresh_specs(d: unsafe *Decl, exts: unsafe *[unsafe *Decl]) -> bo
     }
 
     if isa<Declarations::EvalBlockDecl>(d) {
-        var unsafe *b    = cast<Declarations::EvalBlockDecl>(d)
-        var        found = false
+        var *b    = cast<Declarations::EvalBlockDecl>(d)
+        var found = false
         for var i: usize = 0; i < b->body.size(); ++i {
             if b->body[i] != &null && _decl_refresh_specs(b->body[i], exts) {
                 found = true
@@ -6372,7 +6376,7 @@ priv fn _declares_specs(dc: *DeclContext?) -> bool {
 
     var type_body = dc->is_type_scope()
     for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-        var unsafe *d = *dc->dc_decls.get(i)
+        var *d = *dc->dc_decls.get(i)
         if d == &null {
             continue
         }
@@ -6389,9 +6393,9 @@ priv fn _declares_specs(dc: *DeclContext?) -> bool {
     return false
 }
 
-priv fn _decl_declares_specs(d: unsafe *Decl) -> bool {
+priv fn _decl_declares_specs(d: *Decl) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
-        var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+        var *g = cast<Declarations::VisibilityGroupDecl>(d)
         for var i: usize = 0; i < g->members.size(); ++i {
             if _decl_declares_specs(g->members[i]) {
                 return true
@@ -6402,7 +6406,7 @@ priv fn _decl_declares_specs(d: unsafe *Decl) -> bool {
     }
 
     if isa<Declarations::EvalBlockDecl>(d) {
-        var unsafe *b = cast<Declarations::EvalBlockDecl>(d)
+        var *b = cast<Declarations::EvalBlockDecl>(d)
         for var i: usize = 0; i < b->body.size(); ++i {
             if _decl_declares_specs(b->body[i]) {
                 return true
@@ -6480,7 +6484,7 @@ priv fn _json_bool(b: bool) -> string {
 /// The anchor an import path was written with: "" (the search roots),
 /// "self" or "module". The JSON's `path` never carries it, so a tool that
 /// rewrites imports has to put it back.
-priv fn _import_anchor(imp: unsafe *Declarations::ImportDecl) -> string {
+priv fn _import_anchor(imp: *Declarations::ImportDecl) -> string {
     if imp->import_kind == Declarations::ImportKind::SelfRelative {
         return "self"
     }
@@ -6502,7 +6506,7 @@ priv fn _sym_spec_suffix(ctx:                  *ASTContext,
                          opts:                 PrintOptions,
                          spec_kind:            Declarations::SpecKind,
                          const spec_args:      FrozenList<unsafe *Type>,
-                         const generic_params: FrozenList<unsafe *Declarations::GenericParamDecl>) -> string {
+                         const generic_params: FrozenList<*Declarations::GenericParamDecl>) -> string {
     // Specialization: render the post-name `<...>` argument pattern.
     if spec_kind == Declarations::SpecKind::Explicit
         || spec_kind == Declarations::SpecKind::Partial {

@@ -98,7 +98,7 @@ pub class ExprBodyDesugar derives ASTWriter<ExprBodyDesugar> {
         ASTWriter<ExprBodyDesugar>::run(self, run_tu)
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var out = ASTWriter<ExprBodyDesugar>::transform_function_decl(self, n)
         if n->body_kind != FnBodyKind::Expr || n->body_expr == &null {
             return out

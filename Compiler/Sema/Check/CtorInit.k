@@ -124,6 +124,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtRole,
@@ -170,23 +171,23 @@ pub fn ctor_init_is_self(e: *Expr?) -> bool {
         return false
     }
 
-    var unsafe *p = dyn_cast<ParamDecl>(ni->resolved_decl)
+    var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
     return p != &null && p->is_self
 }
 
 /// The field `e` names when it is exactly `self.f` (one step), else null.
-pub fn ctor_init_self_field(e: *Expr) -> unsafe *FieldDecl {
+pub fn ctor_init_self_field(e: *Expr) -> *FieldDecl? {
     var *c? = dyn_cast<ChainExpr>(e)
     if c == &null || c->steps.size() != 1 || !ctor_init_is_self(c->base) {
         return &null
     }
 
     var unsafe *st = c->steps.get(0)
-    if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+    if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
         return &null
     }
 
-    var unsafe *f = cast<FieldDecl>(st->resolved_decl)
+    var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
     if f->is_static() {
         return &null
     }
@@ -195,7 +196,7 @@ pub fn ctor_init_self_field(e: *Expr) -> unsafe *FieldDecl {
 }
 
 /// An array-typed field: assigned once, by its initialization.
-pub fn ctor_init_is_array(f: unsafe *FieldDecl) -> bool {
+pub fn ctor_init_is_array(f: *FieldDecl?) -> bool {
     if f == &null || f->type_ == &null {
         return false
     }
@@ -205,7 +206,7 @@ pub fn ctor_init_is_array(f: unsafe *FieldDecl) -> bool {
 }
 
 /// A field written once, by its initialization: const, or an array.
-pub fn ctor_init_is_once(f: unsafe *FieldDecl) -> bool {
+pub fn ctor_init_is_once(f: *FieldDecl?) -> bool {
     return f != &null && (f->is_const() || ctor_init_is_array(f))
 }
 
@@ -227,7 +228,7 @@ pub fn ctor_init_elem_target(e: *Expr) -> *SubscriptExpr? {
 /// The field a write of PART of it is rooted at: `self.f[i]`, `self.f.x`,
 /// `self.f[i].y`. Null for the whole `self.f`, and for anything not rooted
 /// at a field of `self`.
-pub fn ctor_init_part_root(e: *Expr) -> unsafe *FieldDecl {
+pub fn ctor_init_part_root(e: *Expr) -> *FieldDecl? {
     var *x     = e
     var deeper = false
     while x != &null {
@@ -249,11 +250,11 @@ pub fn ctor_init_part_root(e: *Expr) -> unsafe *FieldDecl {
             }
 
             var unsafe *st = c->steps.get(0)
-            if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+            if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
                 return &null
             }
 
-            var unsafe *f = cast<FieldDecl>(st->resolved_decl)
+            var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
             if f->is_static() {
                 return &null
             }
@@ -274,7 +275,7 @@ pub class CtorConstWriteFind derives RecursiveASTVisitor<CtorConstWriteFind> {
     pub var found: bool = false
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        var unsafe *f = ctor_init_self_field(n->lhs)
+        var *f? = ctor_init_self_field(n->lhs)
         if ctor_init_is_once(f) {
             self.found = true
             self.stop  = true
@@ -287,9 +288,9 @@ pub class CtorConstWriteFind derives RecursiveASTVisitor<CtorConstWriteFind> {
 /// The first write of part of field `field` under a statement
 /// (ctor_init_part_root), for the note on a field never built whole.
 pub class CtorPartWriteFind derives RecursiveASTVisitor<CtorPartWriteFind> {
-    pub var field: unsafe *FieldDecl = &null
+    pub var field: *FieldDecl? = null
     pub var at:    SourceRange
-    pub var found: bool              = false
+    pub var found: bool        = false
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
         if ctor_init_part_root(n->lhs) == self.field {
@@ -306,16 +307,16 @@ pub class CtorPartWriteFind derives RecursiveASTVisitor<CtorPartWriteFind> {
 /// and each of `elems` written as `self.f[k] = ...` (built element by
 /// element, CtorInitCheck::_elem_ok).
 pub class CtorFieldWriteFind derives RecursiveASTVisitor<CtorFieldWriteFind> {
-    pub var fields: [unsafe *FieldDecl]
+    pub var fields: [*FieldDecl]
     pub var at:     [SourceRange]
-    pub var elems:  [unsafe *FieldDecl]
+    pub var elems:  [*FieldDecl]
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        var unsafe *f = ctor_init_self_field(n->lhs)
+        var *f? = ctor_init_self_field(n->lhs)
         if f == &null && n->op_token.kind == TokenKind::OpEqual {
             var *sub? = ctor_init_elem_target(n->lhs)
             if sub != &null {
-                var unsafe *ef = ctor_init_self_field(sub->base)
+                var *ef? = ctor_init_self_field(sub->base)
                 for var i: usize = 0; i < self.elems.size(); ++i {
                     if self.elems[i] == ef {
                         f = ef
@@ -345,9 +346,9 @@ pub class CtorFieldWriteFind derives RecursiveASTVisitor<CtorFieldWriteFind> {
 /// constructor's own `self` (`self_decl`): a local class's methods have
 /// another one. `own` is the record's own fields.
 pub class CtorInheritedFind derives RecursiveASTVisitor<CtorInheritedFind> {
-    pub var self_decl: unsafe *Decl                  = &null
-    pub var own:       FrozenList<unsafe *FieldDecl>
-    pub var fields:    [unsafe *FieldDecl]
+    pub var self_decl: *Decl?                 = null
+    pub var own:       FrozenList<*FieldDecl>
+    pub var fields:    [*FieldDecl]
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         var *b? = dyn_cast_if_present<NamedIdentExpr>(n->base)
@@ -355,12 +356,12 @@ pub class CtorInheritedFind derives RecursiveASTVisitor<CtorInheritedFind> {
             return true
         }
 
-        var unsafe *d = n->steps.get(0)->resolved_decl
+        var *d? = n->steps.get(0)->resolved_decl
         if d == &null || !isa<FieldDecl>(d) || cast<FieldDecl>(d)->is_static() {
             return true
         }
 
-        var unsafe *f = cast<FieldDecl>(d)
+        var *f = cast<FieldDecl>(d)
         for var i: usize = 0; i < self.own.size(); ++i {
             if self.own[i] == f {
                 return true
@@ -380,11 +381,11 @@ pub class CtorInheritedFind derives RecursiveASTVisitor<CtorInheritedFind> {
 
 /// Every decl a name under a statement resolves to: what S_post reads.
 pub class CtorNameFind derives RecursiveASTVisitor<CtorNameFind> {
-    pub var decls: [unsafe *Decl]
+    pub var decls: [*Decl]
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n->resolved_decl != &null {
-            self.decls.push(n->resolved_decl)
+            self.decls.push(unwrap!(n->resolved_decl))
         }
 
         return true
@@ -467,8 +468,8 @@ pub enum CtorEventKind derives u8 {
 }
 
 pub struct CtorEvent {
-    pub var kind:  CtorEventKind     = CtorEventKind::Read
-    pub var field: unsafe *FieldDecl = &null
+    pub var kind:  CtorEventKind = CtorEventKind::Read
+    pub var field: *FieldDecl?   = null
     pub var at:    SourceRange
     /// ElemWrite: the write itself (its subscript is the index).
     pub var node: *AssignOperatorExpr? = null
@@ -484,7 +485,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
 
     priv fn _push(self,
                   k:    CtorEventKind,
-                  f:    unsafe *FieldDecl,
+                  f:    *FieldDecl?,
                   at:   SourceRange,
                   node: *AssignOperatorExpr? = null) {
         var e = CtorEvent{}
@@ -496,9 +497,9 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        var unsafe *f = ctor_init_self_field(n->lhs)
+        var *f? = ctor_init_self_field(n->lhs)
         if f == &null {
-            var unsafe *pf = ctor_init_part_root(n->lhs)
+            var *pf? = ctor_init_part_root(n->lhs)
             if pf == &null {
                 return true
             }
@@ -556,13 +557,13 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
             return true
         }
 
-        var f: unsafe *FieldDecl = &null
+        var f: *FieldDecl? = null
         if n->steps.size() > 0 {
             var unsafe *st = n->steps.get(0)
             if st->resolved_decl != &null
-                && isa<FieldDecl>(st->resolved_decl)
-                && !cast<FieldDecl>(st->resolved_decl)->is_static() {
-                f = cast<FieldDecl>(st->resolved_decl)
+                && isa_and_present<FieldDecl>(st->resolved_decl)
+                && !cast<FieldDecl>(unwrap!(st->resolved_decl))->is_static() {
+                f = cast<FieldDecl>(unwrap!(st->resolved_decl))
             }
         }
 
@@ -583,7 +584,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
             return true
         }
 
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d != &null && isa<FieldDecl>(d) && !cast<FieldDecl>(d)->is_static() {
             self._push(CtorEventKind::Read, cast<FieldDecl>(d), n->range)
         }
@@ -624,18 +625,18 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     priv var _tu: TypeUtil
 
     // The constructor under analysis (one at a time).
-    priv var _owner: unsafe *Decl         = &null
-    priv var _ctor:  unsafe *FunctionDecl = &null
+    priv var _owner: *Decl?         = null
+    priv var _ctor:  *FunctionDecl? = null
     /// The record's own fields, then the fields of its bases the body
     /// names through `self` (_with_inherited); _own counts the first part.
-    priv var _fields:   FrozenList<unsafe *FieldDecl>
-    priv var _own:      usize                         = 0
+    priv var _fields:   FrozenList<*FieldDecl>
+    priv var _own:      usize                  = 0
     priv var _st:       CtorFlow
-    priv var _loops:    u32                           = 0
-    priv var _failed:   bool                          = false
+    priv var _loops:    u32                    = 0
+    priv var _failed:   bool                   = false
     priv var _frontier: SourceRange
-    priv var _written:  [unsafe *FieldDecl]                   ///< every field S_pre writes.
-    priv var _first_at: [SourceRange]                         ///< parallel: its first write.
+    priv var _written:  [*FieldDecl]                   ///< every field S_pre writes.
+    priv var _first_at: [SourceRange]                  ///< parallel: its first write.
     /// Per field, where it was first assigned on the path being walked
     /// (valid while maybe[i]); the note on a second assignment.
     priv var _assigned_at: [SourceRange]
@@ -643,7 +644,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// S_pre: it reports nothing and approves nothing.
     priv var _quiet: bool = false
     /// The fields _split_ctor_dependent's trial treats as having no default.
-    priv var _dependent: [unsafe *FieldDecl]
+    priv var _dependent: [*FieldDecl]
     /// Only const fields drive the frontier: the diagnostics keep saying
     /// "const field", as they did before any other field could.
     priv var _const_only: bool = true
@@ -654,7 +655,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     priv var _approved: [SourceRange]
     /// The array fields whose write the walk reported, so the end of the
     /// walk does not report the same field's paths again.
-    priv var _erred: [unsafe *FieldDecl]
+    priv var _erred: [*FieldDecl]
     /// Per field (by index): where its elements start in CtorFlow::elems, or
     /// usize(-1) for a field not built element by element (_elem_ok); its
     /// element count; and per element, where it was first built on the path
@@ -665,7 +666,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     priv var _ce:    ConstEval
 
     // The function being traversed, for the stray-assignment rule.
-    priv var _fn: unsafe *FunctionDecl = &null
+    priv var _fn: *FunctionDecl? = null
 
     fn CtorInitCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -685,20 +686,20 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// # traversal: records, and the function each assignment sits in
 
-    fn visit_class_decl(self, n: unsafe *ClassDecl) -> bool {
-        self._record(unsafe (n as unsafe *Decl), n->fields, n->methods)
+    fn visit_class_decl(self, n: *ClassDecl) -> bool {
+        self._record(unsafe (n as *Decl), n->fields, n->methods)
         return true
     }
 
-    fn visit_struct_decl(self, n: unsafe *StructDecl) -> bool {
-        self._record(unsafe (n as unsafe *Decl), n->fields, n->methods)
+    fn visit_struct_decl(self, n: *StructDecl) -> bool {
+        self._record(unsafe (n as *Decl), n->fields, n->methods)
         return true
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
-        var unsafe *saved = self._fn
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        var *saved? = self._fn
         self._fn = n
-        var unsafe *r = RecursiveASTVisitor<CtorInitCheck>::traverse_function_decl(
+        var *r = RecursiveASTVisitor<CtorInitCheck>::traverse_function_decl(
             self,
             n,
         )
@@ -721,11 +722,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         var unsafe *st = c->steps.get(c->steps.size() - 1)
-        if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+        if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
             return true
         }
 
-        var unsafe *f = cast<FieldDecl>(st->resolved_decl)
+        var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
         if f->is_static() || !f->is_const() {
             return true
         }
@@ -733,7 +734,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         if ctor_init_self_field(n->lhs) == f
             && self._fn != &null
             && self._is_ctor(self._fn)
-            && self._fn->semantic_dc == f->semantic_dc {
+            && unwrap!(self._fn)->semantic_dc == f->semantic_dc {
             return true
         }
 
@@ -762,12 +763,12 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return
         }
 
-        var unsafe *f = ctor_init_self_field(n->lhs)
+        var *f? = ctor_init_self_field(n->lhs)
         if !ctor_init_is_array(f) || self._fn == &null || !self._is_ctor(self._fn) {
             return
         }
 
-        if self._fn->semantic_dc != f->semantic_dc {
+        if unwrap!(self._fn)->semantic_dc != unwrap!(f)->semantic_dc {
             return
         }
 
@@ -777,7 +778,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
         }
 
-        var nm = self.sc->ctx->get_spelling(f->name)
+        var nm = self.sc->ctx->get_spelling(unwrap!(f)->name)
         var b = self.sc->diag->report(
             DiagID::SC071E,
             n->range.start,
@@ -786,7 +787,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         b.first(n->range)
         b.note(
-            f->range.start,
+            unwrap!(f)->range.start,
             f"only the constructor's first whole write of '{nm}', before the object is used, initializes it",
         )->child_first(f->name.range)
         b.emit()
@@ -795,23 +796,23 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// # one record
 
     priv fn _record(self,
-                    d:       unsafe *Decl,
-                    fields:  FrozenList<unsafe *FieldDecl>,
-                    methods: FrozenList<unsafe *FunctionDecl>) {
+                    d:       *Decl,
+                    fields:  FrozenList<*FieldDecl>,
+                    methods: FrozenList<*FunctionDecl>) {
         if d->is_poisoned() || decl_is_instance(d) {
             return
         }
 
         var index: u32 = 0
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || m->is_poisoned() || !self._is_ctor(m) {
                 continue
             }
 
-            var unsafe *def = m
+            var *def = m
             if !m->has_body() {
-                def = m->definition()
+                def = unsafe (m->definition() as *FunctionDecl)
             }
 
             if def == &null || def->is_poisoned() {
@@ -843,9 +844,9 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// value-initialized as before. The trial reports nothing and leaves no
     /// trace when it fails; true when it split the constructor.
     priv fn _split_ctor_dependent(self,
-                                  owner:  unsafe *Decl,
-                                  fields: FrozenList<unsafe *FieldDecl>,
-                                  f:      unsafe *FunctionDecl,
+                                  owner:  *Decl,
+                                  fields: FrozenList<*FieldDecl>,
+                                  f:      *FunctionDecl,
                                   index:  u32) -> bool {
         self._dependent.clear()
         if f->body_kind != FnBodyKind::Block || f->body_block == &null {
@@ -864,7 +865,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *fd = fields[i]
+            var *fd = fields[i]
             if fd == &null
                 || fd->is_static()
                 || fd->is_const()
@@ -905,15 +906,15 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     }
 
     /// A method named after the type it is declared in (StmtTyping's rule).
-    priv fn _is_ctor(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
         return f->adt_role == AdtRole::None && decl_is_ctor(f, self.sc->ctx)
     }
 
     /// Analyze one constructor body; true when it was split (facts written).
     priv fn _split_ctor(self,
-                        owner: unsafe *Decl,
-                        own:   FrozenList<unsafe *FieldDecl>,
-                        f:     unsafe *FunctionDecl,
+                        owner: *Decl,
+                        own:   FrozenList<*FieldDecl>,
+                        f:     *FunctionDecl,
                         index: u32) -> bool {
         // The bases are built before S_pre runs (EmitIR::_split_ctor): a
         // base's field is read and written in place there.
@@ -942,7 +943,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
 
             for var i: usize = 0; i < fields.size(); ++i {
-                var unsafe *fd = fields[i]
+                var *fd = fields[i]
                 if !self._required(fd) {
                     continue
                 }
@@ -1013,7 +1014,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             var wf0 = CtorFieldWriteFind()
             wf0.dispatch_stmt(stmts[i])
             for var j: usize = 0; j < wf0.fields.size(); ++j {
-                var unsafe *wfj = wf0.fields[j]
+                var *wfj = wf0.fields[j]
                 if !wfj->is_const() && ctor_init_is_array(wfj) {
                     self._const_only = false
                 }
@@ -1039,7 +1040,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         if frontier == usize::MAX {
             for var i: usize = 0; i < fields.size(); ++i {
-                var unsafe *fd = fields[i]
+                var *fd = fields[i]
                 if !self._required(fd) {
                     continue
                 }
@@ -1050,7 +1051,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        if decl_generic_params(unsafe (f as unsafe *Decl)).size() > 0 {
+        if decl_generic_params(unsafe (f as *Decl)).size() > 0 {
             self._gate(
                 at,
                 self._t(
@@ -1083,7 +1084,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         if !self._st.dead {
             for var i: usize = 0; i < fields.size(); ++i {
-                var unsafe *fd = fields[i]
+                var *fd = fields[i]
                 if self._st.fields[i] == FieldInit::Yes {
                     continue
                 }
@@ -1168,15 +1169,15 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             reads.dispatch_stmt(stmts[i])
         }
 
-        var crossing: [unsafe *Decl]
+        var crossing: [*Decl]
         for var i: usize = 0; i <= frontier; ++i {
             var *ds? = dyn_cast<Statements::DeclStmt>(stmts[i])
             if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
                 continue
             }
 
-            var unsafe *v   = cast<VariableDecl>(ds->decl)
-            var        used = false
+            var *v   = cast<VariableDecl>(ds->decl)
+            var used = false
             for var j: usize = 0; j < reads.decls.size(); ++j {
                 if reads.decls[j] == v {
                     used = true
@@ -1220,10 +1221,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         // The facts. Fields in declaration order (the mem-initializers'
         // order), then the locals in source order.
-        var slots: [unsafe *Decl]
-        var dense                 = llvm::SmallVector<u8, 8>()
+        var slots: [*Decl]
+        var dense          = llvm::SmallVector<u8, 8>()
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *fd = fields[i]
+            var *fd = fields[i]
             // A base's field is written in place: the base exists.
             if !self._is_written(fd) || i >= self._own {
                 continue
@@ -1517,15 +1518,15 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             var e = (*ev)[i]
             match e.kind {
                 case CtorEventKind::Write {
-                    self._on_write(e.field, e.at, false)
+                    self._on_write(unwrap!(e.field), e.at, false)
                 } case CtorEventKind::CompoundWrite {
-                    self._on_write(e.field, e.at, true)
+                    self._on_write(unwrap!(e.field), e.at, true)
                 } case CtorEventKind::Read {
-                    self._on_read(e.field, e.at)
+                    self._on_read(unwrap!(e.field), e.at)
                 } case CtorEventKind::PartWrite {
-                    self._on_part_write(e.field, e.at)
+                    self._on_part_write(unwrap!(e.field), e.at)
                 } case CtorEventKind::ElemWrite {
-                    self._on_elem_write(e.field, e.node)
+                    self._on_elem_write(unwrap!(e.field), e.node)
                 } default {
                     self._on_self_use(e.at)
                 }
@@ -1536,7 +1537,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// # events replayed from the expression scan
 
     /// `self.f = e` (`compound`: `self.f op= e`), after e was scanned.
-    priv fn _on_write(self, f: unsafe *FieldDecl, at: SourceRange, compound: bool) {
+    priv fn _on_write(self, f: *FieldDecl, at: SourceRange, compound: bool) {
         var i = self._index(f)
         if i == usize::MAX {
             return
@@ -1650,7 +1651,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     }
 
     /// A read of `self.f` (or `self.f.<more>`).
-    priv fn _on_read(self, f: unsafe *FieldDecl, at: SourceRange) {
+    priv fn _on_read(self, f: *FieldDecl, at: SourceRange) {
         var i = self._index(f)
         if i == usize::MAX {
             return
@@ -1729,7 +1730,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// `self.f[i] = e`, `self.f.x = e`: a write into f, which must exist.
     /// One with no default exists only once it is built whole; any other
     /// field not assigned yet is a read of the object that does not exist.
-    priv fn _on_part_write(self, f: unsafe *FieldDecl, at: SourceRange) {
+    priv fn _on_part_write(self, f: *FieldDecl, at: SourceRange) {
         var i = self._index(f)
         if i == usize::MAX {
             return
@@ -1770,7 +1771,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// element (_elem_ok) and not yet whole: this builds element k, once,
     /// with k a constant, outside any loop. A field already built whole: an
     /// ordinary element assignment. Any other: a write of part of f.
-    priv fn _on_elem_write(self, f: unsafe *FieldDecl, n: *AssignOperatorExpr?) {
+    priv fn _on_elem_write(self, f: *FieldDecl, n: *AssignOperatorExpr?) {
         var i = self._index(f)
         if i == usize::MAX || n == &null {
             return
@@ -1920,8 +1921,8 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// `own`, then every field of a base `f`'s body names as `self.x`.
     priv fn _with_inherited(self,
-                            own: FrozenList<unsafe *FieldDecl>,
-                            f:   unsafe *FunctionDecl) -> FrozenList<unsafe *FieldDecl> {
+                            own: FrozenList<*FieldDecl>,
+                            f:   *FunctionDecl) -> FrozenList<*FieldDecl> {
         if f->body_block == &null {
             return own
         }
@@ -1930,7 +1931,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         find.own = own
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && f->params[i]->is_self {
-                find.self_decl = unsafe (f->params[i] as unsafe *Decl)
+                find.self_decl = f->params[i]
             }
         }
 
@@ -1943,7 +1944,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return own
         }
 
-        var all: [unsafe *FieldDecl] = []
+        var all: [*FieldDecl] = []
         for var i: usize = 0; i < own.size(); ++i {
             all.push(own[i])
         }
@@ -1957,7 +1958,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         return out
     }
 
-    priv fn _index(self, f: unsafe *FieldDecl) -> usize {
+    priv fn _index(self, f: *FieldDecl) -> usize {
         for var i: usize = 0; i < self._fields.size(); ++i {
             if self._fields[i] == f {
                 return i
@@ -1967,7 +1968,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         return usize::MAX
     }
 
-    priv fn _has_erred(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _has_erred(self, f: *FieldDecl) -> bool {
         for var i: usize = 0; i < self._erred.size(); ++i {
             if self._erred[i] == f {
                 return true
@@ -1977,7 +1978,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         return false
     }
 
-    priv fn _is_written(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _is_written(self, f: *FieldDecl) -> bool {
         for var i: usize = 0; i < self._written.size(); ++i {
             if self._written[i] == f {
                 return true
@@ -1989,7 +1990,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// A field the constructor must assign: no declared initializer, and
     /// const or of a type with no default.
-    priv fn _required(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _required(self, f: *FieldDecl?) -> bool {
         if f == &null || f->is_static() || f->is_anonymous_union || f->init != &null {
             return false
         }
@@ -2011,7 +2012,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// Why `f`'s type has no default (TypeUtil::why_no_default); empty when
     /// it has one, or is not known.
-    priv fn _why(self, f: unsafe *FieldDecl) -> string {
+    priv fn _why(self, f: *FieldDecl) -> string {
         if f->type_ == &null || f->type_->canonical == &null {
             return ""
         }
@@ -2024,9 +2025,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// none, and for every other field), by a walk over the whole body
     /// that reports nothing. A field that never settles falls back to its
     /// last whole write, so the reporting walk reaches the path missing it.
-    priv fn _settle(self,
-                    fields: FrozenList<unsafe *FieldDecl>,
-                    stmts:  FrozenList<*Stmt>) -> [usize] {
+    priv fn _settle(self, fields: FrozenList<*FieldDecl>, stmts: FrozenList<*Stmt>) -> [usize] {
         var out: [usize]
         var any          = false
         for var i: usize = 0; i < fields.size(); ++i {
@@ -2047,7 +2046,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         for var s: usize = 0; s < stmts.size(); ++s {
             self._stmt(stmts[s])
             for var i: usize = 0; i < fields.size(); ++i {
-                var unsafe *fd = fields[i]
+                var *fd = fields[i]
                 if out[i] != usize::MAX || !self._settles(fd) {
                     continue
                 }
@@ -2065,7 +2064,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         self._quiet  = false
         self._failed = false
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *fd = fields[i]
+            var *fd = fields[i]
             if out[i] != usize::MAX || !self._settles(fd) {
                 continue
             }
@@ -2112,7 +2111,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
     /// The constructor never assigns required field `fd` whole.
     priv fn _missing(self,
-                     fd:          unsafe *FieldDecl,
+                     fd:          *FieldDecl,
                      const cname: string,
                      at:          SourceRange,
                      stmts:       FrozenList<*Stmt>) {
@@ -2175,7 +2174,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// Why a write of part of array field `f` does not build it, when f is
     /// an array: only whole elements count, and only of an array built
     /// element by element. Empty for any other field.
-    priv fn _part_note(self, f: unsafe *FieldDecl) -> string {
+    priv fn _part_note(self, f: *FieldDecl) -> string {
         if !ctor_init_is_array(f) {
             return ""
         }
@@ -2196,7 +2195,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// length (each element gets a bit), of elements that are not arrays
     /// (an array element cannot be built in place from one; the whole-write
     /// path gates the same shape).
-    priv fn _elem_ok(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _elem_ok(self, f: *FieldDecl) -> bool {
         if !self._required(f) || f->is_const() || !ctor_init_is_array(f) {
             return false
         }
@@ -2219,7 +2218,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     }
 
     /// _ebase / _elen for the record's fields, once per constructor.
-    priv fn _elem_layout(self, fields: FrozenList<unsafe *FieldDecl>) {
+    priv fn _elem_layout(self, fields: FrozenList<*FieldDecl>) {
         self._ebase.clear()
         self._elen.clear()
         var next: usize = 0
@@ -2239,8 +2238,8 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
     }
 
-    priv fn _elem_fields(self) -> [unsafe *FieldDecl] {
-        var out: [unsafe *FieldDecl]
+    priv fn _elem_fields(self) -> [*FieldDecl] {
+        var out: [*FieldDecl]
         for var i: usize = 0; i < self._fields.size(); ++i {
             if self._ebase[i] != usize::MAX {
                 out.push(self._fields[i])
@@ -2253,7 +2252,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// A field whose frontier is where it is first whole on every path
     /// (_settle): one written more than once, or one built element by
     /// element.
-    priv fn _settles(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _settles(self, f: *FieldDecl) -> bool {
         if !self._required(f) {
             return false
         }
@@ -2310,7 +2309,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// An array field the lowering cannot initialize in place yet: its
     /// mem-initializer lists the elements, so it needs their count, and
     /// an element cannot be initialized from an array.
-    priv fn _array_gate(self, f: unsafe *FieldDecl, at: SourceRange) {
+    priv fn _array_gate(self, f: *FieldDecl, at: SourceRange) {
         var unsafe *a = cast<FixedArrayType>(canon_unqual(f->type_->canonical))
         if a->extent_param != &null {
             self._gate(
@@ -2339,7 +2338,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         )
     }
 
-    priv fn _has_required(self, fields: FrozenList<unsafe *FieldDecl>) -> bool {
+    priv fn _has_required(self, fields: FrozenList<*FieldDecl>) -> bool {
         for var i: usize = 0; i < fields.size(); ++i {
             if self._required(fields[i]) {
                 return true

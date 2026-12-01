@@ -34,6 +34,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -51,7 +52,7 @@ extend Speller {
     /// `operator+`, `operator[]`, `operator<=>`; `op as` -> `operator T`;
     /// `op finally` -> `~Owner`; operators C++ cannot spell -> LowerTargets.
     /// l/r on ++/-- is fixity, not part of the name (see op_is_postfix).
-    fn operator_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    fn operator_name(self, f: *Declarations::FunctionDecl) -> string {
         var sym = self._op_symbol(f)
         var k   = OperatorFacts::single_kind(f)
         if k == TokenKind::KwFinally {
@@ -127,9 +128,9 @@ extend Speller {
     /// operator the name an extension member of the same operator has --
     /// a witness member is static, so it cannot be an `operator==` either
     /// (Compiler/Spec/Witnesses.md#the-c-shape).
-    fn witness_member_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    fn witness_member_name(self, f: *Declarations::FunctionDecl) -> string {
         if !f->is_operator {
-            return self.leaf(unsafe (f as unsafe *Decl))
+            return self.leaf(unsafe (f as *Decl))
         }
 
         var sym   = self._op_symbol(f)
@@ -179,7 +180,7 @@ extend Speller {
     /// The namespace-scope `operator<sym>` an extension operator is forwarded
     /// from, or "" when it has none: the operators named by LowerTargets
     /// (`in`, `^^`, ...) are not C++ operators, and are only static members.
-    fn ext_forwarder_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    fn ext_forwarder_name(self, f: *Declarations::FunctionDecl) -> string {
         var sym = self._op_symbol(f)
         if Speller::named_operator(f).size() > 0 {
             return ""
@@ -196,8 +197,8 @@ extend Speller {
 
     /// The operator's symbol as C++ spells it: word operators mapped, and
     /// `l`/`r` dropped from `++`/`--` (fixity is op_is_postfix's).
-    priv fn _op_symbol(self, f: unsafe *Declarations::FunctionDecl) -> string {
-        var *ctx = unwrap!(Speller::tu_of(unsafe (f as unsafe *Decl)))->ctx
+    priv fn _op_symbol(self, f: *Declarations::FunctionDecl) -> string {
+        var *ctx = unwrap!(Speller::tu_of(unsafe (f as *Decl)))->ctx
         var marked = f->op_token.size() == 2
             && f->op_token[0].kind == TokenKind::LitIdentifier
             && (f->op_token[1].kind == TokenKind::OpPlusPlus
@@ -215,7 +216,7 @@ extend Speller {
     }
 
     /// The LowerTargets name of an operator C++ has no `operator` for, or "".
-    static fn named_operator(f: unsafe *Declarations::FunctionDecl) -> string {
+    static fn named_operator(f: *Declarations::FunctionDecl) -> string {
         var k = OperatorFacts::single_kind(f)
         if k == TokenKind::KwIn {
             return if (f->params.size() > 1) => (LowerTargets::op_contains())
@@ -256,17 +257,17 @@ extend Speller {
     /// form of its type (one constness, one operand type): the place form
     /// takes `operator[]`, since C++ writes through it, and the read form is
     /// reached by its name.
-    fn subscript_forwarded(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    fn subscript_forwarded(self, f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || f->is_poisoned() || !OperatorFacts::in_split_subscript(f) {
             return false
         }
 
-        if self.template_head(unsafe (f as unsafe *Decl)).size() > 0 {
+        if self.template_head(unsafe (f as *Decl)).size() > 0 {
             return false
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p != &null && !p->is_self && (p->unname || p->is_pack) {
                 return false
             }
@@ -296,7 +297,10 @@ extend Speller {
 
         var unsafe *mine = Speller::_operand_of(f)
         for var i: usize = 0; i < sets->size(); ++i {
-            var unsafe *g = dyn_cast<Declarations::FunctionDecl>(sets->get(i))
+            var *g? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                sets->get(i),
+            )
+
             if g == &null
                 || g->is_poisoned()
                 || g->is_const() != f->is_const()
@@ -314,9 +318,9 @@ extend Speller {
     }
 
     /// The first operand's type after the receiver, unqualified.
-    priv static fn _operand_of(f: unsafe *Declarations::FunctionDecl) -> unsafe *Type {
+    priv static fn _operand_of(f: *Declarations::FunctionDecl) -> unsafe *Type {
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -333,7 +337,7 @@ extend Speller {
 
     /// `op r++` / `op r--`: the postfix form, which C++ declares with an
     /// `int` dummy parameter. By kind, as AST/OperatorFacts.k decides it.
-    static fn op_is_postfix(f: unsafe *Declarations::FunctionDecl) -> bool {
+    static fn op_is_postfix(f: *Declarations::FunctionDecl) -> bool {
         if !f->is_operator || f->op_token.size() != 2 {
             return false
         }
@@ -347,7 +351,7 @@ extend Speller {
             return false
         }
 
-        var *ctx = unwrap!(Speller::tu_of(unsafe (f as unsafe *Decl)))->ctx
+        var *ctx = unwrap!(Speller::tu_of(unsafe (f as *Decl)))->ctx
         var s    = ctx->get_spelling(f->op_token[0])
         return s.size() > 0 && s.data()[0] == ('r' as u8)
     }
@@ -355,8 +359,8 @@ extend Speller {
     /// `[]` or `[]=` returning a safe `*T` / `*const T`: a place
     /// (OperatorFacts::is_place). Any other return is a value operator and
     /// is spelled as declared.
-    static fn is_place_operator(f: unsafe *Declarations::FunctionDecl) -> bool {
-        return OperatorFacts::is_place(f)
+    static fn is_place_operator(f: *Declarations::FunctionDecl?) -> bool {
+        return OperatorFacts::is_place(unwrap!(f))
     }
 
     /// The C++ return type of `f`: a place operator's `*T` / `*const T`
@@ -365,9 +369,9 @@ extend Speller {
     /// else, a value `op []` included, is the declared type. The pointee of `*const T` is the `const T`
     /// canonical, so _type already spells the const and `&` goes on the end.
     fn return_spelling(self,
-                       f:     unsafe *Declarations::FunctionDecl,
+                       f:     *Declarations::FunctionDecl,
                        subst: *InstanceEntry?,
-                       scope: unsafe *Decl = &null) -> string {
+                       scope: *Decl? = null) -> string {
         // A panicking function returns its Panic result (Compiler/Spec/Panic.md#paniclowering);
         // return_type stays the value type an importer's typing reads.
         if f->panic_result != &null {
@@ -413,9 +417,7 @@ extend Speller {
     /// with: its Panic result when PanicLowering gave it one
     /// (Compiler/Spec/Panic.md#paniclowering), `void` when it never returns
     /// or declares no type, else return_spelling's.
-    fn declared_return(self,
-                       f:     unsafe *Declarations::FunctionDecl,
-                       scope: unsafe *Decl = &null) -> string {
+    fn declared_return(self, f: *Declarations::FunctionDecl, scope: *Decl? = null) -> string {
         if f->panic_result != &null {
             return self._type(f->panic_result)
         }
@@ -428,10 +430,10 @@ extend Speller {
     }
 
     /// The type an operator belongs to: its class, or its extension's target.
-    fn operator_owner(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *Decl {
+    fn operator_owner(self, f: *Declarations::FunctionDecl) -> *Decl? {
         var *lex? = f->lexical_dc
         if lex != &null && lex->dc_kind == DeclContextKind::Extension {
-            var unsafe *x = cast<Declarations::ExtensionDecl>(lex->dc_owner)
+            var        *x = cast<Declarations::ExtensionDecl>(unwrap!(lex->dc_owner))
             var unsafe *c = x->target->canonical
             if c == &null || c->kind != TypeKind::RecordType {
                 self._ice(

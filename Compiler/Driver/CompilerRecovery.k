@@ -225,7 +225,7 @@ extend CompilerInstance {
     priv fn _drop_recovered_bodies(self, gs: *GlobalDisambigTable, f: u32) {
         var *rtu? = unwrap!(gs->get_context(f))->tu
         for var i: usize = 0; i < unwrap!(rtu)->recovered_bodies.size(); ++i {
-            var unsafe *fd = dyn_cast<FunctionDecl>(
+            var *fd? = dyn_cast<FunctionDecl>(
                 *unwrap!(rtu)->recovered_bodies.get(i),
             )
 
@@ -316,7 +316,7 @@ extend CompilerInstance {
         }
 
         for var i: usize = 0; i < unwrap!(tu)->recovered_bodies.size(); ++i {
-            var unsafe *fd = dyn_cast<FunctionDecl>(
+            var *fd? = dyn_cast<FunctionDecl>(
                 *unwrap!(tu)->recovered_bodies.get(i),
             )
 

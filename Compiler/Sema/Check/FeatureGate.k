@@ -198,14 +198,14 @@ import Sema::Type::TypeUtil::TypeUtil
 /// written `T`, `*T`, `Box<T>`: every node the walk reaches, by its
 /// canonical) and value parameters (a bare `N`) both count.
 pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
-    pub var local: unsafe *Decl             = &null
-    pub var hit:   unsafe *GenericParamDecl = &null
+    pub var local: *Decl?             = null
+    pub var hit:   *GenericParamDecl? = null
 
     fn OuterGenericScan(self) { }
 
     /// `owner` is `local` itself or declared somewhere inside it.
-    priv fn _inside(self, owner: unsafe *Decl) -> bool {
-        var unsafe *d = owner
+    priv fn _inside(self, owner: *Decl?) -> bool {
+        var *d? = owner
         while d != &null {
             if d == self.local {
                 return true
@@ -222,7 +222,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
         return false
     }
 
-    priv fn _check(self, gp: unsafe *GenericParamDecl) {
+    priv fn _check(self, gp: *GenericParamDecl?) {
         if gp == &null || self.hit != &null {
             return
         }
@@ -256,7 +256,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n != &null && n->resolved_decl != &null {
-            self._check(dyn_cast<GenericParamDecl>(n->resolved_decl))
+            self._check(dyn_cast_if_present<GenericParamDecl>(n->resolved_decl))
         }
 
         return true
@@ -362,13 +362,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(st->resolved_decl)
+        var *f? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
         if f == &null || f->semantic_dc == &null {
             return true
         }
 
-        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
-        if home == &null || !isa<InterfaceDecl>(NameLookup::representative(home)) {
+        var *home? = (unwrap!(f->semantic_dc))->owner_decl()
+        if home == &null || !isa_and_present<InterfaceDecl>(NameLookup::representative(home)) {
             return true
         }
 
@@ -399,8 +399,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *rd = cast<RecordType>(rt)->decl
-        if rd != &null && isa<InterfaceDecl>(NameLookup::representative(rd)) {
+        var *rd? = cast<RecordType>(rt)->decl
+        if rd != &null && isa_and_present<InterfaceDecl>(NameLookup::representative(rd)) {
             self._gate(
                 st->range,
                 "a call through an interface pointer (virtual interface dispatch)",
@@ -566,7 +566,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if decl_is_instance(d) || NameLookup::representative(d) != d {
             return true
         }
@@ -592,13 +592,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                 break
             }
 
-            var unsafe *v = n->variants[i]
+            var *v = n->variants[i]
             if v == &null {
                 continue
             }
 
             for var j: usize = 0; j < v->payload.size(); ++j {
-                var unsafe *fd = v->payload[j]
+                var *fd = v->payload[j]
                 if fd == &null || fd->type_ == &null || fd->type_->canonical == &null {
                     continue
                 }
@@ -628,14 +628,14 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// The initializers FieldInitLowering leaves on the field (its file
     /// header, Not lowered). Reported at the initializer, once: an instance
     /// shares its pattern's fields.
-    fn visit_field_decl(self, n: unsafe *FieldDecl) -> bool {
-        self._no_interface_type(unsafe (n as unsafe *Decl), n->type_)
+    fn visit_field_decl(self, n: *FieldDecl) -> bool {
+        self._no_interface_type(unsafe (n as *Decl), n->type_)
         if n->init == &null || n->is_poisoned() || unwrap!(n->init)->is_poisoned() || n->type_ == &null {
             return true
         }
 
-        var *odc? = n->semantic_dc
-        var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
+        var *odc?   = n->semantic_dc
+        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return true
         }
@@ -669,9 +669,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     /// # interfaces are not types
 
-    fn traverse_interface_decl(self, n: unsafe *InterfaceDecl) -> unsafe *InterfaceDecl {
+    fn traverse_interface_decl(self, n: *InterfaceDecl) -> *InterfaceDecl {
         self._in_iface += 1
-        var unsafe *out = RecursiveASTVisitor<FeatureGateCheck>::traverse_interface_decl(
+        var *out = RecursiveASTVisitor<FeatureGateCheck>::traverse_interface_decl(
             self,
             n,
         )
@@ -685,21 +685,21 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// so one written where a value's type goes is reported here, before
     /// codegen would have to spell it. Through a pointer it is virtual
     /// interface dispatch, which is not compiled yet.
-    fn visit_variable_decl(self, n: unsafe *VariableDecl) -> bool {
-        self._no_interface_type(unsafe (n as unsafe *Decl), n->type_)
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        self._no_interface_type(unsafe (n as *Decl), n->type_)
         return true
     }
 
-    fn visit_param_decl(self, n: unsafe *ParamDecl) -> bool {
+    fn visit_param_decl(self, n: *ParamDecl) -> bool {
         if !n->is_self {
-            self._no_interface_type(unsafe (n as unsafe *Decl), n->type_)
+            self._no_interface_type(unsafe (n as *Decl), n->type_)
         }
 
         return true
     }
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
-        self._no_interface_type(unsafe (n as unsafe *Decl), n->return_type)
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
+        self._no_interface_type(unsafe (n as *Decl), n->return_type)
         return true
     }
 
@@ -737,7 +737,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Reports `t` when it names an interface as a value type. `d` is the
     /// declaration `t` is written on, or null for an expression's type
     /// argument.
-    priv fn _no_interface_type(self, d: unsafe *Decl, t: unsafe *Type) {
+    priv fn _no_interface_type(self, d: *Decl?, t: unsafe *Type) {
         if t == &null || t->is_poisoned() || t->canonical == &null || !t->range.is_valid() {
             return
         }
@@ -747,13 +747,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var via_ptr = false
-        var unsafe *iface = self._interface_in(t->canonical, 0, unsafe &via_ptr)
+        var *iface? = self._interface_in(t->canonical, 0, unsafe &via_ptr)
         if iface == &null {
             return
         }
 
         var tu = TypeUtil(self.sc)
-        var nm = tu.decl_name(unsafe (iface as unsafe *Decl))
+        var nm = tu.decl_name(unsafe (iface as *Decl))
         // Only a `virtual interface` has a pointer: dispatch through it is
         // not compiled yet. A plain interface has none at all.
         if via_ptr && iface->is_virtual {
@@ -785,7 +785,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     priv fn _interface_in(self,
                           c0:      unsafe *Type,
                           depth:   u32,
-                          via_ptr: unsafe *bool) -> unsafe *InterfaceDecl {
+                          via_ptr: unsafe *bool) -> *InterfaceDecl? {
         var unsafe *c = canon_unqual(c0)
         if c == &null || depth > 16 {
             return &null
@@ -793,7 +793,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         var unsafe *p = dyn_cast<PointerType>(c)
         if p != &null {
-            var unsafe *r = self._interface_in(p->pointee, depth + 1, via_ptr)
+            var *r? = self._interface_in(p->pointee, depth + 1, via_ptr)
             if r != &null {
                 *via_ptr = true
             }
@@ -816,13 +816,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return &null
         }
 
-        var unsafe *rd = NameLookup::representative(rt->decl)
-        if isa<InterfaceDecl>(rd) {
-            return cast<InterfaceDecl>(rd)
+        var *rd? = NameLookup::representative(rt->decl)
+        if isa_and_present<InterfaceDecl>(rd) {
+            return cast<InterfaceDecl>(unwrap!(rd))
         }
 
         for var i: usize = 0; i < rt->args.size(); ++i {
-            var unsafe *r = self._interface_in(rt->args[i], depth + 1, via_ptr)
+            var *r? = self._interface_in(rt->args[i], depth + 1, via_ptr)
             if r != &null {
                 return r
             }
@@ -841,7 +841,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *d = n->decl
+        var *d = n->decl
         if isa<ExtensionDecl>(d) {
             self._gate(d->range, "an 'extend' in a function body")
             return true
@@ -867,9 +867,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *gp = scan.hit
-        var        tu  = TypeUtil(self.sc)
-        var        gn  = self.sc->ctx->get_spelling(gp->name)
+        var *gp? = scan.hit
+        var tu   = TypeUtil(self.sc)
+        var gn   = self.sc->ctx->get_spelling(gp->name)
         var own = if (gp->owner == &null) => ("the declaration around it")
                   else => f"'{tu.decl_name(gp->owner)}'"
         var at = decl_name_tok(d).range
@@ -901,13 +901,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// in generated code). Once per declaration: an instance shares its
     /// pattern's, and a redeclaration is its representative's.
     priv fn _generic_plain_enum(self, n: *EnumDecl) {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if decl_is_instance(d) || NameLookup::representative(d) != d {
             return
         }
 
-        var unsafe *first = n->generic_params[0]
-        var unsafe *last  = n->generic_params[n->generic_params.size() - 1]
+        var *first = n->generic_params[0]
+        var *last  = n->generic_params[n->generic_params.size() - 1]
         if first == &null || last == &null {
             return
         }

@@ -58,8 +58,8 @@ pub class <T> TemplateParams {
     @move
     fn TemplateParams(self, other: Self) = default
     fn TemplateParams(self) = default
-    pub var generic_params:  FrozenList<unsafe *GenericParamDecl>
-    pub var requires_clause: *Expr?                               = null ///< `requires <expr>`; null if none.
+    pub var generic_params:  FrozenList<*GenericParamDecl>
+    pub var requires_clause: *Expr?                        = null ///< `requires <expr>`; null if none.
 
     /// Specialization classification. `spec_kind == None` for ordinary decls.
     pub var spec_kind: SpecKind = SpecKind::None
@@ -74,7 +74,7 @@ pub class <T> TemplateParams {
     ///                  by the registry.
     ///   Explicit/Partial  the primary. Written by T at registration.
     ///   None/Primary   null.
-    pub var instantiated_from: unsafe *Decl = &null
+    pub var instantiated_from: *Decl? = null
     /// A ForeignFill, held as its byte so it can be read and written with
     /// the atomic builtins (a mixin field cannot be an Atomic<T>: the decl
     /// is moved, and an atomic is not). Instance of an IMPORTED template

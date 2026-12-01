@@ -316,11 +316,7 @@ pub class PreProcessor {
             name_tok.range = SourceRange::invalid()
             name_tok.imm   = imm->intern_ident_copy(name)
 
-            var unsafe *decl = MacroDecl::create(
-                ctx,
-                SourceRange::invalid(),
-                name_tok,
-            )
+            var *decl = MacroDecl::create(ctx, SourceRange::invalid(), name_tok)
 
             decl->accepts_params = false
 
@@ -767,7 +763,7 @@ pub class PreProcessor {
                 continue
             }
 
-            return e->decl->range
+            return unwrap!(e->decl)->range
         }
 
         return SourceRange::invalid()

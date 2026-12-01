@@ -95,7 +95,7 @@ import Token::TokenText::TokenText
 extend IndexWalker {
     /// The declaration a written type names: a path's last segment, or the
     /// record behind a canonical type.
-    fn decl_of_type_(self, t: unsafe *Type) -> unsafe *Decl {
+    fn decl_of_type_(self, t: unsafe *Type) -> *Decl? {
         if t == &null {
             return &null
         }
@@ -113,8 +113,8 @@ extend IndexWalker {
         return self.type_decl_(t, 0)
     }
 
-    fn base_edge_(self, d: unsafe *Decl, base: unsafe *Type, inherited: *[unsafe *Decl]) {
-        var unsafe *bd = self.decl_of_type_(base)
+    fn base_edge_(self, d: *Decl, base: unsafe *Type, inherited: *[*Decl]) {
+        var *bd? = self.decl_of_type_(base)
         if bd == &null {
             return
         }
@@ -144,17 +144,15 @@ extend IndexWalker {
 
     /// Every requirement an interface gets from the interfaces it derives,
     /// nearest first, each once.
-    fn inherited_methods_(self, d: unsafe *Decl, depth: u32, out: *[string]) {
+    fn inherited_methods_(self, d: *Decl?, depth: u32, out: *[string]) {
         if (d == &null) || (depth > 8) || (!isa<Declarations::InterfaceDecl>(d)) {
             return
         }
 
-        var unsafe *it = cast<Declarations::InterfaceDecl>(d)
+        var *it = cast<Declarations::InterfaceDecl>(d)
         if depth > 0 {
             for var i: usize = 0; i < it->methods.size(); ++i {
-                var sig = self.signature_(
-                    unsafe (it->methods[i] as unsafe *Decl),
-                )
+                var sig = self.signature_(unsafe (it->methods[i] as *Decl))
 
                 var dup = false
                 for var k: usize = 0; k < out->size(); ++k {
@@ -179,25 +177,25 @@ extend IndexWalker {
     }
 
     /// The methods a type declares, whatever kind of type it is.
-    fn methods_of_(self, d: unsafe *Decl, out: *[unsafe *Decl]) {
+    fn methods_of_(self, d: *Decl?, out: *[*Decl]) {
         if d == &null {
             return
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         } else if isa<Declarations::StructDecl>(d) {
-            var unsafe *c = cast<Declarations::StructDecl>(d)
+            var *c = cast<Declarations::StructDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
-            var unsafe *c = cast<Declarations::InterfaceDecl>(d)
+            var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         }
     }
@@ -207,15 +205,15 @@ extend IndexWalker {
     /// to implementation" on the base method finds this one. By name, not by
     /// signature: an overload set in the base maps to every method of that
     /// name, which errs toward showing one too many rather than missing one.
-    fn method_edges_(self, d: unsafe *Decl, inherited: *[unsafe *Decl]) {
-        var mine: [unsafe *Decl]
+    fn method_edges_(self, d: *Decl, inherited: *[*Decl]) {
+        var mine: [*Decl]
         self.methods_of_(d, &mine)
         if mine.is_empty() {
             return
         }
 
         for var b: usize = 0; b < inherited->size(); ++b {
-            var theirs: [unsafe *Decl]
+            var theirs: [*Decl]
             self.methods_of_((*inherited)[b], &theirs)
             for var i: usize = 0; i < mine.size(); ++i {
                 if mine[i]->is_implicit {
@@ -264,10 +262,10 @@ extend IndexWalker {
 
     /// Records `d`'s base edges and, for an interface that derives others,
     /// the inlay hint that spells out what it inherits.
-    fn bases_of_(self, d: unsafe *Decl) {
-        var inherited: [unsafe *Decl]
+    fn bases_of_(self, d: *Decl) {
+        var inherited: [*Decl]
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 self.base_edge_(d, c->derives_list[i].base, &inherited)
             }
@@ -285,7 +283,7 @@ extend IndexWalker {
 
             self.method_edges_(d, &inherited)
         } else if isa<Declarations::InterfaceDecl>(d) {
-            var unsafe *c = cast<Declarations::InterfaceDecl>(d)
+            var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 self.base_edge_(d, c->derives_list[i].base, &inherited)
             }
@@ -306,7 +304,7 @@ extend IndexWalker {
             for var i: usize = 0; i < sigs.size(); ++i {
                 var own = false
                 for var k: usize = 0; k < c->methods.size(); ++k {
-                    if self.signature_(unsafe (c->methods[k] as unsafe *Decl)) == sigs[i] {
+                    if self.signature_(unsafe (c->methods[k] as *Decl)) == sigs[i] {
                         own = true
                     }
                 }

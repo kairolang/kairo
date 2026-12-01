@@ -113,8 +113,8 @@ pub class ConstraintExtraction {
         // Through `module` blocks and the other wrappers (scope_decls):
         // without them nothing declared in `module m { }` had its bounds
         // recorded, and every `T impl I` there read as no bound at all.
-        var *items                = &tu->program->items
-        var decls: [unsafe *Decl]
+        var *items         = &tu->program->items
+        var decls: [*Decl]
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Decl {
@@ -127,42 +127,42 @@ pub class ConstraintExtraction {
         }
     }
 
-    priv fn _visit_decl(self, d: unsafe *Decl) {
+    priv fn _visit_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
 
         match d->kind {
             case DeclKind::FunctionDecl {
-                var unsafe *n = cast<FunctionDecl>(d)
+                var *n = cast<FunctionDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *FunctionDecl?))
             } case DeclKind::StructDecl {
-                var unsafe *n = cast<StructDecl>(d)
+                var *n = cast<StructDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *StructDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
-                var unsafe *n = cast<ClassDecl>(d)
+                var *n = cast<ClassDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *ClassDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
-                var unsafe *n = cast<InterfaceDecl>(d)
+                var *n = cast<InterfaceDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *InterfaceDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
-                var unsafe *n = cast<EnumDecl>(d)
+                var *n = cast<EnumDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *EnumDecl?))
             } case DeclKind::UnionDecl {
-                var unsafe *n = cast<UnionDecl>(d)
+                var *n = cast<UnionDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *UnionDecl?))
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
-                var unsafe *n = cast<ExtensionDecl>(d)
+                var *n = cast<ExtensionDecl>(d)
                 self._extract(d, n->requires_clause, false)
                 self._recurse_members(unsafe (n as *ExtensionDecl?))
                 self._recurse_methods(&n->methods)
@@ -171,7 +171,7 @@ pub class ConstraintExtraction {
                 // except on an interface's ASSOCIATED type, whose clause is
                 // its bounds (`type N impl X`): the type a conformer supplies
                 // must meet them.
-                var unsafe *n = cast<TypeAliasDecl>(d)
+                var *n = cast<TypeAliasDecl>(d)
                 self._extract(d, n->requires_clause, !n->is_associated)
             } default { }
         }
@@ -180,9 +180,9 @@ pub class ConstraintExtraction {
     /// Recurse into a type body's methods. A type body's dc_decls holds only
     /// nested types and visibility-group wrappers; its methods live in the
     /// flat `methods` list (grouped ones included), so they are walked here.
-    priv fn _recurse_methods(self, ms: *FrozenList<unsafe *FunctionDecl>) {
+    priv fn _recurse_methods(self, ms: *FrozenList<*FunctionDecl>) {
         for var i: usize = 0; i < ms->size(); i++ {
-            self._visit_decl(unsafe ((*ms->get(i)) as unsafe *Decl))
+            self._visit_decl(unsafe ((*ms->get(i)) as *Decl))
         }
     }
 
@@ -198,7 +198,7 @@ pub class ConstraintExtraction {
 
     /// Partition a requires clause into a ConstraintSet, recording it if it
     /// carried anything. `is_alias` gates the meaningless-conformance error.
-    priv fn _extract(self, owner: unsafe *Decl, req: *Expr?, is_alias: bool) {
+    priv fn _extract(self, owner: *Decl, req: *Expr?, is_alias: bool) {
         if req == &null {
             return
         }

@@ -47,6 +47,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -108,9 +109,9 @@ pub class Deduction derives Substitution {
     /// rejects a receiver it does not match (false). No receiver binds
     /// nothing: `Vec::m(v)` deduces from its `self` argument like any other
     /// parameter.
-    fn bind_from_extension(self, f: unsafe *FunctionDecl, receiver: unsafe *Type) -> bool {
-        var unsafe *ext = decl_extension_of(f)
-        if ext == &null || self.tu.generic_params_of(unsafe (ext as unsafe *Decl)).size() == 0 {
+    fn bind_from_extension(self, f: *FunctionDecl?, receiver: unsafe *Type) -> bool {
+        var *ext? = decl_extension_of(f)
+        if ext == &null || self.tu.generic_params_of(unsafe (ext as *Decl)).size() == 0 {
             return true
         }
 
@@ -141,10 +142,10 @@ pub class Deduction derives Substitution {
     /// earlier parameter reads its binding; a default still dependent after
     /// that, and every value parameter (`enable_if_t<...> = 0`), stays
     /// clang's to fill (is_complete).
-    fn fill_ffi_defaults(self, owner: unsafe *Decl) {
+    fn fill_ffi_defaults(self, owner: *Decl?) {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null || gp->is_pack || gp->is_const_param || !gp->ffi_has_default {
                 continue
             }
@@ -167,10 +168,10 @@ pub class Deduction derives Substitution {
     }
 
     /// Every param of `owner` has a binding.
-    fn is_complete(self, owner: unsafe *Decl) -> bool {
+    fn is_complete(self, owner: *Decl?) -> bool {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -480,11 +481,11 @@ pub class Deduction derives Substitution {
                 var unsafe *ar = cast<RecordType>(arg)
                 // `Foo<T>` against `Foo<i32>`: the arg's decl is an instance of
                 // the param's pattern (or the pattern itself for a dependent arg).
-                var unsafe *ppat = NameLookup::representative(
+                var *ppat? = NameLookup::representative(
                     self.tu.pattern_of(pr->decl),
                 )
 
-                var unsafe *apat = NameLookup::representative(
+                var *apat? = NameLookup::representative(
                     self.tu.pattern_of(ar->decl),
                 )
 
@@ -643,7 +644,7 @@ pub class Deduction derives Substitution {
             return ImplicitRank::None
         }
 
-        var unsafe *ppat = NameLookup::representative(
+        var *ppat? = NameLookup::representative(
             self.tu.pattern_of(cast<RecordType>(pc)->decl),
         )
 
@@ -702,7 +703,7 @@ pub class Deduction derives Substitution {
     /// A no-op unless `f` is declared in an interface: `Self` in a class body
     /// already means that class, and the receiver IS that class.
     fn through_receiver(self,
-                        f:        unsafe *FunctionDecl,
+                        f:        *FunctionDecl?,
                         receiver: unsafe *Type,
                         t:        unsafe *Type) -> unsafe *Type {
         if t == &null || receiver == &null || f == &null {
@@ -713,7 +714,7 @@ pub class Deduction derives Substitution {
             return t
         }
 
-        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null || !isa<InterfaceDecl>(home) {
             return t
         }
@@ -730,18 +731,18 @@ pub class Deduction derives Substitution {
     /// `get`. The composed list says which instance a requirement came
     /// through (Requirement::source), over q's interface's parameters. Null
     /// when `f` is no requirement of q's interface.
-    fn declaring_instance(self, f: unsafe *FunctionDecl, q: unsafe *Type) -> unsafe *Type {
+    fn declaring_instance(self, f: *FunctionDecl?, q: unsafe *Type) -> unsafe *Type {
         if f == &null || q == &null || f->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *qr = canon_unqual(q)
-        var unsafe *qd = self.tu.record_decl(qr)
+        var unsafe *qr  = canon_unqual(q)
+        var        *qd? = self.tu.record_decl(qr)
         if qd == &null {
             return &null
         }
 
-        var unsafe *qi = dyn_cast<InterfaceDecl>(
+        var qi: *InterfaceDecl? = dyn_cast_if_present<InterfaceDecl>(
             NameLookup::representative(self.tu.pattern_of(qd)),
         )
 
@@ -749,15 +750,15 @@ pub class Deduction derives Substitution {
             return &null
         }
 
-        var unsafe *home = NameLookup::representative(
+        var *home? = NameLookup::representative(
             (unwrap!(f->semantic_dc))->owner_decl(),
         )
 
-        if home == qi {
+        if home == unwrap!(qi) {
             return qr
         }
 
-        var unsafe *fr = NameLookup::representative(f)
+        var *fr? = NameLookup::representative(f)
         for var i: usize = 0; i < qi->requirements.size(); ++i {
             var unsafe *r = qi->requirements.get(i)
             if NameLookup::representative(r->decl) != fr || r->source == &null {

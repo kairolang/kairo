@@ -327,7 +327,7 @@ pub class CanonicalTypeStore {
     /// The canonical nominal type for `decl` instantiated at `args`.
     /// `decl` MUST be the canonical redecl link (the definition where one
     /// exists). Passing a forward declaration forks the entity in two.
-    pub fn record(self, decl: unsafe *Decl, args_in: unsafe *[unsafe *Type]) -> unsafe *Type {
+    pub fn record(self, decl: *Decl?, args_in: unsafe *[unsafe *Type]) -> unsafe *Type {
         return self.record_in(decl, args_in, &null)
     }
 
@@ -337,7 +337,7 @@ pub class CanonicalTypeStore {
     /// `decl`'s owners are generic (it then names their current
     /// instantiation).
     pub fn record_in(self,
-                     decl:    unsafe *Decl,
+                     decl:    *Decl?,
                      args_in: unsafe *[unsafe *Type],
                      outer:   unsafe *Type) -> unsafe *Type {
         if decl == &null {
@@ -722,7 +722,7 @@ pub class CanonicalTypeStore {
     pub fn value_expr(self,
                       vk:   ValueOp,
                       tok:  TokenKind,
-                      decl: unsafe *Decl,
+                      decl: *Decl?,
                       ops:  unsafe *[unsafe *Type],
                       ty:   unsafe *Type) -> unsafe *Type {
         var n: usize = 0
@@ -731,10 +731,10 @@ pub class CanonicalTypeStore {
         }
 
         var h = canon_hash_u64(0, (TypeKind::TypeExpr as u8))
-        h = canon_hash_u64(h, 0x5645)                        // apart from value_arg's keys.
+        h = canon_hash_u64(h, 0x5645)       // apart from value_arg's keys.
         h = canon_hash_u64(h, (vk as u8))
         h = canon_hash_u64(h, (tok as u32))
-        h = canon_hash_ptr(h, unsafe (decl as unsafe *void))
+        h = canon_hash_ptr(h, (if (decl != null) => (unsafe (unwrap!(decl) as unsafe *void)) else => &null))
         h = canon_hash_ptr(h, unsafe (ty as unsafe *void))
         h = canon_hash_u64(h, n as u64)
         for var i: usize = 0; i < n; ++i {
@@ -1038,7 +1038,7 @@ pub class CanonicalTypeStore {
     /// (owner decl, index) rather than on the name: two params named `T` in two
     /// different templates are different entities, and one param referred to by
     /// twenty spellings is one entity.
-    pub fn generic_param(self, owner: unsafe *Decl, index: u32, is_pack: bool) -> unsafe *Type {
+    pub fn generic_param(self, owner: *Decl?, index: u32, is_pack: bool) -> unsafe *Type {
         if owner == &null {
             return &null
         }
@@ -1083,7 +1083,7 @@ pub class CanonicalTypeStore {
     pub fn assoc(self,
                  base:  unsafe *Type,
                  iface: unsafe *Type,
-                 assoc: unsafe *Decl,
+                 assoc: *Decl?,
                  args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
         if base == &null || iface == &null || assoc == &null {
             return &null
@@ -1483,7 +1483,7 @@ pub class CanonicalTypeStore {
 
     priv fn _probe_record(self,
                           h:     u64,
-                          decl:  unsafe *Decl,
+                          decl:  *Decl,
                           args:  unsafe *[unsafe *Type],
                           n:     usize,
                           outer: unsafe *Type) -> unsafe *Type {
@@ -1688,7 +1688,7 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_gparam(self, h: u64, owner: unsafe *Decl, index: u32) -> unsafe *Type {
+    priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> unsafe *Type {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
@@ -1834,26 +1834,26 @@ pub class CanonicalTypeStore {
                         shells: unsafe *llvm::DenseSet<u64>) -> bool {
         match c->kind {
             case TypeKind::RecordType {
-                var unsafe *d = cast<RecordType>(c)->decl
+                var *d? = cast<RecordType>(c)->decl
                 return d != &null
                     && (dead->has(unsafe (d as unsafe *const void))
                         || shells->contains(d as usize as u64))
             } case TypeKind::GenericParamType {
                 var unsafe *g = cast<GenericParamType>(c)
                 if g->owner != &null
-                    && (dead->has(unsafe (g->owner as unsafe *const void))
-                        || shells->contains(g->owner as usize as u64)) {
+                    && (dead->has(unsafe (unwrap!(g->owner) as unsafe *const void))
+                        || shells->contains((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)) {
                     return true
                 }
 
                 return g->param_name != &null
                     && dead->has(unsafe (unwrap!(g->param_name) as unsafe *const void))
             } case TypeKind::AssocType {
-                var unsafe *a = cast<AssocType>(c)->assoc
+                var *a? = cast<AssocType>(c)->assoc
                 return a != &null && dead->has(unsafe (a as unsafe *const void))
             } case TypeKind::TypeExpr {
                 var unsafe *t = cast<TypeExpr>(c)
-                if t->vdecl != &null && dead->has(unsafe (t->vdecl as unsafe *const void)) {
+                if t->vdecl != &null && dead->has(unsafe (unwrap!(t->vdecl) as unsafe *const void)) {
                     return true
                 }
 

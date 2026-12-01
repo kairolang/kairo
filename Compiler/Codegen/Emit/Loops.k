@@ -97,11 +97,11 @@ extend EmitIR {
             )
         }
 
-        var        bd                 = n->bindings[0]
-        var unsafe *vd                = dyn_cast<VariableDecl>(bd.decl)
-        var        et                 = self._spell._type(elem)
-        var        outer              = self._ef_depth == 0
-        var        rt:   unsafe *Type = &null
+        var bd                 = n->bindings[0]
+        var *vd?               = dyn_cast_if_present<VariableDecl>(bd.decl)
+        var et                 = self._spell._type(elem)
+        var outer              = self._ef_depth == 0
+        var rt:   unsafe *Type = &null
         if self._cur_fn != &null && !self._cur_fn->is_noreturn {
             rt = self._cur_fn->return_type
         }
@@ -164,9 +164,7 @@ extend EmitIR {
         )
 
         // The binding: a constant in each copy.
-        var nm = if (vd != &null) => (self._local_name(
-                     unsafe (vd as unsafe *Decl),
-                 ))
+        var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
                  else => LowerTargets::eval_for_unused()
         self._cg->sink->spell(
             at,
@@ -288,7 +286,7 @@ extend EmitIR {
         if nb == 1 {
             var unsafe *b = n->bindings.get(0)
             if (!b->is_discard) && b->decl != &null {
-                var nm = self._local_name(unsafe (b->decl as unsafe *Decl))
+                var nm = self._local_name(unsafe (b->decl as *Decl?))
                 if b->shorthand.has(BindingShorthand::Pointer) {
                     ptr = "auto* " + nm + " = " + LowerTargets::clang_addressof() + "(" + el + ");"
                 } else {
@@ -308,9 +306,7 @@ extend EmitIR {
                 if b->is_discard || b->decl == &null {
                     head = head + LowerTargets::unused_binding(i)
                 } else {
-                    head = head + self._local_name(
-                        unsafe (b->decl as unsafe *Decl),
-                    )
+                    head = head + self._local_name(unsafe (b->decl as *Decl?))
                 }
             }
 
@@ -416,7 +412,7 @@ extend EmitIR {
         var unsafe *b   = n->bindings.get(0)
         if (!b->is_discard) && b->decl != &null {
             bind = "[[maybe_unused]] __kairo_rt " + self._local_name(
-                unsafe (b->decl as unsafe *Decl),
+                unsafe (b->decl as *Decl?),
             ) + " = __kairo_cur;"
         }
 
@@ -461,7 +457,7 @@ extend EmitIR {
             )
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(n->bindings[0].decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(n->bindings[0].decl)
         var outer              = self._ef_depth == 0
         var rt:   unsafe *Type = &null
         if self._cur_fn != &null && !self._cur_fn->is_noreturn {
@@ -486,9 +482,7 @@ extend EmitIR {
             }
         }
 
-        var nm = if (vd != &null) => (self._local_name(
-                     unsafe (vd as unsafe *Decl),
-                 ))
+        var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
                  else => LowerTargets::eval_for_unused()
         self._cg->sink->spell(
             at,
@@ -497,8 +491,8 @@ extend EmitIR {
 
         // The element's type, for a witness call through its bound
         // (_witness_member): the pack's canonical, matched against Self.
-        var        pt: unsafe *Type = &null
-        var unsafe *pd              = dyn_cast<ParamDecl>(unwrap!(pk)->resolved_decl)
+        var pt:  unsafe *Type = &null
+        var *pd?              = dyn_cast_if_present<ParamDecl>(unwrap!(pk)->resolved_decl)
         if pd != &null && pd->type_ != &null && pd->type_->canonical != &null {
             pt = canon_unqual(pd->type_->canonical)
         }

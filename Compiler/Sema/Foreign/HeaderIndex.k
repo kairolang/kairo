@@ -258,7 +258,7 @@ pub class HeaderIndex {
         var home_fid: u32 = if (fresh.size() > 0) => (fresh[0]->fid) else => 0
         var ti            = self.type_importer_for(hs, any_ctx, home_fid)
 
-        var pairs: [(unsafe *void, unsafe *Decl)] // (clang::Decl*, Kairo decl) for pass 2.
+        var pairs: [(unsafe *void, *Decl)] // (clang::Decl*, Kairo decl) for pass 2.
         self.walk_declare(hs->ast()->getTranslationUnitDecl(), &di, &pairs)
         for var i: usize = 0; i < pairs.size(); ++i {
             di.define(
@@ -373,7 +373,7 @@ pub class HeaderIndex {
         var start = self._sm->get_loc(t->fid, 0)
         var at    = SourceRange(start, start)
         var tok   = t->ctx->make_token(at, TokenKind::LitIdentifier, ident)
-        var unsafe *m = ModuleDecl::create(
+        var *m = ModuleDecl::create(
             t->ctx,
             at,
             tok,
@@ -395,7 +395,7 @@ pub class HeaderIndex {
     fn walk_declare(self,
                     dc:         unsafe *clang::DeclContext,
                     di:         *DeclImport,
-                    @inout out: [(unsafe *void, unsafe *Decl)]) {
+                    @inout out: [(unsafe *void, *Decl)]) {
         // clang declares a record's implicit special members lazily (the
         // default constructor of `struct S : B { APValue v; }` only when
         // something looks it up). Kairo never asks clang, it reads decls(), so
@@ -449,7 +449,7 @@ pub class HeaderIndex {
             }
 
             if kind == clang::Decl::Namespace {
-                var unsafe *kd = di->declare(d)
+                var *kd? = di->declare(d)
                 self.walk_declare(llvm::cast<clang::DeclContext>(d), di, &out)
                 continue
             }
@@ -457,9 +457,9 @@ pub class HeaderIndex {
             if kind == clang::Decl::ClassTemplate
                 || kind == clang::Decl::FunctionTemplate
                 || kind == clang::Decl::TypeAliasTemplate {
-                var unsafe *kd = di->declare(d)
+                var *kd? = di->declare(d)
                 if kd != &null {
-                    out.push((unsafe (d as unsafe *void), kd))
+                    out.push((unsafe (d as unsafe *void), unwrap!(kd)))
                     // Members of a CLASS template only. A templated FunctionDecl
                     // is a DeclContext too, and its decls() are the function's
                     // locals and parameters: walking it filed every local of
@@ -478,24 +478,24 @@ pub class HeaderIndex {
                                 continue
                             }
 
-                            var unsafe *ks = di->declare(sp)
+                            var *ks? = di->declare(sp)
                             if ks == &null {
                                 continue
                             }
 
-                            out.push((unsafe (sp as unsafe *void), ks))
+                            out.push((unsafe (sp as unsafe *void), unwrap!(ks)))
                             self.walk_declare(sp, di, &out)
                         }
 
                         var parts: llvm::SmallVector<unsafe *clang::ClassTemplatePartialSpecializationDecl, 8>
                         ct->getPartialSpecializations(&parts)
                         for var i: usize = 0; i < parts.size(); ++i {
-                            var unsafe *ks = di->declare(parts[i])
+                            var *ks? = di->declare(parts[i])
                             if ks == &null {
                                 continue
                             }
 
-                            out.push((unsafe (parts[i] as unsafe *void), ks))
+                            out.push((unsafe (parts[i] as unsafe *void), unwrap!(ks)))
 
                             self.walk_declare(parts[i], di, &out)
                         }
@@ -513,9 +513,9 @@ pub class HeaderIndex {
             if kind == clang::Decl::Friend {
                 var unsafe *fr = llvm::cast<clang::FriendDecl>(d)->getFriendDecl()
                 if fr != &null && llvm::isa<clang::FunctionDecl>(fr) && !fr->isTemplated() {
-                    var unsafe *kf = di->declare_friend(fr, dc)
+                    var *kf? = di->declare_friend(fr, dc)
                     if kf != &null {
-                        out.push((unsafe (fr as unsafe *void), kf))
+                        out.push((unsafe (fr as unsafe *void), unwrap!(kf)))
                     }
                 }
 
@@ -536,10 +536,10 @@ pub class HeaderIndex {
                 if rdc->isFileContext() && !rdc->isTranslationUnit() {
                     var unsafe *sh    = llvm::cast<clang::UsingShadowDecl>(d)
                     var        before = di->n_declared
-                    var unsafe *kt    = di->declare_using(sh)
+                    var        *kt?   = di->declare_using(sh)
                     if kt != &null && di->n_declared != before {
                         out.push(
-                            (unsafe (sh->getTargetDecl() as unsafe *void), kt),
+                            (unsafe (sh->getTargetDecl() as unsafe *void), unwrap!(kt)),
                         )
                     }
                 }
@@ -547,7 +547,7 @@ pub class HeaderIndex {
                 continue
             }
 
-            var unsafe *kd = di->declare(d)
+            var *kd? = di->declare(d)
             if kd == &null {
                 // Anonymous struct/union: its members are the parent's.
                 var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(d)
@@ -558,7 +558,7 @@ pub class HeaderIndex {
                 continue
             }
 
-            out.push((unsafe (d as unsafe *void), kd))
+            out.push((unsafe (d as unsafe *void), unwrap!(kd)))
 
             // Scopes with members: records and enums (their members are
             // declared BEFORE the record's define sees them).

@@ -101,6 +101,8 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -126,17 +128,17 @@ import Token::TokenKind::TokenKind
 /// null), or one conformance row's specialization. EmitPlan's, like
 /// ExtScope: tier 0 declares a primary, tier 1 defines either kind.
 pub class WitnessPiece {
-    pub var iface: unsafe *Decl           = &null ///< the InterfaceDecl's representative.
+    pub var iface: *Decl?                 = null  ///< the InterfaceDecl's representative.
     pub var row:   unsafe *ConformanceRow = &null ///< null for the primary.
     /// Tier-1 decls the definition needs complete: by-value records in a
     /// member signature, and a specialization's conformer.
-    pub var deps: [unsafe *Decl]
+    pub var deps: [*Decl]
     /// A specialization's extension scopes (EmitPlan's `_scopes` indexes):
     /// it calls their static members, so it follows their definitions.
     pub var scopes: [usize]
     /// Interfaces whose primary (and concept) must come first: a
     /// specialization's own interface, a concept's bases.
-    pub var after: [unsafe *Decl]
+    pub var after: [*Decl]
     /// The identity across plans and includes: the witness and its Self.
     pub var key: string
     /// A `std::hash<K>` ADAPTER for `row` (K impl Hash), not a witness: an
@@ -180,7 +182,7 @@ pub class EmitWitness {
     /// requirement list (and so to a row's witnesses): null for an
     /// associated type, which has no member yet. An interface never composed
     /// (poisoned upstream) gives its own methods.
-    fn members(self, idecl: unsafe *InterfaceDecl) -> [unsafe *FunctionDecl] {
+    fn members(self, idecl: *InterfaceDecl) -> [*FunctionDecl?] {
         var substs: [*InstanceEntry?]
         return self.members_with(idecl, &substs)
     }
@@ -202,10 +204,10 @@ pub class EmitWitness {
     /// instance over the declaring decl's parameters (`Container<E>`),
     /// spelled through _dep_subst inside the partial specialization.
     fn members_with(self,
-                    idecl:         unsafe *InterfaceDecl,
+                    idecl:         *InterfaceDecl,
                     @inout substs: [*InstanceEntry?],
-                    row:           unsafe *ConformanceRow = &null) -> [unsafe *FunctionDecl] {
-        var out: [unsafe *FunctionDecl]
+                    row:           unsafe *ConformanceRow = &null) -> [*FunctionDecl?] {
+        var out: [*FunctionDecl?]
         if idecl->compose_state != (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->methods.size(); ++i {
                 out.push(idecl->methods[i])
@@ -215,16 +217,14 @@ pub class EmitWitness {
             return out
         }
 
-        var unsafe *me = Speller::rep(idecl)
+        var *me? = Speller::rep(idecl)
         for var i: usize = 0; i < idecl->requirements.size(); ++i {
             var unsafe *r                   = idecl->requirements.get(i)
-            var unsafe *f                   = dyn_cast<FunctionDecl>(r->decl)
+            var        *f?                  = dyn_cast<FunctionDecl>(r->decl)
             var        sub: *InstanceEntry? = null
             if f != &null && r->source != &null && isa<RecordType>(canon_unqual(r->source)) {
                 var unsafe *src = cast<RecordType>(canon_unqual(r->source))
-                var unsafe *sd = Speller::rep(
-                    decl_pattern(Speller::rep(src->decl)),
-                )
+                var *sd? = Speller::rep(decl_pattern(Speller::rep(src->decl)))
 
                 if sd != me && decl_generic_params(sd).size() > 0 {
                     if !src->is_dependent() {
@@ -270,14 +270,14 @@ pub class EmitWitness {
 
         // The associated types are the specialization's member types, and
         // the primary declares none (see the file header).
-        if self.has_assoc(cast<InterfaceDecl>(row->iface_decl)) {
+        if self.has_assoc(cast<InterfaceDecl>(unwrap!(row->iface_decl))) {
             return true
         }
 
         // Nothing to forward: every requirement is a constructor (or an
         // associated type), and the primary is already right, for a
         // builtin conformer too: an empty specialization would be noise.
-        if !self._has_members(cast<InterfaceDecl>(row->iface_decl)) {
+        if !self._has_members(cast<InterfaceDecl>(unwrap!(row->iface_decl))) {
             return false
         }
 
@@ -285,17 +285,17 @@ pub class EmitWitness {
             return true
         }
 
-        var unsafe *x = cast<RecordType>(row->conformer)->decl
+        var *x? = cast<RecordType>(row->conformer)->decl
         if decl_is_imported(Speller::rep(x)) {
             return true
         }
 
-        var unsafe *idecl = cast<InterfaceDecl>(row->iface_decl)
+        var *idecl                    = cast<InterfaceDecl>(unwrap!(row->iface_decl))
         var *subst?                   = self._subst_of(row->iface)
         var subs:   [*InstanceEntry?]
         var ms                        = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null { // an associated type: no member yet.
                 continue
             }
@@ -306,8 +306,8 @@ pub class EmitWitness {
                 continue
             }
 
-            var unsafe *w = dyn_cast<FunctionDecl>(
-                if (i < row->witnesses.size()) => (row->witnesses[i]) else => &null,
+            var *w? = dyn_cast_if_present<FunctionDecl>(
+                if (i < row->witnesses.size()) => (row->witnesses[i]) else => null,
             )
 
             if w == &null {
@@ -328,7 +328,7 @@ pub class EmitWitness {
 
             // The requirement as its own witness: the primary's member
             // forwards to a member the conformer does not have.
-            if decl_is_requirement(unsafe (w as unsafe *Decl)) {
+            if decl_is_requirement(unsafe (w as *Decl)) {
                 return true
             }
 
@@ -346,7 +346,7 @@ pub class EmitWitness {
     }
 
     /// `idecl` (composed) requires an associated type, generic or not.
-    fn has_assoc(self, idecl: unsafe *InterfaceDecl) -> bool {
+    fn has_assoc(self, idecl: *InterfaceDecl?) -> bool {
         if idecl == &null || idecl->compose_state != (ComposeState::Done as u8) {
             return false
         }
@@ -362,13 +362,13 @@ pub class EmitWitness {
 
     /// `m`'s signature names an associated type: the primary has no
     /// member type to spell it with.
-    priv fn _names_assoc(self, m: unsafe *FunctionDecl) -> bool {
+    priv fn _names_assoc(self, m: *FunctionDecl) -> bool {
         if Speller::mentions_assoc(m->return_type) {
             return true
         }
 
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p != &null && !p->is_self && Speller::mentions_assoc(p->type_) {
                 return true
             }
@@ -379,7 +379,7 @@ pub class EmitWitness {
 
     /// Some requirement of `idecl` is a witness member: neither an
     /// associated type nor a constructor.
-    priv fn _has_members(self, idecl: unsafe *InterfaceDecl) -> bool {
+    priv fn _has_members(self, idecl: *InterfaceDecl) -> bool {
         var ms = self.members(idecl)
         for var i: usize = 0; i < ms.size(); ++i {
             if ms[i] != &null && !decl_is_ctor_requirement(ms[i]) {
@@ -393,7 +393,7 @@ pub class EmitWitness {
     /// `R (P1, P2) const` of a member, as the member pointer cast spells it,
     /// with `m`'s bare Self spelled `self_s` (empty: `m` has none).
     priv fn _member_sig(self,
-                        m:            unsafe *FunctionDecl,
+                        m:            *FunctionDecl,
                         subst:        *InstanceEntry?,
                         const self_s: string) -> string {
         return self._member_ret(m, subst, self_s) + " " + self._member_params(
@@ -405,16 +405,16 @@ pub class EmitWitness {
 
     /// `m`'s return type as _member_sig spells it, Self read as `self_s`.
     priv fn _member_ret(self,
-                        m:            unsafe *FunctionDecl,
+                        m:            *FunctionDecl?,
                         subst:        *InstanceEntry?,
                         const self_s: string) -> string {
-        var unsafe *saved_i = self._spell->self_iface
-        var        saved_s  = self._spell->self_spelling.copy()
+        var *saved_i? = self._spell->self_iface
+        var saved_s   = self._spell->self_spelling.copy()
         if self_s.size() > 0 {
-            self._self_as(m, self_s)
+            self._self_as(unwrap!(m), self_s)
         }
 
-        var r = self._ret(m, subst)
+        var r = self._ret(unwrap!(m), subst)
         self._spell->self_iface    = saved_i
         self._spell->self_spelling = saved_s.copy()
         return r
@@ -422,11 +422,11 @@ pub class EmitWitness {
 
     /// `(params) [const]`, the rest of _member_sig after the return type.
     priv fn _member_params(self,
-                           m:            unsafe *FunctionDecl,
+                           m:            *FunctionDecl,
                            subst:        *InstanceEntry?,
                            const self_s: string) -> string {
-        var unsafe *saved_i = self._spell->self_iface
-        var        saved_s  = self._spell->self_spelling.copy()
+        var *saved_i? = self._spell->self_iface
+        var saved_s   = self._spell->self_spelling.copy()
         if self_s.size() > 0 {
             self._self_as(m, self_s)
         }
@@ -434,7 +434,7 @@ pub class EmitWitness {
         var s        = "("
         var k: usize = 0
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -514,8 +514,8 @@ pub class EmitWitness {
         // The two-word library's `hash` feeds a Hasher the caller owns: the
         // adapter makes one (seed 0, as a C++ container has none to give),
         // runs the witness over it and returns what it finishes with.
-        var unsafe *hm = self._hash_requirement(p->iface)
-        var unsafe *hp = if (hm != &null) => (self._hasher_param(hm)) else => &null
+        var *hm? = self._hash_requirement(p->iface)
+        var *hp? = if (hm != &null) => (self._hasher_param(hm)) else => &null
         var body = "return " + w + "::hash(&v);"
         if hp != &null {
             body = self._spell->_type(
@@ -540,9 +540,9 @@ pub class EmitWitness {
     }
 
     priv fn _primary(self, p: unsafe *WitnessPiece) {
-        var unsafe *idecl = cast<InterfaceDecl>(p->iface)
-        var        at     = self._at(p)
-        var        me     = LowerTargets::witness_self()
+        var *idecl = cast<InterfaceDecl>(unwrap!(p->iface))
+        var at     = self._at(p)
+        var me     = LowerTargets::witness_self()
         self._cg->sink->spell(
             at,
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + " {",
@@ -551,7 +551,7 @@ pub class EmitWitness {
         var subs: [*InstanceEntry?]
         var ms                      = self.members_with(idecl, &subs)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null || m->is_poisoned() || decl_is_ctor_requirement(m) {
                 continue
             }
@@ -561,7 +561,7 @@ pub class EmitWitness {
             }
 
             var decl  = self._member_decl(m, subs[i], me)
-            var leaf  = self._spell->leaf(unsafe (m as unsafe *Decl))
+            var leaf  = self._spell->leaf(unsafe (m as *Decl))
             var own   = self._own_args(m)
             var targs = if (own.size() > 0) => ("<" + own + ">") else => ""
             var gate  = ""
@@ -589,7 +589,7 @@ pub class EmitWitness {
 
             var call = self._member_call(m, me, LowerTargets::witness_receiver_name(), (if (targs.size() > 0) => ("template " + leaf + targs) else => leaf))
             self._cg->sink->spell(
-                Speller::at(unsafe (m as unsafe *Decl)),
+                Speller::at(unsafe (m as *Decl)),
                 decl.copy() + " " + gate + " { return " + call + "; }",
             )
 
@@ -631,9 +631,9 @@ pub class EmitWitness {
     /// True for every instance Kairo enumerated (ConformanceChecking proved
     /// its row); its job is the instantiations Kairo cannot see (§7b.7).
     priv fn _concept(self, p: unsafe *WitnessPiece) {
-        var unsafe *idecl    = cast<InterfaceDecl>(p->iface)
-        var        me        = LowerTargets::witness_self()
-        var        self_args = self._self_params(p->iface)
+        var *idecl    = cast<InterfaceDecl>(unwrap!(p->iface))
+        var me        = LowerTargets::witness_self()
+        var self_args = self._self_params(p->iface)
         var s = self._head(p->iface) + " concept " + self._leaf_concept(
             p->iface,
         ) + " = "
@@ -648,7 +648,7 @@ pub class EmitWitness {
         var saved_q                   = self._spell->assoc_self_qual.copy()
         self._spell->assoc_self_qual = self._spell->witness_name(p->iface) + self_args
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
@@ -676,11 +676,11 @@ pub class EmitWitness {
                 args = r.copy()
             }
 
-            var unsafe *saved_i = self._spell->self_iface
-            var        saved_s  = self._spell->self_spelling.copy()
+            var *saved_i? = self._spell->self_iface
+            var saved_s   = self._spell->self_spelling.copy()
             self._self_as(m, me)
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *q = m->params[j]
+                var *q = m->params[j]
                 if q == &null || q->is_self {
                     continue
                 }
@@ -739,7 +739,7 @@ pub class EmitWitness {
         var tn = ""
         if idecl->compose_state == (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->requirements.size(); ++i {
-                var unsafe *ta = dyn_cast<TypeAliasDecl>(
+                var *ta? = dyn_cast<TypeAliasDecl>(
                     idecl->requirements.get(i)->decl,
                 )
 
@@ -782,7 +782,7 @@ pub class EmitWitness {
 
     priv fn _specialization(self, p: unsafe *WitnessPiece) {
         var unsafe *row    = p->row
-        var unsafe *idecl  = cast<InterfaceDecl>(row->iface_decl)
+        var        *idecl  = cast<InterfaceDecl>(unwrap!(row->iface_decl))
         var        at      = self._at(p)
         var        *subst? = self._subst_of(row->iface)
         var        x       = self._spell->_type(row->conformer)
@@ -812,7 +812,7 @@ pub class EmitWitness {
         // them: the conformer's alias, or the default it took.
         if idecl->compose_state == (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->requirements.size(); ++i {
-                var unsafe *ta = dyn_cast<TypeAliasDecl>(
+                var *ta? = dyn_cast<TypeAliasDecl>(
                     idecl->requirements.get(i)->decl,
                 )
 
@@ -824,13 +824,13 @@ pub class EmitWitness {
                                    else => &null
                 if at_t == &null {
                     self._ice(
-                        Speller::at(unsafe (ta as unsafe *Decl)),
+                        Speller::at(unsafe (ta as *Decl)),
                         "EmitWitness: a row with no type for an associated type; ConformanceChecking records only complete rows on an instance",
                     )
                 }
 
                 self._cg->sink->spell(
-                    Speller::at(unsafe (ta as unsafe *Decl)),
+                    Speller::at(unsafe (ta as *Decl)),
                     self._assoc_head(ta, row, i) + "using " + self._spell->leaf(
                         ta,
                     ) + " = " + self._spell->_type(at_t, subst) + ";",
@@ -841,13 +841,13 @@ pub class EmitWitness {
         var subs: [*InstanceEntry?]
         var ms                      = self.members_with(idecl, &subs, row)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null || m->is_poisoned() || decl_is_ctor_requirement(m) {
                 continue
             }
 
-            var unsafe *w = dyn_cast<FunctionDecl>(
-                if (i < row->witnesses.size()) => (row->witnesses[i]) else => &null,
+            var *w? = dyn_cast_if_present<FunctionDecl>(
+                if (i < row->witnesses.size()) => (row->witnesses[i]) else => null,
             )
 
             if w == &null {
@@ -865,7 +865,7 @@ pub class EmitWitness {
 
             // The requirement as its own witness: the conformer's builtin
             // operator (ConformanceChecking::_native_implementation).
-            if decl_is_requirement(unsafe (w as unsafe *Decl)) && m->is_operator {
+            if decl_is_requirement(unsafe (w as *Decl?)) && m->is_operator {
                 self._native_member(
                     m,
                     decl,
@@ -927,23 +927,20 @@ pub class EmitWitness {
     /// supplies it (the conformer's `type <K> Map = ...`, or the requirement
     /// for a default), since the row's type is spelled over them. "" for a
     /// plain associated type.
-    priv fn _assoc_head(self,
-                        ta:  unsafe *TypeAliasDecl,
-                        row: unsafe *ConformanceRow,
-                        i:   usize) -> string {
+    priv fn _assoc_head(self, ta: *TypeAliasDecl, row: unsafe *ConformanceRow, i: usize) -> string {
         if ta->generic_params.size() == 0 {
             return ""
         }
 
-        var unsafe *w = if (i < row->witnesses.size()) => (row->witnesses[i]) else => &null
+        var w: *Decl? = if (i < row->witnesses.size()) => (row->witnesses[i]) else => null
         if w == &null {
-            w = unsafe (ta as unsafe *Decl)
+            w = ta
         }
 
         var gps = decl_generic_params(Speller::rep(w))
         if gps.size() != ta->generic_params.size() {
             self._ice(
-                Speller::at(unsafe (ta as unsafe *Decl)),
+                Speller::at(unsafe (ta as *Decl)),
                 "EmitWitness: a generic associated type supplied by a decl of another arity; ConformanceChecking matches arities",
             )
         }
@@ -968,8 +965,8 @@ pub class EmitWitness {
     /// qualified, receiver first (none for a static); or the conformer's own
     /// member, through `x` for a static.
     priv fn _target(self,
-                    w:        unsafe *FunctionDecl,
-                    m:        unsafe *FunctionDecl,
+                    w:        *FunctionDecl?,
+                    m:        *FunctionDecl,
                     const x:  string,
                     ext_args: unsafe *[unsafe *Type],
                     dep:      bool,
@@ -991,11 +988,11 @@ pub class EmitWitness {
 
             if !self._is_lang_slot(m, WellKnownType::Hash) {
                 self._ice(
-                    Speller::at(unsafe (m as unsafe *Decl)),
+                    Speller::at(unsafe (m as *Decl)),
                     "EmitWitness: requirement `" + decl_name(
                         (unwrap!(m->semantic_dc))->owner_decl(),
                     ) + "::" + decl_name(
-                        unsafe (m as unsafe *Decl),
+                        unsafe (m as *Decl),
                     ) + "` stands as its own witness and is neither the Hash lang item's `hash` nor the Copyable lang item's `copy`; ConformanceChecking admits no other named requirement",
                 )
             }
@@ -1007,7 +1004,7 @@ pub class EmitWitness {
 
             // The two-word library's `hash(const self, @inout h: Hasher)`
             // returns nothing: the same value goes into the hasher.
-            var unsafe *hp = self._hasher_param(m)
+            var *hp? = self._hasher_param(m)
             if hp != &null {
                 return self._pname(
                     m,
@@ -1020,13 +1017,13 @@ pub class EmitWitness {
 
         // A generic requirement's arguments are the witness member's own
         // parameters, spelled: nothing is left for deduction to choose.
-        var        own    = self._own_args(m)
-        var        targs  = if (own.size() > 0) => ("<" + own + ">") else => ""
-        var unsafe *x_ext = decl_extension_of(w)
+        var own     = self._own_args(m)
+        var targs   = if (own.size() > 0) => ("<" + own + ">") else => ""
+        var *x_ext? = decl_extension_of(w)
         if x_ext != &null {
             // A generic extension's member takes the extension's arguments
             // first, as the row bound them (Speller::template_params order).
-            var ne = decl_generic_params(unsafe (x_ext as unsafe *Decl)).size()
+            var ne = decl_generic_params(unsafe (x_ext as *Decl)).size()
             if ne > 0 && ext_args->size() != ne {
                 self._ice(
                     Speller::at(w),
@@ -1075,7 +1072,7 @@ pub class EmitWitness {
     /// Requirement `m` is declared by lang item `k`'s interface: the Hash
     /// lang item's `hash` and the Copyable lang item's `copy` are the named
     /// requirements whose native form _target spells.
-    priv fn _is_lang_slot(self, m: unsafe *FunctionDecl, k: WellKnownType) -> bool {
+    priv fn _is_lang_slot(self, m: *FunctionDecl, k: WellKnownType) -> bool {
         if m->is_operator || m->semantic_dc == &null {
             return false
         }
@@ -1085,15 +1082,15 @@ pub class EmitWitness {
             return false
         }
 
-        var unsafe *hd    = gs->well_known()->get(k)
-        var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
+        var *hd?    = gs->well_known()->get(k)
+        var *owner? = (unwrap!(m->semantic_dc))->owner_decl()
         return hd != &null && owner != &null && Speller::rep(owner) == Speller::rep(hd)
     }
 
     /// The constraint under which builtin operator requirement `m` is
     /// met by `self_s`'s own operator, or "" (not an operator a builtin
     /// can have). The operand is the requirement's single parameter.
-    priv fn _native_gate(self, m: unsafe *FunctionDecl, const self_s: string) -> string {
+    priv fn _native_gate(self, m: *FunctionDecl, const self_s: string) -> string {
         if !m->is_operator || !m->is_method() || m->op_token.size() != 1 {
             return ""
         }
@@ -1105,7 +1102,7 @@ pub class EmitWitness {
         // The requirement's own shape, as Sema matches it: every operand
         // Self, and Self back from all but a comparison and an assignment.
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p != &null && !p->is_self && !self._self_typed(m, p->type_) {
                 return ""
             }
@@ -1132,7 +1129,7 @@ pub class EmitWitness {
 
     /// `t` is requirement `m`'s `Self`: its interface's own record
     /// (TypeResolve::_self_record), as Speller spells it.
-    priv fn _self_typed(self, m: unsafe *FunctionDecl, t: unsafe *Type) -> bool {
+    priv fn _self_typed(self, m: *FunctionDecl, t: unsafe *Type) -> bool {
         if t == &null || m->semantic_dc == &null {
             return false
         }
@@ -1145,7 +1142,7 @@ pub class EmitWitness {
             return false
         }
 
-        var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
+        var *owner? = (unwrap!(m->semantic_dc))->owner_decl()
         return owner != &null
             && Speller::rep(
                 decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
@@ -1154,8 +1151,8 @@ pub class EmitWitness {
 
     /// `decl { return <the builtin operator>; }` for operator requirement
     /// `m`, its receiver and operand as the member declares them.
-    priv fn _native_member(self, m: unsafe *FunctionDecl, const decl: string, const ret: string) {
-        var at = Speller::at(unsafe (m as unsafe *Decl))
+    priv fn _native_member(self, m: *FunctionDecl, const decl: string, const ret: string) {
+        var at = Speller::at(unsafe (m as *Decl))
         self._cg->sink->spell(at, decl.copy() + " { return ")
         WrapForms::witness_op(
             self._cg->sink,
@@ -1174,7 +1171,7 @@ pub class EmitWitness {
     /// and arguments) through receiver `recv`, or through `self_s` for a
     /// static: `self->m(...)`, `self.operator==(...)`, `S::make(...)`.
     priv fn _member_call(self,
-                         m:            unsafe *FunctionDecl,
+                         m:            *FunctionDecl,
                          const self_s: string,
                          const recv:   string,
                          const name:   string) -> string {
@@ -1192,8 +1189,8 @@ pub class EmitWitness {
 
     /// `U, V`: a generic requirement's own parameters as arguments, without
     /// the angle brackets, or "".
-    priv fn _own_args(self, m: unsafe *FunctionDecl) -> string {
-        var fid = Speller::fid_of(unsafe (m as unsafe *Decl))
+    priv fn _own_args(self, m: *FunctionDecl) -> string {
+        var fid = Speller::fid_of(unsafe (m as *Decl))
         var s   = ""
         for var i: usize = 0; i < m->generic_params.size(); ++i {
             if i > 0 {
@@ -1214,11 +1211,11 @@ pub class EmitWitness {
     /// `static R name(RECV self, P p, ...)` for requirement `m` with Self
     /// spelled `self_s`.
     priv fn _member_decl(self,
-                         m:            unsafe *FunctionDecl,
+                         m:            *FunctionDecl,
                          subst:        *InstanceEntry?,
                          const self_s: string) -> string {
-        var unsafe *saved_i = self._spell->self_iface
-        var        saved_s  = self._spell->self_spelling.copy()
+        var *saved_i? = self._spell->self_iface
+        var saved_s   = self._spell->self_spelling.copy()
         self._self_as(m, self_s)
         var ps = ""
         if m->is_method() {
@@ -1226,7 +1223,7 @@ pub class EmitWitness {
         }
 
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -1248,7 +1245,7 @@ pub class EmitWitness {
         // parameters and result are.
         var *saved_p? = self._spell->pred_subst
         self._spell->pred_subst = subst
-        var head = self._spell->template_head(unsafe (m as unsafe *Decl))
+        var head = self._spell->template_head(unsafe (m as *Decl))
         self._spell->pred_subst = saved_p
         var s = head + "static " + Speller::call_conv_attr(m->call_conv) + self._ret(
             m,
@@ -1270,9 +1267,9 @@ pub class EmitWitness {
     /// Every argument after the receiver, as its own declared type.
     /// The Hasher parameter of the Hash lang item's `hash` requirement
     /// `m`, when the library's takes one (the two-word library), or null.
-    priv fn _hasher_param(self, m: unsafe *FunctionDecl) -> unsafe *ParamDecl {
+    priv fn _hasher_param(self, m: *FunctionDecl) -> *ParamDecl? {
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p != &null && !p->is_self {
                 return p
             }
@@ -1282,8 +1279,8 @@ pub class EmitWitness {
     }
 
     /// The `hash` requirement of the Hash interface `iface`, or null.
-    priv fn _hash_requirement(self, iface: unsafe *Decl) -> unsafe *FunctionDecl {
-        var unsafe *id = dyn_cast<InterfaceDecl>(iface)
+    priv fn _hash_requirement(self, iface: *Decl?) -> *FunctionDecl? {
+        var *id? = dyn_cast_if_present<InterfaceDecl>(iface)
         if id == &null {
             return &null
         }
@@ -1291,8 +1288,8 @@ pub class EmitWitness {
         var ms = self.members(id)
         for var i: usize = 0; i < ms.size(); ++i {
             if ms[i] != &null
-                && !ms[i]->is_operator
-                && decl_name(unsafe (ms[i] as unsafe *Decl)) == LowerTargets::cxx_std_hash_leaf() {
+                && !unwrap!(ms[i])->is_operator
+                && decl_name(unwrap!(ms[i])) == LowerTargets::cxx_std_hash_leaf() {
                 return ms[i]
             }
         }
@@ -1300,10 +1297,10 @@ pub class EmitWitness {
         return &null
     }
 
-    priv fn _forward(self, m: unsafe *FunctionDecl) -> string {
+    priv fn _forward(self, m: *FunctionDecl) -> string {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -1324,7 +1321,7 @@ pub class EmitWitness {
     }
 
     /// `[const ]S*`, or `[const ]S&` for an operator (Speller::ext_receiver's rule).
-    priv fn _receiver(self, m: unsafe *FunctionDecl, const self_s: string) -> string {
+    priv fn _receiver(self, m: *FunctionDecl, const self_s: string) -> string {
         var s = if (m->is_const()) => ("const ") else => ""
         return s + self_s + (if (m->is_operator) => ("&") else => "*")
     }
@@ -1333,7 +1330,7 @@ pub class EmitWitness {
     /// being `owner`; `auto (*)(P...) -> R` when `owner` is empty (a
     /// static member).
     priv fn _pointer_to_member(self,
-                               m:           unsafe *FunctionDecl,
+                               m:           *FunctionDecl,
                                subst:       *InstanceEntry?,
                                const me:    string,
                                const owner: string) -> string {
@@ -1352,7 +1349,7 @@ pub class EmitWitness {
         ) + " -> " + self._member_ret(m, subst, me)
     }
 
-    priv fn _ret(self, m: unsafe *FunctionDecl, subst: *InstanceEntry?) -> string {
+    priv fn _ret(self, m: *FunctionDecl, subst: *InstanceEntry?) -> string {
         // PanicLowering's result (Compiler/Spec/Panic.md#paniclowering), at a specialization's
         // arguments: a generic interface's set may name its parameters.
         if m->panic_result != &null {
@@ -1368,7 +1365,7 @@ pub class EmitWitness {
 
     /// A requirement may leave a parameter unnamed; the member forwards
     /// it, so it gets a name of its own.
-    priv fn _pname(self, m: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> string {
+    priv fn _pname(self, m: *FunctionDecl, p: *ParamDecl) -> string {
         if p->name.imm == u32::MAX {
             for var k: usize = 0; k < m->params.size(); ++k {
                 if m->params[k] == p {
@@ -1379,20 +1376,20 @@ pub class EmitWitness {
 
         return self._spell->tok_name(
             p->name,
-            Speller::fid_of(unsafe (m as unsafe *Decl)),
+            Speller::fid_of(unsafe (m as *Decl)),
         )
     }
 
     /// Spell the bare Self of `m`'s interface as `self_s` until restored.
-    priv fn _self_as(self, m: unsafe *FunctionDecl, const self_s: string) {
-        var        *dc?   = m->semantic_dc
-        var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
+    priv fn _self_as(self, m: *FunctionDecl, const self_s: string) {
+        var *dc?    = m->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
         self._spell->self_iface = if (owner != &null) => (Speller::rep(owner)) else => &null
         self._spell->self_spelling = self_s.copy()
     }
 
     /// `template <class __kairo_Self, class T>`: Self, then the interface's own.
-    priv fn _head(self, iface: unsafe *Decl) -> string {
+    priv fn _head(self, iface: *Decl?) -> string {
         var s   = "template <class " + LowerTargets::witness_self()
         var gps = decl_generic_params(iface)
         var fid = Speller::fid_of(iface)
@@ -1412,7 +1409,7 @@ pub class EmitWitness {
     }
 
     /// `<__kairo_Self, T>`: the primary's own parameters as arguments.
-    priv fn _self_params(self, iface: unsafe *Decl, const self_quals: string = "") -> string {
+    priv fn _self_params(self, iface: *Decl?, const self_quals: string = "") -> string {
         var s   = "<" + self_quals + LowerTargets::witness_self()
         var gps = decl_generic_params(iface)
         var fid = Speller::fid_of(iface)
@@ -1423,11 +1420,11 @@ pub class EmitWitness {
         return s + ">"
     }
 
-    priv fn _leaf_witness(self, iface: unsafe *Decl) -> string {
+    priv fn _leaf_witness(self, iface: *Decl?) -> string {
         return self._spell->leaf(iface) + LowerTargets::witness_suffix()
     }
 
-    priv fn _leaf_concept(self, iface: unsafe *Decl) -> string {
+    priv fn _leaf_concept(self, iface: *Decl?) -> string {
         return self._spell->leaf(iface) + LowerTargets::concept_suffix()
     }
 
@@ -1450,7 +1447,7 @@ pub class EmitWitness {
         var h = self._spell->template_head(Speller::rep(row->declared))
         if h.size() == 0 {
             self._ice(
-                Speller::at(row->declared),
+                Speller::at(unwrap!(row->declared)),
                 "EmitWitness: a generic row whose declaring decl has no template parameters",
             )
         }
@@ -1471,7 +1468,7 @@ pub class EmitWitness {
             return self._iface_subst(unsafe (r as unsafe *Type))
         }
 
-        var unsafe *sd = Speller::rep(decl_pattern(Speller::rep(r->decl)))
+        var *sd? = Speller::rep(decl_pattern(Speller::rep(r->decl)))
         if decl_generic_params(sd).size() == 0 {
             return &null
         }
@@ -1486,7 +1483,7 @@ pub class EmitWitness {
             return &null
         }
 
-        var unsafe *d = cast<RecordType>(iface)->decl
+        var *d? = cast<RecordType>(iface)->decl
         if !decl_is_instance(d) {
             return &null
         }
@@ -1499,7 +1496,7 @@ pub class EmitWitness {
     /// to src's arguments, which are written in the composing interface's
     /// parameters. Speller spells a substituted argument with no further
     /// substitution, so `T` comes out as the composing interface's own name.
-    priv fn _dep_subst(self, sd: unsafe *Decl, src: unsafe *RecordType) -> *InstanceEntry {
+    priv fn _dep_subst(self, sd: *Decl?, src: unsafe *RecordType) -> *InstanceEntry {
         var unsafe *key = unsafe (src as unsafe *Type)
         for var i: usize = 0; i < self._dep_src.size(); ++i {
             if self._dep_src[i] == key {

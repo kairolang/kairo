@@ -107,6 +107,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FunctionDecl,
@@ -156,9 +157,9 @@ import Token::TokenKind::TokenKind
 /// ScriptUseScan saw. `definite`: reached on every path through the walked
 /// code (no branch, loop or closure above it, and no exit before it).
 pub struct ScriptUse {
-    var decl:     unsafe *Decl = &null
-    var range:    SourceRange  = SourceRange::invalid()
-    var definite: bool         = false
+    var decl:     *Decl?      = null
+    var range:    SourceRange = SourceRange::invalid()
+    var definite: bool        = false
 }
 
 /// The reads and direct calls in one subtree, written nowhere. What the
@@ -187,7 +188,7 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     }
 
     fn traverse_named_ident_expr(self, n: *NamedIdentExpr) -> *NamedIdentExpr {
-        if n->resolved_decl != &null && isa<VariableDecl>(n->resolved_decl) {
+        if n->resolved_decl != &null && isa_and_present<VariableDecl>(n->resolved_decl) {
             var u = ScriptUse{}
             u.decl     = n->resolved_decl
             u.range    = n->range
@@ -206,7 +207,7 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
         var *c? = self._tu.strip_parens(n->callee)
         if self._closure == 0 && c != &null && isa<NamedIdentExpr>(c) {
-            var unsafe *d = cast<NamedIdentExpr>(c)->resolved_decl
+            var *d? = cast<NamedIdentExpr>(c)->resolved_decl
             if d != &null && isa<FunctionDecl>(d) {
                 var u = ScriptUse{}
                 u.decl     = d
@@ -462,9 +463,9 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     priv var _root: bool = true
 
     // The deferred globals, three parallel lists in declaration order.
-    priv var _deferred: [unsafe *VariableDecl]
-    priv var _storage:  [unsafe *Type] ///< each one's `T?`.
-    priv var _line:     [usize] ///< the ordinal of its assignment among main's statements.
+    priv var _deferred: [*VariableDecl]
+    priv var _storage:  [unsafe *Type]  ///< each one's `T?`.
+    priv var _line:     [usize]         ///< the ordinal of its assignment among main's statements.
 
     // Where the rewrite walk is.
     priv var _in_main: bool  = false ///< walking a statement that moves into main.
@@ -506,7 +507,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             return
         }
 
-        var unsafe *main_fn = self.rules.main_of()
+        var *main_fn? = self.rules.main_of()
 
         if !self._root {
             var b = self.sc->diag->report(
@@ -563,8 +564,8 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var ok         = true
         var ord: usize = 0
         for var i: usize = 0; i < items.size(); ++i {
-            var        item = *items.get(i)
-            var unsafe *v   = self.rules.binding_of(item)
+            var item = *items.get(i)
+            var *v?  = self.rules.binding_of(item)
             if v != &null {
                 if !self.rules.defers(v) {
                     continue
@@ -654,13 +655,13 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// The deferred global `d` is, as an index into the three lists; -1
     /// when it is none.
-    priv fn _index_of(self, d: unsafe *Decl) -> i64 {
+    priv fn _index_of(self, d: *Decl?) -> i64 {
         if d == &null {
             return -1
         }
 
         for var i: usize = 0; i < self._deferred.size(); ++i {
-            var unsafe *v = unsafe (self._deferred[i] as unsafe *Decl)
+            var *v = unsafe (self._deferred[i] as *Decl)
             if v == d {
                 return i as i64
             }
@@ -679,9 +680,9 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     priv fn _check_calls(self, const items: ArenaList<TopLevelItem>) {
         var ord: usize = 0
         for var i: usize = 0; i < items.size(); ++i {
-            var        item = *items.get(i)
-            var unsafe *v   = self.rules.binding_of(item)
-            var        scan = ScriptUseScan(self.sc)
+            var item = *items.get(i)
+            var *v?  = self.rules.binding_of(item)
+            var scan = ScriptUseScan(self.sc)
             if v != &null {
                 if self._index_of(v) < 0 {
                     continue
@@ -705,7 +706,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     }
 
     priv fn _check_callee(self, call: ScriptUse, ord: usize) {
-        var unsafe *f = dyn_cast<FunctionDecl>(call.decl)
+        var *f? = dyn_cast_if_present<FunctionDecl>(call.decl)
         if f == &null || f->is_method() || f->body_block == &null {
             return
         }
@@ -742,7 +743,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                 r.range.start,
                 f"'{fname}' reads '{name}' here",
             )->child_first(r.range)
-            var unsafe *v = self._deferred[g]
+            var *v = self._deferred[g]
             var when = if (self._line[g] == ord) => ("by this line, once the call returns")
                        else => "here, later"
             b.note(
@@ -772,8 +773,8 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
         var ord: usize = 0
         for var i: usize = 0; i < items.size(); ++i {
-            var        item = *items.get(i)
-            var unsafe *v   = self.rules.binding_of(item)
+            var item = *items.get(i)
+            var *v?  = self.rules.binding_of(item)
             if v != &null {
                 var gi = self._index_of(v)
                 if gi >= 0 {
@@ -839,7 +840,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var *zero = self.synth.int_literal(at, 0, BuiltinKind::I32)
         body.push(Statements::ReturnStmt::create(self.ctx, at, zero))
 
-        var unsafe *m = self._main(at, &body)
+        var *m = self._main(at, &body)
         kept.push(TopLevelItem::from_decl(m))
         (items) = kept
         // dc_decls follows the new item list, so EmitPlan sees `main`.
@@ -851,7 +852,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// later global is the before-init error. The node is the initializer
     /// itself, moved: one node, one parent, and CopyMoveLowering's `T&&`
     /// cast on it comes along.
-    priv fn _initialize(self, v: unsafe *VariableDecl, g: usize, ord: usize) -> *Stmt {
+    priv fn _initialize(self, v: *VariableDecl, g: usize, ord: usize) -> *Stmt {
         var at = v->range
         self._in_main = true
         self._pos     = ord
@@ -874,7 +875,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `const` one is assigned by main, so its storage is not const; the
     /// typer already rejected every write the source makes to it, and its
     /// reads still carry the `const T` they were typed with.
-    priv fn _store(self, v: unsafe *VariableDecl, g: usize) {
+    priv fn _store(self, v: *VariableDecl, g: usize) {
         var unsafe *t = self._storage[g]
         v->type_ = t
         v->init  = self._null(v->range, t)
@@ -916,9 +917,9 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     /// `fn main() -> i32 { body }` at file scope; Speller::is_main makes it
     /// the C++ `int main`.
-    priv fn _main(self, at: SourceRange, body: *ListBuilder<*Stmt>) -> unsafe *FunctionDecl {
+    priv fn _main(self, at: SourceRange, body: *ListBuilder<*Stmt>) -> *FunctionDecl {
         var *dc? = self._tu_dc(self.sc->tu)
-        var unsafe *n = FunctionDecl::create_synth(
+        var *n = FunctionDecl::create_synth(
             self.ctx,
             at,
             self.synth.ident(at, entry_point_name()),
@@ -1066,8 +1067,8 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// SC001E: a read in main at or before the line that gives the global
     /// its value.
     priv fn _early_read(self, n: *NamedIdentExpr, g: usize) {
-        var unsafe *v   = self._deferred[g]
-        var        name = self.tu.decl_name(unsafe (v as unsafe *Decl))
+        var *v   = self._deferred[g]
+        var name = self.tu.decl_name(unsafe (v as *Decl))
         var b = self.sc->diag->report(
             DiagID::SC236E,
             n->range.start,
@@ -1161,12 +1162,12 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// the global and its line; the UnwrapFailed lang item writes it to fd 2
     /// and aborts (Lib/rt/crash.c), in every build mode.
     priv fn _abort_unless(self, at: SourceRange, g: usize, #test: *Expr) -> *Stmt {
-        var unsafe *v    = self._deferred[g]
-        var        name  = self.tu.decl_name(unsafe (v as unsafe *Decl))
-        var        full  = self.ctx->sm->get_line_col(v->range.start)
-        var        file  = self.ctx->sm->get_filename(v->range.start)
-        var        text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"
-        var        *call = self.synth.crash_call(at, text, "ScriptLowering")
+        var *v    = self._deferred[g]
+        var name  = self.tu.decl_name(unsafe (v as *Decl))
+        var full  = self.ctx->sm->get_line_col(v->range.start)
+        var file  = self.ctx->sm->get_filename(v->range.start)
+        var text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"
+        var *call = self.synth.crash_call(at, text, "ScriptLowering")
 
         var *q = UnaryOperatorExpr::create(
             self.ctx,
@@ -1194,9 +1195,9 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// The storage of global `g` read whole: typed `T?`, an lvalue. One
     /// node per use.
     priv fn _storage_use(self, g: usize, at: SourceRange) -> *Expr {
-        var unsafe *v  = self._deferred[g]
-        var        *id = NamedIdentExpr::create(self.ctx, at, v->name)
-        id->resolved_decl = unsafe (v as unsafe *Decl)
+        var *v  = self._deferred[g]
+        var *id = NamedIdentExpr::create(self.ctx, at, v->name)
+        id->resolved_decl = v
         var *e = id
         e->type_          = self._storage[g]
         e->value_category = Expr::ValueCategory::LValue

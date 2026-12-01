@@ -218,8 +218,8 @@ import Token::TokenKind::{
 /// NOT in any symbol table (they come off the declaring node), so T
 /// keeps its own stack exactly as N keeps a locals stack.
 pub class GenericFrame {
-    pub var owner:  unsafe *Decl                                       = &null ///< the declaring decl; null for a closure.
-    pub var params: FrozenList<unsafe *Declarations::GenericParamDecl>
+    pub var owner:  *Decl?                                      = null ///< the declaring decl; null for a closure.
+    pub var params: FrozenList<*Declarations::GenericParamDecl>
 
     fn GenericFrame(self) { }
 }
@@ -573,7 +573,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                          n:    unsafe *Type,
                          k:    WellKnownType,
                          args: unsafe *[unsafe *Type]) -> unsafe *Type {
-        var unsafe *d = self.sc->well_known->get(k)
+        var *d? = self.sc->well_known->get(k)
         if d == &null {
             self.sc->diag->report(
                 DiagID::R055E,
@@ -843,7 +843,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        var unsafe *k = dyn_cast<Declarations::FieldDecl>(ce->bad_decl)
+        var *k? = dyn_cast_if_present<Declarations::FieldDecl>(ce->bad_decl)
         if k == &null || !k->is_eval() {
             return false
         }
@@ -852,10 +852,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        var        *dc?   = k->semantic_dc
-        var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
-        var        kn     = self.sc->ctx->get_spelling(k->name)
-        var on = if (owner == &null) => ("its class") else => f"'{ce->tu.decl_name(owner)}'"
+        var *dc?    = k->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
+        var kn      = self.sc->ctx->get_spelling(k->name)
+        var on      = if (owner == &null) => ("its class") else => f"'{ce->tu.decl_name(owner)}'"
         var b = self.sc->diag->report(
             DiagID::SC116E,
             unwrap!(n->size_expr)->range.start,
@@ -892,7 +892,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// and a fix-it that moves the declaration must take the keyword along.
     /// A keyword that is not adjacent is a group's (`pub { ... }` records
     /// its keyword on every member) and stays where it is.
-    priv fn _with_vis(self, d: unsafe *Decl) -> SourceLocation {
+    priv fn _with_vis(self, d: *Decl) -> SourceLocation {
         var at = d->range.start
         var vr = d->visibility_range()
         if !vr.is_valid() || !(vr.end.advance(1) == at) {
@@ -973,9 +973,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Why _value_expr failed: the sub-expression and a phrase, and a
     /// callee that is not `eval` (a fix-it target).
-    priv var _vx_bad: *Expr?                             = null
+    priv var _vx_bad: *Expr?                       = null
     priv var _vx_why: string
-    priv var _vx_fn:  unsafe *Declarations::FunctionDecl = &null
+    priv var _vx_fn:  *Declarations::FunctionDecl? = null
 
     priv fn _vx_fail(self, e: *Expr?, const why: string) -> unsafe *Type {
         if self._vx_bad == &null {
@@ -1068,8 +1068,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if isa<ChainExpr>(e) {
-            var *ch              = cast<ChainExpr>(e)
-            var d:  unsafe *Decl = &null
+            var *ch        = cast<ChainExpr>(e)
+            var d:  *Decl? = null
             if ch->steps.size() > 0 {
                 d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
             }
@@ -1194,7 +1194,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var *call = cast<CallExpr>(e)
             // An eval class's constructor (`Widget<Config(4)>`, Compiler/Spec/Eval.md#eval-classes):
             // the node names the class, as C++ spells the call.
-            var unsafe *rec = self._vx_record_callee(call)
+            var *rec? = self._vx_record_callee(call)
             if rec != &null {
                 var cargs: [unsafe *Type]
                 self._vx_in_call += 1
@@ -1218,7 +1218,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
-            var unsafe *f = self._vx_callee(call)
+            var *f? = self._vx_callee(call)
             if f == &null {
                 return self._vx_fail(
                     e,
@@ -1236,7 +1236,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return ls
             }
 
-            var unsafe *own = self._vx_ctor_owner(f)
+            var *own? = self._vx_ctor_owner(f)
             if own != &null {
                 var oargs: [unsafe *Type]
                 self._vx_in_call += 1
@@ -1284,7 +1284,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return ce.value_node(
                 ValueOp::Call,
                 TokenKind::TkUnknown,
-                unsafe (f as unsafe *Decl),
+                unsafe (f as *Decl),
                 unsafe &args,
                 &null,
             )
@@ -1294,12 +1294,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// A name in a computed value.
-    priv fn _vx_name(self, e: *Expr, d: unsafe *Decl) -> unsafe *Type {
+    priv fn _vx_name(self, e: *Expr, d: *Decl?) -> unsafe *Type {
         if d == &null {
             return self._vx_fail(e, "this name does not resolve here")
         }
 
-        var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(d)
+        var *gp? = dyn_cast<Declarations::GenericParamDecl>(d)
         if gp != &null {
             if !gp->is_const_param || gp->owner == &null {
                 return self._vx_fail(
@@ -1328,13 +1328,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // value StmtTyping writes later, so it stands as its name, which C++
         // reads as the enumerator. One variant is one node, so two uses name
         // one instance. An ADT variant is no constant.
-        var unsafe *ev0 = dyn_cast<Declarations::EnumVariantDecl>(d)
+        var *ev0? = dyn_cast<Declarations::EnumVariantDecl>(d)
         if ev0 != &null {
             var *vdc? = ev0->semantic_dc
-            var unsafe *en = if (vdc != &null) => (dyn_cast<Declarations::EnumDecl>(
-                                 vdc->owner_decl(),
-                             ))
-                             else => &null
+            var *en? = if (vdc != &null) => (dyn_cast_if_present<Declarations::EnumDecl>(
+                           vdc->owner_decl(),
+                       ))
+                       else => &null
             if en == &null || en->is_adt {
                 return self._vx_fail(
                     e,
@@ -1351,8 +1351,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             )
         }
 
-        var unsafe *vd = dyn_cast<Declarations::VariableDecl>(d)
-        var unsafe *fd = dyn_cast<Declarations::FieldDecl>(d)
+        var *vd? = dyn_cast<Declarations::VariableDecl>(d)
+        var *fd? = dyn_cast<Declarations::FieldDecl>(d)
         var ev = vd != &null && (vd->is_eval() || vd->ffi_value.ok) || fd != &null && fd->is_eval()
         if !ev {
             return self._vx_fail(
@@ -1395,15 +1395,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// a closed node (literals, strings, constructor calls over those)
     /// is seen through: a binding computed by an eval fn keeps its Decl
     /// node, whose identity is its name (Compiler/Spec/Eval.md#value-nodes). Null otherwise.
-    priv fn _vx_through(self, vd: unsafe *Declarations::VariableDecl) -> unsafe *Type {
+    priv fn _vx_through(self, vd: *Declarations::VariableDecl?) -> unsafe *Type {
         if vd == &null || vd->init == &null || self._vx_through_depth >= 8 {
             return &null
         }
 
-        var        *sb? = self._vx_bad
-        var        sw   = self._vx_why.copy()
-        var unsafe *sf  = self._vx_fn
-        var        sic  = self._vx_in_call
+        var *sb? = self._vx_bad
+        var sw   = self._vx_why.copy()
+        var *sf? = self._vx_fn
+        var sic  = self._vx_in_call
         self._vx_in_call = 0
         self._vx_through_depth += 1
         var unsafe *iv = self._vx(vd->init)
@@ -1421,7 +1421,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        if (!isa<Declarations::ClassDecl>(v->vdecl)) && !isa<Declarations::StructDecl>(v->vdecl) {
+        if (!isa_and_present<Declarations::ClassDecl>(v->vdecl))
+            && !isa_and_present<Declarations::StructDecl>(v->vdecl) {
             return &null
         }
 
@@ -1447,7 +1448,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        if (!isa<Declarations::ClassDecl>(v->vdecl)) && !isa<Declarations::StructDecl>(v->vdecl) {
+        if (!isa_and_present<Declarations::ClassDecl>(v->vdecl))
+            && !isa_and_present<Declarations::StructDecl>(v->vdecl) {
             return false
         }
 
@@ -1479,8 +1481,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Str node of its bytes; null for any other call.
     priv fn _vx_lowered_string(self,
                                call: *CallExpr,
-                               f:    unsafe *Declarations::FunctionDecl) -> unsafe *Type {
-        var unsafe *sd = self.sc->well_known->get(WellKnownType::String)
+                               f:    *Declarations::FunctionDecl) -> unsafe *Type {
+        var *sd? = self.sc->well_known->get(WellKnownType::String)
         if sd == &null || call->args.size() != 3 {
             return &null
         }
@@ -1523,7 +1525,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The record `f` constructs, when it is an `eval` constructor (a
     /// lowered construction names it, Compiler/Spec/Eval.md#eval-classes); null otherwise.
-    priv fn _vx_ctor_owner(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *Decl {
+    priv fn _vx_ctor_owner(self, f: *Declarations::FunctionDecl) -> *Decl? {
         if !f->is_eval() {
             return &null
         }
@@ -1533,14 +1535,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var *owner? = dc->owner_decl()
         if owner == &null
             || (!isa<Declarations::ClassDecl>(owner)) && !isa<Declarations::StructDecl>(owner) {
             return &null
         }
 
         var tu = ConstEval(self.sc).tu
-        if tu.decl_name(unsafe (f as unsafe *Decl)) != tu.decl_name(owner) {
+        if tu.decl_name(unsafe (f as *Decl)) != tu.decl_name(owner) {
             return &null
         }
 
@@ -1550,8 +1552,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The function `c` calls, when names alone say: one declaration (a
     /// call's overloads are X's to pick, and a computed value is resolved
     /// before X).
-    priv fn _vx_callee(self, c: *CallExpr) -> unsafe *Declarations::FunctionDecl {
-        var unsafe *d = callee_decl(
+    priv fn _vx_callee(self, c: *CallExpr) -> *Declarations::FunctionDecl? {
+        var *d? = callee_decl(
             c,
             FlagSet<CalleeOpt, u8>(CalleeOpt::CandidateCell),
         )
@@ -1564,24 +1566,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        return dyn_cast<Declarations::FunctionDecl>(d)
+        return dyn_cast_if_present<Declarations::FunctionDecl>(d)
     }
 
     /// The class `c` constructs, when it names a record with an `eval`
     /// constructor taking that many arguments (Compiler/Spec/Eval.md#eval-classes); null otherwise.
-    priv fn _vx_record_callee(self, c: *CallExpr) -> unsafe *Decl {
+    priv fn _vx_record_callee(self, c: *CallExpr) -> *Decl? {
         var *e? = strip_parens(c->callee)
 
         if e == &null || !isa<NamedIdentExpr>(e) {
             return &null
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
         if d == &null || (!isa<Declarations::ClassDecl>(d)) && !isa<Declarations::StructDecl>(d) {
             return &null
         }
 
-        var ms: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
+        var ms: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
         if isa<Declarations::ClassDecl>(d) {
             ms = unsafe &cast<Declarations::ClassDecl>(d)->methods
         } else {
@@ -1591,12 +1593,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var ce = ConstEval(self.sc)
         var on = ce.tu.decl_name(d)
         for var i: usize = 0; i < ms->size(); ++i {
-            var unsafe *m = (*ms)[i]
+            var *m = (*ms)[i]
             if m == &null || m->is_operator || !m->is_eval() {
                 continue
             }
 
-            if ce.tu.decl_name(unsafe (m as unsafe *Decl)) != on {
+            if ce.tu.decl_name(unsafe (m as *Decl)) != on {
                 continue
             }
 
@@ -1623,9 +1625,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           c:          Declarations::IntConst,
                           const what: string) {
         if self._vx_fn != &null {
-            var unsafe *f = self._vx_fn
-            var        nm = self.sc->ctx->get_spelling(f->name)
-            var        at = if (self._vx_bad != &null) => (self._vx_bad->range) else => e->range
+            var *f? = self._vx_fn
+            var nm  = self.sc->ctx->get_spelling(f->name)
+            var at  = if (self._vx_bad != &null) => (self._vx_bad->range) else => e->range
             var b = self.sc->diag->report(
                 DiagID::SC192E,
                 at.start,
@@ -1683,9 +1685,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if c.ok && ce->const_decl != &null {
-            var unsafe *vd = ce->const_decl
-            var        nm  = self.sc->ctx->get_spelling(vd->name)
-            var at = if (ce->const_at != &null) => (unwrap!(ce->const_at)->range) else => e->range
+            var *vd? = ce->const_decl
+            var nm   = self.sc->ctx->get_spelling(unwrap!(vd)->name)
+            var at   = if (ce->const_at != &null) => (unwrap!(ce->const_at)->range) else => e->range
             var b = self.sc->diag->report(
                 DiagID::SC192E,
                 at.start,
@@ -1695,13 +1697,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             b.first(at)
             b.note(
                 DiagCode(DiagID::SC192N),
-                vd->name.range.start,
+                unwrap!(vd)->name.range.start,
                 f"'{nm}' is declared 'const' here",
             )->child_first(vd->name.range)
-            var kw = vd->storage_kw
+            var kw = unwrap!(vd)->storage_kw
             if kw.is_valid()
-                && vd->storage == Declarations::StorageClass::Const
-                && !vd->const_binding
+                && unwrap!(vd)->storage == Declarations::StorageClass::Const
+                && !unwrap!(vd)->const_binding
                 && !self._foreign(vd) {
                 b.fix(kw, "eval", f"declare '{nm}' as 'eval'")
             }
@@ -1722,10 +1724,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *bad? = if (ce->bad != &null) => (ce->bad) else => e
-        var unsafe *bvd = if (ce->bad_decl != &null) => (dyn_cast<Declarations::VariableDecl>(
-                              ce->bad_decl,
-                          ))
-                          else => &null
+        var *bvd? = if (ce->bad_decl != &null) => (dyn_cast_if_present<Declarations::VariableDecl>(
+                        ce->bad_decl,
+                    ))
+                    else => &null
         if bvd != &null && !bvd->is_const() && !bvd->is_eval() {
             var vn = self.sc->ctx->get_spelling(bvd->name)
             var vb = self.sc->diag->report(
@@ -1764,9 +1766,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var dn = ce->tu.decl_name(ce->bad_decl)
             b.note(
                 DiagCode(DiagID::SC192N),
-                ce->bad_decl->range.start,
+                unwrap!(ce->bad_decl)->range.start,
                 named_declared_here(dn),
-            )->child_first(ce->bad_decl->range)
+            )->child_first(unwrap!(ce->bad_decl)->range)
         }
 
         b.emit()
@@ -1850,14 +1852,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// object. Written `fn(A) -> R` or `unsafe fn(A) -> R`, the canonical
     /// is the raw one, so its body calls through the pointer and a Kairo
     /// caller's capturing closure is SC001E at the call (ExprTyper).
-    priv fn _ffi_c_raw_fns(self, n: unsafe *Declarations::FunctionDecl) {
+    priv fn _ffi_c_raw_fns(self, n: *Declarations::FunctionDecl) {
         var unsafe *c = n->canonical_decl()
         if !n->is_ffi_c() && (c == &null || !c->is_ffi_c()) {
             return
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null || p->type_ == &null || p->type_->canonical == &null {
                 continue
             }
@@ -1974,18 +1976,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// reaches: Self's decl, or the body an instance Self selects (as
     /// _lookup_in_selfs walks it). Null outside a type body and for a
     /// non-record Self.
-    priv fn _self_owner(self) -> unsafe *Decl {
+    priv fn _self_owner(self) -> *Decl? {
         var unsafe *t = self._current_self()
         if t == &null {
             return &null
         }
 
-        var unsafe *d = self._self_decl_of(t)
+        var *d? = self._self_decl_of(t)
         if d == &null {
             return &null
         }
 
-        var unsafe *b = self.sc->record_body(t)
+        var *b? = self.sc->record_body(t)
         if b != &null {
             return b
         }
@@ -1995,7 +1997,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The decl a Self type's members live in: its record's. Null for a
     /// non-record Self (`extend i32`), which has no scope to look into.
-    priv fn _self_decl_of(self, t: unsafe *Type) -> unsafe *Decl {
+    priv fn _self_decl_of(self, t: unsafe *Type) -> *Decl? {
         if t == &null {
             return &null
         }
@@ -2012,13 +2014,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// its TARGET, already resolved (traverse_extension_decl resolves it
     /// before its body); null while it is not, so the caller pushes nothing
     /// rather than the extension decl's own params.
-    priv fn _self_of_scope(self, d: unsafe *Decl) -> unsafe *Type {
+    priv fn _self_of_scope(self, d: *Decl?) -> unsafe *Type {
         if d == &null {
             return &null
         }
 
         if isa<Declarations::ExtensionDecl>(d) {
-            var unsafe *e = cast<Declarations::ExtensionDecl>(d)
+            var *e = cast<Declarations::ExtensionDecl>(d)
             if e->target == &null || e->target->is_poisoned() {
                 return &null
             }
@@ -2033,9 +2035,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Foo, Foo<T, U> (with its OWN params as the args) for a generic one.
     /// The generic case is dependent by construction and the RecordType
     /// carries that flag through the store's flag absorption.
-    priv fn _self_record(self, owner: unsafe *Decl) -> unsafe *Type {
-        var unsafe *canon = NameLookup::representative(owner)
-        var unsafe *spec  = self._spec_self_record(canon)
+    priv fn _self_record(self, owner: *Decl?) -> unsafe *Type {
+        var        *canon? = NameLookup::representative(owner)
+        var unsafe *spec   = self._spec_self_record(canon)
         if spec != &null {
             return spec
         }
@@ -2043,7 +2045,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var gps                  = decl_generic_params(canon)
         var args: [unsafe *Type]
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -2065,13 +2067,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `Store<*i32>` (the partial's P against the primary's slot) and
     /// spell `Store<P>` in C++, the primary. Null for anything else, or for
     /// a spec whose pattern did not resolve.
-    priv fn _spec_self_record(self, canon: unsafe *Decl) -> unsafe *Type {
+    priv fn _spec_self_record(self, canon: *Decl?) -> unsafe *Type {
         var k = decl_spec_kind(canon)
         if k != Declarations::SpecKind::Partial && k != Declarations::SpecKind::Explicit {
             return &null
         }
 
-        var unsafe *primary = decl_instantiated_from(canon)
+        var *primary? = decl_instantiated_from(canon)
         if primary == &null {
             return &null
         }
@@ -2102,8 +2104,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// not bind it; find the declaring frame by NAME and fill owner+index, then
     /// canonicalize on (owner, index).
     priv fn _resolve_gparam_node(self, n: unsafe *GenericParamType) {
-        var owner: unsafe *Decl = n->owner
-        var index               = n->param_index
+        var owner: *Decl? = n->owner
+        var index         = n->param_index
 
         if owner == &null {
             if n->param_name == &null {
@@ -2124,7 +2126,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
-            owner          = hit.owner
+            owner          = unwrap!(hit.owner)
             index          = hit.decl->index
             n->owner       = owner
             n->param_index = index
@@ -2186,8 +2188,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Result of a frame lookup: the param and the decl that owns it.
     class GenericHit {
-        pub var decl:  unsafe *Declarations::GenericParamDecl = &null
-        pub var owner: unsafe *Decl                           = &null
+        pub var decl:  *Declarations::GenericParamDecl? = null
+        pub var owner: *Decl?                           = null
         fn GenericHit(self) { }
     }
 
@@ -2202,7 +2204,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         for var i: usize = 0; i < n; ++i {
             var *fr = &self.frames[n - 1 - i]
             for var j: usize = 0; j < fr->params.size(); ++j {
-                var unsafe *gp = fr->params[j]
+                var *gp = fr->params[j]
                 if gp == &null {
                     continue
                 }
@@ -2444,8 +2446,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // record (with its own params as args, dependent if generic). With
         // `::` after it, it is a HEAD like any other type decl: `Self::Inner`
         // steps into the enclosing body exactly as `Foo::Inner` would.
-        var head:       unsafe *Decl = &null
-        var head_owner: unsafe *Decl = &null // set iff head is a generic param.
+        var head:       *Decl? = null
+        var head_owner: *Decl? = null // set iff head is a generic param.
 
         // Every scope the CURRENT segment denotes when its cell is all
         // ModuleDecls. A namespace reopened across files, or across the
@@ -2479,7 +2481,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
-            var unsafe *owner_decl = self._self_decl_of(owner)
+            var *owner_decl? = self._self_decl_of(owner)
             seg0->resolved_decl = owner_decl
             if n == 1 {
                 ct->canonical       = owner
@@ -2507,7 +2509,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // dependent spelling, not clang's `unsigned long`.
             head = owner_decl
             MemberLookup::ensure_filled(self.sc, owner_decl)
-            var unsafe *body = self.sc->record_body(owner) // unfilled instance, or a partial's dependent Self.
+            var *body? = self.sc->record_body(owner) // unfilled instance, or a partial's dependent Self.
             if body != &null {
                 head = body
             }
@@ -2527,14 +2529,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `@set_scoped_allocator`, ScopedAllocatorExpand): its name may
             // be one this file cannot see, and nothing it declares may
             // capture it.
-            var unsafe *bound = seg0->name->resolved_decl
-            var        gh     = Self::GenericHit()
+            var *bound? = seg0->name->resolved_decl
+            var gh      = Self::GenericHit()
             if !rooted && bound == &null {
                 gh = self._lookup_generic(imm)
             }
 
             if gh.decl != &null {
-                head       = unsafe (gh.decl as unsafe *Decl)
+                head       = gh.decl
                 head_owner = gh.owner
             } else if bound != &null {
                 head = bound
@@ -2577,9 +2579,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         // its bare name; say which base holds it.
                         var inh_base = ""
                         var has_base = false
-                        var unsafe *sd = self._self_decl_of(
-                            self._current_self(),
-                        )
+                        var *sd?     = self._self_decl_of(self._current_self())
 
                         if !rooted && sd != &null && isa<Declarations::ClassDecl>(sd) {
                             var through: [unsafe *Type]
@@ -2654,8 +2654,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         && n == 1
                         && seg0->generic_args.is_empty()
                         && r.cell->size() == 1
-                        && (isa<Declarations::VariableDecl>(r.cell->get(0))
-                            || isa<Declarations::FieldDecl>(r.cell->get(0))) {
+                        && (isa_and_present<Declarations::VariableDecl>(
+                            r.cell->get(0),
+                        )
+                            || isa_and_present<Declarations::FieldDecl>(
+                                r.cell->get(0),
+                            )) {
                         var *at = seg0->name
                         var ce  = ConstEval(self.sc)
                         var c   = ce.eval_decl(at, r.cell->get(0))
@@ -2702,7 +2706,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
                     // The scope exception's readability lint: `-> Node`
                     // resolves, and says `Self::Node` would read better.
-                    var unsafe *so = self._self_owner()
+                    var *so? = self._self_owner()
                     if MemberLookup::is_member_type_of(head, so) {
                         MemberLookup::warn_unqualified_member_type(
                             self.sc,
@@ -2720,9 +2724,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         /// ## 3. walk `::` segments
-        var unsafe *cur           = head
-        var unsafe *cur_owner     = head_owner
-        var        went_dependent = false
+        var *cur?          = head
+        var *cur_owner?    = head_owner
+        var went_dependent = false
         // Kairo generic records the walk stepped THROUGH with arguments
         // (`L<i32>` of `L<i32>::M::P`), outermost first.
         var through: [unsafe *Type]
@@ -2749,9 +2753,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `Self::Item::Inner` (or bare `Item::Inner`) inside the
             // interface: Item is abstract here, and what follows it is
             // named through ITS bounds, as through `T::Item` outside.
-            if isa<Declarations::TypeAliasDecl>(cur)
-                && cast<Declarations::TypeAliasDecl>(cur)->is_associated {
-                var unsafe *ta0 = cast<Declarations::TypeAliasDecl>(cur)
+            if isa_and_present<Declarations::TypeAliasDecl>(cur)
+                && cast<Declarations::TypeAliasDecl>(unwrap!(cur))->is_associated {
+                var        *ta0 = cast<Declarations::TypeAliasDecl>(unwrap!(cur))
                 var unsafe *at0 = self._assoc_in_iface(ct, ta0, prev)
                 if at0 == &null { // diagnosed, poisoned.
                     return
@@ -2775,14 +2779,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
-            if isa<Declarations::GenericParamDecl>(cur) {
+            if isa_and_present<Declarations::GenericParamDecl>(cur) {
                 // `T::Node` with T bounded: the associated type its bound
                 // declares, checked here once against the bounds (Compiler/Spec/Generics.md
                 // D0). Only a `: type` parameter, or one with a `derives`
                 // bound (a C++ base's nested type), keeps today's deferral.
                 if self._assoc_through_param(
                     ct,
-                    cast<Declarations::GenericParamDecl>(cur),
+                    cast<Declarations::GenericParamDecl>(unwrap!(cur)),
                     cur_owner,
                     i,
                 ) {
@@ -2810,7 +2814,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // does an instance clang could not fill (its table is empty and
             // the pattern's spellings are dependent; today's behaviour).
             if !prev->generic_args.is_empty() {
-                var unsafe *inst = self._foreign_instance_of(ct, cur, prev)
+                var *inst? = self._foreign_instance_of(ct, cur, prev)
                 if ct->is_poisoned() { // arity / arg errors, diagnosed inside.
                     return
                 }
@@ -2835,7 +2839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         prev->resolved_type = kt
                         // The body the instance selects: a partial
                         // specialization's members are its own.
-                        var unsafe *body0 = self.sc->record_body(kt)
+                        var *body0? = self.sc->record_body(kt)
                         if body0 != &null {
                             cur = body0
                         }
@@ -2864,9 +2868,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
                         // Inherited: `Der<i32>::Inner` with `Inner` a
                         // member type of `Base<T>`, read at `Base<i32>`.
-                        if !sr0.found() && isa<Declarations::ClassDecl>(cur) {
+                        if !sr0.found() && isa_and_present<Declarations::ClassDecl>(cur) {
                             sr0 = self._in_bases(
-                                cast<Declarations::ClassDecl>(cur),
+                                cast<Declarations::ClassDecl>(unwrap!(cur)),
                                 kt,
                                 simm0,
                                 sspell0,
@@ -2927,29 +2931,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `L<i32>::Member` does, and read the instance's arguments into
             // the result afterwards; probing the empty instance reported a
             // member the class plainly declares as missing.
-            if isa<Declarations::TypeAliasDecl>(cur) && !self._foreign(cur) {
+            if isa_and_present<Declarations::TypeAliasDecl>(cur) && !self._foreign(cur) {
                 var unsafe *ac = canon_unqual(
                     self._expand_alias(
-                        cast<Declarations::TypeAliasDecl>(cur),
+                        cast<Declarations::TypeAliasDecl>(unwrap!(cur)),
                         seg->range,
                     ),
                 )
 
                 if ac != &null && isa<RecordType>(ac) {
-                    var unsafe *ad = cast<RecordType>(ac)->decl
+                    var *ad? = cast<RecordType>(ac)->decl
                     // A Kairo primary only: an imported template's instance
                     // is filled by clang (_scope_of), never read off a pattern.
-                    var unsafe *apat = if (ad != &null) => (decl_instantiated_from(
-                                           ad,
-                                       ))
-                                       else => &null
+                    var *apat? = if (ad != &null) => (decl_instantiated_from(ad)) else => &null
                     if apat != &null
                         && decl_is_instance(ad)
                         && !MemberLookup::primary_is_imported(
                             NameLookup::representative(apat),
                         )
                         && MemberLookup::unfilled(ad) {
-                        var unsafe *abody = self.sc->record_body(ac)
+                        var *abody? = self.sc->record_body(ac)
                         if abody != &null && abody != ad {
                             through.push(ac)
                             prev->resolved_type = ac
@@ -2961,7 +2962,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var *scope? = self._scope_of(cur, seg->range)
             if scope == &null {
-                if !cur->is_poisoned() {
+                if !unwrap!(cur)->is_poisoned() {
                     var pnm = self.sc->ctx->get_spelling(prev->name->name)
                     self.sc->diag->report(
                         DiagID::R026E,
@@ -2994,16 +2995,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // `Self::Node` inside `interface Big derives Graph`: an associated
             // type is a member of every interface that derives its own.
-            if !sr.found() && isa<Declarations::InterfaceDecl>(cur) && mods.size() <= 1 {
-                var unsafe *inh = self._find_assoc(
-                    cast<Declarations::InterfaceDecl>(cur),
+            if !sr.found()
+                && isa_and_present<Declarations::InterfaceDecl>(cur)
+                && mods.size() <= 1 {
+                var *inh? = self._find_assoc(
+                    cast<Declarations::InterfaceDecl>(unwrap!(cur)),
                     simm,
                     sspell,
                     0,
                 )
 
                 if inh != &null {
-                    cur                = unsafe (inh as unsafe *Decl)
+                    cur                = inh
                     cur_owner          = &null
                     seg->resolved_decl = cur
                     mods.clear()
@@ -3016,9 +3019,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // TransferrableTargetInfo): a member type is inherited like any
             // other member, so a miss in the class's own table walks the
             // bases. AccessCheck judges the edge it was reached through.
-            if !sr.found() && mods.size() <= 1 && isa<Declarations::ClassDecl>(cur) {
+            if !sr.found() && mods.size() <= 1 && isa_and_present<Declarations::ClassDecl>(cur) {
                 sr = self._in_bases(
-                    cast<Declarations::ClassDecl>(cur),
+                    cast<Declarations::ClassDecl>(unwrap!(cur)),
                     &null,
                     simm,
                     sspell,
@@ -3075,7 +3078,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 && i + 1 == n
                 && seg->generic_args.is_empty()
                 && sr.cell->size() == 1
-                && isa<Declarations::EnumVariantDecl>(sr.cell->get(0)) {
+                && isa_and_present<Declarations::EnumVariantDecl>(
+                    sr.cell->get(0),
+                ) {
                 self._vx_bad = &null
                 self._vx_fn  = &null
                 var unsafe *vx = self._vx_name(seg->name, sr.cell->get(0))
@@ -3140,7 +3145,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The primary `seg` names is declared beside a specialization of
     /// itself (`struct <T> Traits<Box<T>>` next to `struct <R> Traits`).
     priv fn _has_specializations(self, seg: unsafe *ChainType::ChainSegment) -> bool {
-        var unsafe *d = seg->resolved_decl
+        var *d? = seg->resolved_decl
         if d == &null || d->semantic_dc == &null || seg->name == &null {
             return false
         }
@@ -3177,7 +3182,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// template: their old paths apply).
     priv fn _kairo_instance_of(self,
                                ct:  unsafe *ChainType,
-                               d:   unsafe *Decl,
+                               d:   *Decl?,
                                seg: unsafe *ChainType::ChainSegment) -> unsafe *Type {
         if d == &null
             || !(isa<Declarations::ClassDecl>(d)
@@ -3187,7 +3192,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var unsafe *canon = NameLookup::representative(d)
+        var *canon? = NameLookup::representative(d)
         if MemberLookup::primary_is_imported(canon) {
             return &null
         }
@@ -3226,24 +3231,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The associated type whose DEFAULT is being resolved right now, or
     /// null: the order rule (a default sees only associated types declared
     /// before it) is checked against it.
-    priv var _assoc_default: unsafe *Declarations::TypeAliasDecl = &null
+    priv var _assoc_default: *Declarations::TypeAliasDecl? = null
 
     /// `Self::Node` (or bare `Node`) naming associated type `td`: the
     /// abstract AssocType over the innermost Self, which must be an
     /// interface; outside one there is no Self for it to belong to.
     priv fn _assoc_in_iface(self,
                             ct:  unsafe *ChainType,
-                            td:  unsafe *Declarations::TypeAliasDecl,
+                            td:  *Declarations::TypeAliasDecl,
                             seg: unsafe *ChainType::ChainSegment) -> unsafe *Type {
         var nm = self.sc->ctx->get_spelling(td->name)
         // A generic associated type is named with its arguments
         // (`Self::Map<K>`), exactly its own arity.
-        if !self._check_arity(
-            unsafe (td as unsafe *Decl),
-            td->generic_params,
-            seg,
-            ct,
-        ) {
+        if !self._check_arity(unsafe (td as *Decl), td->generic_params, seg, ct) {
             return &null
         }
 
@@ -3252,7 +3252,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if !self._collect_args(
                 seg,
                 ct,
-                unsafe (td as unsafe *Decl),
+                unsafe (td as *Decl),
                 td->generic_params,
                 unsafe &gargs,
             ) {
@@ -3261,15 +3261,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        var unsafe *self_t              = canon_unqual(self._current_self())
-        var unsafe *sd                  = self._self_decl_of(self_t)
-        var        sdp:    unsafe *Decl = &null
+        var unsafe *self_t        = canon_unqual(self._current_self())
+        var        *sd?           = self._self_decl_of(self_t)
+        var        sdp:    *Decl? = null
         if sd != &null {
             sdp = NameLookup::representative(decl_pattern(sd))
         }
 
         if sdp == &null || !isa<Declarations::InterfaceDecl>(sdp) {
-            var home: unsafe *Decl = &null
+            var home: *Decl? = null
             if td->semantic_dc != &null {
                 home = (unwrap!(td->semantic_dc))->owner_decl()
             }
@@ -3296,7 +3296,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         // The order rule: a default sees only associated types declared
         // before it (so no cycle can form), and never itself.
-        var unsafe *cur = self._assoc_default
+        var *cur? = self._assoc_default
         if cur != &null && td->semantic_dc == cur->semantic_dc && !self._declared_before(td, cur) {
             var cn = self.sc->ctx->get_spelling(cur->name)
             var b = self.sc->diag->report(
@@ -3318,14 +3318,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // A derived interface's default for an inherited associated type
         // (`type Node = i64` in `interface D derives G`) is G's Node, not a
         // second one: one entity, one canonical.
-        var unsafe *req = td
-        var unsafe *inh = self._inherited_assoc(td)
+        var *req  = td
+        var *inh? = self._inherited_assoc(td)
         if inh != &null {
             req = inh
         }
 
         var        tu  = TypeUtil(self.sc)
-        var unsafe *ai = tu.assoc_iface(self_t, unsafe (req as unsafe *Decl))
+        var unsafe *ai = tu.assoc_iface(self_t, unsafe (req as *Decl))
         if ai == &null {
             ai = self._declaring_through(self_t, req, 0)
         }
@@ -3339,7 +3339,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return Substitution(self.sc).assoc_type(
             self_t,
             ai,
-            unsafe (req as unsafe *Decl),
+            unsafe (req as *Decl),
             unsafe &gargs,
         )
     }
@@ -3350,15 +3350,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `Wrapped<i8>` -> `Source<i8>`), or null. Walked here rather than read
     /// off the composed list: T resolves an interface's own requirements
     /// before InterfaceComposition has composed it.
-    priv fn _declaring_through(self,
-                               q:     unsafe *Type,
-                               req:   unsafe *Decl,
-                               depth: u32) -> unsafe *Type {
+    priv fn _declaring_through(self, q: unsafe *Type, req: *Decl?, depth: u32) -> unsafe *Type {
         if q == &null || req == &null || req->semantic_dc == &null || depth > 32 {
             return &null
         }
 
-        var unsafe *home = NameLookup::representative(
+        var *home? = NameLookup::representative(
             (unwrap!(req->semantic_dc))->owner_decl(),
         )
 
@@ -3367,7 +3364,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var unsafe *qd = dyn_cast<Declarations::InterfaceDecl>(
+        var qd: *Declarations::InterfaceDecl? = dyn_cast_if_present<Declarations::InterfaceDecl>(
             NameLookup::representative(decl_pattern(cast<RecordType>(qr)->decl)),
         )
 
@@ -3375,7 +3372,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        if (qd) == home {
+        if unwrap!(qd) == home {
             return qr
         }
 
@@ -3416,7 +3413,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// arguments as the deriving one sees them are not computed yet.
     priv fn _assoc_inherited_generic(self,
                                      ct: unsafe *ChainType,
-                                     td: unsafe *Declarations::TypeAliasDecl,
+                                     td: *Declarations::TypeAliasDecl,
                                      at: SourceRange) {
         var nm = self.sc->ctx->get_spelling(td->name)
         var b = self.sc->diag->report(
@@ -3438,12 +3435,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// one a base interface declares under that name (interfaces.md,
     /// "Associated types and inheritance"), or null.
     priv fn _inherited_assoc(self,
-                             td: unsafe *Declarations::TypeAliasDecl) -> unsafe *Declarations::TypeAliasDecl {
+                             td: *Declarations::TypeAliasDecl?) -> *Declarations::TypeAliasDecl? {
         if td == &null || !td->is_associated || td->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *id = dyn_cast<Declarations::InterfaceDecl>(
+        var *id? = dyn_cast_if_present<Declarations::InterfaceDecl>(
             (unwrap!(td->semantic_dc))->owner_decl(),
         )
 
@@ -3476,13 +3473,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            var unsafe *bd = dyn_cast<Declarations::InterfaceDecl>(
+            var *bd? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                 NameLookup::representative(
                     decl_pattern(cast<RecordType>(bt)->decl),
                 ),
             )
 
-            var unsafe *inh = self._find_assoc(bd, imm, sp, 0)
+            var *inh? = self._find_assoc(bd, imm, sp, 0)
             if inh != &null {
                 return inh
             }
@@ -3501,8 +3498,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// is an error at the redeclaration: no default (it would only restate
     /// the requirement), its own bounds (they would not be G's), a default
     /// G already gives ("may not change a default that is already given").
-    priv fn _redeclares_inherited_assoc(self, td: unsafe *Declarations::TypeAliasDecl) -> bool {
-        var unsafe *inh = self._inherited_assoc(td)
+    priv fn _redeclares_inherited_assoc(self, td: *Declarations::TypeAliasDecl) -> bool {
+        var *inh? = self._inherited_assoc(td)
         if inh == &null {
             return false
         }
@@ -3550,8 +3547,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// `a` is declared strictly before `b` in their (one) interface body.
     priv fn _declared_before(self,
-                             a: unsafe *Declarations::TypeAliasDecl,
-                             b: unsafe *Declarations::TypeAliasDecl) -> bool {
+                             a: *Declarations::TypeAliasDecl,
+                             b: *Declarations::TypeAliasDecl) -> bool {
         if a == b {
             return false
         }
@@ -3562,7 +3559,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == a {
                 return true
             }
@@ -3582,8 +3579,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// class's nested type is C++'s to find).
     priv fn _assoc_through_param(self,
                                  ct:    unsafe *ChainType,
-                                 gp:    unsafe *Declarations::GenericParamDecl,
-                                 owner: unsafe *Decl,
+                                 gp:    *Declarations::GenericParamDecl,
+                                 owner: *Decl?,
                                  i:     usize) -> bool {
         if gp->kind_bound == Declarations::GenericParamKindBound::Duck {
             return false
@@ -3672,8 +3669,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             btys.push((btys_in)[k])
         }
 
-        var decl_at                                         = decl_at_in
-        var head_assoc: unsafe *Declarations::TypeAliasDecl = &null
+        var decl_at                                   = decl_at_in
+        var head_assoc: *Declarations::TypeAliasDecl? = null
         for var i: usize = i0; i < ct->segments.size(); ++i {
             var unsafe *seg = ct->segments.get(i)
             if seg == &null || seg->name == &null {
@@ -3691,15 +3688,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // Every bound declaring the name; one entity found twice (a bound
             // and an interface deriving it) is one hit.
-            var hit:       unsafe *Declarations::TypeAliasDecl = &null
-            var hit_iface: unsafe *Type                        = &null
+            var hit:       *Declarations::TypeAliasDecl? = null
+            var hit_iface: unsafe *Type                  = &null
             for var k: usize = 0; k < btys.size(); ++k {
                 var unsafe *bt = btys[k]
                 if !isa<RecordType>(bt) {
                     continue
                 }
 
-                var unsafe *bd = dyn_cast<Declarations::InterfaceDecl>(
+                var *bd? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                     NameLookup::representative(
                         decl_pattern(cast<RecordType>(bt)->decl),
                     ),
@@ -3709,7 +3706,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     continue
                 }
 
-                var unsafe *td = self._find_assoc(bd, simm, sspell, 0)
+                var *td? = self._find_assoc(bd, simm, sspell, 0)
                 if td == &null {
                     continue
                 }
@@ -3720,9 +3717,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     continue
                 }
 
-                if NameLookup::representative(
-                    unsafe (td as unsafe *Decl),
-                ) == NameLookup::representative(unsafe (hit as unsafe *Decl)) {
+                if NameLookup::representative(unsafe (td as *Decl)) == NameLookup::representative(
+                    unsafe (hit as *Decl),
+                ) {
                     continue
                 }
 
@@ -3788,7 +3785,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // A generic associated type takes exactly its own arity, and a
             // plain one none (GenericArgs' arity error, as any template).
             if !self._check_arity(
-                unsafe (hit as unsafe *Decl),
+                unsafe (hit as *Decl),
                 hit->generic_params,
                 seg,
                 ct,
@@ -3801,7 +3798,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 if !self._collect_args(
                     seg,
                     ct,
-                    unsafe (hit as unsafe *Decl),
+                    unsafe (hit as *Decl),
                     hit->generic_params,
                     unsafe &args,
                 ) {
@@ -3810,12 +3807,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
-            seg->resolved_decl = unsafe (hit as unsafe *Decl)
-            var tu = TypeUtil(self.sc)
-            var unsafe *ai = tu.assoc_iface(
-                hit_iface,
-                unsafe (hit as unsafe *Decl),
-            )
+            seg->resolved_decl = hit
+            var        tu  = TypeUtil(self.sc)
+            var unsafe *ai = tu.assoc_iface(hit_iface, unsafe (hit as *Decl))
 
             // Inherited from a GENERIC interface: its instance as the bound
             // sees it, walked on the derives edges (T runs before
@@ -3835,7 +3829,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var unsafe *at = Substitution(self.sc).assoc_type(
                 base,
                 ai,
-                unsafe (hit as unsafe *Decl),
+                unsafe (hit as *Decl),
                 unsafe &args,
             )
 
@@ -3863,16 +3857,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Associated types whose clause _ready_assoc_clause is resolving: a
     /// clause that reaches its own associated type through a member
     /// (`type Item impl P<Self::Item::X>`) sees it unresolved, not again.
-    priv var _readying: [unsafe *Declarations::TypeAliasDecl]
+    priv var _readying: [*Declarations::TypeAliasDecl]
 
     /// Resolve associated type `ta`'s own clause now, in its declaration
     /// scope, if the walk has not reached it yet: its bounds are what a
     /// member named through it (`T::Item::Inner`) is looked up in. An
     /// imported one is already resolved (its TU's T ran first).
-    priv fn _ready_assoc_clause(self, ta: unsafe *Declarations::TypeAliasDecl) {
-        if ta == &null
-            || ta->requires_clause == &null
-            || self._foreign(unsafe (ta as unsafe *Decl)) {
+    priv fn _ready_assoc_clause(self, ta: *Declarations::TypeAliasDecl?) {
+        if ta == &null || ta->requires_clause == &null || self._foreign(unsafe (ta as *Decl)) {
             return
         }
 
@@ -3896,7 +3888,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._readying.push(ta)
-        var sv = self._enter_decl_scope(unsafe (ta as unsafe *Decl))
+        var sv = self._enter_decl_scope(unsafe (ta as *Decl))
         for var k: usize = 0; k < ta->generic_params.size(); ++k {
             self.dyn()->dispatch_decl(*ta->generic_params.get(k))
         }
@@ -3911,8 +3903,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// ConstraintExtraction's partition, read early: it runs after T.
     priv fn _param_conjuncts(self,
                              e:     *Expr?,
-                             gp:    unsafe *Declarations::GenericParamDecl,
-                             owner: unsafe *Decl,
+                             gp:    *Declarations::GenericParamDecl,
+                             owner: *Decl?,
                              out:   unsafe *[*ConstraintExpr]) {
         if e == &null {
             return
@@ -3946,7 +3938,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // The clause is the OWNER's (its representative's), whose parameter
         // objects need not be the ones the walk is in (another redecl's):
         // the same position among the owner's own parameters is the same T.
-        var unsafe *g2 = dyn_cast<Declarations::GenericParamDecl>(
+        var *g2? = dyn_cast_if_present<Declarations::GenericParamDecl>(
             id->resolved_decl,
         )
 
@@ -3966,10 +3958,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Associated type `imm` declared by interface `id` or one it derives
     /// (its bases' already-resolved types), or null.
     priv fn _find_assoc(self,
-                        id:             unsafe *Declarations::InterfaceDecl,
+                        id:             *Declarations::InterfaceDecl?,
                         imm:            u32,
                         const spelling: string,
-                        depth:          u32) -> unsafe *Declarations::TypeAliasDecl {
+                        depth:          u32) -> *Declarations::TypeAliasDecl? {
         if id == &null || depth > 32 {
             return &null
         }
@@ -3982,7 +3974,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if r.found() {
             for var k: usize = 0; k < r.cell->size(); ++k {
-                var unsafe *ta = dyn_cast<Declarations::TypeAliasDecl>(
+                var *ta? = dyn_cast_if_present<Declarations::TypeAliasDecl>(
                     r.cell->get(k),
                 )
 
@@ -3993,7 +3985,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 // A derived interface's `type Node = X` is the base's Node
                 // with a default (_redeclares_inherited_assoc): the entity,
                 // and its bounds, are the base's.
-                var unsafe *inh = self._inherited_assoc(ta)
+                var *inh? = self._inherited_assoc(ta)
                 if inh != &null {
                     return inh
                 }
@@ -4013,13 +4005,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            var unsafe *bd = dyn_cast<Declarations::InterfaceDecl>(
+            var *bd? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                 NameLookup::representative(
                     decl_pattern(cast<RecordType>(bt)->decl),
                 ),
             )
 
-            var unsafe *f = self._find_assoc(bd, imm, spelling, depth + 1)
+            var *f? = self._find_assoc(bd, imm, spelling, depth + 1)
             if f != &null {
                 return f
             }
@@ -4030,7 +4022,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// An implicit instantiation M2 has not filled: empty table, empty base
     /// list. Its names live on `instantiated_from` until then.
-    priv fn _is_unfilled_instance(self, d: unsafe *Decl) -> bool {
+    priv fn _is_unfilled_instance(self, d: *Decl) -> bool {
         return MemberLookup::unfilled(d)
     }
 
@@ -4040,13 +4032,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// are diagnosed here and poison `ct`.
     priv fn _foreign_instance_of(self,
                                  ct:  unsafe *ChainType,
-                                 d:   unsafe *Decl,
-                                 seg: unsafe *ChainType::ChainSegment) -> unsafe *Decl {
+                                 d:   *Decl?,
+                                 seg: unsafe *ChainType::ChainSegment) -> *Decl? {
         if d == &null || isa<Declarations::TypeAliasDecl>(d) {
             return &null
         }
 
-        var unsafe *canon = NameLookup::representative(d)
+        var *canon? = NameLookup::representative(d)
         if !MemberLookup::primary_is_imported(canon) {
             return &null
         }
@@ -4088,11 +4080,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// A cell in TYPE position: functions/vars are not types, and two type
     /// decls under one name are a redefinition N already reported. Collapse a
     /// redecl chain to its canonical (definition) link.
-    priv fn _pick_type_candidate(self, r: SemaLookupResult, at: *NamedIdentExpr) -> unsafe *Decl {
-        var best: unsafe *Decl = &null
-        var spec: unsafe *Decl = &null
+    priv fn _pick_type_candidate(self, r: SemaLookupResult, at: *NamedIdentExpr) -> *Decl? {
+        var best: *Decl? = null
+        var spec: *Decl? = null
         for var i: usize = 0; i < r.cell->size(); ++i {
-            var unsafe *d = r.cell->get(i)
+            var *d? = r.cell->get(i)
             if d == &null {
                 continue
             }
@@ -4109,7 +4101,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue // never the answer to a NAME; M1 pairs it with the primary.
             }
 
-            var unsafe *rep = NameLookup::representative(d)
+            var *rep? = NameLookup::representative(d)
             if best == &null {
                 best = rep
                 continue
@@ -4150,16 +4142,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 f"'{nm}' does not name a type",
             ).first(at->range)->note(
                 DiagCode(DiagID::R023N),
-                r.cell->get(0)->range.start,
+                unwrap!(r.cell->get(0))->range.start,
                 f"'{nm}' is declared here, but as a value, not a type",
-            )->child_first(r.cell->get(0)->range)->emit()
+            )->child_first(unwrap!(r.cell->get(0))->range)->emit()
             return &null
         }
 
         return best
     }
 
-    priv fn _is_type_decl(self, d: unsafe *Decl) -> bool {
+    priv fn _is_type_decl(self, d: *Decl) -> bool {
         match d->kind {
             case DeclKind::ClassDecl {
                 return true
@@ -4191,7 +4183,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < r.cell->size(); ++i {
-            if !isa<Declarations::ModuleDecl>(r.cell->get(i)) {
+            if !isa_and_present<Declarations::ModuleDecl>(r.cell->get(i)) {
                 return
             }
         }
@@ -4201,9 +4193,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // one the cell's entry is.
         // Entries of one ring all expand to the same scopes, so a ring is
         // expanded once per cell: the repeat calls were pure re-walks.
-        var heads: [unsafe *Decl]
+        var heads: [*Decl]
         for var i: usize = 0; i < r.cell->size(); ++i {
-            var unsafe *head = unsafe (cast<Declarations::ModuleDecl>(r.cell->get(i))->first_decl() as unsafe *Decl)
+            var *head = unsafe (cast<Declarations::ModuleDecl>(unwrap!(r.cell->get(i)))->first_decl() as *Declarations::ModuleDecl)
             var done = false
             for var j: usize = 0; j < heads.size(); ++j {
                 if heads[j] == head {
@@ -4233,8 +4225,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Set by _in_bases when two bases of the class it was asked about hold
     /// different entities under the name: the entities and the bases they
     /// were found in. Reported by _report_base_ambiguity.
-    priv var _amb_first:       unsafe *Decl = &null
-    priv var _amb_second:      unsafe *Decl = &null
+    priv var _amb_first:       *Decl?       = null
+    priv var _amb_second:      *Decl?       = null
     priv var _amb_first_base:  unsafe *Type = &null
     priv var _amb_second_base: unsafe *Type = &null
 
@@ -4248,7 +4240,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// base the name was found in, at those arguments, so the result is
     /// read through it too. Bounded so a malformed cycle cannot spin.
     priv fn _in_bases(self,
-                      cd:             unsafe *Declarations::ClassDecl,
+                      cd:             *Declarations::ClassDecl,
                       of:             unsafe *Type,
                       simm:           u32,
                       const spelling: string,
@@ -4276,8 +4268,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // A class declared further down the file: its base is resolved
             // here, in the class's own scope, as the walk will find it.
             if self.sc->rstate.type_state(e->base) == ResolveState::Unresolved
-                && !self._foreign(unsafe (cd as unsafe *Decl)) {
-                var saved = self._enter_decl_scope(unsafe (cd as unsafe *Decl))
+                && !self._foreign(unsafe (cd as *Decl)) {
+                var saved = self._enter_decl_scope(unsafe (cd as *Decl))
                 self.dispatch_type(e->base)
                 self._leave_decl_scope(&saved)
             }
@@ -4294,7 +4286,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            var unsafe *bd = cast<RecordType>(bc)->decl
+            var *bd? = cast<RecordType>(bc)->decl
             if bd == &null {
                 continue
             }
@@ -4302,15 +4294,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // An instance of a Kairo generic holds its member types on the
             // body its arguments select; an imported one is clang's to fill.
             MemberLookup::ensure_filled(self.sc, bd)
-            var unsafe *body = bd
-            var unsafe *pat  = decl_instantiated_from(bd)
+            var *body? = bd
+            var *pat?  = decl_instantiated_from(bd)
             if pat != &null
                 && decl_is_instance(bd)
                 && !MemberLookup::primary_is_imported(
                     NameLookup::representative(pat),
                 )
                 && MemberLookup::unfilled(bd) {
-                var unsafe *rb = self.sc->record_body(bc)
+                var *rb? = self.sc->record_body(bc)
                 if rb != &null {
                     body = rb
                 }
@@ -4353,8 +4345,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            var unsafe *a = NameLookup::representative(found.cell->get(0))
-            var unsafe *b = NameLookup::representative(hit.cell->get(0))
+            var *a? = NameLookup::representative(found.cell->get(0))
+            var *b? = NameLookup::representative(hit.cell->get(0))
             if a != b && self._amb_first == &null && !self._same_member_type(a, b) {
                 self._amb_first       = found.cell->get(0)
                 self._amb_second      = hit.cell->get(0)
@@ -4373,7 +4365,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Two member types found through two bases name one type: a typedef
     /// of the other, or two typedefs of the same type (`typedef int T` in
     /// each base), which C++ does not call ambiguous.
-    priv fn _same_member_type(self, a: unsafe *Decl, b: unsafe *Decl) -> bool {
+    priv fn _same_member_type(self, a: *Decl?, b: *Decl?) -> bool {
         var unsafe *ta = self._member_type_of(a)
         var unsafe *tb = self._member_type_of(b)
         if ta != &null && tb != &null {
@@ -4386,13 +4378,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Two imported typedefs of one Kairo type also name one C++ type, when
     /// both come from one header set (whose canonical types are unique).
     /// Unknown counts as the same.
-    priv fn _same_cxx_target(self, a: unsafe *Decl, b: unsafe *Decl) -> bool {
-        if !isa<Declarations::TypeAliasDecl>(a) || !isa<Declarations::TypeAliasDecl>(b) {
+    priv fn _same_cxx_target(self, a: *Decl?, b: *Decl?) -> bool {
+        if !isa_and_present<Declarations::TypeAliasDecl>(a)
+            || !isa_and_present<Declarations::TypeAliasDecl>(b) {
             return true
         }
 
-        var unsafe *da = cast<Declarations::TypeAliasDecl>(a)
-        var unsafe *db = cast<Declarations::TypeAliasDecl>(b)
+        var *da = cast<Declarations::TypeAliasDecl>(unwrap!(a))
+        var *db = cast<Declarations::TypeAliasDecl>(unwrap!(b))
         if da->cxx_target == &null || db->cxx_target == &null || da->origin_set != db->origin_set {
             return true
         }
@@ -4401,7 +4394,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// `t` is the record type of `d`.
-    priv fn _names_record(self, t: unsafe *Type, d: unsafe *Decl) -> bool {
+    priv fn _names_record(self, t: unsafe *Type, d: *Decl?) -> bool {
         if t == &null || !isa<RecordType>(t) || cast<RecordType>(t)->decl == &null {
             return false
         }
@@ -4411,7 +4404,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The canonical type the member type `d` names, or null when it is no
     /// type or does not resolve.
-    priv fn _member_type_of(self, d: unsafe *Decl) -> unsafe *Type {
+    priv fn _member_type_of(self, d: *Decl?) -> unsafe *Type {
         if d == &null {
             return &null
         }
@@ -4473,7 +4466,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return true
     }
 
-    priv fn _scope_of(self, d: unsafe *Decl, at: SourceRange) -> *DeclContext? {
+    priv fn _scope_of(self, d: *Decl?, at: SourceRange) -> *DeclContext? {
         if d == &null {
             return &null
         }
@@ -4491,7 +4484,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return &null
             }
 
-            var unsafe *rd = cast<RecordType>(c)->decl
+            var *rd? = cast<RecordType>(c)->decl
             MemberLookup::ensure_filled(self.sc, rd)
             return NameLookup::context_of(rd)
         }
@@ -4504,8 +4497,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// checking whatever the decl kind demands.
     priv fn _type_of_decl(self,
                           ct:     unsafe *ChainType,
-                          d:      unsafe *Decl,
-                          gowner: unsafe *Decl,
+                          d:      *Decl?,
+                          gowner: *Decl?,
                           seg:    unsafe *ChainType::ChainSegment) -> unsafe *Type {
         if d == &null {
             ct->poison()
@@ -4514,7 +4507,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         /// ### generic parameter
         if isa<Declarations::GenericParamDecl>(d) {
-            var unsafe *gp = cast<Declarations::GenericParamDecl>(d)
+            var *gp = cast<Declarations::GenericParamDecl>(d)
             if !seg->generic_args.is_empty() {
                 var nm = self.sc->ctx->get_spelling(gp->name)
                 self.sc->diag->report(
@@ -4600,8 +4593,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         /// ### alias
         if isa<Declarations::TypeAliasDecl>(d) {
-            var unsafe *td = cast<Declarations::TypeAliasDecl>(d)
-            var        gps = td->generic_params
+            var *td = cast<Declarations::TypeAliasDecl>(d)
+            var gps = td->generic_params
             if gps.size() > 0 {
                 // Generic alias APPLICATION: the aliased body with the
                 // arguments substituted in, so `Mat<i32>` of `type <T> Mat =
@@ -4670,8 +4663,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         /// ### nominal types
-        var unsafe *canon = NameLookup::representative(d)
-        var        gps    = decl_generic_params(canon)
+        var *canon? = NameLookup::representative(d)
+        var gps     = decl_generic_params(canon)
 
         if !self._check_arity(canon, gps, seg, ct) {
             return &null
@@ -4705,7 +4698,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // set is formed as the compiler forms one: canonical, and checked
         // for colliding type ids (PanicSets).
         var psets = PanicSets(self.sc)
-        if psets.is_panic(canon) {
+        if psets.is_panic(unwrap!(canon)) {
             if !self.sc->opts.test_panic_type && !self.sc->g->is_builtin_fid(self.sc->ctx->fid) {
                 var b = self.sc->diag->report(
                     DiagID::SC116E,
@@ -4720,7 +4713,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
                 b.note(
                     DiagCode(DiagID::SC116N),
-                    canon->range.start,
+                    unwrap!(canon)->range.start,
                     "the builtin result type, declared here",
                 )->child_first(canon->range)
                 b.emit()
@@ -4740,12 +4733,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // the explicit spec if one was registered for these args, else the
         // implicit node minted on this first mention. A dependent use keeps
         // the primary (a pattern) and is deferred (#5).
-        var unsafe *inst = canon
+        var *inst? = canon
         if !dep && gps.size() > 0 {
             var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
             if e != &null {
-                inst = e->decl
+                inst = unwrap!(e->decl)
             }
 
             // The null tests first: this runs at every generic mention, and
@@ -4756,7 +4749,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var unsafe *rt = self.sc->types->record(inst, unsafe &args)
-        if psets.is_panic(canon) && !dep {
+        if psets.is_panic(unwrap!(canon)) && !dep {
             psets.note_formed(seg->range, rt)
         }
 
@@ -4769,8 +4762,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// (Substitution::bind_from_record). Both the alias and its
     /// representative own the parameters a redeclared alias's body names.
     priv fn _apply_alias(self,
-                         td:         unsafe *Declarations::TypeAliasDecl,
-                         gps:        FrozenList<unsafe *Declarations::GenericParamDecl>,
+                         td:         *Declarations::TypeAliasDecl,
+                         gps:        FrozenList<*Declarations::GenericParamDecl>,
                          const args: [unsafe *Type],
                          body:       unsafe *Type) -> unsafe *Type {
         if body == &null {
@@ -4778,14 +4771,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var ded    = Deduction(self.sc, &null)
-        var owners = llvm::SmallVector<unsafe *Decl, 2>()
+        var owners = llvm::SmallVector<*Decl, 2>()
         owners.push_back(td)
-        var unsafe *rep = NameLookup::representative(
-            unsafe (td as unsafe *Decl),
-        )
+        var *rep? = NameLookup::representative(unsafe (td as *Decl))
 
         if rep != td {
-            owners.push_back(rep)
+            owners.push_back(unwrap!(rep))
         }
 
         for var o: usize = 0; o < owners.size(); ++o {
@@ -4805,13 +4796,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// _collect_args' job.
     /// GenericArgs::check_arity, poisoning `ct` on a miss.
     priv fn _check_arity(self,
-                         d:   unsafe *Decl,
-                         gps: FrozenList<unsafe *Declarations::GenericParamDecl>,
+                         d:   *Decl?,
+                         gps: FrozenList<*Declarations::GenericParamDecl>,
                          seg: unsafe *ChainType::ChainSegment,
                          ct:  unsafe *ChainType) -> bool {
         var ga = GenericArgs(self.sc)
         if ga.check_arity(
-            d,
+            unwrap!(d),
             decl_name(d, self.sc->ctx),
             gps,
             seg->generic_args.size(),
@@ -4852,8 +4843,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _collect_args(self,
                           seg:     unsafe *ChainType::ChainSegment,
                           ct:      unsafe *ChainType,
-                          primary: unsafe *Decl,
-                          gps:     FrozenList<unsafe *Declarations::GenericParamDecl>,
+                          primary: *Decl?,
+                          gps:     FrozenList<*Declarations::GenericParamDecl>,
                           out:     unsafe *[unsafe *Type]) -> bool {
         if !self._resolve_args(seg, ct) {
             return false
@@ -4861,7 +4852,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if seg->generic_args.size() < gps.size() {
             for var i: usize = 0; i < gps.size(); ++i {
-                var unsafe *gp = gps[i]
+                var *gp = gps[i]
                 if gp != &null && gp->default_type != &null {
                     self._demand_default(gp, primary)
                 }
@@ -4886,8 +4877,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// U = T>`), never in the use site's. A foreign primary's defaults were
     /// resolved by its own TU: read the slot.
     priv fn _demand_default(self,
-                            gp:      unsafe *Declarations::GenericParamDecl,
-                            primary: unsafe *Decl) -> unsafe *Type {
+                            gp:      *Declarations::GenericParamDecl,
+                            primary: *Decl?) -> unsafe *Type {
         var unsafe *t = gp->default_type
         if t == &null {
             return &null
@@ -4901,7 +4892,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return t->canonical
         }
 
-        var saved = self._enter_decl_scope(primary)
+        var saved = self._enter_decl_scope(unwrap!(primary))
         self.dispatch_type(t)
         self._leave_decl_scope(&saved)
         return t->canonical
@@ -4912,9 +4903,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Canonical of what `td` names, expanding through any chain of aliases,
     /// or null. Null + Errored state = diagnosed (cycle or bad target).
     /// Null + Resolved state = the target is dependent.
-    priv fn _expand_alias(self,
-                          td: unsafe *Declarations::TypeAliasDecl,
-                          at: SourceRange) -> unsafe *Type {
+    priv fn _expand_alias(self, td: *Declarations::TypeAliasDecl, at: SourceRange) -> unsafe *Type {
         if self._foreign(td) {
             if td->aliased == &null {
                 return &null
@@ -4996,8 +4985,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // inside module M means M::Inner regardless of who wrote `X`, and the
         // `T` in `class <T> Box { type Elem = T }` is Box's whoever demands
         // Elem first. Self inside an alias body is its ENCLOSING type.
-        var        saved          = self._enter_decl_scope(td)
-        var unsafe *saved_default = self._assoc_default
+        var saved           = self._enter_decl_scope(td)
+        var *saved_default? = self._assoc_default
         if td->is_associated {
             self._assoc_default = td
         }
@@ -5030,7 +5019,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// The C character type `td` is the lang alias of, or COUNT.
-    priv fn _c_character_alias(self, td: unsafe *Decl) -> BuiltinKind {
+    priv fn _c_character_alias(self, td: *Decl) -> BuiltinKind {
         var unsafe *wk = self.sc->well_known
         if wk->get(WellKnownType::CChar) == td {
             return BuiltinKind::CChar
@@ -5099,7 +5088,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Reported at the alias, once, rather than at each use: the use sites are
     /// in other files and the mistake is not theirs, and diagnosing there would
     /// repeat one error per caller.
-    priv fn _check_alias_visibility(self, td: unsafe *Declarations::TypeAliasDecl) {
+    priv fn _check_alias_visibility(self, td: *Declarations::TypeAliasDecl?) {
         if td == &null {
             return
         }
@@ -5117,8 +5106,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var worst:     unsafe *Decl = &null
-        var worst_rank              = alias_rank
+        var worst:     *Decl? = null
+        var worst_rank        = alias_rank
         self._narrowest_in_type(td->aliased, unsafe &worst, unsafe &worst_rank)
         if worst == &null {
             return
@@ -5127,7 +5116,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var anm = self.sc->ctx->get_spelling(td->name)
         var tnm = decl_name(worst, self.sc->ctx)
         var aw  = self._vis_word(td->visibility)
-        var tw  = self._vis_word(worst->visibility)
+        var tw  = self._vis_word(unwrap!(worst)->visibility)
 
         var b = self.sc->diag->report(
             DiagID::R050E,
@@ -5138,9 +5127,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.first(td->range)
         b.note(
             DiagCode(DiagID::R050N),
-            worst->range.start,
+            unwrap!(worst)->range.start,
             f"'{tnm}' is declared {tw} here",
-        )->child_first(worst->range)
+        )->child_first(unwrap!(worst)->range)
         // The narrowing edit is the safe one to offer: widening the target
         // publishes a second entity, which is a decision only its author makes.
         if td->visibility_range().is_valid() {
@@ -5164,7 +5153,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// generic argument hands the target over just as directly.
     priv fn _narrowest_in_type(self,
                                t:          unsafe *Type,
-                               worst:      unsafe *(unsafe *Decl),
+                               worst:      unsafe *(*Decl?),
                                worst_rank: unsafe *i32) {
         if t == &null {
             return
@@ -5273,10 +5262,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    priv fn _consider_vis(self,
-                          d:          unsafe *Decl,
-                          worst:      unsafe *(unsafe *Decl),
-                          worst_rank: unsafe *i32) {
+    priv fn _consider_vis(self, d: *Decl?, worst: unsafe *(*Decl?), worst_rank: unsafe *i32) {
         if d == &null {
             return
         }
@@ -5297,7 +5283,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// One error at the use that closed the loop, one note per link, in the
     /// order the resolver walked them. Every decl on the loop is marked
     /// Errored so no other use of any of them reports again.
-    priv fn _report_alias_cycle(self, td: unsafe *Declarations::TypeAliasDecl, at: SourceRange) {
+    priv fn _report_alias_cycle(self, td: *Declarations::TypeAliasDecl, at: SourceRange) {
         var idx = self.sc->rstate.cycle_index(td)
         var nm  = self.sc->ctx->get_spelling(td->name)
 
@@ -5337,13 +5323,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The field whose type is being resolved, for Compiler/Spec/Eval.md#eval-bindings
     /// (_own_class_constant); null elsewhere.
-    priv var _cur_field: unsafe *Declarations::FieldDecl = &null
+    priv var _cur_field: *Declarations::FieldDecl? = null
     /// Eval fn bodies around the walk: an `eval for` there is a plain loop,
     /// whose binding is no constant.
     priv var _eval_fns: u32 = 0
     /// Bindings of the unrolled `eval for`s around the walk: each copy's
     /// constant (Compiler/Spec/Eval.md#eval-for), usable in a computed value.
-    priv var _ef_binds: [unsafe *Decl]
+    priv var _ef_binds: [*Decl]
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         var pushed = false
@@ -5352,7 +5338,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             && self._eval_fns == 0
             && n->bindings.size() == 1
             && n->bindings[0].decl != &null {
-            self._ef_binds.push(n->bindings[0].decl)
+            self._ef_binds.push(unwrap!(n->bindings[0].decl))
             pushed = true
         }
 
@@ -5368,11 +5354,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
-    fn traverse_field_decl(self,
-                           n: unsafe *Declarations::FieldDecl) -> unsafe *Declarations::FieldDecl {
-        var unsafe *saved = self._cur_field
+    fn traverse_field_decl(self, n: *Declarations::FieldDecl) -> *Declarations::FieldDecl {
+        var *saved? = self._cur_field
         self._cur_field = n
-        var unsafe *r = RecursiveASTVisitor<TypeResolution>::traverse_field_decl(
+        var *r? = RecursiveASTVisitor<TypeResolution>::traverse_field_decl(
             self,
             n,
         )
@@ -5381,8 +5366,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
-    fn traverse_function_decl(self,
-                              n: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         if n == &null {
             return n
         }
@@ -5397,7 +5381,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 self._ool_lexical = lex
             }
         } else {
-            self.cur_dc = unsafe (n as *Declarations::FunctionDecl)
+            self.cur_dc = n
         }
 
         // An out-of-line method's Self is the class it was written FOR.
@@ -5437,7 +5421,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self._eval_fns += 1
         }
 
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_function_decl(
             self,
             n,
         )
@@ -5482,10 +5466,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// ### Returns
     /// the scope to hand _leave_record.
     priv fn _enter_record(self,
-                          n:    unsafe *Decl,
+                          n:    *Decl,
                           dc:   *DeclContext,
                           kind: Declarations::SpecKind,
-                          gps:  FrozenList<unsafe *Declarations::GenericParamDecl>,
+                          gps:  FrozenList<*Declarations::GenericParamDecl>,
                           args: FrozenList<unsafe *Type>) -> *DeclContext? {
         var *saved? = self.cur_dc
         self.cur_dc = dc
@@ -5498,8 +5482,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Leave record `n`, entered with _enter_record, after its body was
     /// walked.
     priv fn _leave_record(self,
-                          n:     unsafe *Decl,
-                          gps:   FrozenList<unsafe *Declarations::GenericParamDecl>,
+                          n:     *Decl,
+                          gps:   FrozenList<*Declarations::GenericParamDecl>,
                           args:  FrozenList<unsafe *Type>,
                           saved: *DeclContext?) {
         self._refine_spec_kind(n, gps, args)
@@ -5518,21 +5502,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self.cur_dc = saved
     }
 
-    fn traverse_class_decl(self,
-                           n: unsafe *Declarations::ClassDecl) -> unsafe *Declarations::ClassDecl {
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self._enter_record(
             n,
-            unsafe (n as *Declarations::ClassDecl),
+            n,
             n->spec_kind,
             n->generic_params,
             n->spec_args,
         )
 
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_class_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_class_decl(
             self,
             n,
         )
@@ -5541,21 +5524,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return out
     }
 
-    fn traverse_struct_decl(self,
-                            n: unsafe *Declarations::StructDecl) -> unsafe *Declarations::StructDecl {
+    fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self._enter_record(
             n,
-            unsafe (n as *Declarations::StructDecl),
+            n,
             n->spec_kind,
             n->generic_params,
             n->spec_args,
         )
 
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_struct_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_struct_decl(
             self,
             n,
         )
@@ -5564,21 +5546,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return out
     }
 
-    fn traverse_union_decl(self,
-                           n: unsafe *Declarations::UnionDecl) -> unsafe *Declarations::UnionDecl {
+    fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self._enter_record(
             n,
-            unsafe (n as *Declarations::UnionDecl),
+            n,
             n->spec_kind,
             n->generic_params,
             n->spec_args,
         )
 
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_union_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_union_decl(
             self,
             n,
         )
@@ -5588,16 +5569,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_interface_decl(self,
-                               n: unsafe *Declarations::InterfaceDecl) -> unsafe *Declarations::InterfaceDecl {
+                               n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self.cur_dc
-        self.cur_dc = unsafe (n as *Declarations::InterfaceDecl)
+        self.cur_dc = n
         self._selfs.push(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_interface_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_interface_decl(
             self,
             n,
         )
@@ -5608,17 +5589,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return out
     }
 
-    fn traverse_enum_decl(self,
-                          n: unsafe *Declarations::EnumDecl) -> unsafe *Declarations::EnumDecl {
+    fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self.cur_dc
-        self.cur_dc = unsafe (n as *Declarations::EnumDecl)
+        self.cur_dc = n
         self._selfs.push(self._self_record(NameLookup::representative(n)))
         self._push_frame(NameLookup::representative(n), n->generic_params)
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_enum_decl(
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_enum_decl(
             self,
             n,
         )
@@ -5634,7 +5614,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `extend Foo<T> { }`: the target is resolved FIRST, in the enclosing
     /// scope (its own params in frame), and then becomes Self for the body.
     fn traverse_extension_decl(self,
-                               n: unsafe *Declarations::ExtensionDecl) -> unsafe *Declarations::ExtensionDecl {
+                               n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
         if n == &null {
             return n
         }
@@ -5660,8 +5640,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
-        self.cur_dc = unsafe (n as *Declarations::ExtensionDecl?)
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_extension_decl(
+        self.cur_dc = n
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_extension_decl(
             self,
             n,
         )
@@ -5689,7 +5669,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     ///     is a raw memory overlay with no behavior (unions.mdx, No Extends).
     /// A nullable of anything else is an ordinary target (`extend i32?`,
     /// `extend <T> [T]?`). A nullable POINTER is still a pointer.
-    priv fn _reject_unextendable_target(self, n: unsafe *Declarations::ExtensionDecl) {
+    priv fn _reject_unextendable_target(self, n: *Declarations::ExtensionDecl) {
         var unsafe *t = n->target
         if t == &null || t->canonical == &null || n->is_poisoned() {
             return
@@ -5753,7 +5733,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d != &null && decl_is_instance(d) {
             d = decl_instantiated_from(d)
         }
@@ -5773,9 +5753,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `==` / `!=` / `===` / `??` compare nullables natively, `<=>` would
     /// need its derived relationals, and a unary or compound operator is
     /// typed on paths that still read the value. `inner` is T, canonical.
-    priv fn _reject_nullable_operators(self,
-                                       n:     unsafe *Declarations::ExtensionDecl,
-                                       inner: unsafe *Type) {
+    priv fn _reject_nullable_operators(self, n: *Declarations::ExtensionDecl, inner: unsafe *Type) {
         // A record the program declares, in a non-generic block: a generic
         // one (`extend <T> Box<T>?`) is not deduced on this path (SC063E
         // "not an instance this extension applies to"), and on a library
@@ -5791,7 +5769,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             && (!tu.is_slice(inner))
             && !tu.is_string(inner)
         for var i: usize = 0; i < n->methods.size(); ++i {
-            var unsafe *f = n->methods[i]
+            var *f = n->methods[i]
             if f == &null || !f->is_operator || f->is_implicit {
                 continue
             }
@@ -5816,7 +5794,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// receiver: one operand besides `self`, and a kind whose operands
     /// type_binary reads as values (OperatorTyping::_reads_operands, less
     /// `<=>`, `&&` and `||`, which are not overloadable).
-    priv fn _nullable_binary_op(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    priv fn _nullable_binary_op(self, f: *Declarations::FunctionDecl) -> bool {
         if OperatorFacts::arity(f) != 1 {
             return false
         }
@@ -5849,7 +5827,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// deduction, and a generic static scope in codegen; until then the
     /// block itself is the error, which names the concrete form that works
     /// (extends.mdx: "a generic `[T; N]` extension ... not supported yet").
-    priv fn _reject_generic_array_target(self, n: unsafe *Declarations::ExtensionDecl) {
+    priv fn _reject_generic_array_target(self, n: *Declarations::ExtensionDecl) {
         var unsafe *t = n->target
         if t == &null
             || t->canonical == &null
@@ -5878,23 +5856,22 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// TU's T already ran, so its Type nodes are READ, never dispatched:
     /// re-dispatching consults a per-TU memo that says "unresolved", re-runs
     /// lookups from the wrong TU, and reports foreign errors into this sink.
-    priv fn _foreign(self, d: unsafe *Decl) -> bool {
+    priv fn _foreign(self, d: *Decl?) -> bool {
         var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
 
-    fn traverse_module_decl(self,
-                            n: unsafe *Declarations::ModuleDecl) -> unsafe *Declarations::ModuleDecl {
+    fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
         if n == &null {
             return n
         }
 
         var *saved? = self.cur_dc
         if !n->is_anonymous {
-            self.cur_dc = unsafe (n as *Declarations::ModuleDecl?)
+            self.cur_dc = n
         }
 
-        var unsafe *out = RecursiveASTVisitor<TypeResolution>::traverse_module_decl(
+        var *out? = RecursiveASTVisitor<TypeResolution>::traverse_module_decl(
             self,
             n,
         )
@@ -5906,7 +5883,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Route the whole-TU walk through the same demand path a use would take,
     /// so the alias's state is consistent however it is first reached.
     fn traverse_type_alias_decl(self,
-                                n: unsafe *Declarations::TypeAliasDecl) -> unsafe *Declarations::TypeAliasDecl {
+                                n: *Declarations::TypeAliasDecl) -> *Declarations::TypeAliasDecl {
         if n == &null {
             return n
         }
@@ -5938,9 +5915,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// ## frame helpers
 
-    priv fn _push_frame(self,
-                        owner:  unsafe *Decl,
-                        params: FrozenList<unsafe *Declarations::GenericParamDecl>) {
+    priv fn _push_frame(self, owner: *Decl?, params: FrozenList<*Declarations::GenericParamDecl>) {
         var fr = GenericFrame()
         fr.owner  = owner
         fr.params = params
@@ -5958,7 +5933,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < params.size(); ++i {
-            var unsafe *gp = params[i]
+            var *gp = params[i]
             if gp == &null {
                 continue
             }
@@ -5999,7 +5974,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// would lose `fn f() { struct S { } type A = S }`; and a local decl can
     /// only be demanded from inside its own function, where the stack is
     /// already the right one. For any other decl it is cleared.
-    priv fn _enter_decl_scope(self, d: unsafe *Decl) -> SavedDeclScope {
+    priv fn _enter_decl_scope(self, d: *Decl) -> SavedDeclScope {
         var saved = SavedDeclScope()
         saved.cur_dc = self.cur_dc
         saved.frames = self.frames.copy()
@@ -6027,15 +6002,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._selfs.clear()
 
         // Innermost first; pushed reversed below.
-        var owners: [unsafe *Decl]
-        var local                  = false
-        var *c?                    = home
+        var owners: [*Decl]
+        var local           = false
+        var *c?             = home
         while c != &null {
             if c->is_translation_unit() || c->dc_kind == DeclContextKind::Module {
                 break
             }
 
-            var unsafe *o = c->owner_decl()
+            var *o? = c->owner_decl()
             if c->is_type_scope() || c->is_function() {
                 if o != &null {
                     owners.push(o)
@@ -6056,8 +6031,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // The same values the walk's traverse_* push, from the same helpers.
         var n = owners.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *o   = owners[n - 1 - i]
-            var unsafe *rep = NameLookup::representative(o)
+            var *o    = owners[n - 1 - i]
+            var *rep? = NameLookup::representative(o)
             self._push_frame(rep, decl_generic_params(o))
             if !isa<Declarations::FunctionDecl>(o) {
                 var unsafe *st = self._self_of_scope(rep)
@@ -6084,10 +6059,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// # Receiver synthesis
 
-    priv fn _synthesize_receiver(self, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _synthesize_receiver(self, f: *Declarations::FunctionDecl) {
         var unsafe *owner = self._current_self()
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -6138,7 +6113,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     priv fn _premark_primary_spec_args(self,
                                        kind: Declarations::SpecKind,
-                                       gps:  FrozenList<unsafe *Declarations::GenericParamDecl>,
+                                       gps:  FrozenList<*Declarations::GenericParamDecl>,
                                        args: FrozenList<unsafe *Type>) {
         if kind != Declarations::SpecKind::Primary {
             return
@@ -6165,8 +6140,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// stays Primary; any arg bound to a concrete type -> Explicit. This is
     /// the name-resolution fact the parser deferred to sema (#68).
     priv fn _refine_spec_kind(self,
-                              d:    unsafe *Decl,
-                              gps:  FrozenList<unsafe *Declarations::GenericParamDecl>,
+                              d:    *Decl,
+                              gps:  FrozenList<*Declarations::GenericParamDecl>,
                               args: FrozenList<unsafe *Type>) {
         var kind = decl_spec_kind(d)
         if kind != Declarations::SpecKind::Primary {
@@ -6195,7 +6170,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            if !isa<Declarations::GenericParamDecl>(seg->resolved_decl) {
+            if !isa_and_present<Declarations::GenericParamDecl>(
+                seg->resolved_decl,
+            ) {
                 concrete = true
                 break
             }
@@ -6212,9 +6189,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// declaration `@open enum E derives u8` and the definition are one
     /// enum, and whichever decl a reader reaches must answer alike. Every
     /// link is visited, so the last visit leaves the whole ring agreed.
-    priv fn _merge_enum_open(self, n: unsafe *Declarations::EnumDecl) {
-        var links: [unsafe *Decl]
-        NameLookup::collect_chain(unsafe (n as unsafe *Decl), &links)
+    priv fn _merge_enum_open(self, n: *Declarations::EnumDecl) {
+        var links: [*Decl]
+        NameLookup::collect_chain(unsafe (n as *Decl), &links)
         var any = false
         for var i: usize = 0; i < links.size(); ++i {
             if cast<Declarations::EnumDecl>(links[i])->is_open {
@@ -6263,7 +6240,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    priv fn _check_enum_underlying(self, n: unsafe *Declarations::EnumDecl) {
+    priv fn _check_enum_underlying(self, n: *Declarations::EnumDecl) {
         if n->underlying == &null {
             return
         }
@@ -6296,7 +6273,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// tags are the variant positions `0..N-1`: a type with fewer than N
     /// non-negative values cannot hold them. A plain enum's values are
     /// checked as literals of the type instead (LiteralTyping).
-    priv fn _check_adt_tag_fits(self, n: unsafe *Declarations::EnumDecl, bi: *BuiltinInfo) {
+    priv fn _check_adt_tag_fits(self, n: *Declarations::EnumDecl, bi: *BuiltinInfo) {
         var bits = bi->bits
         if bi->is_signed() && bits > 0 {
             bits = bits - 1
@@ -6322,7 +6299,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.first(n->underlying->range, f"holds {cap} tag values")
         b.note(
             n->name.range.start,
-            f"'{decl_name((unsafe (n as unsafe *Decl)), self.sc->ctx)}' declares {count} variants, tagged 0 to {count - 1}",
+            f"'{decl_name((unsafe (n as *Decl)), self.sc->ctx)}' declares {count} variants, tagged 0 to {count - 1}",
         )
 
         b.fix(n->underlying->range, want, f"declare it 'derives {want}'")
@@ -6346,7 +6323,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _lookup_in_selfs(self, imm: u32, const spelling: string) -> SemaLookupResult {
         var n = self._selfs.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *d = self._self_decl_of(self._selfs[n - 1 - i])
+            var *d? = self._self_decl_of(self._selfs[n - 1 - i])
             if d == &null { // `extend i32`: no scope to look in.
                 continue
             }
@@ -6354,7 +6331,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             MemberLookup::ensure_filled(self.sc, d)
             // An unfilled instance, or a dependent `Store<*P>` (a partial's
             // own Self, `extend <P> Store<*P>`): the body the args select.
-            var unsafe *b = self.sc->record_body(self._selfs[n - 1 - i])
+            var *b? = self.sc->record_body(self._selfs[n - 1 - i])
             if b != &null {
                 d = b
             }
@@ -6378,14 +6355,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return SemaLookupResult::not_found()
     }
 
-    priv fn _lookup_local_type(self, imm: u32) -> unsafe *Decl {
+    priv fn _lookup_local_type(self, imm: u32) -> *Decl? {
         if imm == u32::MAX {
             return &null
         }
 
         var n = self.ltypes.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *d = self.ltypes[n - 1 - i].find(imm)
+            var *d? = self.ltypes[n - 1 - i].find(imm)
             if d != &null {
                 return d
             }
@@ -6396,7 +6373,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The name a type declaration written at statement scope is found
     /// by; u32::MAX for any other kind.
-    priv fn _local_type_imm(self, d: unsafe *Decl) -> u32 {
+    priv fn _local_type_imm(self, d: *Decl) -> u32 {
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)
@@ -6429,7 +6406,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self.ltypes[self.ltypes.size() - 1].declare(imm, n->decl)
         }
 
-        n->decl = self.dyn()->dispatch_decl(n->decl)
+        n->decl = unwrap!(self.dyn()->dispatch_decl(n->decl))
         return n
     }
 
@@ -6465,7 +6442,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var type_body = dc->is_type_scope()
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -6476,12 +6453,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             for_each_unwrapped_decl(
                 d,
-                fn (x: unsafe *Decl) { self._register_spec_decl(x) },
+                fn (x: *Decl) { self._register_spec_decl(x) },
             )
         }
     }
 
-    priv fn _register_spec_decl(self, d: unsafe *Decl) {
+    priv fn _register_spec_decl(self, d: *Decl) {
         if isa<Declarations::ModuleDecl>(d) {
             self._register_specs_in(NameLookup::context_of(d))
             return
@@ -6509,7 +6486,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Idempotent: `instantiated_from` doubles as the done-mark, so the
     /// position warning below fires once per specialization however many
     /// times registration is attempted.
-    priv fn _register_type_spec(self, d: unsafe *Decl) {
+    priv fn _register_type_spec(self, d: *Decl) {
         if d->is_poisoned() {
             return
         }
@@ -6519,7 +6496,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._warn_if_local_spec(d)
-        var unsafe *primary = self._primary_of_spec(d)
+        var *primary? = self._primary_of_spec(d)
         if primary == &null {
             d->poison()
             return
@@ -6650,9 +6627,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 f"explicit specialization of '{nm}' after it was already instantiated with these arguments",
             ).first(d->range)->note(
                 DiagCode(DiagID::R043N),
-                e->decl->range.start,
+                unwrap!(e->decl)->range.start,
                 "first instantiated here; a specialization must precede every use of it",
-            )->child_first(e->decl->range)->emit()
+            )->child_first(unwrap!(e->decl)->range)->emit()
             d->poison()
             return
         }
@@ -6664,15 +6641,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 f"explicit specialization of '{nm}' redeclared in a different file",
             ).first(d->range)->note(
                 DiagCode(DiagID::R044N),
-                e->decl->range.start,
+                unwrap!(e->decl)->range.start,
                 previously_declared_here(),
-            )->child_first(e->decl->range)->emit()
+            )->child_first(unwrap!(e->decl)->range)->emit()
             d->poison()
             return
         }
 
         // Same file, same args, second explicit spec: fwd + def, or a redefinition.
-        self._link_spec(e, e->decl, d)
+        self._link_spec(e, unwrap!(e->decl), d)
     }
 
     /// An explicit specialization written inside a function, closure, or
@@ -6692,7 +6669,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// because the same late-registration block is duplicated in
     /// traverse_struct_decl and traverse_union_decl; one call site here
     /// covers all three.
-    priv fn _warn_if_local_spec(self, d: unsafe *Decl) {
+    priv fn _warn_if_local_spec(self, d: *Decl) {
         var *dc? = d->lexical_dc
         if dc == &null {
             return
@@ -6757,7 +6734,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// `struct <P> X<*P> requires P impl I`: a partial selected by a
     /// conformance, which the registry does not decide (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
-    priv fn _requires_partial_unsupported(self, d: unsafe *Decl) {
+    priv fn _requires_partial_unsupported(self, d: *Decl) {
         var *rc? = decl_requires_clause(d)
         var b = self.sc->diag->report(
             DiagID::SC116E,
@@ -6824,7 +6801,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.first(at)
         b.note(
             DiagCode(DiagID::SC158N),
-            e->undecided->range.start,
+            unwrap!(e->undecided)->range.start,
             "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them",
         )
 
@@ -6847,13 +6824,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.first(at)
         b.note(
             DiagCode(DiagID::SC157N),
-            e->ambiguous_a->range.start,
+            unwrap!(e->ambiguous_a)->range.start,
             "matches this partial specialization",
         )
 
         b.note(
             DiagCode(DiagID::SC157N),
-            e->ambiguous_b->range.start,
+            unwrap!(e->ambiguous_b)->range.start,
             "and this one, and neither is more specialized than the other",
         )
 
@@ -6862,7 +6839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The primary this spec specializes: same name, same kind, not itself a
     /// spec, visible from the spec's scope. Sole home of "no primary".
-    priv fn _primary_of_spec(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _primary_of_spec(self, d: *Decl) -> *Decl? {
         var *scope? = d->semantic_dc
         var imm     = self._decl_name_imm(d)
         if scope == &null || imm == u32::MAX {
@@ -6890,7 +6867,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if r.found() {
             for var i: usize = 0; i < r.cell->size(); ++i {
-                var unsafe *c = r.cell->get(i)
+                var *c? = r.cell->get(i)
                 if c == &null || c->kind != d->kind {
                     continue
                 }
@@ -6923,9 +6900,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// the definition, or at the first declaration when none defines. True
     /// when both define.
     // TODO(DUCK-GENERIC): T uses canonical_decl, definition, first_decl, is_this_definition, retarget_canonical, set_prev.
-    priv static fn <T: type> _link_spec_pair(a: unsafe *T, b: unsafe *T) -> bool {
+    priv static fn <T: type> _link_spec_pair(a: *T, b: *T) -> bool {
         if a->canonical_decl() != b->canonical_decl() {
-            b->set_prev(a)
+            b->set_prev(unsafe (a as unsafe *T))
         }
 
         var        both = a->is_this_definition && b->is_this_definition
@@ -6938,7 +6915,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// fwd-declared spec + its definition. Both define -> redefinition.
-    priv fn _link_spec(self, e: *InstanceEntry, prev: unsafe *Decl, cur: unsafe *Decl) {
+    priv fn _link_spec(self, e: *InstanceEntry, prev: *Decl, cur: *Decl) {
         var both = false
         if isa<Declarations::ClassDecl>(prev) {
             both = TypeResolution::_link_spec_pair<Declarations::ClassDecl>(
@@ -6983,7 +6960,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The name a specialization's primary is looked up by: a record's,
     /// an enum's or an interface's; u32::MAX for any other kind.
-    priv fn _decl_name_imm(self, d: unsafe *Decl) -> u32 {
+    priv fn _decl_name_imm(self, d: *Decl) -> u32 {
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d)

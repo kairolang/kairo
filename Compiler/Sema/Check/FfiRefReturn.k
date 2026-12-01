@@ -70,6 +70,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -191,8 +192,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         return true
     }
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
-        if n == &null || decl_is_imported(unsafe (n as unsafe *Decl)) {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
+        if n == &null || decl_is_imported(unsafe (n as *Decl)) {
             return true
         }
 
@@ -213,7 +214,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return true
         }
 
-        var nm = self._tu.decl_name(unsafe (n as unsafe *Decl))
+        var nm = self._tu.decl_name(unsafe (n as *Decl))
         var b = self.sc->diag->report(
             DiagID::SC293E,
             rt->range.start,
@@ -232,8 +233,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
     /// Empty when `n` is a place a reference return may be defined; else
     /// why not, worded for the message.
-    priv fn _illegal_owner(self, n: unsafe *FunctionDecl) -> string {
-        if decl_generic_params(unsafe (n as unsafe *Decl)).size() > 0 {
+    priv fn _illegal_owner(self, n: *FunctionDecl) -> string {
+        if decl_generic_params(unsafe (n as *Decl)).size() > 0 {
             return "a generic definition cannot spell a C++ reference return yet"
         }
 
@@ -241,7 +242,9 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         // declaration (RedeclMerge linked it there).
         if n->is_out_of_line() {
             var unsafe *first = n->first_decl()
-            if first != &null && first != n && decl_is_imported(unsafe (first as unsafe *Decl)) {
+            if first != &null
+                && (first as usize) != (n as usize)
+                && decl_is_imported(unsafe (first as *FunctionDecl)) {
                 var *owner? = first->semantic_dc
                 if owner != &null
                     && owner->dc_owner != &null
@@ -255,22 +258,22 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return "it defines a function Kairo declares, not one C++ declares"
         }
 
-        var *dc?                   = n->semantic_dc
-        var cd:  unsafe *ClassDecl = &null
+        var *dc?             = n->semantic_dc
+        var cd:  *ClassDecl? = null
         if dc != &null && dc->dc_owner != &null {
-            cd = dyn_cast<ClassDecl>(dc->dc_owner)
+            cd = dyn_cast_if_present<ClassDecl>(dc->dc_owner)
         }
 
         if cd == &null || (!n->is_method()) {
             return "it is declared in Kairo, not C++"
         }
 
-        if decl_generic_params(unsafe (cd as unsafe *Decl)).size() > 0 {
+        if decl_generic_params(unsafe (cd as *Decl)).size() > 0 {
             return "a method of a generic class cannot spell a C++ reference return yet"
         }
 
-        var unsafe *base = panic_overridden(unsafe &self._tu, cd, n)
-        if base == &null || !decl_is_imported(unsafe (base as unsafe *Decl)) {
+        var *base? = panic_overridden(unsafe &self._tu, cd, n)
+        if base == &null || !decl_is_imported(unsafe (base as *Decl)) {
             return "it overrides no C++ virtual method"
         }
 
@@ -301,8 +304,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// returns: clang would reject the pair anyway, with a message that
     /// names C++ types and no fix. A reference on either side must match
     /// exactly; any other return as _plain_return_agrees says.
-    fn visit_class_decl(self, cd: unsafe *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as unsafe *Decl)) {
+    fn visit_class_decl(self, cd: *ClassDecl) -> bool {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
             return true
         }
 
@@ -311,17 +314,17 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || m->is_poisoned() || (!m->is_method()) {
                 continue
             }
 
-            var unsafe *base = panic_overridden(unsafe &self._tu, cd, m)
+            var *base? = panic_overridden(unsafe &self._tu, cd, m)
             if base == &null {
                 continue
             }
 
-            if decl_is_imported(unsafe (base as unsafe *Decl)) {
+            if decl_is_imported(unsafe (base as *Decl)) {
                 self._check_override_return(m, base)
             } else {
                 self._check_kairo_override_return(m, base)
@@ -363,7 +366,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         return false
     }
 
-    priv fn _check_override_return(self, m: unsafe *FunctionDecl, base: unsafe *FunctionDecl) {
+    priv fn _check_override_return(self, m: *FunctionDecl, base: *FunctionDecl) {
         if base->return_type == &null || base->return_type->canonical == &null {
             return
         }
@@ -397,7 +400,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return
         }
 
-        var nm   = self._tu.decl_name(unsafe (m as unsafe *Decl))
+        var nm   = self._tu.decl_name(unsafe (m as *Decl))
         var want = self._tu.return_fix(m->return_type, bc)
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
         if m->return_type != &null && m->return_type->range.is_valid() {
@@ -434,7 +437,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// when `m` has none.
     priv fn _return_fixit(self,
                           b:          *DiagBuilder,
-                          m:          unsafe *FunctionDecl,
+                          m:          *FunctionDecl,
                           bc:         unsafe *Type,
                           const want: string,
                           const why:  string) {
@@ -522,9 +525,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         return mpu == bpu || Substitution(self.sc).derives_from(mpu, bpu)
     }
 
-    priv fn _check_kairo_override_return(self,
-                                         m:    unsafe *FunctionDecl,
-                                         base: unsafe *FunctionDecl) {
+    priv fn _check_kairo_override_return(self, m: *FunctionDecl, base: *FunctionDecl) {
         // `base` has `m`'s `self` constness: the base walk compares it
         // (overridden_at), since a `const self` beside a plain-`self`
         // virtual is another method (classes-inheritance.mdx).
@@ -548,7 +549,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return
         }
 
-        var nm   = self._tu.decl_name(unsafe (m as unsafe *Decl))
+        var nm   = self._tu.decl_name(unsafe (m as *Decl))
         var want = if (bc != &null) => (self._tu.return_str(bc)) else => "void"
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
         if m->return_type != &null && m->return_type->range.is_valid() {
@@ -592,7 +593,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 /// down to its root through the steps that stay inside one object (`.`,
 /// `[i]` on a value, parentheses); a step through a pointer or a
 /// reference leaves it.
-pub fn ref_return_local_root(e: *Expr?) -> unsafe *Decl {
+pub fn ref_return_local_root(e: *Expr?) -> *Decl? {
     var *x? = e
     while x != &null {
         if isa<ParenExpr>(x) {
@@ -649,12 +650,12 @@ fn reaches_out(t: unsafe *Type) -> bool {
 
 /// `d` when it is storage that ends with the call: a local (not
 /// `static` or `thread`) variable, or a by-value parameter other than `self`.
-fn local_storage(d: unsafe *Decl) -> unsafe *Decl {
+fn local_storage(d: *Decl?) -> *Decl? {
     if d == &null {
         return &null
     }
 
-    var unsafe *p = dyn_cast<ParamDecl>(d)
+    var *p? = dyn_cast<ParamDecl>(d)
     if p != &null {
         if p->is_self || p->mode != ParamMode::Value || reaches_out(p->type_) {
             return &null
@@ -678,7 +679,7 @@ fn local_storage(d: unsafe *Decl) -> unsafe *Decl {
 /// to nothing, which C++ only warns about.
 pub fn check_ref_return_value(sc:       *SemaContext,
                               n:        *ReturnStmt?,
-                              fd:       unsafe *FunctionDecl,
+                              fd:       *FunctionDecl?,
                               declared: unsafe *Type) {
     if n == &null || n->value == &null || fd == &null || (!is_ffi_ref_spelled(fd->return_type)) {
         return
@@ -713,7 +714,7 @@ pub fn check_ref_return_value(sc:       *SemaContext,
         return
     }
 
-    var unsafe *loc = ref_return_local_root(v)
+    var *loc? = ref_return_local_root(v)
     if loc == &null {
         return
     }

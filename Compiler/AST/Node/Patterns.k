@@ -105,7 +105,7 @@ pub class BindingPattern derives AstPattern {
     /// Filled by PatternParse so the binder always has a Decl for uses in the
     /// arm body to bind to; see Statements.k Binding::decl for the rationale.
     /// Not in any symbol table (locals are excluded by design).
-    pub var decl: unsafe *Decl = &null ///< always a VariableDecl; see Binding::decl.
+    pub var decl: *Decl? = null ///< always a VariableDecl; see Binding::decl.
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,

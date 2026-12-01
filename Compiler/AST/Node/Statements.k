@@ -102,7 +102,7 @@ pub struct Binding {
     /// NOT in any symbol table and NOT reachable from dc_decls: locals are
     /// excluded from tables by design, and the RAV does not dispatch it
     /// (which would double-declare it).
-    pub var decl: unsafe *VariableDecl = &null
+    pub var decl: *VariableDecl? = null
 }
 
 ///
@@ -120,7 +120,7 @@ pub struct CatchArm {
     pub var range:   SourceRange
     /// Declaration introduced by `binding`; see Binding::decl. Null when the
     /// arm binds no name.
-    pub var decl: unsafe *Decl = &null
+    pub var decl: *Decl? = null
     /// Its type is not in the `try` body's set: the arm never runs, and
     /// PanicLowering emits no tag compare for it (Compiler/Spec/Panic.md#try-and-arms). A C++
     /// exception arm (its type is not in the set and is a C++ type) is
@@ -304,9 +304,9 @@ pub class ExpressionStmt derives Stmt {
 ///  Wraps a declaration appearing inside a function body.
 ///
 pub class DeclStmt derives Stmt {
-    pub var decl: unsafe *Decl
+    pub var decl: *Decl
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, decl: unsafe *Decl) -> *DeclStmt {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, decl: *Decl) -> *DeclStmt {
         var *node = unsafe (ctx->alloc<DeclStmt>() as *DeclStmt)
         node->kind  = StmtKind::DeclStmt
         node->range = range
@@ -466,7 +466,7 @@ pub class PanicStmt derives Stmt {
     /// forwards word 0 as it is instead of writing a new site. The arm's
     /// binding decl; null for a fresh panic. One writer:
     /// PanicEffectChecking.
-    pub var repanic: unsafe *Decl = &null
+    pub var repanic: *Decl? = null
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, payload: *Expr) -> *PanicStmt {
         var *node = unsafe (ctx->alloc<PanicStmt>() as *PanicStmt)
@@ -1028,7 +1028,7 @@ pub class RangedForStmt derives Stmt {
     pub var ev_hi:     *Expr?
     pub var ev_incl:   bool
     pub var iter_kind: IterKind        = IterKind::None
-    pub var iter_op:   unsafe *Decl    = &null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
+    pub var iter_op:   *Decl?          = null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
     pub var iter_elem: unsafe *Type    = &null ///< the element type, canonical and unqualified.
     pub var iter_inst: *InstanceEntry? = null ///< User: a generic `op in`'s instance (an extension's on `[T]`), as CallExpr::instance.
     /// User: the binder rule of the selected `op in`. Pointer and
@@ -1040,16 +1040,16 @@ pub class RangedForStmt derives Stmt {
     /// StmtTyping), not the address of its slot.
     pub var binds_yielded_ptr: bool = false
     // Cxx only.
-    pub var cxx_begin_fn:   unsafe *Decl         = &null ///< `begin`, a member or (cxx_free) a free function.
-    pub var cxx_end_fn:     unsafe *Decl         = &null
-    pub var cxx_free:       bool                 = false ///< begin/end are free functions found by ADL: `begin(r)`.
-    pub var cxx_begin_inst: *InstanceEntry?      = null ///< a generic free begin's instance, as CallExpr::instance.
-    pub var cxx_end_inst:   *InstanceEntry?      = null
-    pub var cxx_it:         unsafe *VariableDecl = &null ///< `__it`, of begin's type; init left to IterLowering.
-    pub var cxx_end:        unsafe *VariableDecl = &null ///< `__end`, of end's type (a sentinel may differ).
-    pub var cxx_cond:       *Expr?               = null ///< `__it != __end`, typed.
-    pub var cxx_deref:      *Expr?               = null ///< `*__it`, typed: the element place.
-    pub var cxx_next:       *Expr?               = null ///< `++__it`, typed.
+    pub var cxx_begin_fn:   *Decl?          = null ///< `begin`, a member or (cxx_free) a free function.
+    pub var cxx_end_fn:     *Decl?          = null
+    pub var cxx_free:       bool            = false ///< begin/end are free functions found by ADL: `begin(r)`.
+    pub var cxx_begin_inst: *InstanceEntry? = null ///< a generic free begin's instance, as CallExpr::instance.
+    pub var cxx_end_inst:   *InstanceEntry? = null
+    pub var cxx_it:         *VariableDecl?  = null ///< `__it`, of begin's type; init left to IterLowering.
+    pub var cxx_end:        *VariableDecl?  = null ///< `__end`, of end's type (a sentinel may differ).
+    pub var cxx_cond:       *Expr?          = null ///< `__it != __end`, typed.
+    pub var cxx_deref:      *Expr?          = null ///< `*__it`, typed: the element place.
+    pub var cxx_next:       *Expr?          = null ///< `++__it`, typed.
     /// The iterable is an imported C++ template instance over the generic's
     /// own parameter (`cxx::std::vector<T>`): its begin()/end() are C++'s to
     /// pick per instance, as any member call on it is, so EmitIR spells a C++
@@ -1571,7 +1571,7 @@ pub class InlineBlockStmt derives Stmt {
 ///  own stmt/decl nodes with `is_eval = true`, NOT by this kind.
 ///
 pub class EvalBlockStmt derives Stmt {
-    pub var body: FrozenList<unsafe *Decl>
+    pub var body: FrozenList<*Decl>
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *EvalBlockStmt {
         var *node = unsafe (ctx->alloc<EvalBlockStmt>() as *EvalBlockStmt)

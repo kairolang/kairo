@@ -55,6 +55,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -97,7 +98,7 @@ extend Speller {
     /// # Decl facts
 
     /// THE visibility read. One line to fix if the mixin spells it otherwise.
-    static fn vis_of(d: unsafe *Decl) -> u8 {
+    static fn vis_of(d: *Decl?) -> u8 {
         if d == &null {
             return VIS_NONE()
         }
@@ -128,7 +129,7 @@ extend Speller {
     ///   - `internal`, which is module-wide like `pub` to C++.
     ///
     /// A member the compiler made keeps the access it was made with.
-    fn cxx_vis(self, d: unsafe *Decl) -> u8 {
+    fn cxx_vis(self, d: *Decl?) -> u8 {
         if d == &null {
             return VIS_NONE()
         }
@@ -138,7 +139,7 @@ extend Speller {
             return v
         }
 
-        var unsafe *r = Speller::rep(d)
+        var *r? = Speller::rep(d)
         if v == VIS_NONE() && r != &null && r != d {
             v = Speller::vis_of(r)
         }
@@ -147,18 +148,18 @@ extend Speller {
             return VIS_PUB()
         }
 
-        var        *dc?   = d->semantic_dc
-        var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
+        var *dc?    = d->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
         if owner == &null {
             return v
         }
 
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
         if f != &null && self.is_special_member(f, owner) {
             return VIS_PUB()
         }
 
-        var unsafe *fd = dyn_cast<Declarations::FieldDecl>(d)
+        var *fd? = dyn_cast<Declarations::FieldDecl>(d)
         if fd != &null && !fd->is_static() && self.is_aggregate_record(owner) {
             return VIS_PUB()
         }
@@ -199,10 +200,10 @@ extend Speller {
             return false
         }
 
-        var unsafe *r = cast<RecordType>(c)
-        var unsafe *d = r->decl
+        var unsafe *r  = cast<RecordType>(c)
+        var        *d? = r->decl
         if d != &null && DeclFacts::decl_is_imported(d) {
-            var cands = llvm::SmallVector<unsafe *Decl, 4>()
+            var cands = llvm::SmallVector<*Decl?, 4>()
             cands.push_back(d)
             cands.push_back(Speller::rep(d))
             cands.push_back(
@@ -210,7 +211,7 @@ extend Speller {
             )
 
             for var i: usize = 0; i < cands.size(); ++i {
-                var unsafe *cd = cands[i]
+                var *cd? = cands[i]
                 if cd == &null {
                     continue
                 }
@@ -337,14 +338,14 @@ extend Speller {
     }
 
     /// cxx_vis with the default applied: what C++ will see.
-    fn cxx_access(self, d: unsafe *Decl) -> u8 {
+    fn cxx_access(self, d: *Decl) -> u8 {
         var v = self.cxx_vis(d)
         if v != VIS_NONE() {
             return v
         }
 
-        var        *dc?   = d->semantic_dc
-        var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
+        var *dc?    = d->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
         var is_var = isa<Declarations::FieldDecl>(d) || isa<Declarations::VariableDecl>(d)
         if is_var && owner != &null && isa<Declarations::ClassDecl>(owner) {
             return VIS_PRIV()
@@ -354,7 +355,7 @@ extend Speller {
     }
 
     /// A transfer constructor or the destructor of `owner`.
-    fn is_special_member(self, f: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) -> bool {
+    fn is_special_member(self, f: *Declarations::FunctionDecl, owner: *Decl?) -> bool {
         if f->is_operator {
             return f->op_token.size() > 0 && f->op_token[0].kind == TokenKind::KwFinally
         }
@@ -368,10 +369,10 @@ extend Speller {
         }
 
         // An unmarked one: a single other parameter of the record's own type.
-        var other: unsafe *Declarations::ParamDecl = &null
-        var n:     usize                           = 0
+        var other: *Declarations::ParamDecl? = null
+        var n:     usize                     = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -380,11 +381,11 @@ extend Speller {
             n += 1
         }
 
-        if n != 1 || other->type_ == &null || other->type_->canonical == &null {
+        if n != 1 || unwrap!(other)->type_ == &null || unwrap!(other)->type_->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(other->type_->canonical)
+        var unsafe *c = canon_unqual(unwrap!(other)->type_->canonical)
         if !isa<RecordType>(c) {
             return false
         }
@@ -395,12 +396,12 @@ extend Speller {
     }
 
     /// `f` is a constructor of `owner`: a method named after it.
-    fn is_ctor_of(self, f: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) -> bool {
+    fn is_ctor_of(self, f: *Declarations::FunctionDecl, owner: *Decl?) -> bool {
         if f->is_operator || !f->is_method() || owner == &null {
             return false
         }
 
-        return self.leaf(unsafe (f as unsafe *Decl)) == self.leaf(owner)
+        return self.leaf(unsafe (f as *Decl)) == self.leaf(owner)
     }
 
     /// The C++ is compiled for the Microsoft C++ ABI.
@@ -428,7 +429,7 @@ extend Speller {
     /// would disagree on the record's call ABI. A constructor defined in
     /// the class has no redeclaration. The members of a class template are
     /// instantiated, never redeclared, so they keep the one form.
-    fn tagged_transfer(self, f: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) -> bool {
+    fn tagged_transfer(self, f: *Declarations::FunctionDecl, owner: *Decl?) -> bool {
         if f->is_operator
             || f->body_kind != Declarations::FnBodyKind::Block
             || !AttrFacts::is_relocatable(owner)
@@ -440,7 +441,7 @@ extend Speller {
             return false
         }
 
-        var chain = self.owner_chain(owner)
+        var chain = self.owner_chain(unwrap!(owner))
         for var i: usize = 0; i < chain.size(); ++i {
             if DeclFacts::decl_generic_params(chain[i]).size() > 0 {
                 return false
@@ -459,7 +460,7 @@ extend Speller {
 
     /// `d` emits no constructor: a C++ aggregate (a struct or union always
     /// is one to Kairo; a class only with no constructor of any kind).
-    fn is_aggregate_record(self, d: unsafe *Decl) -> bool {
+    fn is_aggregate_record(self, d: *Decl) -> bool {
         if isa<Declarations::StructDecl>(d) || isa<Declarations::UnionDecl>(d) {
             return true
         }
@@ -468,9 +469,9 @@ extend Speller {
             return false
         }
 
-        var unsafe *c = cast<Declarations::ClassDecl>(d)
+        var *c = cast<Declarations::ClassDecl>(d)
         for var i: usize = 0; i < c->methods.size(); ++i {
-            var unsafe *m = c->methods[i]
+            var *m = c->methods[i]
             if m != &null && self.is_ctor_of(m, d) {
                 return false
             }
@@ -480,26 +481,40 @@ extend Speller {
     }
 
     /// The entity's representative (redecl canonical).
-    static fn rep(d: unsafe *Decl) -> unsafe *Decl {
+    static fn rep(d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
 
         match d->kind {
             case DeclKind::ClassDecl {
-                return (cast<Declarations::ClassDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::ClassDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::ClassDecl))
             } case DeclKind::StructDecl {
-                return (cast<Declarations::StructDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::StructDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::StructDecl))
             } case DeclKind::UnionDecl {
-                return (cast<Declarations::UnionDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::UnionDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::UnionDecl))
             } case DeclKind::EnumDecl {
-                return (cast<Declarations::EnumDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::EnumDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::EnumDecl))
             } case DeclKind::InterfaceDecl {
-                return (cast<Declarations::InterfaceDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::InterfaceDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::InterfaceDecl))
             } case DeclKind::FunctionDecl {
-                return (cast<Declarations::FunctionDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::FunctionDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::FunctionDecl))
             } case DeclKind::ModuleDecl {
-                return (cast<Declarations::ModuleDecl>(d)->canonical_decl())
+                return (unsafe (cast<Declarations::ModuleDecl>(
+                    d,
+                )->canonical_decl() as *Declarations::ModuleDecl))
             } default {
                 return d
             }
@@ -507,32 +522,28 @@ extend Speller {
     }
 
     /// The DeclContext a scope-owning decl IS, or null.
-    static fn dc_of(d: unsafe *Decl) -> *DeclContext? {
+    static fn dc_of(d: *Decl?) -> *DeclContext? {
         if d == &null {
             return &null
         }
 
         match d->kind {
             case DeclKind::ClassDecl {
-                return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
+                return (cast<Declarations::ClassDecl>(d))
             } case DeclKind::StructDecl {
-                return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
+                return (cast<Declarations::StructDecl>(d))
             } case DeclKind::UnionDecl {
-                return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
+                return (cast<Declarations::UnionDecl>(d))
             } case DeclKind::EnumDecl {
-                return (unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl))
+                return (cast<Declarations::EnumDecl>(d))
             } case DeclKind::InterfaceDecl {
-                return (unsafe (cast<Declarations::InterfaceDecl>(
-                    d,
-                ) as *Declarations::InterfaceDecl))
+                return (unsafe (cast<Declarations::InterfaceDecl>(d)))
             } case DeclKind::FunctionDecl {
-                return (unsafe (cast<Declarations::FunctionDecl>(d) as *Declarations::FunctionDecl))
+                return (cast<Declarations::FunctionDecl>(d))
             } case DeclKind::ModuleDecl {
-                return (unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl))
+                return (cast<Declarations::ModuleDecl>(d))
             } case DeclKind::ExtensionDecl {
-                return (unsafe (cast<Declarations::ExtensionDecl>(
-                    d,
-                ) as *Declarations::ExtensionDecl))
+                return (unsafe (cast<Declarations::ExtensionDecl>(d)))
             } default {
                 return &null
             }
@@ -550,7 +561,7 @@ extend Speller {
             // Inside a definition of a C++-declared function (a parameter, a
             // local): the file it is written in, as tu_of says.
             if c->dc_kind == DeclContextKind::Function && c->dc_owner != &null {
-                var unsafe *of = dyn_cast<Declarations::FunctionDecl>(
+                var *of? = dyn_cast_if_present<Declarations::FunctionDecl>(
                     c->dc_owner,
                 )
 
@@ -571,18 +582,20 @@ extend Speller {
     /// declaration. C++ already has the declaration, so nothing
     /// declares it again; EmitIR::_foreign_def writes the definition in the
     /// C++ declaration's own signature.
-    pub static fn defines_foreign(f: unsafe *Declarations::FunctionDecl) -> bool {
+    pub static fn defines_foreign(f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || (!f->is_out_of_line()) {
             return false
         }
 
-        var unsafe *first = f->first_decl()
-        return first != &null
+        var first: *Declarations::FunctionDecl? = unsafe (f->first_decl() as *Declarations::FunctionDecl?)
+        return first != null
             && first != f
-            && DeclFacts::decl_is_imported(unsafe (first as unsafe *Decl))
+            && DeclFacts::decl_is_imported(
+                unsafe (first as *Declarations::FunctionDecl),
+            )
     }
 
-    pub static fn tu_of(d: unsafe *Decl) -> *TranslationUnit? {
+    pub static fn tu_of(d: *Decl?) -> *TranslationUnit? {
         if d == &null {
             return &null
         }
@@ -591,7 +604,7 @@ extend Speller {
         // to the C++ class or namespace; its tokens are this file's. Every
         // name in it (its own, its parameters', its locals') was interned
         // here, so the table is the file's it is written in, not the header's.
-        var unsafe *of = dyn_cast<Declarations::FunctionDecl>(d)
+        var *of? = dyn_cast<Declarations::FunctionDecl>(d)
         if of != &null && Speller::defines_foreign(of) && d->lexical_dc != &null {
             return Speller::tu_of_dc(d->lexical_dc)
         }
@@ -614,7 +627,7 @@ extend Speller {
         return Speller::tu_of_dc(dc)
     }
 
-    pub static fn fid_of(d: unsafe *Decl) -> u32 {
+    pub static fn fid_of(d: *Decl?) -> u32 {
         var *tu? = Speller::tu_of(d)
         if tu == &null {
             return u32::MAX
@@ -633,8 +646,8 @@ extend Speller {
     /// Where a declaration's C++ tokens are anchored: its name token, or for
     /// an operator (whose `name` is a default Token) the span of its operator
     /// tokens, `[` through `]` for `op []`. op_token always has an element.
-    static fn at(d: unsafe *Decl) -> SourceRange {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    static fn at(d: *Decl?) -> SourceRange {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f != &null && f->is_operator {
             var r = f->op_token[0].range
             for var j: usize = 1; j < f->op_token.size(); ++j {
@@ -649,7 +662,7 @@ extend Speller {
             return t.range
         }
 
-        return d->range
+        return unwrap!(d)->range
     }
 
     /// A name token's spelling, read in `fid`'s table (imm_name), or
@@ -738,7 +751,7 @@ extend Speller {
     /// bare name (a linker script's `Reset_Handler`, a C caller's), never
     /// the namespace-mangled one. Either redecl may carry the prefix, so the
     /// chain's canonical is asked too.
-    static fn c_linkage(f: unsafe *Declarations::FunctionDecl) -> string {
+    static fn c_linkage(f: *Declarations::FunctionDecl?) -> string {
         if f == &null {
             return ""
         }
@@ -789,7 +802,7 @@ extend Speller {
     /// and the definition (EmitIR) both call this, so the two heads agree.
     /// Either redecl may carry the Kairo attribute, so the chain's canonical
     /// is asked too, as c_linkage does. `const` implies the weaker `pure`.
-    static fn fn_attrs(f: unsafe *Declarations::FunctionDecl) -> string {
+    static fn fn_attrs(f: *Declarations::FunctionDecl?) -> string {
         if f == &null {
             return ""
         }
@@ -871,12 +884,10 @@ extend Speller {
     /// `T __kairo_ginit_x()`: the thunk that initializes `v` when its
     /// initializer reaches a private member (EmitIR::_global_var); its
     /// definition and the friend line (InterfaceEmitter::_friends) share it.
-    fn ginit_decl(self, v: unsafe *Declarations::VariableDecl) -> string {
+    fn ginit_decl(self, v: *Declarations::VariableDecl) -> string {
         return self.decl(
             v->type_,
-            LowerTargets::global_init_thunk(
-                self.leaf(unsafe (v as unsafe *Decl)),
-            ) + "()",
+            LowerTargets::global_init_thunk(self.leaf(unsafe (v as *Decl))) + "()",
         )
     }
 
@@ -890,7 +901,7 @@ extend Speller {
     /// both. Literal-only on purpose: a false yes is a clang error, and
     /// anything EmitIR spells as a wrap form or a thunk call stays dynamic.
     /// Never `eval`, whose definition is already `inline constexpr`.
-    static fn thread_constinit(v: unsafe *Declarations::VariableDecl) -> bool {
+    static fn thread_constinit(v: *Declarations::VariableDecl?) -> bool {
         if v == &null || !v->is_thread || v->is_eval() {
             return false
         }
@@ -996,7 +1007,7 @@ extend Speller {
     /// an x32 shared object.
     /// ELF only: elsewhere the attribute either means nothing (Mach-O,
     /// wasm) or is not the mechanism (COFF).
-    fn tls_model(self, v: unsafe *Declarations::VariableDecl) -> string {
+    fn tls_model(self, v: *Declarations::VariableDecl?) -> string {
         if v == &null || !v->is_thread || self._cg == &null || !self._cg->opts.elf {
             return ""
         }
@@ -1014,15 +1025,15 @@ extend Speller {
             return LowerTargets::attr_tls_model("local-exec")
         }
 
-        if self._toolchain_tu(Speller::tu_of(unsafe (v as unsafe *Decl))) {
+        if self._toolchain_tu(Speller::tu_of(unsafe (v as *Decl))) {
             return LowerTargets::attr_tls_model(ie)
         }
 
         return ""
     }
 
-    fn global_var(self, v: unsafe *Declarations::VariableDecl) -> string {
-        var        nm = self.leaf(unsafe (v as unsafe *Decl))
+    fn global_var(self, v: *Declarations::VariableDecl) -> string {
+        var        nm = self.leaf(unsafe (v as *Decl))
         var unsafe *c = if (v->type_ != &null) => (v->type_->canonical) else => &null
         var already = c != &null
             && c->kind == TypeKind::QualifiedType

@@ -71,6 +71,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations::VariableDecl
 import AST::Node::Expressions::{
@@ -162,8 +163,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
         var fields = self.list_builder<InitField>()
         for var i: usize = 0; i < count; ++i {
-            var        *e  = n->elements[i]
-            var unsafe *fd = self.tu.tuple_field(t, i)
+            var *e   = n->elements[i]
+            var *fd? = self.tu.tuple_field(t, i)
             if fd == &null {
                 kairo::std::ice_fail(
                     "TupleLowering: Tuple record with fewer fields than its arity; TupleRecords minted it wrong",
@@ -173,7 +174,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             var f = InitField{}
             f.name = self.synth.ident(
                 e->range,
-                self.tu.decl_name(unsafe (fd as unsafe *Decl)),
+                self.tu.decl_name(unsafe (fd as *Decl)),
             )
 
             // A numeric element converted to the tuple's numeric element
@@ -198,7 +199,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
             f.value      = e
             f.range      = e->range
-            f.field_decl = unsafe (fd as unsafe *Decl)
+            f.field_decl = fd
             fields.push(f)
         }
 
@@ -302,10 +303,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             lt = self.sc->types->cxx_lref(rt)
         }
 
-        var unsafe *tmp = self.synth.local(n->range, "tup", lt, n->value)
-        stmts.push(
-            DeclStmt::create(self.ctx, n->range, unsafe (tmp as unsafe *Decl)),
-        )
+        var *tmp = self.synth.local(n->range, "tup", lt, n->value)
+        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (tmp as *Decl)))
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
@@ -313,7 +312,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
                 continue
             }
 
-            var unsafe *bd = dyn_cast<VariableDecl>(b->decl)
+            var *bd? = dyn_cast_if_present<VariableDecl>(b->decl)
             if bd == &null {
                 kairo::std::ice_fail(
                     "TupleLowering: a binder whose decl is not a variable",
@@ -326,7 +325,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
                 )
             }
 
-            var unsafe *fd = self.tu.tuple_field(t, i)
+            var *fd? = self.tu.tuple_field(t, i)
             if fd == &null {
                 kairo::std::ice_fail(
                     "TupleLowering: Tuple record with fewer fields than its arity",
@@ -336,7 +335,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             var *place = self.synth.field_of(
                 b->range,
                 self.synth.use_of(tmp, b->range, Expr::ValueCategory::LValue),
-                unsafe (fd as unsafe *Decl),
+                unsafe (fd as *Decl),
                 elems[i],
             )
 
@@ -352,11 +351,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             bd->init = self.synth.binder_converted(bd, bd->init)
 
             stmts.push(
-                DeclStmt::create(
-                    self.ctx,
-                    b->range,
-                    unsafe (bd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, b->range, unsafe (bd as *Decl)),
             )
         }
 

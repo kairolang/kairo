@@ -90,9 +90,9 @@ pub enum DeclContextKind derives u8 {
 /// Mixed into concrete decl nodes (ClassDecl, FunctionDecl, etc).
 pub class DeclContext {
     pub var dc_kind:    DeclContextKind
-    pub var dc_parent:  *DeclContext? // lexical parent scope
-    pub var dc_owner:   unsafe *Decl // the Decl that owns this context (null for TU)
-    pub var dc_decls:   ArenaList<unsafe *Decl> // owned decls, in source order (parser ordering)
+    pub var dc_parent:  *DeclContext?        // lexical parent scope
+    pub var dc_owner:   *Decl?               // the Decl that owns this context (null for TU)
+    pub var dc_decls:   ArenaList<*Decl>     // owned decls, in source order (parser ordering)
     pub var dc_scope:   unsafe *DisambigNode // hoisted scope node for lookup; populated by indexer
     pub var dc_symbols: *SymbolTable?
 
@@ -100,7 +100,7 @@ pub class DeclContext {
                    kind:   DeclContextKind,
                    ctx:    *ASTContext,
                    parent: *DeclContext?,
-                   owner:  unsafe *Decl) {
+                   owner:  *Decl?) {
         self.dc_kind   = kind
         self.dc_parent = parent
         self.dc_owner  = owner
@@ -132,7 +132,7 @@ pub class DeclContext {
     /// during hoisting. The two containers serve
     /// different roles: dc_decls preserves order for codegen/printing,
     /// dc_scope answers name queries in O(1).
-    pub fn add_decl(self, d: unsafe *Decl) {
+    pub fn add_decl(self, d: *Decl) {
         self.dc_decls.push(d)
     }
 
@@ -140,7 +140,7 @@ pub class DeclContext {
         return self.dc_parent
     }
 
-    pub fn owner_decl(self) -> unsafe *Decl {
+    pub fn owner_decl(self) -> *Decl? {
         return self.dc_owner
     }
 

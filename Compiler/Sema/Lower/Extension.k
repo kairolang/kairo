@@ -94,6 +94,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumVariantDecl,
@@ -160,7 +161,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// A requirement call's witness is read off the receiver's bounds, and
     /// a body's `requires` clause adds to them (TypeUtil::body_clauses).
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self.tu.enter_body(n)
         var out = ASTWriter<ExtensionLowering>::transform_function_decl(self, n)
         self.tu.leave_body(saved)
@@ -181,22 +182,22 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var unsafe *st  = ch->steps.get(ch->steps.size() - 1)
-        var unsafe *f   = dyn_cast<FunctionDecl>(st->resolved_decl)
-        var unsafe *req = self._requirement_of(f)
+        var unsafe *st   = ch->steps.get(ch->steps.size() - 1)
+        var        *f?   = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
+        var        *req? = self._requirement_of(f)
         if req != &null {
             if st->access_kind != ChainExpr::AccessKind::ColonColon {
-                self._through_witness(n, ch, st, f, req)
-            } else if f->is_method() {
+                self._through_witness(n, ch, st, unwrap!(f), req)
+            } else if unwrap!(f)->is_method() {
                 self._qualified_witness(n, st, f, req)
             } else {
-                self._static_witness(n, ch, st, f, req)
+                self._static_witness(n, ch, st, unwrap!(f), req)
             }
 
             return n
         }
 
-        var unsafe *ext = decl_extension_of(f)
+        var *ext? = decl_extension_of(f)
         if ext == &null {
             return n
         }
@@ -206,8 +207,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // (`v.size()` on a `View<U>`) has no instance: it carries the
         // dependent arguments, and each instance of the body deduces them
         // from the receiver it passes.
-        var generic = decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0
-            || f->generic_params.size() > 0
+        var generic = decl_generic_params(unsafe (ext as *Decl)).size() > 0
+            || unwrap!(f)->generic_params.size() > 0
         if generic
             && n->instance == &null
             && n->dep_args.size() == 0
@@ -218,9 +219,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         if st->access_kind == ChainExpr::AccessKind::ColonColon {
-            self._qualified(n, st, f, ext)
+            self._qualified(n, st, unwrap!(f), ext)
         } else {
-            self._through_receiver(n, ch, st, f, ext)
+            self._through_receiver(n, ch, st, unwrap!(f), ext)
         }
 
         return n
@@ -230,8 +231,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     priv fn _qualified(self,
                        n:   *CallExpr,
                        st:  unsafe *ChainExpr::Step,
-                       f:   unsafe *FunctionDecl,
-                       ext: unsafe *ExtensionDecl) {
+                       f:   *FunctionDecl,
+                       ext: *ExtensionDecl) {
         n->callee = self._head(st, f)
         if !f->is_method() { // a static member: nothing to pass.
             return
@@ -257,8 +258,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                               n:   *CallExpr,
                               ch:  *ChainExpr,
                               st:  unsafe *ChainExpr::Step,
-                              f:   unsafe *FunctionDecl,
-                              ext: unsafe *ExtensionDecl) {
+                              f:   *FunctionDecl,
+                              ext: *ExtensionDecl) {
         if ch->has_optional_chaining() {
             kairo::std::ice_fail(
                 "ExtensionLowering: `?.` into an extension member; the nullable trio runs after this pass and must hand it a plain receiver first",
@@ -287,17 +288,19 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// The interface `f` is a requirement of, or null. The typer binds a
     /// call on a bounded `T` to the requirement itself (Compiler/Spec/Generics.md#partial-selection).
-    priv fn _requirement_of(self, f: unsafe *FunctionDecl) -> unsafe *InterfaceDecl {
+    priv fn _requirement_of(self, f: *FunctionDecl?) -> *InterfaceDecl? {
         if f == &null || f->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null {
             return &null
         }
 
-        return dyn_cast<InterfaceDecl>(NameLookup::representative(home))
+        return dyn_cast_if_present<InterfaceDecl>(
+            NameLookup::representative(home),
+        )
     }
 
     /// `a.m(x)` bound to requirement `m` of I: `m(&a, x)`, with the witness
@@ -310,8 +313,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                              n:   *CallExpr,
                              ch:  *ChainExpr,
                              st:  unsafe *ChainExpr::Step,
-                             f:   unsafe *FunctionDecl,
-                             req: unsafe *InterfaceDecl) {
+                             f:   *FunctionDecl,
+                             req: *InterfaceDecl) {
         if ch->has_optional_chaining() {
             kairo::std::ice_fail(
                 "ExtensionLowering: `?.` into an interface requirement; the nullable trio runs after this pass and must hand it a plain receiver first",
@@ -364,8 +367,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                             n:   *CallExpr,
                             ch:  *ChainExpr,
                             st:  unsafe *ChainExpr::Step,
-                            f:   unsafe *FunctionDecl,
-                            req: unsafe *InterfaceDecl) {
+                            f:   *FunctionDecl,
+                            req: *InterfaceDecl) {
         // CallTyping's qualifier, not a witness: a form left unrewritten
         // must still reach EmitIR's ICE rather than spell a Self-less one.
         n->witness_iface = &null
@@ -401,7 +404,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 return &null
             }
 
-            var unsafe *gp = dyn_cast<GenericParamDecl>(q->resolved_decl)
+            var *gp? = dyn_cast_if_present<GenericParamDecl>(q->resolved_decl)
             if gp == &null || gp->owner == &null {
                 return &null
             }
@@ -439,8 +442,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(st->resolved_decl)
-        if self._requirement_of(f) == &null || f->is_method() {
+        var *f? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
+        if self._requirement_of(f) == &null || unwrap!(f)->is_method() {
             return n
         }
 
@@ -461,8 +464,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     priv fn _qualified_witness(self,
                                n:   *CallExpr,
                                st:  unsafe *ChainExpr::Step,
-                               f:   unsafe *FunctionDecl,
-                               req: unsafe *InterfaceDecl) {
+                               f:   *FunctionDecl?,
+                               req: *InterfaceDecl) {
         if n->args.size() == 0 {
             kairo::std::ice_fail(
                 "ExtensionLowering: `I::m` call to a requirement with no receiver argument; CallLowering postcondition",
@@ -496,7 +499,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         var args = self.list_builder<*Expr>()
-        args.push(unwrap!(self._witness_receiver(n->args[0], f, false)))
+        args.push(unwrap!(self._witness_receiver(n->args[0], unwrap!(f), false)))
         for var i: usize = 1; i < n->args.size(); ++i {
             args.push(n->args[i])
         }
@@ -506,7 +509,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// Argument zero of a witness call: the pointer for a named member, the
     /// object for an operator, as _receiver gives an extension member.
-    priv fn _witness_receiver(self, obj: *Expr?, f: unsafe *FunctionDecl, via_ptr: bool) -> *Expr? {
+    priv fn _witness_receiver(self, obj: *Expr?, f: *FunctionDecl, via_ptr: bool) -> *Expr? {
         var *x? = self.tu.strip_parens(obj)
         if f->is_operator {
             if via_ptr {
@@ -538,7 +541,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// parameter, or an associated type (`x.show()` on `x: T::Item` is
     /// `Display_witness<typename Store_witness<T>::Item>`), and its bounds
     /// are Substitution::bound_ifaces', the one list every reader shares.
-    priv fn _declaring_iface(self, me: unsafe *Type, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _declaring_iface(self, me: unsafe *Type, f: *FunctionDecl?) -> unsafe *Type {
         if (!isa<GenericParamType>(me)) && !isa<AssocType>(me) {
             kairo::std::ice_fail(
                 "ExtensionLowering: a requirement call on a receiver that is neither a bounded generic parameter nor an associated type; witness Self must be dependent",
@@ -556,11 +559,11 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // only, so no declared bound has the requirement, and the witness is
         // I's own. A generic I's arguments are the test's, which the step
         // does not keep yet: those still end here.
-        var unsafe *req = self._requirement_of(f)
+        var *req? = self._requirement_of(f)
         if req != &null && req->generic_params.size() == 0 {
             var none: [unsafe *Type]
             return self.sc->types->record(
-                NameLookup::representative(unsafe (req as unsafe *Decl)),
+                NameLookup::representative(unsafe (req as *Decl)),
                 unsafe &none,
             )
         }
@@ -571,12 +574,12 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// Interface instance `t`'s composed list contains requirement `f`.
-    priv fn _has_requirement(self, t: unsafe *Type, f: unsafe *FunctionDecl) -> bool {
+    priv fn _has_requirement(self, t: unsafe *Type, f: *FunctionDecl?) -> bool {
         if t == &null || !isa<RecordType>(t) {
             return false
         }
 
-        var unsafe *d = dyn_cast<InterfaceDecl>(
+        var *d? = dyn_cast_if_present<InterfaceDecl>(
             NameLookup::representative(
                 self.tu.pattern_of(cast<RecordType>(t)->decl),
             ),
@@ -586,7 +589,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return false
         }
 
-        var unsafe *fr = NameLookup::representative(unsafe (f as unsafe *Decl))
+        var *fr? = NameLookup::representative(unsafe (f as *Decl?))
         for var i: usize = 0; i < d->requirements.size(); ++i {
             if NameLookup::representative(d->requirements.get(i)->decl) == fr {
                 return true
@@ -617,7 +620,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        var variant = prev->resolved_decl != &null && isa<EnumVariantDecl>(prev->resolved_decl)
+        var variant = prev->resolved_decl != &null
+            && isa_and_present<EnumVariantDecl>(prev->resolved_decl)
         var kept = self.list_builder<ChainExpr::Step>()
         for var i: usize = 0; i + 1 < n; ++i {
             kept.push(*ch->steps.get(i))
@@ -633,7 +637,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The callee: a name bound to the member. EmitIR spells it
     /// `::module::m<args>` / `::module::operator==` from the decl and the
     /// call's instance; the token only anchors it, and is the step's own.
-    priv fn _head(self, st: unsafe *ChainExpr::Step, f: unsafe *FunctionDecl) -> *Expr {
+    priv fn _head(self, st: unsafe *ChainExpr::Step, f: *FunctionDecl?) -> *Expr {
         var tok = Token()
         if st->is_operator() {
             if st->op_tokens.size() == 0 {
@@ -654,7 +658,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         var *head = NamedIdentExpr::create(self.ctx, st->range, tok)
-        head->resolved_decl = unsafe (f as unsafe *Decl)
+        head->resolved_decl = f
         // The step's written generic arguments go with it: a dependent call
         // has no instance, and they are all EmitIR has to spell.
         head->generic_args = st->generic_args
@@ -667,8 +671,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// operator, in either case of exactly the extension's target type.
     priv fn _receiver(self,
                       obj:     *Expr?,
-                      f:       unsafe *FunctionDecl,
-                      ext:     unsafe *ExtensionDecl,
+                      f:       *FunctionDecl,
+                      ext:     *ExtensionDecl,
                       via_ptr: bool) -> *Expr? {
         var *x? = self.tu.strip_parens(obj)
         var unsafe *up = self._upcast_to(
@@ -722,10 +726,10 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// itself (a member found through a base), or null. A generic
     /// extension's target is matched exactly by X's seed, so it never needs one.
     priv fn _upcast_to(self,
-                       f:   unsafe *FunctionDecl,
-                       ext: unsafe *ExtensionDecl,
+                       f:   *FunctionDecl,
+                       ext: *ExtensionDecl,
                        obj: unsafe *Type) -> unsafe *Type {
-        if decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0 {
+        if decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
             return &null
         }
 
@@ -755,7 +759,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         match e->kind {
             case ExprKind::NamedIdentExpr {
-                var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
                 return d != &null
                     && (isa<VariableDecl>(d) || isa<ParamDecl>(d) || isa<FieldDecl>(d))
             } case ExprKind::ChainExpr {
@@ -783,7 +787,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         for var i: usize = 0; i < c->steps.size(); ++i {
             var unsafe *st = c->steps.get(i)
-            var unsafe *d  = st->resolved_decl
+            var        *d? = st->resolved_decl
             match st->access_kind {
                 case ChainExpr::AccessKind::Arrow {
                     ok = true
@@ -808,7 +812,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return false
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(ni->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
         return p != &null && p->is_self
     }
 

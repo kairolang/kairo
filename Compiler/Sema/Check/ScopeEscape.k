@@ -59,6 +59,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -95,17 +96,17 @@ import Token::TokenKind::TokenKind
 /// An open allocator scope: its guard, and the depth of the block that
 /// declares the guard and closes the scope when it ends.
 struct OpenScope {
-    pub var guard: unsafe *VariableDecl = &null
-    pub var depth: u32                  = 0
+    pub var guard: *VariableDecl? = null
+    pub var depth: u32            = 0
 }
 
 /// A local of the function being walked. `depth` is the block that
 /// declares it. `origin` is the depth of the scope whose pointer it holds,
 /// 0 when it holds none.
 struct ScopeLocal {
-    pub var decl:   unsafe *Decl = &null
-    pub var depth:  u32          = 0
-    pub var origin: u32          = 0
+    pub var decl:   *Decl? = null
+    pub var depth:  u32    = 0
+    pub var origin: u32    = 0
 }
 
 pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
@@ -152,7 +153,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// Each function starts clean: a scope, a local or a taint never
     /// crosses into a nested function's body, and comes back after it.
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null || n->is_poisoned() {
             return false
         }
@@ -209,12 +210,12 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// The initializer is walked first: `var p = create<T>()` is a use of
     /// the scope in force before p exists.
-    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<ScopeEscapeCheck>::traverse_variable_decl(
+        var *out? = RecursiveASTVisitor<ScopeEscapeCheck>::traverse_variable_decl(
             self,
             n,
         )
@@ -223,7 +224,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             return out
         }
 
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
 
         var origin = self._escapes(n->init)
         if n->storage == StorageClass::Static || n->is_thread {
@@ -294,7 +295,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         // pointer of, the inner one closes first.
         var *lhs? = self._tu.strip_parens(n->lhs)
         if lhs != &null && isa<NamedIdentExpr>(lhs) {
-            var unsafe *v = cast<NamedIdentExpr>(lhs)->resolved_decl
+            var *v? = cast<NamedIdentExpr>(lhs)->resolved_decl
             for var i: usize = 0; i < self._locals.size(); ++i {
                 if self._locals[i].decl == v && self._locals[i].origin < origin {
                     self._locals[i].origin = origin
@@ -333,7 +334,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         if isa<NamedIdentExpr>(e) {
-            var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+            var *d? = cast<NamedIdentExpr>(e)->resolved_decl
             for var i: usize = 0; i < self._locals.size(); ++i {
                 if self._locals[i].decl == d {
                     return self._locals[i].origin
@@ -358,13 +359,13 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         if isa<NamedIdentExpr>(e) {
-            var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+            var *d? = cast<NamedIdentExpr>(e)->resolved_decl
             if d == &null || !isa<VariableDecl>(d) {
                 return ""
             }
 
-            var unsafe *v = cast<VariableDecl>(d)
-            var        nm = "'" + self._tu.decl_name(d) + "'"
+            var *v = cast<VariableDecl>(d)
+            var nm = "'" + self._tu.decl_name(d) + "'"
             if is_global_storage(v) {
                 return "is stored to the static variable " + nm
             }
@@ -393,7 +394,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             var *ch = cast<ChainExpr>(e)
             // A static member (`T::cache`) is a global like any other.
             if ch->steps.size() > 0 {
-                var unsafe *last = dyn_cast<VariableDecl>(
+                var *last? = dyn_cast_if_present<VariableDecl>(
                     ch->steps.get(ch->steps.size() - 1)->resolved_decl,
                 )
 
@@ -431,7 +432,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             return ""
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(b)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(b)->resolved_decl
         if d == &null {
             return ""
         }
@@ -459,7 +460,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// A local of this function declared in a block outside the one of the
     /// scope at depth `origin` (that scope's own block, and deeper, die with
     /// it).
-    priv fn _outer_local(self, d: unsafe *Decl, origin: u32) -> bool {
+    priv fn _outer_local(self, d: *Decl, origin: u32) -> bool {
         for var i: usize = 0; i < self._locals.size(); ++i {
             if self._locals[i].decl == d {
                 return self._locals[i].depth < origin
@@ -471,7 +472,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// A call whose result comes from the allocator in effect.
     priv fn _is_producer(self, c: *CallExpr) -> bool {
-        var unsafe *d = callee_decl(c)
+        var *d? = callee_decl(c)
         if d == &null || !isa<FunctionDecl>(d) || !self._from_builtin(d) {
             return false
         }
@@ -487,7 +488,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     }
 
     /// `var s = AllocatorScope<A>()`: by its type, written or inferred.
-    priv fn _is_scope_guard(self, v: unsafe *VariableDecl) -> bool {
+    priv fn _is_scope_guard(self, v: *VariableDecl) -> bool {
         var t: unsafe *Type = &null
         if v->type_ != &null && v->type_->canonical != &null {
             t = v->type_->canonical
@@ -500,7 +501,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             return false
         }
 
-        var unsafe *rd = cast<RecordType>(u)->decl
+        var *rd? = cast<RecordType>(u)->decl
         if rd == &null || !self._from_builtin(rd) {
             return false
         }
@@ -508,7 +509,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         return self._tu.decl_name(self._tu.pattern_of(rd)) == AllocNames::scope_guard()
     }
 
-    priv fn _from_builtin(self, d: unsafe *Decl) -> bool {
+    priv fn _from_builtin(self, d: *Decl) -> bool {
         return self.sc->g->is_builtin_fid(self._tu.fid_of(d))
     }
 
@@ -531,7 +532,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         b.first(at)
         // The last guard of that block: a second guard in one block is the
         // scope in force from its declaration on.
-        var guard: unsafe *VariableDecl = &null
+        var guard: *VariableDecl? = null
         for var i: usize = 0; i < self._scopes.size(); ++i {
             if self._scopes[i].depth == origin {
                 guard = self._scopes[i].guard

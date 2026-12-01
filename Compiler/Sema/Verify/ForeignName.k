@@ -178,10 +178,9 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         return !tu_module_dir(self.sc->tu).is_empty()
     }
 
-    fn traverse_function_decl(self,
-                              n: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         self._fn_depth++
-        var r = RecursiveASTVisitor<CxxNameCheck>::traverse_function_decl(
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_function_decl(
             self,
             n,
         )

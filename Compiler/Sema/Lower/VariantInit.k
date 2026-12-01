@@ -63,6 +63,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -162,14 +163,14 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
     /// it is when poisoned or untyped: a conversion checked after X typed it
     /// (a var's declared type) can poison it, and the pipeline then stops
     /// before codegen.
-    priv fn _lower(self, n: *Expr, vd: unsafe *Decl, fields: FrozenList<InitField>) -> *Expr {
+    priv fn _lower(self, n: *Expr, vd: *Decl?, fields: FrozenList<InitField>) -> *Expr {
         if n->is_poisoned() || n->type_ == &null {
             return n
         }
 
-        var unsafe *v  = cast<EnumVariantDecl>(vd)
-        var unsafe *en = self._enum_of(v)
-        var        idx = self._index_of(en, v)
+        var *v  = cast<EnumVariantDecl>(unwrap!(vd))
+        var *en = self._enum_of(v)
+        var idx = self._index_of(en, v)
 
         if !en->is_adt {
             if fields.size() > 0 {
@@ -201,8 +202,8 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
         var fl = self.list_builder<*Expr>()
         var ol = self.list_builder<u32>()
         for var k: usize = 0; k < np; ++k {
-            var unsafe *want     = unsafe (v->payload[k] as unsafe *Decl)
-            var        at:   i32 = -1
+            var *want     = unsafe (v->payload[k] as *Decl)
+            var at:   i32 = -1
             for var i: usize = 0; i < fields.size(); ++i {
                 if fields.get(i)->field_decl == want {
                     at = (i as i32)
@@ -249,11 +250,11 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
 
     /// The enum `v` belongs to. X records the pattern enum's own variant, so
     /// this is the pattern decl, whose list positions are the tags.
-    priv fn _enum_of(self, v: unsafe *EnumVariantDecl) -> unsafe *EnumDecl {
-        var *dc?                  = v->semantic_dc
-        var en:  unsafe *EnumDecl = &null
+    priv fn _enum_of(self, v: *EnumVariantDecl) -> *EnumDecl {
+        var *dc?            = v->semantic_dc
+        var en:  *EnumDecl? = null
         if dc != &null {
-            en = dyn_cast<EnumDecl>(dc->owner_decl())
+            en = dyn_cast_if_present<EnumDecl>(dc->owner_decl())
         }
 
         if en == &null {
@@ -266,7 +267,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
     }
 
     /// `v`'s position in `en`'s list: its tag.
-    priv fn _index_of(self, en: unsafe *EnumDecl, v: unsafe *EnumVariantDecl) -> usize {
+    priv fn _index_of(self, en: *EnumDecl, v: *EnumVariantDecl) -> usize {
         for var i: usize = 0; i < en->variants.size(); ++i {
             if en->variants[i] == v {
                 return i

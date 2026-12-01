@@ -122,7 +122,7 @@ pub class FileImportIndex {
     /// onto `id->resolved_fid` as the one writer of that fact. The caller
     /// (Preprocessor::_handle_import) turns a non-zero return into a TU import
     /// edge; a zero return contributes no edge.
-    fn record(self, id: unsafe *ImportDecl) -> u32 {
+    fn record(self, id: *ImportDecl) -> u32 {
         /// ## base path segments -> strings
         var segs: [string]
         for var i: usize = 0; i < id->path_segments.size(); ++i {
@@ -364,7 +364,7 @@ pub class FileImportIndex {
     /// the import spelled, so a module's identity (and therefore its C++
     /// namespace path) is the same in every file that imports it, however
     /// it was anchored.
-    priv fn _resolve(self, const segs: [string], id: unsafe *ImportDecl) -> Self::ResolveOut {
+    priv fn _resolve(self, const segs: [string], id: *ImportDecl) -> Self::ResolveOut {
         var out = Self::ResolveOut()
         if segs.size() == 0 {
             return out
@@ -422,7 +422,7 @@ pub class FileImportIndex {
     }
 
     /// A plain import only the importing file's directory answered.
-    priv fn _legacy_sibling(self, id: unsafe *ImportDecl, const segs: [string], seg_count: usize) {
+    priv fn _legacy_sibling(self, id: *ImportDecl, const segs: [string], seg_count: usize) {
         var file: [string]
         for var i: usize = 0; i < seg_count && i < segs.size(); ++i {
             file.push(segs[i].copy())
@@ -449,7 +449,7 @@ pub class FileImportIndex {
     }
 
     /// `import module::x` in a file with no module.k at or above it.
-    priv fn _no_module_root(self, id: unsafe *ImportDecl, const segs: [string]) {
+    priv fn _no_module_root(self, id: *ImportDecl, const segs: [string]) {
         var b = self._diag->report(
             DiagCode(DiagID::R069E),
             id->range.start,
@@ -519,7 +519,7 @@ pub class FileImportIndex {
         return p
     }
 
-    priv fn _unresolved(self, id: unsafe *ImportDecl, segs: [string]) {
+    priv fn _unresolved(self, id: *ImportDecl, segs: [string]) {
         // `import module::x` with no module root already said why.
         if id->import_kind == ImportKind::ModuleRelative && !self._has_module_root() {
             return

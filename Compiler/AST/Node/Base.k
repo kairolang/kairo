@@ -217,7 +217,7 @@ pub class Decl derives VisibilityAnnotation<Decl>, Annotation<Decl> {
     /// Copy sema-owned slots from `other`. See Expr::adopt_sema. For decl
     /// splits/splices in ASTWriter where the replacement stands for the
     /// same declared entity.
-    pub fn adopt_sema(self, other: unsafe *Decl) {
+    pub fn adopt_sema(self, other: *Decl?) {
         if other == &null {
             return
         }
@@ -397,11 +397,11 @@ pub class AstPattern derives Annotation<AstPattern> {
     /// StructDecl / ClassDecl of a struct pattern, or the const / eval
     /// VariableDecl of `case MAX`. Null on every other pattern. One writer:
     /// PatternTyping (ExprTyper).
-    pub var resolved_decl: unsafe *Decl = &null
+    pub var resolved_decl: *Decl? = null
 
     /// On a subpattern of a variant or struct pattern: the FieldDecl it
     /// destructures. Null otherwise. One writer: PatternTyping (ExprTyper).
-    pub var field_decl: unsafe *Decl = &null
+    pub var field_decl: *Decl? = null
 
     /// On a pattern naming a pack-expanded variant (`.Err(var e: f64)`): the
     /// pack element it picked, by payload type; -1 otherwise. Its expanded

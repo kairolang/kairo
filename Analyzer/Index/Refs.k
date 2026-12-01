@@ -52,6 +52,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -99,19 +100,19 @@ import Token::TokenText::TokenText
 extend IndexWalker {
     /// The type a constructor constructs, or null when `d` is not one. A
     /// constructor is a function declared in a type under the type's name.
-    fn ctor_owner_(self, d: unsafe *Decl) -> unsafe *Decl {
+    fn ctor_owner_(self, d: *Decl?) -> *Decl? {
         if (d == &null) || (!isa<Declarations::FunctionDecl>(d)) || (d->semantic_dc == &null) {
             return &null
         }
 
-        var unsafe *f = cast<Declarations::FunctionDecl>(d)
+        var *f = cast<Declarations::FunctionDecl>(d)
         if f->is_operator
             || (!unwrap!(d->semantic_dc)->is_type_scope())
             || (!f->name.range.start.is_valid()) {
             return &null
         }
 
-        var unsafe *owner = unwrap!(d->semantic_dc)->dc_owner
+        var *owner? = unwrap!(d->semantic_dc)->dc_owner
         if owner == &null {
             return &null
         }
@@ -129,14 +130,14 @@ extend IndexWalker {
     }
 
     /// Fills `r`'s definition half from `d`.
-    fn target_(self, d: unsafe *Decl, r: *RefRow) {
+    fn target_(self, d: *Decl, r: *RefRow) {
         r->hover = self.hover_(d)
         r->kind  = self.kind_of_(d)
 
         var name = decl_name_tok(d)
         var at   = name.range
         if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(d)
+            var *f = cast<Declarations::FunctionDecl>(d)
             if f->is_operator && (f->op_token.size() > 0) {
                 at = f->op_token[0].range
             }
@@ -145,7 +146,7 @@ extend IndexWalker {
         // A constructor's name IS the type's name: it is one symbol to rename,
         // to highlight and to find references of. Its row points at the type
         // (the hover above stays the constructor's own signature).
-        var unsafe *owner = self.ctor_owner_(d)
+        var *owner? = self.ctor_owner_(d)
         if owner != &null {
             var on = decl_name_tok(owner).range
             if on.start.is_valid() {
@@ -170,7 +171,7 @@ extend IndexWalker {
             r->def_len = 0
         }
 
-        var unsafe *td = self.type_decl_(self.value_type_(d), 0)
+        var *td? = self.type_decl_(self.value_type_(d), 0)
         if td != &null {
             var tn = decl_name_tok(td).range
             if tn.start.is_valid() {
@@ -184,7 +185,7 @@ extend IndexWalker {
 
     /// The type a use of `d` has: a variable's, a field's, a parameter's, or
     /// what a function returns. Null for a declaration that IS a type.
-    fn value_type_(self, d: unsafe *Decl) -> unsafe *Type {
+    fn value_type_(self, d: *Decl) -> unsafe *Type {
         if isa<Declarations::VariableDecl>(d) {
             return cast<Declarations::VariableDecl>(d)->type_
         }
@@ -237,7 +238,7 @@ extend IndexWalker {
     }
 
     /// The record a type names, through pointers and `?`. Null for a builtin.
-    fn type_decl_(self, t_in: unsafe *Type, depth: u32) -> unsafe *Decl {
+    fn type_decl_(self, t_in: unsafe *Type, depth: u32) -> *Decl? {
         if (t_in == &null) || (depth > 8) {
             return &null
         }
@@ -275,7 +276,7 @@ extend IndexWalker {
 
     /// Records the declaration `d` itself: its token, a self-edge (so hover
     /// and highlight work on a declaration), and its outline row.
-    fn declare_(self, d: unsafe *Decl) {
+    fn declare_(self, d: *Decl?) {
         if (d == &null) || d->is_implicit {
             return
         }
@@ -386,7 +387,7 @@ extend IndexWalker {
             return false
         }
 
-        var unsafe *d = cell->get(0)
+        var *d? = cell->get(0)
         if (d == &null) || isa<Declarations::ModuleDecl>(d) || isa<Declarations::ImportDecl>(d) {
             return false
         }
@@ -416,12 +417,12 @@ extend IndexWalker {
         return lit.copy()
     }
 
-    fn import_(self, d: unsafe *Decl) {
+    fn import_(self, d: *Decl?) {
         if (d == &null) || (!isa<Declarations::ImportDecl>(d)) {
             return
         }
 
-        var unsafe *im = cast<Declarations::ImportDecl>(d)
+        var *im = cast<Declarations::ImportDecl>(d)
         if im->is_prelude {
             return
         }
@@ -536,8 +537,8 @@ extend IndexWalker {
     // --- overloads -------------------------------------------------------
 
     /// True when `f` shares its name with another declaration in its scope.
-    fn is_overloaded_(self, f: unsafe *Declarations::FunctionDecl) -> bool {
-        var unsafe *d = unsafe (f as unsafe *Decl)
+    fn is_overloaded_(self, f: *Declarations::FunctionDecl) -> bool {
+        var *d = unsafe (f as *Decl)
         if (d->semantic_dc == &null) || (unwrap!(d->semantic_dc)->dc_symbols == &null) {
             return false
         }
@@ -563,13 +564,13 @@ extend IndexWalker {
     }
 
     /// Adds the call-site modifiers for callee `d` at name token `tok`.
-    fn mark_call_(self, tok_in: Token, d: unsafe *Decl) {
+    fn mark_call_(self, tok_in: Token, d: *Decl?) {
         if (d == &null) || (!isa<Declarations::FunctionDecl>(d)) {
             return
         }
 
-        var unsafe *f     = cast<Declarations::FunctionDecl>(d)
-        var        m: u32 = 0
+        var *f     = cast<Declarations::FunctionDecl>(d)
+        var m: u32 = 0
         if f->where_lead != &null {
             m = m | TM_DISPATCHED()
         }
@@ -743,7 +744,7 @@ extend IndexWalker {
         }
 
         if (e != &null) && isa<NamedIdentExpr>(e) {
-            var unsafe *v = cast<NamedIdentExpr>(e)->resolved_decl
+            var *v? = cast<NamedIdentExpr>(e)->resolved_decl
             if (v == &null)
                 || (isa<Declarations::VariableDecl>(v)
                     && ((self.mods_of_(v) & TM_MUTABLE()) == 0)) {
@@ -763,21 +764,21 @@ extend IndexWalker {
     /// argument is tagged by its own parameter; a call Sema did not map
     /// falls back to position. A pack parameter's arguments, a C variadic's
     /// extra arguments and a call with no selected callee are not tagged.
-    fn mark_amps_(self, c: *Expressions::CallExpr, d: unsafe *Decl) {
+    fn mark_amps_(self, c: *Expressions::CallExpr, d: *Decl?) {
         if (d == &null) || (!isa<Declarations::FunctionDecl>(d)) {
             return
         }
 
-        var unsafe *f           = cast<Declarations::FunctionDecl>(d)
-        var        n            = f->params.size()
-        var        mapped       = c->arg_map.size() == n
-        var        skip:  usize = 0
+        var *f           = cast<Declarations::FunctionDecl>(d)
+        var n            = f->params.size()
+        var mapped       = c->arg_map.size() == n
+        var skip:  usize = 0
         if (n > 0) && f->params[0]->is_self {
             skip = 1
         }
 
         for var pi: usize = 0; pi < n; ++pi {
-            var unsafe *p = f->params[pi]
+            var *p = f->params[pi]
             if (p == &null) || p->is_self {
                 continue
             }
@@ -826,7 +827,7 @@ extend IndexWalker {
     }
 
     /// The modifiers of a use of the user operator `d`.
-    fn op_mods_(self, d: unsafe *Decl) -> u32 {
+    fn op_mods_(self, d: *Decl?) -> u32 {
         var m = TM_OVERLOADED()
         if decl_extension_of(d) != &null {
             // An operator an `extend` block supplies reads as an extension
@@ -834,8 +835,8 @@ extend IndexWalker {
             m = TM_EXTENSION()
         }
 
-        if isa<Declarations::FunctionDecl>(d)
-            && (cast<Declarations::FunctionDecl>(d)->where_lead != &null) {
+        if isa_and_present<Declarations::FunctionDecl>(d)
+            && (cast<Declarations::FunctionDecl>(unwrap!(d))->where_lead != &null) {
             m = m | TM_DISPATCHED()
         }
 
@@ -847,7 +848,7 @@ extend IndexWalker {
     /// index between them keeps its own tokens), and one wide row over the
     /// whole `[...]` jumps to `d` wherever no narrower row covers the
     /// position. `mutates` marks the brackets of a place form.
-    fn subscript_use_(self, lb: u32, rb: u32, d: unsafe *Decl, mutates: bool) {
+    fn subscript_use_(self, lb: u32, rb: u32, d: *Decl?, mutates: bool) {
         var m = self.op_mods_(d)
         if mutates {
             m = m | TM_MUTATES()
@@ -860,13 +861,13 @@ extend IndexWalker {
         r.off  = lb
         r.len  = (rb + 1) - lb
         r.wide = 1
-        self.target_(d, &r)
+        self.target_(unwrap!(d), &r)
         self.refs.push(r)
     }
 
     /// A user-defined operator at `tok`: an operator token that reads as a
     /// call, and jumps to the `op` function.
-    fn user_op_(self, tok: Token, d: unsafe *Decl) {
+    fn user_op_(self, tok: Token, d: *Decl?) {
         if d == &null {
             return
         }
@@ -918,15 +919,15 @@ extend IndexWalker {
                 // What the file imported by name comes before what the
                 // builtin prelude brings into every file.
                 var sort: u32 = 3
-                if (e->targets[k].origin != &null) && e->targets[k].origin->is_prelude {
+                if (e->targets[k].origin != &null) && unwrap!(e->targets[k].origin)->is_prelude {
                     sort = 4
                 }
 
-                var d: unsafe *Decl = e->targets[k].decl
+                var d: *Decl? = e->targets[k].decl
                 if (d == &null)
                     && (e->targets[k].cell != &null)
                     && (e->targets[k].cell->size() > 0) {
-                    d = e->targets[k].cell->get(0)
+                    d = unwrap!(e->targets[k].cell->get(0))
                 }
 
                 if as_items {

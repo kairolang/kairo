@@ -36,6 +36,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -61,8 +62,8 @@ extend EmitPlan {
     /// The decl whose fields define a record's layout: an instance's pattern
     /// (its shell is empty until M2 fills it), and for an ADT enum its layout
     /// record (adt_record); the representative otherwise.
-    fn layout_decl(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *r = Speller::rep(d)
+    fn layout_decl(self, d: *Decl?) -> *Decl? {
+        var *r? = Speller::rep(d)
         if r != &null && DeclFacts::decl_is_instance(r) {
             // Laid out by the partial specialization the registry selected for
             // it, when one was: `Store<*i32>` has the partial's fields, not T's.
@@ -82,8 +83,8 @@ extend EmitPlan {
     /// per name (ext_scope_name spells the primary), so `extend <> Store<bool>`
     /// and `extend <P> Store<*P>` join `extend <T> Store<T>`'s scope, each
     /// member over its own receiver, rather than three structs named alike.
-    fn _scope_key(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *r = Speller::rep(d)
+    fn _scope_key(self, d: *Decl?) -> *Decl? {
+        var *r? = Speller::rep(d)
         if r == &null {
             return &null
         }
@@ -98,8 +99,8 @@ extend EmitPlan {
     /// ADT is its variants or its record. A plain enum, every other decl, and an
     /// ADT whose record was never built (sema stopped before the lowerings) are
     /// themselves.
-    fn adt_record(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
+    fn adt_record(self, d: *Decl?) -> *Decl? {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
         if en == &null || !en->is_adt || en->adt_layout == &null {
             return d
         }
@@ -112,12 +113,12 @@ extend EmitPlan {
     /// LayoutSpine's and InterfaceEmitter's, so none of them can disagree on
     /// what the members are. A flag on a field whose type is anything else is a
     /// broken lowering, not a shape to tolerate.
-    fn anon_union_of(self, f: unsafe *Declarations::FieldDecl) -> unsafe *Declarations::UnionDecl {
-        var u: unsafe *Declarations::UnionDecl = &null
+    fn anon_union_of(self, f: *Declarations::FieldDecl) -> *Declarations::UnionDecl? {
+        var u: *Declarations::UnionDecl? = null
         if f->type_ != &null && f->type_->canonical != &null {
             var unsafe *c = canon_unqual(f->type_->canonical)
             if isa<RecordType>(c) {
-                u = dyn_cast<Declarations::UnionDecl>(
+                u = dyn_cast_if_present<Declarations::UnionDecl>(
                     Speller::rep(cast<RecordType>(c)->decl),
                 )
             }
@@ -143,8 +144,8 @@ extend EmitPlan {
     /// is the pack itself), in the variant's `__kairo_pu` union, which the
     /// field walk does not see through: a header declaring a function that
     /// returns `Panic<T, E...>` needs every E complete (Compiler/Spec/Panic.md#the-c-view).
-    fn _arg_by_value(self, prim: unsafe *Decl, i: usize) -> bool {
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(prim)
+    fn _arg_by_value(self, prim: *Decl?, i: usize) -> bool {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(prim)
         if en != &null && en->is_adt {
             var p = DeclFacts::adt_pack_param(en)
             if p != usize::MAX && i >= p {
@@ -155,7 +156,7 @@ extend EmitPlan {
         return self.param_by_value(prim, i as u32)
     }
 
-    fn param_by_value(self, prim: unsafe *Decl, idx_in: u32) -> bool {
+    fn param_by_value(self, prim: *Decl?, idx_in: u32) -> bool {
         if prim == &null {
             return false
         }
@@ -173,8 +174,8 @@ extend EmitPlan {
 
         // One question per record: an ADT asked as its enum or as its layout
         // record is the same one, so it gets one memo key.
-        var unsafe *p  = self.layout_decl(prim)
-        var        key = (p as usize as u64) << 8 ^ (idx as u64)
+        var *p? = self.layout_decl(prim)
+        var key = ((if (p != null) => (unwrap!(p) as usize) else => (0 as usize)) as u64) << 8 ^ (idx as u64)
         for var i: usize = 0; i < self._pbv_key.size(); ++i {
             if self._pbv_key[i] == key {
                 return self._pbv_val[i] != 0
@@ -195,11 +196,11 @@ extend EmitPlan {
 
     /// An ADT's fields are its layout record's (adt_record). `prim` stays what
     /// a generic parameter's owner is compared against (_type_reaches_param).
-    priv fn _param_by_value_walk(self, prim: unsafe *Decl, idx: u32) -> bool {
-        var unsafe *rec = self.adt_record(prim)
-        match rec->kind {
+    priv fn _param_by_value_walk(self, prim: *Decl?, idx: u32) -> bool {
+        var *rec? = self.adt_record(prim)
+        match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<Declarations::ClassDecl>(rec)
+                var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 if self._edges_reach_param(&n->derives_list, prim, idx) {
                     return true
                 }
@@ -207,20 +208,20 @@ extend EmitPlan {
                 return self._fields_reach_param(&n->fields, prim, idx)
             } case DeclKind::StructDecl {
                 return self._fields_reach_param(
-                    &cast<Declarations::StructDecl>(rec)->fields,
+                    &cast<Declarations::StructDecl>(unwrap!(rec))->fields,
                     prim,
                     idx,
                 )
             } case DeclKind::UnionDecl {
                 return self._fields_reach_param(
-                    &cast<Declarations::UnionDecl>(rec)->fields,
+                    &cast<Declarations::UnionDecl>(unwrap!(rec))->fields,
                     prim,
                     idx,
                 )
             } case DeclKind::EnumDecl {
-                var unsafe *n = cast<Declarations::EnumDecl>(rec)
+                var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
-                    var unsafe *v = *n->variants.get(i)
+                    var *v = *n->variants.get(i)
                     if v != &null && self._fields_reach_param(&v->payload, prim, idx) {
                         return true
                     }
@@ -235,7 +236,7 @@ extend EmitPlan {
 
     priv fn _edges_reach_param(self,
                                list: *FrozenList<Declarations::InheritEdge>,
-                               prim: unsafe *Decl,
+                               prim: *Decl?,
                                idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var unsafe *e = list->get(i)
@@ -248,11 +249,11 @@ extend EmitPlan {
     }
 
     priv fn _fields_reach_param(self,
-                                list: *FrozenList<unsafe *Declarations::FieldDecl>,
-                                prim: unsafe *Decl,
+                                list: *FrozenList<*Declarations::FieldDecl>,
+                                prim: *Decl?,
                                 idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *f = *list->get(i)
+            var *f = *list->get(i)
             if f == &null {
                 continue
             }
@@ -260,7 +261,7 @@ extend EmitPlan {
             // An anonymous union's members are stored in the record by value.
             if f->is_anonymous_union {
                 if self._fields_reach_param(
-                    &self.anon_union_of(f)->fields,
+                    &unwrap!(self.anon_union_of(f))->fields,
                     prim,
                     idx,
                 ) {
@@ -278,7 +279,7 @@ extend EmitPlan {
         return false
     }
 
-    priv fn _type_reaches_param(self, t: unsafe *Type, prim: unsafe *Decl, idx: u32) -> bool {
+    priv fn _type_reaches_param(self, t: unsafe *Type, prim: *Decl?, idx: u32) -> bool {
         if t == &null {
             return false
         }
@@ -307,10 +308,10 @@ extend EmitPlan {
                 // that record while T's owner is the enum.
                 return self.layout_decl(g->owner) == self.layout_decl(prim) && g->param_index == idx
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
-                var unsafe *d = self.layout_decl(r->decl)
+                var unsafe *r  = cast<RecordType>(c)
+                var        *d? = self.layout_decl(r->decl)
                 // A payload struct is laid out inside its ADT (LayoutSpine::reaches).
-                var unsafe *ps = dyn_cast<Declarations::StructDecl>(d)
+                var *ps? = dyn_cast_if_present<Declarations::StructDecl>(d)
                 if ps != &null && ps->is_adt_payload {
                     return self._fields_reach_param(&ps->fields, prim, idx)
                 }
@@ -350,14 +351,14 @@ extend EmitPlan {
     /// `who` has a generic value parameter whose type is a record (Compiler/Spec/Eval.md
     /// 7e): `dep` that record, or with `dep` null, any. C++ needs that class
     /// complete at every declaration of the template, its forward one included.
-    fn value_param_record(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
+    fn value_param_record(self, who: *Decl?, dep: *Decl?) -> bool {
         if who == &null {
             return false
         }
 
         var gps = DeclFacts::decl_generic_params(who)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null
                 || !gp->is_const_param
                 || gp->value_type == &null
@@ -390,20 +391,20 @@ extend EmitPlan {
     /// owner of a nested type (nest). Such a template is declared only once
     /// `dep` is complete (InterfaceEmitter::_vp_fwd_decls), so `who`'s
     /// definition follows `dep`'s even where its layout does not.
-    fn _vp_row(self, who: unsafe *Decl) -> usize {
-        var key = (who as usize as u64)
+    fn _vp_row(self, who: *Decl?) -> usize {
+        var key = ((if (who != null) => (unwrap!(who) as usize) else => (0 as usize)) as u64)
         var hit = self._vp_memo.find(key)
         if hit != self._vp_memo.end() {
             return hit->second as usize
         }
 
         var row = VpNames()
-        var unsafe *rec = self.adt_record(who)
-        var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
-        match rec->kind {
+        var *rec? = self.adt_record(who)
+        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
+        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<Declarations::ClassDecl>(rec)
+                var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->derives_list.size(); ++i {
                     var unsafe *e = n->derives_list.get(i)
                     if e != &null {
@@ -414,31 +415,31 @@ extend EmitPlan {
                 fields  = unsafe &n->fields
                 methods = unsafe &n->methods
             } case DeclKind::StructDecl {
-                fields  = unsafe &cast<Declarations::StructDecl>(rec)->fields
-                methods = unsafe &cast<Declarations::StructDecl>(rec)->methods
+                fields  = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->fields
+                methods = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->methods
             } case DeclKind::UnionDecl {
-                fields  = unsafe &cast<Declarations::UnionDecl>(rec)->fields
-                methods = unsafe &cast<Declarations::UnionDecl>(rec)->methods
+                fields  = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
+                methods = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
             } default { }
         }
 
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
-                var unsafe *f = *fields->get(i)
+                var *f = *fields->get(i)
                 if f != &null {
                     self._vp_collect(f->type_, 0, &row)
                 }
             }
 
             for var i: usize = 0; i < methods->size(); ++i {
-                var unsafe *m = *methods->get(i)
+                var *m = *methods->get(i)
                 if m == &null {
                     continue
                 }
 
                 self._vp_collect(m->return_type, 0, &row)
                 for var j: usize = 0; j < m->params.size(); ++j {
-                    var unsafe *p = *m->params.get(j)
+                    var *p = *m->params.get(j)
                     if p != &null && !p->is_self {
                         self._vp_collect(p->type_, 0, &row)
                     }
@@ -489,16 +490,16 @@ extend EmitPlan {
 
                 self._vp_collect(fp->return_type, d1, row)
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
-                var unsafe *d = Speller::rep(r->decl)
+                var unsafe *r  = cast<RecordType>(c)
+                var        *d? = Speller::rep(r->decl)
                 if d != &null {
                     // value_param_record(rep(pattern), dep) for any dep: the
                     // record-typed value parameters of the named template.
-                    var unsafe *pat = Speller::rep(DeclFacts::decl_pattern(d))
+                    var *pat? = Speller::rep(DeclFacts::decl_pattern(d))
                     if pat != &null {
                         var gps = DeclFacts::decl_generic_params(pat)
                         for var i: usize = 0; i < gps.size(); ++i {
-                            var unsafe *gp = gps[i]
+                            var *gp = gps[i]
                             if gp == &null
                                 || !gp->is_const_param
                                 || gp->value_type == &null
@@ -514,15 +515,15 @@ extend EmitPlan {
                                 continue
                             }
 
-                            row->vp.insert(
-                                Speller::rep(cast<RecordType>(vc)->decl) as usize as u64,
-                            )
+                            var *key? = Speller::rep(cast<RecordType>(vc)->decl)
+
+                            row->vp.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
                         }
                     }
 
                     // A nested type's outermost owner (d != dep there, so only
                     // an owner that is not d itself).
-                    var unsafe *o = self._outermost_type(d)
+                    var *o = self._outermost_type(d)
                     if o != d {
                         row->nest.insert(o as usize as u64)
                     }

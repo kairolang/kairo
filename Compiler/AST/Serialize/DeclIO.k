@@ -49,33 +49,33 @@ import Token::TokenKind::TokenKind
 
 //  allocation
 
-fn <T: type> new_decl(ar: *ASTArchive) -> unsafe *Decl {
+fn <T: type> new_decl(ar: *ASTArchive) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
-    return unsafe (n as unsafe *Decl)
+    return unsafe ((n as unsafe *Decl) as *Decl)
 }
 
 /// A scope declaration: its DeclContext is set up as its factory does, with
 /// the node as its own owner. The parent is read with the node's fields.
-fn <T: type> new_scope(ar: *ASTArchive, k: DeclContextKind) -> unsafe *Decl {
+fn <T: type> new_scope(ar: *ASTArchive, k: DeclContextKind) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
-    n->init_dc(k, ar->ctx, &null, unsafe (n as unsafe *Decl))
-    return unsafe (n as unsafe *Decl)
+    n->init_dc(k, ar->ctx, &null, unsafe ((n as unsafe *Decl) as *Decl))
+    return unsafe ((n as unsafe *Decl) as *Decl)
 }
 
 /// A scope declaration that is also Redeclarable: alone in its ring, which
 /// is all the parser ever builds (RedeclMerge and T link rings).
-fn <T: type> new_redecl_scope(ar: *ASTArchive, k: DeclContextKind) -> unsafe *Decl {
+fn <T: type> new_redecl_scope(ar: *ASTArchive, k: DeclContextKind) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
     n->init_annotations(unsafe &ar->ctx->ast_alloc)
-    n->init_dc(k, ar->ctx, &null, unsafe (n as unsafe *Decl))
+    n->init_dc(k, ar->ctx, &null, unsafe ((n as unsafe *Decl) as *Decl))
     n->init_redecl()
-    return unsafe (n as unsafe *Decl)
+    return unsafe ((n as unsafe *Decl) as *Decl)
 }
 
 /// Reads a declaration's kind and allocates an object of its class.
-pub fn decl_alloc(ar: *ASTArchive) -> unsafe *Decl {
+pub fn decl_alloc(ar: *ASTArchive) -> *Decl? {
     var kind = DeclKind::RecoveryDecl
     ar->en<DeclKind>(&kind)
     var cls = kind
@@ -83,7 +83,7 @@ pub fn decl_alloc(ar: *ASTArchive) -> unsafe *Decl {
         ar->en<DeclKind>(&cls)
     }
 
-    var d: unsafe *Decl = &null
+    var d: *Decl? = null
     match cls {
         case DeclKind::FunctionDecl {
             d = new_redecl_scope<Declarations::FunctionDecl>(
@@ -144,7 +144,7 @@ pub fn decl_alloc(ar: *ASTArchive) -> unsafe *Decl {
                 ar->ctx,
                 SourceRange::invalid(),
                 Declarations::ImportKind::Native,
-            ) as unsafe *Decl)
+            ))
         } case DeclKind::VisibilityGroupDecl {
             d = new_decl<Declarations::VisibilityGroupDecl>(ar)
         } case DeclKind::FFIBlockDecl {
@@ -154,7 +154,11 @@ pub fn decl_alloc(ar: *ASTArchive) -> unsafe *Decl {
         } case DeclKind::TestDecl {
             d = new_scope<Declarations::TestDecl>(ar, DeclContextKind::Function)
         } case DeclKind::MacroDecl {
-            d = unsafe (Declarations::MacroDecl::create(ar->ctx, SourceRange::invalid(), Token()) as unsafe *Decl)
+            d = Declarations::MacroDecl::create(
+                ar->ctx,
+                SourceRange::invalid(),
+                Token(),
+            )
         } case DeclKind::ProcedureMacroDecl {
             d = new_scope<Declarations::ProcedureMacroDecl>(
                 ar,
@@ -175,7 +179,7 @@ pub fn decl_alloc(ar: *ASTArchive) -> unsafe *Decl {
 
 /// The class a declaration object is: its kind, or what a recovery node
 /// was going to be.
-fn decl_class(d: unsafe *Decl) -> DeclKind {
+fn decl_class(d: *Decl) -> DeclKind {
     if d->kind == DeclKind::RecoveryDecl {
         return d->recovery_kind
     }
@@ -184,7 +188,7 @@ fn decl_class(d: unsafe *Decl) -> DeclKind {
 }
 
 /// The DeclContext of a scope declaration; null for one that is not a scope.
-pub fn decl_dc(d: unsafe *Decl) -> *DeclContext? {
+pub fn decl_dc(d: *Decl?) -> *DeclContext? {
     if d == &null {
         return &null
     }
@@ -219,7 +223,7 @@ pub fn decl_dc(d: unsafe *Decl) -> *DeclContext? {
 //  the family header and the mixins
 
 /// The fields of the Decl base and its VisibilityAnnotation mixin.
-fn io_decl_base(ar: *ASTArchive, d: unsafe *Decl) {
+fn io_decl_base(ar: *ASTArchive, d: *Decl) {
     if !ar->reading() {
         ar->en<DeclKind>(&d->kind)
         if d->kind == DeclKind::RecoveryDecl {
@@ -240,7 +244,7 @@ fn io_decl_base(ar: *ASTArchive, d: unsafe *Decl) {
     ar->flag(&has_dcs)
     ar->flag(&d->poisoned)
     ar->flag(&d->is_implicit)
-    io_annotations<Decl>(ar, d)
+    io_annotations<Decl>(ar, unsafe (d as unsafe *Decl))
 
     if has_vis {
         ar->en<VisibilityKind>(&d->visibility)
@@ -265,13 +269,13 @@ fn io_decl_base(ar: *ASTArchive, d: unsafe *Decl) {
 /// DeclContext: the parent scope and the declaration list. dc_kind and
 /// dc_owner are fixed by the class (decl_alloc); dc_scope and dc_symbols
 /// are rebuilt from the tree (ASTParse::rebuild_derived).
-fn <N: type> io_dc(ar: *ASTArchive, n: unsafe *N, k: DeclContextKind) {
+fn <N: type> io_dc(ar: *ASTArchive, n: *N, k: DeclContextKind) {
     ar->dc(n->dc_parent)
     ar->decl_arena_list(n->dc_decls)
     eval if defined!(DEBUG) {
         ar->sema_is(n->dc_kind == k, "DeclContext::dc_kind")
         ar->sema_is(
-            n->dc_owner == unsafe (n as unsafe *Decl),
+            n->dc_owner == unsafe ((n as unsafe *Decl) as *Decl),
             "DeclContext::dc_owner",
         )
     }
@@ -280,7 +284,7 @@ fn <N: type> io_dc(ar: *ASTArchive, n: unsafe *N, k: DeclContextKind) {
 /// Redeclarable: whether this link is the definition. The ring itself
 /// (_redecl_next, _redecl_canonical, _redecl_first) is the parser's
 /// one-link ring on every node; RedeclMerge and T are what link more.
-fn <N: type> io_redecl(ar: *ASTArchive, n: unsafe *N) {
+fn <N: type> io_redecl(ar: *ASTArchive, n: *N) {
     ar->flag(n->is_this_definition)
     eval if defined!(DEBUG) {
         ar->sema_is(n->canonical_decl() == n, "Redeclarable::_redecl_canonical")
@@ -289,13 +293,13 @@ fn <N: type> io_redecl(ar: *ASTArchive, n: unsafe *N) {
     }
 }
 
-fn <N: type> io_template_params(ar: *ASTArchive, n: unsafe *N) {
+fn <N: type> io_template_params(ar: *ASTArchive, n: *N) {
     ar->decl_list<Declarations::GenericParamDecl>(n->generic_params)
     ar->expr<Expr>(n->requires_clause)
     ar->en<Declarations::SpecKind>(n->spec_kind)
     ar->type_list<Type>(n->spec_args)
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(
+        ar->sema_none<Decl>(
             n->instantiated_from,
             "TemplateParams::instantiated_from",
         )
@@ -307,7 +311,7 @@ fn <N: type> io_template_params(ar: *ASTArchive, n: unsafe *N) {
 /// FFILinkage: the `ffi "c"` stamp of a declaration written in Kairo. The
 /// rest of the mixin describes a declaration IMPORTED from a header, which
 /// Sema/Foreign builds and no parsed tree holds.
-fn <N: type> io_ffi(ar: *ASTArchive, n: unsafe *N) {
+fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
     var has = n->ffi_linkage != LinkageKind::None
         || n->_ffi_linkage_range.start.raw() != 0
         || n->_ffi_linkage_range.end.raw() != 0
@@ -378,7 +382,7 @@ pub fn io_inherit_edges(ar: *ASTArchive, @inout l: FrozenList<Declarations::Inhe
 
 //  the classes
 
-fn io_generic_param_decl(ar: *ASTArchive, n: unsafe *Declarations::GenericParamDecl) {
+fn io_generic_param_decl(ar: *ASTArchive, n: *Declarations::GenericParamDecl) {
     ar->tok(&n->name)
     ar->decl<Decl>(&n->owner)
     ar->en<Declarations::GenericParamKindBound>(&n->kind_bound)
@@ -395,7 +399,7 @@ fn io_generic_param_decl(ar: *ASTArchive, n: unsafe *Declarations::GenericParamD
     }
 }
 
-fn io_param_decl(ar: *ASTArchive, n: unsafe *Declarations::ParamDecl) {
+fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_self)
     ar->flag(&n->is_const)
@@ -411,7 +415,7 @@ fn io_param_decl(ar: *ASTArchive, n: unsafe *Declarations::ParamDecl) {
         ar->sema_false(n->has_default, "ParamDecl::has_default")
         ar->sema_false(n->cxx_int_alias, "ParamDecl::cxx_int_alias")
         ar->sema_false(n->cxx_alias_ptr, "ParamDecl::cxx_alias_ptr")
-        ar->sema_null<Decl>(n->default_thunk, "ParamDecl::default_thunk")
+        ar->sema_none<Decl>(n->default_thunk, "ParamDecl::default_thunk")
         ar->sema_false(n->default_thunk_home, "ParamDecl::default_thunk_home")
         ar->sema_false(
             n->default_thunk_placed,
@@ -427,7 +431,7 @@ fn io_param_decl(ar: *ASTArchive, n: unsafe *Declarations::ParamDecl) {
     }
 }
 
-fn io_function_decl(ar: *ASTArchive, n: unsafe *Declarations::FunctionDecl) {
+fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     io_dc<Declarations::FunctionDecl>(ar, n, DeclContextKind::Function)
     io_redecl<Declarations::FunctionDecl>(ar, n)
     io_template_params<Declarations::FunctionDecl>(ar, n)
@@ -523,12 +527,12 @@ fn io_function_decl(ar: *ASTArchive, n: unsafe *Declarations::FunctionDecl) {
         // before it (FrontendAction::_ast_serialize), so a written tree
         // never has one.
         ar->sema_false(n->body_recovered, "FunctionDecl::body_recovered")
-        ar->sema_null<Declarations::FunctionDecl>(
+        ar->sema_none<Declarations::FunctionDecl>(
             n->where_lead,
             "FunctionDecl::where_lead",
         )
 
-        ar->sema_null<Declarations::FunctionDecl>(
+        ar->sema_none<Declarations::FunctionDecl>(
             n->member_spec_of,
             "FunctionDecl::member_spec_of",
         )
@@ -571,7 +575,7 @@ fn io_function_decl(ar: *ASTArchive, n: unsafe *Declarations::FunctionDecl) {
     }
 }
 
-fn io_variable_decl(ar: *ASTArchive, n: unsafe *Declarations::VariableDecl) {
+fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
     io_ffi<Declarations::VariableDecl>(ar, n)
     ar->tok(&n->name)
     ar->flag(&n->is_thread)
@@ -605,7 +609,7 @@ fn io_variable_decl(ar: *ASTArchive, n: unsafe *Declarations::VariableDecl) {
     }
 }
 
-fn io_field_decl(ar: *ASTArchive, n: unsafe *Declarations::FieldDecl) {
+fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_mutable)
     ar->flag(&n->is_thread)
@@ -627,12 +631,12 @@ fn io_field_decl(ar: *ASTArchive, n: unsafe *Declarations::FieldDecl) {
 
         ar->sema_false(n->init_neg, "FieldDecl::init_neg")
         ar->sema_zero(n->init_mag, "FieldDecl::init_mag")
-        ar->sema_null<Decl>(n->init_thunk, "FieldDecl::init_thunk")
+        ar->sema_none<Decl>(n->init_thunk, "FieldDecl::init_thunk")
         ar->sema_zero(n->init_elems.size() as u64, "FieldDecl::init_elems")
     }
 }
 
-fn io_struct_decl(ar: *ASTArchive, n: unsafe *Declarations::StructDecl) {
+fn io_struct_decl(ar: *ASTArchive, n: *Declarations::StructDecl) {
     io_dc<Declarations::StructDecl>(ar, n, DeclContextKind::Struct)
     io_redecl<Declarations::StructDecl>(ar, n)
     io_template_params<Declarations::StructDecl>(ar, n)
@@ -643,13 +647,13 @@ fn io_struct_decl(ar: *ASTArchive, n: unsafe *Declarations::StructDecl) {
     io_inherit_edges(ar, &n->implements)
     eval if defined!(DEBUG) {
         ar->sema_false(n->is_adt_payload, "StructDecl::is_adt_payload")
-        ar->sema_null<Declarations::GenericParamDecl>(
+        ar->sema_none<Declarations::GenericParamDecl>(
             n->adt_pack_param,
             "StructDecl::adt_pack_param",
         )
 
-        ar->sema_null<Decl>(n->adt_of, "StructDecl::adt_of")
-        ar->sema_null<Declarations::FunctionDecl>(
+        ar->sema_none<Decl>(n->adt_of, "StructDecl::adt_of")
+        ar->sema_none<Declarations::FunctionDecl>(
             n->assign_from,
             "StructDecl::assign_from",
         )
@@ -669,7 +673,7 @@ fn io_struct_decl(ar: *ASTArchive, n: unsafe *Declarations::StructDecl) {
     }
 }
 
-fn io_class_decl(ar: *ASTArchive, n: unsafe *Declarations::ClassDecl) {
+fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
     io_dc<Declarations::ClassDecl>(ar, n, DeclContextKind::Class)
     io_redecl<Declarations::ClassDecl>(ar, n)
     io_template_params<Declarations::ClassDecl>(ar, n)
@@ -682,7 +686,7 @@ fn io_class_decl(ar: *ASTArchive, n: unsafe *Declarations::ClassDecl) {
     io_inherit_edges(ar, &n->derives_list)
     io_inherit_edges(ar, &n->implements)
     eval if defined!(DEBUG) {
-        ar->sema_null<Declarations::FunctionDecl>(
+        ar->sema_none<Declarations::FunctionDecl>(
             n->assign_from,
             "ClassDecl::assign_from",
         )
@@ -706,7 +710,7 @@ fn io_class_decl(ar: *ASTArchive, n: unsafe *Declarations::ClassDecl) {
     }
 }
 
-fn io_interface_decl(ar: *ASTArchive, n: unsafe *Declarations::InterfaceDecl) {
+fn io_interface_decl(ar: *ASTArchive, n: *Declarations::InterfaceDecl) {
     io_dc<Declarations::InterfaceDecl>(ar, n, DeclContextKind::Interface)
     io_redecl<Declarations::InterfaceDecl>(ar, n)
     io_template_params<Declarations::InterfaceDecl>(ar, n)
@@ -728,7 +732,7 @@ fn io_interface_decl(ar: *ASTArchive, n: unsafe *Declarations::InterfaceDecl) {
     }
 }
 
-fn io_extension_decl(ar: *ASTArchive, n: unsafe *Declarations::ExtensionDecl) {
+fn io_extension_decl(ar: *ASTArchive, n: *Declarations::ExtensionDecl) {
     io_dc<Declarations::ExtensionDecl>(ar, n, DeclContextKind::Extension)
     io_template_params<Declarations::ExtensionDecl>(ar, n)
     ar->type_<Type>(&n->target)
@@ -740,7 +744,7 @@ fn io_extension_decl(ar: *ASTArchive, n: unsafe *Declarations::ExtensionDecl) {
     }
 }
 
-fn io_enum_variant_decl(ar: *ASTArchive, n: unsafe *Declarations::EnumVariantDecl) {
+fn io_enum_variant_decl(ar: *ASTArchive, n: *Declarations::EnumVariantDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_pack_expansion)
     ar->expr<Expr>(&n->discriminant)
@@ -750,7 +754,7 @@ fn io_enum_variant_decl(ar: *ASTArchive, n: unsafe *Declarations::EnumVariantDec
     ar->num64(&n->adt_tag_value)
     ar->range(&n->pack_range)
     eval if defined!(DEBUG) {
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_member,
             "EnumVariantDecl::adt_member",
         )
@@ -767,7 +771,7 @@ fn io_enum_variant_decl(ar: *ASTArchive, n: unsafe *Declarations::EnumVariantDec
     }
 }
 
-fn io_enum_decl(ar: *ASTArchive, n: unsafe *Declarations::EnumDecl) {
+fn io_enum_decl(ar: *ASTArchive, n: *Declarations::EnumDecl) {
     io_dc<Declarations::EnumDecl>(ar, n, DeclContextKind::Enum)
     io_redecl<Declarations::EnumDecl>(ar, n)
     io_template_params<Declarations::EnumDecl>(ar, n)
@@ -778,45 +782,45 @@ fn io_enum_decl(ar: *ASTArchive, n: unsafe *Declarations::EnumDecl) {
     ar->type_<Type>(&n->underlying)
     ar->decl_list<Declarations::EnumVariantDecl>(&n->variants)
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->adt_layout, "EnumDecl::adt_layout")
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Decl>(n->adt_layout, "EnumDecl::adt_layout")
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_tag_field,
             "EnumDecl::adt_tag_field",
         )
 
         ar->sema_false(n->adt_niche_shape, "EnumDecl::adt_niche_shape")
         ar->sema_false(n->adt_niche, "EnumDecl::adt_niche")
-        ar->sema_null<Declarations::FunctionDecl>(
+        ar->sema_none<Declarations::FunctionDecl>(
             n->adt_which,
             "EnumDecl::adt_which",
         )
 
         ar->sema_false(n->adt_explicit_tags, "EnumDecl::adt_explicit_tags")
         ar->sema_zero(n->adt_union_align as u64, "EnumDecl::adt_union_align")
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_site_field,
             "EnumDecl::adt_site_field",
         )
 
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_payload_offset,
             "EnumDecl::adt_payload_offset",
         )
 
         ar->sema_false(n->adt_void_unit, "EnumDecl::adt_void_unit")
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_tag_member,
             "EnumDecl::adt_tag_member",
         )
 
-        ar->sema_null<Declarations::FieldDecl>(
+        ar->sema_none<Declarations::FieldDecl>(
             n->adt_prefix_tag,
             "EnumDecl::adt_prefix_tag",
         )
     }
 }
 
-fn io_union_decl(ar: *ASTArchive, n: unsafe *Declarations::UnionDecl) {
+fn io_union_decl(ar: *ASTArchive, n: *Declarations::UnionDecl) {
     io_dc<Declarations::UnionDecl>(ar, n, DeclContextKind::Union)
     io_redecl<Declarations::UnionDecl>(ar, n)
     io_template_params<Declarations::UnionDecl>(ar, n)
@@ -830,7 +834,7 @@ fn io_union_decl(ar: *ASTArchive, n: unsafe *Declarations::UnionDecl) {
     }
 }
 
-fn io_type_alias_decl(ar: *ASTArchive, n: unsafe *Declarations::TypeAliasDecl) {
+fn io_type_alias_decl(ar: *ASTArchive, n: *Declarations::TypeAliasDecl) {
     io_template_params<Declarations::TypeAliasDecl>(ar, n)
     io_ffi<Declarations::TypeAliasDecl>(ar, n)
     ar->tok(&n->name)
@@ -841,12 +845,12 @@ fn io_type_alias_decl(ar: *ASTArchive, n: unsafe *Declarations::TypeAliasDecl) {
     }
 }
 
-fn io_ffi_block_decl(ar: *ASTArchive, n: unsafe *Declarations::FFIBlockDecl) {
+fn io_ffi_block_decl(ar: *ASTArchive, n: *Declarations::FFIBlockDecl) {
     ar->tok(&n->lang_token)
     ar->decl_list<Decl>(&n->body)
 }
 
-fn io_module_decl(ar: *ASTArchive, n: unsafe *Declarations::ModuleDecl) {
+fn io_module_decl(ar: *ASTArchive, n: *Declarations::ModuleDecl) {
     io_dc<Declarations::ModuleDecl>(ar, n, DeclContextKind::Module)
     io_redecl<Declarations::ModuleDecl>(ar, n)
     ar->tok(&n->name)
@@ -862,7 +866,7 @@ fn io_module_decl(ar: *ASTArchive, n: unsafe *Declarations::ModuleDecl) {
     }
 }
 
-fn io_import_decl(ar: *ASTArchive, n: unsafe *Declarations::ImportDecl) {
+fn io_import_decl(ar: *ASTArchive, n: *Declarations::ImportDecl) {
     io_ffi<Declarations::ImportDecl>(ar, n)
     ar->en<Declarations::ImportKind>(&n->import_kind)
     ar->flag(&n->has_alias)
@@ -914,23 +918,23 @@ fn io_import_decl(ar: *ASTArchive, n: unsafe *Declarations::ImportDecl) {
     }
 }
 
-fn io_visibility_group_decl(ar: *ASTArchive, n: unsafe *Declarations::VisibilityGroupDecl) {
+fn io_visibility_group_decl(ar: *ASTArchive, n: *Declarations::VisibilityGroupDecl) {
     ar->num8(&n->group_visibility)
     ar->decl_list<Decl>(&n->members)
 }
 
-fn io_eval_block_decl(ar: *ASTArchive, n: unsafe *Declarations::EvalBlockDecl) {
+fn io_eval_block_decl(ar: *ASTArchive, n: *Declarations::EvalBlockDecl) {
     ar->decl_list<Decl>(&n->body)
     ar->stmt<Stmt>(&n->stmt)
 }
 
-fn io_test_decl(ar: *ASTArchive, n: unsafe *Declarations::TestDecl) {
+fn io_test_decl(ar: *ASTArchive, n: *Declarations::TestDecl) {
     io_dc<Declarations::TestDecl>(ar, n, DeclContextKind::Function)
     ar->expr<Expr>(&n->label)
     ar->stmt<CompoundStmt>(&n->body)
 }
 
-fn io_macro_decl(ar: *ASTArchive, n: unsafe *Declarations::MacroDecl) {
+fn io_macro_decl(ar: *ASTArchive, n: *Declarations::MacroDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_variadic)
     ar->flag(&n->accepts_params)
@@ -949,7 +953,7 @@ fn io_macro_decl(ar: *ASTArchive, n: unsafe *Declarations::MacroDecl) {
     ar->range(&n->body_span)
 }
 
-fn io_procedure_macro_decl(ar: *ASTArchive, n: unsafe *Declarations::ProcedureMacroDecl) {
+fn io_procedure_macro_decl(ar: *ASTArchive, n: *Declarations::ProcedureMacroDecl) {
     io_dc<Declarations::ProcedureMacroDecl>(ar, n, DeclContextKind::Function)
     ar->tok(&n->name)
     ar->decl_list<Declarations::ParamDecl>(&n->params)
@@ -957,84 +961,114 @@ fn io_procedure_macro_decl(ar: *ASTArchive, n: unsafe *Declarations::ProcedureMa
 }
 
 /// Writes or reads one declaration: the family header, then its class.
-pub fn decl_io(ar: *ASTArchive, d: unsafe *Decl) {
+pub fn decl_io(ar: *ASTArchive, d: *Decl) {
     io_decl_base(ar, d)
 
     match decl_class(d) {
         case DeclKind::FunctionDecl {
             io_function_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::FunctionDecl),
+                unsafe ((d as unsafe *Declarations::FunctionDecl) as *Declarations::FunctionDecl),
             )
         } case DeclKind::VariableDecl {
             io_variable_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::VariableDecl),
+                unsafe ((d as unsafe *Declarations::VariableDecl) as *Declarations::VariableDecl),
             )
         } case DeclKind::FieldDecl {
-            io_field_decl(ar, unsafe (d as unsafe *Declarations::FieldDecl))
+            io_field_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::FieldDecl) as *Declarations::FieldDecl),
+            )
         } case DeclKind::ParamDecl {
-            io_param_decl(ar, unsafe (d as unsafe *Declarations::ParamDecl))
+            io_param_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::ParamDecl) as *Declarations::ParamDecl),
+            )
         } case DeclKind::GenericParamDecl {
             io_generic_param_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::GenericParamDecl),
+                unsafe ((d as unsafe *Declarations::GenericParamDecl) as *Declarations::GenericParamDecl),
             )
         } case DeclKind::StructDecl {
-            io_struct_decl(ar, unsafe (d as unsafe *Declarations::StructDecl))
+            io_struct_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::StructDecl) as *Declarations::StructDecl),
+            )
         } case DeclKind::ClassDecl {
-            io_class_decl(ar, unsafe (d as unsafe *Declarations::ClassDecl))
+            io_class_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::ClassDecl) as *Declarations::ClassDecl),
+            )
         } case DeclKind::InterfaceDecl {
             io_interface_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::InterfaceDecl),
+                unsafe ((d as unsafe *Declarations::InterfaceDecl) as *Declarations::InterfaceDecl),
             )
         } case DeclKind::ExtensionDecl {
             io_extension_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::ExtensionDecl),
+                unsafe ((d as unsafe *Declarations::ExtensionDecl) as *Declarations::ExtensionDecl),
             )
         } case DeclKind::EnumDecl {
-            io_enum_decl(ar, unsafe (d as unsafe *Declarations::EnumDecl))
+            io_enum_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::EnumDecl) as *Declarations::EnumDecl),
+            )
         } case DeclKind::EnumVariantDecl {
             io_enum_variant_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::EnumVariantDecl),
+                unsafe ((d as unsafe *Declarations::EnumVariantDecl) as *Declarations::EnumVariantDecl),
             )
         } case DeclKind::UnionDecl {
-            io_union_decl(ar, unsafe (d as unsafe *Declarations::UnionDecl))
+            io_union_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::UnionDecl) as *Declarations::UnionDecl),
+            )
         } case DeclKind::TypeAliasDecl {
             io_type_alias_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::TypeAliasDecl),
+                unsafe ((d as unsafe *Declarations::TypeAliasDecl) as *Declarations::TypeAliasDecl),
             )
         } case DeclKind::ModuleDecl {
-            io_module_decl(ar, unsafe (d as unsafe *Declarations::ModuleDecl))
+            io_module_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::ModuleDecl) as *Declarations::ModuleDecl),
+            )
         } case DeclKind::ImportDecl {
-            io_import_decl(ar, unsafe (d as unsafe *Declarations::ImportDecl))
+            io_import_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::ImportDecl) as *Declarations::ImportDecl),
+            )
         } case DeclKind::VisibilityGroupDecl {
             io_visibility_group_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::VisibilityGroupDecl),
+                unsafe ((d as unsafe *Declarations::VisibilityGroupDecl) as *Declarations::VisibilityGroupDecl),
             )
         } case DeclKind::FFIBlockDecl {
             io_ffi_block_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::FFIBlockDecl),
+                unsafe ((d as unsafe *Declarations::FFIBlockDecl) as *Declarations::FFIBlockDecl),
             )
         } case DeclKind::EvalBlockDecl {
             io_eval_block_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::EvalBlockDecl),
+                unsafe ((d as unsafe *Declarations::EvalBlockDecl) as *Declarations::EvalBlockDecl),
             )
         } case DeclKind::TestDecl {
-            io_test_decl(ar, unsafe (d as unsafe *Declarations::TestDecl))
+            io_test_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::TestDecl) as *Declarations::TestDecl),
+            )
         } case DeclKind::MacroDecl {
-            io_macro_decl(ar, unsafe (d as unsafe *Declarations::MacroDecl))
+            io_macro_decl(
+                ar,
+                unsafe ((d as unsafe *Declarations::MacroDecl) as *Declarations::MacroDecl),
+            )
         } case DeclKind::ProcedureMacroDecl {
             io_procedure_macro_decl(
                 ar,
-                unsafe (d as unsafe *Declarations::ProcedureMacroDecl),
+                unsafe ((d as unsafe *Declarations::ProcedureMacroDecl) as *Declarations::ProcedureMacroDecl),
             )
         } default {
             ar->fail("declaration of an unknown kind")

@@ -44,13 +44,13 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Token::TokenKind::TokenKind
 
 pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
-    pub var target:  unsafe *Decl = &null
-    pub var written: bool         = false
+    pub var target:  *Decl? = null
+    pub var written: bool   = false
     /// Token ids [start, end) of each `|*|` closure seen: a use of the
     /// target inside one is through a pointer that can write it.
     priv var _ptr_all: [u32]
 
-    fn BindingWriteScan(self, d: unsafe *Decl) {
+    fn BindingWriteScan(self, d: *Decl) {
         self.target = d
     }
 

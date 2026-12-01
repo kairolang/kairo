@@ -56,6 +56,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -115,8 +116,8 @@ extend EmitIR {
 
         // Read off the callee as bound, without _callee_decl's gates (a
         // dependent or deferred call is checked below, by the inner path).
-        var rd:   unsafe *Decl = &null
-        var *cni?              = dyn_cast<NamedIdentExpr>(n->callee)
+        var rd:   *Decl? = null
+        var *cni?        = dyn_cast<NamedIdentExpr>(n->callee)
         if cni != &null {
             rd = cni->resolved_decl
         }
@@ -126,7 +127,7 @@ extend EmitIR {
             rd = cch->steps.get(cch->steps.size() - 1)->resolved_decl
         }
 
-        var unsafe *rf = dyn_cast<FunctionDecl>(rd)
+        var *rf? = dyn_cast_if_present<FunctionDecl>(rd)
         if rf != &null && rf->cxx_ref_return {
             self._cg->sink->spell(n->range, "(&")
             self._call_inner(n)
@@ -187,7 +188,7 @@ extend EmitIR {
             return
         }
 
-        var callee: unsafe *Decl = &null
+        var callee: *Decl? = null
         if !self._dependent_arg_member(n) {
             callee = self._callee_decl(n->callee)
         }
@@ -195,7 +196,7 @@ extend EmitIR {
         // `type G = T::Guard; G(x)` under `<T: type>`: the alias has no C++
         // entity and no canonical until an instance names T, so the type it
         // stands for is spelled as written and clang constructs per instance.
-        var unsafe *dal = dyn_cast<TypeAliasDecl>(callee)
+        var *dal? = dyn_cast_if_present<TypeAliasDecl>(callee)
         if dal != &null
             && n->ctor_decl == &null
             && dal->aliased != &null
@@ -264,7 +265,7 @@ extend EmitIR {
         // callee is the object, written as is, and clang resolves it to the
         // `operator()` Sema selected; the arguments convert to its
         // parameters, `self` bound by the object.
-        var unsafe *fop = dyn_cast<FunctionDecl>(n->functor_op)
+        var *fop? = dyn_cast_if_present<FunctionDecl>(n->functor_op)
         if fop != &null {
             self.emit(n->callee)
             self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
@@ -343,9 +344,9 @@ extend EmitIR {
 
         // The constructor, not the type the callee names: its parameters are
         // what the arguments are cast to.
-        var unsafe *f = dyn_cast<FunctionDecl>(callee)
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee)
         if n->ctor_decl != &null {
-            f = dyn_cast<FunctionDecl>(n->ctor_decl)
+            f = dyn_cast_if_present<FunctionDecl>(n->ctor_decl)
         }
 
         var *inst? = n->instance
@@ -354,7 +355,7 @@ extend EmitIR {
         // here, at the call: through the library function the hint
         // weighted that function's return, and the branch the caller tests
         // kept no weight. Its `long` result goes back to Kairo's `bool`.
-        var unsafe *xf = dyn_cast<FunctionDecl>(Speller::rep(f))
+        var *xf? = dyn_cast_if_present<FunctionDecl>(Speller::rep(f))
         if f != &null
             && (f->lowers_to_expect || xf != &null && xf->lowers_to_expect)
             && n->args.size() == 2 {
@@ -446,7 +447,7 @@ extend EmitIR {
         // `T::Node(args)`: the callee is the requirement, the type is the
         // witness's member type, constructed as any type is (CallTyping
         // admitted it through a constructor bound).
-        var assoc_ctor = isa<TypeAliasDecl>(callee)
+        var assoc_ctor = isa_and_present<TypeAliasDecl>(callee)
             && n->type_ != &null
             && isa<AssocType>(canon_unqual(n->type_))
         var bound = n->ctor_decl != &null
@@ -539,7 +540,7 @@ extend EmitIR {
             // A dependent call (no instance) has the written ones:
             // `A::f<B>()` cannot deduce B, and they are what clang substitutes.
             var ta = ""
-            if f->generic_params.size() > 0 && inst != &null {
+            if unwrap!(f)->generic_params.size() > 0 && inst != &null {
                 ta = self._spell.args_str(inst->args)
             } else if inst == &null {
                 ta = self._written_args_str(
@@ -550,7 +551,7 @@ extend EmitIR {
 
             self._cg->sink->spell(
                 n->callee->range,
-                self._witness_member(n->witness_iface, n->witness_self, f, ta),
+                self._witness_member(n->witness_iface, n->witness_self, unwrap!(f), ta),
             )
         } else if n->qualifier != &null {
             // A default thunk of a generic type's method: a static member of a
@@ -690,7 +691,7 @@ extend EmitIR {
     /// clang resolves by design: one in a duck body, whose callee each
     /// instance picks, and one through a witness, whose C++ callee is the
     /// witness's member and not the requirement Sema bound.
-    priv fn _agree(self, n: *CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _agree(self, n: *CallExpr, f: *FunctionDecl?) {
         if !self._cg->sink->agree_on || f == &null || n->witness_iface != &null {
             return
         }
@@ -710,7 +711,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *d = f
+        var *d? = f
         if self._cg->opts.agree_swap_from.size() > 0 {
             d = self._agree_swap(f)
         }
@@ -731,7 +732,7 @@ extend EmitIR {
         // out-of-line method): the stream may have written any of them, and
         // each is the same function.
         var unsafe *g = d->next_in_chain()
-        for var i: u32 = 0; g != &null && g != d && i < 16; ++i {
+        for var i: u32 = 0; g != &null && (g as usize) != (d as usize) && i < 16; ++i {
             if !g->is_operator {
                 self._cg->sink->agree_alt(g->name.range)
             } else if g->op_token.size() > 0 {
@@ -745,7 +746,7 @@ extend EmitIR {
     /// --test-sema-agreement-swap: for a call bound to a function named as
     /// the flag's first half, the function named as its second half, looked
     /// for in the scopes enclosing `f`, innermost first.
-    priv fn _agree_swap(self, f: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    priv fn _agree_swap(self, f: *FunctionDecl) -> *FunctionDecl {
         if f->is_operator
             || self._cg->ctx->get_spelling(f->name) != self._cg->opts.agree_swap_from {
             return f
@@ -754,10 +755,10 @@ extend EmitIR {
         var *dc? = f->semantic_dc
         for var depth: u32 = 0; dc != &null && depth < 64; ++depth {
             // A record's methods are its own list, not its scope's.
-            var unsafe *oc = dyn_cast<ClassDecl>(dc->dc_owner)
+            var *oc? = dyn_cast_if_present<ClassDecl>(dc->dc_owner)
             if oc != &null {
                 for var i: usize = 0; i < oc->methods.size(); ++i {
-                    var unsafe *m = oc->methods[i]
+                    var *m = oc->methods[i]
                     if m != &null
                         && !m->is_operator
                         && self._cg->ctx->get_spelling(m->name) == self._cg->opts.agree_swap_to {
@@ -767,7 +768,7 @@ extend EmitIR {
             }
 
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *g = dyn_cast<FunctionDecl>(*dc->dc_decls.get(i))
+                var *g? = dyn_cast<FunctionDecl>(*dc->dc_decls.get(i))
                 if g != &null
                     && !g->is_operator
                     && self._cg->ctx->get_spelling(g->name) == self._cg->opts.agree_swap_to {
@@ -885,7 +886,7 @@ extend EmitIR {
     /// imported C++ defaults are omitted and clang supplies them, the one
     /// place this layer gives clang headroom, on purpose. A dependent call is
     /// as written until M2 and is not checked.
-    priv fn _check_arity(self, n: *CallExpr, f: unsafe *FunctionDecl, bound: bool) {
+    priv fn _check_arity(self, n: *CallExpr, f: *FunctionDecl?, bound: bool) {
         if f == &null || n->is_instantiation_dependent() {
             return
         }
@@ -893,7 +894,7 @@ extend EmitIR {
         var want: usize = 0
         var tail: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -978,7 +979,7 @@ extend EmitIR {
 
         var name = ""
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d == &null || !isa<FunctionDecl>(d) || !decl_is_imported(d) {
                 return ""
             }
@@ -1030,7 +1031,7 @@ extend EmitIR {
 
         var name = ""
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d == &null || !isa<FunctionDecl>(d) {
                 return ""
             }
@@ -1069,7 +1070,7 @@ extend EmitIR {
     prot fn _witness_member(self,
                             wi0:         unsafe *Type,
                             me:          unsafe *Type,
-                            f:           unsafe *FunctionDecl,
+                            f:           *FunctionDecl,
                             const targs: string) -> string {
         var unsafe *wi = canon_unqual(wi0)
         if wi == &null || !isa<RecordType>(wi) {
@@ -1079,7 +1080,7 @@ extend EmitIR {
             )
         }
 
-        var unsafe *idecl = Speller::rep(
+        var *idecl? = Speller::rep(
             decl_pattern(Speller::rep(cast<RecordType>(wi)->decl)),
         )
 
@@ -1158,7 +1159,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         return d != &null && decl_is_imported(d) && decl_ffi_tag_keyword(d).size() > 0
     }
 
@@ -1197,7 +1198,7 @@ extend EmitIR {
     /// call, already written in front of the callee.
     prot fn _args(self,
                   n:           *CallExpr,
-                  f:           unsafe *FunctionDecl,
+                  f:           *FunctionDecl?,
                   bound:       bool,
                   inst:        *InstanceEntry?,
                   skip_object: bool = false) {
@@ -1238,8 +1239,8 @@ extend EmitIR {
                 continue
             }
 
-            var p: unsafe *ParamDecl = &null
-            var pi                   = i
+            var p: *ParamDecl? = null
+            var pi             = i
             if pk != usize::MAX && i >= pk + run {
                 pi = i + 1 - run
             }
@@ -1296,10 +1297,7 @@ extend EmitIR {
     /// same width, and Sema already accepted the call, so the cast only
     /// tells C++ what Kairo knows. Never on a null literal: nullptr has no
     /// reinterpret_cast, and converts on its own.
-    priv fn _alias_ptr_spelling(self,
-                                f: unsafe *FunctionDecl,
-                                p: unsafe *ParamDecl,
-                                a: *Expr) -> string {
+    priv fn _alias_ptr_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr) -> string {
         if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
             return ""
         }
@@ -1316,7 +1314,7 @@ extend EmitIR {
         // cxx_param_spellings holds the value parameters only.
         var k: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *q = f->params[i]
+            var *q = f->params[i]
             if q == p {
                 break
             }
@@ -1339,10 +1337,7 @@ extend EmitIR {
     /// alias of its width (Darwin's `unsigned long`); the argument converted
     /// to the Kairo type of the parameter would be the natural spelling
     /// (`unsigned long long`), and C++ would call the other overload.
-    priv fn _size_alias_spelling(self,
-                                 f: unsafe *FunctionDecl,
-                                 p: unsafe *ParamDecl,
-                                 a: *Expr?) -> string {
+    priv fn _size_alias_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr?) -> string {
         // A clang builtin has one signature (and spells size_t `__size_t`,
         // which names nothing in the TU).
         if f == &null
@@ -1378,7 +1373,7 @@ extend EmitIR {
 
         var k_: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *q = f->params[i]
+            var *q = f->params[i]
             if q == p {
                 break
             }
@@ -1411,7 +1406,7 @@ extend EmitIR {
     /// expansion bind as they are, so they reach the last layer without a
     /// copy. With no instance (a dependent call) C++ deduces each element,
     /// and an lvalue binds as `E&`.
-    priv fn _pack_arg(self, a: *Expr, p: unsafe *ParamDecl, inst: *InstanceEntry?, k: usize) {
+    priv fn _pack_arg(self, a: *Expr, p: *ParamDecl, inst: *InstanceEntry?, k: usize) {
         if !Speller::forwarding_pack(p) || !a->is_lvalue() || isa<PackExpansionExpr>(a) {
             self.emit(a)
             return
@@ -1444,11 +1439,7 @@ extend EmitIR {
 
     /// `f` is the function `p` is a parameter of, null when the callee is
     /// not one function Sema bound.
-    priv fn _arg(self,
-                 a:    *Expr,
-                 p:    unsafe *ParamDecl,
-                 inst: *InstanceEntry?,
-                 f:    unsafe *FunctionDecl = &null) {
+    priv fn _arg(self, a: *Expr, p: *ParamDecl?, inst: *InstanceEntry?, f: *FunctionDecl? = null) {
         // `&x` bound to an @inout parameter is the mode marker, not address-of.
         var *u? = dyn_cast<UnaryOperatorExpr>(a)
         if u != &null && u->is_mode_marker {
@@ -1557,8 +1548,8 @@ extend EmitIR {
     /// known. True when it emitted.
     priv fn _value_arg(self,
                        a:    *Expr,
-                       p:    unsafe *ParamDecl,
-                       f:    unsafe *FunctionDecl,
+                       p:    *ParamDecl?,
+                       f:    *FunctionDecl?,
                        pt:   unsafe *Type,
                        inst: *InstanceEntry?) -> bool {
         var *tc? = dyn_cast<TypeCastExpr>(a)
@@ -1630,8 +1621,8 @@ extend EmitIR {
             return true
         }
 
-        var        ts  = self._spell._type(canon_unqual(vt))
-        var unsafe *hp = dyn_cast<ParamDecl>(unwrap!(tc)->hand)
+        var ts   = self._spell._type(canon_unqual(vt))
+        var *hp? = dyn_cast_if_present<ParamDecl>(unwrap!(tc)->hand)
         if hp != &null && p != &null && hp->index == p->index && self._param_ends(f, p) {
             if moves && !unwrap!(tc)->instance_move && self._names_own_storage(unwrap!(tc)->operand) {
                 self.emit(a)
@@ -1681,8 +1672,8 @@ extend EmitIR {
     /// carries nothing (its arms may still move).
     priv fn _unhanded_value(self,
                             e:    *Expr?,
-                            p:    unsafe *ParamDecl,
-                            f:    unsafe *FunctionDecl,
+                            p:    *ParamDecl?,
+                            f:    *FunctionDecl?,
                             pt:   unsafe *Type,
                             inst: *InstanceEntry?) {
         if !self._value_arg(unwrap!(e), p, f, pt, inst) {
@@ -1693,7 +1684,7 @@ extend EmitIR {
     /// `p`, a parameter of `f`, is by value in C++: the parameter object
     /// is built from the argument as it stands, so the argument needs no
     /// object of its own. False for a callee or a parameter not known.
-    priv fn _param_by_value(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
+    priv fn _param_by_value(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
         return f != &null && p != &null && !Speller::value_param_passed_rref(f, p)
     }
 
@@ -1715,7 +1706,7 @@ extend EmitIR {
     /// has the body says so, and that body is compiled with this call.
     /// False for every other callee, which leaves the object to the
     /// caller.
-    priv fn _param_ends(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
+    priv fn _param_ends(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
         if f == &null || p == &null || !Speller::value_param_passed_rref(f, p) {
             return false
         }
@@ -1724,12 +1715,12 @@ extend EmitIR {
             return false
         }
 
-        if self._is_requirement(unsafe (f as unsafe *Decl)) {
+        if self._is_requirement(unsafe (f as *Decl)) {
             return false
         }
 
-        var unsafe *body = dyn_cast<FunctionDecl>(
-            decl_pattern(unsafe (f as unsafe *Decl)),
+        var *body? = dyn_cast_if_present<FunctionDecl>(
+            decl_pattern(unsafe (f as *Decl)),
         )
 
         if body == &null {
@@ -1737,7 +1728,7 @@ extend EmitIR {
         }
 
         if body->body_kind != FnBodyKind::Block && body->body_kind != FnBodyKind::Expr {
-            body = body->definition()
+            body = unsafe (body->definition() as *FunctionDecl?)
         }
 
         if body == &null
@@ -1756,7 +1747,7 @@ extend EmitIR {
                 return false
             }
 
-            if Speller::fid_of(unsafe (body as unsafe *Decl)) != self._owning_fid() {
+            if Speller::fid_of(unsafe (body as *Decl)) != self._owning_fid() {
                 return false
             }
         }
@@ -1790,7 +1781,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(ni->resolved_decl)
+        var *v? = dyn_cast_if_present<VariableDecl>(ni->resolved_decl)
         if v != &null {
             return !v->is_static()
                 && !v->is_thread
@@ -1800,14 +1791,14 @@ extend EmitIR {
                 && !v->place_ref
         }
 
-        var unsafe *q = dyn_cast<ParamDecl>(ni->resolved_decl)
+        var *q? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
         return q != &null && q->mode == ParamMode::Value && !q->is_self && !q->is_const
     }
 
     /// The `fn` type of a callee that is a VALUE, not a function: one whose
     /// decl (if any) is not a function or a type and whose canonical is a
     /// `fn(...)`. Null otherwise.
-    priv fn _fn_value_type(self, c: *Expr?, d: unsafe *Decl) -> unsafe *FunctionPointerType {
+    priv fn _fn_value_type(self, c: *Expr?, d: *Decl?) -> unsafe *FunctionPointerType {
         if d != &null && (isa<FunctionDecl>(d) || self._is_type_decl(d)) {
             return &null
         }
@@ -1892,14 +1883,14 @@ extend EmitIR {
 
     /// The parameters an argument list maps onto: `self` excluded only when
     /// `bound`; an extension call passes its receiver as argument zero.
-    priv fn _call_params(self, f: unsafe *FunctionDecl, bound: bool) -> [unsafe *ParamDecl] {
-        var out: [unsafe *ParamDecl]
+    priv fn _call_params(self, f: *FunctionDecl?, bound: bool) -> [*ParamDecl] {
+        var out: [*ParamDecl]
         if f == &null {
             return out
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -1914,7 +1905,7 @@ extend EmitIR {
         return out
     }
 
-    prot fn _callee_decl(self, c: *Expr) -> unsafe *Decl {
+    prot fn _callee_decl(self, c: *Expr) -> *Decl? {
         var *ni? = dyn_cast<NamedIdentExpr>(c)
         if ni != &null {
             if ni->resolved_decl == &null && ni->candidate_cell != &null {
@@ -1949,12 +1940,12 @@ extend EmitIR {
     }
 
     /// `d` is declared in an interface: a requirement, never a C++ function.
-    priv fn _is_requirement(self, d: unsafe *Decl) -> bool {
+    priv fn _is_requirement(self, d: *Decl?) -> bool {
         if d == &null || !isa<FunctionDecl>(d) || d->semantic_dc == &null {
             return false
         }
 
-        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(d->semantic_dc))->owner_decl()
         return home != &null && isa<InterfaceDecl>(home)
     }
 }

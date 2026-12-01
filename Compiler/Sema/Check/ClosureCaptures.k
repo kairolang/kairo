@@ -158,9 +158,9 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         return out
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         self._fn_depth += 1
-        var unsafe *out = RecursiveASTVisitor<ClosureCaptures>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<ClosureCaptures>::traverse_function_decl(
             self,
             n,
         )
@@ -184,18 +184,18 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             n,
         )
 
-        var unsafe *d = n->decl
+        var *d = n->decl
         if d == &null {
             return out
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f != &null {
             self._inner_fn(f)
             return out
         }
 
-        var methods: unsafe *FrozenList<unsafe *FunctionDecl> = &null
+        var methods: unsafe *FrozenList<*FunctionDecl> = &null
         if isa<ClassDecl>(d) {
             methods = unsafe &cast<ClassDecl>(d)->methods
         } else if isa<StructDecl>(d) {
@@ -209,7 +209,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         }
 
         for var i: usize = 0; i < methods->size(); ++i {
-            var unsafe *m = (*methods)[i]
+            var *m = (*methods)[i]
             if m != &null {
                 self._inner_fn(m)
             }
@@ -219,16 +219,16 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     }
 
     /// `f`'s free locals: every one belongs to a function around it.
-    priv fn _inner_fn(self, f: unsafe *FunctionDecl) {
+    priv fn _inner_fn(self, f: *FunctionDecl) {
         if f->is_poisoned() || f->is_implicit {
             return
         }
 
         var inner = FreeVarScan()
-        inner.dispatch_decl(unsafe (f as unsafe *Decl))
+        inner.dispatch_decl(unsafe (f as *Decl))
         for var i: usize = 0; i < inner.free.size(); ++i {
-            var unsafe *d  = inner.free[i]
-            var        *at = inner.free_at[i]
+            var *d  = inner.free[i]
+            var *at = inner.free_at[i]
             if !self._outer_local(d) {
                 continue
             }
@@ -247,7 +247,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
             self._reported.push(at)
             var nm  = self._tu.decl_name(d)
-            var fnm = self._tu.decl_name(unsafe (f as unsafe *Decl))
+            var fnm = self._tu.decl_name(unsafe (f as *Decl))
             var b = self.sc->diag->report(
                 DiagID::SC151E,
                 at->range.start,
@@ -267,12 +267,12 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// A local or a parameter of some function: never a global, a field or
     /// a namespace-scope static.
-    priv fn _outer_local(self, d: unsafe *Decl) -> bool {
+    priv fn _outer_local(self, d: *Decl) -> bool {
         if isa<ParamDecl>(d) {
             return true
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v == &null {
             return false
         }
@@ -310,8 +310,8 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
         var held: [ClosureExpr::Held]
         for var i: usize = 0; i < scan.free.size(); ++i {
-            var unsafe *d      = scan.free[i]
-            var        *at_use = scan.free_at[i]
+            var *d      = scan.free[i]
+            var *at_use = scan.free_at[i]
             // A script's top-level `var` from its top-level code: a copy
             // when the list asks for one; any other form names the global
             // in place.
@@ -331,8 +331,8 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
                 continue
             }
 
-            var        mode = CaptureMode::Copy
-            var unsafe *p   = dyn_cast<ParamDecl>(d)
+            var mode = CaptureMode::Copy
+            var *p?  = dyn_cast<ParamDecl>(d)
             if p != &null && p->is_self {
                 if n->explicit_no_capture {
                     self._not_captured(n, d, at_use)
@@ -381,7 +381,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// `n` and every closure around it copy the script variable `d`:
     /// under a `|*|` one the name is that closure's pointer view
     /// (ExprTyper::_capture_view), which the inner closure reads in place.
-    priv fn _open_copy(self, n: *ClosureExpr, d: unsafe *Decl) -> bool {
+    priv fn _open_copy(self, n: *ClosureExpr, d: *Decl) -> bool {
         if !copies_script_var(n, d) {
             return false
         }
@@ -397,12 +397,12 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// A local or a parameter: what a lambda can capture. A static or a
     /// namespace-scope variable is named directly (FinallyLowering's test).
-    priv fn _automatic(self, d: unsafe *Decl) -> bool {
+    priv fn _automatic(self, d: *Decl) -> bool {
         if isa<ParamDecl>(d) {
             return true
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v == &null {
             return false
         }
@@ -422,7 +422,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     }
 
     /// The capture-list entry naming `d`, or usize(-1).
-    priv fn _named_index(self, n: *ClosureExpr, d: unsafe *Decl) -> usize {
+    priv fn _named_index(self, n: *ClosureExpr, d: *Decl) -> usize {
         for var i: usize = 0; i < n->captures.size(); ++i {
             var unsafe *c = n->captures.get(i)
             if c->name != &null && unwrap!(c->name)->resolved_decl == d {
@@ -435,15 +435,15 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// A MOVE value captured by copy is moved in (ownership.md): unless the
     /// binding is const, which cannot be moved from (MoveCheck::_const_place).
-    priv fn _moves(self, d: unsafe *Decl) -> bool {
-        var        t:       unsafe *Type = &null
-        var        is_const              = false
-        var unsafe *p                    = dyn_cast<ParamDecl>(d)
+    priv fn _moves(self, d: *Decl) -> bool {
+        var t:       unsafe *Type = &null
+        var is_const              = false
+        var *p?                   = dyn_cast<ParamDecl>(d)
         if p != &null {
             t        = if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
             is_const = p->is_const
         } else {
-            var unsafe *v = cast<VariableDecl>(d)
+            var *v = cast<VariableDecl>(d)
             t        = v->type_
             is_const = v->is_const()
         }
@@ -461,7 +461,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// The nearest enclosing closure that captures `d` holds it by pointer,
     /// or sees it as one: then `d`'s name in this closure is that pointer.
-    priv fn _via_ptr(self, d: unsafe *Decl) -> bool {
+    priv fn _via_ptr(self, d: *Decl) -> bool {
         var i = self._open.size()
         while i > 0 {
             i = i - 1
@@ -483,10 +483,10 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
     /// `d` is used in `n`, and `n`'s list (`||` or a named one) does not
     /// capture it.
-    priv fn _not_captured(self, n: *ClosureExpr, d: unsafe *Decl, at_use: *NamedIdentExpr) {
-        var        nm      = self._tu.decl_name(d)
-        var unsafe *p      = dyn_cast<ParamDecl>(d)
-        var        is_self = p != &null && p->is_self
+    priv fn _not_captured(self, n: *ClosureExpr, d: *Decl, at_use: *NamedIdentExpr) {
+        var nm      = self._tu.decl_name(d)
+        var *p?     = dyn_cast<ParamDecl>(d)
+        var is_self = p != &null && p->is_self
         var why = if (n->explicit_no_capture) => ("its capture list is '||', which captures nothing")
                   else => "its capture list does not name it"
         var b = self.sc->diag->report(
@@ -541,13 +541,13 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         self.n_errored += 1
     }
 
-    priv fn _name_range(self, d: unsafe *Decl) -> SourceRange {
-        var unsafe *p = dyn_cast<ParamDecl>(d)
+    priv fn _name_range(self, d: *Decl) -> SourceRange {
+        var *p? = dyn_cast<ParamDecl>(d)
         if p != &null {
             return p->name.range
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v != &null {
             return v->name.range
         }

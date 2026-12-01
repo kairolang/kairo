@@ -316,14 +316,14 @@ extend EmitIR {
             self._cg->sink->spell(a->range, "catch (")
             // Not _var_decl: a handler's parameter has no initializer, and a
             // local without one is value-initialized there.
-            var unsafe *vd = dyn_cast<VariableDecl>(a->decl)
+            var *vd? = dyn_cast_if_present<VariableDecl>(a->decl)
             if vd != &null {
                 self._cg->sink->spell(
                     vd->name.range,
                     self._spell._type(vd->type_),
                 )
 
-                self._local_ref(unsafe (vd as unsafe *Decl), vd->name)
+                self._local_ref(unsafe (vd as *Decl), vd->name)
             } else {
                 self._cg->sink->spell(
                     a->range,
@@ -368,7 +368,7 @@ extend EmitIR {
             return false
         }
 
-        if !self._spell.is_main(unsafe (self._cur_fn as unsafe *Decl)) {
+        if !self._spell.is_main(unsafe (self._cur_fn as *Decl)) {
             return false
         }
 
@@ -562,13 +562,13 @@ extend EmitIR {
         }
 
         // An eval generator pushes into its buffer (Compiler/Spec/Eval.md#eval-for).
-        if self._cur_fn->is_eval() {
+        if unwrap!(self._cur_fn)->is_eval() {
             self._cg->sink->spell(
                 n->range,
                 LowerTargets::eval_yield_buf() + "." + LowerTargets::eval_buf_push() + "(",
             )
 
-            self._value(n->value, self._yield_elem(self._cur_fn))
+            self._value(n->value, self._yield_elem(unwrap!(self._cur_fn)))
             self._cg->sink->spell(n->range, ");")
             return
         }
@@ -582,7 +582,7 @@ extend EmitIR {
         // by its type, or by its root: `self.n` in a `const self`
         // generator, `p.n` of a `const p`, whose types say nothing. A
         // move-only one is MoveCheck's SC182E before this.
-        var unsafe *elem = self._yield_elem(self._cur_fn)
+        var unsafe *elem = self._yield_elem(unwrap!(self._cur_fn))
         var unsafe *vt   = n->value->type_
         var clv = n->value->value_category == Expr::ValueCategory::LValue
             && vt != &null
@@ -645,13 +645,16 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(self._callee_decl(c->callee))
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            self._callee_decl(c->callee),
+        )
+
         if !Speller::is_place_operator(f) {
             return false
         }
 
         var unsafe *pt = cast<PointerType>(
-            canon_unqual(f->return_type->canonical),
+            canon_unqual(unwrap!(f)->return_type->canonical),
         )
 
         if canon_has_const(pt->pointee) {
@@ -660,7 +663,7 @@ extend EmitIR {
 
         // A `const self` form is what C++ calls on a const receiver too, so
         // its result decides (a slice's `*T` is a mutable element).
-        if f->is_const() {
+        if unwrap!(f)->is_const() {
             return false
         }
 
@@ -670,7 +673,7 @@ extend EmitIR {
 
     /// `T` of a generator's Yield<T> return canonical, or null (nothing to
     /// cast to; the operand goes bare).
-    prot fn _yield_elem(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    prot fn _yield_elem(self, f: *FunctionDecl) -> unsafe *Type {
         if f->return_type == &null || f->return_type->canonical == &null {
             return &null
         }

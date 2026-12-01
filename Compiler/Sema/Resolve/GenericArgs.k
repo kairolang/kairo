@@ -87,16 +87,16 @@ pub class GenericArgs {
     /// required, and a pack takes any surplus. `nm` names `d` in the
     /// message; `site` is the argument list's range.
     fn check_arity(self,
-                   d:        unsafe *Decl,
+                   d:        *Decl,
                    const nm: string,
-                   gps:      FrozenList<unsafe *GenericParamDecl>,
+                   gps:      FrozenList<*GenericParamDecl>,
                    given:    usize,
                    site:     SourceRange) -> bool {
         var total           = gps.size()
         var required: usize = 0
         var has_pack        = false
         for var i: usize = 0; i < total; ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -176,8 +176,8 @@ pub class GenericArgs {
     /// canonical value_arg, or a value parameter standing in) for an `eval`
     /// parameter, a type for a type parameter. Reported when not.
     priv fn _kind_fits(self,
-                       primary: unsafe *Decl,
-                       gp:      unsafe *GenericParamDecl,
+                       primary: *Decl?,
+                       gp:      *GenericParamDecl?,
                        cty:     unsafe *Type,
                        a:       unsafe *ChainType::GenericArg) -> bool {
         if gp == &null {
@@ -225,8 +225,8 @@ pub class GenericArgs {
     /// ChainBinding want that, since the result is a dependent pattern either
     /// way. T does not: its null slot is a poisoned type.
     fn collect(self,
-               primary:  unsafe *Decl,
-               gps:      FrozenList<unsafe *GenericParamDecl>,
+               primary:  *Decl?,
+               gps:      FrozenList<*GenericParamDecl>,
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
                out:      unsafe *[unsafe *Type]) -> bool {
@@ -339,7 +339,7 @@ pub class GenericArgs {
         var *c?     = NameLookup::ctx_of(primary)
         var foreign = c != &null && c != self.sc->ctx
         for var i: usize = 0; i < total; ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -375,8 +375,8 @@ pub class GenericArgs {
                 // (`Pair<U>` in a generic body is `Pair<U, U>`), which is a
                 // real answer; only an unbound param (null) is not.
                 if dc != &null && dc->is_dependent() {
-                    var        ded  = Deduction(self.sc, &null)
-                    var unsafe *rep = NameLookup::representative(primary)
+                    var ded   = Deduction(self.sc, &null)
+                    var *rep? = NameLookup::representative(primary)
                     for var j: usize = 0; j < out->size(); ++j {
                         ded.bind(rep, j as u32, (*out)[j])
                     }
@@ -426,7 +426,7 @@ pub class GenericArgs {
     /// with `primary`'s names read in the file that declares it.
     /// Null when the registry refuses the instance.
     static fn instance(sc:      *SemaContext,
-                       primary: unsafe *Decl,
+                       primary: *Decl?,
                        args:    unsafe *[unsafe *Type]) -> *InstanceEntry? {
         return sc->instances->instance_for(
             primary,

@@ -247,7 +247,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
             return
         }
 
-        var unsafe *d = self.sc->well_known->alloc_fn(k)
+        var *d? = self.sc->well_known->alloc_fn(k)
         if d == &null {
             return
         }

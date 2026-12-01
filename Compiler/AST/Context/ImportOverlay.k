@@ -63,8 +63,8 @@ pub enum OverlayTargetKind derives u8 {
 /// 32 bytes, not 48: an entry holds one in a block of its own.
 pub class OverlayTarget {
     pub var cell:    unsafe *OverloadCell = &null ///< set iff kind == FunctionSet.
-    pub var decl:    unsafe *Decl         = &null ///< set for Type/ModuleHandle.
-    pub var origin:  unsafe *ImportDecl   = &null ///< the source import.
+    pub var decl:    *Decl?               = null ///< set for Type/ModuleHandle.
+    pub var origin:  *ImportDecl?         = null ///< the source import.
     pub var src_fid: u32                  = 0 ///< source module fid (for dumps/diagnostics).
     pub var kind:    OverlayTargetKind    = OverlayTargetKind::Type
     pub var vis:     OverlayVisibility    = OverlayVisibility::Public
@@ -116,7 +116,7 @@ pub class OverlayEntry {
     /// one entity by two routes is not an ambiguity: there is nothing for a
     /// reader to choose between.
     fn non_function_count(self) -> usize {
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         for var i: usize = 0; i < self.targets.size(); ++i {
             // A module handle names a SCOPE, not an entity: two files
             // reopening `module util` are one namespace, and the N headers of
@@ -131,7 +131,7 @@ pub class OverlayEntry {
                 continue
             }
 
-            var unsafe *d = self.targets[i].decl
+            var *d? = self.targets[i].decl
             if d == &null {
                 continue
             }

@@ -71,7 +71,7 @@ import Token::TokenKind::TokenKind
 pub class NullTestLowering derives ASTWriter<NullTestLowering> {
     pub var  sc:       *SemaContext
     priv var synth:    LowerSynth
-    priv var _is_null: unsafe *FunctionDecl = &null ///< the layout's AdtRole::IsNull member.
+    priv var _is_null: *FunctionDecl? = null ///< the layout's AdtRole::IsNull member.
 
     fn NullTestLowering(self, sc: *SemaContext) {
         self.sc    = sc

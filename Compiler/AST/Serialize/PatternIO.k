@@ -90,8 +90,8 @@ fn io_pattern_base(ar: *ASTArchive, p: unsafe *AstPattern) {
     eval if defined!(DEBUG) {
         // What a pattern matches and names is PatternTyping's.
         ar->sema_null<Type>(p->type_, "Pattern::type_")
-        ar->sema_null<Decl>(p->resolved_decl, "Pattern::resolved_decl")
-        ar->sema_null<Decl>(p->field_decl, "Pattern::field_decl")
+        ar->sema_none<Decl>(p->resolved_decl, "Pattern::resolved_decl")
+        ar->sema_none<Decl>(p->field_decl, "Pattern::field_decl")
         ar->sema_is(p->pack_index == -1, "Pattern::pack_index")
         if p->kind != PatternKind::RecoveryPattern {
             ar->sema_is(

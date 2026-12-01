@@ -79,7 +79,7 @@ pub class CtorInitLowering derives ASTWriter<CtorInitLowering> {
         ASTWriter<CtorInitLowering>::run(self, run_tu)
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var out = ASTWriter<CtorInitLowering>::transform_function_decl(self, n)
         self._split(n)
         return out
@@ -88,7 +88,7 @@ pub class CtorInitLowering derives ASTWriter<CtorInitLowering> {
     /// body -> { {S_pre} {S_post} }, once (ci_cut): a function reached a
     /// second time is left alone, and so is one whose count no longer fits
     /// (EmitIR ICEs on a split constructor that was never cut).
-    priv fn _split(self, n: unsafe *FunctionDecl) {
+    priv fn _split(self, n: *FunctionDecl) {
         if n->ci_split == 0 || n->ci_cut || n->body_block == &null || n->is_poisoned() {
             return
         }

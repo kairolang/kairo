@@ -134,6 +134,7 @@ import Sema::Type::Conversion::{
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
+    OvlResult,
 }
 import Sema::Type::Substitution::Substitution
 import Support::Ascii::is_blank
@@ -181,11 +182,11 @@ pub class <T: type> CastTyping {
         // takes the enum's underlying type, the one rung 5b accepts: `3 as
         // Color` is the u8 3, so a closed enum can check it as a constant.
         var unsafe *op_expected = target
-        var ped = dyn_cast<EnumDecl>(
+        var ped: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
             self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(target)),
         )
 
-        if ped != &null && !ped->is_adt && !ped->is_imported() {
+        if ped != &null && !unwrap!(ped)->is_adt && !ped->is_imported() {
             op_expected = self._enum_underlying(ped)
         }
 
@@ -410,8 +411,8 @@ pub class <T: type> CastTyping {
                 return target
             }
 
-            var sd          = self.dyn()->tu.record_decl(sp)
-            var td          = self.dyn()->tu.record_decl(tp)
+            var sd: *Decl? = self.dyn()->tu.record_decl(sp)
+            var td: *Decl? = self.dyn()->tu.record_decl(tp)
             var to_nullable = self.dyn()->tu.nullable_inner(target) != &null
             if sd == &null || td == &null {
                 // A pointee that is a generic parameter: which classes meet is
@@ -484,7 +485,7 @@ pub class <T: type> CastTyping {
                         DiagID::SC025E,
                         n->range.start,
                         f"cannot downcast from '{self._src_name(n->null_lift, n->operand, src)}': '{self.dyn()->tu.decl_name(sd)}' has no virtual methods, so there is no runtime type to check",
-                    ).first(n->range)->note(sd->range.start, declared_here())->child_first(
+                    ).first(n->range)->note(unwrap!(sd)->range.start, declared_here())->child_first(
                         sd->range,
                     )->emit()
                     n->poison()
@@ -497,7 +498,7 @@ pub class <T: type> CastTyping {
                     // check), joins no panic set, and always warns: the
                     // checked form says what to do on a miss instead.
                     n->asserting_downcast = true
-                    self._warn_asserting_downcast(n, td)
+                    self._warn_asserting_downcast(unsafe (n as *TypeCastExpr), unwrap!(td))
                 } else {
                     n->checked_downcast = true
                 }
@@ -619,13 +620,16 @@ pub class <T: type> CastTyping {
         }
 
         // 5b. plain enum <-> exact underlying
-        var sed = dyn_cast<EnumDecl>(self.dyn()->tu.record_decl(src))
-        var ted = dyn_cast<EnumDecl>(
+        var sed: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
+            self.dyn()->tu.record_decl(src),
+        )
+
+        var ted: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
             self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(target)),
         )
 
         if sed != &null && tk != BuiltinKind::COUNT {
-            if sed->is_adt {
+            if unwrap!(sed)->is_adt {
                 self.dyn()->fail(
                     n,
                     DiagID::SC092E,
@@ -635,12 +639,12 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            var under = self._enum_underlying(sed)
+            var unsafe *under = self._enum_underlying(sed)
             if under != self.dyn()->tu.strip_nullable(target) {
                 self.dyn()->fail(
                     n,
                     DiagID::SC092E,
-                    f"'{self.dyn()->tu.decl_name((unsafe (sed as unsafe *Decl)))}' is backed by '{self.dyn()->tu.str(under)}'; cast to that first",
+                    f"'{self.dyn()->tu.decl_name((unsafe (sed as *Decl)))}' is backed by '{self.dyn()->tu.str(under)}'; cast to that first",
                 )
 
                 return &null
@@ -650,7 +654,7 @@ pub class <T: type> CastTyping {
         }
 
         if ted != &null && sk != BuiltinKind::COUNT {
-            if ted->is_adt {
+            if unwrap!(ted)->is_adt {
                 self.dyn()->fail(
                     n,
                     DiagID::SC092E,
@@ -660,7 +664,7 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            var under = self._enum_underlying(ted)
+            var unsafe *under = self._enum_underlying(unwrap!(ted))
             // A `const u8` operand is a u8: the qualifier is the variable's,
             // not the value's.
             if under != canon_unqual(src) {
@@ -702,7 +706,7 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            if !ted->is_open {
+            if !unwrap!(ted)->is_open {
                 // The values are written as StmtTyping walks the enum: one
                 // declared below this cast has none yet (run() checks it).
                 if self._enum_values_known(ted) {
@@ -798,7 +802,7 @@ pub class <T: type> CastTyping {
                 // An extension's `op as`: whether it applies to this source,
                 // and what it yields there, read through the extension's own
                 // parameters (Conversion::conversion_yields).
-                var unsafe *uf = unsafe (cast<FunctionDecl>(cands[i]) as unsafe *FunctionDecl)
+                var *uf = cast<FunctionDecl>(cands[i])
                 if decl_extension_of(uf) != &null {
                     var unsafe *eu = canon_unqual(src)
                     var unsafe *ei = canon_unqual(
@@ -836,11 +840,9 @@ pub class <T: type> CastTyping {
             }
 
             if exact.size() > 1 {
-                var ops: [unsafe *FunctionDecl]
+                var ops: [*FunctionDecl]
                 for var i: usize = 0; i < exact.size(); ++i {
-                    ops.push(
-                        unsafe (cast<FunctionDecl>(exact[i]) as unsafe *FunctionDecl),
-                    )
+                    ops.push(cast<FunctionDecl>(exact[i]))
                 }
 
                 if self.dyn()->report_ambiguous_conversion(
@@ -856,7 +858,7 @@ pub class <T: type> CastTyping {
 
             if exact.size() > 0 {
                 var args: [ArgInfo]
-                var r = self.dyn()->ovl.resolve(
+                var r: OvlResult = self.dyn()->ovl.resolve(
                     &exact,
                     &args,
                     true,
@@ -881,13 +883,13 @@ pub class <T: type> CastTyping {
                 // template arguments are spelled from.
                 if decl_extension_of(n->resolved_op) != &null {
                     n->op_instance = self.dyn()->conversion_instance(
-                        r.decl,
+                        unwrap!(r.decl),
                         self.dyn()->tu.strip_nullable(src),
                     )
 
                     if n->op_instance == &null {
                         n->op_instance = self.dyn()->conversion_instance(
-                            r.decl,
+                            unwrap!(r.decl),
                             src,
                         )
                     }
@@ -924,12 +926,15 @@ pub class <T: type> CastTyping {
                 if cell.found() {
                     var ctors: [*Decl]
                     for var i: usize = 0; i < cell.cell->size(); ++i {
-                        var f = dyn_cast<FunctionDecl>(cell.cell->get(i))
+                        var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
+                            cell.cell->get(i),
+                        )
+
                         // A @copy/@move ctor takes the target itself: never a
                         // conversion from another type, and on a dependent
                         // source it would turn 5e's bound diagnostic into a
                         // bare "no matching overload".
-                        if f == &null || f->transfer != TransferKind::NotTransfer {
+                        if f == &null || unwrap!(f)->transfer != TransferKind::NotTransfer {
                             continue
                         }
 
@@ -939,10 +944,10 @@ pub class <T: type> CastTyping {
                         // is not a conversion.
                         var nreal: usize       = 0
                         var only:  *ParamDecl? = &null
-                        for var j: usize = 0; j < f->params.size(); ++j {
-                            if f->params[j] != &null && !f->params[j]->is_self {
+                        for var j: usize = 0; j < unwrap!(f)->params.size(); ++j {
+                            if unwrap!(f)->params[j] != &null && !unwrap!(f)->params[j]->is_self {
                                 nreal += 1
-                                only = f->params[j]
+                                only = unwrap!(f)->params[j]
                             }
                         }
 
@@ -961,7 +966,8 @@ pub class <T: type> CastTyping {
                         }
 
                         if nreal == 1 && !f->ffi_explicit {
-                            ctors.push(cell.cell->get(i))
+                            var cand: *Decl? = cell.cell->get(i)
+                            ctors.push(unwrap!(cand))
                         }
                     }
 
@@ -973,7 +979,7 @@ pub class <T: type> CastTyping {
                             args[0].ty = src
                         }
 
-                        var r = self.dyn()->ovl.resolve(
+                        var r: OvlResult = self.dyn()->ovl.resolve(
                             &ctors,
                             &args,
                             true,
@@ -1019,7 +1025,7 @@ pub class <T: type> CastTyping {
                         // argument checks would read as a value; the
                         // expansion passes the value (CoalesceLowering).
                         if !n->null_lift {
-                            self.dyn()->finish_call_args(r.decl, &args, &r)
+                            self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
                         }
 
                         return target
@@ -1092,7 +1098,7 @@ pub class <T: type> CastTyping {
                 continue
             }
 
-            var unsafe *uf = unsafe (cast<FunctionDecl>(cands[i]) as unsafe *FunctionDecl)
+            var *uf = cast<FunctionDecl>(cands[i])
             if decl_extension_of(uf) != &null {
                 if self.dyn()->conv.conversion_yields(
                     uf,
@@ -1201,7 +1207,7 @@ pub class <T: type> CastTyping {
                            n:       *TypeCastExpr,
                            src:     unsafe *Type,
                            target:  unsafe *Type,
-                           cg:      unsafe *Decl,
+                           cg:      *Decl?,
                            bounded: bool) -> unsafe *Type {
         if cg != &null {
             self.dyn()->needs_bound(
@@ -1227,7 +1233,7 @@ pub class <T: type> CastTyping {
     /// enum has no variants at all.
     priv fn _enum_values_known(self, en: *EnumDecl) -> bool {
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v == &null || !v->value.ok {
                 return false
             }
@@ -1237,16 +1243,16 @@ pub class <T: type> CastTyping {
     }
 
     /// The closed plain enum the cast `n` targets (through a `?`), or null.
-    fn closed_enum_of(self, n: *TypeCastExpr?) -> unsafe *EnumDecl {
+    fn closed_enum_of(self, n: *TypeCastExpr?) -> *EnumDecl? {
         if n == &null || n->type_ == &null {
             return &null
         }
 
-        var ted = dyn_cast<EnumDecl>(
+        var ted: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
             self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(n->type_)),
         )
 
-        if ted == &null || ted->is_adt || ted->is_open {
+        if ted == &null || unwrap!(ted)->is_adt || ted->is_open {
             return &null
         }
 
@@ -1257,13 +1263,13 @@ pub class <T: type> CastTyping {
     /// must be one of E's values (SC001E otherwise); anything else is
     /// checked at run time (TypeCastExpr::enum_check). A variant whose own
     /// value failed already said so, and the cast says nothing more.
-    fn check_closed_enum_cast(self, n: *TypeCastExpr?, en: unsafe *EnumDecl) {
+    fn check_closed_enum_cast(self, n: *TypeCastExpr?, en: *EnumDecl?) {
         if n == &null || en == &null || n->is_poisoned() || n->operand == &null {
             return
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v == &null || !v->value.ok {
                 return
             }
@@ -1277,16 +1283,16 @@ pub class <T: type> CastTyping {
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v->value.neg == c.neg && v->value.mag == c.mag {
                 return
             }
         }
 
-        var unsafe *d  = unsafe (en as unsafe *Decl)
-        var        nm  = self.dyn()->tu.decl_name(d)
-        var        u   = self.dyn()->tu.str(self._enum_underlying(en))
-        var        val = ce.str(c)
+        var *d  = unsafe (en as *Decl)
+        var nm  = self.dyn()->tu.decl_name(d)
+        var u   = self.dyn()->tu.str(self._enum_underlying(en))
+        var val = ce.str(c)
         var b = self.dyn()->sc->diag->report(
             DiagID::SC252E,
             n->range.start,
@@ -1311,7 +1317,7 @@ pub class <T: type> CastTyping {
         n->poison()
     }
 
-    priv fn _enum_underlying(self, e: unsafe *EnumDecl) -> unsafe *Type {
+    priv fn _enum_underlying(self, e: *EnumDecl) -> unsafe *Type {
         if e->underlying != &null && e->underlying->canonical != &null {
             return e->underlying->canonical
         }
@@ -1341,7 +1347,7 @@ pub class <T: type> CastTyping {
             return false
         }
 
-        var unsafe *gp = gps[g->param_index as usize]
+        var *gp = gps[g->param_index as usize]
         if gp == &null {
             return false
         }

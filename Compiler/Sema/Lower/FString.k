@@ -188,10 +188,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var unsafe *usize_t = self.sc->builtin(BuiltinKind::USize)
 
-        var stmts                         = self.list_builder<*Stmt>()
+        var stmts                  = self.list_builder<*Stmt>()
         var args:  [*Expr] // per hole: what the put reads.
-        var lens:  [unsafe *VariableDecl] // the string locals whose `len` joins the bound.
-        var bound: u64                    = 0
+        var lens:  [*VariableDecl] // the string locals whose `len` joins the bound.
+        var bound: u64             = 0
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
@@ -204,11 +204,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // A generic body's value: bound by forwarding reference, in
                 // source order like every other impure hole. Its type is
                 // the instance's, so it is never copied and never named.
-                var unsafe *vd = self.synth.local(at, "arg", &null, e)
+                var *vd = self.synth.local(at, "arg", &null, e)
                 vd->place_ref = true
-                stmts.push(
-                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
-                )
+                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->conv != &null {
@@ -224,22 +222,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     str_t,
                 )
 
-                var unsafe *vd = self.synth.local(at, "arg", str_t, call)
-                stmts.push(
-                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
-                )
+                var *vd = self.synth.local(at, "arg", str_t, call)
+                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
                 lens.push(vd)
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->kind == FormatKind::String {
                 // Read twice (its len, then its bytes): one local.
-                var unsafe *vd = self.synth.local(at, "arg", str_t, e)
+                var *vd = self.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
                 // it is (a temporary lives to the end of the block).
                 vd->place_ref = self.sc->well_known->two_word()
-                stmts.push(
-                    DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
-                )
+                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
                 lens.push(vd)
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -247,7 +241,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // The value's address: its own if it has one, a local's if not.
                 var *obj = e
                 if !e->is_lvalue() {
-                    var unsafe *vd = self.synth.local(
+                    var *vd = self.synth.local(
                         at,
                         "arg",
                         self.tu.as_value(e->type_),
@@ -255,11 +249,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     )
 
                     stmts.push(
-                        DeclStmt::create(
-                            self.ctx,
-                            at,
-                            unsafe (vd as unsafe *Decl),
-                        ),
+                        DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)),
                     )
 
                     obj = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -274,7 +264,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             } else {
                 arg = e
                 if !LowerSynth::pure(e) {
-                    var unsafe *vd = self.synth.local(
+                    var *vd = self.synth.local(
                         at,
                         "arg",
                         self.tu.as_value(e->type_),
@@ -282,11 +272,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     )
 
                     stmts.push(
-                        DeclStmt::create(
-                            self.ctx,
-                            at,
-                            unsafe (vd as unsafe *Decl),
-                        ),
+                        DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)),
                     )
 
                     arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -343,7 +329,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var cargs = self.list_builder<*Expr>()
         cargs.push(cap)
-        var unsafe *buf = self.synth.local(
+        var *buf = self.synth.local(
             n->range,
             "fmt",
             buf_t,
@@ -356,9 +342,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        stmts.push(
-            DeclStmt::create(self.ctx, n->range, unsafe (buf as unsafe *Decl)),
-        )
+        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (buf as *Decl)))
 
         // 3. Text and puts, in order.
         text.clear()
@@ -463,7 +447,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// (LowerTargets::fmt_dyn). The name is what an address print shows: the
     /// type as the body spells it, when it has one.
     priv fn _deferred_put(self,
-                          buf: unsafe *VariableDecl,
+                          buf: *VariableDecl,
                           arg: *Expr,
                           h:   unsafe *FormatHole,
                           e:   *Expr) -> *Expr {
@@ -509,7 +493,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// bytes, if any.
     priv fn _flush_text(self,
                         n:     *StringLiteralExpr,
-                        buf:   unsafe *VariableDecl,
+                        buf:   *VariableDecl,
                         text:  unsafe *[u8],
                         stmts: *ListBuilder<*Stmt>) {
         if text->size() == 0 {

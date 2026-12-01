@@ -135,7 +135,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
     pub var ctx:   *ASTContext? = null
     pub var calls: [CRTPCall]
 
-    pub fn scan(self, m: unsafe *FunctionDecl) {
+    pub fn scan(self, m: *FunctionDecl) {
         if m->body_block != &null {
             self.dyn()->traverse_block(unwrap!(m->body_block))
         } else if m->body_expr != &null {
@@ -193,7 +193,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// Per class pattern, the call shapes of its bodies: a pattern is the
     /// base of many classes in one TU (every visitor derives the RAV), and
     /// its bodies are scanned once.
-    priv var _scanned: [unsafe *ClassDecl]
+    priv var _scanned: [*ClassDecl]
     priv var _calls:   [[CRTPCall]]
 
     fn CRTPHookCheck(self, sc: *SemaContext) {
@@ -219,23 +219,18 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// Bodies are not this pass's: only class declarations are read, and a
     /// class nested in a function body has no CRTP base worth the walk.
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         return n
     }
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        var unsafe *self_d = unsafe (n as unsafe *Decl)
+        var *self_d = unsafe (n as *Decl)
         if n->is_poisoned() || decl_is_instance(self_d) || decl_is_imported(self_d) {
             return true
         }
 
-        var bases: [unsafe *ClassDecl]
-        self._bases(
-            unsafe (n as unsafe *ClassDecl),
-            unsafe (n as unsafe *ClassDecl),
-            unsafe &bases,
-            0,
-        )
+        var bases: [*ClassDecl]
+        self._bases(n, n, unsafe &bases, 0)
 
         if bases.is_empty() {
             return true
@@ -243,7 +238,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         // The dyn methods C can call: its own and every base's.
         var dyns: [string]
-        self._dyn_names(unsafe (n as unsafe *ClassDecl), unsafe &dyns)
+        self._dyn_names(n, unsafe &dyns)
         for var i: usize = 0; i < bases.size(); ++i {
             self._dyn_names(bases[i], unsafe &dyns)
         }
@@ -253,7 +248,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         }
 
         for var i: usize = 0; i < n->methods.size(); ++i {
-            var unsafe *m = n->methods[i]
+            var *m = n->methods[i]
             if m == &null
                 || m->is_poisoned()
                 || (!m->is_method())
@@ -263,17 +258,10 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            var name  = self._name(unsafe (m as unsafe *Decl))
+            var name  = self._name(unsafe (m as *Decl))
             var arity = m->params.size() - 1
             var call  = CRTPCall{}
-            if !self._hook_call(
-                unsafe (n as unsafe *ClassDecl),
-                &bases,
-                &dyns,
-                name,
-                arity,
-                &call,
-            ) {
+            if !self._hook_call(n, &bases, &dyns, name, arity, &call) {
                 continue
             }
 
@@ -290,11 +278,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// or a type parameter (a mixin passing its own along). A non-generic
     /// base is kept too: it may declare the hook a generic base above it
     /// calls.
-    priv fn _bases(self,
-                   root:  unsafe *ClassDecl,
-                   cd:    unsafe *ClassDecl,
-                   out:   unsafe *[unsafe *ClassDecl],
-                   depth: u32) {
+    priv fn _bases(self, root: *ClassDecl, cd: *ClassDecl?, out: unsafe *[*ClassDecl], depth: u32) {
         if cd == &null || depth > 32 {
             return
         }
@@ -313,8 +297,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            var unsafe *bd = dyn_cast<ClassDecl>(decl_pattern(rt->decl))
-            if bd == &null || bd == root || decl_is_imported(unsafe (bd as unsafe *Decl)) {
+            var *bd? = dyn_cast_if_present<ClassDecl>(decl_pattern(rt->decl))
+            if bd == &null || bd == root || decl_is_imported(unsafe (bd as *Decl)) {
                 continue
             }
 
@@ -341,10 +325,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// Some argument of the base instance `rt` is `root` itself or a type
     /// parameter: the shape a dyn method can cast `self` down to.
-    priv fn _crtp_args(self, root: unsafe *ClassDecl, rt: unsafe *RecordType) -> bool {
-        var unsafe *want = NameLookup::representative(
-            unsafe (root as unsafe *Decl),
-        )
+    priv fn _crtp_args(self, root: *ClassDecl, rt: unsafe *RecordType) -> bool {
+        var *want? = NameLookup::representative(unsafe (root as *Decl))
 
         for var i: usize = 0; i < rt->args.size(); ++i {
             var unsafe *a = canon_unqual(rt->args[i])
@@ -368,13 +350,13 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// # dyn methods and hooks
 
     /// The names of `cd`'s dyn methods, added to `out`.
-    priv fn _dyn_names(self, cd: unsafe *ClassDecl, out: unsafe *[string]) {
+    priv fn _dyn_names(self, cd: *ClassDecl, out: unsafe *[string]) {
         if cd->generic_params.size() == 0 {
             return
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || (!m->is_method()) || m->params.size() != 1 || m->return_type == &null {
                 continue
             }
@@ -390,15 +372,15 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            out->push(self._name(unsafe (m as unsafe *Decl)))
+            out->push(self._name(unsafe (m as *Decl)))
         }
     }
 
     /// A call of `name` with `arity` arguments through a dyn method, in a
     /// body of `cd` or of one of `bases`; the first one found into `out`.
     priv fn _hook_call(self,
-                       cd:         unsafe *ClassDecl,
-                       bases:      *[unsafe *ClassDecl],
+                       cd:         *ClassDecl,
+                       bases:      *[*ClassDecl],
                        dyns:       *[string],
                        const name: string,
                        arity:      usize,
@@ -417,7 +399,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     priv fn _hook_in(self,
-                     cd:         unsafe *ClassDecl,
+                     cd:         *ClassDecl,
                      dyns:       *[string],
                      const name: string,
                      arity:      usize,
@@ -441,7 +423,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     /// The call shapes in `cd`'s method bodies, scanned once per pattern.
-    priv fn _calls_of(self, cd: unsafe *ClassDecl) -> unsafe *[CRTPCall] {
+    priv fn _calls_of(self, cd: *ClassDecl) -> unsafe *[CRTPCall] {
         for var i: usize = 0; i < self._scanned.size(); ++i {
             if self._scanned[i] == cd {
                 return unsafe &self._calls[i]
@@ -449,9 +431,9 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         }
 
         var s = CRTPCallScan()
-        s.ctx = NameLookup::ctx_of(unsafe (cd as unsafe *Decl))
+        s.ctx = NameLookup::ctx_of(unsafe (cd as *Decl))
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null {
                 continue
             }
@@ -469,23 +451,23 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// `m` (of the class) has a hook's name and arity: warn unless a base's
     /// method of that name and arity takes the same parameters.
     priv fn _check(self,
-                   m:          unsafe *FunctionDecl,
-                   bases:      *[unsafe *ClassDecl],
+                   m:          *FunctionDecl,
+                   bases:      *[*ClassDecl],
                    const name: string,
                    arity:      usize,
                    call:       *CRTPCall) {
-        var pick: unsafe *FunctionDecl = &null
-        var any                        = false
+        var pick: *FunctionDecl? = null
+        var any                  = false
         for var i: usize = 0; i < bases->size(); ++i {
-            var unsafe *bd = (*bases)[i]
+            var *bd = (*bases)[i]
             for var j: usize = 0; j < bd->methods.size(); ++j {
-                var unsafe *b = bd->methods[j]
+                var *b = bd->methods[j]
                 if b == &null
                     || (!b->is_method())
                     || b->is_operator
                     || b->generic_params.size() > 0
                     || b->params.size() != arity + 1
-                    || self._name(unsafe (b as unsafe *Decl)) != name {
+                    || self._name(unsafe (b as *Decl)) != name {
                     continue
                 }
 
@@ -524,8 +506,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         w.first(m->name.range, f"a second overload of '{name}', not the hook")
         for var i: usize = 1; i < m->params.size(); ++i {
-            var unsafe *mp = m->params[i]
-            var unsafe *bp = pick->params[i]
+            var *mp = m->params[i]
+            var *bp = pick->params[i]
             if (!self._cxx_same(mp->type_->canonical, bp->type_->canonical))
                 || mp->mode != bp->mode {
                 w.second(
@@ -545,8 +527,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         if self._qual_only(m, pick) {
             for var i: usize = 1; i < m->params.size(); ++i {
-                var unsafe *mp = m->params[i]
-                var unsafe *bp = pick->params[i]
+                var *mp = m->params[i]
+                var *bp = pick->params[i]
                 if self._cxx_same(mp->type_->canonical, bp->type_->canonical) {
                     continue
                 }
@@ -577,14 +559,14 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// `a` and `b` take the same parameters after `self`, in the same
     /// modes, with the same `self` constness: `a` overrides or hides `b`.
-    priv fn _same(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> bool {
+    priv fn _same(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         if self._self_const(a) != self._self_const(b) {
             return false
         }
 
         for var i: usize = 1; i < a->params.size(); ++i {
-            var unsafe *pa = a->params[i]
-            var unsafe *pb = b->params[i]
+            var *pa = a->params[i]
+            var *pb = b->params[i]
             if pa == &null || pb == &null || pa->type_ == &null || pb->type_ == &null {
                 return true // unresolved: never claim a difference.
             }
@@ -599,10 +581,10 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     /// The parameters after `self` agree in C++ type and mode.
-    priv fn _same_params(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> bool {
+    priv fn _same_params(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         for var i: usize = 1; i < a->params.size(); ++i {
-            var unsafe *pa = a->params[i]
-            var unsafe *pb = b->params[i]
+            var *pa = a->params[i]
+            var *pb = b->params[i]
             if pa->mode != pb->mode
                 || (!self._cxx_same(pa->type_->canonical, pb->type_->canonical)) {
                 return false
@@ -648,7 +630,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// Every differing parameter of `a` and `b` reaches the same pointee
     /// through the same number of pointers: only safety, nullability or
     /// `const` differ, and a rewrite of the type to the base's is the fix.
-    priv fn _qual_only(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> bool {
+    priv fn _qual_only(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         var differs = false
         for var i: usize = 1; i < a->params.size(); ++i {
             var unsafe *ta = a->params[i]->type_->canonical
@@ -770,8 +752,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// # small facts
 
-    priv fn _self_const(self, f: unsafe *FunctionDecl) -> bool {
-        var unsafe *p = f->params[0]
+    priv fn _self_const(self, f: *FunctionDecl) -> bool {
+        var *p = f->params[0]
         return p != &null
             && p->type_ != &null
             && p->type_->canonical != &null
@@ -779,9 +761,9 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     /// Some parameter type of `f` is unresolved or names a type parameter.
-    priv fn _dependent_sig(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _dependent_sig(self, f: *FunctionDecl) -> bool {
         for var i: usize = 1; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->type_ == &null || p->type_->canonical == &null || p->is_pack {
                 return true
             }
@@ -794,11 +776,11 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         return false
     }
 
-    priv fn _name(self, d: unsafe *Decl) -> string {
+    priv fn _name(self, d: *Decl) -> string {
         return self._tu.decl_name(d)
     }
 
-    priv fn _owner_name(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _owner_name(self, f: *FunctionDecl) -> string {
         var *dc? = f->semantic_dc
         if dc == &null || dc->dc_owner == &null {
             return "?"

@@ -116,6 +116,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -162,12 +163,12 @@ import Token::Token::Token
 
 /// One default: minted once per (entity, parameter index).
 pub class ThunkSlot {
-    pub var entity:  unsafe *Decl         = &null ///< the callee's representative.
-    pub var index:   usize                = 0     ///< into params, `self` included.
-    pub var thunk:   unsafe *FunctionDecl = &null
-    pub var carrier: unsafe *FunctionDecl = &null ///< the link that wrote the default.
-    pub var home:    unsafe *ParamDecl    = &null ///< its parameter that wrote it.
-    pub var spliced: bool                 = false
+    pub var entity:  *Decl?         = null  ///< the callee's representative.
+    pub var index:   usize          = 0     ///< into params, `self` included.
+    pub var thunk:   *FunctionDecl? = null
+    pub var carrier: *FunctionDecl? = null  ///< the link that wrote the default.
+    pub var home:    *ParamDecl?    = null  ///< its parameter that wrote it.
+    pub var spliced: bool           = false
     fn ThunkSlot(self) { }
 }
 
@@ -179,10 +180,10 @@ pub enum PlanKind derives u8 {
 }
 
 pub class PlanSlot {
-    pub var kind:  PlanKind          = PlanKind::Arg
-    pub var param: unsafe *ParamDecl = &null
-    pub var index: usize             = 0
-    pub var len:   usize             = 0
+    pub var kind:  PlanKind    = PlanKind::Arg
+    pub var param: *ParamDecl? = null
+    pub var index: usize       = 0
+    pub var len:   usize       = 0
     fn PlanSlot(self) { }
 }
 
@@ -191,8 +192,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     priv var tu:          TypeUtil
     priv var synth:       LowerSynth
     priv var _slots:      [ThunkSlot]
-    priv var _entered:    [unsafe *FunctionDecl] ///< every function whose own walk has begun.
-    priv var _slice_ctor: unsafe *Decl           = &null
+    priv var _entered:    [*FunctionDecl]        ///< every function whose own walk has begun.
+    priv var _slice_ctor: *Decl?          = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -230,7 +231,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
 
             var full: FullSourceLocation = self.sc->ctx->sm->get_line_col(
-                s->carrier->range.start,
+                unwrap!(s->carrier)->range.start,
             )
 
             kairo::std::ice_fail(
@@ -241,7 +242,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// # declarations: mint and splice
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         self._entered.push(n)
         // Params (their defaults), then the body: a call inside either is
         // lowered before this function's own thunks are minted from them.
@@ -251,7 +252,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null {
                 continue
             }
@@ -273,13 +274,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
             s->spliced = true
             if s->home != &null {
-                s->home->default_thunk_placed = true
+                unwrap!(s->home)->default_thunk_placed = true
             }
 
             if n->is_out_of_line() {
                 self._append_member(n, s->thunk)
             } else {
-                out.push(unsafe (s->thunk as unsafe *Decl))
+                out.push(unwrap!(s->thunk))
             }
         }
 
@@ -287,7 +288,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // this TU was lowered (it moved the default out, so no slot here
         // names it): placed here, where the default is written.
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null
                 || p->default_thunk == &null
                 || !p->default_thunk_home
@@ -296,11 +297,11 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
 
             p->default_thunk_placed = true
-            var unsafe *th = cast<FunctionDecl>(p->default_thunk)
+            var *th = cast<FunctionDecl>(unwrap!(p->default_thunk))
             if n->is_out_of_line() {
                 self._append_member(n, th)
             } else {
-                out.push(unsafe (th as unsafe *Decl))
+                out.push(unsafe (th as *Decl))
             }
         }
 
@@ -308,13 +309,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// The thunk for `f`'s parameter `i`, minting it on first need.
-    priv fn _thunk_for(self, f: unsafe *FunctionDecl, i: usize) -> unsafe *FunctionDecl {
-        var unsafe *own = f->params[i]
+    priv fn _thunk_for(self, f: *FunctionDecl, i: usize) -> *FunctionDecl {
+        var *own = f->params[i]
         if own != &null && own->default_thunk != &null {
-            return cast<FunctionDecl>(own->default_thunk)
+            return cast<FunctionDecl>(unwrap!(own->default_thunk))
         }
 
-        var unsafe *p = self.tu.param_default(f, i)
+        var *p? = self.tu.param_default(f, i)
         if p == &null {
             kairo::std::ice_fail(
                 "CallLowering: arg_map says 'use the default' for a parameter with none; OverloadResolution invariant",
@@ -322,7 +323,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         if p->default_thunk != &null { // another TU minted it.
-            return cast<FunctionDecl>(p->default_thunk)
+            return cast<FunctionDecl>(unwrap!(p->default_thunk))
         }
 
         if p->default_val == &null {
@@ -331,7 +332,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             )
         }
 
-        var unsafe *carrier = self._link_of(f, p)
+        var *carrier? = self._link_of(f, p)
         if carrier == &null {
             kairo::std::ice_fail(
                 "CallLowering: the default's parameter is in no link of the callee's chain",
@@ -340,8 +341,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         // The shell first, stamped on every link, so a default that calls its
         // own function finds the thunk instead of minting a second one.
-        var unsafe *th = self._mint(f, carrier, p, i)
-        var        s   = ThunkSlot()
+        var *th = self._mint(f, carrier, p, i)
+        var s   = ThunkSlot()
         s.entity  = NameLookup::representative(f)
         s.index   = i
         s.thunk   = th
@@ -360,7 +361,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return th
     }
 
-    priv fn _was_entered(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _was_entered(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < self._entered.size(); ++i {
             if self._entered[i] == f {
                 return true
@@ -370,9 +371,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return false
     }
 
-    priv fn _chain(self, f: unsafe *FunctionDecl) -> [unsafe *Decl] {
-        var links: [unsafe *Decl]
-        NameLookup::collect_chain(unsafe (f as unsafe *Decl), &links)
+    priv fn _chain(self, f: *FunctionDecl) -> [*Decl] {
+        var links: [*Decl]
+        NameLookup::collect_chain(unsafe (f as *Decl), &links)
         if links.size() == 0 {
             links.push(f)
         }
@@ -380,10 +381,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return links
     }
 
-    priv fn _link_of(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> unsafe *FunctionDecl {
+    priv fn _link_of(self, f: *FunctionDecl, p: *ParamDecl) -> *FunctionDecl? {
         var links = self._chain(f)
         for var k: usize = 0; k < links.size(); ++k {
-            var unsafe *g = dyn_cast<FunctionDecl>(links[k])
+            var *g? = dyn_cast<FunctionDecl>(links[k])
             if g != &null && self.tu.param_index(g, p) != usize::MAX {
                 return g
             }
@@ -394,18 +395,18 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The bodyless thunk, named, placed, stamped on every link.
     priv fn _mint(self,
-                  f:       unsafe *FunctionDecl,
-                  carrier: unsafe *FunctionDecl,
-                  p:       unsafe *ParamDecl,
-                  i:       usize) -> unsafe *FunctionDecl {
+                  f:       *FunctionDecl,
+                  carrier: *FunctionDecl,
+                  p:       *ParamDecl,
+                  i:       usize) -> *FunctionDecl {
         if f->is_operator {
             kairo::std::ice_fail(
                 "CallLowering: a default on an operator; OperatorSignatureCheck rejects it",
             )
         }
 
-        var unsafe *rep = cast<FunctionDecl>(
-            NameLookup::representative(unsafe (f as unsafe *Decl)),
+        var *rep = cast<FunctionDecl>(
+            unwrap!(NameLookup::representative(unsafe (f as *Decl))),
         )
 
         // Where it lives. Out of line: the owner type, never the file.
@@ -417,19 +418,19 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         var at = if (p->default_val != &null) => (unwrap!(p->default_val)->range) else => p->range
         var name = LowerTargets::default_thunk(
-            self.tu.decl_name(unsafe (f as unsafe *Decl)),
+            self.tu.decl_name(unsafe (f as *Decl)),
             self.tu.param_name(p),
         ) + self._ordinal(f)
         var nt = self.synth.ident(at, name)
         // A token's spelling is read through ITS file's table, and `at` is
         // in the carrier's file: minted from another TU of an import cycle,
         // the name must be interned there, or it spells nothing in C++.
-        var *cctx? = NameLookup::ctx_of(unsafe (carrier as unsafe *Decl))
+        var *cctx? = NameLookup::ctx_of(unsafe (carrier as *Decl))
         if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
             nt.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(name)
         }
 
-        var unsafe *th = FunctionDecl::create_synth(self.ctx, at, nt, sem)
+        var *th = FunctionDecl::create_synth(self.ctx, at, nt, sem)
         th->semantic_dc    = sem
         th->lexical_dc     = lex
         th->visibility     = VisibilityKind::Public
@@ -439,7 +440,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         var links = self._chain(f)
         for var k: usize = 0; k < links.size(); ++k {
-            var unsafe *g = dyn_cast<FunctionDecl>(links[k])
+            var *g? = dyn_cast<FunctionDecl>(links[k])
             if g == &null || i >= g->params.size() || g->params[i] == &null {
                 continue
             }
@@ -451,7 +452,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// `{ return <v> }`.
-    priv fn _fill(self, th: unsafe *FunctionDecl, v: *Expr) {
+    priv fn _fill(self, th: *FunctionDecl, v: *Expr) {
         var *ret  = ReturnStmt::create(self.ctx, v->range, v)
         var *body = CompoundStmt::create(self.ctx, v->range)
         var b     = self.list_builder<*Stmt>()
@@ -462,14 +463,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// A default written on `fn C::g(...)`: its thunk would be a member of C.
     /// Unreachable: RedeclMerge rejects such a default (R056E) and clears it.
-    priv fn _append_member(self, carrier: unsafe *FunctionDecl, th: unsafe *FunctionDecl) {
+    priv fn _append_member(self, carrier: *FunctionDecl, th: *FunctionDecl?) {
         kairo::std::ice_fail(
             "CallLowering: a default on an out-of-line definition reached lowering; RedeclMerge (R056E) clears it",
         )
     }
 
     /// `_<k>` when `f`'s name cell holds more than one entity; "" otherwise.
-    priv fn _ordinal(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _ordinal(self, f: *FunctionDecl) -> string {
         var *dc?  = f->semantic_dc
         var *lex? = f->lexical_dc
         if lex != &null && lex->dc_kind == DeclContextKind::Extension {
@@ -480,7 +481,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var name = self.tu.decl_name(unsafe (f as unsafe *Decl))
+        var name = self.tu.decl_name(unsafe (f as *Decl))
         var ctor = self._is_ctor(f)
         var cell = if (ctor) => (self.sc->lookup.in_context(
                        dc,
@@ -498,12 +499,12 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var unsafe *me = NameLookup::representative(unsafe (f as unsafe *Decl))
-        var reps: [unsafe *Decl]
-        var at                   = (0 as usize)
+        var *me?          = NameLookup::representative(unsafe (f as *Decl))
+        var reps: [*Decl]
+        var at            = (0 as usize)
         for var i: usize = 0; i < cell.cell->size(); ++i {
-            var unsafe *r   = NameLookup::representative(cell.cell->get(i))
-            var        seen = false
+            var *r?  = NameLookup::representative(cell.cell->get(i))
+            var seen = false
             for var k: usize = 0; k < reps.size(); ++k {
                 if reps[k] == r {
                     seen = true
@@ -519,7 +520,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 at = reps.size()
             }
 
-            reps.push(r)
+            reps.push(unwrap!(r))
         }
 
         if reps.size() <= 1 {
@@ -530,7 +531,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// A pack parameter's C++ type, stamped once. Null for a dependent element.
-    priv fn _pack_type(self, p: unsafe *ParamDecl) -> unsafe *Type {
+    priv fn _pack_type(self, p: *ParamDecl) -> unsafe *Type {
         if p->pack_type == &null {
             p->pack_type = self.tu.param_value_type(p)
         }
@@ -546,7 +547,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return out
         }
 
-        var unsafe *f = self._callee(n)
+        var *f? = self._callee(n)
         if n->arg_map.size() == 0 {
             if f != &null && !n->is_instantiation_dependent() {
                 self._check_positional(n, f)
@@ -564,13 +565,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return self._rewrite(n, f)
     }
 
-    priv fn _callee(self, n: *CallExpr) -> unsafe *FunctionDecl {
+    priv fn _callee(self, n: *CallExpr) -> *FunctionDecl? {
         if n->ctor_decl != &null {
-            return dyn_cast<FunctionDecl>(n->ctor_decl)
+            return dyn_cast_if_present<FunctionDecl>(n->ctor_decl)
         }
 
         if n->functor_op != &null {
-            return dyn_cast<FunctionDecl>(n->functor_op)
+            return dyn_cast_if_present<FunctionDecl>(n->functor_op)
         }
 
         var *c = n->callee
@@ -579,7 +580,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         if c != &null && isa<NamedIdentExpr>(c) {
-            return dyn_cast<FunctionDecl>(
+            return dyn_cast_if_present<FunctionDecl>(
                 cast<NamedIdentExpr>(c)->resolved_decl,
             )
         }
@@ -590,7 +591,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 return &null
             }
 
-            return dyn_cast<FunctionDecl>(
+            return dyn_cast_if_present<FunctionDecl>(
                 ch->steps.get(ch->steps.size() - 1)->resolved_decl,
             )
         }
@@ -608,7 +609,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return true
         }
 
-        var unsafe *f = self._callee(n)
+        var *f? = self._callee(n)
         if f != &null && self._is_ctor(f) {
             return true
         }
@@ -621,7 +622,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return ch->steps.get(ch->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
     }
 
-    priv fn _is_ctor(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
         if f->is_operator || !f->is_method() { // an operator has no name token to spell.
             return false
         }
@@ -631,13 +632,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return false
         }
 
-        return self.tu.decl_name(unsafe (f as unsafe *Decl)) == self.tu.decl_name(
+        return self.tu.decl_name(unsafe (f as *Decl)) == self.tu.decl_name(
             dc->dc_owner,
         )
     }
 
     /// A call an earlier lowering minted is positional and must be whole.
-    priv fn _check_positional(self, n: *CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _check_positional(self, n: *CallExpr, f: *FunctionDecl) {
         if f->ffi_c_variadic {
             return
         }
@@ -646,7 +647,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var need: usize = 0
         var tail: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -673,7 +674,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
     }
 
-    priv fn _rewrite(self, n: *CallExpr, f: unsafe *FunctionDecl) -> *Expr {
+    priv fn _rewrite(self, n: *CallExpr, f: *FunctionDecl) -> *Expr {
         var np = f->params.size()
         if n->arg_map.size() != np {
             kairo::std::ice_fail(
@@ -701,8 +702,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var next:    i32        = 0
         var omitted             = false
         for var i: usize = 0; i < np; ++i {
-            var unsafe *p = f->params[i]
-            var        m  = n->arg_map[i]
+            var *p = f->params[i]
+            var m  = n->arg_map[i]
             if m == (-2 as i32) {
                 continue
             }
@@ -857,17 +858,17 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// An imported C++ default: clang applies it, so the argument is omitted.
-    priv fn _imported_default(self, f: unsafe *FunctionDecl, i: usize) -> bool {
-        var unsafe *p = self.tu.param_default(f, i)
+    priv fn _imported_default(self, f: *FunctionDecl, i: usize) -> bool {
+        var *p? = self.tu.param_default(f, i)
         return p != &null && p->has_default && p->default_val == &null && p->default_thunk == &null
     }
 
     /// `__kairo_default_f_x()`, resolved, typed, and for a generic callee
     /// registered as its own instance so EmitIR spells the arguments and
     /// EmitPlan homes it.
-    priv fn _thunk_call(self, n: *CallExpr, f: unsafe *FunctionDecl, s: *PlanSlot) -> *Expr {
-        var unsafe *th    = self._thunk_for(f, s->index)
-        var        *tctx? = NameLookup::ctx_of(th)
+    priv fn _thunk_call(self, n: *CallExpr, f: *FunctionDecl, s: *PlanSlot) -> *Expr {
+        var *th    = self._thunk_for(f, s->index)
+        var *tctx? = NameLookup::ctx_of(th)
         if tctx == &null {
             tctx = self.ctx
         }
@@ -891,11 +892,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // its C++ template parameters are the extension's, then its own:
         // the member's instance arguments, in the same order. Nothing in a
         // nullary call deduces them, so they are always spelled.
-        var        *ie? = n->instance
-        var unsafe *pt  = canon_unqual(s->param->type_->canonical)
-        var unsafe *ext = decl_extension_of(unsafe (th as unsafe *Decl))
-        var ext_generic = ext != &null
-            && decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0
+        var        *ie?  = n->instance
+        var unsafe *pt   = canon_unqual(unwrap!(s->param)->type_->canonical)
+        var        *ext? = decl_extension_of(unsafe (th as *Decl))
+        var ext_generic = ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
         if th->generic_params.size() > 0 || ext_generic {
             if ie == &null {
                 kairo::std::ice_fail(
@@ -937,13 +937,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The receiver's record when the thunk's owner is generic: the thunk is a
     /// static member of a class template and needs `Box<i32>::` to be named.
-    priv fn _qualifier(self, n: *CallExpr, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _qualifier(self, n: *CallExpr, f: *FunctionDecl) -> unsafe *Type {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
         }
 
-        var unsafe *owner = NameLookup::representative(dc->dc_owner)
+        var *owner? = NameLookup::representative(dc->dc_owner)
         if decl_generic_params(owner).size() == 0 {
             return &null
         }
@@ -978,7 +978,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The pack run as a `Slice<E>` literal; ListLiteralLowering builds it.
     priv fn _pack(self, n: *CallExpr, s: *PlanSlot, const vals: [*Expr]) -> *Expr {
-        var unsafe *pt = self._pack_type(s->param)
+        var unsafe *pt = self._pack_type(unwrap!(s->param))
         if pt == &null {
             kairo::std::ice_fail(
                 "CallLowering: a one-type pack over a dependent element (`...xs: U`, U not a pack); not lowered yet",
@@ -1000,7 +1000,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return lit
     }
 
-    priv fn _slice(self) -> unsafe *Decl {
+    priv fn _slice(self) -> *Decl {
         if self._slice_ctor == &null {
             self._slice_ctor = self.tu.lang_ctor(WellKnownType::Slice, 2, false)
             if self._slice_ctor == &null {
@@ -1043,11 +1043,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     priv fn _bind(self, e: *Expr, stmts: *ListBuilder<*Stmt>) -> *Expr {
-        var unsafe *vd = self.synth.local(e->range, "carg", e->type_, e)
+        var *vd = self.synth.local(e->range, "carg", e->type_, e)
         self.synth.mark_extended(e)
-        stmts->push(
-            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
-        )
+        stmts->push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }

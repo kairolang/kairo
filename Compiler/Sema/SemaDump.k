@@ -96,7 +96,9 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -247,7 +249,7 @@ pub fn sema_dump_kind_str(k: DeclKind) -> string {
 }
 
 /// The decl's own spelled name, or "" for the unnamed kinds.
-pub fn sema_dump_decl_name(ctx_in: *ASTContext?, d: unsafe *Decl) -> string {
+pub fn sema_dump_decl_name(ctx_in: *ASTContext?, d: *Decl?) -> string {
     if d == &null || ctx_in == &null {
         return ""
     }
@@ -262,7 +264,7 @@ pub fn sema_dump_decl_name(ctx_in: *ASTContext?, d: unsafe *Decl) -> string {
     if isa<Declarations::FunctionDecl>(d) {
         // An operator has no name token; its operator tokens ARE its name
         // (`op +`, `op l++`), and its name slot reads back as `$unknown$`.
-        var unsafe *f = cast<Declarations::FunctionDecl>(d)
+        var *f = cast<Declarations::FunctionDecl>(d)
         if f->is_operator {
             var s = "op "
             for var i: usize = 0; i < f->op_token.size(); ++i {
@@ -329,7 +331,7 @@ pub fn sema_dump_decl_name(ctx_in: *ASTContext?, d: unsafe *Decl) -> string {
 /// One-line identity for a decl: `kind name @ line:col`. Deliberately
 /// NOT the full DeclPrinter rendering: a binding row wants a compact
 /// target, and a method body's worth of text in a table cell is noise.
-pub fn sema_dump_decl_brief(ctx_in: *ASTContext, d: unsafe *Decl) -> string {
+pub fn sema_dump_decl_brief(ctx_in: *ASTContext, d: *Decl?) -> string {
     if d == &null {
         return "<null>"
     }
@@ -599,7 +601,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// 1 when the item is bound, 0 otherwise, so the caller can decide
     /// whether the section is worth printing at all.
     priv fn _lang_row(self, emit: bool, k: WellKnownType, const spelling: string) -> usize {
-        var unsafe *d = self.sc->well_known->get(k)
+        var *d? = self.sc->well_known->get(k)
         if !emit {
             return if (d != &null) => (1) else => 0
         }
@@ -674,7 +676,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -769,7 +771,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -822,7 +824,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return u32::MAX
         }
 
-        var unsafe *d = cell->get(0)
+        var *d? = cell->get(0)
         if d == &null {
             return u32::MAX
         }
@@ -843,7 +845,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     /// One decl row inside a chain/cell listing.
-    priv fn _chain_row(self, d: unsafe *Decl, canon: unsafe *Decl, const indent: string) {
+    priv fn _chain_row(self, d: *Decl?, canon: *Decl?, const indent: string) {
         if d == &null {
             return
         }
@@ -870,14 +872,14 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// definitions is a cell of size 1 and never reaches the chains
     /// section at all. Whether RedeclMerge actually linked them is only
     /// visible off the ring.
-    priv fn _dump_ring(self, d: unsafe *Decl, const indent: string) -> usize {
-        var links: [unsafe *Decl]
+    priv fn _dump_ring(self, d: *Decl, const indent: string) -> usize {
+        var links: [*Decl]
         NameLookup::collect_chain(d, &links) // first_decl() then walk to head
         if links.size() <= 1 {
             return 0
         }
 
-        var unsafe *canon = NameLookup::chain_canonical(d)
+        var *canon? = NameLookup::chain_canonical(d)
         for var i: usize = 0; i < links.size(); ++i {
             self._chain_row(links[i], canon, indent)
         }
@@ -912,12 +914,12 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 // merged (same-signature functions); both are all-fn, so
                 // `all_fn` alone cannot tell them apart. What does is whether
                 // the entries AGREE on a canonical.
-                var unsafe *canon = NameLookup::chain_canonical(cell->get(0))
+                var *canon? = NameLookup::chain_canonical(cell->get(0))
 
                 var linked = false
                 var mixed  = false
                 for var j: usize = 1; j < cell->size(); ++j {
-                    var unsafe *cj = NameLookup::chain_canonical(cell->get(j))
+                    var *cj? = NameLookup::chain_canonical(cell->get(j))
                     if cj != &null && cj == canon {
                         linked = true
                     } else {
@@ -948,7 +950,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 self._p.newline()
 
                 for var j: usize = 0; j < cell->size(); ++j {
-                    var unsafe *d = cell->get(j)
+                    var *d? = cell->get(j)
                     if d == &null {
                         continue
                     }
@@ -969,7 +971,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -988,7 +990,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
     }
 
-    priv fn _is_definition(self, d: unsafe *Decl) -> bool {
+    priv fn _is_definition(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -1036,7 +1038,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
-            var unsafe *d = *tu->out_of_line.get(i)
+            var *d = *tu->out_of_line.get(i)
             if d == &null {
                 continue
             }
@@ -1072,7 +1074,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return "<tu>"
         }
 
-        var unsafe *owner = dc->owner_decl()
+        var *owner? = dc->owner_decl()
         if owner == &null {
             return "<anon scope>"
         }
@@ -1231,28 +1233,28 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// unfilled one (never demanded, or a failed fill) answered from its
     /// pattern and says nothing, which is exactly the difference a test of
     /// the fill needs to see.
-    priv fn _clang_fill_note(self, d: unsafe *Decl) -> string {
+    priv fn _clang_fill_note(self, d: *Decl?) -> string {
         if !MemberLookup::filled_by_clang(d) {
             return ""
         }
 
         var lay: unsafe *ForeignLayout = &null
-        if isa<Declarations::ClassDecl>(d) {
-            var unsafe *n = cast<Declarations::ClassDecl>(d)
+        if isa_and_present<Declarations::ClassDecl>(d) {
+            var *n = cast<Declarations::ClassDecl>(unwrap!(d))
             if !decl_instantiated(d) {
                 return ""
             }
 
             lay = unsafe &n->layout
-        } else if isa<Declarations::StructDecl>(d) {
-            var unsafe *n = cast<Declarations::StructDecl>(d)
+        } else if isa_and_present<Declarations::StructDecl>(d) {
+            var *n = cast<Declarations::StructDecl>(unwrap!(d))
             if !decl_instantiated(d) {
                 return ""
             }
 
             lay = unsafe &n->layout
-        } else if isa<Declarations::UnionDecl>(d) {
-            var unsafe *n = cast<Declarations::UnionDecl>(d)
+        } else if isa_and_present<Declarations::UnionDecl>(d) {
+            var *n = cast<Declarations::UnionDecl>(unwrap!(d))
             if !decl_instantiated(d) {
                 return ""
             }
@@ -1318,7 +1320,10 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             // member belongs to (`extend i32 { fn twice }` answers for i32,
             // which has no decl to name; GH#76).
             var owner = sema_dump_decl_name(self.ctx, mr->found_in)
-            var unsafe *xd = dyn_cast<Declarations::ExtensionDecl>(mr->found_in)
+            var *xd? = dyn_cast_if_present<Declarations::ExtensionDecl>(
+                mr->found_in,
+            )
+
             if xd != &null && xd->target != &null {
                 owner = self._tu.str(xd->target)
             }
@@ -1625,8 +1630,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return saved
     }
 
-    fn traverse_function_decl(self,
-                              n: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         if n == &null {
             return n
         }
@@ -1635,7 +1639,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         // Through sema_dump_decl_name, not get_spelling(n->name): an operator
         // has no name token, and spelling the empty one asserts in debug.
         self._scope = f"{self._scope}::{sema_dump_decl_name(self.ctx, n)}"
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<SemaDump>::traverse_function_decl(
             self,
             n,
         )
@@ -1644,78 +1648,62 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return out
     }
 
-    fn traverse_class_decl(self,
-                           n: unsafe *Declarations::ClassDecl) -> unsafe *Declarations::ClassDecl {
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_class_decl(
-            self,
-            n,
-        )
+        var *out  = RecursiveASTVisitor<SemaDump>::traverse_class_decl(self, n)
 
         self._scope = saved.copy()
         return out
     }
 
-    fn traverse_struct_decl(self,
-                            n: unsafe *Declarations::StructDecl) -> unsafe *Declarations::StructDecl {
+    fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_struct_decl(
-            self,
-            n,
-        )
+        var *out  = RecursiveASTVisitor<SemaDump>::traverse_struct_decl(self, n)
 
         self._scope = saved.copy()
         return out
     }
 
-    fn traverse_enum_decl(self,
-                          n: unsafe *Declarations::EnumDecl) -> unsafe *Declarations::EnumDecl {
+    fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_enum_decl(
-            self,
-            n,
-        )
+        var *out  = RecursiveASTVisitor<SemaDump>::traverse_enum_decl(self, n)
 
         self._scope = saved.copy()
         return out
     }
 
-    fn traverse_union_decl(self,
-                           n: unsafe *Declarations::UnionDecl) -> unsafe *Declarations::UnionDecl {
+    fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_union_decl(
-            self,
-            n,
-        )
+        var *out  = RecursiveASTVisitor<SemaDump>::traverse_union_decl(self, n)
 
         self._scope = saved.copy()
         return out
     }
 
     fn traverse_interface_decl(self,
-                               n: unsafe *Declarations::InterfaceDecl) -> unsafe *Declarations::InterfaceDecl {
+                               n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_interface_decl(
+        var *out = RecursiveASTVisitor<SemaDump>::traverse_interface_decl(
             self,
             n,
         )
@@ -1741,17 +1729,13 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return out
     }
 
-    fn traverse_module_decl(self,
-                            n: unsafe *Declarations::ModuleDecl) -> unsafe *Declarations::ModuleDecl {
+    fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
         if n == &null {
             return n
         }
 
         var saved = self._enter_scope(n->name)
-        var unsafe *out = RecursiveASTVisitor<SemaDump>::traverse_module_decl(
-            self,
-            n,
-        )
+        var *out? = RecursiveASTVisitor<SemaDump>::traverse_module_decl(self, n)
 
         self._scope = saved.copy()
         return out
@@ -1950,7 +1934,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     priv fn _note_lowering_choices(self, n: *Expr) {
         // A variant construction: which variant X matched, on the node it was
         // written as, which VariantInitLowering replaces.
-        var unsafe *vd = variant_decl_of(n)
+        var *vd? = variant_decl_of(n)
         if vd != &null {
             self._p.paint(
                 Color::Dim,
@@ -1964,10 +1948,10 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             // --print-lowered: the variant, and the written order of its
             // payload, which the tree stops showing once SequenceLowering has
             // bound it.
-            var        *vi = cast<VariantInitExpr>(n)
-            var unsafe *en = cast<Declarations::EnumDecl>(vi->en)
+            var *vi = cast<VariantInitExpr>(n)
+            var *en = cast<Declarations::EnumDecl>(unwrap!(vi->en))
             var s = "  [variant=" + self._variant_name(
-                unsafe (en->variants[vi->variant as usize] as unsafe *Decl),
+                unsafe (en->variants[vi->variant as usize] as *Decl),
             )
 
             if vi->source_order.size() > 0 {
@@ -2043,7 +2027,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<TypeCastExpr>(n) {
-            var unsafe *c = cast<TypeCastExpr>(n)->resolved_ctor
+            var *c? = cast<TypeCastExpr>(n)->resolved_ctor
             if c != &null {
                 self._p.paint(Color::Dim, "  [ctor: ")
                 self._p.put(sema_dump_decl_brief(self.ctx, c))
@@ -2081,9 +2065,9 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     /// `Enum::Variant` for `v`.
-    priv fn _variant_name(self, v: unsafe *Decl) -> string {
-        var        *dc? = v->semantic_dc
-        var unsafe *en  = if (dc != &null) => (dc->owner_decl()) else => &null
+    priv fn _variant_name(self, v: *Decl) -> string {
+        var *dc? = v->semantic_dc
+        var *en? = if (dc != &null) => (dc->owner_decl()) else => &null
         if en == &null {
             return self._tu.decl_name(v)
         }
@@ -2163,7 +2147,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             self._p.paint(Color::Dim, "]")
         }
 
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d != &null {
             var what = "Const"
             if isa<Declarations::EnumVariantDecl>(d) {
@@ -2204,13 +2188,13 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// Collected on the same walk, printed after it: a declaration is only
     /// interesting here when the typer filled the slot.
-    fn visit_decl(self, n: unsafe *Decl) -> bool {
+    fn visit_decl(self, n: *Decl) -> bool {
         if !self._expr_mode || n == &null {
             return true
         }
 
         if isa<Declarations::VariableDecl>(n) {
-            var unsafe *v = cast<Declarations::VariableDecl>(n)
+            var *v = cast<Declarations::VariableDecl>(n)
             if self._is_inferred_slot(v->type_) {
                 self._inferred.push(
                     f"{self.ctx->get_spelling(v->name)} : {self._tu.str(v->type_)}",
@@ -2221,7 +2205,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         if isa<Declarations::FunctionDecl>(n) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(n)
+            var *f = cast<Declarations::FunctionDecl>(n)
             if self._is_inferred_slot(f->return_type) {
                 self._inferred.push(
                     f"{self.ctx->get_spelling(f->name)}() -> {self._tu.str(f->return_type)}",
@@ -2253,21 +2237,21 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         var ic = InterfaceComposition(self.sc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
 
             if isa<Declarations::ModuleDecl>(d) {
                 self._dump_compositions(
-                    unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl),
+                    (cast<Declarations::ModuleDecl>(d)),
                     false,
                 )
 
                 continue
             }
 
-            var unsafe *id = dyn_cast<Declarations::InterfaceDecl>(d)
+            var *id? = dyn_cast<Declarations::InterfaceDecl>(d)
             if id == &null || id->derives_expr == &null {
                 continue
             }

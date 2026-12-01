@@ -111,7 +111,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     /// # entry points
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null {
             return true
         }
@@ -206,7 +206,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
 
     /// Spelled only on the error path: an operator's `name` token is a
     /// sentinel, and resolving it asserts in TokenText.
-    priv fn _subject(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _subject(self, f: *FunctionDecl?) -> string {
         if f == &null {
             return "this closure"
         }
@@ -215,7 +215,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             return "this operator"
         }
 
-        return f"'{self._tu.decl_name((unsafe (f as unsafe *Decl)))}'"
+        return f"'{self._tu.decl_name((unsafe (f as *Decl)))}'"
     }
 
     /// The call a block ends in (`f(x)` as its last statement, through nested
@@ -257,7 +257,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
                    ret:      unsafe *Type,
                    noreturn: bool,
                    decl_at:  SourceRange,
-                   f:        unsafe *FunctionDecl) {
+                   f:        *FunctionDecl?) {
         var never = noreturn
         if !never {
             var unsafe *rc = ret->canonical
@@ -308,8 +308,8 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             // clang's isNoReturn() says so, DeclImport). Name that, in
             // Kairo's terms, rather than leave the user to wonder why the
             // call is not '!', or reach for the C++ to find out.
-            var        *call? = self._tail_call(body)
-            var unsafe *ff    = dyn_cast<FunctionDecl>(callee_decl(call))
+            var *call? = self._tail_call(body)
+            var *ff?   = dyn_cast_if_present<FunctionDecl>(callee_decl(call))
             if ff != &null && ff->is_imported() && !ff->is_noreturn {
                 var nm = self._tu.decl_name(ff)
                 b.note(

@@ -101,12 +101,12 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
     }
 
     /// The initializer first: a closure in it holds decls of its own.
-    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<ShorthandLint>::traverse_variable_decl(
+        var *out? = RecursiveASTVisitor<ShorthandLint>::traverse_variable_decl(
             self,
             n,
         )
@@ -115,7 +115,7 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
         return out
     }
 
-    priv fn _check(self, v: unsafe *VariableDecl) {
+    priv fn _check(self, v: *VariableDecl) {
         if v->is_poisoned() || v->is_implicit {
             return
         }

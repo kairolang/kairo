@@ -55,6 +55,7 @@ import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::Decl
 import AST::Node::Casting::{
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -173,9 +174,7 @@ pub fn same_module(a: *TranslationUnit?, b: *TranslationUnit?) -> bool {
 /// (SemaContext::_build_ext_visible) ask this one rule; answering `prot`
 /// without the module test let every importer of a module.k call what it
 /// imported only for its own files.
-pub fn reexports_to(edge:     unsafe *Decl,
-                    src:      *TranslationUnit,
-                    importer: *TranslationUnit?) -> bool {
+pub fn reexports_to(edge: *Decl?, src: *TranslationUnit, importer: *TranslationUnit?) -> bool {
     if edge == &null {
         return false
     }
@@ -221,7 +220,7 @@ pub fn tu_of_scope(dc: *DeclContext) -> *TranslationUnit? {
 /// What `d` is when it writes no visibility keyword, `home` being the
 /// file it is relative to (a member's class's file: a generic instance's
 /// members are minted wherever it is used; null for `d`'s own).
-pub fn default_visibility_of(d: unsafe *Decl, home: *TranslationUnit? = null) -> VisibilityKind {
+pub fn default_visibility_of(d: *Decl?, home: *TranslationUnit? = null) -> VisibilityKind {
     if d == &null {
         return VisibilityKind::Public
     }
@@ -244,9 +243,9 @@ pub fn default_visibility_of(d: unsafe *Decl, home: *TranslationUnit? = null) ->
         return VisibilityKind::Public
     }
 
-    var        *tu?   = if (home != &null) => (home) else => tu_of_scope(dc)
-    var        td     = tu_default_vis(tu)
-    var unsafe *owner = dc->owner_decl()
+    var *tu?    = if (home != &null) => (home) else => tu_of_scope(dc)
+    var td      = tu_default_vis(tu)
+    var *owner? = dc->owner_decl()
     if dc->dc_kind == DeclContextKind::Extension {
         if td == VisibilityKind::Public {
             return VisibilityKind::Public
@@ -254,7 +253,7 @@ pub fn default_visibility_of(d: unsafe *Decl, home: *TranslationUnit? = null) ->
 
         // An `extend X impl I` block's members implement I, and a use of
         // the conformance reaches them from any file that can name X and I.
-        var unsafe *ext = dyn_cast<Declarations::ExtensionDecl>(owner)
+        var *ext? = dyn_cast_if_present<Declarations::ExtensionDecl>(owner)
         if ext != &null && ext->implements.size() > 0 {
             return VisibilityKind::Public
         }
@@ -284,7 +283,7 @@ pub fn default_visibility_of(d: unsafe *Decl, home: *TranslationUnit? = null) ->
 /// its written signature alone (a header, a declaration-only redeclaration,
 /// another run's import), so a fact inferred from its body must not change
 /// how it is called.
-pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn fn_crosses_tu(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null {
         return false
     }
@@ -300,12 +299,12 @@ pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
         return false
     }
 
-    var unsafe *d = unsafe (f as unsafe *Decl)
+    var *d = unsafe (f as *Decl)
     while d != &null {
         var v = d->visibility
         if v == VisibilityKind::None {
             // A redeclaration chain says it once (AccessCheck::_effective).
-            var unsafe *fd = dyn_cast<Declarations::FunctionDecl>(d)
+            var *fd? = dyn_cast<Declarations::FunctionDecl>(d)
             if fd != &null && fd->canonical_decl() != &null {
                 v = fd->canonical_decl()->visibility
             }
@@ -338,7 +337,12 @@ pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
             return true
         }
 
-        d = dc->owner_decl()
+        var *owner? = dc->owner_decl()
+        if owner == &null {
+            break
+        }
+
+        d = unwrap!(owner)
     }
 
     return true
@@ -350,7 +354,7 @@ pub fn fn_crosses_tu(f: unsafe *Declarations::FunctionDecl) -> bool {
 /// turn false silently on a private member instead of failing, so a C++
 /// host would quietly behave unlike the Kairo program (InterfaceEmitter::
 /// _cxx_vis, EmitPlan::_hidden). Kairo itself still checks the default.
-pub fn is_operator_fn(d: unsafe *Decl) -> bool {
-    var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+pub fn is_operator_fn(d: *Decl) -> bool {
+    var *f? = dyn_cast<Declarations::FunctionDecl>(d)
     return f != &null && f->is_operator
 }

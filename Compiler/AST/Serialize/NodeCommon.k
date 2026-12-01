@@ -19,6 +19,7 @@ import AST::Mixin::Annotation::{
     AnnotationKind,
     AnnotationPresence,
 }
+import AST::Node::Base::Decl
 import AST::Node::Base::Expr
 import AST::Serialize::Archive::ASTArchive
 import Location::SourceRange::SourceRange
@@ -58,8 +59,8 @@ pub fn <N: type> io_annotations(ar: *ASTArchive, n: unsafe *N) {
         ar->range(&e.range)
         ar->expr_list<Expr>(&e.args)
         eval if defined!(DEBUG) {
-            ar->sema_null<void>(
-                unsafe (e.resolved_decl as unsafe *void),
+            ar->sema_none<Decl>(
+                e.resolved_decl,
                 "AnnotationEntry::resolved_decl",
             )
         }

@@ -185,6 +185,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -258,19 +259,19 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// The function whose body is being walked and the promise it made. A
     /// nested function swaps both for its own for the length of its body
     /// (visit_function_decl).
-    priv var _f:     unsafe *FunctionDecl = &null
-    priv var _level: PurityLevel          = PurityLevel::None
+    priv var _f:     *FunctionDecl? = null
+    priv var _level: PurityLevel    = PurityLevel::None
     /// Which walk this is (see PurityWalk). Under Infer, rules break
     /// silently into _fail instead of reporting.
-    priv var _walk:  PurityWalk             = PurityWalk::Check
-    priv var _fail:  bool                   = false
-    priv var _cands: [unsafe *FunctionDecl]
+    priv var _walk:  PurityWalk      = PurityWalk::Check
+    priv var _fail:  bool            = false
+    priv var _cands: [*FunctionDecl]
     /// The Prove walk's findings for the function being walked: a loop
     /// whose end is not proven, a callee that is not proven, and the
     /// callees whose proof is still Pending (appended to _deps).
-    priv var _unbounded: bool                   = false
-    priv var _bad_call:  bool                   = false
-    priv var _deps:      [unsafe *FunctionDecl]
+    priv var _unbounded: bool            = false
+    priv var _bad_call:  bool            = false
+    priv var _deps:      [*FunctionDecl]
     /// The Prove walk met something a call on values the program never
     /// passed must not do: stop the program, read through a pointer the
     /// arguments do not reach, or loop. The function is not speculatable
@@ -313,7 +314,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// The body is walked here rather than left to the default traversal so
     /// the promise in force can be restored afterwards: a local function
     /// inside a `const fn` makes its own promise (or none), not its parent's.
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null {
             return true
         }
@@ -338,8 +339,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *saved_f = self._f
-        var        saved_m  = self._level
+        var *saved_f? = self._f
+        var saved_m   = self._level
         self._f     = n
         self._level = PurityLevel::None
         if n->is_const_fn {
@@ -359,7 +360,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return false
     }
 
-    priv fn _walk_body(self, n: unsafe *FunctionDecl) {
+    priv fn _walk_body(self, n: *FunctionDecl) {
         if n->body_block != &null {
             self.dyn()->traverse_block(unwrap!(n->body_block))
         } else if n->body_expr != &null {
@@ -376,7 +377,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._walk_items()
         self._walk = PurityWalk::Check
 
-        var live: [unsafe *FunctionDecl]
+        var live: [*FunctionDecl]
         if infer {
             self._infer(unsafe &live)
         }
@@ -397,10 +398,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// -finfer-purity over the collected candidates; `live` receives the
     /// ones inference asked about.
-    priv fn _infer(self, live: unsafe *[unsafe *FunctionDecl]) {
+    priv fn _infer(self, live: unsafe *[*FunctionDecl]) {
         // The candidates, all optimistic: const until shown otherwise.
         for var i: usize = 0; i < self._cands.size(); ++i {
-            var unsafe *f = self._cands[i]
+            var *f = self._cands[i]
             if !self._inferable(f) {
                 continue
             }
@@ -416,8 +417,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         while changed {
             changed = false
             for var i: usize = 0; i < live->size(); ++i {
-                var unsafe *f  = (*live)[i]
-                var        cur = (f->inferred_purity as PurityLevel)
+                var *f  = (*live)[i]
+                var cur = (f->inferred_purity as PurityLevel)
                 if cur == PurityLevel::None {
                     continue
                 }
@@ -445,14 +446,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// proven once every callee it waits on is. Whatever is still Pending
     /// sits on a call cycle or waits on one, and is not proven.
     priv fn _prove(self) {
-        var fns:    [unsafe *FunctionDecl]
+        var fns:    [*FunctionDecl]
         var levels: [PurityLevel]
         // The nodes are this TU's bodies. A link without one (a forward
         // declaration, an import) proves nothing: its proof is the
         // definition's, read through _proof_of.
         for var i: usize = 0; i < self._cands.size(); ++i {
-            var unsafe *f  = self._cands[i]
-            var        lvl = self._level_of(f)
+            var *f  = self._cands[i]
+            var lvl = self._level_of(f)
             if lvl == PurityLevel::None || f->is_poisoned() {
                 continue
             }
@@ -486,7 +487,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._deps.clear()
         self._walk = PurityWalk::Prove
         for var i: usize = 0; i < fns.size(); ++i {
-            var unsafe *f = fns[i]
+            var *f = fns[i]
             dep_lo.push(self._deps.size())
             self._f         = f
             self._level     = levels[i]
@@ -515,7 +516,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         while changed {
             changed = false
             for var i: usize = 0; i < fns.size(); ++i {
-                var unsafe *f = fns[i]
+                var *f = fns[i]
                 if why[i] != 0 || f->purity_proof != (PurityProof::Pending as u8) {
                     continue
                 }
@@ -544,7 +545,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         for var i: usize = 0; i < fns.size(); ++i {
-            var unsafe *f = fns[i]
+            var *f = fns[i]
             if f->purity_proof == (PurityProof::Proven as u8) {
                 continue
             }
@@ -566,7 +567,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// One silent walk of `f`'s head and body under promise `mode`.
-    priv fn _passes(self, f: unsafe *FunctionDecl, level: PurityLevel) -> bool {
+    priv fn _passes(self, f: *FunctionDecl, level: PurityLevel) -> bool {
         self._f     = f
         self._level = level
         self._fail  = false
@@ -583,7 +584,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// Write `lvl` on every link of `f`'s chain: an importer's preamble
     /// spells the declaration from its own link, and the definition from
     /// this one, and both must carry the same attribute.
-    priv fn _stamp(self, f: unsafe *FunctionDecl, level: PurityLevel) {
+    priv fn _stamp(self, f: *FunctionDecl, level: PurityLevel) {
         var links = self._links(f)
         for var i: usize = 0; i < links.size(); ++i {
             links[i]->inferred_purity = level as u8
@@ -592,7 +593,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// Write `proof` on every link of `f`'s chain, for the same reason as
     /// _stamp.
-    priv fn _mark(self, f: unsafe *FunctionDecl, proof: PurityProof) {
+    priv fn _mark(self, f: *FunctionDecl, proof: PurityProof) {
         var links = self._links(f)
         for var i: usize = 0; i < links.size(); ++i {
             links[i]->purity_proof = proof as u8
@@ -601,7 +602,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// Write the speculation verdict on every link of `f`'s chain, for the
     /// same reason as _stamp.
-    priv fn _speculate(self, f: unsafe *FunctionDecl, yes: bool) {
+    priv fn _speculate(self, f: *FunctionDecl, yes: bool) {
         var links = self._links(f)
         for var i: usize = 0; i < links.size(); ++i {
             links[i]->speculatable = yes
@@ -609,20 +610,20 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// `f`'s speculation verdict, from whichever link carries it.
-    priv fn _speculatable(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _speculatable(self, f: *FunctionDecl) -> bool {
         var unsafe *c = f->canonical_decl()
         return f->speculatable || c != &null && c->speculatable
     }
 
     /// Every link of `f`'s redeclaration chain, `f` included.
-    priv fn _links(self, f: unsafe *FunctionDecl) -> [unsafe *FunctionDecl] {
-        var        out:   [unsafe *FunctionDecl]
-        var unsafe *head                         = f->first_decl()
-        var unsafe *cur                          = head
-        var        guard: usize                  = 0
+    priv fn _links(self, f: *FunctionDecl) -> [*FunctionDecl] {
+        var        out:   [*FunctionDecl]
+        var unsafe *head                  = f->first_decl()
+        var unsafe *cur                   = head
+        var        guard: usize           = 0
         while cur != &null && guard < 64 {
-            if cur != f {
-                out.push(cur)
+            if (cur as usize) != (f as usize) {
+                out.push(unsafe (cur as *FunctionDecl))
             }
 
             cur = cur->next_in_chain()
@@ -637,14 +638,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// The promise `f` made in writing, on either link.
-    priv fn _written(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _written(self, f: *FunctionDecl) -> bool {
         var unsafe *c = f->canonical_decl()
         return f->is_const_fn || f->is_pure || c != &null && (c->is_const_fn || c->is_pure)
     }
 
     /// The level `f` is held to: its written promise, else inference's
     /// verdict, on either link.
-    priv fn _level_of(self, f: unsafe *FunctionDecl) -> PurityLevel {
+    priv fn _level_of(self, f: *FunctionDecl) -> PurityLevel {
         var unsafe *c = f->canonical_decl()
         if f->is_const_fn || c != &null && c->is_const_fn {
             return PurityLevel::Const
@@ -663,7 +664,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// `f`'s termination proof, from whichever link carries it.
-    priv fn _proof_of(self, f: unsafe *FunctionDecl) -> PurityProof {
+    priv fn _proof_of(self, f: *FunctionDecl) -> PurityProof {
         var unsafe *c = f->canonical_decl()
         var        p  = f->purity_proof
         if p == (PurityProof::Unproven as u8) && c != &null {
@@ -677,7 +678,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// intrinsic, a proven function and a C/C++ function clang calls const
     /// or pure return; a Pending one is waited on; anything else leaves the
     /// caller unproven.
-    priv fn _edge(self, f: unsafe *FunctionDecl) {
+    priv fn _edge(self, f: *FunctionDecl) {
         var unsafe *c = f->canonical_decl()
         if f->is_eval() || c != &null && c->is_eval() {
             return
@@ -719,8 +720,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// hints and the bit operations. `assume`, `assume_aligned` and `unreachable`
     /// are undefined when what they state is false, and `compare_mem` and
     /// `prefetch` take addresses nothing vouches for.
-    priv fn _assumes_nothing(self, f: unsafe *FunctionDecl) -> bool {
-        var nm = self._tu.decl_name(unsafe (f as unsafe *Decl))
+    priv fn _assumes_nothing(self, f: *FunctionDecl) -> bool {
+        var nm = self._tu.decl_name(unsafe (f as *Decl))
         return nm == "__builtin_expect"
             || nm == "__builtin_expect_prob"
             || nm == "__builtin_unpredictable"
@@ -738,7 +739,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// hold a pointer (anything but a builtin scalar) hands the function a
     /// pointer its arguments do not reach, so the function is not
     /// speculatable (header, "Speculation").
-    priv fn _reads(self, v: unsafe *VariableDecl) {
+    priv fn _reads(self, v: *VariableDecl?) {
         if self._walk != PurityWalk::Prove || v == &null || !is_global_storage(v) {
             return
         }
@@ -794,7 +795,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<NamedIdentExpr>(x) {
-            var unsafe *p = dyn_cast<ParamDecl>(
+            var *p? = dyn_cast_if_present<ParamDecl>(
                 cast<NamedIdentExpr>(x)->resolved_decl,
             )
 
@@ -845,7 +846,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if st->target != ChainExpr::StepTarget::TupleIndex
-                && (st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl)) {
+                && (st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl)) {
                 return false
             }
         }
@@ -952,7 +953,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// stand on, or whose C++ signature or call path is not its own body's
     /// (virtual, a requirement, FFI, a generic pattern whose instances C++
     /// re-checks, a lowering's thunk), is left alone.
-    priv fn _inferable(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _inferable(self, f: *FunctionDecl) -> bool {
         if f->is_const_fn || f->is_pure {
             return false
         }
@@ -1029,7 +1030,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         // `main`'s signature is the C runtime's, and nothing calls it twice.
-        if !f->is_method() && self._tu.decl_name(unsafe (f as unsafe *Decl)) == entry_point_name() {
+        if !f->is_method() && self._tu.decl_name(unsafe (f as *Decl)) == entry_point_name() {
             return false
         }
 
@@ -1037,16 +1038,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// `d` sits in a generic record or a generic extension, at any depth.
-    priv fn _in_generic(self, d: unsafe *Decl) -> bool {
-        var unsafe *ext = decl_extension_of(d)
-        if ext != &null && decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0 {
+    priv fn _in_generic(self, d: *Decl) -> bool {
+        var *ext? = decl_extension_of(d)
+        if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
             return true
         }
 
         var *dc?       = d->semantic_dc
         var depth: u32 = 0
         while dc != &null && depth < 64 {
-            var unsafe *o = dc->owner_decl()
+            var *o? = dc->owner_decl()
             if o == &null {
                 break
             }
@@ -1072,13 +1073,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A method of a class with a vptr: C++ may take it as an override of a
     /// base virtual (a C++ base's included), and a call through the derived
     /// type would carry this method's attribute to a further override.
-    priv fn _in_polymorphic(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _in_polymorphic(self, f: *FunctionDecl) -> bool {
         var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o == &null || !isa<ClassDecl>(o) {
             return false
         }
@@ -1092,7 +1093,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// No result: clang ignores both attributes on a `void` function
     /// (-Wignored-attributes), so the promise would be checked and then
     /// thrown away. An expression body with no written type has its type.
-    priv fn _returns_nothing(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _returns_nothing(self, f: *FunctionDecl) -> bool {
         var unsafe *rt = f->return_type
         if rt == &null && f->body_expr != &null {
             rt = self._expr_type(f->body_expr)
@@ -1107,7 +1108,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// What the attribute promises about the function as a whole, before
     /// its body is read.
-    priv fn _check_head(self, f: unsafe *FunctionDecl) {
+    priv fn _check_head(self, f: *FunctionDecl) {
         if f->is_noreturn {
             self._report_head(
                 f,
@@ -1182,12 +1183,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// node of the body shows. Under the Itanium C++ ABI any other by-value
     /// parameter is destroyed by the caller; under the Microsoft one the
     /// callee destroys every parameter.
-    priv fn _params_destroyed(self, f: unsafe *FunctionDecl) {
+    priv fn _params_destroyed(self, f: *FunctionDecl) {
         var unsafe *lc = lifecycle_of(self.sc)
         var        *ci = self.sc->ctx->ci
         var ms_abi = ci != &null && ci->target.effective_triple.ends_with("-msvc")
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             // A by-value parameter the body ends (ParamOwner) is the
             // caller's object, moved out of or destroyed here: a write to
             // the caller's memory, which a call that is dropped or merged
@@ -1248,7 +1249,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if !self.sc->implicit_convs.empty() {
             var it = self.sc->implicit_convs.find(n as usize as u64)
             if it != self.sc->implicit_convs.end() {
-                self._callee(n->range, unsafe (it->second as unsafe *Decl))
+                self._callee(n->range, unsafe (it->second as *Decl))
                 self._hands(n)
             }
         }
@@ -1330,7 +1331,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(n->resolved_decl)
+        var *v? = dyn_cast_if_present<VariableDecl>(n->resolved_decl)
         if v != &null {
             if self._level == PurityLevel::Const && is_global_storage(v) {
                 self._global(n->range, v, "read")
@@ -1352,7 +1353,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(n->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(n->resolved_decl)
         if p != &null && self._by_reference(p) {
             var nm = self._tu.decl_name(p)
             if p->is_self {
@@ -1390,13 +1391,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if self._level == PurityLevel::Const {
-                var unsafe *v = dyn_cast<VariableDecl>(st->resolved_decl)
+                var *v? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
                 if v != &null && is_global_storage(v) {
                     self._global(st->range, v, "read")
                 }
             }
 
-            self._reads(dyn_cast<VariableDecl>(st->resolved_decl))
+            self._reads(dyn_cast_if_present<VariableDecl>(st->resolved_decl))
         }
 
         return true
@@ -1545,7 +1546,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         self._hands_call(n)
-        var unsafe *d = callee_decl(n)
+        var *d? = callee_decl(n)
         if n->ctor_decl != &null {
             d = n->ctor_decl
         }
@@ -1561,7 +1562,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null {
             // A binding of function type (a parameter, a local, a field):
             // nothing says what it calls.
@@ -1796,7 +1797,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if self._level != PurityLevel::None
             && n != &null
             && n->resolved_decl != &null
-            && isa<VariableDecl>(n->resolved_decl) {
+            && isa_and_present<VariableDecl>(n->resolved_decl) {
             self._pattern_eq(unsafe (n as unsafe *AstPattern))
         }
 
@@ -1807,7 +1808,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if self._level != PurityLevel::None
             && n != &null
             && n->resolved_decl != &null
-            && isa<VariableDecl>(n->resolved_decl) {
+            && isa_and_present<VariableDecl>(n->resolved_decl) {
             self._pattern_eq(unsafe (n as unsafe *AstPattern))
         }
 
@@ -1823,7 +1824,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self._ml.lookup(
             u,
             DeclName::op_name(TokenKind::OpEqualEqual, TokenKind::TkUnknown),
@@ -1831,7 +1832,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null || f->is_poisoned() {
                 continue
             }
@@ -1844,7 +1845,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// A local whose type owns memory: building it allocates, and leaving
     /// its scope frees. Parameters are ParamDecls and never come here.
-    fn visit_variable_decl(self, n: unsafe *VariableDecl) -> bool {
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         if self._level == PurityLevel::None || n == &null || self._f == &null {
             return true
         }
@@ -1859,7 +1860,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if t != &null && self._owns(t) {
-            var nm = self._tu.decl_name(unsafe (n as unsafe *Decl))
+            var nm = self._tu.decl_name(unsafe (n as *Decl))
             self._report(
                 n->name.range,
                 "hold '" + nm + "', a '" + self._tu.str(
@@ -1889,7 +1890,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// which is a `T&&` to the caller's object. Any other by-value
     /// record is a fresh caller copy (clang weakens the promise to "reads
     /// its argument copies" for it), so reading it is reading an input.
-    priv fn _by_reference(self, p: unsafe *ParamDecl) -> bool {
+    priv fn _by_reference(self, p: *ParamDecl) -> bool {
         if p->is_self || p->inferred_const {
             return true
         }
@@ -1971,14 +1972,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// (the copy constructor runs in the caller, which is this function).
     /// A temporary argument is moved, and was reported where it was made.
     /// An omitted argument runs the parameter's default here too.
-    priv fn _arg_copies(self, n: *Expressions::CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _arg_copies(self, n: *Expressions::CallExpr, f: *FunctionDecl) {
         var np = f->params.size()
         if n->arg_map.size() < np {
             np = n->arg_map.size()
         }
 
         for var j: usize = 0; j < np; ++j {
-            var unsafe *p = f->params[j]
+            var *p = f->params[j]
             if p == &null || p->is_self {
                 continue
             }
@@ -2042,8 +2043,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A call of `d` (a function, an operator, a constructor) at `at`:
     /// true when it may be made. A non-function callee (a record's implicit
     /// construction) is not a call.
-    priv fn _callee(self, at: SourceRange, d: unsafe *Decl) -> bool {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    priv fn _callee(self, at: SourceRange, d: *Decl?) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null {
             return true
         }
@@ -2083,15 +2084,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// call's caller never sees, which `@pure` (memory(read)) allows. A
     /// const fn reads no memory, so not there; any other `dst` is the
     /// ordinary call, refused.
-    priv fn _copy_into_local(self, n: *Expressions::CallExpr, f: unsafe *FunctionDecl) -> bool {
+    priv fn _copy_into_local(self, n: *Expressions::CallExpr, f: *FunctionDecl) -> bool {
         if self._level != PurityLevel::Pure || n->args.size() != 3 || self.sc->g == &null {
             return false
         }
 
-        if !self.sc->g->is_builtin_fid(
-            self._tu.fid_of(unsafe (f as unsafe *Decl)),
-        )
-            || self._tu.decl_name(unsafe (f as unsafe *Decl)) != "__builtin_copy" {
+        if !self.sc->g->is_builtin_fid(self._tu.fid_of(unsafe (f as *Decl)))
+            || self._tu.decl_name(unsafe (f as *Decl)) != "__builtin_copy" {
             return false
         }
 
@@ -2146,7 +2145,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(
+        var *v? = dyn_cast_if_present<VariableDecl>(
             cast<NamedIdentExpr>(x)->resolved_decl,
         )
 
@@ -2157,7 +2156,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// attribute (`fn` declared in one place, defined in another), so the
     /// chain's canonical is asked too; inference's verdict counts like a
     /// written promise.
-    priv fn _callable(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _callable(self, f: *FunctionDecl) -> bool {
         if decl_is_requirement(f) {
             return false
         }
@@ -2202,11 +2201,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// thread while another may be filling an instance in the same clang
     /// AST, and the redeclaration walk must hold the set's sema_lock()
     /// ForeignInstantiate::decl_purity takes it.
-    priv fn _foreign_purity(self, f: unsafe *FunctionDecl) -> u8 {
+    priv fn _foreign_purity(self, f: *FunctionDecl) -> u8 {
         var unsafe *c    = f->canonical_decl()
         var        p: u8 = self._clang_purity(f)
-        if p == 0 && c != &null && c != f {
-            p = self._clang_purity(c)
+        if p == 0 && c != &null && (c as usize) != (f as usize) {
+            p = self._clang_purity(unsafe (c as *FunctionDecl))
         }
 
         if p == 0 && f->ffi_builtin_id != 0 {
@@ -2217,7 +2216,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// One decl's clang purity, read under its set's lock.
-    priv fn _clang_purity(self, f: unsafe *FunctionDecl) -> u8 {
+    priv fn _clang_purity(self, f: *FunctionDecl) -> u8 {
         if f->clang_decl == &null {
             return 0
         }
@@ -2229,18 +2228,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// the promise: hints with no effect at run time, and for @pure the
     /// ones that only read. Not the traps and aborts (they never return),
     /// the memory writers, or the atomic fences (they synchronize).
-    priv fn _is_intrinsic(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_intrinsic(self, f: *FunctionDecl) -> bool {
         if self.sc->g == &null {
             return false
         }
 
-        if !self.sc->g->is_builtin_fid(
-            self._tu.fid_of(unsafe (f as unsafe *Decl)),
-        ) {
+        if !self.sc->g->is_builtin_fid(self._tu.fid_of(unsafe (f as *Decl))) {
             return false
         }
 
-        var nm = self._tu.decl_name(unsafe (f as unsafe *Decl))
+        var nm = self._tu.decl_name(unsafe (f as *Decl))
         if nm == "__builtin_expect"
             || nm == "__builtin_expect_prob"
             || nm == "__builtin_assume"
@@ -2303,14 +2300,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if isa<NamedIdentExpr>(e) {
-            var unsafe *rd = cast<NamedIdentExpr>(e)->resolved_decl
-            var unsafe *v  = dyn_cast<VariableDecl>(rd)
+            var *rd? = cast<NamedIdentExpr>(e)->resolved_decl
+            var *v?  = dyn_cast_if_present<VariableDecl>(rd)
             if v != &null && is_global_storage(v) {
                 self._global(at, v, "write")
             }
 
             // A parameter passed by reference is the caller's memory.
-            var unsafe *p = dyn_cast<ParamDecl>(rd)
+            var *p? = dyn_cast_if_present<ParamDecl>(rd)
             if p != &null && (p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
                 self._deref(at, "assign to a parameter passed by reference")
             }
@@ -2328,7 +2325,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     return
                 }
 
-                var unsafe *v = dyn_cast<VariableDecl>(st->resolved_decl)
+                var *v? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
                 if v != &null && is_global_storage(v) {
                     self._global(at, v, "write")
                     return
@@ -2339,7 +2336,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 // `self.x = v` on a method: self is the caller's object.
                 var *b? = self._tu.strip_parens(ch->base)
                 if b != &null && isa<NamedIdentExpr>(b) {
-                    var unsafe *p = dyn_cast<ParamDecl>(
+                    var *p? = dyn_cast_if_present<ParamDecl>(
                         cast<NamedIdentExpr>(b)->resolved_decl,
                     )
 
@@ -2365,7 +2362,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                else => LangAttrs::at(LangAttrs::pure_fn())
     }
 
-    priv fn _head_range(self, f: unsafe *FunctionDecl) -> SourceRange {
+    priv fn _head_range(self, f: *FunctionDecl) -> SourceRange {
         return if (f->is_operator) => (f->range) else => f->name.range
     }
 
@@ -2377,8 +2374,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        var unsafe *f   = self._f
-        var        head = self._head_range(f)
+        var *f?  = self._f
+        var head = self._head_range(unwrap!(f))
         var b = self.sc->diag->report(
             DiagID::SC200E,
             at.start,
@@ -2405,7 +2402,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// The promise cannot stand on this function at all. `fix`: offer to
     /// remove the written `const` / `@pure` (FunctionDecl::purity_at).
-    priv fn _report_head(self, f: unsafe *FunctionDecl, const why: string, fix: bool) {
+    priv fn _report_head(self, f: *FunctionDecl, const why: string, fix: bool) {
         if self._silent() {
             self._fail = true
             return
@@ -2428,7 +2425,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         b.emit()
     }
 
-    priv fn _global(self, at: SourceRange, v: unsafe *VariableDecl, const verb: string) {
+    priv fn _global(self, at: SourceRange, v: *VariableDecl, const verb: string) {
         if self._silent() {
             self._fail = true
             return
@@ -2437,7 +2434,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._report(
             at,
             verb.copy() + " the global '" + self._tu.decl_name(
-                unsafe (v as unsafe *Decl),
+                unsafe (v as *Decl),
             ) + "'",
         )
     }

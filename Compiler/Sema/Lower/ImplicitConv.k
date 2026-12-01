@@ -182,8 +182,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
 
             tc->type_          = to
             tc->value_category = Expr::ValueCategory::RValue
-            tc->resolved_op    = cast<FunctionDecl>(mark->hop_conv)
-            c                  = tc
+            tc->resolved_op    = cast<FunctionDecl>(unwrap!(mark->hop_conv))
+            c = tc
         }
 
         var step = *mark

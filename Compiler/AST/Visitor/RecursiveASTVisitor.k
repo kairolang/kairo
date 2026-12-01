@@ -3387,7 +3387,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// # DECL FAMILY
 
-    pub fn dispatch_decl(self, d: unsafe *Decl) -> unsafe *Decl {
+    pub fn dispatch_decl(self, d: *Decl?) -> *Decl? {
         if d == &null {
             return d
         }
@@ -3498,8 +3498,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// ## traverse bodies
 
-    fn traverse_function_decl(self,
-                              n: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         if self.dyn()->walkup_function_decl(n) == false {
             return n
         }
@@ -3586,8 +3585,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_variable_decl(self,
-                              n: unsafe *Declarations::VariableDecl) -> unsafe *Declarations::VariableDecl {
+    fn traverse_variable_decl(self, n: *Declarations::VariableDecl) -> *Declarations::VariableDecl {
         if self.dyn()->walkup_variable_decl(n) == false {
             return n
         }
@@ -3603,8 +3601,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_field_decl(self,
-                           n: unsafe *Declarations::FieldDecl) -> unsafe *Declarations::FieldDecl {
+    fn traverse_field_decl(self, n: *Declarations::FieldDecl) -> *Declarations::FieldDecl {
         if self.dyn()->walkup_field_decl(n) == false {
             return n
         }
@@ -3682,7 +3679,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -3695,8 +3692,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
     }
 
-    fn traverse_struct_decl(self,
-                            n: unsafe *Declarations::StructDecl) -> unsafe *Declarations::StructDecl {
+    fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
         if self.dyn()->walkup_struct_decl(n) == false {
             return n
         }
@@ -3773,8 +3769,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_class_decl(self,
-                           n: unsafe *Declarations::ClassDecl) -> unsafe *Declarations::ClassDecl {
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
         if self.dyn()->walkup_class_decl(n) == false {
             return n
         }
@@ -3852,7 +3847,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_interface_decl(self,
-                               n: unsafe *Declarations::InterfaceDecl) -> unsafe *Declarations::InterfaceDecl {
+                               n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
         if self.dyn()->walkup_interface_decl(n) == false {
             return n
         }
@@ -3898,7 +3893,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_extension_decl(self,
-                               n: unsafe *Declarations::ExtensionDecl) -> unsafe *Declarations::ExtensionDecl {
+                               n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
         if self.dyn()->walkup_extension_decl(n) == false {
             return n
         }
@@ -3947,8 +3942,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_enum_decl(self,
-                          n: unsafe *Declarations::EnumDecl) -> unsafe *Declarations::EnumDecl {
+    fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
         if self.dyn()->walkup_enum_decl(n) == false {
             return n
         }
@@ -3986,8 +3980,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_union_decl(self,
-                           n: unsafe *Declarations::UnionDecl) -> unsafe *Declarations::UnionDecl {
+    fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
         if self.dyn()->walkup_union_decl(n) == false {
             return n
         }
@@ -4076,7 +4069,7 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn traverse_type_alias_decl(self,
-                                n: unsafe *Declarations::TypeAliasDecl) -> unsafe *Declarations::TypeAliasDecl {
+                                n: *Declarations::TypeAliasDecl) -> *Declarations::TypeAliasDecl {
         if self.dyn()->walkup_type_alias_decl(n) == false {
             return n
         }
@@ -4104,8 +4097,7 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
-    fn traverse_module_decl(self,
-                            n: unsafe *Declarations::ModuleDecl) -> unsafe *Declarations::ModuleDecl {
+    fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
         if self.dyn()->walkup_module_decl(n) == false {
             return n
         }
@@ -4235,7 +4227,7 @@ pub class <D: type> RecursiveASTVisitor {
 
     /// ## walkup
 
-    fn walkup_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> bool {
+    fn walkup_function_decl(self, n: *Declarations::FunctionDecl) -> bool {
         if self.dyn()->visit_decl(n) == false {
             return false
         }
@@ -4331,7 +4323,7 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_union_decl(n)
     }
 
-    fn walkup_type_alias_decl(self, n: unsafe *Declarations::TypeAliasDecl) -> bool {
+    fn walkup_type_alias_decl(self, n: *Declarations::TypeAliasDecl) -> bool {
         if self.dyn()->visit_decl(n) == false {
             return false
         }

@@ -140,7 +140,7 @@ enum FillResult derives u8 {
 /// A shell whose fill came back Unspelled, beside the demanding set it was
 /// tried with (null: none).
 struct UnspelledRec {
-    var shell: unsafe *Decl      = &null
+    var shell: *Decl?            = null
     var set:   unsafe *HeaderSet = &null
 }
 
@@ -216,7 +216,7 @@ pub class ForeignInstantiate {
     /// The toolchain's library roots, filled from the first set asked
     /// about (every set shares the build's backend); guarded by `_mu`.
     priv var _lib:       CxxLibRoots
-    priv var _active:    [unsafe *Decl] ///< shells mid-fill, outermost first; guarded by `_mu`.
+    priv var _active:    [*Decl] ///< shells mid-fill, outermost first; guarded by `_mu`.
     priv var _hindex:    *HeaderIndex
     priv var _reg:       unsafe *ForeignRegistry
     priv var _instances: unsafe *InstantiationRegistry
@@ -251,7 +251,7 @@ pub class ForeignInstantiate {
     /// `alt` is that TU's own header set, the fallback when the primary's
     /// set cannot spell the arguments (see _fill_locked); null for none.
     fn fill(self,
-            shell: unsafe *Decl,
+            shell: *Decl?,
             sink:  *BufferedDiagSink? = null,
             fid:   i64 = -1,
             alt:   unsafe *HeaderSet = &null) -> bool {
@@ -342,8 +342,8 @@ pub class ForeignInstantiate {
         // in the header. TODO(diag): a Kairo note pointing at the USE that
         // demanded the fill; until then the use's member typing reports
         // `unknown` as it did before fills.
-        var unsafe *prim = decl_instantiated_from(shell)
-        var        what  = "<no pattern>"
+        var *prim? = decl_instantiated_from(shell)
+        var what   = "<no pattern>"
         if prim != &null {
             what = decl_cxx_spelling(prim)
         }
@@ -361,7 +361,7 @@ pub class ForeignInstantiate {
     /// so homes and worklist order are what they would have been had the
     /// caller filled it first, as a one-thread run does. Cheap when
     /// it does nothing: no Sema rank on this thread, or no earlier demand.
-    priv fn _rerequest(self, shell: unsafe *Decl, fid: i64, alt: unsafe *HeaderSet) {
+    priv fn _rerequest(self, shell: *Decl, fid: i64, alt: unsafe *HeaderSet) {
         if *sema_mint_rank() == u64::MAX {
             return
         }
@@ -375,13 +375,13 @@ pub class ForeignInstantiate {
     }
 
     priv fn _fill_locked(self,
-                         shell: unsafe *Decl,
+                         shell: *Decl,
                          sink:  *BufferedDiagSink?,
                          fid:   i64,
                          alt:   unsafe *HeaderSet,
                          why:   unsafe *string) -> FillResult {
         // 1. who owns the pattern.
-        var unsafe *prim = decl_instantiated_from(shell)
+        var *prim? = decl_instantiated_from(shell)
         if prim == &null {
             (*why) = "no pattern"
             return FillResult::Failed
@@ -485,7 +485,7 @@ pub class ForeignInstantiate {
     /// declares the template (the caller may retry in another). A failure's
     /// reason goes to `why`, the caller's own.
     priv fn _fill_in(self,
-                     shell: unsafe *Decl,
+                     shell: *Decl,
                      sink:  *BufferedDiagSink?,
                      home:  i64,
                      hs:    unsafe *HeaderSet,
@@ -681,11 +681,11 @@ pub class ForeignInstantiate {
         // but not the members, whose types follow each instance's own
         // arguments (DeclImport's VariantFill). The spec's own USR maps to
         // this shell inside the fill, so `const vector&` is this instance.
-        var own_usr: llvm::StringMap<unsafe *Decl>
-        var variant: unsafe *llvm::StringMap<unsafe *Decl> = &null
-        var spec_usr = TypeImport::usr_of(spec)
+        var own_usr: llvm::StringMap<*Decl>
+        var variant: unsafe *llvm::StringMap<*Decl> = &null
+        var spec_usr                                = TypeImport::usr_of(spec)
         if !spec_usr.empty() {
-            var unsafe *owner = self._reg->find((spec_usr).str())
+            var *owner? = self._reg->find((spec_usr).str())
             if owner != &null && owner != shell {
                 own_usr.try_emplace((spec_usr).str(), shell)
                 variant     = unsafe &own_usr
@@ -700,7 +700,7 @@ pub class ForeignInstantiate {
             variant,
         )
 
-        var pairs: [(unsafe *void, unsafe *Decl)]
+        var pairs: [(unsafe *void, *Decl)]
         self._hindex->walk_declare(spec, &di, &pairs)
         self._complete_nested(csema, cctx, &di, &pairs)
         for var i: usize = 0; i < pairs.size(); ++i {
@@ -792,7 +792,7 @@ pub class ForeignInstantiate {
     /// success deduced and the set it lives in (cxx_moves_out reads its body).
     /// The answer is a CxxDeduce.
     fn deduce_call(self,
-                   f:               unsafe *Decl,
+                   f:               *Decl,
                    explicit_args:   unsafe *[unsafe *Type],
                    arg_tys:         unsafe *[unsafe *Type],
                    arg_cats:        unsafe *[Expr::ValueCategory],
@@ -938,7 +938,7 @@ pub class ForeignInstantiate {
     /// declares it. `opaque` reports that an argument had no spelling there
     /// but an opaque blob, so no return type was imported. Under `_mu`.
     priv fn _deduce_in(self,
-                       f:                   unsafe *Decl,
+                       f:                   *Decl,
                        ftd:                 unsafe *clang::FunctionTemplateDecl,
                        hs:                  unsafe *HeaderSet,
                        const explicit_args: [unsafe *Type],
@@ -1241,7 +1241,7 @@ pub class ForeignInstantiate {
     /// read a half-written link and called through null. Only the
     /// set lock, not `_mu`: nothing here allocates on the Kairo side, and
     /// taking the set lock alone keeps the `_mu`-then-set order intact.
-    pub static fn decl_purity(f: unsafe *Decl) -> u8 {
+    pub static fn decl_purity(f: *Decl) -> u8 {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return 0
@@ -1262,7 +1262,7 @@ pub class ForeignInstantiate {
     /// The imported function `f`'s enable_if state (an EnableIfState, see
     /// Native/ClangEnableIf.k), with a failed condition's message in `why`.
     /// Under the set lock, for decl_purity's reason.
-    static fn decl_enable_if(f: unsafe *Decl, @inout why: string) -> u8 {
+    static fn decl_enable_if(f: *Decl?, @inout why: string) -> u8 {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return EnableIfState::None as u8
@@ -1285,7 +1285,7 @@ pub class ForeignInstantiate {
     /// so it runs under `_mu` and then the set's sema_lock(), the fill order,
     /// with the set's diagnostics quiet.
     fn cxx_moves_out(self,
-                     f:        unsafe *Decl,
+                     f:        *Decl,
                      spec:     unsafe *void,
                      spec_set: unsafe *void,
                      idx:      i32) -> CxxMoveVerdict {
@@ -1408,7 +1408,7 @@ pub class ForeignInstantiate {
     /// diagnostics are quiet: a body that does not compile for this
     /// instance is an error only where C++ would call it, and then the
     /// emitted call reports it.
-    fn deduced_return(self, f: unsafe *Decl) -> unsafe *Type {
+    fn deduced_return(self, f: *Decl) -> unsafe *Type {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         if cd == &null {
             return &null
@@ -1485,7 +1485,7 @@ pub class ForeignInstantiate {
     /// (&)[N]` (fmt's `format_string`) deduces N only from the array; the
     /// pointer-taking constructors still see it through the decay.
     fn cxx_converts(self,
-                    f:     unsafe *Decl,
+                    f:     *Decl?,
                     from:  unsafe *Type,
                     cat:   Expr::ValueCategory,
                     to:    unsafe *Type,
@@ -1593,7 +1593,7 @@ pub class ForeignInstantiate {
                              csema:        unsafe *clang::Sema,
                              cctx:         unsafe *clang::ASTContext,
                              di:           *DeclImport,
-                             @inout pairs: [(unsafe *void, unsafe *Decl)]) {
+                             @inout pairs: [(unsafe *void, *Decl)]) {
         var seen   = llvm::DenseSet<u64>()    // record addresses: never the reserved keys
         var *diags = &csema->getDiagnostics()
         for var i: usize = 0; i < pairs.size(); ++i {

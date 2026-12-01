@@ -58,9 +58,9 @@ struct EvalIfRow {
 /// A declaration, the index of its `eval if` in EvalBranchTable's `_ifs`,
 /// and the branch of that `eval if` it sits in.
 struct EvalDeclRow {
-    var decl: unsafe *Decl = &null
-    var at:   usize        = 0
-    var arm:  *Stmt?       = null
+    var decl: *Decl? = null
+    var at:   usize  = 0
+    var arm:  *Stmt? = null
 }
 
 pub class EvalBranchTable {
@@ -79,7 +79,7 @@ pub class EvalBranchTable {
     }
 
     /// `d` sits in branch `arm` of the `eval if` filed at `at`.
-    fn add_decl(self, at: usize, arm: *Stmt, d: unsafe *Decl) {
+    fn add_decl(self, at: usize, arm: *Stmt, d: *Decl) {
         var r = EvalDeclRow{}
         r.decl = d
         r.at   = at
@@ -131,7 +131,7 @@ pub class EvalBranchTable {
 
     /// `d` sits in a branch of an undecided `eval if`: it may yet be
     /// discarded.
-    fn in_pending(self, d: unsafe *Decl) -> bool {
+    fn in_pending(self, d: *Decl) -> bool {
         for var i: usize = 0; i < self._decls.size(); ++i {
             if self._decls[i].decl == d && !self._ifs[self._decls[i].at].done {
                 return true
@@ -143,7 +143,7 @@ pub class EvalBranchTable {
 
     /// `a` and `b` sit in different branches of one filed `eval if`, so at
     /// most one of them is ever declared.
-    fn exclusive(self, a: unsafe *Decl, b: unsafe *Decl) -> bool {
+    fn exclusive(self, a: *Decl?, b: *Decl?) -> bool {
         if self._decls.size() == 0 || a == &null || b == &null || a == b {
             return false
         }

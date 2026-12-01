@@ -154,7 +154,7 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
         return n
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         return n
     }
 }
@@ -482,8 +482,8 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 break
             }
 
-            var        item = *items->get(i)
-            var unsafe *v   = rules->binding_of(item)
+            var item = *items->get(i)
+            var *v?  = rules->binding_of(item)
             var code = item.get_kind() != TopLevelKind::Decl && v == &null
             if v != &null && rules->defers(v) {
                 code = true

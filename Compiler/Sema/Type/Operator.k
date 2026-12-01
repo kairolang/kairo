@@ -190,6 +190,7 @@ import Sema::Type::OverloadResolution::{
     ArgInfo,
     LitKind,
     OvlOutcome,
+    OvlResult,
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
@@ -280,9 +281,9 @@ pub class <T: type> OperatorTyping {
 
             if named != &null
                 && named->resolved_decl != &null
-                && named->resolved_decl->range.is_valid() {
+                && unwrap!(named->resolved_decl)->range.is_valid() {
                 b.note(
-                    named->resolved_decl->range.start,
+                    unwrap!(named->resolved_decl)->range.start,
                     named_declared_here(
                         self.dyn()->tu.decl_name(named->resolved_decl),
                     ),
@@ -414,11 +415,11 @@ pub class <T: type> OperatorTyping {
                             k:  TokenKind,
                             lt: unsafe *Type,
                             rt: unsafe *Type) -> bool {
-        var sym     = self.dyn()->sc->ctx->get_spelling(n->op_token)
-        var gl      = self.dyn()->tu.op_checked_head(lt)
-        var gr      = self.dyn()->tu.op_checked_head(rt)
-        var gp      = gl
-        var bounded = gl != &null && self._bounded(lt)
+        var sym            = self.dyn()->sc->ctx->get_spelling(n->op_token)
+        var gl             = self.dyn()->tu.op_checked_head(lt)
+        var gr             = self.dyn()->tu.op_checked_head(rt)
+        var gp:     *Decl? = gl
+        var bounded        = gl != &null && self._bounded(lt)
         if gp == &null {
             if gr == &null || self._is_dependent(lt) {
                 return false
@@ -452,7 +453,7 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->needs_bound(
             n,
-            gp,
+            unwrap!(gp),
             bounded,
             f"'{sym}' on '{pname}' needs a bound that declares {self._granting(k, sym)}",
         )
@@ -467,7 +468,9 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        return isa<ClassDecl>(d) || isa<StructDecl>(d) || isa<UnionDecl>(d)
+        return isa_and_present<ClassDecl>(d)
+            || isa_and_present<StructDecl>(d)
+            || isa_and_present<UnionDecl>(d)
     }
 
     /// A record imported from a C++ header (not a Kairo one), or an instance
@@ -496,7 +499,7 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         return d != &null && isa<EnumDecl>(d) && decl_is_imported(d)
     }
 
@@ -584,9 +587,9 @@ pub class <T: type> OperatorTyping {
             // A typed local: the cast below must see a FunctionDecl. A cast
             // that emits as a reinterpret misses DeclContext's offset in
             // FunctionDecl (its second base).
-            var fdecl: unsafe *FunctionDecl = fr->fn_decl
+            var fdecl: *FunctionDecl? = fr->fn_decl
             if fdecl != &null {
-                return unsafe (fdecl as *FunctionDecl)
+                return unwrap!(fdecl)
             }
         }
 
@@ -594,7 +597,7 @@ pub class <T: type> OperatorTyping {
         return unwrap!(file_tu)
     }
 
-    priv fn _has(self, const v: [unsafe *Decl], d: unsafe *Decl) -> bool {
+    priv fn _has(self, const v: [*Decl], d: *Decl) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return true
@@ -614,8 +617,8 @@ pub class <T: type> OperatorTyping {
                     recv_ty:      unsafe *Type,
                     other:        unsafe *Type,
                     want_postfix: i32,
-                    cands:        unsafe *[unsafe *Decl],
-                    frees:        unsafe *[unsafe *Decl]) {
+                    cands:        unsafe *[*Decl],
+                    frees:        unsafe *[*Decl]) {
         // A bounded parameter offers its bounds' requirements and nothing
         // else: no ADL, no free operator, since neither can be known to apply
         // to every T the bound admits. A base's free operators are no
@@ -650,7 +653,7 @@ pub class <T: type> OperatorTyping {
         // EITHER operand's class (DeclImport::declare_friend).
         self._move_friends(&*cands, frees)
         if other != &null && self.dyn()->tu.record_decl(other) != &null {
-            var theirs: [unsafe *Decl]
+            var theirs: [*Decl]
             self.dyn()->ml.lookup(
                 self.dyn()->tu.strip_nullable(other),
                 name,
@@ -658,7 +661,7 @@ pub class <T: type> OperatorTyping {
             )
 
             for var i: usize = 0; i < theirs.size(); ++i {
-                var unsafe *f = dyn_cast<FunctionDecl>(theirs[i])
+                var *f? = dyn_cast<FunctionDecl>(theirs[i])
                 if f == &null || f->is_method() {
                     continue
                 }
@@ -690,17 +693,17 @@ pub class <T: type> OperatorTyping {
         var r = self.dyn()->sc->lookup.unqualified(self._use_site_scope(), name)
         if r.found() {
             for var i: usize = 0; i < r.cell->size(); ++i {
-                var d = r.cell->get(i)
-                var f = dyn_cast<FunctionDecl>(d)
-                if f == &null || f->is_method() {
+                var d: *Decl?         = r.cell->get(i)
+                var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(d)
+                if f == &null || unwrap!(f)->is_method() {
                     continue
                 }
 
-                if self._has(*cands, d) || self._has(*frees, d) {
+                if self._has(*cands, unwrap!(d)) || self._has(*frees, unwrap!(d)) {
                     continue
                 }
 
-                frees->push(d)
+                frees->push(unwrap!(d))
             }
         }
 
@@ -715,10 +718,10 @@ pub class <T: type> OperatorTyping {
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.
-    priv fn _move_friends(self, @inout cands: [unsafe *Decl], frees: unsafe *[unsafe *Decl]) {
-        var keep: [unsafe *Decl]
+    priv fn _move_friends(self, @inout cands: [*Decl], frees: unsafe *[*Decl]) {
+        var keep: [*Decl]
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((cands)[i])
+            var *f? = dyn_cast<FunctionDecl>((cands)[i])
             if f != &null && !f->is_method() && decl_is_imported((cands)[i]) {
                 if !self._has(*frees, (cands)[i]) {
                     frees->push((cands)[i])
@@ -742,7 +745,7 @@ pub class <T: type> OperatorTyping {
     /// conversion per operand decide it; a dependent parameter is the
     /// instantiation's to decide, so it stays.
     priv fn _filter_free_applies(self,
-                                 @inout v: [unsafe *Decl],
+                                 @inout v: [*Decl],
                                  recv_ty:  unsafe *Type,
                                  other:    unsafe *Type) {
         // C++ looks an operator function up only when an operand has class
@@ -752,9 +755,9 @@ pub class <T: type> OperatorTyping {
         // (CustomizableOptional's `!=`) made `dyn_cast<TagDecl>(m) !=
         // &null` an SC063E with no viable candidate.
         var cxx_ok = self._class_or_enum(recv_ty) || self._class_or_enum(other)
-        var keep: [unsafe *Decl]
+        var keep: [*Decl]
         for var i: usize = 0; i < v.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((v)[i])
+            var *f? = dyn_cast<FunctionDecl>((v)[i])
             if f != &null && !cxx_ok && decl_is_imported((v)[i]) {
                 continue
             }
@@ -787,7 +790,7 @@ pub class <T: type> OperatorTyping {
     }
 
     priv fn _free_may_apply(self,
-                            f:       unsafe *FunctionDecl,
+                            f:       *FunctionDecl,
                             recv_ty: unsafe *Type,
                             other:   unsafe *Type) -> bool {
         if f->is_variadic || f->generic_params.size() > 0 {
@@ -810,7 +813,7 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
-    priv fn _operand_fits(self, p: unsafe *ParamDecl, t: unsafe *Type) -> bool {
+    priv fn _operand_fits(self, p: *ParamDecl?, t: unsafe *Type) -> bool {
         if p == &null || p->type_ == &null || p->type_->canonical == &null {
             return true
         }
@@ -826,10 +829,10 @@ pub class <T: type> OperatorTyping {
         ) != ImplicitRank::None
     }
 
-    priv fn _filter_fixity(self, @inout v: [unsafe *Decl], postfix: bool) {
-        var keep: [unsafe *Decl]
+    priv fn _filter_fixity(self, @inout v: [*Decl], postfix: bool) {
+        var keep: [*Decl]
         for var i: usize = 0; i < v.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((v)[i])
+            var *f? = dyn_cast<FunctionDecl>((v)[i])
             if f != &null && OperatorFacts::is_postfix(f) != postfix {
                 continue
             }
@@ -842,7 +845,7 @@ pub class <T: type> OperatorTyping {
 
     /// Record the winner on the operator node. OperatorLowering reads these
     /// and never looks an operator up again.
-    priv fn _record(self, n: *Expr, d: unsafe *Decl, via_free: bool, inst: *InstanceEntry?) {
+    priv fn _record(self, n: *Expr, d: *Decl?, via_free: bool, inst: *InstanceEntry?) {
         var iv: *InstanceEntry? = inst
         match n->kind {
             case ExprKind::BinaryOperatorExpr {
@@ -897,9 +900,9 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var name                  = DeclName::op_name(k0, k1)
-        var cands: [unsafe *Decl]
-        var frees: [unsafe *Decl]
+        var name           = DeclName::op_name(k0, k1)
+        var cands: [*Decl]
+        var frees: [*Decl]
         self._gather(
             name,
             recv_ty,
@@ -1006,7 +1009,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var r = self.dyn()->ovl.resolve_mixed(
+        var r: OvlResult = self.dyn()->ovl.resolve_mixed(
             &cands,
             &margs,
             true,
@@ -1028,13 +1031,13 @@ pub class <T: type> OperatorTyping {
         }
 
         self.dyn()->finish_call_args(
-            r.decl,
+            unwrap!(r.decl),
             if (r.via_free) => (&fargs) else => &margs,
             &r,
         )
 
-        var rt = self.dyn()->call_result_type(r.decl, &r)
-        self._record(n, r.decl, r.via_free, r.instance)
+        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        self._record(unsafe (n as *Expr), r.decl, r.via_free, r.instance)
         if view != &null {
             // The view of the operand, for ImplicitConvLowering to write.
             self.dyn()->sc->array_view_operands[recv as usize as u64] = view
@@ -1044,8 +1047,9 @@ pub class <T: type> OperatorTyping {
         if hop.conv != &null {
             // The conversion of the operand, for ImplicitConvLowering to
             // write: C++ converts no operand to find a member operator.
-            var key = recv as usize as u64
-            self.dyn()->sc->implicit_convs[key]        = hop.conv
+            var key                  = recv as usize as u64
+            var conv: *FunctionDecl? = hop.conv
+            self.dyn()->sc->implicit_convs[key]        = unwrap!(conv)
             self.dyn()->sc->implicit_conv_targets[key] = hop.target
             self.dyn()->sc->hop_operands.insert(key)
             self.dyn()->sc->conversion_hops += 1
@@ -1115,7 +1119,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if from != TokenKind::TkUnknown {
-            var own: [unsafe *Decl]
+            var own: [*Decl]
             if self.dyn()->ml.lookup(
                 canon_unqual(rv),
                 DeclName::op_name(from, TokenKind::TkUnknown),
@@ -1559,8 +1563,8 @@ pub class <T: type> OperatorTyping {
             // No `op in` is declared at all, member or free: the instance
             // would reach clang with an `in` token, so it is the concrete
             // form's error.
-            var in_cands: [unsafe *Decl]
-            var in_frees: [unsafe *Decl]
+            var in_cands: [*Decl]
+            var in_frees: [*Decl]
             self._gather(
                 DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
                 rt,
@@ -2128,10 +2132,10 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var name                  = DeclName::op_name(k)
-        var found: [unsafe *Decl]
+        var name           = DeclName::op_name(k)
+        var found: [*Decl]
         self.dyn()->ml.lookup(vc, name, unsafe &found)
-        var own: [unsafe *Decl]
+        var own: [*Decl]
         for var i: usize = 0; i < found.size(); ++i {
             if self._of_nullable_extension(found[i]) {
                 own.push(found[i])
@@ -2143,9 +2147,9 @@ pub class <T: type> OperatorTyping {
         }
 
         *claimed = true
-        var unsafe *inner                 = cast<NullableType>(vc)->inner
-        var        theirs: [unsafe *Decl]
-        var        tfrees: [unsafe *Decl]
+        var unsafe *inner          = cast<NullableType>(vc)->inner
+        var        theirs: [*Decl]
+        var        tfrees: [*Decl]
         var builtin = inner != &null && self.dyn()->tu.kind_of(inner) != BuiltinKind::COUNT
         // T "has" the operator when it declares it or one type_binary
         // derives it from: `<` from `op <=>`, `+` from `op +=`.
@@ -2192,7 +2196,7 @@ pub class <T: type> OperatorTyping {
         var args: [ArgInfo]
         args.push(self.dyn()->arg_info(n->rhs))
         var unsafe *rcv = self._receiver_of(n->lhs)
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             &own,
             &args,
             true,
@@ -2211,22 +2215,28 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        self.dyn()->finish_call_args(r.decl, &args, &r)
-        var rt_out = self.dyn()->call_result_type(r.decl, &r)
-        self._record(n, r.decl, false, r.instance)
+        self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
+        var rt_out = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        self._record(
+            unsafe ((n as unsafe *Expr) as *Expr),
+            r.decl,
+            false,
+            r.instance,
+        )
+
         return rt_out
     }
 
     /// `d` is a member of an `extend T?` block (ChainBinding::
     /// binds_nullable_member's test, on a decl).
-    priv fn _of_nullable_extension(self, d: unsafe *Decl) -> bool {
+    priv fn _of_nullable_extension(self, d: *Decl?) -> bool {
         if d == &null
             || d->semantic_dc == &null
             || unwrap!(d->semantic_dc)->dc_kind != DeclContextKind::Extension {
             return false
         }
 
-        var unsafe *x = dyn_cast<ExtensionDecl>(unwrap!(d->semantic_dc)->owner_decl())
+        var *x? = dyn_cast_if_present<ExtensionDecl>(unwrap!(d->semantic_dc)->owner_decl())
         return x != &null
             && x->target != &null
             && x->target->canonical != &null
@@ -2291,8 +2301,8 @@ pub class <T: type> OperatorTyping {
     /// Anything named `op ==` or `op <=>` applies to `t`: the user
     /// operators an ADT's `==` would bind before its tag compare.
     priv fn _declares_eq(self, t: unsafe *Type) -> bool {
-        var c: [unsafe *Decl]
-        var f: [unsafe *Decl]
+        var c: [*Decl]
+        var f: [*Decl]
         self._gather(
             DeclName::op_name(TokenKind::OpEqualEqual, TokenKind::TkUnknown),
             t,
@@ -2317,14 +2327,14 @@ pub class <T: type> OperatorTyping {
         return c.size() > 0 || f.size() > 0
     }
 
-    priv fn _adt_of(self, t: unsafe *Type) -> unsafe *EnumDecl {
+    priv fn _adt_of(self, t: unsafe *Type) -> *EnumDecl? {
         var d = self.dyn()->tu.record_decl(t)
         if d == &null {
             return &null
         }
 
-        var en = dyn_cast<EnumDecl>(decl_pattern(d))
-        if en == &null || !en->is_adt {
+        var en: *EnumDecl? = dyn_cast_if_present<EnumDecl>(decl_pattern(d))
+        if en == &null || !unwrap!(en)->is_adt {
             return &null
         }
 
@@ -2431,8 +2441,8 @@ pub class <T: type> OperatorTyping {
     /// Every `op k` found for `lt` and `rt` is a member the record
     /// declares itself: none is free and none is an extension's.
     priv fn _record_declares_op(self, k: TokenKind, lt: unsafe *Type, rt: unsafe *Type) -> bool {
-        var cands: [unsafe *Decl]
-        var frees: [unsafe *Decl]
+        var cands: [*Decl]
+        var frees: [*Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             lt,
@@ -2708,8 +2718,8 @@ pub class <T: type> OperatorTyping {
 
         // A bounds-checked parameter's `==` is only ever its bounds' (D0),
         // and they were asked above: `T === T` unifying is no comparison.
-        var        gq  = self.dyn()->tu.op_checked_head(li)
-        var unsafe *gt = li
+        var        gq: *Decl? = self.dyn()->tu.op_checked_head(li)
+        var unsafe *gt        = li
         if gq == &null {
             gq = self.dyn()->tu.op_checked_head(ri)
             gt = ri
@@ -2719,7 +2729,7 @@ pub class <T: type> OperatorTyping {
             var pname = self.dyn()->tu.head_spelling(gt)
             self.dyn()->needs_bound(
                 n,
-                gq,
+                unwrap!(gq),
                 self._bounded(gt),
                 f"'===' on '{self.dyn()->tu.str(n->lhs->type_)}' compares the values with 'op ==', so it needs a bound on '{pname}' that declares 'op =='",
             )
@@ -2754,8 +2764,8 @@ pub class <T: type> OperatorTyping {
                          const label: string,
                          found:       unsafe *bool) -> unsafe *Type {
         *found = false
-        var cands: [unsafe *Decl]
-        var frees: [unsafe *Decl]
+        var cands: [*Decl]
+        var frees: [*Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             li,
@@ -2779,7 +2789,7 @@ pub class <T: type> OperatorTyping {
         la.cat = Expr::ValueCategory::LValue
         fargs.push(la)
         fargs.push(ra)
-        var r = self.dyn()->ovl.resolve_mixed(
+        var r: OvlResult = self.dyn()->ovl.resolve_mixed(
             &cands,
             &margs,
             true,
@@ -2800,7 +2810,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var rt = self.dyn()->call_result_type(r.decl, &r)
+        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(n, r.decl, r.via_free, r.instance)
         return rt
     }
@@ -2865,7 +2875,7 @@ pub class <T: type> OperatorTyping {
         lt = self.dyn()->tu.as_value(lt)
         rt = self.dyn()->tu.as_value(rt)
         // A bounds-checked base has the `op ^^` its bounds grant, or none.
-        var pg = self.dyn()->tu.op_checked_head(lt)
+        var pg: *Decl? = self.dyn()->tu.op_checked_head(lt)
         if pg != &null && self._bounded(lt) {
             var pfound         = false
             var pargs: [*Expr]
@@ -2891,7 +2901,7 @@ pub class <T: type> OperatorTyping {
         if pg != &null {
             self.dyn()->needs_bound(
                 n,
-                pg,
+                unwrap!(pg),
                 self._bounded(lt),
                 f"'^^' on '{self.dyn()->tu.head_spelling(lt)}' needs a bound that declares 'op ^^'",
             )
@@ -2962,18 +2972,18 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var d = self.dyn()->sc->well_known->get(WellKnownType::Pow)
+        var d: *Decl? = self.dyn()->sc->well_known->get(WellKnownType::Pow)
         if d == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::Pow))
             return &null
         }
 
         var cands: [*Decl]
-        cands.push(d)
+        cands.push(unwrap!(d))
         var fargs: [ArgInfo]
         fargs.push(self._typed_arg(n->lhs, lt))
         fargs.push(self._typed_arg(n->rhs, rt))
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             &cands,
             &fargs,
             false,
@@ -2991,9 +3001,15 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        self.dyn()->finish_call_args(r.decl, &fargs, &r)
-        self.dyn()->call_result_type(r.decl, &r) // registers the instance; B := lt.
-        self._record(n, r.decl, true, r.instance)
+        self.dyn()->finish_call_args(unwrap!(r.decl), &fargs, &r)
+        self.dyn()->call_result_type(unwrap!(r.decl), &r) // registers the instance; B := lt.
+        self._record(
+            unsafe ((n as unsafe *Expr) as *Expr),
+            r.decl,
+            true,
+            r.instance,
+        )
+
         return canon_unqual(lt)
     }
 
@@ -3071,7 +3087,7 @@ pub class <T: type> OperatorTyping {
         b.first(n->range)
         if id != &null && id->resolved_decl != &null {
             b.note(
-                id->resolved_decl->range.start,
+                unwrap!(id->resolved_decl)->range.start,
                 f"'{text}' is declared '{self.dyn()->tu.str(ot)}' here",
             )
         }
@@ -3284,7 +3300,7 @@ pub class <T: type> OperatorTyping {
         // A bounds-checked parameter defers nothing (D0): `t?` and `*t` get
         // the switch's own errors (a T is no nullable and no pointer), and
         // every other operator is the bounds' to grant, which they did not.
-        var ug = self.dyn()->tu.op_checked_head(ot)
+        var ug: *Decl? = self.dyn()->tu.op_checked_head(ot)
         if ug != &null
             && k != TokenKind::OpAmp
             && k != TokenKind::OpStar
@@ -3298,7 +3314,7 @@ pub class <T: type> OperatorTyping {
             var pname = self.dyn()->tu.head_spelling(ot)
             self.dyn()->needs_bound(
                 n,
-                ug,
+                unwrap!(ug),
                 self._bounded(ot),
                 f"'{sym}' on '{pname}' needs a bound that declares 'op {sym}'",
             )
@@ -3534,7 +3550,7 @@ pub class <T: type> OperatorTyping {
         b.second(lit->range)
         if id != &null && id->resolved_decl != &null {
             b.note(
-                id->resolved_decl->range.start,
+                unwrap!(id->resolved_decl)->range.start,
                 f"declared '{self.dyn()->tu.str(ov)}' here; a type that may be null is written 'T?'",
             )
         }
@@ -3572,7 +3588,7 @@ pub class <T: type> OperatorTyping {
         b.first(n->range)
         if id != &null && id->resolved_decl != &null {
             b.note(
-                id->resolved_decl->range.start,
+                unwrap!(id->resolved_decl)->range.start,
                 f"declared '{self.dyn()->tu.str(ot)}' here; a type that may be null is written 'T?'",
             )
         }
@@ -3704,12 +3720,12 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var fd = fr->fn_decl
-        if fd->is_operator || !fd->is_method() || fd->adt_role != AdtRole::None {
+        var fd: *FunctionDecl? = fr->fn_decl
+        if unwrap!(fd)->is_operator || !unwrap!(fd)->is_method() || unwrap!(fd)->adt_role != AdtRole::None {
             return false
         }
 
-        var dc: *DeclContext? = fd->semantic_dc
+        var dc: *DeclContext? = unwrap!(fd)->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
             return false
         }
@@ -3730,24 +3746,24 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(ni->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
         if p == &null || !p->is_self {
             return false
         }
 
         var unsafe *st = c->steps.get(0)
-        if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+        if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
             return false
         }
 
-        var unsafe *f = cast<FieldDecl>(st->resolved_decl)
-        return !f->is_static() && f->semantic_dc == fd->semantic_dc
+        var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
+        return !f->is_static() && f->semantic_dc == unwrap!(fd)->semantic_dc
     }
 
     /// The variable, parameter or field an assignment writes: `x = v`, or
     /// the last step of `a.b.c = v`. Null for any other place (`*p = v`,
     /// `v[i] = x`), which has no declaration to point a fix-it at.
-    priv fn _assigned_decl(self, lhs: *Expr) -> unsafe *Decl {
+    priv fn _assigned_decl(self, lhs: *Expr) -> *Decl? {
         var x = self.dyn()->tu.strip_parens(lhs)
         if x == &null {
             return &null
@@ -3776,7 +3792,7 @@ pub class <T: type> OperatorTyping {
     /// from elsewhere (an `op []` returning `*const T` on a mutable
     /// container, a call's result). MemberTyping names the binding of a
     /// split subscript write (`c.items[0] = v`) with it.
-    fn const_root(self, x: *Expr, via_ptr: *bool) -> unsafe *Decl {
+    fn const_root(self, x: *Expr, via_ptr: *bool) -> *Decl? {
         *via_ptr = false
         var *cur = x
         while true {
@@ -3791,7 +3807,7 @@ pub class <T: type> OperatorTyping {
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var unsafe *st = c->steps.get(i)
                     if st->resolved_decl == &null
-                        || !isa<FieldDecl>(st->resolved_decl)
+                        || !isa_and_present<FieldDecl>(st->resolved_decl)
                         || st->access_kind == ChainExpr::AccessKind::ColonColon {
                         return &null
                     }
@@ -3843,9 +3859,9 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var unsafe *d  = id->resolved_decl
-        var unsafe *vd = dyn_cast<VariableDecl>(d)
-        var unsafe *pd = dyn_cast<ParamDecl>(d)
+        var *d?  = id->resolved_decl
+        var *vd? = dyn_cast_if_present<VariableDecl>(d)
+        var *pd? = dyn_cast_if_present<ParamDecl>(d)
         if *via_ptr {
             return if (vd != &null || (pd != &null && !pd->is_self)) => (d) else => &null
         }
@@ -3880,10 +3896,10 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *d       = self._assigned_decl(x)
-        var        is_field = d != &null && isa<FieldDecl>(d)
+        var d:       *Decl? = self._assigned_decl(x)
+        var is_field        = d != &null && isa_and_present<FieldDecl>(d)
         if is_field {
-            var unsafe *f = cast<FieldDecl>(d)
+            var *f = cast<FieldDecl>(unwrap!(d))
             if self._reject_const_self_field_write(n, x, f, verb.copy()) {
                 return true
             }
@@ -3893,11 +3909,11 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        var vd: unsafe *VariableDecl = &null
-        var pd: unsafe *ParamDecl    = &null
+        var vd: *VariableDecl? = null
+        var pd: *ParamDecl?    = null
         if d != &null {
-            vd = dyn_cast<VariableDecl>(d)
-            pd = dyn_cast<ParamDecl>(d)
+            vd = dyn_cast_if_present<VariableDecl>(d)
+            pd = dyn_cast_if_present<ParamDecl>(d)
         }
 
         var by_decl = (vd != &null && vd->is_const()) || (pd != &null && pd->is_const)
@@ -3922,10 +3938,10 @@ pub class <T: type> OperatorTyping {
             pd = &null
             var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
             if u != &null && u->is_prefix() && u->op_token.kind == TokenKind::OpStar {
-                var unsafe *pdecl = self._assigned_decl(u->operand)
+                var *pdecl? = self._assigned_decl(u->operand)
                 if pdecl != &null {
-                    vd = dyn_cast<VariableDecl>(pdecl)
-                    pd = dyn_cast<ParamDecl>(pdecl)
+                    vd = dyn_cast_if_present<VariableDecl>(pdecl)
+                    pd = dyn_cast_if_present<ParamDecl>(pdecl)
                 }
             }
         }
@@ -3936,10 +3952,10 @@ pub class <T: type> OperatorTyping {
         var by_owner = false
         var by_ptr   = false
         if (!by_decl) && vd == &null && pd == &null {
-            var unsafe *od = self.const_root(x, &by_ptr)
+            var *od? = self.const_root(x, &by_ptr)
             if od != &null {
-                vd       = dyn_cast<VariableDecl>(od)
-                pd       = dyn_cast<ParamDecl>(od)
+                vd       = dyn_cast_if_present<VariableDecl>(od)
+                pd       = dyn_cast_if_present<ParamDecl>(od)
                 by_owner = !by_ptr
             }
         }
@@ -3957,7 +3973,7 @@ pub class <T: type> OperatorTyping {
         var part = if (is_field) => ("a field") else => "an element"
         var msg  = "cannot " + verb + " a const place"
         // A plain binder is read-only because it borrows (BinderBorrow).
-        var unsafe *bb = if (by_decl || by_owner) => (borrowed_binder_of(x)) else => &null
+        var bb: *VariableDecl? = if (by_decl || by_owner) => (borrowed_binder_of(x)) else => null
         if bb != &null && by_decl {
             msg = "cannot " + verb + " \x27" + nm + "\x27: it borrows its element"
         } else if bb != &null {
@@ -3981,7 +3997,7 @@ pub class <T: type> OperatorTyping {
 
             b.first(lhs->range)
             if bb != &null {
-                note_borrowed_binder(self.dyn()->sc, &b, bb)
+                note_borrowed_binder(self.dyn()->sc, &b, unwrap!(bb))
             } else if at.is_valid() {
                 var why = "declared const here"
                 if (!by_decl) && (!by_owner) {
@@ -3993,12 +4009,12 @@ pub class <T: type> OperatorTyping {
 
             // A const element of a mutable container: its `op []` hands out
             // `*const T`, and that declaration is why.
-            var *sx? = dyn_cast_if_present<SubscriptExpr>(x)
+            var sx: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(x)
             if (!at.is_valid()) && sx != &null && sx->resolved_op != &null {
                 b.note(
-                    sx->resolved_op->range.start,
+                    unwrap!(sx->resolved_op)->range.start,
                     "\x27op []\x27 returns a const place here",
-                )->child_first(sx->resolved_op->range)
+                )->child_first(unwrap!(sx->resolved_op)->range)
             }
 
             // `const n = ...` -> `var n = ...` is the one-token edit; a
@@ -4030,7 +4046,7 @@ pub class <T: type> OperatorTyping {
     priv fn _reject_const_self_field_write(self,
                                            n:    *Expr,
                                            x:    *Expr,
-                                           f:    unsafe *FieldDecl,
+                                           f:    *FieldDecl,
                                            verb: string) -> bool {
         var ch: *ChainExpr? = dyn_cast<ChainExpr>(x)
         if ch == &null
@@ -4041,8 +4057,8 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *sp = self.dyn()->chain_self_param(ch)
-        if sp == &null || !sp->is_const {
+        var sp: *ParamDecl? = self.dyn()->chain_self_param(ch)
+        if sp == &null || !unwrap!(sp)->is_const {
             return false
         }
 
@@ -4067,22 +4083,22 @@ pub class <T: type> OperatorTyping {
     }
 
     /// `d`'s type as written, or null: what a fix-it on its slot edits.
-    priv fn _written_type_of(self, d: unsafe *Decl) -> unsafe *Type {
+    priv fn _written_type_of(self, d: *Decl?) -> unsafe *Type {
         if d == &null {
             return &null
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v != &null {
             return v->type_
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(d)
+        var *p? = dyn_cast<ParamDecl>(d)
         if p != &null {
             return p->type_
         }
 
-        var unsafe *f = dyn_cast<FieldDecl>(d)
+        var *f? = dyn_cast<FieldDecl>(d)
         if f != &null {
             return f->type_
         }
@@ -4209,7 +4225,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            var unsafe *ad = self._assigned_decl(n->lhs)
+            var ad: *Decl? = self._assigned_decl(n->lhs)
             self.dyn()->push_null_target(n->rhs, self._written_type_of(ad), ad)
             self.dyn()->type_of(n->rhs, lt)
             self.dyn()->pop_null_target()
@@ -4306,7 +4322,7 @@ pub class <T: type> OperatorTyping {
         // A bounded parameter on the left binds through its bounds, as in
         // the binary case; any other dependent operand defers.
         if (self._is_dependent(lt) || self._is_dependent(rt)) && !self._bounded(lt) {
-            var cg = self.dyn()->tu.op_checked_head(lt)
+            var cg: *Decl? = self.dyn()->tu.op_checked_head(lt)
             if cg == &null {
                 self.dyn()->mark_unknown(n)
                 return &null
@@ -4314,7 +4330,7 @@ pub class <T: type> OperatorTyping {
 
             self.dyn()->needs_bound(
                 n,
-                cg,
+                unwrap!(cg),
                 false,
                 self._compound_msg(n, lt, base),
             )
@@ -4422,10 +4438,10 @@ pub class <T: type> OperatorTyping {
         var l_rec   = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var foreign = l_rec && decl_is_imported(self.dyn()->tu.record_decl(lt))
 
-        var c_cands: [unsafe *Decl]
-        var c_frees: [unsafe *Decl]
-        var b_cands: [unsafe *Decl]
-        var b_frees: [unsafe *Decl]
+        var c_cands: [*Decl]
+        var c_frees: [*Decl]
+        var b_cands: [*Decl]
+        var b_frees: [*Decl]
         self._gather(
             DeclName::op_name(k, TokenKind::TkUnknown),
             lt,
@@ -4464,7 +4480,7 @@ pub class <T: type> OperatorTyping {
             if self._bounded(lt) {
                 // Nothing in the bounds: an error on a bounds-checked
                 // parameter (D0), else deferred as before.
-                var cg = self.dyn()->tu.op_checked_head(lt)
+                var cg: *Decl? = self.dyn()->tu.op_checked_head(lt)
                 if cg == &null {
                     self.dyn()->mark_unknown(n)
                     return &null
@@ -4472,7 +4488,7 @@ pub class <T: type> OperatorTyping {
 
                 self.dyn()->needs_bound(
                     n,
-                    cg,
+                    unwrap!(cg),
                     true,
                     self._compound_msg(n, lt, base),
                 )

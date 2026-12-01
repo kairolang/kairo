@@ -99,6 +99,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -149,7 +150,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     /// Every function seen with a guard or a stamp, once each: a method in a
     /// visibility group is reached through the group and the method list.
-    priv var _seen: [unsafe *FunctionDecl]
+    priv var _seen: [*FunctionDecl]
 
     // The boxes of the group being judged, flat: member m's interval for
     // parameter p is [_lo[m * _np + p], _hi[m * _np + p]].
@@ -182,22 +183,22 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         // Groups in the order their first member was met, which is source
         // order within a scope.
         for var i: usize = 0; i < self._seen.size(); ++i {
-            var unsafe *f    = self._seen[i]
-            var unsafe *lead = if (f->where_lead != &null) => (f->where_lead) else => f
+            var *f     = self._seen[i]
+            var *lead? = if (f->where_lead != &null) => (f->where_lead) else => f
             if lead != f {
                 continue
             }
 
-            self._judge(lead)
+            self._judge(unwrap!(lead))
         }
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<WhereGuardCheck>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<WhereGuardCheck>::traverse_function_decl(
             self,
             n,
         )
@@ -227,12 +228,12 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     /// # one group
 
-    priv fn _judge(self, lead: unsafe *FunctionDecl) {
+    priv fn _judge(self, lead: *FunctionDecl) {
         // Members in source order. RedeclMerge picked the lead as the first
         // of them, so the lead is members[0].
-        var members: [unsafe *FunctionDecl]
+        var members: [*FunctionDecl]
         for var i: usize = 0; i < self._seen.size(); ++i {
-            var unsafe *f = self._seen[i]
+            var *f = self._seen[i]
             if f->where_lead == lead {
                 members.push(f)
             }
@@ -242,7 +243,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return
         }
 
-        var name = self._tu.decl_name(unsafe (lead as unsafe *Decl))
+        var name = self._tu.decl_name(unsafe (lead as *Decl))
 
         var ok = true
         for var i: usize = 0; i < members.size(); ++i {
@@ -260,8 +261,8 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         // Dispatch order: the guarded members as declared, then the fallback.
-        var order:    [unsafe *FunctionDecl]
-        var fallback: unsafe *FunctionDecl   = &null
+        var order:    [*FunctionDecl]
+        var fallback: *FunctionDecl?  = null
         for var i: usize = 0; i < members.size(); ++i {
             if members[i]->has_where() {
                 order.push(members[i])
@@ -298,7 +299,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
         if fallback == &null {
             if !self._covers(order) {
-                var unsafe *g = order[0]
+                var *g = order[0]
                 var b = self.sc->diag->report(
                     DiagID::SC228E,
                     g->range.start,
@@ -332,10 +333,10 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     /// What may carry a guard, and what a group may not hold yet. One
     /// error per member; false when it was reported.
-    priv fn _member_ok(self, f: unsafe *FunctionDecl, const name: string) -> bool {
-        var at = f->range
-        var guard = if (f->has_where()) => (unwrap!(f->where_clause)->range) else => f->range
-        var unsafe *owner = self._owner(f)
+    priv fn _member_ok(self, f: *FunctionDecl, const name: string) -> bool {
+        var at      = f->range
+        var guard   = if (f->has_where()) => (unwrap!(f->where_clause)->range) else => f->range
+        var *owner? = self._owner(f)
 
         if f->has_where() && owner != &null && isa<InterfaceDecl>(owner) {
             var b = self.sc->diag->report(
@@ -442,9 +443,9 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// too (its `.` step carries them). A pack still does: it is not
     /// compared by Substitution::bind_alpha, and its forwarding would be an
     /// expansion.
-    priv fn _pack_param(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _pack_param(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < f->generic_params.size(); ++i {
-            var unsafe *g = f->generic_params[i]
+            var *g = f->generic_params[i]
             if g != &null && g->is_pack {
                 return true
             }
@@ -457,8 +458,8 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// one C++ template signature, so one set of constraints. Compared as
     /// (parameter, interface / base) pairs from the bound table.
     priv fn _same_bounds(self,
-                         a:   unsafe *FunctionDecl,
-                         b:   unsafe *FunctionDecl,
+                         a:   *FunctionDecl,
+                         b:   *FunctionDecl,
                          sub: unsafe *Substitution) -> bool {
         var ai: [u32]
         var at: [unsafe *Type]
@@ -488,13 +489,12 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     priv fn _bounds_of(self,
-                       f:          unsafe *FunctionDecl,
+                       f:          *FunctionDecl,
                        sub:        unsafe *Substitution,
                        @inout idx: [u32],
                        @inout tys: [unsafe *Type]) {
-        var it = self.sc->bounds.find(
-            NameLookup::representative(unsafe (f as unsafe *Decl)) as usize as u64,
-        )
+        var rep: *Decl? = NameLookup::representative(unsafe (f as *Decl))
+        var it = self.sc->bounds.find((if (rep != null) => (unwrap!(rep) as usize) else => (0 as usize)) as u64)
 
         if it == self.sc->bounds.end() {
             return
@@ -508,10 +508,10 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                 var *k = if (pass == 0) => (set->impl_constraints[i])
                          else => set->derives_constraints[i]
                 var *id? = dyn_cast<NamedIdentExpr>(k->lhs)
-                var unsafe *gp = if (id != &null) => (dyn_cast<GenericParamDecl>(
-                                     id->resolved_decl,
-                                 ))
-                                 else => &null
+                var *gp? = if (id != &null) => (dyn_cast_if_present<GenericParamDecl>(
+                               id->resolved_decl,
+                           ))
+                           else => &null
                 var t: unsafe *Type = &null
                 if k->rhs != &null && k->rhs->canonical != &null {
                     t = canon_unqual(k->rhs->canonical)
@@ -535,17 +535,15 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// members are compared over the first one's parameters (Compiler/Spec/Generics.md#where-groups-on-generic-functions),
     /// and must name those parameters the same: the guards move into the
     /// dispatcher, whose template declares the first member's names.
-    priv fn _members_agree(self,
-                           const members: [unsafe *FunctionDecl],
-                           const name:    string) -> bool {
-        var unsafe *a = (members)[0]
+    priv fn _members_agree(self, const members: [*FunctionDecl], const name: string) -> bool {
+        var *a = (members)[0]
         for var i: usize = 1; i < members.size(); ++i {
-            var unsafe *b      = (members)[i]
-            var        what    = ""
-            var        sub     = Substitution(self.sc)
-            var        generic = a->generic_params.size() > 0
+            var *b      = (members)[i]
+            var what    = ""
+            var sub     = Substitution(self.sc)
+            var generic = a->generic_params.size() > 0
             if generic {
-                sub.bind_alpha(unsafe (a as unsafe *Decl), b)
+                sub.bind_alpha(unsafe (a as *Decl), b)
             }
 
             var unsafe *rb = self._ret(b)
@@ -598,7 +596,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return true
     }
 
-    priv fn _same_names(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> bool {
+    priv fn _same_names(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         if a->generic_params.size() != b->generic_params.size() {
             return false
         }
@@ -614,7 +612,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return true
     }
 
-    priv fn _ret(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    priv fn _ret(self, f: *FunctionDecl) -> unsafe *Type {
         if f->is_noreturn {
             return self.sc->builtin(BuiltinKind::Never)
         }
@@ -626,7 +624,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return canon_unqual(f->return_type->canonical)
     }
 
-    priv fn _owner(self, f: unsafe *FunctionDecl) -> unsafe *Decl {
+    priv fn _owner(self, f: *FunctionDecl) -> *Decl? {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             return &null
@@ -635,12 +633,12 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return dc->dc_owner
     }
 
-    priv fn _is_ctor(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
         if f->is_operator || !f->is_method() {
             return false
         }
 
-        var unsafe *owner = self._owner(f)
+        var *owner? = self._owner(f)
         if owner == &null {
             return false
         }
@@ -648,9 +646,9 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return self._tu.decl_name(f) == self._tu.decl_name(owner)
     }
 
-    priv fn _has_default(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _has_default(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p != &null && p->default_val != &null {
                 return true
             }
@@ -670,15 +668,15 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Each parameter's range, then each guard's box over it.
-    priv fn _build_boxes(self, const order: [unsafe *FunctionDecl]) {
-        var unsafe *f0 = (order)[0]
+    priv fn _build_boxes(self, const order: [*FunctionDecl]) {
+        var *f0 = (order)[0]
         self._np = f0->params.size()
         self._dlo.clear()
         self._dhi.clear()
         self._dok.clear()
         for var p: usize = 0; p < self._np; ++p {
-            var unsafe *pd              = f0->params[p]
-            var        t:  unsafe *Type = &null
+            var *pd              = f0->params[p]
+            var t:  unsafe *Type = &null
             if pd != &null && !pd->is_self && pd->type_ != &null {
                 t = self._tu.as_value(pd->type_->canonical)
             }
@@ -732,7 +730,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
             self._simple.push(1)
             self._empty.push(0)
-            var unsafe *f = (order)[m]
+            var *f = (order)[m]
             if !self._narrow(m, f, f->where_clause) {
                 self._simple[m] = 0
             }
@@ -740,7 +738,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Narrow member `m`'s box by `e`; false when `e` is not simple.
-    priv fn _narrow(self, m: usize, f: unsafe *FunctionDecl, e0: *Expr?) -> bool {
+    priv fn _narrow(self, m: usize, f: *FunctionDecl, e0: *Expr?) -> bool {
         var *e? = self._tu.strip_parens(e0)
         if e == &null {
             return false
@@ -875,7 +873,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// `e` names one of `f`'s own integer parameters: its index.
-    priv fn _int_param(self, f: unsafe *FunctionDecl, e: *Expr) -> usize {
+    priv fn _int_param(self, f: *FunctionDecl, e: *Expr) -> usize {
         var p = self._param_of(f, e)
         if p == usize::MAX {
             return p
@@ -893,7 +891,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return p
     }
 
-    priv fn _bool_param(self, f: unsafe *FunctionDecl, e: *Expr) -> usize {
+    priv fn _bool_param(self, f: *FunctionDecl, e: *Expr) -> usize {
         var p = self._param_of(f, e)
         if p == usize::MAX {
             return p
@@ -911,13 +909,13 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return p
     }
 
-    priv fn _param_of(self, f: unsafe *FunctionDecl, e0: *Expr) -> usize {
+    priv fn _param_of(self, f: *FunctionDecl, e0: *Expr) -> usize {
         var *e? = self._tu.strip_parens(e0)
         if e == &null || !isa<NamedIdentExpr>(e) {
             return usize::MAX
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
         if d == &null || !isa<ParamDecl>(d) {
             return usize::MAX
         }
@@ -1054,7 +1052,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     /// Every value of the parameters satisfies some guard (header).
-    priv fn _covers(self, const order: [unsafe *FunctionDecl]) -> bool {
+    priv fn _covers(self, const order: [*FunctionDecl]) -> bool {
         var n = order.size()
         for var m: usize = 0; m < n; ++m {
             if self._simple[m] != 0
@@ -1081,14 +1079,14 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return false
     }
 
-    priv fn _warn(self, const order: [unsafe *FunctionDecl], const name: string) {
+    priv fn _warn(self, const order: [*FunctionDecl], const name: string) {
         for var k: usize = 0; k < order.size(); ++k {
             if self._simple[k] == 0 {
                 continue
             }
 
-            var unsafe *g = (order)[k]
-            var        at = unwrap!(g->where_clause)->range
+            var *g = (order)[k]
+            var at = unwrap!(g->where_clause)->range
             if self._empty[k] != 0 {
                 var b = self.sc->diag->report(
                     DiagID::SC229W,
@@ -1134,7 +1132,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             }
 
             if hit != usize::MAX {
-                var unsafe *e = (order)[hit]
+                var *e = (order)[hit]
                 var b = self.sc->diag->report(
                     DiagID::SC229W,
                     at.start,
@@ -1161,7 +1159,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                     continue
                 }
 
-                var unsafe *e = (order)[j]
+                var *e = (order)[j]
                 var b = self.sc->diag->report(
                     DiagID::SC229W,
                     at.start,

@@ -697,8 +697,8 @@ pub class ASTParse
             name_tok.imm = self.ctx->module_leaf_imm
         }
 
-        var        *tu_dc = unsafe (self.tu as *DeclContext)
-        var unsafe *md    = ModuleDecl::create(self.ctx, at, name_tok, tu_dc)
+        var *tu_dc = unsafe (self.tu as *DeclContext)
+        var *md    = ModuleDecl::create(self.ctx, at, name_tok, tu_dc)
 
         // A2: share the TU's symbol table rather than owning a second one, so
         // member lookup through the module hits the same frozen decls. A file
@@ -913,9 +913,9 @@ pub class ASTParse
                             program: unsafe *Program,
                             annot:   unsafe *Self::PendingAnnotations,
                             k:       TokenKind) -> bool {
-        var        at   = self.c_idx
-        var        errs = self.diag->error_count()
-        var unsafe *d   = self.parse_decl(true)
+        var at   = self.c_idx
+        var errs = self.diag->error_count()
+        var *d?  = self.parse_decl(true)
         if d == &null {
             // `fn` that is a closure, and any lead-in parse_decl declined
             // without consuming or reporting anything (`inline "c++" { }`
@@ -1027,7 +1027,7 @@ pub class ASTParse
 
     priv fn _wire_dc_children(self, dc: *DeclContext, node: unsafe *DisambigNode) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i { // FIXME
-            var unsafe *d = *dc->dc_decls.get(i) // FIXME
+            var *d = *dc->dc_decls.get(i) // FIXME
             if d == &null {
                 continue
             }
@@ -1036,33 +1036,33 @@ pub class ASTParse
             var child_dc: *DeclContext? = null
 
             if isa<ClassDecl>(d) {
-                var unsafe *n = cast<ClassDecl>(d)
+                var *n = cast<ClassDecl>(d)
                 name_tok = n->name
-                child_dc = unsafe (n as *ClassDecl?)
+                child_dc = n
             } else if isa<StructDecl>(d) {
-                var unsafe *n = cast<StructDecl>(d)
+                var *n = cast<StructDecl>(d)
                 name_tok = n->name
-                child_dc = unsafe (n as *StructDecl?)
+                child_dc = n
             } else if isa<EnumDecl>(d) {
-                var unsafe *n = cast<EnumDecl>(d)
+                var *n = cast<EnumDecl>(d)
                 name_tok = n->name
-                child_dc = unsafe (n as *EnumDecl?)
+                child_dc = n
             } else if isa<UnionDecl>(d) {
-                var unsafe *n = cast<UnionDecl>(d)
+                var *n = cast<UnionDecl>(d)
                 name_tok = n->name
-                child_dc = unsafe (n as *UnionDecl?)
+                child_dc = n
             } else if isa<InterfaceDecl>(d) {
-                var unsafe *n = cast<InterfaceDecl>(d)
+                var *n = cast<InterfaceDecl>(d)
                 name_tok = n->name
-                child_dc = unsafe (n as *InterfaceDecl?)
+                child_dc = n
             } else if isa<ModuleDecl>(d) {
-                var unsafe *n = cast<ModuleDecl>(d)
+                var *n = cast<ModuleDecl>(d)
                 if n->is_anonymous {
                     continue
                 }
 
                 name_tok = n->name
-                child_dc = unsafe (n as *ModuleDecl?)
+                child_dc = n
             } else {
                 continue // fns/vars: no trie children; ScopeStack covers bodies
             }
@@ -1287,7 +1287,7 @@ pub class ASTParse
                            table_dc: *DeclContext,
                            lex_dc:   *DeclContext?,
                            name:     DeclName,
-                           d:        unsafe *Decl) {
+                           d:        *Decl) {
         unwrap!(self._symtab_for(table_dc))->append(name, d)
         d->lexical_dc  = lex_dc
         d->semantic_dc = table_dc
@@ -1300,7 +1300,7 @@ pub class ASTParse
                                  table_dc: *DeclContext,
                                  lex_dc:   *DeclContext?,
                                  name_tok: Token,
-                                 d:        unsafe *Decl) {
+                                 d:        *Decl) {
         var im = self.ctx->get_ident_imm(name_tok)
         if im == u32::MAX {
             return
@@ -1319,7 +1319,7 @@ pub class ASTParse
                            table_dc: *DeclContext,
                            lex_dc:   *DeclContext?,
                            name_tok: Token,
-                           d:        unsafe *Decl,
+                           d:        *Decl,
                            tabled:   bool) {
         if tabled {
             self._append_ident_symbol(table_dc, lex_dc, name_tok, d)
@@ -1340,7 +1340,7 @@ pub class ASTParse
         }
 
         for var i: usize = 0; i < fn_dc->dc_decls.size(); ++i {
-            var unsafe *d = *fn_dc->dc_decls.get(i)
+            var *d = *fn_dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -1354,7 +1354,7 @@ pub class ASTParse
     /// its name: `op l++` and `op r++` share one cell, and X picks by
     /// fixity. AST/OperatorFacts.k keys the sema side by the same rule;
     /// the parser cannot import it, so the three lines live twice.
-    priv fn _op_decl_name(self, f: unsafe *FunctionDecl) -> DeclName {
+    priv fn _op_decl_name(self, f: *FunctionDecl) -> DeclName {
         var n        = f->op_token.size()
         var i: usize = 0
         if n == 2
@@ -1406,7 +1406,7 @@ pub class ASTParse
                              owner_name_imm: u32) {
         var type_body = walk_dc->is_type_scope()
         for var i: usize = 0; i < walk_dc->dc_decls.size(); ++i {
-            var unsafe *d = *walk_dc->dc_decls.get(i)
+            var *d = *walk_dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -1431,7 +1431,7 @@ pub class ASTParse
     ///   lexical stack and T's ltypes find it), but its own body is
     ///   still indexed so its members have a table to be looked up in.
     priv fn _index_symbol_decl(self,
-                               d:              unsafe *Decl,
+                               d:              *Decl,
                                walk_dc:        *DeclContext?,
                                table_dc:       *DeclContext,
                                owner_name_imm: u32,
@@ -1449,7 +1449,7 @@ pub class ASTParse
             // operators it admits (named methods are rejected at parse).
             var fields = decl_fields(d)
             for var mi: usize = 0; mi < fields.size(); ++mi {
-                var unsafe *fd = fields[mi]
+                var *fd = fields[mi]
                 if fd != &null {
                     self._index_symbol_decl(fd, dc, unwrap!(dc), owner)
                 }
@@ -1457,7 +1457,7 @@ pub class ASTParse
 
             var methods = decl_methods(d)
             for var mi: usize = 0; mi < methods.size(); ++mi {
-                var unsafe *md = methods[mi]
+                var *md = methods[mi]
                 if md != &null {
                     self._index_symbol_decl(md, dc, unwrap!(dc), owner)
                 }
@@ -1469,14 +1469,14 @@ pub class ASTParse
         }
 
         if isa<InterfaceDecl>(d) {
-            var unsafe *n = cast<InterfaceDecl>(d)
+            var *n = cast<InterfaceDecl>(d)
             self._table_or_link(table_dc, walk_dc, n->name, d, tabled)
 
-            var *dc   = unsafe (n as *InterfaceDecl)
+            var *dc   = n
             var owner = self.ctx->get_ident_imm(n->name)
             // interface: requirement-signature methods + nested types.
             for var mi: usize = 0; mi < n->methods.size(); ++mi {
-                var unsafe *md = n->methods[mi]
+                var *md = n->methods[mi]
                 if md != &null {
                     self._index_symbol_decl(md, dc, dc, owner)
                 }
@@ -1488,13 +1488,13 @@ pub class ASTParse
         }
 
         if isa<EnumDecl>(d) {
-            var unsafe *n = cast<EnumDecl>(d)
+            var *n = cast<EnumDecl>(d)
             self._table_or_link(table_dc, walk_dc, n->name, d, tabled)
-            var *dc = unsafe (n as *EnumDecl)
+            var *dc = n
             // variants are owned via n->variants (not dc_decls); key them in
             // the enum's own table so `Direction::North` resolves per segment.
             for var v: usize = 0; v < n->variants.count; ++v {
-                var unsafe *vd = n->variants[v]
+                var *vd = n->variants[v]
                 if vd != &null {
                     self._append_ident_symbol(dc, dc, vd->name, vd)
                 }
@@ -1505,8 +1505,8 @@ pub class ASTParse
         }
 
         if isa<ModuleDecl>(d) {
-            var unsafe *n  = cast<ModuleDecl>(d)
-            var        *dc = unsafe (n as *ModuleDecl)
+            var *n  = cast<ModuleDecl>(d)
+            var *dc = n
             if n->is_anonymous {
                 // anonymous modules get no table; decls land in the
                 // enclosing DC's table. lexical_dc still records the module.
@@ -1532,14 +1532,14 @@ pub class ASTParse
             // owner_name_imm stays -1: an extension body has no name of its
             // own, so `fn Foo(self)` inside `extend Foo` is a named method
             // here, not a ctor (ctors belong to the type's own body).
-            var unsafe *n  = cast<ExtensionDecl>(d)
-            var        *dc = unsafe (n as *ExtensionDecl)
+            var *n  = cast<ExtensionDecl>(d)
+            var *dc = n
 
             for var mi: usize = 0; mi < n->methods.size(); ++mi {
-                var unsafe *md = n->methods[mi]
+                var *md = n->methods[mi]
                 if md != &null {
                     self._index_symbol_decl(
-                        unsafe (md as unsafe *Decl),
+                        unsafe (md as *Decl),
                         dc,
                         dc,
                         u32::MAX,
@@ -1552,8 +1552,8 @@ pub class ASTParse
         }
 
         if isa<FunctionDecl>(d) {
-            var unsafe *f  = cast<FunctionDecl>(d)
-            var        *dc = unsafe (f as *FunctionDecl)
+            var *f  = cast<FunctionDecl>(d)
+            var *dc = f
             if f->is_out_of_line() {
                 // `fn Class::method` no table entry; N(a) attaches it.
                 self.tu->out_of_line.push(d)
@@ -1605,27 +1605,27 @@ pub class ASTParse
         }
 
         if isa<VariableDecl>(d) {
-            var unsafe *n = cast<VariableDecl>(d)
+            var *n = cast<VariableDecl>(d)
             self._append_ident_symbol(table_dc, walk_dc, n->name, d)
             return
         }
 
         if isa<FieldDecl>(d) {
-            var unsafe *n = cast<FieldDecl>(d)
+            var *n = cast<FieldDecl>(d)
             self._append_ident_symbol(table_dc, walk_dc, n->name, d)
             return
         }
 
         if isa<TypeAliasDecl>(d) {
-            var unsafe *n = cast<TypeAliasDecl>(d)
+            var *n = cast<TypeAliasDecl>(d)
             self._append_ident_symbol(table_dc, walk_dc, n->name, d)
             return
         }
 
         if isa<VisibilityGroupDecl>(d) {
-            var unsafe *n = cast<VisibilityGroupDecl>(d)
+            var *n = cast<VisibilityGroupDecl>(d)
             for var i: usize = 0; i < n->members.count; ++i {
-                var unsafe *m = n->members[i]
+                var *m = n->members[i]
                 if m != &null {
                     self._index_symbol_decl(
                         m,
@@ -1641,9 +1641,9 @@ pub class ASTParse
         }
 
         if isa<EvalBlockDecl>(d) {
-            var unsafe *n = cast<EvalBlockDecl>(d)
+            var *n = cast<EvalBlockDecl>(d)
             for var i: usize = 0; i < n->body.count; ++i {
-                var unsafe *m = n->body[i]
+                var *m = n->body[i]
                 if m != &null {
                     self._index_symbol_decl(
                         m,
@@ -1668,9 +1668,9 @@ pub class ASTParse
         }
 
         if isa<FFIBlockDecl>(d) {
-            var unsafe *n = cast<FFIBlockDecl>(d)
+            var *n = cast<FFIBlockDecl>(d)
             for var i: usize = 0; i < n->body.count; ++i {
-                var unsafe *m = n->body[i]
+                var *m = n->body[i]
                 if m != &null {
                     self._index_symbol_decl(
                         m,
@@ -1694,7 +1694,7 @@ pub class ASTParse
             //
             // NOTE distinct from MacroDecl (`macro name!`), which is a PP token
             // macro owned by the preprocessor and deliberately never tabled.
-            var unsafe *n = cast<ProcedureMacroDecl>(d)
+            var *n = cast<ProcedureMacroDecl>(d)
             self._append_ident_symbol(table_dc, walk_dc, n->name, d)
             self._index_local_scopes(unsafe (n as *ProcedureMacroDecl?))
             return
@@ -1774,7 +1774,7 @@ pub class ASTParse
 
             var k = self.resolve_kind_deep(self._current)
             if self._starts_decl_here(k) {
-                var unsafe *d = self.parse_decl(true)
+                var *d? = self.parse_decl(true)
                 if d == &null {
                     // closure IIFE fallback (cursor rolled back to `fn`) or a
                     // non-decl after modifiers: skip the statement wholesale.
@@ -1812,13 +1812,13 @@ pub class ASTParse
     /// node: has_type_params() || spec_kind == Primary. Explicit and
     /// Partial specializations therefore never mark a name generic
     /// on their own.
-    priv fn _index_hoist_decl(self, d: unsafe *Decl, foreign: bool) {
+    priv fn _index_hoist_decl(self, d: *Decl?, foreign: bool) {
         if d == &null {
             return
         }
 
         if isa<FunctionDecl>(d) {
-            var unsafe *n = cast<FunctionDecl>(d)
+            var *n = cast<FunctionDecl>(d)
             if n->qualifier != &null { // out-of-line impl: not a new decl
                 return
             }
@@ -1851,9 +1851,9 @@ pub class ASTParse
         }
 
         if isa<ClassDecl>(d) {
-            var unsafe *n = cast<ClassDecl>(d)
+            var *n = cast<ClassDecl>(d)
             self._index_hoist_type_scope(
-                unsafe (n as *ClassDecl),
+                n,
                 n->name,
                 DisambigKind::ClassType,
                 n->is_generic(),
@@ -1865,9 +1865,9 @@ pub class ASTParse
         }
 
         if isa<StructDecl>(d) {
-            var unsafe *n = cast<StructDecl>(d)
+            var *n = cast<StructDecl>(d)
             self._index_hoist_type_scope(
-                unsafe (n as *StructDecl),
+                n,
                 n->name,
                 DisambigKind::StructType,
                 n->is_generic(),
@@ -1879,9 +1879,9 @@ pub class ASTParse
         }
 
         if isa<UnionDecl>(d) {
-            var unsafe *n = cast<UnionDecl>(d)
+            var *n = cast<UnionDecl>(d)
             self._index_hoist_type_scope(
-                unsafe (n as *UnionDecl),
+                n,
                 n->name,
                 DisambigKind::UnionType,
                 n->is_generic(),
@@ -1893,9 +1893,9 @@ pub class ASTParse
         }
 
         if isa<InterfaceDecl>(d) {
-            var unsafe *n = cast<InterfaceDecl>(d)
+            var *n = cast<InterfaceDecl>(d)
             self._index_hoist_type_scope(
-                unsafe (n as *InterfaceDecl),
+                n,
                 n->name,
                 DisambigKind::InterfaceType,
                 n->is_generic(),
@@ -1907,8 +1907,8 @@ pub class ASTParse
         }
 
         if isa<EnumDecl>(d) {
-            var unsafe *n = cast<EnumDecl>(d)
-            var        e  = DisambigEntry{}
+            var *n = cast<EnumDecl>(d)
+            var e  = DisambigEntry{}
             e.kind        = DisambigKind::EnumType
             e.generic     = n->is_generic()
             e.is_foreign  = foreign
@@ -1919,8 +1919,8 @@ pub class ASTParse
         }
 
         if isa<TypeAliasDecl>(d) {
-            var unsafe *n = cast<TypeAliasDecl>(d)
-            var        e  = DisambigEntry{}
+            var *n = cast<TypeAliasDecl>(d)
+            var e  = DisambigEntry{}
             e.kind        = DisambigKind::TypeAlias
             e.generic     = n->is_generic()
             e.is_foreign  = foreign
@@ -1937,8 +1937,8 @@ pub class ASTParse
             // LexicalScope concern (locals shadow globals; the verdict
             // checks the scope stack first). PatternParse uses is_type()
             // so value entries cannot flip `case x` into a constructor.
-            var unsafe *n = cast<VariableDecl>(d)
-            var        e  = DisambigEntry{}
+            var *n = cast<VariableDecl>(d)
+            var e  = DisambigEntry{}
             e.kind        = DisambigKind::Variable
             e.generic     = false
             e.is_foreign  = foreign
@@ -1953,14 +1953,14 @@ pub class ASTParse
         // disambiguation (`foo!` / `@foo`).
 
         if isa<ModuleDecl>(d) {
-            var unsafe *n = cast<ModuleDecl>(d)
+            var *n = cast<ModuleDecl>(d)
             // no entry for the module itself;
             // named modules contribute a scope-path segment for their decls.
             if !n->is_anonymous {
                 self._index_path.push(self.ctx->get_spelling(n->name))
             }
 
-            self._index_hoist_dc_children(unsafe (n as *ModuleDecl), foreign)
+            self._index_hoist_dc_children(n, foreign)
             if !n->is_anonymous {
                 self._index_path.pop()
             }
@@ -1969,7 +1969,7 @@ pub class ASTParse
         }
 
         if isa<VisibilityGroupDecl>(d) {
-            var unsafe *n = cast<VisibilityGroupDecl>(d)
+            var *n = cast<VisibilityGroupDecl>(d)
             for var i: usize = 0; i < n->members.size(); ++i {
                 self._index_hoist_decl(n->members[i], foreign)
             }
@@ -1978,7 +1978,7 @@ pub class ASTParse
         }
 
         if isa<EvalBlockDecl>(d) {
-            var unsafe *n = cast<EvalBlockDecl>(d)
+            var *n = cast<EvalBlockDecl>(d)
             for var i: usize = 0; i < n->body.size(); ++i {
                 self._index_hoist_decl(n->body[i], foreign)
             }
@@ -1987,7 +1987,7 @@ pub class ASTParse
         }
 
         if isa<FFIBlockDecl>(d) {
-            var unsafe *n = cast<FFIBlockDecl>(d)
+            var *n = cast<FFIBlockDecl>(d)
             for var i: usize = 0; i < n->body.size(); ++i {
                 self._index_hoist_decl(n->body[i], true) // ffi block: foreign
             }
@@ -2031,7 +2031,7 @@ pub class ASTParse
 
     priv fn _index_hoist_dc_children(self, dc: *DeclContext, foreign: bool) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             self._index_hoist_decl(d, foreign)
         }
     }
@@ -3175,8 +3175,8 @@ pub class ASTParse
             LowerTargets::global_allocator_alias(),
         )
 
-        var unsafe *ta = TypeAliasDecl::create(self.ctx, whole, tok, ty)
-        var unsafe *d  = unsafe (ta as unsafe *Decl)
+        var *ta = TypeAliasDecl::create(self.ctx, whole, tok, ty)
+        var *d  = unsafe (ta as *Decl)
         // Private: the alias is this file's, never part of its module's
         // interface, so two modules that each name one cannot collide.
         var vis: Self::PendingAnnotations
@@ -3532,7 +3532,7 @@ pub class ASTParse
         return k == TokenKind::TkNewLine || k == TokenKind::OpSemicolon
     }
 
-    pub fn _attach_trailing(self, n: unsafe *Decl) {
+    pub fn _attach_trailing(self, n: *Decl) {
         self._absorb_trailing_comments()
         for var i: usize = 0; i < self._pending_trailing.size(); ++i {
             var *c = &self._pending_trailing[i]
@@ -3565,9 +3565,7 @@ pub class ASTParse
     /// warnings still buffered. Only valid warning codes; a bad one is
     /// AttributeCheck's error. The lexer and preprocessor report to
     /// the engine directly, so their warnings are not covered.
-    priv fn _quiet_parse_warnings(self,
-                                  decl:  unsafe *Decl,
-                                  annot: unsafe *Self::PendingAnnotations) {
+    priv fn _quiet_parse_warnings(self, decl: *Decl, annot: unsafe *Self::PendingAnnotations) {
         var no_warn_id = self.ctx->hoisted->intern(LangAttrs::no_warn())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
@@ -3613,9 +3611,7 @@ pub class ASTParse
     }
 
     /// transfers annotations and visibility to a declaration.
-    pub fn apply_annotations_to_decl(self,
-                                     decl:  unsafe *Decl,
-                                     annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_decl(self, decl: *Decl, annot: unsafe *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }
@@ -3636,7 +3632,7 @@ pub class ASTParse
         // land: in-class, out-of-line, and nested alike. Without it a Kairo
         // transfer ctor is an ordinary method and the lifecycle rules are blind.
         if isa<FunctionDecl>(decl) {
-            var unsafe *fd = cast<FunctionDecl>(decl)
+            var *fd     = cast<FunctionDecl>(decl)
             var copy_id = self.ctx->hoisted->intern(LangAttrs::transfer_copy())
             var move_id = self.ctx->hoisted->intern(LangAttrs::transfer_move())
             for var i: usize = 0; i < annot->entries.size(); ++i {
@@ -3666,7 +3662,7 @@ pub class ASTParse
                 continue
             }
 
-            var unsafe *oe = dyn_cast<EnumDecl>(decl)
+            var *oe? = dyn_cast<EnumDecl>(decl)
             if oe != &null && !oe->is_adt {
                 oe->is_open = true
                 continue
@@ -3696,14 +3692,14 @@ pub class ASTParse
         // attribute list). On anything else the attribute means nothing, and
         // ignoring it silently would let a reader believe a variable or a
         // type had been given a hint.
-        var hot_id = self.ctx->hoisted->intern(LangAttrs::hot_path())
-        var cold_id = self.ctx->hoisted->intern(LangAttrs::cold_path())
-        var pure_id = self.ctx->hoisted->intern(LangAttrs::pure_fn())
+        var hot_id       = self.ctx->hoisted->intern(LangAttrs::hot_path())
+        var cold_id      = self.ctx->hoisted->intern(LangAttrs::cold_path())
+        var pure_id      = self.ctx->hoisted->intern(LangAttrs::pure_fn())
         var no_inline_id = self.ctx->hoisted->intern(LangAttrs::no_inline())
-        var unsafe *fnd      = dyn_cast<FunctionDecl>(decl)
-        var        hot_seen  = false
-        var        cold_at   = SourceRange()
-        var        cold_seen = false
+        var *fnd?        = dyn_cast<FunctionDecl>(decl)
+        var hot_seen     = false
+        var cold_at      = SourceRange()
+        var cold_seen    = false
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
             if e->kind != AnnotationKind::Attribute {

@@ -119,9 +119,9 @@ import Token::TokenKind::TokenKind
 /// local a non-place operand was bound to (null for a place), whose DeclStmt
 /// the caller places in front of the expansion.
 pub struct CoalesceOperand {
-    var #test: *Expr?               = null
-    var value: *Expr?               = null
-    var decl:  unsafe *VariableDecl = &null
+    var #test: *Expr?         = null
+    var value: *Expr?         = null
+    var decl:  *VariableDecl? = null
 }
 
 pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
@@ -536,8 +536,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var stmts = self.list_builder<*Stmt>()
 
         // The base, readable once per test and once in the then-arm.
-        var bvd: unsafe *VariableDecl = &null
-        var *bx?                      = self.tu.strip_parens(c->base)
+        var bvd: *VariableDecl? = null
+        var *bx?                = self.tu.strip_parens(c->base)
         if bx != &null && !isa<NamedIdentExpr>(bx) {
             bvd = self.synth.bind(
                 unwrap!(c->base)->range,
@@ -641,7 +641,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// A new read of `c`'s base: the bound local, or the name again.
     /// `marked` reads it as the value a `?.` on it proved.
-    priv fn _base_read(self, c: *ChainExpr, bvd: unsafe *VariableDecl, marked: bool) -> *Expr? {
+    priv fn _base_read(self, c: *ChainExpr, bvd: *VariableDecl?, marked: bool) -> *Expr? {
         var e: *Expr? = null
         if bvd != &null {
             e = self.synth.use_of(
@@ -671,7 +671,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// base alone when `k` is 0.
     priv fn _prefix(self,
                     c:           *ChainExpr,
-                    bvd:         unsafe *VariableDecl,
+                    bvd:         *VariableDecl?,
                     base_marked: bool,
                     const acc:   [ChainExpr::Step],
                     k:           usize,
@@ -823,7 +823,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var unsafe *vd = self.synth.bind(e->range, hint, nt, e, stmts)
+        var *vd = self.synth.bind(e->range, hint, nt, e, stmts)
         out.decl  = vd
         out.#test = self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
         var *use = self._marked_copy(

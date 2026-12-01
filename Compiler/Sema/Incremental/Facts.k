@@ -266,8 +266,8 @@ pub fn incr_key_name(ctx: *ASTContext?, name: DeclName) -> string {
 /// whose key may be an import alias and not the declared name. An operator's
 /// is its table key (op_decl_name), without the `l` / `r` fixity marker:
 /// `op l++` and `op r++` are found under the name `op ++` is.
-pub fn incr_decl_key_name(ctx: *ASTContext, d: unsafe *Decl) -> string {
-    var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+pub fn incr_decl_key_name(ctx: *ASTContext, d: *Decl) -> string {
+    var *f? = dyn_cast<Declarations::FunctionDecl>(d)
     if f != &null && f->is_operator {
         return incr_key_name(ctx, op_decl_name(f))
     }
@@ -281,9 +281,9 @@ pub fn incr_decl_key_name(ctx: *ASTContext, d: unsafe *Decl) -> string {
 /// (`self` for the receiver). As written, not as resolved, so the id exists
 /// before Sema and survives an edit elsewhere; two spellings of one type are
 /// then two ids, which costs a re-check and nothing else.
-priv fn _incr_seg(ctx: *ASTContext, d: unsafe *Decl) -> string {
+priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
     if isa<Declarations::ExtensionDecl>(d) {
-        var unsafe *e = cast<Declarations::ExtensionDecl>(d)
+        var *e = cast<Declarations::ExtensionDecl>(d)
         var t = if (e->target != &null) => (incr_range_text(ctx, e->target->range)) else => ""
         return "ext:" + t
     }
@@ -310,14 +310,14 @@ priv fn _incr_seg(ctx: *ASTContext, d: unsafe *Decl) -> string {
         s += ">"
     }
 
-    var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    var *f? = dyn_cast<Declarations::FunctionDecl>(d)
     if f == &null {
         return s
     }
 
     s += "("
     for var i: usize = 0; i < f->params.size(); ++i {
-        var unsafe *p = f->params[i]
+        var *p = f->params[i]
         if i > 0 {
             s += ","
         }
@@ -366,14 +366,14 @@ priv fn _incr_seg(ctx: *ASTContext, d: unsafe *Decl) -> string {
 /// implicit instance is named as its pattern: instances are not identities,
 /// (pattern, arguments) is. A C++ declaration has no DeclId (it has a USR);
 /// `c++:<name>` only keeps a type string readable.
-pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> string {
-    var unsafe *d = d_in
+pub fn incr_decl_id(d_in: *Decl?, psym: *PreprocessorSymbolTable?) -> string {
+    var *d? = d_in
     if d == &null {
         return "?"
     }
 
     if decl_is_instance(d) {
-        var unsafe *p = decl_pattern(d)
+        var *p? = decl_pattern(d)
         if p != &null {
             d = p
         }
@@ -388,16 +388,16 @@ pub fn incr_decl_id(d_in: unsafe *Decl, psym: *PreprocessorSymbolTable?) -> stri
         return "c++:" + sema_dump_decl_name(ctx, d)
     }
 
-    var        chain                   = _incr_seg(ctx, d)
-    var unsafe *self_mod               = unsafe (unwrap!(ctx->tu)->module_self as unsafe *Decl)
-    var        dc:       *DeclContext? = d->semantic_dc
+    var chain                    = _incr_seg(ctx, d)
+    var *self_mod?               = unsafe (unwrap!(ctx->tu)->module_self as *Decl?)
+    var dc:        *DeclContext? = d->semantic_dc
     if dc == &null {
         dc = d->lexical_dc
     }
 
     var depth: usize = 0
     while dc != &null && dc->dc_kind != DeclContextKind::TranslationUnit && depth < 64 {
-        var unsafe *o = dc->dc_owner
+        var *o? = dc->dc_owner
         // The file's implicit module is the file scope by another handle.
         if o != &null && o != self_mod && o != d {
             chain = _incr_seg(ctx, o) + "/" + chain
@@ -417,13 +417,13 @@ pub fn incr_scope_id(dc: *DeclContext?, psym: *PreprocessorSymbolTable?) -> stri
         return ""
     }
 
-    var unsafe *o = dc->dc_owner
+    var *o? = dc->dc_owner
     if o == &null {
         return ""
     }
 
     var *tu? = NameLookup::tu_of(dc)
-    if tu != &null && o == unsafe (tu->module_self as unsafe *Decl) {
+    if tu != &null && tu->module_self != null && (unwrap!(o) as usize) == (unwrap!(tu->module_self) as usize) {
         return ""
     }
 
@@ -434,7 +434,7 @@ pub fn incr_scope_id(dc: *DeclContext?, psym: *PreprocessorSymbolTable?) -> stri
 /// first, in the order they appear: a record, then its arguments, then the
 /// type it is nested in. A type's structural string, a layout row and a
 /// retraction all read records in this order.
-pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: unsafe *[unsafe *Decl]) {
+pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: unsafe *[*Decl]) {
     if c_in == &null || depth > 24 {
         return
     }
@@ -448,7 +448,7 @@ pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: unsafe *[unsafe *D
         case TypeKind::RecordType {
             var unsafe *r = cast<RecordType>(c)
             if r->decl != &null {
-                out->push(r->decl)
+                out->push(unwrap!(r->decl))
             }
 
             for var i: usize = 0; i < r->args.size(); ++i {
@@ -620,7 +620,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         self._scope(root, "", "")
         self._extensions(root)
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
-            var unsafe *d = *tu->out_of_line.get(i)
+            var *d = *tu->out_of_line.get(i)
             if d != &null {
                 self._entry(
                     d,
@@ -640,14 +640,14 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         self._lines.sort()
         var mac: string = ""
         for var i: usize = 0; i < tu->macros.size(); ++i {
-            var unsafe *md = *tu->macros.get(i)
+            var *md = *tu->macros.get(i)
             if md == &null {
                 continue
             }
 
             // The body is a raw token span of its own, outside the range.
             mac += incr_range_text(self.ctx, md->range)
-            var unsafe *mm = dyn_cast<Declarations::MacroDecl>(md)
+            var *mm? = dyn_cast<Declarations::MacroDecl>(md)
             if mm != &null {
                 mac += "|" + incr_range_text(self.ctx, mm->body_span)
             }
@@ -682,14 +682,14 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// # Identity, cached
 
-    priv fn _id(self, d: unsafe *Decl) -> string {
-        var it = self._ids.find(d as usize as u64)
+    priv fn _id(self, d: *Decl?) -> string {
+        var it = self._ids.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
         if it != self._ids.end() {
             return self._idv[it->second as usize].copy()
         }
 
         var s = incr_decl_id(d, self.psym)
-        self._ids[d as usize as u64] = (self._idv.size() as u32)
+        self._ids[(if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64] = (self._idv.size() as u32)
         self._idv.push(s.copy())
         return s
     }
@@ -712,7 +712,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             c = t
         }
 
-        var decls: [unsafe *Decl]
+        var decls: [*Decl]
         incr_type_records(c, 0, unsafe &decls)
         var s = self._tu.str(c) + "@"
         for var i: usize = 0; i < decls.size(); ++i {
@@ -742,7 +742,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// # The interface
 
-    priv fn _vis(self, d: unsafe *Decl) -> string {
+    priv fn _vis(self, d: *Decl) -> string {
         var v = d->visibility
         if v == VisibilityKind::None {
             v = default_visibility_of(d)
@@ -770,7 +770,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             }
 
             for var j: usize = 0; j < cell->size(); ++j {
-                var unsafe *d = cell->get(j)
+                var *d? = cell->get(j)
                 // A table can name a declaration of another file (a C++
                 // binding); that file's interface lists it.
                 if d == &null || NameLookup::ctx_of(d) != self.ctx {
@@ -824,16 +824,16 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d != &null {
                 self._extension_in(d)
             }
         }
     }
 
-    priv fn _extension_in(self, d: unsafe *Decl) {
+    priv fn _extension_in(self, d: *Decl) {
         if isa<Declarations::ExtensionDecl>(d) {
-            var unsafe *e  = cast<Declarations::ExtensionDecl>(d)
+            var        *e  = cast<Declarations::ExtensionDecl>(d)
             var        ext = "type:?"
             var unsafe *c  = self._canon(e->target)
             if c != &null {
@@ -850,25 +850,19 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
                 }
             }
 
-            self._scope(
-                unsafe (e as *Declarations::ExtensionDecl),
-                self._id(d),
-                ext,
-            )
+            self._scope(e, self._id(d), ext)
 
             return
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            self._extensions(
-                unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl),
-            )
+            self._extensions(cast<Declarations::ModuleDecl>(d))
 
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(d) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+            var *g = cast<Declarations::VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
                 if g->members[i] != &null {
                     self._extension_in(g->members[i])
@@ -879,7 +873,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         if isa<Declarations::EvalBlockDecl>(d) {
-            var unsafe *b = cast<Declarations::EvalBlockDecl>(d)
+            var *b = cast<Declarations::EvalBlockDecl>(d)
             for var i: usize = 0; i < b->body.size(); ++i {
                 if b->body[i] != &null {
                     self._extension_in(b->body[i])
@@ -889,7 +883,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     /// Where a function's body starts, or its end when it has none.
-    priv fn _body_start(self, f: unsafe *Declarations::FunctionDecl) -> SourceLocation {
+    priv fn _body_start(self, f: *Declarations::FunctionDecl) -> SourceLocation {
         if f->body_kind == Declarations::FnBodyKind::Block && f->body_block != &null {
             return unwrap!(f->body_block)->range.start
         }
@@ -906,7 +900,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// panic set), then what Sema resolved or inferred of it: each
     /// parameter's and the return's canonical type, the solved panic set,
     /// the modifiers and the generator bits.
-    priv fn _fn_sig(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _fn_sig(self, f: *Declarations::FunctionDecl) -> string {
         var s = incr_norm(
             incr_text(self.ctx, f->range.start, self._body_start(f)),
         )
@@ -914,7 +908,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         s += f"|m{f->modifiers as u16}|k{f->body_kind as u8}|t{f->transfer as u8}|c{f->call_conv}"
         s += f"|g{f->is_generator as u8}{f->has_yield as u8}{f->is_noreturn as u8}{f->is_variadic as u8}{f->no_unwind as u8}"
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -936,7 +930,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return s
     }
 
-    priv fn _fn_body(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _fn_body(self, f: *Declarations::FunctionDecl) -> string {
         var at = self._body_start(f)
         var t  = incr_norm(incr_text(self.ctx, at, f->range.end))
         if t.size() == 0 {
@@ -946,7 +940,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return incr_hash(t)
     }
 
-    priv fn _field(self, fd: unsafe *Declarations::FieldDecl) -> string {
+    priv fn _field(self, fd: *Declarations::FieldDecl) -> string {
         return sema_dump_decl_name(self.ctx, fd) + "|" + self._vis(
             fd,
         ) + f"|s{fd->storage as u8}|" + incr_range_text(self.ctx, fd->range) + "|" + self._tstr(
@@ -976,7 +970,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// virtual, defaulted or deleted). A method found by name is a name
     /// row's business and is not here: adding one must not invalidate every
     /// file that holds a value of the type.
-    priv fn _layout(self, d: unsafe *Decl) -> string {
+    priv fn _layout(self, d: *Decl) -> string {
         var s: string = ""
         var gp        = decl_generic_params(d)
         for var i: usize = 0; i < gp.size(); ++i {
@@ -995,7 +989,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         var fields  = decl_fields(d)
         var methods = decl_methods(d)
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             s += self._edges("i", c->implements)
             s += f"|cf{c->is_final as u8}{c->is_abstract as u8}"
         } else if isa<Declarations::StructDecl>(d) || isa<Declarations::UnionDecl>(d) {
@@ -1004,17 +998,17 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         } else if isa<Declarations::InterfaceDecl>(d) {
             // A requirement is read by every conformer, whether or not it
             // names it: all of them are layout.
-            var unsafe *c = cast<Declarations::InterfaceDecl>(d)
+            var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
                 if c->methods[i] != &null {
                     s += "|r:" + self._fn_sig(c->methods[i])
                 }
             }
         } else if isa<Declarations::EnumDecl>(d) {
-            var unsafe *en = cast<Declarations::EnumDecl>(d)
+            var *en = cast<Declarations::EnumDecl>(d)
             s += "|u:" + self._tstr(en->underlying) + f"|ef{en->is_adt as u8}{en->is_open as u8}"
             for var i: usize = 0; i < en->variants.size(); ++i {
-                var unsafe *v = en->variants[i]
+                var *v = en->variants[i]
                 if v == &null {
                     continue
                 }
@@ -1030,7 +1024,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null {
                 continue
             }
@@ -1052,7 +1046,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return s
     }
 
-    priv fn _variant(self, v: unsafe *Declarations::EnumVariantDecl) -> string {
+    priv fn _variant(self, v: *Declarations::EnumVariantDecl) -> string {
         var s = incr_range_text(
             self.ctx,
             v->range,
@@ -1067,17 +1061,13 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     /// One exported declaration: its row in the interface.
-    priv fn _entry(self,
-                   d:           unsafe *Decl,
-                   const scope: string,
-                   const name:  string,
-                   const ext:   string) {
+    priv fn _entry(self, d: *Decl, const scope: string, const name: string, const ext: string) {
         self._refs.clear()
         var kind         = sema_dump_kind_str(d->kind)
         var facts        = kind.copy() + "|" + name + "|" + self._vis(d)
         var body: string = ""
         if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(d)
+            var *f = cast<Declarations::FunctionDecl>(d)
             facts += "|" + self._fn_sig(f)
             body = self._fn_body(f)
             // `inline` asks every importer to compile the body: it is
@@ -1088,7 +1078,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         } else if isa<Declarations::VariableDecl>(d) {
             // The initializer is in the text: an importer folds a constant
             // through it.
-            var unsafe *v = cast<Declarations::VariableDecl>(d)
+            var *v = cast<Declarations::VariableDecl>(d)
             facts += f"|s{v->storage as u8}{v->const_binding as u8}|" + incr_range_text(
                 self.ctx,
                 v->range,
@@ -1098,7 +1088,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         } else if isa<Declarations::EnumVariantDecl>(d) {
             facts += "|" + self._variant(cast<Declarations::EnumVariantDecl>(d))
         } else if isa<Declarations::TypeAliasDecl>(d) {
-            var unsafe *a = cast<Declarations::TypeAliasDecl>(d)
+            var *a = cast<Declarations::TypeAliasDecl>(d)
             facts += "|" + incr_range_text(self.ctx, a->range) + "|" + self._tstr(
                 a->aliased,
             )
@@ -1148,7 +1138,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// # Declaration rows, from the checked tree
 
-    priv fn _row(self, const part: string, d: unsafe *Decl) {
+    priv fn _row(self, const part: string, d: *Decl?) {
         if d == &null {
             return
         }
@@ -1174,7 +1164,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             return
         }
 
-        var decls: [unsafe *Decl]
+        var decls: [*Decl]
         incr_type_records(t, 0, unsafe &decls)
         for var i: usize = 0; i < decls.size(); ++i {
             self._row("layout", decls[i])
@@ -1184,13 +1174,13 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// A resolved reference reads the declaration's signature, and its body
     /// when an importer compiles the body: a generic, a member of a generic
     /// type, an `inline` or `eval` function.
-    priv fn _note_decl(self, d: unsafe *Decl) {
+    priv fn _note_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
 
         self._row("sig", d)
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
         if f == &null {
             return
         }
@@ -1218,7 +1208,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return true
     }
 
-    fn visit_decl(self, n: unsafe *Decl) -> bool {
+    fn visit_decl(self, n: *Decl) -> bool {
         if n == &null {
             return true
         }
@@ -1317,15 +1307,13 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
         var fids: [u32]
         for var i: usize = 0; i < cur->import_edges.size(); ++i {
             var unsafe *e = cur->import_edges.get(i)
-            if first || e->decl == &null || e->decl->is_public() || e->decl->is_protected() {
+            if first || e->decl == &null || unwrap!(e->decl)->is_public() || unwrap!(e->decl)->is_protected() {
                 fids.push(e->target_fid)
             }
         }
 
         for var i: usize = 0; i < cur->imports.size(); ++i {
-            var unsafe *imp = dyn_cast<Declarations::ImportDecl>(
-                *cur->imports.get(i),
-            )
+            var *imp? = dyn_cast<Declarations::ImportDecl>(*cur->imports.get(i))
 
             if imp == &null || imp->resolved_fid == 0 {
                 continue
@@ -1455,8 +1443,8 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
         }
 
         for var j: usize = 0; j < cell->size(); ++j {
-            var unsafe *d     = cell->get(j)
-            var        *dctx? = NameLookup::ctx_of(d)
+            var *d?    = cell->get(j)
+            var *dctx? = NameLookup::ctx_of(d)
             if d == &null
                 || dctx == &null
                 || dctx->tu == &null
@@ -1488,8 +1476,8 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
     }
 
     for var i: usize = 0; i < log->bodies.size(); ++i {
-        var unsafe *d     = unsafe (log->bodies[i] as usize as unsafe *Decl)
-        var        *dctx? = NameLookup::ctx_of(d)
+        var *d     = unsafe ((log->bodies[i] as usize as unsafe *Decl) as *Decl)
+        var *dctx? = NameLookup::ctx_of(d)
         if dctx == &null || dctx->tu == &null || dctx->tu == tu || unwrap!(dctx->tu)->is_foreign {
             continue
         }

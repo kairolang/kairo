@@ -40,7 +40,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Program::TopLevelKind
@@ -341,8 +343,8 @@ extend EmitPlan {
                 continue
             }
 
-            if (!isa<Declarations::FunctionDecl>(e->decl))
-                && (!isa<Declarations::VariableDecl>(e->decl)) {
+            if (!isa_and_present<Declarations::FunctionDecl>(e->decl))
+                && (!isa_and_present<Declarations::VariableDecl>(e->decl)) {
                 continue
             }
 
@@ -350,15 +352,15 @@ extend EmitPlan {
                 continue
             }
 
-            _BORROWED.push(e->decl)
+            _BORROWED.push(unwrap!(e->decl))
             added = true
         }
 
         return added
     }
 
-    static fn _is_borrowed(d: unsafe *Decl) -> bool {
-        var unsafe *r = Speller::rep(d)
+    static fn _is_borrowed(d: *Decl?) -> bool {
+        var *r? = Speller::rep(d)
         for var i: usize = 0; i < _BORROWED.size(); ++i {
             if _BORROWED[i] == d || _BORROWED[i] == r {
                 return true
@@ -391,16 +393,16 @@ extend EmitPlan {
     /// Point {...} }` beside a file-scope `extend Point` is two scopes in two
     /// namespaces, and both are friends under invariant 18, and the set is still
     /// closed at the file.
-    fn friend_scopes_of(self, d: unsafe *Decl, @inout out: [unsafe *ExtScope]) {
-        var unsafe *c   = self.layout_decl(d)
-        var unsafe *key = self._scope_key(d)
+    fn friend_scopes_of(self, d: *Decl, @inout out: [unsafe *ExtScope]) {
+        var *c?   = self.layout_decl(d)
+        var *key? = self._scope_key(d)
         for var i: usize = 0; i < self._scopes.size(); ++i {
             var unsafe *s = unsafe &self._scopes[i]
             if s->target == &null || s->key != key {
                 continue
             }
 
-            if Speller::fid_of(unsafe (s->anchor as unsafe *Decl)) != Speller::fid_of(
+            if Speller::fid_of(unsafe (s->anchor as *Decl?)) != Speller::fid_of(
                 c,
             ) {
                 continue
@@ -409,7 +411,7 @@ extend EmitPlan {
             // In source order, not plan order: two TUs touch the scopes in the
             // order their own code does, and the record's text must not care.
             var at = out.size()
-            while at > 0 && (out)[at - 1]->anchor->range.start.id > s->anchor->range.start.id {
+            while at > 0 && unwrap!(out[at - 1]->anchor)->range.start.id > unwrap!(s->anchor)->range.start.id {
                 at -= 1
             }
 
@@ -429,8 +431,8 @@ extend EmitPlan {
     /// The record has a member C++ will see non-public (Speller::cxx_access).
     /// A compiler-made one never counts: only the record's own members call
     /// it. A function of the record's declaration, so of its file.
-    fn needs_friends(self, d_in: unsafe *Decl) -> bool {
-        var unsafe *d = Speller::rep(d_in)
+    fn needs_friends(self, d_in: *Decl?) -> bool {
+        var *d? = Speller::rep(d_in)
         if d == &null
             || !(isa<Declarations::ClassDecl>(d)
                 || isa<Declarations::StructDecl>(d)
@@ -438,13 +440,13 @@ extend EmitPlan {
             return false
         }
 
-        var fields:  FrozenList<unsafe *Declarations::FieldDecl>
-        var methods: FrozenList<unsafe *Declarations::FunctionDecl>
+        var fields:  FrozenList<*Declarations::FieldDecl>
+        var methods: FrozenList<*Declarations::FunctionDecl>
         if isa<Declarations::ClassDecl>(d) {
             // A `derives priv` / `prot` edge narrows the inherited names with
             // `private:` / `protected:` usings (InterfaceEmitter::_edge_narrowing),
             // which the file must still reach through d.
-            var unsafe *cd = cast<Declarations::ClassDecl>(d)
+            var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var unsafe *e = cd->derives_list.get(i)
                 if e != &null && (e->visibility == VIS_PRIV() || e->visibility == VIS_PROT()) {
@@ -457,7 +459,7 @@ extend EmitPlan {
         methods = DeclFacts::decl_methods(d)
 
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || f->is_implicit {
                 continue
             }
@@ -468,7 +470,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || m->is_implicit {
                 continue
             }
@@ -484,7 +486,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null || nd->is_implicit {
                 continue
             }
@@ -507,7 +509,7 @@ extend EmitPlan {
     /// the module's own object's view, reads it public. The record's file
     /// must still reach it there: a `pub inline` or generic function of the
     /// file that calls it is compiled in the includer's TU.
-    priv fn _included_private(self, d: unsafe *Decl) -> bool {
+    priv fn _included_private(self, d: *Decl?) -> bool {
         if self.mode() == PlanMode::Preamble || d == &null || d->is_implicit || is_operator_fn(d) {
             return false
         }
@@ -533,8 +535,8 @@ extend EmitPlan {
     /// (_ff_fn_kind); a generic friend's parameters are spelled under names of
     /// their own (Speller::rename_tparams), so they never redeclare the
     /// record's.
-    fn file_friends(self, d_in: unsafe *Decl, out: unsafe *FileFriends) {
-        var unsafe *d = Speller::rep(d_in)
+    fn file_friends(self, d_in: *Decl?, out: unsafe *FileFriends) {
+        var *d? = Speller::rep(d_in)
         if !self.needs_friends(d) {
             return
         }
@@ -549,12 +551,12 @@ extend EmitPlan {
         // Only d itself is left out: a nested d befriends its outermost
         // record too, since C++ gives an enclosing class no access to a nested
         // one's private members.
-        var unsafe *mine = d
+        var *mine? = d
         self._ff_dc(tu, d, mine, unsafe &ns, out)
         var hl = HoistedLocals()
         hl.run(tu)
         for var i: usize = 0; i < hl.found.size(); ++i {
-            var unsafe *h = Speller::rep(hl.found[i])
+            var *h? = Speller::rep(hl.found[i])
             if h == &null || h->is_poisoned() || h == mine {
                 continue
             }
@@ -566,7 +568,7 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(h)
+            var *f? = dyn_cast<Declarations::FunctionDecl>(h)
             if f != &null {
                 self._ff_add_fn(f, unsafe &ns, out)
             }
@@ -586,11 +588,11 @@ extend EmitPlan {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Stmt {
                 var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
-                var unsafe *v = if (ds != &null
-                                    && ds->decl != &null) => (dyn_cast<Declarations::VariableDecl>(
-                                    ds->decl,
-                                ))
-                                else => &null
+                var *v? = if (ds != &null
+                              && ds->decl != &null) => (dyn_cast<Declarations::VariableDecl>(
+                              ds->decl,
+                          ))
+                          else => &null
                 if v == &null || !GlobalInitReach::needs_thunk(unsafe &self._spell, v) {
                     continue
                 }
@@ -613,12 +615,12 @@ extend EmitPlan {
 
     priv fn _ff_dc(self,
                    dc:   *DeclContext,
-                   d:    unsafe *Decl,
-                   mine: unsafe *Decl,
+                   d:    *Decl?,
+                   mine: *Decl?,
                    ns:   unsafe *[string],
                    out:  unsafe *FileFriends) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *x = *dc->dc_decls.get(i)
+            var *x = *dc->dc_decls.get(i)
             if x != &null {
                 self._ff_decl(x, d, mine, ns, out)
             }
@@ -626,9 +628,9 @@ extend EmitPlan {
     }
 
     priv fn _ff_decl(self,
-                     x:    unsafe *Decl,
-                     d:    unsafe *Decl,
-                     mine: unsafe *Decl,
+                     x:    *Decl,
+                     d:    *Decl?,
+                     mine: *Decl?,
                      ns:   unsafe *[string],
                      out:  unsafe *FileFriends) {
         if x->is_poisoned() {
@@ -636,19 +638,13 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(x) {
-            self._ff_dc(
-                unsafe (cast<Declarations::ModuleDecl>(x) as *Declarations::ModuleDecl),
-                d,
-                mine,
-                ns,
-                out,
-            )
+            self._ff_dc(cast<Declarations::ModuleDecl>(x), d, mine, ns, out)
 
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(x) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(x)
+            var *g = cast<Declarations::VisibilityGroupDecl>(x)
             for var i: usize = 0; i < g->members.size(); ++i {
                 if g->members[i] != &null {
                     self._ff_decl(g->members[i], d, mine, ns, out)
@@ -661,7 +657,7 @@ extend EmitPlan {
         // An `ffi "c" { ... }` block is a group like a visibility one: its
         // members are top-level declarations stamped with the linkage.
         if isa<Declarations::FFIBlockDecl>(x) {
-            var unsafe *g = cast<Declarations::FFIBlockDecl>(x)
+            var *g = cast<Declarations::FFIBlockDecl>(x)
             for var i: usize = 0; i < g->body.size(); ++i {
                 if g->body[i] != &null {
                     self._ff_decl(g->body[i], d, mine, ns, out)
@@ -672,7 +668,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ExtensionDecl>(x) {
-            var unsafe *e = cast<Declarations::ExtensionDecl>(x)
+            var *e = cast<Declarations::ExtensionDecl>(x)
             if e->methods.size() == 0 || e->target == &null || e->target->canonical == &null {
                 return
             }
@@ -707,16 +703,16 @@ extend EmitPlan {
         if isa<Declarations::ClassDecl>(x)
             || isa<Declarations::StructDecl>(x)
             || isa<Declarations::UnionDecl>(x) {
-            var unsafe *r = Speller::rep(x)
+            var *r? = Speller::rep(x)
             if r != x
                 || r == mine
-                || r->is_implicit
+                || unwrap!(r)->is_implicit
                 || Speller::is_record_spec(r)
                 || DeclFacts::decl_only_forward(r) {
                 return
             }
 
-            if DeclFacts::decl_ffi_tag_target(r) != &null || !self._plannable(r) {
+            if DeclFacts::decl_ffi_tag_target(r) != &null || !self._plannable(unwrap!(r)) {
                 return
             }
 
@@ -724,13 +720,13 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(x)
+        var *f? = dyn_cast<Declarations::FunctionDecl>(x)
         if f == &null {
             return
         }
 
-        var unsafe *rf = cast<Declarations::FunctionDecl>(Speller::rep(x))
-        if self._spell.is_main(unsafe (rf as unsafe *Decl)) {
+        var *rf = cast<Declarations::FunctionDecl>(unwrap!(Speller::rep(x)))
+        if self._spell.is_main(unsafe (rf as *Decl)) {
             if out->main == &null && Speller::c_linkage(rf).size() == 0 {
                 out->main = rf
             }
@@ -742,7 +738,7 @@ extend EmitPlan {
     }
 
     priv fn _ff_add_fn(self,
-                       f:   unsafe *Declarations::FunctionDecl,
+                       f:   *Declarations::FunctionDecl,
                        ns:  unsafe *[string],
                        out: unsafe *FileFriends) {
         var k = self._ff_fn_kind(f, ns)
@@ -760,14 +756,14 @@ extend EmitPlan {
         out->far.push((k == 2) as u8)
     }
 
-    priv fn _ff_record(self, r: unsafe *Decl, out: unsafe *FileFriends) {
+    priv fn _ff_record(self, r: *Decl?, out: unsafe *FileFriends) {
         for var i: usize = 0; i < out->records.size(); ++i {
             if out->records[i] == r {
                 return
             }
         }
 
-        out->records.push(r)
+        out->records.push(unwrap!(r))
     }
 
     /// How `f` is befriended: 0 not at all; 1 unqualified, which names (or
@@ -776,13 +772,13 @@ extend EmitPlan {
     /// another namespace of the file, or one whose first declaration must
     /// carry its `ffi "c"` linkage or `[[noreturn]]`, which a friend
     /// declaration may not.
-    priv fn _ff_fn_kind(self, f: unsafe *Declarations::FunctionDecl, ns: unsafe *[string]) -> u8 {
+    priv fn _ff_fn_kind(self, f: *Declarations::FunctionDecl, ns: unsafe *[string]) -> u8 {
         // A specialization is befriended with its primary: a friend
         // template declaration names every specialization of it.
         if f->is_poisoned()
             || f->is_method()
-            || DeclFacts::decl_extension_of(unsafe (f as unsafe *Decl)) != &null
-            || Speller::is_fn_spec(unsafe (f as unsafe *Decl)) {
+            || DeclFacts::decl_extension_of(unsafe (f as *Decl)) != &null
+            || Speller::is_fn_spec(unsafe (f as *Decl)) {
             return 0
         }
 
@@ -791,7 +787,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -807,7 +803,7 @@ extend EmitPlan {
             return 2
         }
 
-        var fns = self._spell.ns_segments(unsafe (f as unsafe *Decl))
+        var fns = self._spell.ns_segments(unsafe (f as *Decl))
         if !self._same_ns_vec(fns, *ns) {
             return 2
         }
@@ -875,7 +871,7 @@ extend EmitPlan {
                 }
 
                 if rt->decl != &null && !DeclFacts::decl_is_imported(rt->decl) {
-                    var *dc? = Speller::rep(rt->decl)->semantic_dc
+                    var *dc? = unwrap!(Speller::rep(rt->decl))->semantic_dc
                     if dc != &null
                         && dc->is_type_scope()
                         && dc->dc_kind != DeclContextKind::Extension {
@@ -907,7 +903,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *id = dyn_cast<Declarations::InterfaceDecl>(
+        var *id? = dyn_cast_if_present<Declarations::InterfaceDecl>(
             Speller::rep(
                 DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
             ),
@@ -917,7 +913,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *idd = unsafe (id as unsafe *Decl)
+        var *idd = unsafe (id as *Decl)
         for var i: usize = 0; i < out->ifaces.size(); ++i {
             if out->ifaces[i] == idd {
                 return
@@ -933,13 +929,13 @@ extend EmitPlan {
         }
     }
 
-    priv fn _ff_ifaces_in(self, cand: unsafe *Decl, d: unsafe *Decl, out: unsafe *FileFriends) {
+    priv fn _ff_ifaces_in(self, cand: *Decl?, d: *Decl?, out: unsafe *FileFriends) {
         if cand == &null {
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(cand) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(cand)
+            var *g = cast<Declarations::VisibilityGroupDecl>(cand)
             for var i: usize = 0; i < g->members.size(); ++i {
                 self._ff_ifaces_in(g->members[i], d, out)
             }
@@ -948,7 +944,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::FFIBlockDecl>(cand) {
-            var unsafe *g = cast<Declarations::FFIBlockDecl>(cand)
+            var *g = cast<Declarations::FFIBlockDecl>(cand)
             for var i: usize = 0; i < g->body.size(); ++i {
                 self._ff_ifaces_in(g->body[i], d, out)
             }
@@ -957,7 +953,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
+            var *dc = cast<Declarations::ModuleDecl>(cand)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._ff_ifaces_in(*dc->dc_decls.get(i), d, out)
             }
@@ -965,7 +961,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(cand)
+        var *x? = dyn_cast<Declarations::ExtensionDecl>(cand)
         if x == &null || x->implements.size() == 0 {
             return
         }
@@ -986,7 +982,7 @@ extend EmitPlan {
     /// declared ahead of it: each record (tier 0), each function's signature
     /// types (as its own declaration would need them; the function itself
     /// need not be), each witness primary, and `main` at global scope.
-    fn _admit_friends(self, d: unsafe *Decl) {
+    fn _admit_friends(self, d: *Decl?) {
         var ff = FileFriends()
         self.file_friends(d, unsafe &ff)
         if !ff.needed {
@@ -998,7 +994,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < ff.fns.size(); ++i {
-            var unsafe *f = ff.fns[i]
+            var *f = ff.fns[i]
             if ff.far[i] != 0 {
                 var have = false
                 for var k: usize = 0; k < self.friend_early.size(); ++k {
@@ -1015,7 +1011,7 @@ extend EmitPlan {
 
             self._witness_bounds(f)
             for var j: usize = 0; j < f->params.size(); ++j {
-                var unsafe *p = f->params[j]
+                var *p = f->params[j]
                 if p == &null || p->is_self {
                     continue
                 }
@@ -1040,8 +1036,8 @@ extend EmitPlan {
 
         if ff.main != &null {
             self.main_friend = ff.main
-            for var j: usize = 0; j < ff.main->params.size(); ++j {
-                var unsafe *p = ff.main->params[j]
+            for var j: usize = 0; j < unwrap!(ff.main)->params.size(); ++j {
+                var *p = unwrap!(ff.main)->params[j]
                 if p != &null && !p->is_self {
                     self._admit_type(p->type_, PlanNeed::Fwd)
                 }

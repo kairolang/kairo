@@ -118,13 +118,13 @@ pub struct Entry {
 
 /// One thing a list holds, as the AST names it. Exactly one pointer is set.
 pub struct Elem {
-    var start:   u32                     = 0
-    var end:     u32                     = 0
-    var decl:    unsafe *Decl            = &null
-    var stmt:    *Stmt?                  = null
-    var expr:    *Expr?                  = null
-    var variant: unsafe *EnumVariantDecl = &null
-    var mcase:   unsafe *MatchCase       = &null
+    var start:   u32               = 0
+    var end:     u32               = 0
+    var decl:    *Decl?            = null
+    var stmt:    *Stmt?            = null
+    var expr:    *Expr?            = null
+    var variant: *EnumVariantDecl? = null
+    var mcase:   unsafe *MatchCase = &null
 }
 
 pub struct ListOut {
@@ -1615,7 +1615,7 @@ pub class Formatter {
     //  Lists: statements, members, items, enum variants, match cases
     // ----------------------------------------------------------------------
 
-    priv fn _push_decl(self, d: unsafe *Decl, els: *[Elem]) {
+    priv fn _push_decl(self, d: *Decl?, els: *[Elem]) {
         if d == &null || d->range.is_invalid() {
             return
         }
@@ -1652,7 +1652,7 @@ pub class Formatter {
 
     /// Where a decl's text starts: its visibility keyword or first attribute.
     /// Comment annotations are not counted; the token stream owns comments.
-    priv fn _decl_start(self, d: unsafe *Decl) -> u32 {
+    priv fn _decl_start(self, d: *Decl) -> u32 {
         var a = d->range.start.raw()
         if d->has_visibility() {
             var v = d->_visibility_range.start.raw()
@@ -2745,7 +2745,7 @@ pub class Formatter {
         }
 
         if isa<DeclStmt>(s) {
-            var unsafe *d = cast<DeclStmt>(s)->decl
+            var *d = cast<DeclStmt>(s)->decl
             return d != &null && !isa<VariableDecl>(d)
         }
 
@@ -3229,18 +3229,18 @@ pub class Formatter {
     //  Declarations
     // ----------------------------------------------------------------------
 
-    priv fn _decl(self, d: unsafe *Decl, st: u32, en: u32, e: *Entry?) -> Doc {
+    priv fn _decl(self, d: *Decl?, st: u32, en: u32, e: *Entry?) -> Doc {
         if d == &null {
             return self._v(st, en)
         }
 
         if isa<VariableDecl>(d) {
-            var unsafe *v = cast<VariableDecl>(d)
+            var *v = cast<VariableDecl>(d)
             return self._var(st, en, v->type_, v->init, e)
         }
 
         if isa<FieldDecl>(d) {
-            var unsafe *f = cast<FieldDecl>(d)
+            var *f = cast<FieldDecl>(d)
             return self._var(st, en, f->type_, f->init, e)
         }
 
@@ -3249,7 +3249,7 @@ pub class Formatter {
         }
 
         if isa<TestDecl>(d) {
-            var unsafe *t = cast<TestDecl>(d)
+            var *t = cast<TestDecl>(d)
             if t->body == &null {
                 return self._v(st, en)
             }
@@ -3258,7 +3258,7 @@ pub class Formatter {
         }
 
         if isa<ProcedureMacroDecl>(d) {
-            var unsafe *p = cast<ProcedureMacroDecl>(d)
+            var *p = cast<ProcedureMacroDecl>(d)
             if p->body == &null {
                 return self._v(st, en)
             }
@@ -3268,7 +3268,7 @@ pub class Formatter {
 
         var els: [Elem]
         if isa<ClassDecl>(d) {
-            var unsafe *c = cast<ClassDecl>(d)
+            var *c = cast<ClassDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
                 self._push_decl(c->fields[i], &els)
             }
@@ -3277,12 +3277,12 @@ pub class Formatter {
                 self._push_decl(c->methods[i], &els)
             }
 
-            self._push_dc(unsafe (c as *ClassDecl), &els)
+            self._push_dc(c, &els)
             return self._aggregate(st, en, &els, true)
         }
 
         if isa<StructDecl>(d) {
-            var unsafe *s = cast<StructDecl>(d)
+            var *s = cast<StructDecl>(d)
             for var i: usize = 0; i < s->fields.size(); ++i {
                 self._push_decl(s->fields[i], &els)
             }
@@ -3291,12 +3291,12 @@ pub class Formatter {
                 self._push_decl(s->methods[i], &els)
             }
 
-            self._push_dc(unsafe (s as *StructDecl), &els)
+            self._push_dc(s, &els)
             return self._aggregate(st, en, &els, true)
         }
 
         if isa<UnionDecl>(d) {
-            var unsafe *u = cast<UnionDecl>(d)
+            var *u = cast<UnionDecl>(d)
             for var i: usize = 0; i < u->fields.size(); ++i {
                 self._push_decl(u->fields[i], &els)
             }
@@ -3305,34 +3305,34 @@ pub class Formatter {
                 self._push_decl(u->methods[i], &els)
             }
 
-            self._push_dc(unsafe (u as *UnionDecl), &els)
+            self._push_dc(u, &els)
             return self._aggregate(st, en, &els, true)
         }
 
         if isa<InterfaceDecl>(d) {
-            var unsafe *it = cast<InterfaceDecl>(d)
+            var *it = cast<InterfaceDecl>(d)
             for var i: usize = 0; i < it->methods.size(); ++i {
                 self._push_decl(it->methods[i], &els)
             }
 
-            self._push_dc(unsafe (it as *InterfaceDecl), &els)
+            self._push_dc(it, &els)
             return self._aggregate(st, en, &els, false)
         }
 
         if isa<ExtensionDecl>(d) {
-            var unsafe *x = cast<ExtensionDecl>(d)
+            var *x = cast<ExtensionDecl>(d)
             for var i: usize = 0; i < x->methods.size(); ++i {
                 self._push_decl(x->methods[i], &els)
             }
 
-            self._push_dc(unsafe (x as *ExtensionDecl), &els)
+            self._push_dc(x, &els)
             return self._aggregate(st, en, &els, false)
         }
 
         if isa<EnumDecl>(d) {
-            var unsafe *en_ = cast<EnumDecl>(d)
+            var *en_ = cast<EnumDecl>(d)
             for var i: usize = 0; i < en_->variants.size(); ++i {
-                var unsafe *v = en_->variants[i]
+                var *v = en_->variants[i]
                 if v == &null || v->range.is_invalid() {
                     continue
                 }
@@ -3342,18 +3342,18 @@ pub class Formatter {
                 )
             }
 
-            self._push_dc(unsafe (en_ as *EnumDecl), &els)
+            self._push_dc(en_, &els)
             return self._aggregate(st, en, &els, true)
         }
 
         if isa<ModuleDecl>(d) {
-            self._push_dc(unsafe (cast<ModuleDecl>(d) as *ModuleDecl), &els)
+            self._push_dc(cast<ModuleDecl>(d), &els)
 
             return self._aggregate(st, en, &els, false)
         }
 
         if isa<VisibilityGroupDecl>(d) {
-            var unsafe *g = cast<VisibilityGroupDecl>(d)
+            var *g = cast<VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
                 self._push_decl(g->members[i], &els)
             }
@@ -3362,7 +3362,7 @@ pub class Formatter {
         }
 
         if isa<FFIBlockDecl>(d) {
-            var unsafe *fb = cast<FFIBlockDecl>(d)
+            var *fb = cast<FFIBlockDecl>(d)
             for var i: usize = 0; i < fb->body.size(); ++i {
                 self._push_decl(fb->body[i], &els)
             }
@@ -3519,7 +3519,7 @@ pub class Formatter {
 
     /// Header as written, the parameter list under rules 4.1 / 6.2, body
     /// formatted.
-    priv fn _fn(self, f: unsafe *FunctionDecl, st: u32, en: u32) -> Doc {
+    priv fn _fn(self, f: *FunctionDecl, st: u32, en: u32) -> Doc {
         var be = en
         if f->body_kind == FnBodyKind::Block && f->body_block != &null {
             be = unwrap!(f->body_block)->range.start.raw()
@@ -3544,7 +3544,7 @@ pub class Formatter {
         return hd
     }
 
-    priv fn _fn_head(self, f: unsafe *FunctionDecl, st: u32, be: u32) -> Doc {
+    priv fn _fn_head(self, f: *FunctionDecl, st: u32, be: u32) -> Doc {
         if f->is_operator
             || f->params.is_empty()
             || f->params_end.is_invalid()
@@ -3565,7 +3565,7 @@ pub class Formatter {
 
         var starts: [u32]
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->range.is_invalid() {
                 return self._span(st, be)
             }
@@ -3870,7 +3870,7 @@ pub class Formatter {
         )
     }
 
-    priv fn _variant(self, v: unsafe *EnumVariantDecl, st: u32, en: u32, e: *Entry) -> Doc {
+    priv fn _variant(self, v: *EnumVariantDecl, st: u32, en: u32, e: *Entry) -> Doc {
         var *d? = v->discriminant
         if d != &null && v->payload.is_empty() && !self._comment_in(st, en) {
             var eq = self._sig_before(d->range.start.raw())

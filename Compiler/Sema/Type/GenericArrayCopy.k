@@ -166,7 +166,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
             return &null
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(x)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(x)->resolved_decl
         if d != &null && isa<ParamDecl>(d) {
             return cast<ParamDecl>(d)->type_
         }

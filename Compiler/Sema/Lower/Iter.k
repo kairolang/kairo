@@ -193,7 +193,7 @@ import Token::TokenKind::TokenKind
 /// naming it. The binder is a per-iteration copy and may be writable, so a
 /// write anywhere voids the range fact for every shift.
 pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
-    pub var  binder:    unsafe *Decl          = &null
+    pub var  binder:    *Decl?                = null
     pub var  written:   bool                  = false
     pub var  shifts:    [*BinaryOperatorExpr]
     pub var  assigns:   [*AssignOperatorExpr]
@@ -326,7 +326,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// The binder being written takes a generator's own value (_given).
     priv var _give: bool = false
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         if n->is_eval() {
             self._in_eval_fn += 1
         }
@@ -505,11 +505,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         self._prove_binder_shifts(n, r)
-        var unsafe *lo = self._local(pre, at, "lo", t, r->begin)
-        var unsafe *hi = self._local(pre, at, "hi", t, r->end)
+        var *lo = self._local(pre, at, "lo", t, r->begin)
+        var *hi = self._local(pre, at, "hi", t, r->end)
         self._header(lo, r->begin)
         self._header(hi, r->end)
-        var unsafe *i = self._local(pre, at, "i", t, self._use(lo, at))
+        var *i = self._local(pre, at, "i", t, self._use(lo, at))
 
         var body = self.list_builder<*Stmt>()
         self._bind(n, unsafe &body, at, self._use(i, at), false)
@@ -529,7 +529,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             )
         }
 
-        var unsafe *more = self._local(
+        var *more = self._local(
             pre,
             at,
             "more",
@@ -657,9 +657,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             )
         }
 
-        var unsafe *r = self._local(pre, at, "rng", rt, n->iterable)
+        var *r = self._local(pre, at, "rng", rt, n->iterable)
         self._header(r, n->iterable)
-        var unsafe *i = self._local(
+        var *i = self._local(
             pre,
             at,
             "i",
@@ -675,7 +675,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var unsafe *hi = self._local(
+        var *hi = self._local(
             pre,
             at,
             "hi",
@@ -691,7 +691,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var unsafe *inc = self._local(
+        var *inc = self._local(
             pre,
             at,
             "inc",
@@ -707,7 +707,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var unsafe *more = self._local(
+        var *more = self._local(
             pre,
             at,
             "more",
@@ -746,8 +746,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             ),
         )
 
-        var unsafe *last = self._local(pre, at, "last", t, self._use(hi, at))
-        var        dec   = self.list_builder<*Stmt>()
+        var *last = self._local(pre, at, "last", t, self._use(hi, at))
+        var dec   = self.list_builder<*Stmt>()
         // `hi - 1` runs only when the range is non-empty (i < hi), so it
         // cannot underflow: no_wrap.
         var *hm1 = self._arith(
@@ -838,7 +838,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         if unwrap!(n->iterable)->is_lvalue() && LowerSynth::pure(n->iterable) {
             base = n->iterable
         } else if unwrap!(n->iterable)->is_lvalue() {
-            var unsafe *pa = self._local(
+            var *pa = self._local(
                 pre,
                 at,
                 "pa",
@@ -849,12 +849,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self._header(pa, n->iterable)
             base = self._deref(self._use(pa, at), arr)
         } else {
-            var unsafe *seq = self._local(pre, at, "seq", arr, n->iterable)
+            var *seq = self._local(pre, at, "seq", arr, n->iterable)
             self._header(seq, n->iterable)
             base = self._use(seq, at)
         }
 
-        var unsafe *cnt = self._local(
+        var *cnt = self._local(
             pre,
             at,
             "n",
@@ -862,7 +862,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self.synth.int_literal(at, fa->size_bits as u64, BuiltinKind::USize),
         )
 
-        var unsafe *k = self._local(
+        var *k = self._local(
             pre,
             at,
             "k",
@@ -893,8 +893,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     /// Slice member `name` as the slice type `st` declares it: `[const
     /// T;]` may be a specialization with members of its own.
-    priv fn _slice_member(self, st: unsafe *Type, const name: string) -> unsafe *Decl {
-        var unsafe *m = self.tu.own_member(st, name)
+    priv fn _slice_member(self, st: unsafe *Type, const name: string) -> *Decl {
+        var *m? = self.tu.own_member(st, name)
         if m != &null {
             return m
         }
@@ -906,8 +906,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// (LangMembers::slice_data), typed `ty`.
     priv fn _slice_read(self,
                         at: SourceRange,
-                        s:  unsafe *VariableDecl,
-                        m:  unsafe *Decl,
+                        s:  *VariableDecl,
+                        m:  *Decl,
                         ty: unsafe *Type) -> *Expr {
         if !isa<FunctionDecl>(m) {
             return self.synth.field_of(at, self._use(s, at), m, ty)
@@ -928,21 +928,21 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var unsafe *pe = if (sargs.size() == 1 && sargs[0] != &null) => (sargs[0]) else => elem
         var unsafe *ptr = self.sc->types->pointer(pe)
 
-        var unsafe *s = self._local(pre, at, "seq", st, n->iterable)
+        var *s = self._local(pre, at, "seq", st, n->iterable)
         self._header(s, n->iterable)
         self.synth.mark_extended(n->iterable)
 
-        var unsafe *data = self._slice_member(
+        var *data = self._slice_member(
             st,
             LangMembers::slice_data(self.sc->well_known->two_word()),
         )
 
-        var unsafe *len = self._slice_member(
+        var *len = self._slice_member(
             st,
             LangMembers::slice_count(self.sc->well_known->two_word()),
         )
 
-        var unsafe *p = self._local(
+        var *p = self._local(
             pre,
             at,
             "p",
@@ -950,7 +950,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self._slice_read(at, s, data, ptr),
         )
 
-        var unsafe *cnt = self._local(
+        var *cnt = self._local(
             pre,
             at,
             "n",
@@ -958,7 +958,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self._slice_read(at, s, len, self._usize()),
         )
 
-        var unsafe *k = self._local(
+        var *k = self._local(
             pre,
             at,
             "k",
@@ -997,8 +997,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // The generator the loop drives. A record's `op in` makes one from
         // the iterable; a Yield<T> value IS one (StmtTyping::_iter_classify
         // selects no op for it).
-        var it:     unsafe *VariableDecl = &null
-        var by_addr                      = false
+        var it:     *VariableDecl? = null
+        var by_addr                = false
         if n->iter_op == &null {
             var *src? = n->iterable
             if unwrap!(src)->is_lvalue() {
@@ -1025,7 +1025,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         } else {
             var recv: *Expr = unwrap!(n->iterable)
             if !recv->is_lvalue() {
-                var unsafe *tmp = self._local(
+                var *tmp = self._local(
                     pre,
                     at,
                     "seq",
@@ -1041,7 +1041,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             // no mutable pointer binder, StmtTyping::_binders_take_const):
             // C++ picks a member overload by the object's own cv, so the
             // call goes through a pointer to const.
-            var unsafe *opf = dyn_cast<FunctionDecl>(n->iter_op)
+            var *opf? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
             if opf != &null && opf->is_const() && !canon_has_const(self._referee(recv->type_)) {
                 var unsafe *ct = self.sc->types->qualified(
                     canon_unqual(self.tu.as_value(recv->type_)),
@@ -1078,12 +1078,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             self._header(it, recv)
         }
 
-        var unsafe *next_d = self._lang_member(
+        var *next_d = self._lang_member(
             WellKnownType::Yield,
             LangMembers::yield_step(self.sc->well_known->two_word()),
         )
 
-        var unsafe *cur_d = self._lang_member(
+        var *cur_d = self._lang_member(
             WellKnownType::Yield,
             LangMembers::yield_current(),
         )
@@ -1111,14 +1111,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             var unsafe *pe = self.tu.pointee(elem)
             if n->bindings.size() == 1 && self._binds_pointer(n->bindings.get(0)) {
                 var unsafe *b  = n->bindings.get(0)
-                var unsafe *vd = cast<VariableDecl>(b->decl)
+                var        *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = got
                 body.push(
-                    DeclStmt::create(
-                        self.ctx,
-                        b->range,
-                        unsafe (vd as unsafe *Decl),
-                    ),
+                    DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
                 )
             } else {
                 self._bind(n, unsafe &body, at, self._deref(got, pe), true)
@@ -1129,14 +1125,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             // A generator of pointers: `*x` is the pointer it yielded
             // (StmtTyping typed it so), never the address of its slot.
             var unsafe *b  = n->bindings.get(0)
-            var unsafe *vd = cast<VariableDecl>(b->decl)
+            var        *vd = cast<VariableDecl>(unwrap!(b->decl))
             vd->init = got
             body.push(
-                DeclStmt::create(
-                    self.ctx,
-                    b->range,
-                    unsafe (vd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
             )
         } else {
             // A generator's own value, made for this step: the binder
@@ -1169,11 +1161,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             )
         }
 
-        var unsafe *itv  = cast<VariableDecl>(n->cxx_it)
-        var unsafe *endv = cast<VariableDecl>(n->cxx_end)
+        var *itv  = cast<VariableDecl>(unwrap!(n->cxx_it))
+        var *endv = cast<VariableDecl>(unwrap!(n->cxx_end))
 
-        var        rng: unsafe *VariableDecl = &null
-        var unsafe *obj                      = self._referee(unwrap!(n->iterable)->type_)
+        var        rng: *VariableDecl? = null
+        var unsafe *obj                = self._referee(unwrap!(n->iterable)->type_)
         if unwrap!(n->iterable)->is_lvalue() {
             var *addr = UnaryOperatorExpr::create(
                 self.ctx,
@@ -1219,9 +1211,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             endv->type_,
         )
 
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (itv as unsafe *Decl)))
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (itv as *Decl)))
 
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (endv as unsafe *Decl)))
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (endv as *Decl)))
 
         var ops     = OperatorLowering(self.sc)
         var *cond?  = ops.transform_expr(n->cxx_cond)
@@ -1237,10 +1229,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
     /// The range object, read through `rng`: `*rng` for an lvalue's
     /// address, the local itself for a prvalue's copy.
-    priv fn _cxx_range_obj(self,
-                           at:  SourceRange,
-                           rng: unsafe *VariableDecl,
-                           obj: unsafe *Type) -> *Expr {
+    priv fn _cxx_range_obj(self, at: SourceRange, rng: *VariableDecl, obj: unsafe *Type) -> *Expr {
         var *use = self._use(rng, at)
         if isa<PointerType>(canon_unqual(rng->type_)) {
             return self._deref(use, obj)
@@ -1253,9 +1242,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     priv fn _cxx_call(self,
                       n:    *RangedForStmt,
                       at:   SourceRange,
-                      rng:  unsafe *VariableDecl,
+                      rng:  *VariableDecl,
                       obj:  unsafe *Type,
-                      f:    unsafe *Decl,
+                      f:    *Decl?,
                       inst: *InstanceEntry?,
                       ty:   unsafe *Type) -> *Expr {
         var *recv = self._cxx_range_obj(at, rng, obj)
@@ -1346,14 +1335,14 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             lt = self.sc->types->cxx_lref(rt)
         }
 
-        var unsafe *el = self._local(body, at, "e", lt, place)
+        var *el = self._local(body, at, "e", lt, place)
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
             if b == &null || b->is_discard {
                 continue
             }
 
-            var unsafe *fd = self.tu.tuple_field(t, i)
+            var *fd? = self.tu.tuple_field(t, i)
             if fd == &null {
                 kairo::std::ice_fail(
                     "IterLowering: tuple record with fewer fields than its arity",
@@ -1394,7 +1383,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         var forms = self.tu.fn_iter_yield_elems(
-            dyn_cast<FunctionDecl>(self.tu.pattern_of(n->iter_op)),
+            dyn_cast_if_present<FunctionDecl>(self.tu.pattern_of(n->iter_op)),
         )
 
         if forms.size() != elems.size() {
@@ -1403,13 +1392,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             )
         }
 
-        var unsafe *el = self._local(
-            body,
-            at,
-            "e",
-            self.sc->types->cxx_lref(t),
-            got,
-        )
+        var *el = self._local(body, at, "e", self.sc->types->cxx_lref(t), got)
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
@@ -1417,7 +1400,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 continue
             }
 
-            var unsafe *fd = self.tu.tuple_field(t, i)
+            var *fd? = self.tu.tuple_field(t, i)
             if fd == &null {
                 kairo::std::ice_fail(
                     "IterLowering: tuple record with fewer fields than its arity",
@@ -1439,14 +1422,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             if pe == &null {
                 self._bind_one(b, body, at, pi, true)
             } else if self._binds_pointer(b) {
-                var unsafe *vd = cast<VariableDecl>(b->decl)
+                var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = pi
                 body->push(
-                    DeclStmt::create(
-                        self.ctx,
-                        b->range,
-                        unsafe (vd as unsafe *Decl),
-                    ),
+                    DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
                 )
             } else {
                 self._bind_one(b, body, at, self._deref(pi, pe), true)
@@ -1470,7 +1449,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             )
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(b->decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
         if vd == &null {
             kairo::std::ice_fail("IterLowering: binder with no declaration")
         }
@@ -1497,7 +1476,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         } else if stable {
             vd->init = self.synth.addr_of(place)
         } else {
-            var unsafe *copy = self._local(
+            var *copy = self._local(
                 body,
                 at,
                 "v",
@@ -1510,9 +1489,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         vd->init = self.synth.binder_converted(vd, vd->init)
 
-        body->push(
-            DeclStmt::create(self.ctx, b->range, unsafe (vd as unsafe *Decl)),
-        )
+        body->push(DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)))
     }
 
     /// `place`, a value a generator yielded, as the initializer of a plain
@@ -1575,8 +1552,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// # lang-item members
 
     /// A member of a lang record by name, looked up in the pattern's scope.
-    priv fn _lang_member(self, k: WellKnownType, const name: string) -> unsafe *Decl {
-        var unsafe *m = self.tu.lang_member(k, name)
+    priv fn _lang_member(self, k: WellKnownType, const name: string) -> *Decl {
+        var *m? = self.tu.lang_member(k, name)
         if m == &null {
             kairo::std::ice_fail(
                 f"IterLowering: '{to_string(k)}' is unbound or has no member '{name}'; Lib/builtin and the lowering disagree",
@@ -1604,9 +1581,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                    at:         SourceRange,
                    const hint: string,
                    ty:         unsafe *Type,
-                   init:       *Expr?) -> unsafe *VariableDecl {
-        var unsafe *vd = self.synth.local(at, hint, ty, init)
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)))
+                   init:       *Expr?) -> *VariableDecl {
+        var *vd = self.synth.local(at, hint, ty, init)
+        pre->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
         return vd
     }
@@ -1615,7 +1592,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// can create a temporary, `vd` is marked for SequenceLowering to keep
     /// every one alive until the loop ends (VariableDecl::header_scope). A
     /// pure path, and a list of them, creates none.
-    priv fn _header(self, vd: unsafe *VariableDecl, src: *Expr?) {
+    priv fn _header(self, vd: *VariableDecl, src: *Expr?) {
         var *x? = self.tu.strip_parens(src)
         if x == &null || LowerSynth::pure(x) {
             return
@@ -1638,8 +1615,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         vd->header_scope = true
     }
 
-    priv fn _use(self, vd: unsafe *VariableDecl, at: SourceRange) -> *Expr {
-        return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+    priv fn _use(self, vd: *VariableDecl?, at: SourceRange) -> *Expr {
+        return self.synth.use_of(unwrap!(vd), at, Expr::ValueCategory::LValue)
     }
 
     priv fn _bool(self) -> unsafe *Type {

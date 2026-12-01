@@ -101,7 +101,7 @@ extend EmitIR {
     /// Everything else is qualified from its decl; an overload set here is
     /// an X gate failure.
     prot fn _name(self, n: *NamedIdentExpr) {
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d == &null && n->candidate_cell != &null {
             self._ice(
                 n->range,
@@ -160,7 +160,7 @@ extend EmitIR {
             return
         }
 
-        if self._is_local(d) || self._captures_global(self._closure, d) {
+        if self._is_local(unwrap!(d)) || self._captures_global(self._closure, d) {
             self._local_ref(d, n->name)
             return
         }
@@ -203,9 +203,9 @@ extend EmitIR {
     /// written. For a reference with no instance only: one with an instance
     /// is spelled from it (every argument, the deduced ones too).
     prot fn _written_args_str(self,
-                              d:  unsafe *Decl,
+                              d:  *Decl?,
                               gl: unsafe *FrozenList<ChainType::GenericArg>) -> string {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null || f->generic_params.size() == 0 || gl == &null || gl->size() == 0 {
             return ""
         }
@@ -242,12 +242,12 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *mf = dyn_cast<FunctionDecl>(st->resolved_decl)
+        var *mf? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
         if mf != &null && (mf->abi == AbiKind::Virtual || mf->abi == AbiKind::Override) {
             return ""
         }
 
-        if mf == &null && !isa<FieldDecl>(st->resolved_decl) {
+        if mf == &null && !isa_and_present<FieldDecl>(st->resolved_decl) {
             return ""
         }
 
@@ -256,13 +256,13 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *cls = Speller::rep(dc->dc_owner)
-        var unsafe *b   = Speller::mixin_bound(cls)
+        var        *cls? = Speller::rep(dc->dc_owner)
+        var unsafe *b    = Speller::mixin_bound(cls)
         if b == &null {
             return ""
         }
 
-        var *mdc? = st->resolved_decl->semantic_dc
+        var *mdc? = unwrap!(st->resolved_decl)->semantic_dc
         if mdc == &null || !mdc->is_type_scope() || mdc->dc_owner == &null {
             return ""
         }
@@ -364,7 +364,7 @@ extend EmitIR {
                     self._witness_member(
                         st->witness_iface,
                         st->witness_self,
-                        cast<FunctionDecl>(st->resolved_decl),
+                        cast<FunctionDecl>(unwrap!(st->resolved_decl)),
                         wa,
                     ),
                 )
@@ -478,7 +478,7 @@ extend EmitIR {
                 // A generic `op as -> T` called through an instance: the
                 // target OperatorLowering bound (the template's `operator T`
                 // has no T here).
-                var unsafe *ocf = dyn_cast<FunctionDecl>(st->resolved_decl)
+                var *ocf? = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
                 if ocf != &null
                     && ocf->is_operator
                     && ocf->op_token.size() > 0
@@ -675,9 +675,9 @@ extend EmitIR {
             var *ni? = dyn_cast_if_present<NamedIdentExpr>(n->base)
             if ni != &null
                 && ni->resolved_decl != &null
-                && isa<GenericParamDecl>(ni->resolved_decl) {
+                && isa_and_present<GenericParamDecl>(ni->resolved_decl) {
                 return cast<GenericParamDecl>(
-                    ni->resolved_decl,
+                    unwrap!(ni->resolved_decl),
                 )->kind_bound == GenericParamKindBound::Duck
             }
 
@@ -796,8 +796,8 @@ extend EmitIR {
     /// `d` is a local with no type of its own, deduced from a duck chain:
     /// emitted `auto`, so what it holds is the instance's (as a name base,
     /// `tail->next`, or as the head step of a chain the parser left baseless).
-    priv fn _duck_local(self, d: unsafe *Decl) -> bool {
-        var unsafe *vd = dyn_cast<VariableDecl>(d)
+    priv fn _duck_local(self, d: *Decl?) -> bool {
+        var *vd? = dyn_cast_if_present<VariableDecl>(d)
         if vd == &null {
             return false
         }
@@ -863,7 +863,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *gp = gps[g->param_index as usize]
+        var *gp = gps[g->param_index as usize]
         return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
     }
 

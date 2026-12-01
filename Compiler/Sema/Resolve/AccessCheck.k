@@ -100,6 +100,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -150,9 +151,9 @@ import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 /// class that wrote the edge.
 pub class DerivesStep {
     pub var edge:   unsafe *InheritEdge = &null
-    pub var holder: unsafe *Decl        = &null
+    pub var holder: *Decl?              = null
     fn DerivesStep(self) { }
-    fn DerivesStep(self, edge: unsafe *InheritEdge, holder: unsafe *Decl) {
+    fn DerivesStep(self, edge: unsafe *InheritEdge, holder: *Decl) {
         self.edge   = edge
         self.holder = holder
     }
@@ -163,9 +164,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv var _tu: TypeUtil
     /// The functions being walked, innermost last: their classes are the
     /// use site's (a method's own class, a subclass for `prot`).
-    priv var _fns: [unsafe *FunctionDecl]
+    priv var _fns: [*FunctionDecl]
     /// The records being walked lexically: a field default is in its class.
-    priv var _recs: [unsafe *Decl]
+    priv var _recs: [*Decl]
     /// refuses(): a refusal is recorded, not reported.
     priv var _quiet:   bool = false
     priv var _refused: bool = false
@@ -179,7 +180,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// earlier redeclaration wrote, else the default of where it is
     /// declared. For tooling that records it (the language server's
     /// declaration tables).
-    pub fn visibility_of(self, d: unsafe *Decl) -> VisibilityKind {
+    pub fn visibility_of(self, d: *Decl?) -> VisibilityKind {
         if d == &null {
             return VisibilityKind::Public
         }
@@ -193,7 +194,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// that offers names before they are written (the language server's
     /// completion list): what it offers is then what this pass admits, by
     /// this pass's own rule.
-    pub fn refuses(self, d: unsafe *Decl, through: unsafe *Type, f: unsafe *FunctionDecl) -> bool {
+    pub fn refuses(self, d: *Decl, through: unsafe *Type, f: *FunctionDecl?) -> bool {
         var fns = self._fns.copy()
         self._fns.clear()
         if f != &null {
@@ -215,9 +216,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// # where the use is
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         self._fns.push(n)
-        var unsafe *r = RecursiveASTVisitor<AccessCheck>::traverse_function_decl(
+        var *r = RecursiveASTVisitor<AccessCheck>::traverse_function_decl(
             self,
             n,
         )
@@ -226,34 +227,25 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return r
     }
 
-    fn traverse_class_decl(self, n: unsafe *ClassDecl) -> unsafe *ClassDecl {
+    fn traverse_class_decl(self, n: *ClassDecl) -> *ClassDecl {
         self._recs.push(n)
-        var unsafe *r = RecursiveASTVisitor<AccessCheck>::traverse_class_decl(
-            self,
-            n,
-        )
+        var *r = RecursiveASTVisitor<AccessCheck>::traverse_class_decl(self, n)
 
         self._recs.pop()
         return r
     }
 
-    fn traverse_struct_decl(self, n: unsafe *StructDecl) -> unsafe *StructDecl {
+    fn traverse_struct_decl(self, n: *StructDecl) -> *StructDecl {
         self._recs.push(n)
-        var unsafe *r = RecursiveASTVisitor<AccessCheck>::traverse_struct_decl(
-            self,
-            n,
-        )
+        var *r = RecursiveASTVisitor<AccessCheck>::traverse_struct_decl(self, n)
 
         self._recs.pop()
         return r
     }
 
-    fn traverse_union_decl(self, n: unsafe *UnionDecl) -> unsafe *UnionDecl {
+    fn traverse_union_decl(self, n: *UnionDecl) -> *UnionDecl {
         self._recs.push(n)
-        var unsafe *r = RecursiveASTVisitor<AccessCheck>::traverse_union_decl(
-            self,
-            n,
-        )
+        var *r = RecursiveASTVisitor<AccessCheck>::traverse_union_decl(self, n)
 
         self._recs.pop()
         return r
@@ -267,29 +259,29 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// only what its own file may (extends.mdx: an `extend ... impl` in the
     /// interface's file cannot read the type's private members); its scope
     /// struct is not among the target's C++ friends either.
-    priv fn _use_classes(self) -> [unsafe *Decl] {
-        var out: [unsafe *Decl]
+    priv fn _use_classes(self) -> [*Decl] {
+        var out: [*Decl]
         for var i: usize = 0; i < self._recs.size(); ++i {
-            out.push(self._rep(self._recs[i]))
+            out.push(unwrap!(self._rep(self._recs[i])))
         }
 
         if self._fns.size() == 0 {
             return out
         }
 
-        var unsafe *f         = self._fns[self._fns.size() - 1]
-        var        *dc?       = f->semantic_dc
-        var        depth: u32 = 0
+        var *f         = self._fns[self._fns.size() - 1]
+        var *dc?       = f->semantic_dc
+        var depth: u32 = 0
         while dc != &null && depth < 64 {
             depth += 1
             if dc->dc_kind == DeclContextKind::Extension {
-                var unsafe *ext = dyn_cast<ExtensionDecl>(dc->owner_decl())
+                var *ext? = dyn_cast_if_present<ExtensionDecl>(dc->owner_decl())
                 if ext != &null && ext->target != &null && ext->target->canonical != &null {
-                    var unsafe *rd = self._tu.record_decl(
+                    var *rd? = self._tu.record_decl(
                         canon_unqual(ext->target->canonical),
                     )
 
-                    var unsafe *tgt = if (rd != &null) => (self._rep(rd)) else => &null
+                    var *tgt? = if (rd != &null) => (self._rep(rd)) else => &null
                     if tgt != &null
                         && NameLookup::tu_of(dc) == NameLookup::tu_of(
                             NameLookup::context_of(tgt),
@@ -298,7 +290,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                     }
                 }
             } else if dc->is_type_scope() && dc->owner_decl() != &null {
-                out.push(self._rep(dc->owner_decl()))
+                out.push(unwrap!(self._rep(dc->owner_decl())))
             }
 
             dc = dc->dc_parent
@@ -307,7 +299,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return out
     }
 
-    priv fn _rep(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _rep(self, d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
@@ -331,7 +323,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             }
 
             var through: unsafe *Type = &null
-            var via:     unsafe *Decl = &null
+            var via:     *Decl?       = null
             if i == 0 {
                 through = self._chain_head_type(n->base)
                 via     = self._head_record(n->base)
@@ -368,7 +360,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// The record a chain's head names when the head is a type
     /// (`Der::make()`, `Der::LIMIT`); null for a value head.
-    priv fn _head_record(self, e: *Expr?) -> unsafe *Decl {
+    priv fn _head_record(self, e: *Expr?) -> *Decl? {
         var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
         if id == &null {
             return &null
@@ -380,7 +372,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// The record `d` names as a type, as a pattern representative: a
     /// class itself, or the class an alias stands for. Null for every other
     /// declaration, so a value step (a field, a variable) names none.
-    priv fn _named_record(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _named_record(self, d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
@@ -389,14 +381,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return self._rep(d)
         }
 
-        var unsafe *ta = dyn_cast<TypeAliasDecl>(d)
+        var *ta? = dyn_cast<TypeAliasDecl>(d)
         if ta == &null || ta->aliased == &null || ta->aliased->canonical == &null {
             return &null
         }
 
-        var unsafe *rd = self._tu.record_decl(
-            canon_unqual(ta->aliased->canonical),
-        )
+        var *rd? = self._tu.record_decl(canon_unqual(ta->aliased->canonical))
 
         if rd == &null || !isa<ClassDecl>(rd) {
             return &null
@@ -492,7 +482,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return true
         }
 
-        self._check(unsafe (it->second as unsafe *Decl), n->range, n->type_)
+        self._check(unsafe (it->second as *Decl), n->range, n->type_)
         return true
     }
 
@@ -505,12 +495,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return true
         }
 
-        var unsafe *rd = self._tu.record_decl(canon_unqual(n->type_))
+        var *rd? = self._tu.record_decl(canon_unqual(n->type_))
         if rd == &null {
             return true
         }
 
-        var unsafe *body = self.sc->record_body(canon_unqual(n->type_))
+        var *body? = self.sc->record_body(canon_unqual(n->type_))
         if body == &null {
             body = decl_pattern(rd)
         }
@@ -529,12 +519,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
             var want = self.sc->ctx->get_spelling(fi->name)
             for var j: usize = 0; j < fields.size(); ++j {
-                var unsafe *f = fields[j]
+                var *f = fields[j]
                 if f == &null || fctx->get_spelling(f->name) != want {
                     continue
                 }
 
-                self._check(unsafe (f as unsafe *Decl), fi->range, &null)
+                self._check(unsafe (f as *Decl), fi->range, &null)
                 break
             }
         }
@@ -554,7 +544,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             var unsafe *s0 = n->segments.get(0)
             if s0 != &null
                 && s0->resolved_decl != &null
-                && self._owner(s0->resolved_decl) == &null {
+                && self._owner(unwrap!(s0->resolved_decl)) == &null {
                 self._check(s0->resolved_decl, s0->range, &null)
             }
         }
@@ -566,10 +556,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             }
 
             var unsafe *prev = n->segments.get(i - 1)
-            var unsafe *via = if (prev != &null) => (self._named_record(
-                                  prev->resolved_decl,
-                              ))
-                              else => &null
+            var *via? = if (prev != &null) => (self._named_record(
+                            prev->resolved_decl,
+                        ))
+                        else => &null
             self._check(seg->resolved_decl, seg->range, &null, false, via)
         }
 
@@ -587,17 +577,17 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// only: a path through a type reaches no object, so the `prot`
     /// own-object rule never reads it.
     priv fn _check(self,
-                   d_in:         unsafe *Decl,
+                   d_in:         *Decl?,
                    at:           SourceRange,
                    through:      unsafe *Type,
                    construction: bool = false,
-                   via:          unsafe *Decl = &null) {
-        var unsafe *d = d_in
+                   via:          *Decl? = null) {
+        var *d? = d_in
         if d == &null || d->is_implicit || d->is_poisoned() || decl_is_imported(d) {
             return
         }
 
-        var unsafe *owner = self._owner(d)
+        var *owner? = self._owner(d)
         if owner == &null {
             self._check_top(d, at)
             return
@@ -635,8 +625,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// object that is not of its own class; 3 a subclass builds a
     /// standalone object through a `prot` constructor.
     priv fn _may_see(self,
-                     d:            unsafe *Decl,
-                     owner:        unsafe *Decl,
+                     d:            *Decl,
+                     owner:        *Decl,
                      v:            VisibilityKind,
                      through:      unsafe *Type,
                      construction: bool) -> u8 {
@@ -664,7 +654,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         var why: u8 = 1
         for var i: usize = 0; i < users.size(); ++i {
-            var seen: [unsafe *Decl]
+            var seen: [*Decl]
             if !self._derives(users[i], owner, unsafe &seen, 0) {
                 continue
             }
@@ -694,15 +684,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// lets it reach a protected member by: a static member, a nested type
     /// or a constructor named by `::` need no object; an instance member
     /// needs one whose class is `user` or derives from it.
-    priv fn _prot_object_ok(self,
-                            d:       unsafe *Decl,
-                            user:    unsafe *Decl,
-                            through: unsafe *Type) -> bool {
+    priv fn _prot_object_ok(self, d: *Decl, user: *Decl, through: unsafe *Type) -> bool {
         if through == &null || !self._is_instance_member(d) {
             return true
         }
 
-        var unsafe *rd = self._tu.record_decl(
+        var *rd? = self._tu.record_decl(
             canon_unqual(self._tu.as_value(self._strip(through))),
         )
 
@@ -710,29 +697,29 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return true
         }
 
-        var unsafe *from = self._rep(rd)
+        var *from? = self._rep(rd)
         if from == &null || from == user {
             return true
         }
 
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         return self._derives(from, user, unsafe &seen, 0)
     }
 
-    priv fn _is_instance_member(self, d: unsafe *Decl) -> bool {
+    priv fn _is_instance_member(self, d: *Decl) -> bool {
         if isa<FieldDecl>(d) {
             return !cast<FieldDecl>(d)->is_static()
         }
 
         if isa<FunctionDecl>(d) {
-            var unsafe *f = cast<FunctionDecl>(d)
+            var *f = cast<FunctionDecl>(d)
             return f->is_method() && !self._is_ctor(d)
         }
 
         return false
     }
 
-    priv fn _is_ctor(self, d: unsafe *Decl) -> bool {
+    priv fn _is_ctor(self, d: *Decl) -> bool {
         if (!isa<FunctionDecl>(d)) || cast<FunctionDecl>(d)->is_operator {
             return false
         }
@@ -745,24 +732,24 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// The record (or extension target) `d` is a member of, as a pattern
     /// representative; null for anything that is not a member.
-    priv fn _owner(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _owner(self, d: *Decl) -> *Decl? {
         if d->semantic_dc == &null {
             return &null
         }
 
-        var        *dc? = d->semantic_dc
-        var unsafe *od  = unwrap!(dc)->owner_decl()
+        var *dc? = d->semantic_dc
+        var *od? = unwrap!(dc)->owner_decl()
         if od == &null {
             return &null
         }
 
         if unwrap!(dc)->dc_kind == DeclContextKind::Extension {
-            var unsafe *ext = dyn_cast<ExtensionDecl>(od)
+            var *ext? = dyn_cast<ExtensionDecl>(od)
             if ext == &null || ext->target == &null || ext->target->canonical == &null {
                 return &null
             }
 
-            var unsafe *rd = self._tu.record_decl(
+            var *rd? = self._tu.record_decl(
                 canon_unqual(ext->target->canonical),
             )
 
@@ -783,7 +770,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// `d`'s own visibility, the default applied (AST/VisibilityFacts.k):
     /// `priv`, or `prot` in a module; under the old rule a class's
     /// variables `priv` and everything else `pub`.
-    priv fn _effective(self, d: unsafe *Decl, owner: unsafe *Decl) -> VisibilityKind {
+    priv fn _effective(self, d: *Decl, owner: *Decl?) -> VisibilityKind {
         var v = self._written(d)
         if v != VisibilityKind::None {
             return v
@@ -794,8 +781,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     /// The keyword `d`'s redeclaration chain wrote, or None.
-    priv fn _written(self, d: unsafe *Decl) -> VisibilityKind {
-        return visibility_decl(d)->visibility
+    priv fn _written(self, d: *Decl) -> VisibilityKind {
+        return unwrap!(visibility_decl(d))->visibility
     }
 
     /// # top-level declarations
@@ -804,8 +791,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// a `module` block in it), reached from another file: through a module
     /// (`geo::area`), or by a bare type name an import folded. `priv` is
     /// its file's, `prot` its module's.
-    priv fn _check_top(self, d_in: unsafe *Decl, at: SourceRange) {
-        var unsafe *d = self._rep(d_in)
+    priv fn _check_top(self, d_in: *Decl, at: SourceRange) {
+        var *d? = self._rep(d_in)
         if d == &null {
             d = d_in
         }
@@ -918,7 +905,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// The file `d`'s visibility is relative to: its class's, read off the
     /// pattern (an instance's members are minted wherever it is used), or
     /// an extension's own.
-    priv fn _home(self, d: unsafe *Decl, owner: unsafe *Decl) -> *TranslationUnit? {
+    priv fn _home(self, d: *Decl, owner: *Decl) -> *TranslationUnit? {
         var *dc? = d->semantic_dc
         if unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return NameLookup::tu_of(dc)
@@ -928,11 +915,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     /// `d` reaches `base` through `derives` edges, by pattern entity.
-    priv fn _derives(self,
-                     d:     unsafe *Decl,
-                     base:  unsafe *Decl,
-                     seen:  unsafe *[unsafe *Decl],
-                     depth: u32) -> bool {
+    priv fn _derives(self, d: *Decl?, base: *Decl?, seen: unsafe *[*Decl], depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
         }
@@ -944,9 +927,9 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         seen->push(d)
-        var unsafe *cd = cast<ClassDecl>(d)
+        var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *bd = self._edge_rep(cd->derives_list.get(i))
+            var *bd? = self._edge_rep(cd->derives_list.get(i))
             if bd == &null {
                 continue
             }
@@ -963,7 +946,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return false
     }
 
-    priv fn _edge_rep(self, e: unsafe *InheritEdge) -> unsafe *Decl {
+    priv fn _edge_rep(self, e: unsafe *InheritEdge) -> *Decl? {
         if e == &null || e->base == &null || e->base->canonical == &null {
             return &null
         }
@@ -988,14 +971,14 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// `through` is a value of, or `via` for a member named through a
     /// type (a static, a nested type, an enumerator): one rule for both.
     priv fn _check_edges(self,
-                         d:       unsafe *Decl,
-                         owner:   unsafe *Decl,
+                         d:       *Decl,
+                         owner:   *Decl,
                          at:      SourceRange,
                          through: unsafe *Type,
-                         via:     unsafe *Decl) {
-        var unsafe *from = via
+                         via:     *Decl?) {
+        var *from? = via
         if through != &null {
-            var unsafe *rd = self._tu.record_decl(
+            var *rd? = self._tu.record_decl(
                 canon_unqual(self._tu.as_value(self._strip(through))),
             )
 
@@ -1008,7 +991,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return
         }
 
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         var path: [DerivesStep]
         if !self._path(from, owner, unsafe &path, unsafe &seen, 0) {
             return
@@ -1023,16 +1006,16 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 continue
             }
 
-            var unsafe *holder = path[i].holder
-            var        users   = self._use_classes()
-            var *htu? = NameLookup::tu_of(NameLookup::context_of(holder))
+            var *holder? = path[i].holder
+            var users    = self._use_classes()
+            var *htu?    = NameLookup::tu_of(NameLookup::context_of(holder))
             var ok = htu == self.sc->tu || ev == prot_edge && same_module(htu, self.sc->tu)
             for var k: usize = 0; k < users.size() && !ok; ++k {
                 if users[k] == holder {
                     ok = true
                 }
 
-                var s2: [unsafe *Decl]
+                var s2: [*Decl]
                 if ev == prot_edge && self._derives(users[k], holder, unsafe &s2, 0) {
                     ok = true
                 }
@@ -1092,10 +1075,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// One `derives` path from `d` up to `base`: the edges, and for each
     /// the class that wrote it.
     priv fn _path(self,
-                  d:     unsafe *Decl,
-                  base:  unsafe *Decl,
+                  d:     *Decl?,
+                  base:  *Decl,
                   path:  unsafe *[DerivesStep],
-                  seen:  unsafe *[unsafe *Decl],
+                  seen:  unsafe *[*Decl],
                   depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
             return false
@@ -1108,15 +1091,15 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         seen->push(d)
-        var unsafe *cd = cast<ClassDecl>(d)
+        var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e  = cd->derives_list.get(i)
-            var unsafe *bd = self._edge_rep(e)
+            var unsafe *e   = cd->derives_list.get(i)
+            var        *bd? = self._edge_rep(e)
             if bd == &null {
                 continue
             }
 
-            path->push(DerivesStep(e, d))
+            path->push(DerivesStep(e, unwrap!(d)))
             if bd == base {
                 return true
             }
@@ -1124,7 +1107,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             // Through a base that is a type parameter, a member an argument
             // declares (a class deriving the bound) is reached by the same
             // edge as the bound's own.
-            var below: [unsafe *Decl]
+            var below: [*Decl]
             if self._tu.param_edge(e) != &null && self._derives(base, bd, unsafe &below, 0) {
                 return true
             }
@@ -1141,11 +1124,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// # the diagnostic
 
-    priv fn _report(self,
-                    d:     unsafe *Decl,
-                    owner: unsafe *Decl,
-                    v:     VisibilityKind,
-                    at:    SourceRange) {
+    priv fn _report(self, d: *Decl, owner: *Decl, v: VisibilityKind, at: SourceRange) {
         if self._quiet {
             self._refused = true
             return
@@ -1164,7 +1143,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         b.first(at, "not accessible here")
         // The declaration a keyword is, or would be, written on: the
         // in-class one for a member defined out of line.
-        var unsafe *r = visibility_decl(d)
+        var *r? = visibility_decl(d)
 
         var *home?    = self._home(d, owner)
         var in_module = !tu_module_dir(home).is_empty()
@@ -1176,7 +1155,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             }
         }
 
-        var written = r->visibility_range()
+        var written = unwrap!(r)->visibility_range()
         var tok_r   = self._name_range(r)
         if written.is_valid() {
             b.note(
@@ -1191,7 +1170,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             var *odc? = d->semantic_dc
             var class_var = odc != &null
                 && odc->owner_decl() != &null
-                && isa<ClassDecl>(odc->owner_decl())
+                && isa_and_present<ClassDecl>(odc->owner_decl())
                 && (isa<FieldDecl>(d) || isa<VariableDecl>(d))
             var dflt = "a variable of a class is 'priv' unless marked"
             if !class_var || in_module {
@@ -1204,7 +1183,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 tok_r.start,
                 f"'{nm}' is {word} by default ({dflt}): {why}",
             )->child_first(tok_r)
-            b.insert(r->range.start, "pub ", f"make '{nm}' public")
+            b.insert(unwrap!(r)->range.start, "pub ", f"make '{nm}' public")
         }
 
         self._extension_note(&b, v, home, owner, nm, on)
@@ -1214,7 +1193,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// The `extend` block the use site's innermost function is a member
     /// of, or null when the use is not in one.
-    priv fn _use_extension(self) -> unsafe *ExtensionDecl {
+    priv fn _use_extension(self) -> *ExtensionDecl? {
         if self._fns.size() == 0 {
             return &null
         }
@@ -1224,7 +1203,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         while dc != &null && depth < 64 {
             depth += 1
             if dc->dc_kind == DeclContextKind::Extension {
-                return dyn_cast<ExtensionDecl>(dc->owner_decl())
+                return dyn_cast_if_present<ExtensionDecl>(dc->owner_decl())
             }
 
             dc = dc->dc_parent
@@ -1243,24 +1222,22 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                             b:        *DiagBuilder,
                             v:        VisibilityKind,
                             home:     *TranslationUnit?,
-                            owner:    unsafe *Decl,
+                            owner:    *Decl,
                             const nm: string,
                             const on: string) {
         if v != VisibilityKind::Protected {
             return
         }
 
-        var unsafe *ext = self._use_extension()
+        var *ext? = self._use_extension()
         if ext == &null || ext->target == &null || ext->target->canonical == &null {
             return
         }
 
-        var unsafe *rd = self._tu.record_decl(
-            canon_unqual(ext->target->canonical),
-        )
+        var *rd? = self._tu.record_decl(canon_unqual(ext->target->canonical))
 
-        var unsafe *tgt = if (rd != &null) => (self._rep(rd)) else => &null
-        var seen: [unsafe *Decl]
+        var *tgt?         = if (rd != &null) => (self._rep(rd)) else => &null
+        var seen: [*Decl]
         if tgt == &null || tgt == owner || !self._derives(tgt, owner, unsafe &seen, 0) {
             return
         }
@@ -1281,8 +1258,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// A subclass reached an instance `prot` member through an object that
     /// is not of its own kind (`b->hits` with `b: *Base`, or a sibling).
     priv fn _report_prot_object(self,
-                                d:       unsafe *Decl,
-                                owner:   unsafe *Decl,
+                                d:       *Decl,
+                                owner:   *Decl,
                                 at:      SourceRange,
                                 through: unsafe *Type) {
         if self._quiet {
@@ -1297,7 +1274,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var un    = "the class it is used in"
         var users = self._use_classes()
         for var i: usize = 0; i < users.size(); ++i {
-            var seen: [unsafe *Decl]
+            var seen: [*Decl]
             if self._derives(users[i], owner, unsafe &seen, 0) {
                 un = f"'{self._tu.decl_name(users[i])}'"
                 break
@@ -1311,19 +1288,19 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         )
 
         b.first(at, "not accessible through this object")
-        var unsafe *r    = visibility_decl(d)
-        var        tok_r = self._name_range(r)
+        var *r?   = visibility_decl(d)
+        var tok_r = self._name_range(r)
         b.note(
             DiagCode(DiagID::SC242N),
             tok_r.start,
             f"'{nm}' is protected: outside the file that declares '{on}', a class deriving from it reaches it only through an object of its own class (as C++ does, [class.protected])",
         )->child_first(tok_r)
-        self._pub_fix(&b, r, nm)
+        self._pub_fix(&b, unwrap!(r), nm)
         b.emit()
     }
 
     /// A subclass built a standalone object through a `prot` constructor.
-    priv fn _report_prot_ctor(self, d: unsafe *Decl, owner: unsafe *Decl, at: SourceRange) {
+    priv fn _report_prot_ctor(self, d: *Decl, owner: *Decl, at: SourceRange) {
         if self._quiet {
             self._refused = true
             return
@@ -1337,19 +1314,19 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         )
 
         b.first(at, "not accessible here")
-        var unsafe *r    = visibility_decl(d)
-        var        tok_r = self._name_range(r)
+        var *r?   = visibility_decl(d)
+        var tok_r = self._name_range(r)
         b.note(
             DiagCode(DiagID::SC242N),
             tok_r.start,
             f"declared protected here: outside the file that declares '{on}', a subclass calls it only as '{on}::{on}(self, ...)' at the start of its own constructor",
         )->child_first(tok_r)
-        self._pub_fix(&b, r, on)
+        self._pub_fix(&b, unwrap!(r), on)
         b.emit()
     }
 
     /// The fix-it every refusal offers: make the member `pub`.
-    priv fn _pub_fix(self, b: *DiagBuilder, r: unsafe *Decl, const nm: string) {
+    priv fn _pub_fix(self, b: *DiagBuilder, r: *Decl, const nm: string) {
         var written = r->visibility_range()
         if written.is_valid() {
             b->fix(written, "pub", f"make '{nm}' public")
@@ -1358,7 +1335,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
     }
 
-    priv fn _kind_word(self, d: unsafe *Decl) -> string {
+    priv fn _kind_word(self, d: *Decl) -> string {
         if isa<FieldDecl>(d) {
             return if (cast<FieldDecl>(d)->is_static()) => ("static member") else => "field"
         }
@@ -1384,8 +1361,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// A member's name as the user wrote it: `op +` for an operator, whose
     /// name token is not an identifier.
-    priv fn _name(self, d: unsafe *Decl) -> string {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    priv fn _name(self, d: *Decl) -> string {
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || !f->is_operator {
             return self._tu.decl_name(d)
         }
@@ -1400,8 +1377,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     /// Where a member's name is written, for the note: an operator's symbol.
-    priv fn _name_range(self, d: unsafe *Decl) -> SourceRange {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    priv fn _name_range(self, d: *Decl?) -> SourceRange {
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f != &null && f->is_operator && f->op_token.size() > 0 {
             return f->op_token[0].range
         }

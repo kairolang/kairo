@@ -33,6 +33,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
@@ -110,7 +111,7 @@ pub fn setter_store_target(asn: *AssignOperatorExpr?) -> *SubscriptExpr? {
         return &null
     }
 
-    var unsafe *f = dyn_cast<FunctionDecl>(s->resolved_op)
+    var *f? = dyn_cast_if_present<FunctionDecl>(s->resolved_op)
     if f == &null || !OperatorFacts::is_subscript_setter(f) {
         return &null
     }
@@ -149,7 +150,7 @@ extend CalleeOpt impl FlagBit<u8> {
 /// null, for an unbound name, and for a callee that is neither (a call
 /// through a value). Of `opts` only CandidateCell and StepName apply.
 pub fn callee_expr_decl(callee: *Expr,
-                        opts:   FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> unsafe *Decl {
+                        opts:   FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> *Decl? {
     var *c? = strip_parens(callee)
     if c == &null {
         return &null
@@ -190,14 +191,14 @@ pub fn callee_expr_decl(callee: *Expr,
 /// record, for a construction read without CtorDecl); a caller that wants
 /// a function casts.
 pub fn callee_decl(call: *CallExpr?,
-                   opts: FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> unsafe *Decl {
+                   opts: FlagSet<CalleeOpt, u8> = FlagSet<CalleeOpt, u8>()) -> *Decl? {
     if call == &null {
         return &null
     }
 
     if opts.has(CalleeOpt::CtorDecl)
         && call->ctor_decl != &null
-        && isa<FunctionDecl>(call->ctor_decl) {
+        && isa_and_present<FunctionDecl>(call->ctor_decl) {
         return call->ctor_decl
     }
 

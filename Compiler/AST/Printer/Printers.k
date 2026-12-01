@@ -86,11 +86,11 @@ pub class StmtPrinter {
 }
 
 pub class DeclPrinter {
-    static fn print(decl: unsafe *Decl, ctx: *ASTContext) -> string {
+    static fn print(decl: *Decl, ctx: *ASTContext) -> string {
         return DeclPrinter::print(decl, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(decl: unsafe *Decl, ctx: *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(decl: *Decl, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_decl(decl, true)

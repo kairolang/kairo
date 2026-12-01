@@ -138,7 +138,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     pub var  sc:     *SemaContext
     priv var _synth: LowerSynth
     priv var _tu:    TypeUtil
-    priv var _scope: unsafe *Decl = &null ///< alloc.k's ObjectArenaScope.
+    priv var _scope: *Decl?       = null ///< alloc.k's ObjectArenaScope.
     /// Function bodies are walked for records declared in them only in a
     /// file that writes the attribute: no other file can declare one there.
     priv var _deep: bool = false
@@ -164,7 +164,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         RecursiveASTVisitor<ScopedArenaMethods>::run(self, self.sc->tu)
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         if !self._deep {
             return n
         }
@@ -176,7 +176,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if !n->is_poisoned() && !decl_is_instance(d) {
             self._methods(d, n->methods, false)
         }
@@ -185,7 +185,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if !n->is_poisoned() && !decl_is_instance(d) {
             self._methods(d, n->methods, false)
         }
@@ -217,17 +217,14 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     /// when `in_ext`) with the arena's guard, when `rec` has
     /// the arena fields. A method declared in the body and defined out of
     /// line is guarded at its definition.
-    priv fn _methods(self,
-                     rec:     unsafe *Decl,
-                     methods: FrozenList<unsafe *FunctionDecl>,
-                     in_ext:  bool) {
-        var unsafe *first = ScopedAllocatorExpand::arena_field(
+    priv fn _methods(self, rec: *Decl?, methods: FrozenList<*FunctionDecl>, in_ext: bool) {
+        var *first? = ScopedAllocatorExpand::arena_field(
             self.sc->well_known,
             rec,
             false,
         )
 
-        var unsafe *last = ScopedAllocatorExpand::arena_field(
+        var *last? = ScopedAllocatorExpand::arena_field(
             self.sc->well_known,
             rec,
             true,
@@ -243,13 +240,13 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null {
                 continue
             }
 
             if !m->has_body() {
-                m = m->definition()
+                m = unsafe (m->definition() as *FunctionDecl)
             }
 
             if m != &null && !m->is_poisoned() {
@@ -260,7 +257,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
     /// The A of `ObjectArena<A>`: the record's type node, resolved in the
     /// record's scope.
-    priv fn _allocator(self, first: unsafe *FieldDecl) -> unsafe *Type {
+    priv fn _allocator(self, first: *FieldDecl) -> unsafe *Type {
         var unsafe *ct = dyn_cast<ChainType>(first->type_)
         if ct == &null || ct->segments.size() != 1 {
             return &null
@@ -280,10 +277,10 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     priv fn _method(self,
-                    rec:    unsafe *Decl,
-                    f:      unsafe *FunctionDecl,
-                    first:  unsafe *FieldDecl,
-                    last:   unsafe *FieldDecl,
+                    rec:    *Decl?,
+                    f:      *FunctionDecl,
+                    first:  *FieldDecl,
+                    last:   *FieldDecl,
                     a:      unsafe *Type,
                     in_ext: bool) {
         if !f->is_method() {
@@ -347,10 +344,10 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             ScopedAllocatorExpand::expr_body_to_block(self.sc, f)
         }
 
-        var unsafe *self_p         = f->params[0]
-        var        stmts:  [*Stmt]
+        var *self_p         = f->params[0]
+        var stmts:  [*Stmt]
         if f->transfer == TransferKind::Move && f->params.size() >= 2 {
-            var unsafe *other = f->params[1]
+            var *other = f->params[1]
             stmts.push(
                 self._take(
                     at,
@@ -384,7 +381,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                 continue
             }
 
-            var unsafe *vd = cast<VariableDecl>(ds->decl)
+            var *vd = cast<VariableDecl>(ds->decl)
             if !vd->is_implicit || vd->init == &null || !isa_and_present<CallExpr>(vd->init) {
                 continue
             }
@@ -403,11 +400,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
     /// The attribute's name and `msg`, about method `f` of record `rec`, at
     /// the method's name, with a note at the attribute.
-    priv fn _report(self,
-                    id:        DiagID,
-                    f:         unsafe *FunctionDecl,
-                    rec:       unsafe *Decl,
-                    const msg: string) {
+    priv fn _report(self, id: DiagID, f: *FunctionDecl, rec: *Decl?, const msg: string) {
         var an   = LangAttrs::quoted(LangAttrs::set_scoped_allocator())
         var note = if (id == DiagID::SC116E) => (DiagID::SC116N) else => DiagID::SC366N
         var b    = self.sc->diag->report(id, f->name.range.start, an + msg)
@@ -421,39 +414,39 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     /// Where the attribute is written: the arena field carries its range.
-    priv fn _attr_range(self, rec: unsafe *Decl) -> SourceRange {
-        return ScopedAllocatorExpand::arena_field(
+    priv fn _attr_range(self, rec: *Decl?) -> SourceRange {
+        return unwrap!(ScopedAllocatorExpand::arena_field(
             self.sc->well_known,
             rec,
             false,
-        )->range
+        ))->range
     }
 
     /// # the statements
 
     /// `p`, bound to the parameter.
-    priv fn _param(self, at: SourceRange, p: unsafe *ParamDecl) -> *Expr {
+    priv fn _param(self, at: SourceRange, p: *ParamDecl) -> *Expr {
         var *id = NamedIdentExpr::create(self.sc->ctx, at, p->name)
-        id->resolved_decl = unsafe (p as unsafe *Decl)
+        id->resolved_decl = p
         return id
     }
 
     /// `p.<name>`, the step bound to `field`.
     priv fn _field_of(self,
                       at:         SourceRange,
-                      p:          unsafe *ParamDecl,
-                      field:      unsafe *FieldDecl,
+                      p:          *ParamDecl,
+                      field:      *FieldDecl,
                       const name: string) -> *Expr {
         var *chain = ChainExpr::create(self.sc->ctx, at, self._param(at, p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        steps.push(self._step(at, name, unsafe (field as unsafe *Decl)))
+        steps.push(self._step(at, name, unsafe (field as *Decl)))
         steps.freeze_into(&chain->steps)
         return chain
     }
 
     /// A `.name` step, bound to `d` (null: left to X).
-    priv fn _step(self, at: SourceRange, const name: string, d: unsafe *Decl) -> ChainExpr::Step {
+    priv fn _step(self, at: SourceRange, const name: string, d: *Decl?) -> ChainExpr::Step {
         var st = ChainExpr::Step()
         st.name = NamedIdentExpr::create(
             self.sc->ctx,
@@ -487,14 +480,14 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     /// `self.<name>.take(&other.<name>)`.
     priv fn _take(self,
                   at:         SourceRange,
-                  self_p:     unsafe *ParamDecl,
-                  other:      unsafe *ParamDecl,
-                  field:      unsafe *FieldDecl,
+                  self_p:     *ParamDecl,
+                  other:      *ParamDecl,
+                  field:      *FieldDecl,
                   const name: string) -> *Stmt {
         var *recv = ChainExpr::create(self.sc->ctx, at, self._param(at, self_p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        steps.push(self._step(at, name, unsafe (field as unsafe *Decl)))
+        steps.push(self._step(at, name, unsafe (field as *Decl)))
         steps.push(self._step(at, AllocNames::arena_take(), &null))
         steps.freeze_into(&recv->steps)
 
@@ -509,8 +502,8 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     /// `var <fresh> = ObjectArenaScope<A>(const &self.__kairo_arena)`.
     priv fn _guard(self,
                    at:     SourceRange,
-                   self_p: unsafe *ParamDecl,
-                   first:  unsafe *FieldDecl,
+                   self_p: *ParamDecl,
+                   first:  *FieldDecl,
                    a:      unsafe *Type) -> *Stmt {
         var *callee = NamedIdentExpr::create(
             self.sc->ctx,
@@ -542,7 +535,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         )
 
         args.freeze_into(&call->args)
-        var unsafe *vd = VariableDecl::create(
+        var *vd = VariableDecl::create(
             self.sc->ctx,
             at,
             self._synth.fresh(at, "arena_scope"),
@@ -551,6 +544,6 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
         vd->init        = call
         vd->is_implicit = true
-        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as unsafe *Decl))
+        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as *Decl))
     }
 }

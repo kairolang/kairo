@@ -134,8 +134,8 @@ import Token::Token::Token
 /// the dispatcher's: the i-th of `from` becomes the i-th of `to`. In place;
 /// every other node is left as it is.
 pub class WhereGuardRemap derives ASTWriter<WhereGuardRemap> {
-    pub var from: [unsafe *Decl]
-    pub var to:   [unsafe *Decl]
+    pub var from: [*Decl]
+    pub var to:   [*Decl]
 
     @copy fn WhereGuardRemap(self, const other: Self) = delete
     @move fn WhereGuardRemap(self, other: Self) = delete
@@ -169,7 +169,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     // Every member already given its candidate, and that candidate:
     // parallel. A member is reached once per list that holds it (a method
     // in a visibility group is in two), and each reach answers the same.
-    priv var _cand: llvm::DenseMap<unsafe *FunctionDecl, unsafe *FunctionDecl> ///< member -> its candidate.
+    priv var _cand: llvm::DenseMap<*FunctionDecl, *FunctionDecl> ///< member -> its candidate.
 
     fn WhereDispatchLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -200,7 +200,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         }
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         // Children first: a body may hold a block-scope group of its own.
         var out = ASTWriter<WhereDispatchLowering>::transform_function_decl(
             self,
@@ -215,21 +215,21 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             return out
         }
 
-        var unsafe *lead = n->where_lead
+        var *lead? = n->where_lead
         if self._cand_of(lead) == &null {
-            self._fold(lead)
+            self._fold(unwrap!(lead))
         }
 
-        var res: [unsafe *Decl]
+        var res: [*Decl]
         if n == lead {
-            res.push(lead)
+            res.push(unwrap!(lead))
         }
 
-        res.push(unsafe (self._cand_of(n) as unsafe *Decl))
+        res.push(unwrap!(self._cand_of(n)))
         return res
     }
 
-    priv fn _filed(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _filed(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < self.sc->where_groups.size(); ++i {
             if self.sc->where_groups[i] == f {
                 return true
@@ -239,18 +239,23 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         return false
     }
 
-    priv fn _cand_of(self, f: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
-        var it = self._cand.find(f)
+    priv fn _cand_of(self, f: *FunctionDecl?) -> *FunctionDecl? {
+        if f == null {
+            return null
+        }
+
+        var key: *FunctionDecl = f
+        var it = self._cand.find(unsafe (key as unsafe *FunctionDecl))
         return if (it != self._cand.end()) => (it->second) else => &null
     }
 
     /// # one group
 
     /// Mint every member's candidate, then make `lead` the dispatcher.
-    priv fn _fold(self, lead: unsafe *FunctionDecl) {
-        var order: [unsafe *FunctionDecl] // dispatch order (WhereGuardCheck)
+    priv fn _fold(self, lead: *FunctionDecl) {
+        var order: [*FunctionDecl] // dispatch order (WhereGuardCheck)
         for var i: usize = 0; i < self.sc->where_groups.size(); ++i {
-            var unsafe *m = self.sc->where_groups[i]
+            var *m = self.sc->where_groups[i]
             if m->where_lead == lead {
                 order.push(m)
             }
@@ -262,18 +267,18 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             )
         }
 
-        var name = self.tu.decl_name(unsafe (lead as unsafe *Decl))
+        var name = self.tu.decl_name(unsafe (lead as *Decl))
         // The guards, and the parameters each was written against, before
         // the candidates take the parameters away.
         var guards: [*Expr?]
-        var olds:   [FrozenList<unsafe *ParamDecl>]
+        var olds:   [FrozenList<*ParamDecl>]
         for var i: usize = 0; i < order.size(); ++i {
-            var unsafe *m = order[i]
+            var *m = order[i]
             guards.push(m->where_clause)
             m->where_clause = &null // moved: one node, one parent.
             olds.push(m->params)
             var k = self._source_rank(m, order)
-            var unsafe *c = self._mint(
+            var *c = self._mint(
                 m,
                 self.synth.ident(
                     m->range,
@@ -286,7 +291,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
         // The lead's own parameters went to its candidate; the dispatcher
         // gets fresh ones of the same shape.
-        var fresh    = self.list_builder<unsafe *ParamDecl>()
+        var fresh    = self.list_builder<*ParamDecl>()
         var lead_old = olds[self._index_in(lead, order)]
         for var i: usize = 0; i < lead_old.size(); ++i {
             fresh.push(self._clone_param(lead_old[i]))
@@ -298,12 +303,12 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         var *body = CompoundStmt::create(self.ctx, at)
         var stmts = self.list_builder<*Stmt>()
         for var i: usize = 0; i < order.size(); ++i {
-            var unsafe *m = order[i]
-            var unsafe *c = self._cand_of(m)
+            var *m  = order[i]
+            var *c? = self._cand_of(m)
             // The last is the fallback, or the guarded member the others
             // were proven to leave every remaining value for.
             var untested = i == order.size() - 1
-            var fwd      = self._forward(lead, c, m->range)
+            var fwd      = self._forward(lead, unwrap!(c), m->range)
             if untested {
                 for var s: usize = 0; s < fwd.size(); ++s {
                     stmts.push(fwd[s])
@@ -337,13 +342,11 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     /// Members one macro invocation made are all at that invocation; they
     /// rank in dispatch order among themselves, so no two members of a group
     /// share a k.
-    priv fn _source_rank(self,
-                         m:           unsafe *FunctionDecl,
-                         const order: [unsafe *FunctionDecl]) -> usize {
+    priv fn _source_rank(self, m: *FunctionDecl, const order: [*FunctionDecl]) -> usize {
         var k:   usize = 0
         var seen       = false
         for var i: usize = 0; i < order.size(); ++i {
-            var unsafe *o = (order)[i]
+            var *o = (order)[i]
             if o == m {
                 seen = true
                 continue
@@ -358,7 +361,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         return k
     }
 
-    priv fn _index_in(self, m: unsafe *FunctionDecl, const order: [unsafe *FunctionDecl]) -> usize {
+    priv fn _index_in(self, m: *FunctionDecl, const order: [*FunctionDecl]) -> usize {
         for var i: usize = 0; i < order.size(); ++i {
             if (order)[i] == m {
                 return i
@@ -372,8 +375,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
     /// A candidate: `m`'s parameters, body and contract under `name`,
     /// private, where `m` was declared. `m` keeps nothing of either.
-    priv fn _mint(self, m: unsafe *FunctionDecl, name: Token) -> unsafe *FunctionDecl {
-        var unsafe *c = FunctionDecl::create_synth(
+    priv fn _mint(self, m: *FunctionDecl, name: Token) -> *FunctionDecl {
+        var *c = FunctionDecl::create_synth(
             self.ctx,
             m->range,
             name,
@@ -429,7 +432,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     /// A parameter of the dispatcher shaped like `p`: name, type, mode,
     /// receiver-ness, const-ness, position. Never a default (WhereGuardCheck
     /// gates them).
-    priv fn _clone_param(self, p: unsafe *ParamDecl) -> unsafe *ParamDecl {
+    priv fn _clone_param(self, p: *ParamDecl) -> *ParamDecl {
         var unsafe *q = self.ctx->alloc<ParamDecl>()
         __builtin_copy(
             unsafe (q as unsafe *u8),
@@ -439,18 +442,18 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
         q->default_val   = &null
         q->default_thunk = &null
-        return q
+        return unsafe (q as *ParamDecl)
     }
 
     /// `g` with its references to `from` moved to `to`, by position.
     priv fn _retarget(self,
                       g:          *Expr,
-                      const from: FrozenList<unsafe *ParamDecl>,
-                      const to:   FrozenList<unsafe *ParamDecl>) -> *Expr {
+                      const from: FrozenList<*ParamDecl>,
+                      const to:   FrozenList<*ParamDecl>) -> *Expr {
         var rm = WhereGuardRemap(self.ctx)
         for var i: usize = 0; i < from.size() && i < to.size(); ++i {
-            rm.from.push(unsafe ((from)[i] as unsafe *Decl))
-            rm.to.push(unsafe ((to)[i] as unsafe *Decl))
+            rm.from.push(unsafe ((from)[i] as *Decl))
+            rm.to.push(unsafe ((to)[i] as *Decl))
         }
 
         return rm.run_on_expr(g)
@@ -458,15 +461,12 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
     /// The statements that call `c` with `lead`'s parameters and leave:
     /// `return c(args)`, or `c(args); return` when there is no value.
-    priv fn _forward(self,
-                     lead: unsafe *FunctionDecl,
-                     c:    unsafe *FunctionDecl,
-                     at:   SourceRange) -> [*Stmt] {
+    priv fn _forward(self, lead: *FunctionDecl, c: *FunctionDecl, at: SourceRange) -> [*Stmt] {
         var args         = self.list_builder<*Expr>()
         var recv: *Expr? = null
         for var i: usize = 0; i < lead->params.size(); ++i {
-            var unsafe *p   = lead->params[i]
-            var        *use = self._use(p, at)
+            var *p   = lead->params[i]
+            var *use = self._use(p, at)
             if p->is_self {
                 recv = use
                 continue
@@ -485,14 +485,14 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             call = self.synth.member_call(
                 at,
                 recv,
-                unsafe (c as unsafe *Decl),
+                unsafe (c as *Decl),
                 &args,
                 rt,
             )
         } else {
             call = self.synth.free_call(
                 at,
-                unsafe (c as unsafe *Decl),
+                unsafe (c as *Decl),
                 unsafe &args,
                 rt,
             )
@@ -523,7 +523,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     /// spell the candidate's too. A method's candidate call (`self.m_1<T>()`)
     /// carries them on its one `.` step, which EmitIR writes as
     /// `this->template m_1<T>`.
-    priv fn _write_args(self, lead: unsafe *FunctionDecl, call: *Expr) {
+    priv fn _write_args(self, lead: *FunctionDecl, call: *Expr) {
         var *ce  = cast<CallExpr>(call)
         var *id? = dyn_cast<NamedIdentExpr>(ce->callee)
         var *ch? = dyn_cast<ChainExpr>(ce->callee)
@@ -533,14 +533,12 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             )
         }
 
-        var unsafe *rep = NameLookup::representative(
-            unsafe (lead as unsafe *Decl),
-        )
+        var *rep? = NameLookup::representative(unsafe (lead as *Decl))
 
         var v: [ChainType::GenericArg]
         for var i: usize = 0; i < lead->generic_params.size(); ++i {
-            var unsafe *gp = lead->generic_params[i]
-            var        a   = ChainType::GenericArg{}
+            var *gp = lead->generic_params[i]
+            var a   = ChainType::GenericArg{}
             a.name       = &null
             a.name_range = SourceRange::invalid()
             a.ty = self.sc->types->generic_param(rep, gp->index, gp->is_pack)
@@ -560,7 +558,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     }
 
     /// A read of the dispatcher's parameter `p`, typed as X types one.
-    priv fn _use(self, p: unsafe *ParamDecl, at: SourceRange) -> *Expr {
+    priv fn _use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl = p
         var unsafe *t = self.tu.param_value_type(p)

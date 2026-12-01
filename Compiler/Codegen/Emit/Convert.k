@@ -48,6 +48,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -354,8 +355,8 @@ extend EmitIR {
 
         // A generic function named with its arguments (`f<C>`) is one
         // too: `targs` spells them after its name.
-        var unsafe *d    = self._fn_ref_decl(e)
-        var        targs = ""
+        var *d?   = self._fn_ref_decl(e)
+        var targs = ""
         if d == &null {
             d = self._fn_ref_generic(e)
             if d == &null {
@@ -494,7 +495,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *d = self._fn_ref_decl(e)
+        var *d? = self._fn_ref_decl(e)
         if d == &null {
             return false
         }
@@ -591,7 +592,7 @@ extend EmitIR {
     /// with its type arguments written (`f<C>`, `ns::f<C>`), or null. Its
     /// arguments are the last name's; a qualifier that takes arguments, or
     /// goes through a value or a witness, is not one.
-    priv fn _fn_ref_generic(self, e: *Expr) -> unsafe *FunctionDecl {
+    priv fn _fn_ref_generic(self, e: *Expr) -> *FunctionDecl? {
         var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
@@ -601,7 +602,7 @@ extend EmitIR {
             return &null
         }
 
-        var d: unsafe *Decl = &null
+        var d: *Decl? = null
         if isa<NamedIdentExpr>(x) {
             var *ni = cast<NamedIdentExpr>(x)
             if ni->generic_args.size() == 0 {
@@ -624,7 +625,7 @@ extend EmitIR {
                     return &null
                 }
 
-                if !isa<ModuleDecl>(hb->resolved_decl) {
+                if !isa_and_present<ModuleDecl>(hb->resolved_decl) {
                     return &null
                 }
             }
@@ -647,7 +648,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null || f->generic_params.size() == 0 || f->is_method() {
             return &null
         }
@@ -657,7 +658,7 @@ extend EmitIR {
 
     /// The non-generic free function or static member `e` names as a
     /// value (`f`, `ns::f`, `T::make`), or null.
-    priv fn _fn_ref_decl(self, e: *Expr) -> unsafe *FunctionDecl {
+    priv fn _fn_ref_decl(self, e: *Expr) -> *FunctionDecl? {
         var *x = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
@@ -667,7 +668,7 @@ extend EmitIR {
             return &null
         }
 
-        var d: unsafe *Decl = &null
+        var d: *Decl? = null
         if isa<NamedIdentExpr>(x) {
             var *ni = cast<NamedIdentExpr>(x)
             if ni->generic_args.size() > 0 {
@@ -691,7 +692,8 @@ extend EmitIR {
                     return &null
                 }
 
-                if !(isa<ModuleDecl>(hb->resolved_decl) || self._is_type_decl(hb->resolved_decl)) {
+                if !(isa_and_present<ModuleDecl>(hb->resolved_decl)
+                    || self._is_type_decl(hb->resolved_decl)) {
                     return &null
                 }
             }
@@ -714,7 +716,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null || f->generic_params.size() > 0 {
             return &null
         }
@@ -844,7 +846,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *sd = gs->well_known()->get(WellKnownType::Slice)
+        var *sd? = gs->well_known()->get(WellKnownType::Slice)
         return sd != &null && Speller::rep(decl_pattern(rt->decl)) == Speller::rep(sd)
     }
 
@@ -884,15 +886,15 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *sd = gs->well_known()->get(WellKnownType::Slice)
-        var unsafe *vd = gs->well_known()->get(WellKnownType::Vector)
+        var *sd? = gs->well_known()->get(WellKnownType::Slice)
+        var *vd? = gs->well_known()->get(WellKnownType::Vector)
         if sd == &null || Speller::rep(decl_pattern(w->decl)) != Speller::rep(sd) {
             return false
         }
 
-        var unsafe *hp = Speller::rep(decl_pattern(have->decl))
-        var        s   = LowerTargets::forward_param()
-        var        acc = ""
+        var *hp? = Speller::rep(decl_pattern(have->decl))
+        var s    = LowerTargets::forward_param()
+        var acc  = ""
         if hp == Speller::rep(sd) {
             var two = gs->well_known()->two_word()
             // The two-word slice's are accessors, not fields.
@@ -1573,7 +1575,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *en = dyn_cast<EnumDecl>(cast<RecordType>(c)->decl)
+        var *en? = dyn_cast_if_present<EnumDecl>(cast<RecordType>(c)->decl)
         return en != &null && !en->is_adt
     }
 

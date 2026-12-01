@@ -300,7 +300,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
         }
     }
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null {
             return true
         }
@@ -319,7 +319,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
         }
 
         // its own TU typed it; null there was reported there (fn_return_type).
-        if self.tu->is_foreign(unsafe (n as unsafe *Decl)) {
+        if self.tu->is_foreign(unsafe (n as *Decl)) {
             return true
         }
 
@@ -327,7 +327,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
             return true
         }
 
-        var nm = self.tu->decl_name(unsafe (n as unsafe *Decl))
+        var nm = self.tu->decl_name(unsafe (n as *Decl))
         self.sc->diag->report(
             DiagID::I011W,
             n->range.start,
@@ -380,7 +380,7 @@ pub class ExprTyper
     /// Inside it a variant of that enum names its VALUE, typed as the
     /// underlying integer (C++ [dcl.enum]/5), so `RW = Read | Write` is a
     /// builtin `|`. One writer: StmtTyping::traverse_enum_variant_decl.
-    pub var discr_enum: unsafe *Decl = &null
+    pub var discr_enum: *Decl? = null
     /// The initializer or pattern head being typed right now, or null. A
     /// variant named there is what the enclosing construct builds or
     /// matches, so ControlTyping::type_variant_value does not make it a
@@ -444,7 +444,7 @@ pub class ExprTyper
     /// written, or null) by `owner`. Pair every push with a pop_null_target
     /// once `root` is typed: the stack holds the slots being typed into
     /// right now, nothing older.
-    fn push_null_target(self, root: *Expr, written: *Type, owner: unsafe *Decl) {
+    fn push_null_target(self, root: *Expr, written: *Type, owner: *Decl?) {
         var t = NullTarget{}
         t.root    = root
         t.written = written
@@ -460,10 +460,10 @@ pub class ExprTyper
 
     /// The type of a variant of `ed` used as a value: the enum, except
     /// inside `ed`'s own discriminants, where it is the underlying type.
-    fn variant_value_type(self, ed: unsafe *Decl) -> unsafe *Type {
-        var unsafe *rep = NameLookup::representative(ed)
+    fn variant_value_type(self, ed: *Decl) -> unsafe *Type {
+        var *rep? = NameLookup::representative(ed)
         if self.discr_enum != &null && rep == self.discr_enum {
-            var unsafe *en = dyn_cast<EnumDecl>(rep)
+            var *en? = dyn_cast_if_present<EnumDecl>(rep)
             if en != &null && en->underlying != &null && en->underlying->canonical != &null {
                 return en->underlying->canonical
             }
@@ -987,13 +987,13 @@ pub class ExprTyper
     /// `const Record` (TypeResolve::_synthesize_receiver, DeclImport). Null
     /// when the type is unknown, which includes a pack over a dependent
     /// element: instantiation-dependent, never poisoned.
-    fn param_value_type(self, p: unsafe *ParamDecl) -> unsafe *Type {
+    fn param_value_type(self, p: *ParamDecl?) -> unsafe *Type {
         var unsafe *t = self.tu.param_value_type(p)
         if t == &null {
             return &null
         }
 
-        if p->is_const && !p->is_self {
+        if unwrap!(p)->is_const && !unwrap!(p)->is_self {
             t = self.sc->types->qualified(t, QUAL_CONST)
         }
 
@@ -1005,7 +1005,7 @@ pub class ExprTyper
             // an overload set as a value: only a callee may read a cell.
             var all_mod = true
             for var i: usize = 0; i < n->candidate_cell->size(); ++i {
-                if !isa<ModuleDecl>(n->candidate_cell->get(i)) {
+                if !isa_and_present<ModuleDecl>(n->candidate_cell->get(i)) {
                     all_mod = false
                     break
                 }
@@ -1018,7 +1018,7 @@ pub class ExprTyper
 
             var unsafe *ci = self.new_chain_info_for_ident(n)
             for var i: usize = 0; i < n->candidate_cell->size(); ++i {
-                ci->callable_cands.push(n->candidate_cell->get(i))
+                ci->callable_cands.push(unwrap!(n->candidate_cell->get(i)))
             }
 
             return &null
@@ -1029,10 +1029,10 @@ pub class ExprTyper
             return &null
         }
 
-        var unsafe *d = n->resolved_decl
-        match d->kind {
+        var *d? = n->resolved_decl
+        match unwrap!(d)->kind {
             case DeclKind::ParamDecl {
-                var unsafe *p = cast<ParamDecl>(d)
+                var *p = cast<ParamDecl>(unwrap!(d))
                 n->value_category = Expr::ValueCategory::LValue
                 var unsafe *t = self.param_value_type(p)
                 if t == &null {
@@ -1051,10 +1051,10 @@ pub class ExprTyper
                 return t
             } case DeclKind::VariableDecl {
                 n->value_category = Expr::ValueCategory::LValue
-                var unsafe *v = cast<VariableDecl>(d)
+                var        *v = cast<VariableDecl>(unwrap!(d))
                 var unsafe *t = self.var_type(v)
                 if t == &null {
-                    if d->is_poisoned() {
+                    if unwrap!(d)->is_poisoned() {
                         self.poison_only(n)
                     } else {
                         self.mark_unknown(n)
@@ -1077,7 +1077,7 @@ pub class ExprTyper
                 return t
             } case DeclKind::FieldDecl {
                 // reachable only as a static field or from a type body default.
-                var unsafe *f = cast<FieldDecl>(d)
+                var *f = cast<FieldDecl>(unwrap!(d))
                 n->value_category = Expr::ValueCategory::LValue
                 if f->type_ == &null {
                     self.mark_unknown(n)
@@ -1086,8 +1086,8 @@ pub class ExprTyper
 
                 return f->type_->canonical
             } case DeclKind::EnumVariantDecl {
-                var *edc? = d->semantic_dc
-                var unsafe *ed = if (edc != &null) => (edc->owner_decl()) else => &null
+                var *edc? = unwrap!(d)->semantic_dc
+                var *ed? = if (edc != &null) => (edc->owner_decl()) else => &null
                 if ed == &null {
                     self.mark_unknown(n)
                     return &null
@@ -1096,7 +1096,7 @@ pub class ExprTyper
                 n->value_category = Expr::ValueCategory::RValue // a variant is a value, not storage.
                 return self.type_variant_value(
                     n,
-                    cast<EnumVariantDecl>(d),
+                    cast<EnumVariantDecl>(unwrap!(d)),
                     self.variant_value_type(ed),
                 )
             } case DeclKind::FunctionDecl {
@@ -1113,9 +1113,9 @@ pub class ExprTyper
                     return &null
                 }
 
-                var unsafe *f  = cast<FunctionDecl>(d)
+                var        *f  = cast<FunctionDecl>(unwrap!(d))
                 var unsafe *ci = self.new_chain_info_for_ident(n)
-                ci->callable_cands.push(d)
+                ci->callable_cands.push(unwrap!(d))
                 n->value_category = Expr::ValueCategory::RValue // as a value: the fn pointer.
                 if !f->is_method() && f->generic_params.size() == 0 {
                     return self.fn_pointer_type(f)
@@ -1138,7 +1138,7 @@ pub class ExprTyper
                 // qualifier, and MemberTyping reads the receiver off this. An
                 // `eval N: T` value parameter is a constant of its declared
                 // type (Compiler/Spec/Eval.md#generic-value-parameters): a prvalue, the same in every instance.
-                var unsafe *gp = cast<GenericParamDecl>(d)
+                var *gp = cast<GenericParamDecl>(unwrap!(d))
                 if gp->is_const_param
                     && gp->value_type != &null
                     && gp->value_type->canonical != &null {
@@ -1219,7 +1219,7 @@ pub class ExprTyper
     /// when `d` is not captured by pointer here. An inner closure that
     /// copies an outer one's pointer capture sees the pointer too. Only
     /// closures between the use and `d`'s own body count.
-    priv fn _capture_view(self, d: unsafe *Decl, t: unsafe *Type) -> unsafe *Type {
+    priv fn _capture_view(self, d: *Decl?, t: unsafe *Type) -> unsafe *Type {
         if d == &null || t == &null {
             return &null
         }
@@ -1279,7 +1279,7 @@ pub class ExprTyper
     /// the one place a global reads as a local, so `|*|` takes its address.
     /// A function in the script names it as the global it is, captured or
     /// not; `static`, `thread` and `eval` bindings stay globals everywhere.
-    fn script_top_capture(self, d: unsafe *Decl) -> bool {
+    fn script_top_capture(self, d: *Decl) -> bool {
         if self.sc == &null || !script_top_var(self.sc->script_root, d) {
             return false
         }
@@ -1298,7 +1298,7 @@ pub class ExprTyper
     /// closure around it ask for a copy. ClosureCaptures::_open_copy is the
     /// same rule over its own walk; the closure's type (raw or not) and its
     /// capture list must agree.
-    fn script_copy_capture(self, n: *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
+    fn script_copy_capture(self, n: *Expressions::ClosureExpr, d: *Decl) -> bool {
         if (!self.script_top_capture(d)) || (!copies_script_var(n, d)) {
             return false
         }
@@ -1318,7 +1318,7 @@ pub class ExprTyper
     /// it, so in there the name is that copy and `n` captures it as a
     /// closure in a function captures a local.
     /// ClosureCaptures::_resolve applies the same rule (script_local).
-    fn script_local_capture(self, n: *Expressions::ClosureExpr, d: unsafe *Decl) -> bool {
+    fn script_local_capture(self, n: *Expressions::ClosureExpr, d: *Decl) -> bool {
         if !self.script_top_capture(d) {
             return false
         }
@@ -1339,12 +1339,12 @@ pub class ExprTyper
     /// here, for the consumer that may need the value (NullnessFlow::
     /// read_value). The use itself stays `T?`: `x?`, `x = null` and a `T?`
     /// argument never read the value.
-    priv fn _note_place_read(self, n: *NamedIdentExpr, d: unsafe *Decl, t: unsafe *Type) {
+    priv fn _note_place_read(self, n: *NamedIdentExpr, d: *Decl, t: unsafe *Type) {
         if !null_flow_type_is_nullable(t) {
             return
         }
 
-        var place: [unsafe *Decl]
+        var place: [*Decl]
         place.push(d)
         self.flow.note_read(n, unsafe &place)
     }
@@ -1412,11 +1412,11 @@ pub class ExprTyper
     /// GenericArgs, the rule a type position uses: `std::vector<i32>()` is
     /// legal because _Alloc has a default.
     fn type_from_type_decl(self,
-                           d:     unsafe *Decl,
+                           d:     *Decl?,
                            gargs: FrozenList<ChainType::GenericArg>,
                            at:    *Expr) -> unsafe *Type {
-        if isa<ExtensionDecl>(d) {
-            var unsafe *e = cast<ExtensionDecl>(d)
+        if isa_and_present<ExtensionDecl>(d) {
+            var *e = cast<ExtensionDecl>(unwrap!(d))
             if e->target == &null || e->target->canonical == &null {
                 self.mark_unknown(at)
                 return &null
@@ -1425,8 +1425,8 @@ pub class ExprTyper
             return e->target->canonical
         }
 
-        if isa<TypeAliasDecl>(d) {
-            var unsafe *td = cast<TypeAliasDecl>(d)
+        if isa_and_present<TypeAliasDecl>(d) {
+            var *td = cast<TypeAliasDecl>(unwrap!(d))
             if td->aliased == &null || td->aliased->canonical == &null {
                 self.mark_unknown(at)
                 return &null
@@ -1470,12 +1470,12 @@ pub class ExprTyper
                 return &null
             }
 
-            var ded                    = Deduction(self.sc, &null)
-            var owners: [unsafe *Decl]
-            owners.push(d)
-            var unsafe *rep = NameLookup::representative(d)
+            var ded             = Deduction(self.sc, &null)
+            var owners: [*Decl]
+            owners.push(unwrap!(d))
+            var *rep? = NameLookup::representative(d)
             if rep != d {
-                owners.push(rep)
+                owners.push(unwrap!(rep))
             }
 
             for var o: usize = 0; o < owners.size(); ++o {
@@ -1488,14 +1488,14 @@ pub class ExprTyper
             return if (applied != &null) => (applied) else => body
         }
 
-        var unsafe *rep                 = NameLookup::representative(d)
-        var        gps                  = self.tu.generic_params_of(rep)
-        var        args: [unsafe *Type]
-        var        dep                  = false
+        var *rep?                = NameLookup::representative(d)
+        var gps                  = self.tu.generic_params_of(rep)
+        var args: [unsafe *Type]
+        var dep                  = false
         if gargs.size() > 0 {
             var ga = GenericArgs(self.sc)
             if !ga.check_arity(
-                rep,
+                unwrap!(rep),
                 self.tu.decl_name(rep),
                 gps,
                 gargs.size(),
@@ -1526,7 +1526,7 @@ pub class ExprTyper
             }
         } else {
             for var i: usize = 0; i < gps.size(); ++i {
-                var unsafe *gp = gps[i]
+                var *gp = gps[i]
                 if gp == &null {
                     continue
                 }
@@ -1544,7 +1544,7 @@ pub class ExprTyper
 
         var *e? = GenericArgs::instance(self.sc, rep, unsafe &args)
 
-        var unsafe *inst = if (e != &null) => (e->decl) else => rep
+        var *inst? = if (e != &null) => (e->decl) else => rep
         return self.sc->types->record(inst, unsafe &args)
     }
 
@@ -1669,7 +1669,9 @@ pub class ExprTyper
         // Anything else (a builtin, a pointer, a parameter T) has no single
         // obvious edit.
         var unsafe *c = canon_unqual(t)
-        if c != &null && isa<RecordType>(c) && !isa<InterfaceDecl>(cast<RecordType>(c)->decl) {
+        if c != &null
+            && isa<RecordType>(c)
+            && !isa_and_present<InterfaceDecl>(cast<RecordType>(c)->decl) {
             b.insert(e->range.end, "()", f"construct a '{text}'")
         }
 
@@ -1737,11 +1739,11 @@ pub class ExprTyper
 
     /// The fn-pointer canonical of a non-generic function. The receiver is
     /// not a parameter of the type; every other parameter's MODE is.
-    fn fn_pointer_type(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    fn fn_pointer_type(self, f: *FunctionDecl) -> unsafe *Type {
         var ps: [unsafe *Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -1768,7 +1770,7 @@ pub class ExprTyper
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
-                &panic_home(f)->panic_set,
+                &unwrap!(panic_home(f))->panic_set,
                 unsafe &pset,
             )
         }
@@ -1800,16 +1802,16 @@ pub class ExprTyper
     /// a type: a pack's or a value parameter's argument is not modelled
     /// here, and a partial list leaves the rest to a call's deduction.
     fn generic_fn_value_type(self,
-                             f:  unsafe *FunctionDecl,
+                             f:  *FunctionDecl,
                              gl: unsafe *FrozenList<ChainType::GenericArg>) -> unsafe *Type {
         if gl == &null || gl->size() == 0 || gl->size() != f->generic_params.size() {
             return &null
         }
 
-        var unsafe *rep = NameLookup::representative(f)
-        var        sub  = Substitution(self.sc)
+        var *rep? = NameLookup::representative(f)
+        var sub   = Substitution(self.sc)
         for var i: usize = 0; i < gl->size(); ++i {
-            var unsafe *gp = f->generic_params[i]
+            var        *gp = f->generic_params[i]
             var unsafe *ga = gl->get(i)
             if gp == &null || gp->is_pack || gp->is_const_param {
                 return &null
@@ -1829,7 +1831,7 @@ pub class ExprTyper
         var ps: [unsafe *Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -1862,7 +1864,7 @@ pub class ExprTyper
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
-                &panic_home(f)->panic_set,
+                &unwrap!(panic_home(f))->panic_set,
                 unsafe &pset0,
             )
         }
@@ -1917,11 +1919,11 @@ pub class ExprTyper
             return false
         }
 
-        var        it   = self._chains.find(child as usize as u64)
-        var        text = self.sc->ctx->get_spelling(child->range)
-        var unsafe *f   = dyn_cast<FunctionDecl>(it->second->callable_cands[0])
-        var        msg  = f"'{text}' is a function, not a value here; call it"
-        var        gen  = false
+        var it   = self._chains.find(child as usize as u64)
+        var text = self.sc->ctx->get_spelling(child->range)
+        var *f?  = dyn_cast<FunctionDecl>(it->second->callable_cands[0])
+        var msg  = f"'{text}' is a function, not a value here; call it"
+        var gen  = false
         if it->second->callable_cands.size() == 1
             && f != &null
             && !f->is_method()
@@ -1943,9 +1945,7 @@ pub class ExprTyper
         // candidate per header overload, and the error is the same at each.
         var i: usize = 0
         while i < it->second->callable_cands.size() && i < 3 {
-            var unsafe *c = dyn_cast<FunctionDecl>(
-                it->second->callable_cands[i],
-            )
+            var *c? = dyn_cast<FunctionDecl>(it->second->callable_cands[i])
 
             i = i + 1
             // An operator has no name token to point at (FunctionDecl::name).
@@ -2005,7 +2005,7 @@ pub class ExprTyper
     /// bounds are the scope, and the scope was searched). The note points at
     /// the parameter, which is where the fix goes. No fix-it: which
     /// interface should carry the requirement is the author's call.
-    fn needs_bound(self, e: *Expr?, gp: unsafe *Decl, bounded: bool, const msg: string) {
+    fn needs_bound(self, e: *Expr?, gp: *Decl, bounded: bool, const msg: string) {
         if e == &null {
             return
         }
@@ -2127,7 +2127,7 @@ pub class ExprTyper
             return
         }
 
-        var all: [unsafe *FunctionDecl]
+        var all: [*FunctionDecl]
         self.conv.implicit_ops(fu, tv, unsafe &all)
         if all.size() == 0 {
             return
@@ -2155,8 +2155,8 @@ pub class ExprTyper
     /// result of one that names a C++ template with a defaulted argument
     /// left out (`-> cxx::std::vector<T>`) is not a type Sema can form, and
     /// a call typed that way registers nothing.
-    fn conversion_instance(self, f: unsafe *FunctionDecl, from: unsafe *Type) -> *InstanceEntry? {
-        var unsafe *ext = decl_extension_of(f)
+    fn conversion_instance(self, f: *FunctionDecl, from: unsafe *Type) -> *InstanceEntry? {
+        var *ext? = decl_extension_of(f)
         if ext == &null || ext->generic_params.size() == 0 || f->generic_params.size() > 0 {
             return &null
         }
@@ -2167,10 +2167,10 @@ pub class ExprTyper
         }
 
         return self.sc->instances->instance_for(
-            NameLookup::representative(unsafe (f as unsafe *Decl)),
+            NameLookup::representative(unsafe (f as *Decl)),
             unsafe &args,
             self.sc->ctx->fid,
-            NameLookup::ctx_of(unsafe (f as unsafe *Decl)),
+            NameLookup::ctx_of(unsafe (f as *Decl)),
         )
     }
 
@@ -2184,15 +2184,15 @@ pub class ExprTyper
                                    at:   SourceRange,
                                    from: unsafe *Type,
                                    to:   unsafe *Type,
-                                   ops:  unsafe *[unsafe *FunctionDecl]) -> bool {
+                                   ops:  unsafe *[*FunctionDecl]) -> bool {
         if ops->size() < 2 {
             return false
         }
 
-        var unsafe *a                      = (*ops)[0]
-        var        b: unsafe *FunctionDecl = &null
+        var *a                = (*ops)[0]
+        var b: *FunctionDecl? = null
         for var i: usize = 1; i < ops->size(); ++i {
-            var unsafe *o = (*ops)[i]
+            var *o = (*ops)[i]
             // An inherited member is hidden by the type's own, as any member is.
             if decl_extension_of(o) == &null && decl_extension_of(a) == &null {
                 continue
@@ -2233,7 +2233,7 @@ pub class ExprTyper
 
     /// Where the two operators report_ambiguous_conversion names are
     /// declared, as the subject of its message.
-    priv fn _conv_homes(self, a: unsafe *FunctionDecl, b: unsafe *FunctionDecl) -> string {
+    priv fn _conv_homes(self, a: *FunctionDecl, b: *FunctionDecl) -> string {
         if decl_extension_of(a) != &null && decl_extension_of(b) != &null {
             return "two extensions"
         }
@@ -2533,8 +2533,8 @@ pub class ExprTyper
             // Safety first: `unsafe *T -> *T` is one record on both sides,
             // and derives_from(T, T) holds, so the record test would call it
             // a downcast.
-            var unsafe *fd   = self.tu.record_decl(self.tu.pointee(from))
-            var unsafe *td   = self.tu.record_decl(self.tu.pointee(to))
+            var        *fd?  = self.tu.record_decl(self.tu.pointee(from))
+            var        *td?  = self.tu.record_decl(self.tu.pointee(to))
             var unsafe *lost = self._dropped_qual(from, to)
             if lost != &null && self.tu.is_unsafe_ptr(to) && self.tu.is_unsafe_ptr(from) {
                 // No implicit conversion drops a qualifier, unsafe or not:
@@ -2610,12 +2610,12 @@ pub class ExprTyper
             )
         }
 
-        var unsafe *d = self.tu.record_decl(tu)
+        var *d? = self.tu.record_decl(tu)
         if self.sc->foreign->cxx_converts(d, src, cat, tu, lit_n) {
             return f"'{self.tu.str(to)}({self.tu.str(src)})\x27"
         }
 
-        var unsafe *pd = self.tu.pattern_of(d)
+        var *pd? = self.tu.pattern_of(d)
         if pd != &null && pd != d && self.sc->foreign->cxx_converts(pd, src, cat, tu, lit_n) {
             return f"'{self.tu.str(to)}({self.tu.str(src)})\x27"
         }
@@ -2624,7 +2624,7 @@ pub class ExprTyper
     }
 
     priv fn _is_cxx_class(self, t: unsafe *Type) -> bool {
-        var unsafe *d = self.tu.record_decl(t)
+        var *d? = self.tu.record_decl(t)
         if d == &null {
             return false
         }
@@ -2727,7 +2727,7 @@ pub class ExprTyper
     /// Attribute arguments hang off the annotation mixin; the RAV never
     /// walks them. Type them so a user macro's arguments are not a blind
     /// spot; a miss there is not an error (the attribute checker decides).
-    fn visit_decl(self, n: unsafe *Decl) -> bool {
+    fn visit_decl(self, n: *Decl) -> bool {
         if n == &null {
             return true
         }

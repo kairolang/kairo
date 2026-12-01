@@ -95,7 +95,7 @@ pub class TupleRecords {
     priv var _arena_mu: kairo::std::Mutex
     /// Indexed by arity; null until that arity is first asked for. Sized
     /// TUPLE_MAX_ARITY + 1 so the index is the arity.
-    priv var _by_arity: [unsafe *Decl]
+    priv var _by_arity: [*Decl?]
 
     fn TupleRecords(self) {
         self._arena.shared(unsafe &self._arena_mu)
@@ -114,7 +114,7 @@ pub class TupleRecords {
                arity:   usize,
                ctx:     *ASTContext?,
                root_dc: *DeclContext?,
-               types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
+               types:   unsafe *CanonicalTypeStore) -> *Decl? {
         if arity < 2 || arity > TUPLE_MAX_ARITY {
             return &null
         }
@@ -123,13 +123,13 @@ pub class TupleRecords {
             return &null
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._by_arity[arity]
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._by_arity[arity]
         if hit != &null {
             return hit
         }
 
-        var unsafe *d = self._mint(arity, ctx, root_dc, types)
+        var *d = self._mint(arity, ctx, root_dc, types)
         self._by_arity[arity] = d
         return d
     }
@@ -166,7 +166,7 @@ pub class TupleRecords {
                   arity:   usize,
                   ctx:     *ASTContext,
                   root_dc: *DeclContext,
-                  types:   unsafe *CanonicalTypeStore) -> unsafe *Decl {
+                  types:   unsafe *CanonicalTypeStore) -> *Decl {
         // A VALID range in the root file: a decl whose range is invalid
         // reaches the token sink and ICEs there. Byte 0 of the root, the
         // anchor the emitter itself uses for tokens with no bytes of their
@@ -186,7 +186,13 @@ pub class TupleRecords {
         s->range = at
         s->name  = self._ident(ctx, at, tuple_record_name(arity))
         s->init_annotations(unsafe &self._arena)
-        s->init_dc(DeclContextKind::Struct, ctx, root_dc, s)
+        s->init_dc(
+            DeclContextKind::Struct,
+            ctx,
+            root_dc,
+            unsafe (s as *StructDecl),
+        )
+
         s->dc_decls.set_allocator(unsafe &self._arena) // NOT the root's ast_alloc: another thread's arena.
         s->init_redecl()
         s->is_this_definition = true
@@ -196,9 +202,9 @@ pub class TupleRecords {
         s->instantiated_from  = &null
         s->requires_clause    = &null
         s->spec_args.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
-        s->methods.from_raw(unsafe (&null as unsafe *(unsafe *FunctionDecl)), 0)
+        s->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
         s->implements.from_raw(&null, 0)
-        var unsafe *sd = unsafe (s as unsafe *Decl)
+        var *sd = unsafe (s as *StructDecl)
         sd->semantic_dc = root_dc
         sd->lexical_dc  = root_dc
         sd->set_visibility(VisibilityKind::Public, at)
@@ -207,7 +213,7 @@ pub class TupleRecords {
         // The parameters first: a field's type is one of them, and the
         // canonical GenericParamType is uniqued on (owner, index), so the
         // owner must exist before the first field is typed.
-        var unsafe **gps = self._alloc_array<unsafe *GenericParamDecl>(arity)
+        var unsafe **gps = self._alloc_array<*GenericParamDecl>(arity)
         for var i: usize = 0; i < arity; ++i {
             var unsafe *gp = self._alloc<GenericParamDecl>()
             gp->kind  = DeclKind::GenericParamDecl
@@ -218,9 +224,9 @@ pub class TupleRecords {
             gp->owner = sd         // what T stamps on a parsed one.
             gp->impl_bounds.from_raw(&null, 0)
             gp->derives_bounds.from_raw(&null, 0)
-            var unsafe *gd = unsafe (gp as unsafe *Decl)
+            var *gd = unsafe (gp as *GenericParamDecl)
             gd->is_implicit = true
-            gps[i]          = gp
+            gps[i]          = unsafe (gp as *GenericParamDecl)
         }
 
         s->generic_params.from_raw(gps, arity)
@@ -228,7 +234,7 @@ pub class TupleRecords {
         // The fields, in element order, which is layout order: `_i: Ti`.
         // The type is the canonical itself (canonical == self), as
         // EnumLayoutLowering types the fields it mints.
-        var unsafe **fs = self._alloc_array<unsafe *FieldDecl>(arity)
+        var unsafe **fs = self._alloc_array<*FieldDecl>(arity)
         for var i: usize = 0; i < arity; ++i {
             var unsafe *f = self._alloc<FieldDecl>()
             f->kind  = DeclKind::FieldDecl
@@ -238,7 +244,7 @@ pub class TupleRecords {
             f->storage = StorageClass::Var
             f->type_   = types->generic_param(sd, i as u32, false)
             f->index   = (i as u32)
-            var unsafe *fd = unsafe (f as unsafe *Decl)
+            var *fd = unsafe (f as *FieldDecl)
             fd->is_implicit = true
             // A member of the record to C++: where a spelling of it
             // (Speller::leaf, by its scope's TU) and a use of it
@@ -247,7 +253,7 @@ pub class TupleRecords {
             fd->lexical_dc  = sdc
             fd->set_visibility(VisibilityKind::Public, at)
             sdc->add_decl(fd)
-            fs[i] = f
+            fs[i] = unsafe (f as *FieldDecl)
         }
 
         s->fields.from_raw(fs, arity)

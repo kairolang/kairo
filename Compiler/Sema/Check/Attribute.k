@@ -104,7 +104,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -166,7 +168,7 @@ import Sema::Type::TypeUtil::TypeUtil
 /// A `@deprecated` annotation and the declaration that carries it.
 struct Deprecation {
     pub var entry:   unsafe *AnnotationEntry = &null
-    pub var carrier: unsafe *Decl            = &null
+    pub var carrier: *Decl?                  = null
 }
 
 pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
@@ -181,10 +183,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// attribute and the function (_check_export_clashes).
     priv var _exp_names: [string]
     priv var _exp_at:    [SourceRange]
-    priv var _exp_fns:   [unsafe *FunctionDecl]
+    priv var _exp_fns:   [*FunctionDecl]
     /// Every `ffi "c"` function the TU defines: its C symbol is its name.
     priv var _cfn_names: [string]
-    priv var _cfn_fns:   [unsafe *FunctionDecl]
+    priv var _cfn_fns:   [*FunctionDecl]
 
     fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -320,8 +322,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// (a statement's or type's attribute is never bound by N).
     priv fn _macro_of(self, e: unsafe *AnnotationEntry) -> bool {
         if e->resolved_decl != &null {
-            var unsafe *rd = e->resolved_decl
-            if isa<ProcedureMacroDecl>(rd) {
+            var *rd? = e->resolved_decl
+            if isa_and_present<ProcedureMacroDecl>(rd) {
                 return true
             }
         }
@@ -338,7 +340,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            var unsafe *d = item.as_decl()
+            var *d = item.as_decl()
             if d == &null || !isa<ProcedureMacroDecl>(d) {
                 continue
             }
@@ -514,7 +516,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return id
     }
 
-    priv fn _check_no_warn(self, e: unsafe *AnnotationEntry, d: unsafe *Decl) {
+    priv fn _check_no_warn(self, e: unsafe *AnnotationEntry, d: *Decl) {
         if e->args.size() == 0 {
             self._bad_arg(
                 e,
@@ -593,8 +595,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// member: the forwarding definition codegen writes for an export sits
     /// outside every namespace and names the function through its module's,
     /// which reaches such a function whatever its visibility.
-    priv fn _is_free_fn(self, f: unsafe *FunctionDecl) -> bool {
-        var unsafe *d = unsafe (f as unsafe *Decl)
+    priv fn _is_free_fn(self, f: *FunctionDecl) -> bool {
+        var *d = unsafe (f as *Decl)
         if f->is_method() || decl_extension_of(d) != &null {
             return false
         }
@@ -653,7 +655,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         var unsafe *rt = dyn_cast<RecordType>(c)
         if rt != &null && rt->decl != &null && rt->args.size() == 0 {
-            var unsafe *ed = dyn_cast<EnumDecl>(rt->decl)
+            var *ed? = dyn_cast_if_present<EnumDecl>(rt->decl)
             return ed != &null && !ed->is_adt
         }
 
@@ -696,9 +698,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    priv fn _check_export(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) {
-        var        nm = LangAttrs::export_fn()
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    priv fn _check_export(self, d: *Decl, e: unsafe *AnnotationEntry) {
+        var nm  = LangAttrs::export_fn()
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || !self._is_free_fn(f) {
             self._misplaced(
                 e,
@@ -794,7 +796,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var who = "'" + fname + "'"
         var gps = decl_generic_params(d)
         if gps.size() > 0 {
-            var unsafe *gp = gps[0]
+            var *gp = gps[0]
             var b = self.sc->diag->report(
                 DiagID::SC369E,
                 e->range.start,
@@ -846,12 +848,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
 
-            var pname = self._tu.decl_name(unsafe (p as unsafe *Decl))
+            var pname = self._tu.decl_name(unsafe (p as *Decl))
             if p->is_pack {
                 self._not_exportable(
                     e,
@@ -935,11 +937,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// which then keeps its one symbol): each pair defines one C symbol twice.
     priv fn _check_export_clashes(self) {
         for var i: usize = 0; i < self._exp_names.size(); ++i {
-            var clash: unsafe *Decl = &null
-            var first               = SourceRange::invalid()
+            var clash: *Decl? = null
+            var first         = SourceRange::invalid()
             for var j: usize = 0; j < i; ++j {
                 if self._exp_names[j] == self._exp_names[i] {
-                    clash = unsafe (self._exp_fns[j] as unsafe *Decl)
+                    clash = self._exp_fns[j]
                     first = self._exp_at[j]
                     break
                 }
@@ -949,7 +951,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 for var j: usize = 0; j < self._cfn_names.size(); ++j {
                     if self._cfn_names[j] == self._exp_names[i]
                         && self._cfn_fns[j] != self._exp_fns[i] {
-                        clash = unsafe (self._cfn_fns[j] as unsafe *Decl)
+                        clash = self._cfn_fns[j]
                         first = clash->range
                         break
                     }
@@ -979,11 +981,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// # positions
 
-    priv fn _is_record(self, d: unsafe *Decl) -> bool {
+    priv fn _is_record(self, d: *Decl) -> bool {
         return isa<ClassDecl>(d) || isa<StructDecl>(d) || isa<UnionDecl>(d)
     }
 
-    priv fn _check_decl_attr(self, d: unsafe *Decl, e: unsafe *AnnotationEntry) {
+    priv fn _check_decl_attr(self, d: *Decl, e: unsafe *AnnotationEntry) {
         var nm = self._spell(e)
         if self._reserved_or_unknown(e, nm) {
             return
@@ -1224,14 +1226,14 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// # the walk
 
-    fn visit_decl(self, n: unsafe *Decl) -> bool {
+    fn visit_decl(self, n: *Decl) -> bool {
         if n == &null || self._mode == 2 {
             return true
         }
 
         // The C symbols this file defines, for _check_export_clashes.
         if self._mode == 1 {
-            var unsafe *cf = dyn_cast<FunctionDecl>(n)
+            var *cf? = dyn_cast<FunctionDecl>(n)
             if cf != &null && cf->is_ffi_c() && cf->has_body() {
                 self._cfn_names.push(self._tu.decl_name(n))
                 self._cfn_fns.push(cf)
@@ -1345,7 +1347,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
     /// The imm table of the file `d` is written in, for a decl no scope
     /// reaches (a local: AttrFacts::find).
-    priv fn _local_table(self, d: unsafe *Decl) -> *ImmediateTable? {
+    priv fn _local_table(self, d: *Decl) -> *ImmediateTable? {
         var *tcm = self.sc->ctx->tcm
         if tcm == &null {
             return self.sc->imm_table()
@@ -1357,7 +1359,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// `d`'s `@deprecated`, read from whichever link carries it: the decl,
     /// its representative, its pattern (an instance), a function's
     /// canonical declaration. `entry` is null when none does.
-    priv fn _deprecation(self, d: unsafe *Decl) -> Deprecation {
+    priv fn _deprecation(self, d: *Decl?) -> Deprecation {
         if d == &null {
             return Deprecation{}
         }
@@ -1368,7 +1370,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return Deprecation { entry: e, carrier: d }
         }
 
-        var unsafe *r = NameLookup::representative(d)
+        var *r? = NameLookup::representative(d)
         if r != &null && r != d {
             e = AttrFacts::find(r, nm)
             if e != &null {
@@ -1376,7 +1378,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
-        var unsafe *p = decl_pattern(d)
+        var *p? = decl_pattern(d)
         if p != &null && p != d {
             e = AttrFacts::find(p, nm)
             if e != &null {
@@ -1384,13 +1386,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f != &null {
             var unsafe *c = f->canonical_decl()
-            if c != &null && c != f {
-                e = AttrFacts::find(c, nm)
+            if c != &null && (c as usize) != (f as usize) {
+                e = AttrFacts::find(unsafe (c as *FunctionDecl?), nm)
                 if e != &null {
-                    return Deprecation { entry: e, carrier: unsafe (c as unsafe *Decl) }
+                    return Deprecation { entry: e, carrier: unsafe (c as *FunctionDecl) }
                 }
             }
         }
@@ -1398,7 +1400,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return Deprecation{}
     }
 
-    priv fn _use(self, d: unsafe *Decl, at: SourceRange) {
+    priv fn _use(self, d: *Decl?, at: SourceRange) {
         if self._mode != 2 || d == &null || !at.is_valid() {
             return
         }
@@ -1409,10 +1411,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var unsafe *carrier = dep.carrier
+        var *carrier? = dep.carrier
         // Inside the deprecated declaration itself (recursion, its own
         // members): not a use by anyone the warning is for.
-        if carrier->range.contains(at.start) {
+        if unwrap!(carrier)->range.contains(at.start) {
             return
         }
 

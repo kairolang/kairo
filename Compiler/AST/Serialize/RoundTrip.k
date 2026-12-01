@@ -94,7 +94,7 @@ fn first_difference(const a: string, const b: string) -> string {
 }
 
 /// Index of the node at family base pointer `p` in `ar`'s node table.
-fn node_index(ar: *ASTArchive, const ids: {u64: u32}, p: unsafe *Decl) -> u32 {
+fn node_index(ar: *ASTArchive, const ids: {u64: u32}, p: *Decl?) -> u32 {
     if p == &null {
         return u32::MAX - 1
     }
@@ -452,9 +452,9 @@ pub class ASTRoundTrip {
         }
 
         if tu->module_self != &null {
-            if tu->module_self->name.imm != tu2->module_self->name.imm
-                || tu->module_self->dc_symbols != tu->dc_symbols
-                || tu2->module_self->dc_symbols != tu2->dc_symbols {
+            if unwrap!(tu->module_self)->name.imm != unwrap!(tu2->module_self)->name.imm
+                || unwrap!(tu->module_self)->dc_symbols != tu->dc_symbols
+                || unwrap!(tu2->module_self)->dc_symbols != tu2->dc_symbols {
                 err = "the reloaded TU's own module declaration differs"
                 return false
             }
@@ -465,10 +465,10 @@ pub class ASTRoundTrip {
                 continue
             }
 
-            var unsafe *d1  = unsafe (w->ar.nodes[i].ptr as unsafe *Decl)
-            var unsafe *d2  = unsafe (r.ar.nodes[i].ptr as unsafe *Decl)
-            var        *s1? = decl_dc(d1)
-            var        *s2? = decl_dc(d2)
+            var *d1  = unsafe ((w->ar.nodes[i].ptr as unsafe *Decl) as *Decl)
+            var *d2  = unsafe ((r.ar.nodes[i].ptr as unsafe *Decl) as *Decl)
+            var *s1? = decl_dc(d1)
+            var *s2? = decl_dc(d2)
             if (s1 == &null) != (s2 == &null) {
                 err = f"node {i} is a scope in one tree only"
                 return false

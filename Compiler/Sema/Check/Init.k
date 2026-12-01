@@ -67,6 +67,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtRole,
@@ -93,19 +94,19 @@ import Sema::Type::TypeUtil::TypeUtil
 /// yet (InitCheck's header).
 pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
     pub var  sc:     *SemaContext
-    priv var _field: unsafe *FieldDecl
+    priv var _field: *FieldDecl
 
-    fn FieldReadScan(self, sc: *SemaContext, field: unsafe *FieldDecl) {
+    fn FieldReadScan(self, sc: *SemaContext, field: *FieldDecl) {
         self.sc     = sc
         self._field = field
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n->resolved_decl == &null || !isa<FieldDecl>(n->resolved_decl) {
+        if n->resolved_decl == &null || !isa_and_present<FieldDecl>(n->resolved_decl) {
             return true
         }
 
-        var unsafe *read = cast<FieldDecl>(n->resolved_decl)
+        var *read = cast<FieldDecl>(unwrap!(n->resolved_decl))
         if self._field->is_static() {
             if read->is_static() {
                 return true
@@ -135,8 +136,8 @@ pub class FieldReadScan derives RecursiveASTVisitor<FieldReadScan> {
         }
 
         if read->index < self._field->index {
-            var *odc? = self._field->semantic_dc
-            var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
+            var *odc?   = self._field->semantic_dc
+            var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
             if owner == &null || decl_generic_params(owner).size() == 0 {
                 return true
             }
@@ -208,7 +209,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             var item = *items->get(i)
             match item.kind {
                 case TopLevelKind::Decl {
-                    var unsafe *d = item.as_decl()
+                    var *d = item.as_decl()
                     if d != &null && d->kind == DeclKind::VariableDecl {
                         self._check_default_init(cast<VariableDecl>(d))
                     }
@@ -224,7 +225,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     /// Once per field: an instance shares its pattern's fields.
-    fn visit_field_decl(self, n: unsafe *FieldDecl) -> bool {
+    fn visit_field_decl(self, n: *FieldDecl) -> bool {
         if n->init == &null && n->is_static() && !n->is_poisoned() {
             self._check_static_default(n)
             return true
@@ -234,8 +235,8 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return true
         }
 
-        var *odc? = n->semantic_dc
-        var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
+        var *odc?   = n->semantic_dc
+        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return true
         }
@@ -271,12 +272,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var unsafe *rd = self._user_record(e->type_)
+        var *rd? = self._user_record(e->type_)
         if rd == &null {
             return
         }
 
-        var unsafe *ctor = self._first_ctor(rd)
+        var *ctor? = self._first_ctor(rd)
         if ctor == &null {
             return
         }
@@ -305,7 +306,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         e->poison()
     }
 
-    priv fn _check_default_init(self, v: unsafe *VariableDecl) {
+    priv fn _check_default_init(self, v: *VariableDecl) {
         if v->init != &null || v->is_poisoned() || v->type_ == &null {
             return
         }
@@ -321,12 +322,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             // Legal, but not compiled: the defaults are CallLowering's thunks,
             // not C++ default arguments, so the emitted `T x;` finds no
             // nullary constructor. The call spelling goes through CallLowering.
-            var unsafe *rd = self._user_record(t)
+            var *rd? = self._user_record(t)
             if rd == &null {
                 return
             }
 
-            var unsafe *dc = self._default_ctor(rd)
+            var *dc? = self._default_ctor(rd)
             if dc == &null || !self._takes_args(dc) {
                 return
             }
@@ -360,13 +361,13 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// A static field with no initializer is defined as `T R::s{}`
     /// (InterfaceEmitter::_static_def): the same default a `var x: T` gets,
     /// so the same rule. An instance's statics are its pattern's.
-    priv fn _check_static_default(self, f: unsafe *FieldDecl) {
+    priv fn _check_static_default(self, f: *FieldDecl) {
         if f->type_ == &null || f->type_->canonical == &null {
             return
         }
 
-        var *odc? = f->semantic_dc
-        var unsafe *owner = if (odc != &null) => (odc->owner_decl()) else => &null
+        var *odc?   = f->semantic_dc
+        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
         if owner != &null && decl_is_instance(owner) {
             return
         }
@@ -396,11 +397,11 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     /// A Kairo class or struct, pattern side (TypeUtil::default_record).
-    priv fn _user_record(self, t: unsafe *Type) -> unsafe *Decl {
+    priv fn _user_record(self, t: unsafe *Type) -> *Decl? {
         return self._tu.default_record(t)
     }
 
-    priv fn _record_name(self, d: unsafe *Decl) -> string {
+    priv fn _record_name(self, d: *Decl) -> string {
         if isa<ClassDecl>(d) {
             return self.sc->ctx->get_spelling(cast<ClassDecl>(d)->name)
         }
@@ -408,7 +409,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         return self.sc->ctx->get_spelling(cast<StructDecl>(d)->name)
     }
 
-    priv fn _methods(self, d: unsafe *Decl) -> unsafe *FrozenList<unsafe *FunctionDecl> {
+    priv fn _methods(self, d: *Decl) -> unsafe *FrozenList<*FunctionDecl> {
         if isa<ClassDecl>(d) {
             return unsafe &cast<ClassDecl>(d)->methods
         }
@@ -418,7 +419,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
     /// A constructor: named after the record, not an operator, not an ADT
     /// variant's. Transfer constructors (`@copy`/`@move`) included.
-    priv fn _is_ctor(self, m: unsafe *FunctionDecl, const nm: string) -> bool {
+    priv fn _is_ctor(self, m: *FunctionDecl?, const nm: string) -> bool {
         if m == &null || m->is_operator {
             return false
         }
@@ -435,12 +436,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// `@copy` or `@move` alone counts too: C++ makes any
     /// user-declared constructor, a defaulted or deleted transfer included,
     /// a non-aggregate, and EmitIR has no lowering from the braces to it.
-    priv fn _first_ctor(self, d: unsafe *Decl) -> unsafe *FunctionDecl {
-        var        nm                         = self._record_name(d)
-        var unsafe *ms                        = self._methods(d)
-        var        xfer: unsafe *FunctionDecl = &null
+    priv fn _first_ctor(self, d: *Decl) -> *FunctionDecl? {
+        var        nm                   = self._record_name(d)
+        var unsafe *ms                  = self._methods(d)
+        var        xfer: *FunctionDecl? = null
         for var i: usize = 0; i < ms->size(); ++i {
-            var unsafe *m = (*ms)[i]
+            var *m = (*ms)[i]
             if !self._is_ctor(m, nm) {
                 continue
             }
@@ -457,7 +458,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         return xfer
     }
 
-    priv fn _takes_args(self, m: unsafe *FunctionDecl) -> bool {
+    priv fn _takes_args(self, m: *FunctionDecl) -> bool {
         for var j: usize = 0; j < m->params.size(); ++j {
             if !m->params[j]->is_self {
                 return true
@@ -468,7 +469,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     /// The constructor callable with no arguments (TypeUtil::default_ctor_of).
-    priv fn _default_ctor(self, d: unsafe *Decl) -> unsafe *FunctionDecl {
+    priv fn _default_ctor(self, d: *Decl) -> *FunctionDecl? {
         return self._tu.default_ctor_of(d)
     }
 }

@@ -212,7 +212,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// for an expression body with a written return type (rewritten to a
     /// block first). False for a function with no body, and for an
     /// expression body whose return type is inferred.
-    pub static fn has_scope_body(fd: unsafe *FunctionDecl) -> bool {
+    pub static fn has_scope_body(fd: *FunctionDecl) -> bool {
         if fd->body_kind == FnBodyKind::Block {
             return fd->body_block != &null
         }
@@ -226,7 +226,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// The use of the attribute that gives a class or struct its arena:
     /// the first with one type argument. Null when there is none.
-    pub static fn record_attr(sc: *SemaContext, d: unsafe *Decl) -> unsafe *AnnotationEntry {
+    pub static fn record_attr(sc: *SemaContext, d: *Decl?) -> unsafe *AnnotationEntry {
         if d == &null || !d->has_attribute() {
             return &null
         }
@@ -246,28 +246,26 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// (`end` false) or its ObjectArenaEnd<A> (`end` true). Null for a
     /// record without the attribute, and with no alloc.k in the build. Told
     /// by its bound type head, never by name.
-    pub static fn arena_field(well: unsafe *WellKnownDecls,
-                              d:    unsafe *Decl,
-                              end:  bool) -> unsafe *FieldDecl {
+    pub static fn arena_field(well: unsafe *WellKnownDecls, d: *Decl?, end: bool) -> *FieldDecl? {
         if well == &null || d == &null {
             return &null
         }
 
-        var        k    = if (end) => (AllocFn::ObjectArenaEnd) else => AllocFn::ObjectArena
-        var unsafe *cls = well->alloc_fn(k)
+        var k     = if (end) => (AllocFn::ObjectArenaEnd) else => AllocFn::ObjectArena
+        var *cls? = well->alloc_fn(k)
         if cls == &null {
             return &null
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(d)
-        var unsafe *sd = dyn_cast<StructDecl>(d)
+        var *cd? = dyn_cast<ClassDecl>(d)
+        var *sd? = dyn_cast<StructDecl>(d)
         if cd == &null && sd == &null {
             return &null
         }
 
-        var n = if (cd != &null) => (cd->fields.size()) else => sd->fields.size()
+        var n = if (cd != &null) => (cd->fields.size()) else => unwrap!(sd)->fields.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *f = if (cd != &null) => (cd->fields[i]) else => sd->fields[i]
+            var *f = if (cd != &null) => (cd->fields[i]) else => unwrap!(sd)->fields[i]
             if f == &null || !f->is_implicit {
                 continue
             }
@@ -362,7 +360,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// An expression body as the block it abbreviates, as ExprBodyDesugar
     /// makes it: `{ return e }`, or `{ e }` for `-> !`. The function has a
     /// written return type, or is `-> !`.
-    pub static fn expr_body_to_block(sc: *SemaContext, n: unsafe *FunctionDecl) {
+    pub static fn expr_body_to_block(sc: *SemaContext, n: *FunctionDecl) {
         var *e?        = n->body_expr
         var s:  *Stmt? = null
         if n->is_noreturn {
@@ -382,7 +380,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// # the overloads
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_function_decl(
             self,
             n,
@@ -392,7 +390,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return out
         }
 
-        var guards = self._guards(unsafe (n as unsafe *Decl))
+        var guards = self._guards(unsafe (n as *Decl))
         if guards.size() == 0 {
             return out
         }
@@ -427,23 +425,23 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         return out
     }
 
-    fn transform_class_decl(self, n: unsafe *ClassDecl) -> [unsafe *Decl] {
+    fn transform_class_decl(self, n: *ClassDecl) -> [*Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_class_decl(
             self,
             n,
         )
 
-        self._add_arena(unsafe (n as unsafe *Decl))
+        self._add_arena(unsafe (n as *Decl))
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *StructDecl) -> [unsafe *Decl] {
+    fn transform_struct_decl(self, n: *StructDecl) -> [*Decl] {
         var out = ASTWriter<ScopedAllocatorExpand>::transform_struct_decl(
             self,
             n,
         )
 
-        self._add_arena(unsafe (n as unsafe *Decl))
+        self._add_arena(unsafe (n as *Decl))
         return out
     }
 
@@ -451,7 +449,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// A declaration's `@set_scoped_allocator` attributes, in the order
     /// written.
-    priv fn _guards(self, d: unsafe *Decl) -> [unsafe *AnnotationEntry] {
+    priv fn _guards(self, d: *Decl) -> [unsafe *AnnotationEntry] {
         var out: [unsafe *AnnotationEntry]
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var unsafe *e = d->annotations.get(i)
@@ -556,14 +554,14 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         // alloc.k was typed before this TU (the driver's edge), so the entry
         // is filled by now; when it is not, N looks the name up as written.
         if self.sc->well_known != &null {
-            var unsafe *d = self.sc->well_known->alloc_fn(AllocFn::Scope)
+            var *d? = self.sc->well_known->alloc_fn(AllocFn::Scope)
             if d != &null {
                 callee->resolved_decl = d
             }
         }
 
         var *call = CallExpr::create(self.sc->ctx, at, callee)
-        var unsafe *vd = VariableDecl::create(
+        var *vd = VariableDecl::create(
             self.sc->ctx,
             at,
             self._synth.fresh(at, "alloc_scope"),
@@ -572,7 +570,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         vd->init        = call
         vd->is_implicit = true
-        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as unsafe *Decl))
+        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as *Decl))
     }
 
     /// # the fields
@@ -582,7 +580,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// `__kairo_arena` before every other field, `__kairo_arena_end` after
     /// them, indices renumbered. Nothing without alloc.k in the build: no
     /// class to name.
-    priv fn _add_arena(self, d: unsafe *Decl) {
+    priv fn _add_arena(self, d: *Decl) {
         var unsafe *e = ScopedAllocatorExpand::record_attr(self.sc, d)
 
         if e == &null || self.sc->well_known == &null {
@@ -595,17 +593,17 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(d)
-        var unsafe *sd = dyn_cast<StructDecl>(d)
+        var *cd? = dyn_cast<ClassDecl>(d)
+        var *sd? = dyn_cast<StructDecl>(d)
         var *dc = if (cd != &null) => (unsafe ((cd as unsafe *DeclContext) as *DeclContext))
-                  else => unsafe ((sd as unsafe *DeclContext) as *DeclContext)
-        var old = if (cd != &null) => (cd->fields) else => sd->fields
+                  else => unsafe ((unwrap!(sd) as unsafe *DeclContext) as *DeclContext)
+        var old = if (cd != &null) => (cd->fields) else => unwrap!(sd)->fields
         var end = SourceRange::from_bounds(
             d->range.end.with_offset(-1),
             1 as u32,
         )
 
-        var b = ListBuilder<unsafe *FieldDecl>(self.sc->ctx)
+        var b = ListBuilder<*FieldDecl>(self.sc->ctx)
         b.push(
             self._field(
                 dc,
@@ -633,10 +631,10 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         if cd != &null {
             b.freeze_into(&cd->fields)
         } else {
-            b.freeze_into(&sd->fields)
+            b.freeze_into(&unwrap!(sd)->fields)
         }
 
-        var now = if (cd != &null) => (cd->fields) else => sd->fields
+        var now = if (cd != &null) => (cd->fields) else => unwrap!(sd)->fields
         for var i: usize = 0; i < now.size(); ++i {
             if now[i] != &null {
                 now[i]->index = (i as u32)
@@ -653,7 +651,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
                    e:          unsafe *AnnotationEntry,
                    k:          AllocFn,
                    const name: string,
-                   at:         SourceRange) -> unsafe *FieldDecl {
+                   at:         SourceRange) -> *FieldDecl {
         var spot = e->range
         var *head = NamedIdentExpr::create(
             self.sc->ctx,
@@ -678,7 +676,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var unsafe *ct = ChainType::create(self.sc->ctx, spot)
         ct->segments.from_raw(seg, 1)
 
-        var unsafe *f = FieldDecl::create(
+        var *f = FieldDecl::create(
             self.sc->ctx,
             at,
             self._synth.ident(at, name),

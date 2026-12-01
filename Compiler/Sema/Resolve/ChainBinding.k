@@ -172,7 +172,7 @@ pub class Anchor {
     /// bound to a module reopened across files: they are ONE namespace,
     /// so a `::` step searches all of them (Compiler/Spec/Imports.md#overlays-and-visibility).
     pub var scopes: [*DeclContext]
-    pub var decl:   unsafe *Decl   = &null ///< Type: the record decl. Value: the decl (for notes).
+    pub var decl:   *Decl?         = null  ///< Type: the record decl. Value: the decl (for notes).
     pub var ty:     unsafe *Type   = &null ///< Type: its record. Value: the canonical.
     fn Anchor(self) { }
     @move fn Anchor(self, other: Self) = default
@@ -299,7 +299,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 var unsafe *cell   = id->candidate_cell
                 var        all_mod = cell->size() > 0
                 for var i: usize = 0; i < cell->size(); ++i {
-                    if !isa<Declarations::ModuleDecl>(cell->get(i)) {
+                    if !isa_and_present<Declarations::ModuleDecl>(cell->get(i)) {
                         all_mod = false
                         break
                     }
@@ -412,11 +412,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// `is_same<A, B> : integral_constant<bool, __is_same(A, B)>`) is not
     /// visible on the pattern and would be R025E "no member named 'value'".
     priv fn _anchor_of_generic(self,
-                               d:     unsafe *Decl,
+                               d:     *Decl?,
                                gargs: *FrozenList<ChainType::GenericArg>,
                                range: SourceRange) -> Anchor {
-        var        a      = Anchor()
-        var unsafe *canon = NameLookup::representative(d)
+        var a       = Anchor()
+        var *canon? = NameLookup::representative(d)
         a.decl = canon
         var gps = decl_generic_params(canon)
         if gps.size() == 0 {
@@ -442,7 +442,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var ga = GenericArgs(self.sc)
         ga.report = false
         var args: [unsafe *Type]
-        if !ga.check_arity(canon, "", gps, gargs->size(), range)
+        if !ga.check_arity(unwrap!(canon), "", gps, gargs->size(), range)
             || !ga.collect(canon, gps, *gargs, true, unsafe &args) {
             a.kind = AnchorKind::NeedsInference
             return a
@@ -462,7 +462,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
 
-        var unsafe *inst = if (e != &null) => (e->decl) else => canon
+        var *inst? = if (e != &null) => (e->decl) else => canon
         a.kind = AnchorKind::Type
         a.ty   = self.sc->types->record(inst, unsafe &args) // lookup walks inst's body: the spec's, if any.
         return a
@@ -470,7 +470,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// The anchor a bound decl provides for the NEXT step.
     priv fn _anchor_after(self,
-                          d:       unsafe *Decl,
+                          d:       *Decl?,
                           st:      unsafe *ChainExpr::Step,
                           through: unsafe *Type = &null) -> Anchor {
         var a = Anchor()
@@ -514,7 +514,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             } case DeclKind::EnumDecl {
                 return self._type_anchor_seen(d, through)
             } case DeclKind::TypeAliasDecl {
-                var unsafe *td = cast<Declarations::TypeAliasDecl>(d)
+                var *td = cast<Declarations::TypeAliasDecl>(d)
                 // An associated type reached through a dependent head
                 // (`T::Item` then `::make`): abstract, whatever its default.
                 // Which type it is depends on the head, which the typer
@@ -559,7 +559,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // `T::Name` in expression position. Dependent, but NOT opaque:
                 // the canonical is what the bound lookup keys on, so a
                 // Dependent anchor carries it exactly as a Value anchor does.
-                var unsafe *gp = cast<Declarations::GenericParamDecl>(d)
+                var *gp = cast<Declarations::GenericParamDecl>(d)
                 // A value parameter of an eval class (`<eval C: Config>`,
                 // Compiler/Spec/Eval.md#eval-classes) is a value of that class: `C.size` is Config's
                 // field, as for any Config value.
@@ -583,7 +583,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 return a
             } case DeclKind::ParamDecl {
-                var unsafe *p = cast<Declarations::ParamDecl>(d)
+                var *p = cast<Declarations::ParamDecl>(d)
                 // A pack reads as its Slice<E>, not the element its type_
                 // names. Over a dependent element there is no slice yet:
                 // Dependent, exactly as a generic param, never Errored.
@@ -605,10 +605,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 return self._value_anchor(d, p->type_)
             } case DeclKind::VariableDecl {
-                var unsafe *v = cast<Declarations::VariableDecl>(d)
+                var *v = cast<Declarations::VariableDecl>(d)
                 return self._value_anchor(d, v->type_)
             } case DeclKind::FieldDecl {
-                var unsafe *f    = cast<Declarations::FieldDecl>(d)
+                var        *f    = cast<Declarations::FieldDecl>(d)
                 var unsafe *seen = self._seen_through(f->type_, through)
                 if seen != &null {
                     return self._value_anchor_from(d, seen)
@@ -623,8 +623,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     return a
                 }
 
-                var        *edc? = d->semantic_dc
-                var unsafe *ed   = unwrap!(edc)->owner_decl()
+                var *edc? = d->semantic_dc
+                var *ed?  = unwrap!(edc)->owner_decl()
                 if ed == &null {
                     a.kind = AnchorKind::Errored
                     return a
@@ -660,7 +660,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 a.decl = d
                 return a
             } case DeclKind::ExtensionDecl {
-                var unsafe *e = cast<Declarations::ExtensionDecl>(d)
+                var *e = cast<Declarations::ExtensionDecl>(d)
                 if e->target == &null || e->target->is_poisoned() {
                     a.kind = AnchorKind::Errored
                     return a
@@ -694,7 +694,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// _type_anchor for a member type reached through `through` (`::P` on
     /// the type anchor `L<i32>`): seen through it, `L<i32>::P` (GH#91),
     /// rather than the pattern's P.
-    priv fn _type_anchor_seen(self, d: unsafe *Decl, through: unsafe *Type) -> Anchor {
+    priv fn _type_anchor_seen(self, d: *Decl, through: unsafe *Type) -> Anchor {
         var a = self._type_anchor(d)
         if through == &null || a.ty == &null || !a.ty->in_generic_owner() {
             return a
@@ -727,9 +727,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return self._receiver_of(a, st)
     }
 
-    priv fn _type_anchor(self, d: unsafe *Decl) -> Anchor {
-        var        a      = Anchor()
-        var unsafe *canon = NameLookup::representative(d)
+    priv fn _type_anchor(self, d: *Decl?) -> Anchor {
+        var a       = Anchor()
+        var *canon? = NameLookup::representative(d)
         a.kind = AnchorKind::Type
         a.decl = canon
         // The record with its own params as args (Self-shaped). For member
@@ -737,7 +737,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var args: [unsafe *Type]
         var gps                  = decl_generic_params(canon)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -782,7 +782,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// A value's anchor is its declared type's canonical. No declared type,
     /// or a declared type that could not canonicalize, means inference.
-    priv fn _value_anchor(self, d: unsafe *Decl, t: unsafe *Type) -> Anchor {
+    priv fn _value_anchor(self, d: *Decl, t: unsafe *Type) -> Anchor {
         var a = Anchor()
         a.decl = d
         if t == &null {
@@ -808,7 +808,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The same anchor built from a canonical that has no syntax node behind
     /// it: ExprTyper's case, where the left side of a step is the type of an
     /// EXPRESSION (`f().x`) and there is no declared type to read.
-    priv fn _value_anchor_from(self, d: unsafe *Decl, canonical: unsafe *Type) -> Anchor {
+    priv fn _value_anchor_from(self, d: *Decl?, canonical: unsafe *Type) -> Anchor {
         var a = Anchor()
         a.decl = d
         if canonical == &null {
@@ -839,7 +839,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// Anchor for a value of canonical type `canonical`. `d` is optional and
     /// only feeds diagnostics ("declared here").
-    fn anchor_for_value(self, d: unsafe *Decl, canonical: unsafe *Type) -> Anchor {
+    fn anchor_for_value(self, d: *Decl?, canonical: unsafe *Type) -> Anchor {
         return self._value_anchor_from(d, canonical)
     }
 
@@ -940,7 +940,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
             if a.kind == AnchorKind::Module {
                 // Search every scope the anchor denotes and union the hits.
-                var cands:  [unsafe *Decl]
+                var cands:  [*Decl]
                 var nhit:   usize                = 0
                 var frozen: unsafe *OverloadCell = &null
                 for var si: usize = 0; si < a.scopes.size(); ++si {
@@ -961,7 +961,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     nhit += 1
                     frozen = cell
                     for var i: usize = 0; i < cell->size(); ++i {
-                        var unsafe *d = cell->get(i)
+                        var *d? = cell->get(i)
                         if d == &null {
                             continue
                         }
@@ -995,7 +995,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                         }
 
                         for var i: usize = 0; i < rx->size(); ++i {
-                            var unsafe *d = rx->get(i)
+                            var *d? = rx->get(i)
                             if d == &null {
                                 continue
                             }
@@ -1051,7 +1051,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
 
             // Type: statics, nested types, enum variants, ctors: member lookup.
-            var cands: [unsafe *Decl]
+            var cands: [*Decl]
             self.ml.lookup(a.ty, name, unsafe &cands)
             if cands.is_empty() {
                 self._ctors_by_name(a, spelled, &cands)
@@ -1125,7 +1125,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // here, on the nullable, before any narrowing could make it
                 // a lookup in T; MemberTyping leaves such a step alone
                 // (binds_nullable_member).
-                var ncands: [unsafe *Decl]
+                var ncands: [*Decl]
                 if !vc->is_dependent() && self.ml.lookup(vc, name, unsafe &ncands) {
                     return self._commit(
                         st,
@@ -1164,7 +1164,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var unsafe *pre = self._peel_maybe(self.ml.peel_ref(a.ty), st)
             // `p.copy()` copies the pointer itself: a pointer has no member
             // a `.` could otherwise name, and `p->copy()` is the pointee's.
-            var pcopy: [unsafe *Decl]
+            var pcopy: [*Decl]
             if !arrow
                 && pre != &null
                 && isa<PointerType>(pre)
@@ -1214,7 +1214,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return self._bind_dependent_step(st, dep)
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self.ml.lookup(ty, name, unsafe &cands)
         if cands.is_empty() {
             self._copyable_member(st, ty, spelled, name, unsafe &cands)
@@ -1275,7 +1275,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        var owner: unsafe *Decl = &null
+        var owner: *Decl? = null
         if isa<RecordType>(ty) {
             owner = cast<RecordType>(ty)->decl
         }
@@ -1352,12 +1352,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 b.first(at)
                 b.note(
-                    hop->conv->range.start,
+                    unwrap!(hop->conv)->range.start,
                     f"through this conversion it is a member of '{tu.str(hop->target)}'",
                 )
 
                 b.note(
-                    hop->other->range.start,
+                    unwrap!(hop->other)->range.start,
                     f"through this conversion it is a member of '{tu.str(hop->other_target)}'",
                 )
 
@@ -1373,7 +1373,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 b.first(at)
                 b.note(
-                    hop->blocked->range.start,
+                    unwrap!(hop->blocked)->range.start,
                     f"'{tu.str(hop->blocked_target)}' has '{spelled}', and this conversion to it takes 'self': it does not apply to a const '{tu.str(ty)}'",
                 )
 
@@ -1387,9 +1387,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        st->hop_conv = unsafe (hop->conv as unsafe *Decl)
+        st->hop_conv = hop->conv
         st->hop_type = hop->target
-        var owner: unsafe *Decl = &null
+        var owner: *Decl? = null
         if isa<RecordType>(hop->target) {
             owner = cast<RecordType>(hop->target)->decl
         }
@@ -1442,7 +1442,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             view = tu.array_view(self.sc->types->qualified(arr, QUAL_CONST))
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         if view != &null {
             self.ml.lookup(view, name, unsafe &cands)
         }
@@ -1451,7 +1451,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // array is const.
         var mutates = false
         if cands.is_empty() && open != &null && open != view {
-            var probe: [unsafe *Decl]
+            var probe: [*Decl]
             mutates = self.ml.lookup(open, name, unsafe &probe)
         }
 
@@ -1471,7 +1471,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         if !cands.is_empty() {
             st->hop_type = view
-            var owner: unsafe *Decl = &null
+            var owner: *Decl? = null
             if isa<RecordType>(view) {
                 owner = cast<RecordType>(view)->decl
             }
@@ -1537,8 +1537,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var        tu   = TypeUtil(self.sc)
         var unsafe *arr = canon_unqual(ty)
         var unsafe *vec = tu.vector_of(canon_unqual(tu.element_of(arr)))
-        var unsafe *view                 = tu.array_view(arr)
-        var        probe: [unsafe *Decl]
+        var unsafe *view          = tu.array_view(arr)
+        var        probe: [*Decl]
         if vec == &null || view == &null || self.ml.lookup(view, name, unsafe &probe) {
             return false
         }
@@ -1610,7 +1610,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                              ty:            unsafe *Type,
                              const spelled: string,
                              name:          DeclName,
-                             out:           unsafe *[unsafe *Decl]) -> bool {
+                             out:           unsafe *[*Decl]) -> bool {
         if spelled != "copy"
             || ty == &null
             || ty->is_dependent()
@@ -1623,7 +1623,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *cd = self.sc->well_known->get(WellKnownType::Copyable)
+        var *cd? = self.sc->well_known->get(WellKnownType::Copyable)
         if cd == &null || !isa<Declarations::InterfaceDecl>(cd) {
             return false
         }
@@ -1631,7 +1631,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var unsafe *tc = canon_unqual(ty)
         if tc != &null
             && isa<RecordType>(tc)
-            && isa<Declarations::InterfaceDecl>(cast<RecordType>(tc)->decl) {
+            && isa_and_present<Declarations::InterfaceDecl>(
+                cast<RecordType>(tc)->decl,
+            ) {
             return false
         }
 
@@ -1665,16 +1667,16 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// parameter through its bound, on any other type by _copyable_member.
     /// CallTyping asks: `p.copy()` on a pointer has the pointer as `Self`.
     fn binds_lang_copy(self, st: unsafe *ChainExpr::Step) -> bool {
-        if st == &null || st->resolved_decl == &null || st->resolved_decl->semantic_dc == &null {
+        if st == &null || st->resolved_decl == &null || unwrap!(st->resolved_decl)->semantic_dc == &null {
             return false
         }
 
-        var unsafe *cd = self.sc->well_known->get(WellKnownType::Copyable)
+        var *cd? = self.sc->well_known->get(WellKnownType::Copyable)
         if cd == &null {
             return false
         }
 
-        var unsafe *owner = (unwrap!(st->resolved_decl->semantic_dc))->owner_decl()
+        var *owner? = (unwrap!(unwrap!(st->resolved_decl)->semantic_dc))->owner_decl()
         return owner != &null && NameLookup::representative(owner) == NameLookup::representative(cd)
     }
 
@@ -1686,7 +1688,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *d = st->resolved_decl
+        var *d? = st->resolved_decl
         if d == &null && st->candidate_cell != &null && st->candidate_cell->size() > 0 {
             d = st->candidate_cell->get(0)
         }
@@ -1697,7 +1699,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(
+        var *x? = dyn_cast_if_present<Declarations::ExtensionDecl>(
             unwrap!(d->semantic_dc)->owner_decl(),
         )
 
@@ -1736,7 +1738,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var probe: [unsafe *Decl]
+        var probe: [*Decl]
         if !self.ml.lookup(vc, DeclName::ident(imm), unsafe &probe) {
             return false
         }
@@ -1762,9 +1764,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         if isa<RecordType>(t) {
             var unsafe *rt = cast<RecordType>(t)
-            var unsafe *null_decl = self.sc->well_known->get(
-                WellKnownType::Null,
-            )
+            var *null_decl? = self.sc->well_known->get(WellKnownType::Null)
 
             if null_decl != &null && rt->decl == null_decl && rt->args.size() == 1 {
                 return rt->args[0]
@@ -1784,8 +1784,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _commit(self,
                     st:      unsafe *ChainExpr::Step,
                     loc:     u32,
-                    cands:   unsafe *[unsafe *Decl],
-                    owner:   unsafe *Decl,
+                    cands:   unsafe *[*Decl],
+                    owner:   *Decl?,
                     frozen:  unsafe *OverloadCell,
                     through: unsafe *Type = &null) -> Anchor {
         // C++ tag hiding between header decls (`struct timezone` beside
@@ -1799,18 +1799,18 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var n = cands->size()
         if n == 1 {
-            var unsafe *d = NameLookup::representative((*cands)[0])
+            var *d? = NameLookup::representative((*cands)[0])
             st->resolved_decl = d
             self._record(loc, MemberOutcome::Bound, d, 1, self._home_of(d))
             self.n_bound += 1
             return self._anchor_after(d, st, through)
         }
 
-        var all_fn               = true
-        var nonfn:  unsafe *Decl = &null
-        var nonfn2: unsafe *Decl = &null
+        var all_fn         = true
+        var nonfn:  *Decl? = null
+        var nonfn2: *Decl? = null
         for var i: usize = 0; i < n; ++i {
-            var unsafe *d = (*cands)[i]
+            var *d = (*cands)[i]
             if !isa<Declarations::FunctionDecl>(d) {
                 all_fn = false
                 if nonfn == &null {
@@ -1824,10 +1824,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         if !all_fn {
             // A redecl chain (fwd + def) collapses to one entity; only distinct
             // entities are ambiguous.
-            var sole:    unsafe *Decl = &null
-            var distinct              = false
+            var sole:    *Decl? = null
+            var distinct        = false
             for var i: usize = 0; i < n; ++i {
-                var unsafe *r = NameLookup::representative((*cands)[i])
+                var *r? = NameLookup::representative((*cands)[i])
                 if sole == &null {
                     sole = r
                     continue
@@ -1868,7 +1868,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
 
             if all_mod {
-                var unsafe *md = NameLookup::representative((*cands)[0])
+                var *md? = NameLookup::representative((*cands)[0])
                 st->resolved_decl = md
                 self._record(
                     loc,
@@ -1906,9 +1906,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             b.first(unwrap!(st->name)->range)
             var tu = TypeUtil(self.sc)
             for var i: usize = 0; i < n; ++i {
-                var unsafe *d   = (*cands)[i]
-                var        msg  = "candidate declared here"
-                var        *dc? = d->semantic_dc
+                var *d   = (*cands)[i]
+                var msg  = "candidate declared here"
+                var *dc? = d->semantic_dc
                 if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
                     msg = f"candidate declared here, in '{tu.decl_name(dc->dc_owner)}'"
                 }
@@ -1968,16 +1968,16 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// What a generic parameter's declaration lets a body see.
     class ParamBounds {
-        pub var duck:       bool                                   = false ///< `: type`: defer everything.
-        pub var interfaces: [unsafe *Decl] ///< `impl I` bounds.
-        pub var bases:      [unsafe *Decl] ///< `derives B` bounds.
-        pub var param:      unsafe *Declarations::GenericParamDecl = &null
+        pub var duck:       bool                             = false ///< `: type`: defer everything.
+        pub var interfaces: [*Decl?] ///< `impl I` bounds.
+        pub var bases:      [*Decl] ///< `derives B` bounds.
+        pub var param:      *Declarations::GenericParamDecl? = null
         fn ParamBounds(self) { }
     }
 
     /// The declaring GenericParamDecl behind a canonical, or null when the
     /// canonical is not a bare parameter (`*T`, `[T]`: no declaration to ask).
-    priv fn _param_of(self, t: unsafe *Type) -> unsafe *Declarations::GenericParamDecl {
+    priv fn _param_of(self, t: unsafe *Type) -> *Declarations::GenericParamDecl? {
         if t == &null || !isa<GenericParamType>(t) {
             return &null
         }
@@ -2002,8 +2002,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// bound stays on the parameter, because it describes the slot rather
     /// than conjoining a constraint.
     priv fn _bounds_of(self,
-                       gp:    unsafe *Declarations::GenericParamDecl,
-                       owner: unsafe *Decl) -> Self::ParamBounds {
+                       gp:    *Declarations::GenericParamDecl?,
+                       owner: *Decl?) -> Self::ParamBounds {
         var b = Self::ParamBounds()
         if gp == &null {
             return b
@@ -2012,7 +2012,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         b.param = gp
         b.duck  = gp->kind_bound == Declarations::GenericParamKindBound::Duck
 
-        var it = self.sc->bounds.find(owner as usize as u64)
+        var it = self.sc->bounds.find((if (owner != null) => (unwrap!(owner) as usize) else => (0 as usize)) as u64)
         if it != self.sc->bounds.end() {
             var *_set = &it->second
             for var i: usize = 0; i < _set->impl_constraints.size(); ++i {
@@ -2021,7 +2021,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     continue
                 }
 
-                var unsafe *d = self._record_decl_of(c->rhs)
+                var *d? = self._record_decl_of(c->rhs)
                 if d != &null {
                     b.interfaces.push(d)
                 }
@@ -2033,7 +2033,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     continue
                 }
 
-                var unsafe *d = self._record_decl_of(c->rhs)
+                var *d? = self._record_decl_of(c->rhs)
                 if d != &null {
                     b.bases.push(d)
                 }
@@ -2048,7 +2048,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 continue
             }
 
-            var unsafe *d = self._record_decl_of(c->rhs)
+            var *d? = self._record_decl_of(c->rhs)
             if d != &null {
                 b.interfaces.push(d)
             }
@@ -2078,10 +2078,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// A parameter and an interface it gained for the branch being walked.
     class Narrowing {
-        pub var param: unsafe *Declarations::GenericParamDecl = &null
-        pub var iface: unsafe *Decl                           = &null
+        pub var param: *Declarations::GenericParamDecl? = null
+        pub var iface: *Decl?                           = null
         fn Narrowing(self) { }
-        fn Narrowing(self, param: unsafe *Declarations::GenericParamDecl, iface: unsafe *Decl) {
+        fn Narrowing(self, param: *Declarations::GenericParamDecl, iface: *Decl) {
             self.param = param
             self.iface = iface
         }
@@ -2096,11 +2096,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// that does not meet it (Speller::member_requires), so its body sees
     /// I's members on P, as a taken `eval if P impl I` branch does. The
     /// typer's binder reads the same clauses, set around the body it types.
-    fn traverse_function_decl(self,
-                              n: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         var tu    = TypeUtil(self.sc)
         var saved = tu.enter_body(n)
-        var unsafe *out = RecursiveASTVisitor<ChainBinding>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<ChainBinding>::traverse_function_decl(
             self,
             n,
         )
@@ -2124,7 +2123,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// pointer (`|*x|`, `|const *x|`, `|*|`); an inner closure that copies
     /// an outer one's pointer capture holds the pointer too. `self` under
     /// `|*|` keeps its receiver type (ExprTyper::_capture_view).
-    priv fn _ptr_captured(self, d: unsafe *Decl) -> bool {
+    priv fn _ptr_captured(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -2227,7 +2226,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var *id? = dyn_cast_if_present<NamedIdentExpr>(o)
             return id != &null
                 && id->resolved_decl != &null
-                && isa<Declarations::GenericParamDecl>(id->resolved_decl)
+                && isa_and_present<Declarations::GenericParamDecl>(
+                    id->resolved_decl,
+                )
         }
 
         var *b? = dyn_cast<BinaryOperatorExpr>(e)
@@ -2270,7 +2271,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
             id->resolved_decl,
         )
 
@@ -2278,7 +2279,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        var unsafe *d = self._record_decl_of(c->rhs)
+        var *d? = self._record_decl_of(c->rhs)
         if d == &null {
             return
         }
@@ -2292,7 +2293,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// constrains the FUNCTION's T, and the two T are different entities.
     priv fn _constraint_names(self,
                               c:  *ConstraintExpr?,
-                              gp: unsafe *Declarations::GenericParamDecl) -> bool {
+                              gp: *Declarations::GenericParamDecl) -> bool {
         if c == &null || c->lhs == &null {
             return false
         }
@@ -2307,9 +2308,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// Whether clause conjunct `c` constrains `gp`: the same declaration,
     /// or the same slot of the same owner seen through a redeclaration.
-    priv fn _clause_on(self,
-                       c:  *ConstraintExpr?,
-                       gp: unsafe *Declarations::GenericParamDecl) -> bool {
+    priv fn _clause_on(self, c: *ConstraintExpr?, gp: *Declarations::GenericParamDecl?) -> bool {
         if c == &null || c->is_derives() || c->lhs == &null || gp == &null {
             return false
         }
@@ -2319,7 +2318,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return false
         }
 
-        var unsafe *g = dyn_cast<Declarations::GenericParamDecl>(
+        var *g? = dyn_cast_if_present<Declarations::GenericParamDecl>(
             id->resolved_decl,
         )
 
@@ -2340,7 +2339,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     }
 
     /// The record decl of canonical `c0`, or null.
-    priv fn _record_decl_of_canon(self, c0: unsafe *Type) -> unsafe *Decl {
+    priv fn _record_decl_of_canon(self, c0: unsafe *Type) -> *Decl? {
         var unsafe *c = canon_unqual(c0)
         if c == &null || !isa<RecordType>(c) {
             return &null
@@ -2351,7 +2350,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// The record decl a bound's written type names, or null if it names none
     /// (a builtin, a pointer: nothing with members to offer).
-    priv fn _record_decl_of(self, t: unsafe *Type) -> unsafe *Decl {
+    priv fn _record_decl_of(self, t: unsafe *Type) -> *Decl? {
         if t == &null || t->canonical == &null {
             return &null
         }
@@ -2373,8 +2372,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             loc = unwrap!(st->name)->range.start.id
         }
 
-        var unsafe *gp = self._param_of(a.ty)
-        var        b   = Self::ParamBounds()
+        var *gp? = self._param_of(a.ty)
+        var b    = Self::ParamBounds()
         var unsafe *assoc = if (a.ty != &null) => (dyn_cast<AssocType>(
                                 canon_unqual(a.ty),
                             ))
@@ -2387,7 +2386,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             // `.` or `::`, at any depth.
             var bis = Substitution(self.sc).bound_ifaces(a.ty)
             for var i: usize = 0; i < bis.size(); ++i {
-                var unsafe *bd = self._record_decl_of_canon(bis[i])
+                var *bd? = self._record_decl_of_canon(bis[i])
                 if bd != &null {
                     b.interfaces.push(bd)
                 }
@@ -2407,12 +2406,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 )
 
                 d0.first(at)
-                if assoc->assoc != &null && assoc->assoc->range.is_valid() {
+                if assoc->assoc != &null && unwrap!(assoc->assoc)->range.is_valid() {
                     d0.note(
                         DiagCode(DiagID::R051N),
-                        assoc->assoc->range.start,
+                        unwrap!(assoc->assoc)->range.start,
                         "the associated type is declared with no bound; add 'impl <Interface>' to give it members",
-                    )->child_first(assoc->assoc->range)
+                    )->child_first(unwrap!(assoc->assoc)->range)
                 }
 
                 d0.emit()
@@ -2446,7 +2445,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return a
         }
 
-        var unsafe *owner = cast<GenericParamType>(a.ty)->owner
+        var *owner? = cast<GenericParamType>(a.ty)->owner
         b = self._bounds_of(gp, owner)
 
         // `: type` is the C++ regime. Not a hole we failed to fill: a hole the
@@ -2458,7 +2457,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return a
         }
 
-        var pname = decl_name(unsafe (gp as unsafe *Decl), self.sc->ctx)
+        var pname = decl_name(unsafe (gp as *Decl), self.sc->ctx)
         if b.interfaces.size() == 0 && b.bases.size() == 0 {
             var what = "this member"
             if st->name != &null {
@@ -2494,12 +2493,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// `gp` is a base of the class that declares it (`class <A derives
     /// Base> Hooked derives A`).
-    priv fn _is_own_base(self, gp: unsafe *Declarations::GenericParamDecl) -> bool {
+    priv fn _is_own_base(self, gp: *Declarations::GenericParamDecl?) -> bool {
         if gp == &null || gp->owner == &null {
             return false
         }
 
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(gp->owner)
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(gp->owner)
         if cd == &null {
             return false
         }
@@ -2551,7 +2550,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var name                   = DeclName::ident(imm)
         var spelled                = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
-        var cands:  [unsafe *Decl]
+        var cands:  [*Decl]
         var empty:  [unsafe *Type]
         for var i: usize = 0; i < b->interfaces.size(); ++i {
             self.ml.lookup(
@@ -2578,8 +2577,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // instance member is named through it as through any base:
         // `A::begin(self)` in `class <A derives Base> Hooked derives A`.
         if st->access_kind == ChainExpr::AccessKind::ColonColon && !self._is_own_base(b->param) {
-            var inst: unsafe *Decl   = &null
-            var keep: [unsafe *Decl]
+            var inst: *Decl?  = null
+            var keep: [*Decl]
             for var i: usize = 0; i < cands.size(); ++i {
                 if self._is_scope_member(cands[i]) {
                     keep.push(cands[i])
@@ -2646,22 +2645,22 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// Whether `d` is reachable through `::`: a static fn, a static field or
     /// variable, or a nested type. Mirrors NameResolution's static/instance
     /// split (a FunctionDecl that is not a method is static).
-    priv fn _is_scope_member(self, d: unsafe *Decl) -> bool {
+    priv fn _is_scope_member(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
 
-        var unsafe *f = dyn_cast<Declarations::FieldDecl>(d)
+        var *f? = dyn_cast<Declarations::FieldDecl>(d)
         if f != &null {
             return f->is_static()
         }
 
-        var unsafe *v = dyn_cast<Declarations::VariableDecl>(d)
+        var *v? = dyn_cast<Declarations::VariableDecl>(d)
         if v != &null {
             return v->is_static()
         }
 
-        var unsafe *fn_ = dyn_cast<Declarations::FunctionDecl>(d)
+        var *fn_? = dyn_cast<Declarations::FunctionDecl>(d)
         if fn_ != &null {
             return !fn_->is_method()
         }
@@ -2677,7 +2676,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The decl a bound-resolved member is REPORTED against: the sole bound
     /// when there is one, nothing when several could have answered (naming
     /// one of them would be a guess).
-    priv fn _bound_owner(self, b: unsafe *Self::ParamBounds) -> unsafe *Decl {
+    priv fn _bound_owner(self, b: unsafe *Self::ParamBounds) -> *Decl? {
         if b->interfaces.size() == 1 && b->bases.size() == 0 {
             return b->interfaces[0]
         }
@@ -2694,16 +2693,16 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The decl that OWNS `d`'s scope: the type a member was declared in,
     /// which is what a reader wants to see, not the type it was reached
     /// through.
-    priv fn _home_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _home_of(self, d: *Decl?) -> *Decl? {
         if d == &null || d->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *owner = (unwrap!(d->semantic_dc))->owner_decl()
-        if isa<Declarations::ExtensionDecl>(owner) {
+        var *owner? = (unwrap!(d->semantic_dc))->owner_decl()
+        if isa_and_present<Declarations::ExtensionDecl>(owner) {
             // An ExtensionDecl has no name of its own, so reporting it says
             // "[member of ]". The home a reader means is the type extended.
-            var unsafe *e = cast<Declarations::ExtensionDecl>(owner)
+            var *e = cast<Declarations::ExtensionDecl>(unwrap!(owner))
             if e->target != &null && e->target->canonical != &null {
                 var unsafe *c = canon_unqual(e->target->canonical)
                 if isa<RecordType>(c) {
@@ -2718,7 +2717,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The first member step through `: type` parameter `gp`. Its presence
     /// is what tells FlagGates that deleting the bound would turn this body
     /// into an R051E (an opaque `T` has no members), so the fix-it is off.
-    priv fn _note_duck_use(self, gp: unsafe *Declarations::GenericParamDecl, at: SourceRange) {
+    priv fn _note_duck_use(self, gp: *Declarations::GenericParamDecl, at: SourceRange) {
         for var i: usize = 0; i < self.sc->duck_member_params.size(); ++i {
             if self.sc->duck_member_params[i] == gp {
                 return
@@ -2729,12 +2728,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         self.sc->duck_member_at.push(at)
     }
 
-    priv fn _record(self,
-                    loc:   u32,
-                    o:     MemberOutcome,
-                    d:     unsafe *Decl,
-                    ncand: usize,
-                    owner: unsafe *Decl) {
+    priv fn _record(self, loc: u32, o: MemberOutcome, d: *Decl?, ncand: usize, owner: *Decl?) {
         self.sc->trace.member_result(loc, o, d, ncand, owner)
     }
 
@@ -2769,7 +2763,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var b = self.sc->diag->report(DiagID::R025E, at.start, msg.copy())
         b.first(at)
         self._note_primary_member(&b, ty, name, spelled)
-        var e: unsafe *Declarations::ExtensionDecl = &null
+        var e: *Declarations::ExtensionDecl? = null
         if ty != &null {
             e = self.ml.hidden_extension(ty, name)
         }
@@ -2872,8 +2866,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        var unsafe *body = self.sc->record_body(u)
-        var unsafe *prim = decl_pattern(cast<RecordType>(u)->decl)
+        var *body? = self.sc->record_body(u)
+        var *prim? = decl_pattern(cast<RecordType>(u)->decl)
         if body == &null || prim == &null || body == prim {
             return
         }
@@ -2895,7 +2889,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var ts = TypeUtil(self.sc).str(u)
         b->note(
-            cell->get(0)->range.start,
+            unwrap!(cell->get(0))->range.start,
             f"'{spelled}' is a member of the primary declaration, which '{ts}' is not an instance of",
         )
 
@@ -2939,8 +2933,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var *t = work[work.size() - 1]
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
-                var unsafe *ed  = t->import_edges.get(i)
-                var unsafe *eid = dyn_cast<Declarations::ImportDecl>(ed->decl)
+                var unsafe *ed = t->import_edges.get(i)
+                var *eid? = dyn_cast_if_present<Declarations::ImportDecl>(
+                    ed->decl,
+                )
+
                 if eid == &null || !eid->is_public() || eid->has_ffi_linkage() {
                     continue
                 }
@@ -2976,12 +2973,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var best: usize = 0
         var found       = false
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe *d = *tu->imports.get(i)
+            var *d = *tu->imports.get(i)
             if d == &null || (!d->range.start.is_valid()) {
                 continue
             }
 
-            var unsafe *id = dyn_cast<Declarations::ImportDecl>(d)
+            var *id? = dyn_cast<Declarations::ImportDecl>(d)
             if id != &null && id->is_prelude {
                 continue
             }
@@ -3115,7 +3112,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return u32::MAX
     }
 
-    priv fn _generic_count(self, d: unsafe *Decl) -> usize {
+    priv fn _generic_count(self, d: *Decl) -> usize {
         return decl_generic_params(d).size()
     }
 
@@ -3128,10 +3125,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// OWN table is read: a constructor is not inherited. Whether the call
     /// is one Kairo allows (a base, from a derived constructor's first
     /// statements) is BaseInitCheck's question, not name binding's.
-    priv fn _ctors_by_name(self,
-                           const a:       Anchor,
-                           const spelled: string,
-                           @inout out:    [unsafe *Decl]) {
+    priv fn _ctors_by_name(self, const a: Anchor, const spelled: string, @inout out: [*Decl]) {
         if a.decl == &null || !isa<Declarations::ClassDecl>(a.decl) || a.ty == &null {
             return
         }
@@ -3140,7 +3134,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
-        var unsafe *body = self.sc->record_body(a.ty)
+        var *body? = self.sc->record_body(a.ty)
         if body == &null {
             body = decl_pattern(a.decl)
         }
@@ -3156,7 +3150,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         for var i: usize = 0; i < cell.cell->size(); ++i {
-            var unsafe *d = cell.cell->get(i)
+            var *d? = cell.cell->get(i)
             if d != &null && isa<Declarations::FunctionDecl>(d) {
                 out.push(d)
             }
@@ -3188,7 +3182,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return &null
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self.ml.lookup(bt, DeclName::ident(imm), unsafe &cands)
         return if (cands.is_empty()) => (&null) else => bt
     }

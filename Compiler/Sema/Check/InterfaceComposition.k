@@ -152,7 +152,7 @@ pub class InterfaceComposition {
 
     priv fn _walk(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null || d->is_poisoned() {
                 continue
             }
@@ -163,7 +163,7 @@ pub class InterfaceComposition {
             }
 
             if isa<ModuleDecl>(d) {
-                self._walk(unsafe ((cast<ModuleDecl>(d)) as *ModuleDecl))
+                self._walk((cast<ModuleDecl>(d)))
             }
         }
     }
@@ -172,7 +172,7 @@ pub class InterfaceComposition {
 
     /// Compose `id` once: its derives expression, then its own members.
     /// False when it is poisoned (reported here or by an operand).
-    fn compose(self, id: unsafe *InterfaceDecl) -> bool {
+    fn compose(self, id: *InterfaceDecl) -> bool {
         if id->compose_state == 2 {
             return !id->is_poisoned()
         }
@@ -181,7 +181,7 @@ pub class InterfaceComposition {
             var b = self.sc->diag->report(
                 DiagID::SC164E,
                 id->range.start,
-                f"interface '{self.tu.decl_name((unsafe (id as unsafe *Decl)))}' derives from itself",
+                f"interface '{self.tu.decl_name((unsafe (id as *Decl)))}' derives from itself",
             )
 
             b.first(self._name_range(id))
@@ -208,7 +208,7 @@ pub class InterfaceComposition {
             var b = self.sc->diag->report(
                 DiagID::SC165E,
                 id->range.start,
-                f"interface '{self.tu.decl_name((unsafe (id as unsafe *Decl)))}' has no requirements; every type conforms to it, so it constrains nothing. Remove it",
+                f"interface '{self.tu.decl_name((unsafe (id as *Decl)))}' has no requirements; every type conforms to it, so it constrains nothing. Remove it",
             )
 
             b.first(self._name_range(id))
@@ -221,7 +221,7 @@ pub class InterfaceComposition {
         }
 
         if ok {
-            var        *ctx? = NameLookup::ctx_of(unsafe (id as unsafe *Decl))
+            var        *ctx? = NameLookup::ctx_of(unsafe (id as *Decl))
             var unsafe *arr  = unwrap!(ctx)->alloc_array<Requirement>(out.size())
             for var i: usize = 0; i < out.size(); ++i {
                 arr[i] = out[i]
@@ -239,7 +239,7 @@ pub class InterfaceComposition {
     /// Evaluate derives subexpression `e`. Leaves are consumed in source
     /// order, leaf i being derives_list[i] (the parser's contract).
     priv fn _eval(self,
-                  id:         unsafe *InterfaceDecl,
+                  id:         *InterfaceDecl,
                   e:          *Expr?,
                   leaf:       unsafe *usize,
                   @inout out: [Requirement]) -> bool {
@@ -314,7 +314,7 @@ pub class InterfaceComposition {
             return false
         }
 
-        var unsafe *jd = self._iface_of(t)
+        var *jd? = self._iface_of(t)
         if jd == &null {
             var bd = self.sc->diag->report(
                 DiagID::SC166E,
@@ -345,7 +345,7 @@ pub class InterfaceComposition {
     /// to one already there; an associated type merges. A `+` conflict is
     /// reported at `at`.
     priv fn _union(self,
-                   id:       unsafe *InterfaceDecl,
+                   id:       *InterfaceDecl,
                    l:        unsafe *[Requirement],
                    @inout r: [Requirement],
                    at:       SourceRange) -> bool {
@@ -371,8 +371,8 @@ pub class InterfaceComposition {
                 continue
             }
 
-            var unsafe *fa = cast<FunctionDecl>(a->decl)
-            var unsafe *fb = cast<FunctionDecl>(b->decl)
+            var *fa = cast<FunctionDecl>(a->decl)
+            var *fb = cast<FunctionDecl>(b->decl)
             if self._norm(id, a, fa->return_type, &null) != self._norm(
                 id,
                 b,
@@ -406,7 +406,7 @@ pub class InterfaceComposition {
     /// Two `type N`s under `+`: one, with the bounds of both and at most one
     /// default; two different defaults are a conflict.
     priv fn _merge_assoc(self,
-                         id: unsafe *InterfaceDecl,
+                         id: *InterfaceDecl,
                          a:  unsafe *Requirement,
                          b:  unsafe *Requirement,
                          at: SourceRange) -> bool {
@@ -516,8 +516,8 @@ pub class InterfaceComposition {
     /// An `eval if` the fold could not decide (reported there) stays in
     /// the body: what it would have required is unknown, so the interface
     /// is not known to require nothing.
-    priv fn _has_undecided_eval_if(self, id: unsafe *InterfaceDecl) -> bool {
-        var *dc = unsafe (id as *InterfaceDecl)
+    priv fn _has_undecided_eval_if(self, id: *InterfaceDecl) -> bool {
+        var *dc = id
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             if isa<EvalBlockDecl>(*dc->dc_decls.get(i)) {
                 return true
@@ -528,20 +528,20 @@ pub class InterfaceComposition {
     }
 
     /// `id`'s own members, each its own requirement.
-    priv fn _own(self, id: unsafe *InterfaceDecl, out: unsafe *[Requirement]) {
+    priv fn _own(self, id: *InterfaceDecl, out: unsafe *[Requirement]) {
         var unsafe *me = self._self_instance(id)
         for var i: usize = 0; i < id->methods.size(); ++i {
-            var unsafe *m = id->methods[i]
+            var *m = id->methods[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
 
-            out->push(self._req(unsafe (m as unsafe *Decl), me, &null, &null))
+            out->push(self._req(unsafe (m as *Decl), me, &null, &null))
         }
 
-        var *dc = unsafe (id as *InterfaceDecl)
+        var *dc = id
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *ta = dyn_cast<TypeAliasDecl>(*dc->dc_decls.get(i))
+            var *ta? = dyn_cast<TypeAliasDecl>(*dc->dc_decls.get(i))
             if ta == &null || !ta->is_associated || ta->is_poisoned() {
                 continue
             }
@@ -551,7 +551,7 @@ pub class InterfaceComposition {
     }
 
     priv fn _req(self,
-                 d:      unsafe *Decl,
+                 d:      *Decl,
                  source: unsafe *Type,
                  bounds: *Expr?,
                  dflt:   unsafe *Type) -> Requirement {
@@ -568,7 +568,7 @@ pub class InterfaceComposition {
 
     /// The index in `pool` of a requirement identical to `a`, or usize(-1).
     priv fn _find(self,
-                  id:          unsafe *InterfaceDecl,
+                  id:          *InterfaceDecl,
                   a:           unsafe *Requirement,
                   @inout pool: [Requirement]) -> usize {
         for var i: usize = 0; i < pool.size(); ++i {
@@ -581,7 +581,7 @@ pub class InterfaceComposition {
     }
 
     priv fn _same(self,
-                  id: unsafe *InterfaceDecl,
+                  id: *InterfaceDecl,
                   a:  unsafe *Requirement,
                   b:  unsafe *Requirement) -> bool {
         if a->decl == b->decl {
@@ -601,8 +601,8 @@ pub class InterfaceComposition {
             return true
         }
 
-        var unsafe *fa = cast<FunctionDecl>(a->decl)
-        var unsafe *fb = cast<FunctionDecl>(b->decl)
+        var *fa = cast<FunctionDecl>(a->decl)
+        var *fb = cast<FunctionDecl>(b->decl)
         if fa->is_method() != fb->is_method() {
             return false
         }
@@ -620,8 +620,8 @@ pub class InterfaceComposition {
         }
 
         for var i: usize = 0; i < fa->params.size(); ++i {
-            var unsafe *pa = fa->params[i]
-            var unsafe *pb = fb->params[i]
+            var *pa = fa->params[i]
+            var *pb = fb->params[i]
             if pa == &null || pb == &null {
                 return false
             }
@@ -673,11 +673,11 @@ pub class InterfaceComposition {
 
     /// Trap A: the own generic parameters' bounds, as sets per parameter.
     priv fn _same_bounds(self,
-                         id: unsafe *InterfaceDecl,
+                         id: *InterfaceDecl,
                          a:  unsafe *Requirement,
                          b:  unsafe *Requirement) -> bool {
-        var unsafe *fa = cast<FunctionDecl>(a->decl)
-        var unsafe *fb = cast<FunctionDecl>(b->decl)
+        var *fa = cast<FunctionDecl>(a->decl)
+        var *fb = cast<FunctionDecl>(b->decl)
         if fa->requires_clause == &null && fb->requires_clause == &null {
             return true
         }
@@ -714,12 +714,12 @@ pub class InterfaceComposition {
     }
 
     priv fn _same_conjunct(self,
-                           id: unsafe *InterfaceDecl,
+                           id: *InterfaceDecl,
                            a:  unsafe *Requirement,
                            x:  *ConstraintExpr,
                            b:  unsafe *Requirement,
                            y:  *ConstraintExpr,
-                           fa: unsafe *FunctionDecl) -> bool {
+                           fa: *FunctionDecl) -> bool {
         if x->is_derives() != y->is_derives() {
             return false
         }
@@ -734,7 +734,7 @@ pub class InterfaceComposition {
         return self._norm(id, a, x->rhs, &null) == self._norm(id, b, y->rhs, fa)
     }
 
-    priv fn _param_index(self, c: *ConstraintExpr, f: unsafe *FunctionDecl) -> i64 {
+    priv fn _param_index(self, c: *ConstraintExpr, f: *FunctionDecl) -> i64 {
         var *n? = dyn_cast<NamedIdentExpr>(c->lhs)
         if n == &null {
             return -1
@@ -765,10 +765,10 @@ pub class InterfaceComposition {
     /// replaced by `id`'s, and, when comparing against `other`, r's own
     /// generic parameters bound to other's by position. Canonical, cv dropped.
     priv fn _norm(self,
-                  id:    unsafe *InterfaceDecl,
+                  id:    *InterfaceDecl,
                   r:     unsafe *Requirement,
                   t:     unsafe *Type,
-                  other: unsafe *FunctionDecl) -> unsafe *Type {
+                  other: *FunctionDecl?) -> unsafe *Type {
         var unsafe *c = self._canon(t)
         if c == &null {
             return &null
@@ -777,12 +777,10 @@ pub class InterfaceComposition {
         var d = Deduction(self.sc, &null)
         if c->is_dependent() {
             d.bind_from_record(r->source)
-            var unsafe *f = dyn_cast<FunctionDecl>(r->decl)
+            var *f? = dyn_cast<FunctionDecl>(r->decl)
             if f != &null && other != &null {
-                var unsafe *fr = NameLookup::representative(r->decl)
-                var unsafe *orep = NameLookup::representative(
-                    unsafe (other as unsafe *Decl),
-                )
+                var *fr?   = NameLookup::representative(r->decl)
+                var *orep? = NameLookup::representative(unsafe (other as *Decl))
 
                 for var i: usize = 0; i < f->generic_params.size() && i < other->generic_params.size(); ++i {
                     d.bind(
@@ -803,7 +801,7 @@ pub class InterfaceComposition {
             }
         }
 
-        var unsafe *k = self._iface_of(r->source)
+        var *k? = self._iface_of(r->source)
         if k == &null {
             return canon_unqual(c)
         }
@@ -812,9 +810,9 @@ pub class InterfaceComposition {
         return canon_unqual(
             d.replace_self(
                 c,
-                unsafe (k as unsafe *Decl),
+                unsafe (k as *Decl),
                 self.sc->types->record(
-                    NameLookup::representative(unsafe (id as unsafe *Decl)),
+                    NameLookup::representative(unsafe (id as *Decl)),
                     unsafe &empty,
                 ),
             ),
@@ -825,7 +823,7 @@ pub class InterfaceComposition {
 
     /// A kept method that names `Self::N` where the result has no associated
     /// type N: nothing would supply it.
-    priv fn _check_dangling(self, id: unsafe *InterfaceDecl, const reqs: [Requirement]) -> bool {
+    priv fn _check_dangling(self, id: *InterfaceDecl, const reqs: [Requirement]) -> bool {
         var have: [string]
         for var i: usize = 0; i < reqs.size(); ++i {
             if isa<TypeAliasDecl>((reqs)[i].decl) {
@@ -835,14 +833,14 @@ pub class InterfaceComposition {
 
         var ok = true
         for var i: usize = 0; i < reqs.size(); ++i {
-            var unsafe *m = dyn_cast<FunctionDecl>((reqs)[i].decl)
+            var *m? = dyn_cast<FunctionDecl>((reqs)[i].decl)
             if m == &null {
                 continue
             }
 
             var uses = _SelfAssocUses()
-            uses.ctx = NameLookup::ctx_of(unsafe (m as unsafe *Decl))
-            uses.dispatch_decl(unsafe (m as unsafe *Decl))
+            uses.ctx = NameLookup::ctx_of(unsafe (m as *Decl))
+            uses.dispatch_decl(unsafe (m as *Decl))
             for var k: usize = 0; k < uses.uses.size(); ++k {
                 var *su     = &uses.uses[k]
                 var present = false
@@ -883,7 +881,7 @@ pub class InterfaceComposition {
 
     /// The derived part of `id`'s body as Kairo source (what an inlay
     /// hint shows after its derives clause), or "" when nothing is derived.
-    fn derived_text(self, id: unsafe *InterfaceDecl) -> string {
+    fn derived_text(self, id: *InterfaceDecl) -> string {
         var body = ""
         for var i: usize = 0; i < id->requirements.size(); ++i {
             var unsafe *r = id->requirements.get(i)
@@ -901,7 +899,7 @@ pub class InterfaceComposition {
         return "{\n" + body + "}"
     }
 
-    priv fn _spell(self, id: unsafe *InterfaceDecl, r: unsafe *Requirement) -> string {
+    priv fn _spell(self, id: *InterfaceDecl, r: unsafe *Requirement) -> string {
         if isa<TypeAliasDecl>(r->decl) {
             var s                     = "type " + self._name(r->decl)
             var cs: [*ConstraintExpr]
@@ -918,8 +916,8 @@ pub class InterfaceComposition {
             return s
         }
 
-        var unsafe *f = cast<FunctionDecl>(r->decl)
-        var        s  = ""
+        var *f = cast<FunctionDecl>(r->decl)
+        var s  = ""
         if !f->is_method() {
             s += "static "
         }
@@ -932,9 +930,7 @@ pub class InterfaceComposition {
                     s += ", "
                 }
 
-                s += self.tu.decl_name(
-                    unsafe (f->generic_params[i] as unsafe *Decl),
-                )
+                s += self.tu.decl_name(unsafe (f->generic_params[i] as *Decl))
             }
 
             s += "> "
@@ -943,7 +939,7 @@ pub class InterfaceComposition {
         s += self._name(r->decl) + "("
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -972,7 +968,7 @@ pub class InterfaceComposition {
     /// `t` as the source interface's arguments make it, its bare `Self`
     /// spelled `Self`.
     priv fn _type_text(self,
-                       id: unsafe *InterfaceDecl,
+                       id: *InterfaceDecl,
                        r:  unsafe *Requirement,
                        t:  unsafe *Type) -> string {
         if t == &null {
@@ -994,13 +990,13 @@ pub class InterfaceComposition {
             }
         }
 
-        var unsafe *k = self._iface_of(r->source)
+        var k: *InterfaceDecl? = self._iface_of(r->source)
         if k != &null
             && isa<RecordType>(c)
             && cast<RecordType>(c)->args.size() == 0
             && NameLookup::representative(
                 self.tu.pattern_of(cast<RecordType>(c)->decl),
-            ) == k {
+            ) == unwrap!(k) {
             return "Self"
         }
 
@@ -1033,8 +1029,8 @@ pub class InterfaceComposition {
     /// # small helpers
 
     /// `name`, or `op +=` for an operator, spelled in the decl's own context.
-    priv fn _name(self, d: unsafe *Decl) -> string {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    priv fn _name(self, d: *Decl) -> string {
+        var *f? = dyn_cast<FunctionDecl>(d)
         if f == &null || !f->is_operator {
             return self.tu.decl_name(d)
         }
@@ -1063,14 +1059,12 @@ pub class InterfaceComposition {
     }
 
     /// `id`'s own instance: record(id) at its own parameters.
-    priv fn _self_instance(self, id: unsafe *InterfaceDecl) -> unsafe *Type {
-        var unsafe *rep = NameLookup::representative(
-            unsafe (id as unsafe *Decl),
-        )
+    priv fn _self_instance(self, id: *InterfaceDecl) -> unsafe *Type {
+        var *rep? = NameLookup::representative(unsafe (id as *Decl))
 
         var args: [unsafe *Type]
         for var i: usize = 0; i < id->generic_params.size(); ++i {
-            var unsafe *gp = id->generic_params[i]
+            var *gp = id->generic_params[i]
             if gp == &null {
                 continue
             }
@@ -1083,17 +1077,17 @@ pub class InterfaceComposition {
         return self.sc->types->record(rep, unsafe &args)
     }
 
-    priv fn _iface_of(self, t: unsafe *Type) -> unsafe *InterfaceDecl {
+    priv fn _iface_of(self, t: unsafe *Type) -> *InterfaceDecl? {
         var unsafe *c = self._canon(t)
         if c == &null || !isa<RecordType>(c) {
             return &null
         }
 
-        var unsafe *d = NameLookup::representative(
+        var *d? = NameLookup::representative(
             self.tu.pattern_of(cast<RecordType>(c)->decl),
         )
 
-        return dyn_cast<InterfaceDecl>(d)
+        return dyn_cast_if_present<InterfaceDecl>(d)
     }
 
     priv fn _canon(self, t: unsafe *Type) -> unsafe *Type {
@@ -1109,7 +1103,7 @@ pub class InterfaceComposition {
         return canon_unqual(c)
     }
 
-    priv fn _name_range(self, id: unsafe *InterfaceDecl) -> SourceRange {
+    priv fn _name_range(self, id: *InterfaceDecl) -> SourceRange {
         return id->name.range
     }
 }

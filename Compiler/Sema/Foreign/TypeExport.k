@@ -130,7 +130,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -201,7 +203,7 @@ pub class TypeExport {
     /// defined: the primary whose parameters are being read, and what they
     /// read as. Null outside _standin_instance, where a parameter has no
     /// clang type at all. Saved and restored around a nested one.
-    priv var _sub_owner: unsafe *Decl                                  = &null
+    priv var _sub_owner: *Decl?                                        = null
     priv var _sub_args:  unsafe *llvm::SmallVector<clang::QualType, 8> = &null
     /// Parallel to _sub_args: the canonical value argument at each value
     /// parameter's index, null at a type parameter's. A fixed array whose
@@ -680,7 +682,7 @@ pub class TypeExport {
     // records
 
     priv fn _record(self, rt: unsafe *RecordType) -> clang::QualType {
-        var unsafe *d = rt->decl
+        var *d? = rt->decl
         if d == &null {
             return clang::QualType()
         }
@@ -762,7 +764,7 @@ pub class TypeExport {
             return sq
         }
 
-        var unsafe *prim = decl_instantiated_from(d)
+        var *prim? = decl_instantiated_from(d)
         if prim == &null || !decl_is_instance(d) {
             return clang::QualType()
         }
@@ -865,7 +867,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null {
             return clang::QualType()
         }
@@ -1186,7 +1188,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        var unsafe *nd = self.reg->nullable_lang()
+        var *nd? = self.reg->nullable_lang()
         if nd == &null {
             return clang::QualType()
         }
@@ -1212,27 +1214,27 @@ pub class TypeExport {
     /// does), and phase A's member declarations ask traits
     /// (`is_copy_constructible`, a defaulted `pair` copy), never sizeof.
     priv fn _shape(self,
-                   d:          unsafe *Decl,
+                   d:          *Decl?,
                    tk:         unsafe *clang::TagTypeKind,
                    tag:        unsafe *clang::QualType,
                    @inout out: [unsafe *Type],
                    bases:      unsafe *[unsafe *Type] = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
-        var fields: unsafe *FrozenList<unsafe *FieldDecl> = &null
-        if isa<StructDecl>(d) {
-            fields = unsafe &cast<StructDecl>(d)->fields
+        var fields: unsafe *FrozenList<*FieldDecl> = &null
+        if isa_and_present<StructDecl>(d) {
+            fields = unsafe &cast<StructDecl>(unwrap!(d))->fields
         }
 
-        if isa<UnionDecl>(d) {
-            *tk    = clang::TagTypeKind::Union
-            fields = unsafe &cast<UnionDecl>(d)->fields
+        if isa_and_present<UnionDecl>(d) {
+            *tk = clang::TagTypeKind::Union
+            fields = unsafe &cast<UnionDecl>(unwrap!(d))->fields
         }
 
-        if isa<ClassDecl>(d) {
+        if isa_and_present<ClassDecl>(d) {
             // Bases are mirrored as C++ bases by a caller that asks for them
             // (`bases`, _standin_of); one that does not still refuses. A
             // virtual base's subobject placement is not modelled.
-            var *dl = &cast<ClassDecl>(d)->derives_list
+            var *dl = &cast<ClassDecl>(unwrap!(d))->derives_list
             if dl->size() > 0 {
                 if bases == &null {
                     return false
@@ -1251,18 +1253,18 @@ pub class TypeExport {
                 }
             }
 
-            fields = unsafe &cast<ClassDecl>(d)->fields
+            fields = unsafe &cast<ClassDecl>(unwrap!(d))->fields
         }
 
-        if isa<EnumDecl>(d) {
-            var unsafe *en = cast<EnumDecl>(d)
+        if isa_and_present<EnumDecl>(d) {
+            var *en = cast<EnumDecl>(unwrap!(d))
             if !en->is_adt {
                 return false
             }
 
             *tag = self._int_type(adt_declared_tag_kind(en))
             for var i: usize = 0; i < en->variants.size(); ++i {
-                var unsafe *v = en->variants[i]
+                var *v = en->variants[i]
                 if v == &null || v->is_pack_expansion {
                     return false
                 }
@@ -1280,7 +1282,7 @@ pub class TypeExport {
         }
 
         for var i: usize = 0; i < fields->size(); ++i {
-            var unsafe *fd = (*fields)[i]
+            var *fd = (*fields)[i]
             if fd == &null || fd->is_static() {
                 continue
             }
@@ -1291,7 +1293,7 @@ pub class TypeExport {
         return true
     }
 
-    priv static fn _canon_of(fd: unsafe *FieldDecl) -> unsafe *Type {
+    priv static fn _canon_of(fd: *FieldDecl?) -> unsafe *Type {
         if fd == &null || fd->type_ == &null {
             return &null
         }
@@ -1340,7 +1342,7 @@ pub class TypeExport {
     /// sink-less context is enough. False if `d` has no TU to spell from
     /// or is nested in a type (the owner would need a stand-in of its own).
     priv fn _spell_for(self,
-                       d:           unsafe *Decl,
+                       d:           *Decl?,
                        @inout segs: [string],
                        @inout leaf: string,
                        fid:         unsafe *u32) -> bool {
@@ -1407,7 +1409,7 @@ pub class TypeExport {
                     const fields: [unsafe *Type],
                     bases:        unsafe *[clang::QualType] = &null,
                     vptr:         bool = false,
-                    owner:        unsafe *Decl = &null) -> bool {
+                    owner:        *Decl? = null) -> bool {
         if !rd->isBeingDefined() {
             rd->startDefinition()
         }
@@ -1558,9 +1560,9 @@ pub class TypeExport {
     /// not change the default-constructibility (or its triviality) the
     /// stand-in had.
     /// PRE: `rd` is being defined; sema_lock() held.
-    priv fn _mirror_transfers(self, d: unsafe *Decl, rd: unsafe *clang::CXXRecordDecl) {
-        var unsafe *pat = NameLookup::representative(decl_pattern(d))
-        var lst: unsafe *FrozenList<unsafe *FunctionDecl> = &null
+    priv fn _mirror_transfers(self, d: *Decl, rd: unsafe *clang::CXXRecordDecl) {
+        var *pat? = NameLookup::representative(decl_pattern(d))
+        var lst: unsafe *FrozenList<*FunctionDecl> = &null
         if pat != &null && isa<ClassDecl>(pat) {
             lst = unsafe &cast<ClassDecl>(pat)->methods
         } else if pat != &null && isa<StructDecl>(pat) {
@@ -1584,7 +1586,7 @@ pub class TypeExport {
 
         var any = false
         for var i: usize = 0; i < lst->size(); ++i {
-            var unsafe *m = (*lst)[i]
+            var *m = (*lst)[i]
             if m == &null || m->transfer == TransferKind::NotTransfer {
                 continue
             }
@@ -1622,9 +1624,9 @@ pub class TypeExport {
     }
 
     /// `m`'s source parameter (the first after `self`) is `const`.
-    priv static fn _const_source(m: unsafe *FunctionDecl) -> bool {
+    priv static fn _const_source(m: *FunctionDecl) -> bool {
         for var j: usize = 0; j < m->params.size(); ++j {
-            var unsafe *q = m->params[j]
+            var *q = m->params[j]
             if q == &null || q->is_self {
                 continue
             }
@@ -1816,8 +1818,8 @@ pub class TypeExport {
     /// phase A only needs a complete enum of the right width, and no header
     /// names a Kairo enum's values. Found by name after the first use, like
     /// _standin. PRE: sema_lock() held.
-    priv fn _standin_enum(self, en: unsafe *EnumDecl) -> clang::QualType {
-        var unsafe *d = unsafe (en as unsafe *Decl)
+    priv fn _standin_enum(self, en: *EnumDecl) -> clang::QualType {
+        var *d = unsafe (en as *Decl)
         // A member enum (`DiagLabel::Style`) lives in its owner's
         // stand-in, as a member record does (_home_of). Refusing it would make the
         // owner's stand-in fail on that field, and with it every container
@@ -1892,7 +1894,7 @@ pub class TypeExport {
     /// on first use and found by name after that. Null QualType when `d`
     /// is a shape it cannot mirror, or when its name is already taken there.
     /// PRE: sema_lock() held (it mutates the AST).
-    priv fn _standin(self, d_in: unsafe *Decl, rt: unsafe *RecordType) -> clang::QualType {
+    priv fn _standin(self, d_in: *Decl, rt: unsafe *RecordType) -> clang::QualType {
         if !self._can_standin() {
             return clang::QualType()
         }
@@ -1914,8 +1916,8 @@ pub class TypeExport {
     /// VirtualFileManager): no members, and `begin` / `end` from the pattern
     /// tied (SC064E). The owner may be mid-definition (its own field named
     /// the member), which is all a nested decl needs. Null when neither.
-    priv fn _home_of(self, d: unsafe *Decl, leaf: unsafe *string) -> unsafe *clang::DeclContext {
-        var unsafe *owner = decl_type_owner(d)
+    priv fn _home_of(self, d: *Decl?, leaf: unsafe *string) -> unsafe *clang::DeclContext {
+        var *owner? = decl_type_owner(d)
         if owner != &null {
             var oq = self._standin_of(NameLookup::representative(owner))
             if oq.isNull() {
@@ -1949,21 +1951,21 @@ pub class TypeExport {
     /// The clang declaration of `usr` is `d`'s stand-in: registered to
     /// it, or one a live check orphaned when it re-read `d`'s file, which
     /// `d` now adopts (ForeignRegistry::adopt).
-    priv fn _ours(self, usr: llvm::StringRef, d: unsafe *Decl) -> bool {
-        var unsafe *have = self.reg->find(usr)
+    priv fn _ours(self, usr: llvm::StringRef, d: *Decl?) -> bool {
+        var *have? = self.reg->find(usr)
         if have == d {
             return true
         }
 
-        return have == &null && self.reg->adopt(usr, d)
+        return have == &null && self.reg->adopt(usr, unwrap!(d))
     }
 
-    priv fn _standin_of(self, d: unsafe *Decl) -> clang::QualType {
+    priv fn _standin_of(self, d: *Decl?) -> clang::QualType {
         if decl_generic_params(d).size() > 0 {
             return clang::QualType()
         }
 
-        var unsafe *en = dyn_cast<EnumDecl>(d)
+        var *en? = dyn_cast_if_present<EnumDecl>(d)
         if en != &null && !en->is_adt {
             return self._standin_enum(en)
         }
@@ -1976,9 +1978,9 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        var        leaf   = ""
-        var unsafe *owner = decl_type_owner(d)
-        var unsafe *dc    = self._home_of(d, unsafe &leaf)
+        var        leaf    = ""
+        var        *owner? = decl_type_owner(d)
+        var unsafe *dc     = self._home_of(d, unsafe &leaf)
         if dc == &null {
             return clang::QualType()
         }
@@ -2028,7 +2030,7 @@ pub class TypeExport {
     /// its bases, then its fields, then register it. Null on failure, with
     /// `rd` abandoned (_abandon) and taken out of `dc`.
     priv fn _standin_body(self,
-                          d:               unsafe *Decl,
+                          d:               *Decl?,
                           rd:              unsafe *clang::CXXRecordDecl,
                           dc:              unsafe *clang::DeclContext,
                           tag:             clang::QualType,
@@ -2118,8 +2120,8 @@ pub class TypeExport {
     }
 
     /// `d` declares a virtual (or override, or pure) method itself.
-    priv fn _own_virtual(self, d: unsafe *Decl) -> bool {
-        var unsafe *cd = dyn_cast<ClassDecl>(
+    priv fn _own_virtual(self, d: *Decl?) -> bool {
+        var *cd? = dyn_cast_if_present<ClassDecl>(
             NameLookup::representative(decl_pattern(d)),
         )
 
@@ -2128,7 +2130,7 @@ pub class TypeExport {
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null {
                 continue
             }
@@ -2174,7 +2176,7 @@ pub class TypeExport {
             return false
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null {
             return false
         }
@@ -2193,7 +2195,7 @@ pub class TypeExport {
             return true
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(
+        var *cd? = dyn_cast_if_present<ClassDecl>(
             NameLookup::representative(decl_pattern(d)),
         )
 
@@ -2217,7 +2219,7 @@ pub class TypeExport {
 
     /// A Kairo value parameter's canonical type (`value_type` is the syntax
     /// node as written, which to_clang cannot walk); null before T resolves it.
-    priv static fn _value_canon(gp: unsafe *GenericParamDecl) -> unsafe *Type {
+    priv static fn _value_canon(gp: *GenericParamDecl) -> unsafe *Type {
         if gp->value_type == &null {
             return &null
         }
@@ -2230,14 +2232,14 @@ pub class TypeExport {
     /// explicit specialization of it. Found by name after the first use.
     /// Null for a shape with no stand-in, or a taken name.
     /// PRE: sema_lock() held.
-    priv fn _standin_template(self, prim: unsafe *Decl) -> unsafe *clang::ClassTemplateDecl {
+    priv fn _standin_template(self, prim: *Decl) -> unsafe *clang::ClassTemplateDecl {
         var gps = decl_generic_params(prim)
         if gps.size() == 0 {
             return &null
         }
 
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             // A pack has no fixed arity to specialize on. A value parameter is
             // a non-type template parameter of its Kairo type (below).
             if gp == &null || gp->is_pack {
@@ -2394,16 +2396,14 @@ pub class TypeExport {
     /// argument list. With concrete arguments the specialization's USR is
     /// registered to the registry instance, so `G<int>&` reads back as it.
     /// PRE: sema_lock() held.
-    priv fn _standin_instance(self,
-                              prim_in:    unsafe *Decl,
-                              const args: [unsafe *Type]) -> clang::QualType {
+    priv fn _standin_instance(self, prim_in: *Decl, const args: [unsafe *Type]) -> clang::QualType {
         if !self._can_standin() {
             return clang::QualType()
         }
 
         self.used_standin = true // a Kairo generic's instance, `T?` (Null) included.
-        var unsafe *prim = NameLookup::representative(prim_in)
-        var unsafe *ct   = self._standin_template(prim)
+        var        *prim? = NameLookup::representative(prim_in)
+        var unsafe *ct    = self._standin_template(unwrap!(prim))
         if ct == &null {
             return clang::QualType()
         }
@@ -2503,8 +2503,8 @@ pub class TypeExport {
         // The pattern's fields, its parameters read as this instance's
         // arguments. Saved around: a field's own instance argument
         // (`G<H<T>>`) nests one of these.
-        var unsafe *saved_owner = self._sub_owner
-        var unsafe *saved_args  = self._sub_args
+        var        *saved_owner? = self._sub_owner
+        var unsafe *saved_args   = self._sub_args
         self._sub_owner = prim
         self._sub_args  = unsafe &qs
         var unsafe *saved_vals = self._sub_vals
@@ -2824,7 +2824,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null || decl_clang(d) == &null {
             return clang::QualType()
         }

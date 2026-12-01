@@ -39,7 +39,7 @@ import AST::Node::Expressions::ConstraintExpr
 /// set is an index, not a copy. The owning decl is recorded so downstream
 /// passes can key back to it.
 pub class ConstraintSet {
-    pub var owner:               unsafe *Decl      = &null
+    pub var owner:               *Decl?            = null
     pub var impl_constraints:    [*ConstraintExpr]
     pub var derives_constraints: [*ConstraintExpr]
     pub var value_predicates:    [*Expr]
@@ -47,7 +47,7 @@ pub class ConstraintSet {
     /// Default ctor: the bound table's map needs one to materialize a slot.
     fn ConstraintSet(self) { }
 
-    fn ConstraintSet(self, owner: unsafe *Decl) {
+    fn ConstraintSet(self, owner: *Decl?) {
         self.owner = owner
     }
 

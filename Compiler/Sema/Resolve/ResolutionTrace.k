@@ -61,9 +61,9 @@ pub enum MemberOutcome derives u8 {
 
 pub class MemberResult {
     pub var outcome:  MemberOutcome = MemberOutcome::None
-    pub var decl:     unsafe *Decl  = &null               ///< Bound.
+    pub var decl:     *Decl?        = null                ///< Bound.
     pub var ncand:    usize         = 0                   ///< Candidates.
-    pub var found_in: unsafe *Decl  = &null               ///< the type/module that answered.
+    pub var found_in: *Decl?        = null                ///< the type/module that answered.
     fn MemberResult(self) { }
 }
 
@@ -129,7 +129,7 @@ pub class TraceRow {
     /// # ScopeOpen
 
     pub var scope_kind: TraceScopeKind = TraceScopeKind::Block
-    pub var owner:      unsafe *Decl   = &null                 ///< fn/closure decl, if any.
+    pub var owner:      *Decl?         = null                  ///< fn/closure decl, if any.
     /// The TABLE-owning scope this frame sits in (N's cur_dc). Frames nest
     /// inside DeclContexts without being ones, so a `fn` row needs this to
     /// say which class it belongs to.
@@ -142,13 +142,13 @@ pub class TraceRow {
 
     /// Declare: the decl that entered the frame.
     /// Use:     the decl the use bound to (null when deferred or missed).
-    pub var decl: unsafe *Decl = &null
+    pub var decl: *Decl? = null
 
     /// The binding this row HID, and where that one lived. Null when nothing
     /// was hidden. On a Declare this is the outer decl the new name shadows;
     /// on a Use it is the decl the NEXT source out would have answered with,
     /// which is what makes a surprising binding readable.
-    pub var shadowed:          unsafe *Decl  = &null
+    pub var shadowed:          *Decl?        = null
     pub var shadowed_via:      TraceVia      = TraceVia::None
     pub var shadowed_found_in: *DeclContext? = null           ///< scope it lived in.
 
@@ -192,7 +192,7 @@ pub class ResolutionTrace {
 
     fn open_scope(self,
                   k:         TraceScopeKind,
-                  owner:     unsafe *Decl,
+                  owner:     *Decl?,
                   at:        SourceRange,
                   enclosing: *DeclContext?) {
         if !self.enabled {
@@ -227,9 +227,9 @@ pub class ResolutionTrace {
 
     fn declare(self,
                imm:          u32,
-               d:            unsafe *Decl,
+               d:            *Decl,
                at:           SourceRange,
-               shadowed:     unsafe *Decl,
+               shadowed:     *Decl?,
                shadowed_via: TraceVia,
                shadowed_in:  *DeclContext?) {
         if !self.enabled {
@@ -251,13 +251,13 @@ pub class ResolutionTrace {
     fn use_site(self,
                 imm:          u32,
                 at:           SourceRange,
-                bound:        unsafe *Decl,
+                bound:        *Decl?,
                 via:          TraceVia,
                 found_in:     *DeclContext?,
                 frame:        usize,
                 cell_size:    usize,
                 poisoned:     bool,
-                shadowed:     unsafe *Decl,
+                shadowed:     *Decl?,
                 shadowed_via: TraceVia,
                 shadowed_in:  *DeclContext?) {
         if !self.enabled {
@@ -308,9 +308,9 @@ pub class ResolutionTrace {
     fn member_result(self,
                      loc_id:   u32,
                      outcome:  MemberOutcome,
-                     decl:     unsafe *Decl,
+                     decl:     *Decl?,
                      ncand:    usize,
-                     found_in: unsafe *Decl) {
+                     found_in: *Decl?) {
         if !self.enabled {
             return
         }

@@ -38,7 +38,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::GenericParamType
@@ -55,7 +57,7 @@ extend Speller {
     /// `d` is a registered explicit or partial specialization of a record
     /// (TypeResolve sets `instantiated_from` to the primary). A function's
     /// is `is_fn_spec`.
-    static fn is_record_spec(d: unsafe *Decl) -> bool {
+    static fn is_record_spec(d: *Decl?) -> bool {
         if d == &null
             || !(isa<Declarations::ClassDecl>(d)
                 || isa<Declarations::StructDecl>(d)
@@ -75,7 +77,7 @@ extend Speller {
     /// paired with its primary (RedeclMerge sets `instantiated_from`): C++'s
     /// explicit specialization `template <> R p<int>(...)` of that primary,
     /// so a call of the primary at those arguments runs its body.
-    static fn is_fn_spec(d: unsafe *Decl) -> bool {
+    static fn is_fn_spec(d: *Decl?) -> bool {
         if d == &null || !isa<Declarations::FunctionDecl>(d) {
             return false
         }
@@ -91,10 +93,10 @@ extend Speller {
     /// declarations are all there is to read.
     /// With `reg`, those written in another module than the primary's too
     /// (InstantiationRegistry::register_fn_spec), after the scope's own.
-    static fn fn_specs_of(prim0: unsafe *Decl,
-                          out:   unsafe *[unsafe *Decl],
+    static fn fn_specs_of(prim0: *Decl?,
+                          out:   unsafe *[*Decl],
                           reg:   unsafe *InstantiationRegistry = &null) {
-        var unsafe *prim = Speller::rep(prim0)
+        var *prim? = Speller::rep(prim0)
         if prim == &null || !isa<Declarations::FunctionDecl>(prim) || prim->semantic_dc == &null {
             return
         }
@@ -104,17 +106,13 @@ extend Speller {
         }
 
         // A member's scope lists it among its owner's methods.
-        var unsafe *ext = DeclFacts::decl_extension_of(prim)
-        var unsafe *own = if (ext != &null) => (unsafe (ext as unsafe *Decl))
+        var *ext? = DeclFacts::decl_extension_of(prim)
+        var *own? = if (ext != &null) => (unsafe (ext as *Decl))
                           else => unwrap!(prim->semantic_dc)->dc_owner
         if own != &null && isa<Declarations::ExtensionDecl>(own) {
             var *ms = &cast<Declarations::ExtensionDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(
-                    unsafe ((*ms)[i] as unsafe *Decl),
-                    prim,
-                    out,
-                )
+                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
             }
 
             return
@@ -123,11 +121,7 @@ extend Speller {
         if own != &null && isa<Declarations::ClassDecl>(own) {
             var *ms = &cast<Declarations::ClassDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(
-                    unsafe ((*ms)[i] as unsafe *Decl),
-                    prim,
-                    out,
-                )
+                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
             }
 
             return
@@ -136,11 +130,7 @@ extend Speller {
         if own != &null && isa<Declarations::StructDecl>(own) {
             var *ms = &cast<Declarations::StructDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(
-                    unsafe ((*ms)[i] as unsafe *Decl),
-                    prim,
-                    out,
-                )
+                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
             }
 
             return
@@ -155,7 +145,7 @@ extend Speller {
             return
         }
 
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         reg->fn_specs_of(prim, unsafe &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_fn_spec(all[i]) {
@@ -168,22 +158,20 @@ extend Speller {
     /// (FunctionDecl::member_spec_of): an ordinary member of its extension's
     /// scope struct, under a name of its own, which the method's own body
     /// calls for the arguments it covers (EmitIR::_member_spec_dispatch).
-    static fn is_member_spec(d: unsafe *Decl) -> bool {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    static fn is_member_spec(d: *Decl) -> bool {
+        var *f? = dyn_cast<Declarations::FunctionDecl>(d)
         return f != &null && f->member_spec_of != &null
     }
 
     /// The member specializations of class method `m0` the build knows
     /// (InstantiationRegistry::register_fn_spec), in registration order.
-    static fn member_specs_of(m0:  unsafe *Decl,
-                              out: unsafe *[unsafe *Decl],
-                              reg: unsafe *InstantiationRegistry) {
-        var unsafe *m = Speller::rep(m0)
+    static fn member_specs_of(m0: *Decl, out: unsafe *[*Decl], reg: unsafe *InstantiationRegistry) {
+        var *m? = Speller::rep(m0)
         if m == &null || reg == &null {
             return
         }
 
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         reg->fn_specs_of(m, unsafe &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_member_spec(all[i]) && !all[i]->is_poisoned() {
@@ -194,13 +182,13 @@ extend Speller {
 
     /// `d`, or each declaration a visibility group or `eval` block of it
     /// holds, when it is a specialization of `prim`.
-    priv static fn _fn_spec_in(d: unsafe *Decl, prim: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
+    priv static fn _fn_spec_in(d: *Decl?, prim: *Decl, out: unsafe *[*Decl]) {
         if d == &null {
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(d) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+            var *g = cast<Declarations::VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
                 Speller::_fn_spec_in(g->members[i], prim, out)
             }
@@ -209,7 +197,7 @@ extend Speller {
         }
 
         if isa<Declarations::EvalBlockDecl>(d) {
-            var unsafe *b = cast<Declarations::EvalBlockDecl>(d)
+            var *b = cast<Declarations::EvalBlockDecl>(d)
             for var i: usize = 0; i < b->body.size(); ++i {
                 Speller::_fn_spec_in(b->body[i], prim, out)
             }
@@ -229,10 +217,10 @@ extend Speller {
     /// The specialization of `prim` at canonical `args`, or null: its
     /// instance is the specialization's body, so no explicit instantiation
     /// of the primary is written for it.
-    static fn fn_spec_for(prim: unsafe *Decl,
+    static fn fn_spec_for(prim: *Decl?,
                           args: unsafe *[unsafe *Type],
-                          reg:  unsafe *InstantiationRegistry = &null) -> unsafe *Decl {
-        var specs: [unsafe *Decl]
+                          reg:  unsafe *InstantiationRegistry = &null) -> *Decl? {
+        var specs: [*Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)
         for var i: usize = 0; i < specs.size(); ++i {
             var sargs = DeclFacts::decl_spec_args(specs[i])
@@ -261,7 +249,7 @@ extend Speller {
     /// out-of-line MEMBER of one: [temp.expl.spec]/5 writes those with no
     /// `template <>` at all, and owner_template_head's template_head gives
     /// exactly that, since an explicit spec has no parameters.
-    fn record_head(self, d: unsafe *Decl) -> string {
+    fn record_head(self, d: *Decl?) -> string {
         if Speller::is_record_spec(d)
             && DeclFacts::decl_spec_kind(d) == Declarations::SpecKind::Explicit {
             return "template <> " + self.requires_clause(d)
@@ -276,7 +264,7 @@ extend Speller {
     /// wherever the spec itself is named (its declarations and the
     /// qualifier of its out-of-line members), because C++ has no other way
     /// to say which specialization of `Store` is meant.
-    fn spec_suffix(self, d: unsafe *Decl) -> string {
+    fn spec_suffix(self, d: *Decl?) -> string {
         if !Speller::is_record_spec(d) && !Speller::is_fn_spec(d) {
             return ""
         }
@@ -299,7 +287,7 @@ extend Speller {
     /// One segment of an out-of-line member's qualifier: the leaf, then a
     /// specialization's pattern or a generic owner's own parameters as its
     /// arguments (`Store<P*>`, `Store<bool>`, `Box<T>`).
-    fn owner_segment(self, d: unsafe *Decl) -> string {
+    fn owner_segment(self, d: *Decl) -> string {
         var s = self.leaf(d)
         if Speller::is_record_spec(d) {
             return s + self.spec_suffix(d)
@@ -328,8 +316,8 @@ extend Speller {
 
     /// `template <class T>` for each generic owner of `owner`, outermost
     /// first: the head of an out-of-line member's definition.
-    fn owner_template_head(self, owner: unsafe *Decl) -> string {
-        var chain = self.owner_chain(owner)
+    fn owner_template_head(self, owner: *Decl?) -> string {
+        var chain = self.owner_chain(unwrap!(owner))
         var s     = ""
         for var i: usize = 0; i < chain.size(); ++i {
             s += self.template_head(chain[i])
@@ -341,8 +329,8 @@ extend Speller {
     /// `Outer<T>::Inner<U>`, each generic owner with its own parameters as
     /// its arguments (owner_segment): an out-of-line member's qualifier,
     /// relative to the outermost record's namespace wrapper.
-    fn owner_qual(self, owner: unsafe *Decl) -> string {
-        var chain = self.owner_chain(owner)
+    fn owner_qual(self, owner: *Decl?) -> string {
+        var chain = self.owner_chain(unwrap!(owner))
         var s     = ""
         for var i: usize = 0; i < chain.size(); ++i {
             if i > 0 {
@@ -356,16 +344,16 @@ extend Speller {
     }
 
     /// Type owners from outermost to `owner` inclusive.
-    fn owner_chain(self, owner: unsafe *Decl) -> [unsafe *Decl] {
-        var rev = llvm::SmallVector<unsafe *Decl, 2>()
-        rev.push_back(Speller::rep(owner))
+    fn owner_chain(self, owner: *Decl) -> [*Decl] {
+        var rev = llvm::SmallVector<*Decl, 2>()
+        rev.push_back(unwrap!(Speller::rep(owner)))
         var *dc? = owner->semantic_dc
         while dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
-            rev.push_back(Speller::rep(dc->dc_owner))
+            rev.push_back(unwrap!(Speller::rep(dc->dc_owner)))
             dc = dc->dc_parent
         }
 
-        var out: [unsafe *Decl]
+        var out: [*Decl]
         for var i: usize = 0; i < rev.size(); ++i {
             out.push(rev[rev.size() - 1 - i])
         }
@@ -390,7 +378,7 @@ extend Speller {
     }
 
     /// `r`'s arguments are exactly `iface`'s own parameters, in order.
-    priv fn _own_args(self, r: unsafe *RecordType, iface: unsafe *Decl) -> bool {
+    priv fn _own_args(self, r: unsafe *RecordType, iface: *Decl?) -> bool {
         var gps = DeclFacts::decl_generic_params(iface)
         if gps.size() != r->args.size() {
             return false
@@ -410,11 +398,8 @@ extend Speller {
         return true
     }
 
-    prot fn _record(self,
-                    r:     unsafe *RecordType,
-                    subst: *InstanceEntry?,
-                    scope: unsafe *Decl) -> string {
-        var unsafe *d = r->decl
+    prot fn _record(self, r: unsafe *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
+        var *d? = r->decl
         if d == &null {
             kairo::std::ice_fail("CXXSpell: RecordType with no decl")
         }
@@ -477,7 +462,7 @@ extend Speller {
                     // deduction, as for the template itself.
                     if g != &null
                         && g->owner != &null
-                        && isa<Declarations::TypeAliasDecl>(
+                        && isa_and_present<Declarations::TypeAliasDecl>(
                             Speller::rep(g->owner),
                         ) {
                         v.clear()
@@ -563,7 +548,9 @@ extend Speller {
             return false
         }
 
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(Speller::rep(r->decl))
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+            Speller::rep(r->decl),
+        )
 
         if en == &null || !en->adt_explicit_tags || DeclFacts::adt_pack_param(en) == usize::MAX {
             return false
@@ -596,22 +583,19 @@ extend Speller {
     /// Sema keeps the owner's arguments on a nested type (`L<i32>::P`
     /// canonicalizes to the pattern's `P`), and the qualified form
     /// would be just as wrong there.
-    priv fn _record_name(self,
-                         d_in:        unsafe *Decl,
-                         const targs: string,
-                         scope:       unsafe *Decl) -> string {
+    priv fn _record_name(self, d_in: *Decl?, const targs: string, scope: *Decl?) -> string {
         if Speller::in_function_scope(d_in) {
             return self.leaf(d_in) + targs
         }
 
-        var unsafe *d   = Speller::rep(d_in)
-        var unsafe *own = self._record_owner(d)
+        var *d?   = Speller::rep(d_in)
+        var *own? = self._record_owner(d)
         if own == &null {
             return self.qual_name(d) + targs
         }
 
         if scope != &null {
-            var unsafe *sc = Speller::rep(scope)
+            var *sc? = Speller::rep(scope)
             if sc == own || sc == d {
                 return self.leaf(d) + targs
             }
@@ -628,8 +612,8 @@ extend Speller {
     /// The record `d` is a member of, or null at namespace scope. An
     /// extension is not an owner here: it opens no C++ class scope a nested
     /// type could live in.
-    prot fn _record_owner(self, d: unsafe *Decl) -> unsafe *Decl {
-        var *dc? = self._home_dc(d)
+    prot fn _record_owner(self, d: *Decl?) -> *Decl? {
+        var *dc? = self._home_dc(unwrap!(d))
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
         }
@@ -643,12 +627,12 @@ extend Speller {
     /// complete name. A generic owner past the first is a member template of
     /// a dependent type and takes `template`, as dependent_member_type
     /// spells it.
-    prot fn _generic_owner_qual(self, d: unsafe *Decl) -> string {
-        var rev  = llvm::SmallVector<unsafe *Decl, 2>()
-        var *dc? = self._home_dc(d)
+    prot fn _generic_owner_qual(self, d: *Decl?) -> string {
+        var rev  = llvm::SmallVector<*Decl, 2>()
+        var *dc? = self._home_dc(unwrap!(d))
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
-                rev.push_back(Speller::rep(dc->dc_owner))
+                rev.push_back(unwrap!(Speller::rep(dc->dc_owner)))
             }
 
             dc = dc->dc_parent
@@ -663,8 +647,8 @@ extend Speller {
 
         var dependent = false
         for var i: usize = 0; i < rev.size(); ++i {
-            var unsafe *o  = rev[rev.size() - 1 - i]
-            var        gps = DeclFacts::decl_generic_params(o)
+            var *o  = rev[rev.size() - 1 - i]
+            var gps = DeclFacts::decl_generic_params(o)
             s += "::"
             if dependent && gps.size() > 0 {
                 s += "template "
@@ -700,7 +684,7 @@ extend Speller {
     /// const pack stays `const T... xs`), not `@inout` (its elements are the
     /// pointers the call passes). An imported C++ pack is spelled by clang's
     /// own pattern, never here: its type is a reference to the pack.
-    static fn forwarding_pack(p: unsafe *Declarations::ParamDecl) -> bool {
+    static fn forwarding_pack(p: *Declarations::ParamDecl?) -> bool {
         if p == &null || p->is_const || p->mode == ParamMode::Inout {
             return false
         }
@@ -715,11 +699,11 @@ extend Speller {
     /// The C++ name of type pack `g`'s template parameter, without the
     /// `...` _gparam appends: `static_cast<T&&>(xs)...`.
     fn pack_param_name(self, g: unsafe *GenericParamType) -> string {
-        var unsafe *owner = Speller::rep(g->owner)
-        var        gps    = DeclFacts::decl_generic_params(owner)
+        var *owner? = Speller::rep(g->owner)
+        var gps     = DeclFacts::decl_generic_params(owner)
         if (g->param_index as usize) >= gps.size() {
             self._ice(
-                owner->range,
+                unwrap!(owner)->range,
                 "CXXSpell: generic param index out of range",
             )
         }
@@ -739,7 +723,7 @@ extend Speller {
             )
         }
 
-        var unsafe *owner = Speller::rep(g->owner)
+        var *owner? = Speller::rep(g->owner)
         // A pack is only ever spelled expanded: a canonical pack parameter
         // stands for its expansion (`R<i32, E...>`'s argument, `...xs: T`'s
         // type), so it is `E...`, or under an instance its elements.
@@ -778,7 +762,7 @@ extend Speller {
         var gps = DeclFacts::decl_generic_params(owner)
         if (g->param_index as usize) >= gps.size() {
             self._ice(
-                owner->range,
+                unwrap!(owner)->range,
                 "CXXSpell: generic param index out of range",
             )
         }

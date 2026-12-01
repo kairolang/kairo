@@ -65,6 +65,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -327,9 +328,9 @@ pub struct OnceMention {
 /// overload resolution, so a member of a generic `extend` block carries the
 /// instance ExtensionLowering's form of the call needs.
 pub struct LiteralCalls {
-    var reserve:      unsafe *Decl    = &null
+    var reserve:      *Decl?          = null
     var reserve_inst: *InstanceEntry? = null
-    var add:          unsafe *Decl    = &null
+    var add:          *Decl?          = null
     var add_inst:     *InstanceEntry? = null
 }
 
@@ -405,7 +406,7 @@ pub class SemaContext {
     /// spells it as a `static_cast` from the two types), so this is the
     /// only place FnPurityCheck can learn of it: without it a const / @pure
     /// function, written or inferred, calls an impure conversion unjudged.
-    pub var implicit_convs: llvm::DenseMap<u64, unsafe *FunctionDecl>
+    pub var implicit_convs: llvm::DenseMap<u64, *FunctionDecl>
 
     /// Whether each conditional extension asked about so far exists in this
     /// TU (extension_gate_holds), keyed by the ExtensionDecl's address.
@@ -445,7 +446,7 @@ pub class SemaContext {
     /// VariableDecl, and that operator's instance when its extension is
     /// generic. Written by StmtTyping; IterLowering writes the call into
     /// the binder's initializer, which does not exist before it runs.
-    pub var binder_convs:          llvm::DenseMap<u64, unsafe *FunctionDecl>
+    pub var binder_convs:          llvm::DenseMap<u64, *FunctionDecl>
     pub var binder_conv_instances: llvm::DenseMap<u64, *InstanceEntry>
 
     /// The `==` a literal or constant pattern on a record column (struct,
@@ -554,7 +555,7 @@ pub class SemaContext {
     /// member whose guard the earlier ones were proven to leave nothing
     /// for, which is called without being tested. One writer,
     /// WhereGuardCheck; one reader, WhereDispatchLowering.
-    pub var where_groups: [unsafe *FunctionDecl]
+    pub var where_groups: [*FunctionDecl]
 
     /// The range of every function-body `eval if` EvalIfFolding folded (its
     /// taken branch spliced in). A path one of them ends ends only on this
@@ -596,7 +597,7 @@ pub class SemaContext {
     /// ChainBinding (the `: type` branch of a dependent step); one reader,
     /// FlagGates, whose error for `: type` without -fduck-generics offers to
     /// delete the bound only when nothing here says the body needs it.
-    pub var duck_member_params: [unsafe *GenericParamDecl]
+    pub var duck_member_params: [*GenericParamDecl]
     pub var duck_member_at:     [SourceRange]
 
     /// This TU is the file a program starts from: a command-line input,
@@ -772,8 +773,8 @@ pub class SemaContext {
                 var f = ed->target_fid
                 // ffi or unresolved: no Kairo extension behind it. A native
                 // edge to fid 0 is the first input, imported back by a module.
-                var unsafe *eid    = dyn_cast<ImportDecl>(ed->decl)
-                var        native0 = f == 0 && eid != &null && eid->file_seg_count > 0
+                var *eid?   = dyn_cast_if_present<ImportDecl>(ed->decl)
+                var native0 = f == 0 && eid != &null && eid->file_seg_count > 0
                 if f == 0 && !native0 || f == u32::MAX {
                     continue
                 }
@@ -911,7 +912,7 @@ pub class SemaContext {
     /// Such a declaration's range is the invocation (every body token reads
     /// there), which is where its errors belong: the user wrote the
     /// invocation. The note is what points at the macro body.
-    pub fn note_macro_origin(self, b: *DiagBuilder, d: unsafe *Decl) {
+    pub fn note_macro_origin(self, b: *DiagBuilder, d: *Decl?) {
         if d == &null || self.ctx == &null {
             return
         }
@@ -959,15 +960,15 @@ pub class SemaContext {
             return &null
         }
 
-        var unsafe *d = self.well_known->get(k)
+        var *d? = self.well_known->get(k)
         if d == &null {
             return &null
         }
 
-        var unsafe *rep                    = NameLookup::representative(d)
-        var        gps                     = decl_generic_params(rep)
-        var        trimmed: [unsafe *Type]
-        var        dep                     = false
+        var *rep?                   = NameLookup::representative(d)
+        var gps                     = decl_generic_params(rep)
+        var trimmed: [unsafe *Type]
+        var dep                     = false
         // A trailing type pack takes every argument from its position on
         // (an instance carries its pack flat, InstanceEntry::args): trimming
         // to the parameter count would drop all but the pack's first.
@@ -989,7 +990,7 @@ pub class SemaContext {
             trimmed.push(a)
         }
 
-        var unsafe *inst = rep
+        var *inst? = rep
         if !dep && gps.size() > 0 && self.instances != &null && self.ctx != &null {
             var *e? = self.instances->instance_for(
                 rep,
@@ -999,7 +1000,7 @@ pub class SemaContext {
             )
 
             if e != &null {
-                inst = e->decl
+                inst = unwrap!(e->decl)
             }
         }
 
@@ -1010,17 +1011,17 @@ pub class SemaContext {
     /// null: no builtin root bound it, or what it bound is no enum (a pass
     /// that needs it ICEs on that, with its own name). By identity, never
     /// by name: a user may declare an enum called Null.
-    pub fn nullable_enum(self) -> unsafe *EnumDecl {
+    pub fn nullable_enum(self) -> *EnumDecl? {
         if self.well_known == &null {
             return &null
         }
 
-        var unsafe *nd = self.well_known->get(WellKnownType::Null)
+        var *nd? = self.well_known->get(WellKnownType::Null)
         if nd == &null {
             return &null
         }
 
-        return dyn_cast<EnumDecl>(NameLookup::representative(nd))
+        return dyn_cast_if_present<EnumDecl>(NameLookup::representative(nd))
     }
 
     /// The member of the Null lang item's layout that plays `role`
@@ -1030,24 +1031,24 @@ pub class SemaContext {
     /// instance shares it. The caller has checked the lang item is bound;
     /// `pass` names it in the ICEs for a lang item that is not the enum
     /// Lib/builtin declares, or that EnumLayoutLowering has not laid out.
-    fn nullable_member(self, role: AdtRole, const pass: string) -> unsafe *FunctionDecl {
-        var unsafe *en = self.nullable_enum()
+    fn nullable_member(self, role: AdtRole, const pass: string) -> *FunctionDecl? {
+        var *en? = self.nullable_enum()
         if en == &null {
             kairo::std::ice_fail(
                 pass.copy() + ": the Null lang item is not an enum",
             )
         }
 
-        var unsafe *lay = dyn_cast<StructDecl>(en->adt_layout)
+        var *lay? = dyn_cast_if_present<StructDecl>(en->adt_layout)
         if lay == &null {
             kairo::std::ice_fail(
                 pass.copy() + ": the Null lang item has no layout; EnumLayoutLowering runs first",
             )
         }
 
-        var found: unsafe *FunctionDecl = &null
+        var found: *FunctionDecl? = null
         for var i: usize = 0; i < lay->methods.size(); ++i {
-            var unsafe *m = lay->methods[i]
+            var *m = lay->methods[i]
             if m != &null && m->adt_role == role {
                 found = m
             }
@@ -1060,7 +1061,7 @@ pub class SemaContext {
     /// or null: no builtin root to home it in, or an arity outside
     /// [2, TUPLE_MAX_ARITY]. The root TU is the DeclContext the record
     /// is scoped in; found through the global table, never this TU's.
-    fn tuple_pattern(self, arity: usize) -> unsafe *Decl {
+    fn tuple_pattern(self, arity: usize) -> *Decl? {
         if self.g == &null {
             return &null
         }
@@ -1091,7 +1092,7 @@ pub class SemaContext {
             return &null
         }
 
-        var unsafe *rep = self.tuple_pattern(args->size())
+        var *rep? = self.tuple_pattern(args->size())
         if rep == &null {
             return &null
         }
@@ -1111,7 +1112,7 @@ pub class SemaContext {
             trimmed.push(a)
         }
 
-        var unsafe *inst = rep
+        var *inst? = rep
         if !dep && self.instances != &null && self.ctx != &null {
             var *e? = self.instances->instance_for(
                 rep,
@@ -1139,7 +1140,7 @@ pub class SemaContext {
     /// The decl whose table holds `d`'s members: `d` itself when it has
     /// its own (a primary, a spec, a filled instance), else the partial the
     /// registry selected for it, else its primary.
-    fn body_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    fn body_of(self, d: *Decl?) -> *Decl? {
         if d == &null {
             return &null
         }
@@ -1155,7 +1156,7 @@ pub class SemaContext {
             }
         }
 
-        var unsafe *p = decl_instantiated_from(d)
+        var *p? = decl_instantiated_from(d)
         return if (p != &null) => (p) else => d
     }
 
@@ -1163,14 +1164,14 @@ pub class SemaContext {
     /// for a non-record. A DEPENDENT use of a primary (`Store<*P>`: an
     /// extension's receiver, a partial's own Self) has no instance to carry
     /// a selection, so it is matched here, its parameters opaque.
-    fn record_body(self, t: unsafe *Type) -> unsafe *Decl {
+    fn record_body(self, t: unsafe *Type) -> *Decl? {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return &null
         }
 
-        var unsafe *r = cast<RecordType>(u)
-        var unsafe *d = r->decl
+        var unsafe *r  = cast<RecordType>(u)
+        var        *d? = r->decl
         if d == &null {
             return &null
         }
@@ -1179,22 +1180,22 @@ pub class SemaContext {
             return self.body_of(d)
         }
 
-        var        binds: [unsafe *Type]
-        var unsafe *sel                  = self.record_partial(t, unsafe &binds)
+        var binds: [unsafe *Type]
+        var *sel?                 = self.record_partial(t, unsafe &binds)
         return if (sel != &null) => (sel) else => d
     }
 
     /// The partial `rec`'s members come from, with its parameters'
     /// bindings in `out`; null when they come from the primary or an
     /// explicit spec (whose parameters, if any, bind positionally).
-    fn record_partial(self, rec: unsafe *Type, out: unsafe *[unsafe *Type]) -> unsafe *Decl {
+    fn record_partial(self, rec: unsafe *Type, out: unsafe *[unsafe *Type]) -> *Decl? {
         var unsafe *u = canon_unqual(rec)
         if u == &null || !isa<RecordType>(u) || self.instances == &null {
             return &null
         }
 
-        var unsafe *r = cast<RecordType>(u)
-        var unsafe *d = r->decl
+        var unsafe *r  = cast<RecordType>(u)
+        var        *d? = r->decl
         if d == &null {
             return &null
         }

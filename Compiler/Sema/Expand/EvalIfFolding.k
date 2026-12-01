@@ -244,9 +244,9 @@ pub enum FoldMode derives u8 {
 /// one branch declares was bound to it.
 pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
     pub var  sc:       *SemaContext
-    priv var _dropped: unsafe *[unsafe *Decl] = &null
+    priv var _dropped: unsafe *[*Decl] = &null
 
-    fn LateFoldRebind(self, sc: *SemaContext, dropped: unsafe *[unsafe *Decl]) {
+    fn LateFoldRebind(self, sc: *SemaContext, dropped: unsafe *[*Decl]) {
         self.sc       = sc
         self._dropped = dropped
     }
@@ -283,7 +283,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
 
         if n->resolved_decl != &null {
             if self._gone(n->resolved_decl) {
-                self._rebind(n, n->resolved_decl)
+                self._rebind(n, unwrap!(n->resolved_decl))
             }
 
             return true
@@ -295,7 +295,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
         }
 
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d != &null && self._gone(d) {
                 self._rebind(n, d)
                 return true
@@ -305,7 +305,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
         return true
     }
 
-    priv fn _gone(self, d: unsafe *Decl) -> bool {
+    priv fn _gone(self, d: *Decl?) -> bool {
         for var i: usize = 0; i < self._dropped->size(); ++i {
             if (*self._dropped)[i] == d {
                 return true
@@ -319,7 +319,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
     /// declaration) was declared in: its new table holds the survivors only.
     /// One is bound as N binds one; several stay a cell, as N leaves an
     /// overload set; none is the undeclared name it now is.
-    priv fn _rebind(self, n: *NamedIdentExpr, was: unsafe *Decl) {
+    priv fn _rebind(self, n: *NamedIdentExpr, was: *Decl) {
         n->resolved_decl  = &null
         n->candidate_cell = &null
         var *dc? = was->semantic_dc
@@ -366,17 +366,17 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// > 0 inside a function or closure body.
     priv var _body_depth: u32 = 0
     /// Every declaration in an untaken branch.
-    priv var _dropped: [unsafe *Decl]
+    priv var _dropped: [*Decl]
     /// A class branch's VariableDecl and the FieldDecl it became.
-    priv var _from: [unsafe *Decl]
-    priv var _to:   [unsafe *Decl]
+    priv var _from: [*Decl]
+    priv var _to:   [*Decl]
     /// Scopes whose table holds a branch's declarations (to rebuild).
     priv var _dirty: [*DeclContext]
     /// Why the last condition did not fold, and where.
     priv var _why:    string
     priv var _why_at: *Expr? = null
     /// The declaration the reason is about (a non-eval name), for a note.
-    priv var _why_decl: unsafe *Decl = &null
+    priv var _why_decl: *Decl? = null
     /// The branch the last _choose took.
     priv var _taken: *CompoundStmt? = null
     /// Per folded `eval if`, two entries: its whole range, then the range
@@ -542,58 +542,58 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// # scopes
 
-    fn transform_module_decl(self, n: unsafe *Declarations::ModuleDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::ModuleDecl))
+    fn transform_module_decl(self, n: *Declarations::ModuleDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<EvalIfFolding>::transform_module_decl(self, n)
         self._dcs.pop()
         return out
     }
 
-    fn transform_class_decl(self, n: unsafe *Declarations::ClassDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::ClassDecl))
+    fn transform_class_decl(self, n: *Declarations::ClassDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<EvalIfFolding>::transform_class_decl(self, n)
         self._dcs.pop()
         self._members_from_branches(n, &n->fields, &n->methods)
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *Declarations::StructDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::StructDecl))
+    fn transform_struct_decl(self, n: *Declarations::StructDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<EvalIfFolding>::transform_struct_decl(self, n)
         self._dcs.pop()
         self._members_from_branches(n, &n->fields, &n->methods)
         return out
     }
 
-    fn transform_interface_decl(self, n: unsafe *Declarations::InterfaceDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::InterfaceDecl))
+    fn transform_interface_decl(self, n: *Declarations::InterfaceDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<EvalIfFolding>::transform_interface_decl(self, n)
         self._dcs.pop()
         self._methods_from_branches(n, &n->methods, "an interface")
         return out
     }
 
-    fn transform_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
+    fn transform_extension_decl(self, n: *Declarations::ExtensionDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<EvalIfFolding>::transform_extension_decl(self, n)
         self._dcs.pop()
         self._methods_from_branches(n, &n->methods, "an extension")
         return out
     }
 
-    fn transform_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *Declarations::FunctionDecl) -> [*Decl] {
         // A body's `eval if` was folded by E, or is one E deferred on a type
         // fact (deferred_body_ifs), or is `if constexpr`.
         if self._late() && self.sc->deferred_body_ifs == 0 {
             return self._one_decl(n)
         }
 
-        self._dcs.push(unsafe (n as *Declarations::FunctionDecl))
+        self._dcs.push(n)
         self._body_depth += 1
         var out = ASTWriter<EvalIfFolding>::transform_function_decl(self, n)
         self._body_depth -= 1
         self._dcs.pop()
-        self._drop_from_dc(unsafe (n as *Declarations::FunctionDecl))
+        self._drop_from_dc(n)
         return out
     }
 
@@ -746,7 +746,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// A module- or class-body `eval if` (the carrier holds it). An `eval
     /// for` there stays for FeatureGateCheck.
-    fn transform_eval_block_decl(self, n: unsafe *Declarations::EvalBlockDecl) -> [unsafe *Decl] {
+    fn transform_eval_block_decl(self, n: *Declarations::EvalBlockDecl) -> [*Decl] {
         if n->stmt == &null || !isa_and_present<ConditionalStmt>(n->stmt) {
             return ASTWriter<EvalIfFolding>::transform_eval_block_decl(self, n)
         }
@@ -769,7 +769,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var *taken? = self._taken
         self._mark_dirty(self._dcs[self._dcs.size() - 1])
-        var out: [unsafe *Decl]
+        var out: [*Decl]
         if taken == &null {
             return out
         }
@@ -787,7 +787,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 // carrier, as the parser gave it one, for the next round.
                 var *w? = dyn_cast<ConditionalStmt>(rs[j])
                 if w != &null && w->eval_deferred {
-                    var unsafe *carrier = Declarations::EvalBlockDecl::create(
+                    var *carrier = Declarations::EvalBlockDecl::create(
                         self.ctx,
                         w->range,
                     )
@@ -930,10 +930,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         )
 
         b.first(at->range)
-        var unsafe *vd = if (self._why_decl != &null) => (dyn_cast<Declarations::VariableDecl>(
-                             self._why_decl,
-                         ))
-                         else => &null
+        var *vd? = if (self._why_decl != &null) => (dyn_cast<Declarations::VariableDecl>(
+                       self._why_decl,
+                   ))
+                   else => &null
         if vd != &null {
             var nm = self.ctx->get_spelling(vd->name)
             b.note(
@@ -975,13 +975,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         )
 
         b.first(at->range)
-        var unsafe *owner = self._generic_owner()
+        var *owner? = self._generic_owner()
         // An interface has no partial specializations to select a member
         // set with, so it gets no note.
         if owner != &null && isa<Declarations::ExtensionDecl>(owner) {
-            var unsafe *ed = cast<Declarations::ExtensionDecl>(owner)
-            var        at  = if (ed->target != &null) => (ed->target->range) else => owner->range
-            var        ps  = self._param_list(owner)
+            var *ed = cast<Declarations::ExtensionDecl>(owner)
+            var at  = if (ed->target != &null) => (ed->target->range) else => owner->range
+            var ps  = self._param_list(owner)
             b.note(
                 DiagCode(DiagID::SC132N),
                 at.start,
@@ -1003,7 +1003,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// The innermost generic record around the `eval if` being reported.
-    priv fn _generic_owner(self) -> unsafe *Decl {
+    priv fn _generic_owner(self) -> *Decl? {
         var i = self._dcs.size()
         while i > 0 {
             i -= 1
@@ -1012,7 +1012,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            var unsafe *o = dc->owner_decl()
+            var *o? = dc->owner_decl()
             if o != &null && decl_generic_params(o).size() > 0 {
                 return o
             }
@@ -1022,7 +1022,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// `T, U`: `d`'s generic parameters as written.
-    priv fn _param_list(self, d: unsafe *Decl) -> string {
+    priv fn _param_list(self, d: *Decl) -> string {
         var gps = decl_generic_params(d)
         var s   = ""
         for var i: usize = 0; i < gps.size(); ++i {
@@ -1030,9 +1030,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 s += ", "
             }
 
-            s += self.ctx->get_spelling(
-                decl_name_tok(unsafe (gps[i] as unsafe *Decl)),
-            )
+            s += self.ctx->get_spelling(decl_name_tok(unsafe (gps[i] as *Decl)))
         }
 
         return s
@@ -1043,7 +1041,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// `head` waits: in E it is deferred and filed; in a late round it waits
     /// for the next one. `record` is the class or struct whose body holds
     /// it, or null.
-    priv fn _wait(self, head: *ConditionalStmt, record: unsafe *Decl) {
+    priv fn _wait(self, head: *ConditionalStmt, record: *Decl?) {
         if self._late() {
             self._waiting = true
             return
@@ -1054,13 +1052,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// The class or struct whose body is the innermost scope, or null (file
     /// scope, a module body): where a branch's `var` is a field.
-    priv fn _record_of_top(self) -> unsafe *Decl {
+    priv fn _record_of_top(self) -> *Decl? {
         var *dc = self._dcs[self._dcs.size() - 1]
         if dc == &null || !dc->is_type_scope() {
             return &null
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o != &null && (isa<Declarations::ClassDecl>(o) || isa<Declarations::StructDecl>(o)) {
             return o
         }
@@ -1073,7 +1071,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// (`record`) become members' shapes now; then it is filed, so N(a),
     /// RedeclMerge and the late fold know which declarations exclude each
     /// other.
-    priv fn _defer_node(self, head: *ConditionalStmt, record: unsafe *Decl) {
+    priv fn _defer_node(self, head: *ConditionalStmt, record: *Decl?) {
         self._walk_branches(head)
         if record != &null {
             self._fieldize(head)
@@ -1159,7 +1157,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            var unsafe *f = self._as_field(
+            var *f? = self._as_field(
                 cast<Declarations::VariableDecl>(ds->decl),
                 0,
             )
@@ -1205,7 +1203,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            var unsafe *d = cast<DeclStmt>(st)->decl
+            var *d = cast<DeclStmt>(st)->decl
             if d == &null {
                 continue
             }
@@ -1264,7 +1262,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa<DeclStmt>(s) {
-            var unsafe *d = cast<DeclStmt>(s)->decl
+            var *d = cast<DeclStmt>(s)->decl
             if d != &null {
                 self.sc->eval_branches.add_decl(at, unwrap!(arm), d)
             }
@@ -1438,7 +1436,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa_and_present<NamedIdentExpr>(e) {
-            var unsafe *d = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
+            var *d? = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
             if d == &null {
                 return self._no_or_wait(e)
             }
@@ -1447,7 +1445,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa_and_present<ChainExpr>(e) {
-            var unsafe *d = self._chain(cast<ChainExpr>(unwrap!(e)))
+            var *d? = self._chain(cast<ChainExpr>(unwrap!(e)))
             if d == &null {
                 if self._pending_name {
                     return self._no_or_wait(e)
@@ -1529,7 +1527,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._bool(true)
         }
 
-        var found: [unsafe *Decl]
+        var found: [*Decl]
         if self._dq.resolve(dc, segs, unsafe &self._dropped, unsafe &found) {
             return self._bool(true)
         }
@@ -1715,7 +1713,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._dependent_fact(e)
         }
 
-        var unsafe *held = self._held_by_pending(c, 0)
+        var *held? = self._held_by_pending(c, 0)
         if held != &null {
             return self._defer(e, self._held_why(held))
         }
@@ -1749,7 +1747,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._dependent_fact(e)
         }
 
-        var unsafe *held = self._held_by_pending(c, 0)
+        var *held? = self._held_by_pending(c, 0)
         if held != &null {
             return self._defer(e, self._held_why(held))
         }
@@ -1798,7 +1796,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// does. A pointer stops the walk: what it points at is no part of the
     /// fact. Very deep by-value nesting is cut off and reads as held, which
     /// only costs a wait (and a report if nothing else ever folds).
-    priv fn _held_by_pending(self, t: unsafe *Type, depth: u32) -> unsafe *Decl {
+    priv fn _held_by_pending(self, t: unsafe *Type, depth: u32) -> *Decl? {
         if t == &null {
             return &null
         }
@@ -1819,12 +1817,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return &null
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null {
             return &null
         }
 
-        var unsafe *body = NameLookup::representative(self._tu.pattern_of(d))
+        var *body? = NameLookup::representative(self._tu.pattern_of(d))
         if body == &null {
             return &null
         }
@@ -1839,13 +1837,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var args = self._tu.record_args(c)
         for var i: usize = 0; i < args.size(); ++i {
-            var unsafe *h = self._held_by_pending(*args.get(i), depth + 1)
+            var *h? = self._held_by_pending(*args.get(i), depth + 1)
             if h != &null {
                 return h
             }
         }
 
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(body)
+        var *cd? = dyn_cast<Declarations::ClassDecl>(body)
         if cd != &null {
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var unsafe *be = cd->derives_list.get(i)
@@ -1853,10 +1851,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var unsafe *h = self._held_by_pending(
-                    be->base->canonical,
-                    depth + 1,
-                )
+                var *h? = self._held_by_pending(be->base->canonical, depth + 1)
 
                 if h != &null {
                     return h
@@ -1864,7 +1859,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
         }
 
-        var fields: unsafe *FrozenList<unsafe *Declarations::FieldDecl> = &null
+        var fields: unsafe *FrozenList<*Declarations::FieldDecl> = &null
         if cd != &null {
             fields = unsafe &cd->fields
         } else if isa<Declarations::StructDecl>(body) {
@@ -1873,15 +1868,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
-                var unsafe *fd = (*fields)[i]
+                var *fd = (*fields)[i]
                 if fd == &null || fd->is_static() || fd->type_ == &null {
                     continue
                 }
 
-                var unsafe *h = self._held_by_pending(
-                    fd->type_->canonical,
-                    depth + 1,
-                )
+                var *h? = self._held_by_pending(fd->type_->canonical, depth + 1)
 
                 if h != &null {
                     return h
@@ -1889,21 +1881,21 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
         }
 
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(body)
+        var *en? = dyn_cast<Declarations::EnumDecl>(body)
         if en != &null {
             for var i: usize = 0; i < en->variants.size(); ++i {
-                var unsafe *v = en->variants[i]
+                var *v = en->variants[i]
                 if v == &null {
                     continue
                 }
 
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    var unsafe *pf = v->payload[j]
+                    var *pf = v->payload[j]
                     if pf == &null || pf->type_ == &null {
                         continue
                     }
 
-                    var unsafe *h = self._held_by_pending(
+                    var *h? = self._held_by_pending(
                         pf->type_->canonical,
                         depth + 1,
                     )
@@ -1918,7 +1910,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return &null
     }
 
-    priv fn _held_why(self, d: unsafe *Decl) -> string {
+    priv fn _held_why(self, d: *Decl) -> string {
         return f"it reads the members of '{self._tu.decl_name(d)}', which an 'eval if' that is not decided yet chooses"
     }
 
@@ -1927,7 +1919,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// disagreement then fails the build instead of Kairo keeping a branch
     /// C++ would not. This TU's constants only: another TU's definition is
     /// not written here, and its own late fold pins what it read.
-    priv fn _pin(self, d: unsafe *Decl, v: FoldVal) {
+    priv fn _pin(self, d: *Decl, v: FoldVal) {
         var *home? = d->semantic_dc
         if home == &null {
             return
@@ -1944,8 +1936,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             k = (2)
         }
 
-        var unsafe *vd = dyn_cast<Declarations::VariableDecl>(d)
-        var unsafe *fd = dyn_cast<Declarations::FieldDecl>(d)
+        var *vd? = dyn_cast<Declarations::VariableDecl>(d)
+        var *fd? = dyn_cast<Declarations::FieldDecl>(d)
         if vd != &null {
             vd->fold_pin     = k
             vd->fold_pin_neg = v.i.neg
@@ -1960,15 +1952,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// An `eval` variable or field: its initializer, folded where IT stands.
-    priv fn _ref(self, at: *Expr, d: unsafe *Decl, depth: u32) -> FoldVal {
+    priv fn _ref(self, at: *Expr, d: *Decl, depth: u32) -> FoldVal {
         if depth > 16 {
             return self._no(at, "its initializer refers back to itself")
         }
 
-        var        init: *Expr? = null
-        var        nm           = ""
-        var unsafe *vd          = dyn_cast<Declarations::VariableDecl>(d)
-        var unsafe *fd          = dyn_cast<Declarations::FieldDecl>(d)
+        var init: *Expr? = null
+        var nm           = ""
+        var *vd?         = dyn_cast<Declarations::VariableDecl>(d)
+        var *fd?         = dyn_cast<Declarations::FieldDecl>(d)
         if vd != &null {
             nm = self.ctx->get_spelling(vd->name)
             if !vd->is_eval() {
@@ -2021,7 +2013,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// `tok` looked up from the innermost scope, as N would, skipping what
     /// this pass discarded. A body local is in no table, so it is not found.
-    priv fn _lookup(self, tok: Token, at: *Expr?) -> unsafe *Decl {
+    priv fn _lookup(self, tok: Token, at: *Expr?) -> *Decl? {
         var nm  = self.ctx->get_spelling(tok)
         var imm = self.ctx->get_ident_imm(tok)
         if imm == u32::MAX {
@@ -2043,12 +2035,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// every one left sits in a branch of an `eval if` that is not decided
     /// yet, which of them exists is that `eval if`'s to say: null, with
     /// _pending_name set, so the condition waits for it.
-    priv fn _one_live(self, cell: unsafe *OverloadCell, const nm: string) -> unsafe *Decl {
-        var hit:    unsafe *Decl = &null
-        var n:      usize        = 0
-        var waiting              = true
+    priv fn _one_live(self, cell: unsafe *OverloadCell, const nm: string) -> *Decl? {
+        var hit:    *Decl? = null
+        var n:      usize  = 0
+        var waiting        = true
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d == &null || self._is_dropped(d) {
                 continue
             }
@@ -2080,12 +2072,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// `m::K`: the head looked up, then each `::` step in the scope before it.
-    priv fn _chain(self, ch: *ChainExpr) -> unsafe *Decl {
+    priv fn _chain(self, ch: *ChainExpr) -> *Decl? {
         if ch->base == &null || !isa_and_present<NamedIdentExpr>(ch->base) {
             return &null
         }
 
-        var unsafe *d = self._lookup(
+        var *d? = self._lookup(
             cast<NamedIdentExpr>(unwrap!(ch->base))->name,
             ch->base,
         )
@@ -2114,7 +2106,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 }
             }
 
-            var next: unsafe *Decl = &null
+            var next: *Decl? = null
             for var k: usize = 0; k < scopes.size(); ++k {
                 var r = self.sc->lookup.in_context(
                     scopes[k],
@@ -2126,7 +2118,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var unsafe *one = self._one_live(r.cell, nm)
+                var *one? = self._one_live(r.cell, nm)
                 if one == &null {
                     continue
                 }
@@ -2181,7 +2173,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa<DeclStmt>(s) {
-            var unsafe *d = cast<DeclStmt>(s)->decl
+            var *d = cast<DeclStmt>(s)->decl
             if d != &null {
                 self._dropped.push(d)
             }
@@ -2208,7 +2200,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
     }
 
-    priv fn _is_dropped(self, d: unsafe *Decl) -> bool {
+    priv fn _is_dropped(self, d: *Decl) -> bool {
         for var i: usize = 0; i < self._dropped.size(); ++i {
             if self._dropped[i] == d {
                 return true
@@ -2251,10 +2243,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var buf = ArenaList<unsafe *Decl>()
+        var buf = ArenaList<*Decl>()
         buf.set_allocator(unsafe &self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null || self._is_dropped(d) {
                 continue
             }
@@ -2272,9 +2264,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// branch's already is one, _fieldize), a `fn` joins `methods`; nested
     /// types stay in dc_decls, where the parser keeps them.
     priv fn _members_from_branches(self,
-                                   owner:          unsafe *Decl,
-                                   @inout fields:  FrozenList<unsafe *Declarations::FieldDecl>,
-                                   @inout methods: FrozenList<unsafe *Declarations::FunctionDecl>) {
+                                   owner:          *Decl,
+                                   @inout fields:  FrozenList<*Declarations::FieldDecl>,
+                                   @inout methods: FrozenList<*Declarations::FunctionDecl>) {
         var *dc? = NameLookup::context_of(owner)
         if dc == &null {
             return
@@ -2282,7 +2274,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var moved = false
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d != &null
                 && (isa<Declarations::VariableDecl>(d)
                     || isa<Declarations::FunctionDecl>(d)
@@ -2296,23 +2288,23 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var fb = ArenaList<unsafe *Declarations::FieldDecl>()
+        var fb = ArenaList<*Declarations::FieldDecl>()
         fb.set_allocator(unsafe &self.ctx->ast_alloc)
         for var i: usize = 0; i < fields.size(); ++i {
             fb.push((fields)[i])
         }
 
-        var mb = ArenaList<unsafe *Declarations::FunctionDecl>()
+        var mb = ArenaList<*Declarations::FunctionDecl>()
         mb.set_allocator(unsafe &self.ctx->ast_alloc)
         for var i: usize = 0; i < methods.size(); ++i {
             mb.push((methods)[i])
         }
 
-        var rest = ArenaList<unsafe *Decl>()
+        var rest = ArenaList<*Decl>()
         rest.set_allocator(unsafe &self.ctx->ast_alloc)
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -2323,7 +2315,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             if isa<Declarations::VariableDecl>(d) {
-                var unsafe *f = self._as_field(
+                var *f? = self._as_field(
                     cast<Declarations::VariableDecl>(d),
                     fb.size() as u32,
                 )
@@ -2336,7 +2328,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             if isa<Declarations::FieldDecl>(d) {
-                var unsafe *fd = cast<Declarations::FieldDecl>(d)
+                var *fd = cast<Declarations::FieldDecl>(d)
                 fd->index = (fb.size() as u32)
                 fb.push(fd)
                 continue
@@ -2359,8 +2351,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// so a branch's `var` is SC231E: kept, it would be a declaration
     /// nothing reads.
     priv fn _methods_from_branches(self,
-                                   owner:          unsafe *Decl,
-                                   @inout methods: FrozenList<unsafe *Declarations::FunctionDecl>,
+                                   owner:          *Decl,
+                                   @inout methods: FrozenList<*Declarations::FunctionDecl>,
                                    const what:     string) {
         var *dc? = NameLookup::context_of(owner)
         if dc == &null {
@@ -2369,7 +2361,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var moved = false
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d != &null
                 && (isa<Declarations::VariableDecl>(d)
                     || isa<Declarations::FunctionDecl>(d)
@@ -2383,16 +2375,16 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
-        var mb = ArenaList<unsafe *Declarations::FunctionDecl>()
+        var mb = ArenaList<*Declarations::FunctionDecl>()
         mb.set_allocator(unsafe &self.ctx->ast_alloc)
         for var i: usize = 0; i < methods.size(); ++i {
             mb.push((methods)[i])
         }
 
-        var rest = ArenaList<unsafe *Decl>()
+        var rest = ArenaList<*Decl>()
         rest.set_allocator(unsafe &self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -2414,7 +2406,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         dc->dc_decls = rest
     }
 
-    priv fn _no_field(self, d: unsafe *Decl, const what: string) {
+    priv fn _no_field(self, d: *Decl, const what: string) {
         var tok = decl_name_tok(d)
         var at  = if (tok.range.is_valid()) => (tok.range) else => d->range
         var nm = if (tok.range.is_valid()) => (self.ctx->get_spelling(tok)) else => "this variable"
@@ -2436,7 +2428,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// fields keep their relative order whatever their ranges say. Indices
     /// are renumbered to the new positions.
     priv fn _fields_in_source_order(self,
-                                    fb:   unsafe *ArenaList<unsafe *Declarations::FieldDecl>,
+                                    fb:   unsafe *ArenaList<*Declarations::FieldDecl>,
                                     kept: usize) {
         var n = fb->size()
         if n == kept || kept == 0 {
@@ -2444,18 +2436,18 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         // slot[j]: the own field branch field kept + j goes before (kept: after all).
-        var all:  [unsafe *Declarations::FieldDecl]
+        var all:  [*Declarations::FieldDecl]
         var slot: [usize]
         for var i: usize = 0; i < n; ++i {
             all.push(*(fb->at(i)))
         }
 
         for var j: usize = kept; j < n; ++j {
-            var unsafe *f = all[j]
-            var        at = kept
+            var *f = all[j]
+            var at = kept
             if f != &null && f->range.start.is_valid() {
                 for var k: usize = 0; k < kept; ++k {
-                    var unsafe *o = all[k]
+                    var *o = all[k]
                     if o != &null
                         && o->range.start.is_valid()
                         && f->range.start.raw() < o->range.start.raw() {
@@ -2483,20 +2475,20 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _push_field(self,
-                        fb: unsafe *ArenaList<unsafe *Declarations::FieldDecl>,
-                        f:  unsafe *Declarations::FieldDecl) {
+                        fb: unsafe *ArenaList<*Declarations::FieldDecl>,
+                        f:  *Declarations::FieldDecl?) {
         if f != &null {
             f->index = (fb->size() as u32)
         }
 
-        fb->push(f)
+        fb->push(unwrap!(f))
     }
 
     /// The FieldDecl a class branch's `var` / `eval` / `static` binding is.
     /// A field declares its type (variables.mdx), so one without is an error.
     priv fn _as_field(self,
-                      vd:    unsafe *Declarations::VariableDecl,
-                      index: u32) -> unsafe *Declarations::FieldDecl {
+                      vd:    *Declarations::VariableDecl,
+                      index: u32) -> *Declarations::FieldDecl? {
         if vd->type_ == &null {
             var nm = self.ctx->get_spelling(vd->name)
             var b = self.sc->diag->report(
@@ -2510,7 +2502,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return &null
         }
 
-        var unsafe *f = Declarations::FieldDecl::create(
+        var *f = Declarations::FieldDecl::create(
             self.ctx,
             vd->range,
             vd->name,
@@ -2564,7 +2556,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             for var k: usize = 0; k < cell->size(); ++k {
-                var unsafe *d = cell->get(k)
+                var *d? = cell->get(k)
                 if d == &null || self._is_dropped(d) {
                     continue
                 }
@@ -2585,7 +2577,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
     }
 
-    priv fn _mapped(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _mapped(self, d: *Decl) -> *Decl {
         for var i: usize = 0; i < self._from.size(); ++i {
             if self._from[i] == d {
                 return self._to[i]

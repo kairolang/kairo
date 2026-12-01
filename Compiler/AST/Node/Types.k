@@ -70,10 +70,10 @@ pub class GenericParamType derives Type {
     /// (`...T` in _parse_variadic_type, where the binding is not yet known);
     /// ALWAYS set on canonical nodes from CanonicalTypeStore, which unique on
     /// (owner, param_index). *Decl: the owner is any generic decl kind.
-    pub var owner:       unsafe *Decl     = &null
-    pub var param_name:  *NamedIdentExpr?         ///< The declared param name, e.g. T.
-    pub var param_index: u32                      ///< Index in the generic param list.
-    pub var is_pack:     bool                     ///< True if this is a variadic pack param ...T.
+    pub var owner:       *Decl?           = null
+    pub var param_name:  *NamedIdentExpr?        ///< The declared param name, e.g. T.
+    pub var param_index: u32                     ///< Index in the generic param list.
+    pub var is_pack:     bool                    ///< True if this is a variadic pack param ...T.
 
 
     pub static fn create(ctx:         *ASTContext,
@@ -1007,7 +1007,7 @@ pub class TypeExpr derives Type {
     pub var vmag:     u64
     pub var vop:      ValueOp                  = ValueOp::Literal
     pub var vtok:     TokenKind                = TokenKind::TkUnknown
-    pub var vdecl:    unsafe *Decl             = &null
+    pub var vdecl:    *Decl?                   = null
     pub var vty:      unsafe *Type             = &null
     pub var vops:     FrozenList<unsafe *Type>
     /// ValueOp::Str only: the bytes (vmag of them), owned by the store.
@@ -1105,7 +1105,7 @@ pub class ChainType derives Type {
         pub var name:          *NamedIdentExpr        ///< the identifier for this segment.
         pub var generic_args:  FrozenList<GenericArg> ///< generic arguments, empty if non-generic.
         pub var resolved_type: unsafe *Type           ///< resolved type after sema, null before.
-        pub var resolved_decl: unsafe *Decl           ///< resolved declaration (TypeAlias, Class,
+        pub var resolved_decl: *Decl?                 ///< resolved declaration (TypeAlias, Class,
         ///  Enum, etc.).
         pub var range:    SourceRange      ///< range covering the separator and segment.
         pub var sep:      SegmentSeparator ///< operator used to reach this segment.

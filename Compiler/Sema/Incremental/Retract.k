@@ -105,9 +105,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     st.entries = all.size()
 
     // The records each entry's arguments name, once.
-    var arg_decls: [[unsafe *Decl]]
+    var arg_decls: [[*Decl]]
     for var i: usize = 0; i < all.size(); ++i {
-        var ds: [unsafe *Decl]
+        var ds: [*Decl]
         for var k: usize = 0; k < all[i]->args.size(); ++k {
             incr_type_records(all[i]->args[k], 0, unsafe &ds)
         }
@@ -134,9 +134,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                 continue
             }
 
-            var *e                  = all[i]
-            var hit                 = false
-            var own: [unsafe *Decl]
+            var *e            = all[i]
+            var hit           = false
+            var own: [*Decl?]
             own.push(e->primary)
             own.push(e->pattern)
             if e->is_explicit {
@@ -148,7 +148,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             }
 
             for var k: usize = 0; k < own.size() && !hit; ++k {
-                var unsafe *d = own[k]
+                var *d? = own[k]
                 if d == &null {
                     continue
                 }
@@ -174,7 +174,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                 // registry share, and an explicit specialization's is the
                 // user's declaration, judged by its own file.
                 if e->decl != &null && e->decl != e->primary && !e->is_explicit {
-                    dead_nodes.insert(e->decl as usize as u64)
+                    dead_nodes.insert((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
                 }
             }
         }
@@ -184,7 +184,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     for var i: usize = 0; i < all.size(); ++i {
         var *e = all[i]
         if e->use_at.is_valid() && e->primary != &null && !decl_is_imported(e->primary) {
-            st.first_prim.push(e->primary as usize as u64)
+            st.first_prim.push((if (e->primary != null) => (unwrap!(e->primary) as usize) else => (0 as usize)) as u64)
             st.first_fid.push(sm->resolve(e->use_at.start).fid as u32)
             var first: *InstanceEntry? = null
             if dead[i] == 0 {
@@ -282,7 +282,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     // dropped shell would hand the next fill the old declaration.
     if freg != &null {
         var usrs:  [llvm::StringRef]
-        var decls: [unsafe *Decl]
+        var decls: [*Decl]
         freg->entries(unsafe &usrs, unsafe &decls)
         var dbg                        = getenv(r"KAIRO_LIVE_DEBUG") != &null
         var gone:    [llvm::StringRef]
@@ -293,9 +293,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         // their owners.
         var memo = llvm::DenseMap<u64, u8>()
         for var i: usize = 0; i < usrs.size(); ++i {
-            var unsafe *cur          = decls[i]
-            var        is_dead       = false
-            var        path:   [u64]
+            var *cur          = decls[i]
+            var is_dead       = false
+            var path:   [u64]
             for var hop: usize = 0; hop < 16 && cur != &null && !is_dead; ++hop {
                 var seen = memo.find(cur as usize as u64)
                 if seen != memo.end() {
@@ -324,7 +324,12 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                     break
                 }
 
-                cur = up->dc_owner
+                var *owner? = up->dc_owner
+                if owner == &null {
+                    break
+                }
+
+                cur = unwrap!(owner)
             }
 
             for var k: usize = 0; k < path.size(); ++k {
@@ -370,10 +375,10 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             }
         }
 
-        var shells: [unsafe *Decl]
+        var shells: [*Decl]
         for var i: usize = 0; i < drop.size(); ++i {
-            if drop[i]->decl != &null && dead_nodes.contains(drop[i]->decl as usize as u64) {
-                shells.push(drop[i]->decl)
+            if drop[i]->decl != &null && dead_nodes.contains((if (drop[i]->decl != null) => (unwrap!(drop[i]->decl) as usize) else => (0 as usize)) as u64) {
+                shells.push(unwrap!(drop[i]->decl))
             }
         }
 
@@ -432,20 +437,25 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
     var all: [*InstanceEntry]
     gs->instances()->collect(&all)
     for var i: usize = 0; i < all.size(); ++i {
-        var *e                  = all[i]
-        var own: [unsafe *Decl]
+        var *e            = all[i]
+        var own: [*Decl?]
         own.push(e->primary)
         own.push(e->pattern)
         if e->is_explicit {
             own.push(e->decl)
         }
 
+        var recs: [*Decl]
         for var k: usize = 0; k < e->args.size(); ++k {
-            incr_type_records(e->args[k], 0, unsafe &own)
+            incr_type_records(e->args[k], 0, unsafe &recs)
         }
 
         for var k: usize = 0; k < e->pattern_args.size(); ++k {
-            incr_type_records(e->pattern_args[k], 0, unsafe &own)
+            incr_type_records(e->pattern_args[k], 0, unsafe &recs)
+        }
+
+        for var k: usize = 0; k < recs.size(); ++k {
+            own.push(recs[k])
         }
 
         for var k: usize = 0; k < own.size(); ++k {
@@ -470,10 +480,10 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
 
     if freg != &null {
         var usrs:  [llvm::StringRef]
-        var decls: [unsafe *Decl]
+        var decls: [*Decl]
         freg->entries(unsafe &usrs, unsafe &decls)
         for var i: usize = 0; i < usrs.size(); ++i {
-            var unsafe *cur = decls[i]
+            var *cur = decls[i]
             for var hop: usize = 0; hop < 16 && cur != &null; ++hop {
                 var *dc? = NameLookup::ctx_of(cur)
                 if dc != &null && dead.contains(dc as usize as u64) {
@@ -500,7 +510,12 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
                     break
                 }
 
-                cur = up->dc_owner
+                var *owner? = up->dc_owner
+                if owner == &null {
+                    break
+                }
+
+                cur = unwrap!(owner)
             }
         }
     }

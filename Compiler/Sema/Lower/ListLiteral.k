@@ -106,6 +106,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -165,14 +166,14 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// The namespace-scope variable whose initializer is being rewritten, or
     /// null inside any statement (a lambda body in that initializer is a
     /// statement list of its own again).
-    priv var _ns_owner: unsafe *VariableDecl = &null
+    priv var _ns_owner: *VariableDecl? = null
 
     /// The local `var` whose DeclStmt is being rewritten, or null (an
     /// expression statement, or a statement nested in its initializer).
-    priv var _local_owner: unsafe *VariableDecl = &null
+    priv var _local_owner: *VariableDecl? = null
 
     /// Namespace-scope backings minted under _ns_owner, in run order.
-    priv var _ns_pending: [unsafe *Decl]
+    priv var _ns_pending: [*Decl]
 
     /// The statements that fill the local of the DeclStmt being rewritten,
     /// in order. Drained, after that DeclStmt, by the window it opened.
@@ -184,8 +185,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var fill:   usize
         var window: bool
         var scalar: bool
-        var owner:  unsafe *VariableDecl
-        var local:  unsafe *VariableDecl
+        var owner:  *VariableDecl?
+        var local:  *VariableDecl?
     }
 
     priv var synth: LowerSynth
@@ -297,7 +298,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// A namespace-scope variable: its backings, then itself. A TU-level
     /// `var` is a DeclStmt item, whose base rewrite fans the list out into
     /// one DeclStmt each; a module's is a decl in its decl list.
-    fn transform_variable_decl(self, n: unsafe *VariableDecl) -> [unsafe *Decl] {
+    fn transform_variable_decl(self, n: *VariableDecl) -> [*Decl] {
         var *dc? = n->semantic_dc
         if dc == &null
             || (dc->dc_kind != DeclContextKind::TranslationUnit
@@ -308,8 +309,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var mark        = self._ns_pending.size()
-        var saved_owner = self._ns_owner
+        var mark          = self._ns_pending.size()
+        var *saved_owner? = self._ns_owner
         self._ns_owner = n
         var body = ASTWriter<ListLiteralLowering>::transform_variable_decl(
             self,
@@ -318,7 +319,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         self._ns_owner = saved_owner
 
-        var out: [unsafe *Decl]
+        var out: [*Decl]
         for var i: usize = mark; i < self._ns_pending.size(); ++i {
             out.push(self._ns_pending[i])
         }
@@ -538,8 +539,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
             var fields = self.list_builder<InitField>()
             for var j: usize = 0; j < 2; ++j {
-                var        *e  = if (j == 0) => (en->key) else => en->value
-                var unsafe *fd = self.tu.tuple_field(tt, j)
+                var *e   = if (j == 0) => (en->key) else => en->value
+                var *fd? = self.tu.tuple_field(tt, j)
                 if fd == &null {
                     kairo::std::ice_fail(
                         "ListLiteralLowering: Tuple2 record with fewer than two fields",
@@ -549,12 +550,12 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                 var f = InitField{}
                 f.name = self.synth.ident(
                     e->range,
-                    self.tu.decl_name(unsafe (fd as unsafe *Decl)),
+                    self.tu.decl_name(unsafe (fd as *Decl)),
                 )
 
                 f.value      = e
                 f.range      = e->range
-                f.field_decl = unsafe (fd as unsafe *Decl)
+                f.field_decl = fd
                 fields.push(f)
             }
 
@@ -582,8 +583,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                     k:     WellKnownType,
                     elem:  unsafe *Type,
                     elems: *ListBuilder<*Expr>) -> *Expr {
-        var args               = self.list_builder<*Expr>()
-        var ctor: unsafe *Decl = &null
+        var args         = self.list_builder<*Expr>()
+        var ctor: *Decl? = null
         if elems->size() == 0 {
             ctor = self.tu.lang_ctor(k, 0, false)
         } else {
@@ -687,13 +688,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        var unsafe *vd = self.synth.bind(
-            n->range,
-            "lit",
-            ty,
-            empty,
-            unsafe &stmts,
-        )
+        var *vd   = self.synth.bind(n->range, "lit", ty, empty, unsafe &stmts)
 
         var into: [*Stmt]
         self._fill_calls(n, lb, vd, keys, vals, kt, unsafe &into)
@@ -720,7 +715,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     priv fn _fill_calls(self,
                         n:          *Expr,
                         lb:         LiteralBuild,
-                        vd:         unsafe *VariableDecl,
+                        vd:         *VariableDecl?,
                         const keys: [*Expr],
                         const vals: [*Expr],
                         kt:         unsafe *Type,
@@ -728,7 +723,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var unsafe *unit = self.sc->builtin(BuiltinKind::Void)
         if lb.reserve != &null {
             var args = self.list_builder<*Expr>()
-            self._receiver_first(n->range, vd, lb.reserve, &args)
+            self._receiver_first(n->range, unwrap!(vd), lb.reserve, &args)
             args.push(
                 self._cast(
                     n->range,
@@ -755,10 +750,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         }
 
         for var i: usize = 0; i < vals.size(); ++i {
-            var *v                        = vals[i]
-            var args                      = self.list_builder<*Expr>()
-            var kd:  unsafe *VariableDecl = &null
-            self._receiver_first(v->range, vd, lb.add, &args)
+            var *v                  = vals[i]
+            var args                = self.list_builder<*Expr>()
+            var kd:  *VariableDecl? = null
+            self._receiver_first(v->range, unwrap!(vd), lb.add, &args)
             if keys.size() > 0 {
                 var *key = keys[i]
                 if !self.synth.pure_read(key) && !self.synth.pure_read(v) {
@@ -791,11 +786,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             var *blk = CompoundStmt::create(self.ctx, v->range)
             var body = self.list_builder<*Stmt>()
             body.push(
-                DeclStmt::create(
-                    self.ctx,
-                    kd->range,
-                    unsafe (kd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, kd->range, unsafe (kd as *Decl)),
             )
 
             body.push(add)
@@ -814,10 +805,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// one, ahead of the arguments the caller pushes next.
     priv fn _receiver_first(self,
                             at:          SourceRange,
-                            vd:          unsafe *VariableDecl,
-                            m:           unsafe *Decl,
+                            vd:          *VariableDecl,
+                            m:           *Decl?,
                             @inout args: ListBuilder<*Expr>) {
-        if decl_extension_of(cast<FunctionDecl>(m)) != &null {
+        if decl_extension_of(cast<FunctionDecl>(unwrap!(m))) != &null {
             args.push(
                 self.synth.addr_of(
                     self.synth.use_of(vd, at, Expr::ValueCategory::LValue),
@@ -830,25 +821,25 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// prepared `args` for.
     priv fn _built_call(self,
                         at:          SourceRange,
-                        vd:          unsafe *VariableDecl,
-                        m:           unsafe *Decl,
+                        vd:          *VariableDecl?,
+                        m:           *Decl?,
                         inst:        *InstanceEntry?,
                         @inout args: ListBuilder<*Expr>) -> *Expr {
         var unsafe *unit        = self.sc->builtin(BuiltinKind::Void)
         var        call: *Expr? = null
-        if decl_extension_of(cast<FunctionDecl>(m)) != &null {
+        if decl_extension_of(cast<FunctionDecl>(unwrap!(m))) != &null {
             call = self.synth.free_call(at, m, unsafe &args, unit)
         } else {
             call = self.synth.member_call(
                 at,
-                self.synth.use_of(vd, at, Expr::ValueCategory::LValue),
+                self.synth.use_of(unwrap!(vd), at, Expr::ValueCategory::LValue),
                 m,
                 &args,
                 unit,
             )
         }
 
-        var *c? = dyn_cast<CallExpr>(call)
+        var *c? = dyn_cast_if_present<CallExpr>(call)
         if c != &null && inst != &null {
             c->instance = inst
         }
@@ -942,19 +933,17 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                            arr_ty: unsafe *Type,
                            il:     *InitListExpr) -> *Expr {
         if self._ns_owner != &null {
-            var unsafe *gv = self.synth.local(
+            var *gv = self.synth.local(
                 at,
-                "slice_" + self.tu.decl_name(
-                    unsafe (self._ns_owner as unsafe *Decl),
-                ) + "_",
+                "slice_" + self.tu.decl_name(unsafe (self._ns_owner as *Decl)) + "_",
                 arr_ty,
                 il,
             )
 
-            gv->adopt_sema(unsafe (self._ns_owner as unsafe *Decl))
+            gv->adopt_sema(unsafe (self._ns_owner as *Decl))
             gv->is_implicit = true
 
-            self._ns_pending.push(unsafe (gv as unsafe *Decl))
+            self._ns_pending.push(unsafe (gv as *Decl))
             return self.synth.use_of(gv, at, Expr::ValueCategory::LValue)
         }
 
@@ -964,7 +953,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var unsafe *vd = self.synth.local(at, "tmp", arr_ty, il)
+        var *vd = self.synth.local(at, "tmp", arr_ty, il)
 
         // A `static` (or `thread`) local outlives its frame, and so must
         // what it points at: initialized once, with it. A plain local
@@ -975,9 +964,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             vd->is_thread = self._local_owner->is_thread
         }
 
-        self._pending.push(
-            DeclStmt::create(self.ctx, at, unsafe (vd as unsafe *Decl)),
-        )
+        self._pending.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
     }
@@ -996,7 +983,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// argument is the Slice, so the check never fires here.
     priv fn _ctor_call(self,
                        at:         SourceRange,
-                       ctor:       unsafe *Decl,
+                       ctor:       *Decl?,
                        const name: string,
                        args:       unsafe *ListBuilder<*Expr>,
                        ty:         unsafe *Type) -> *Expr {

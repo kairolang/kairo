@@ -24,7 +24,7 @@ import Token::TokenBuffer::TokenBuffer
 import Token::TokenSpan::TokenSpan
 
 pub class MacroEntry {
-    pub var decl:       unsafe *MacroDecl ///< TU-owned AST node
+    pub var decl:       *MacroDecl ///< TU-owned AST node
     pub var storage:    *TokenBuffer<512>? ///< body + default runs, OWNED
     pub var body_len:   u32                = 0
     pub var name_sym:   SymbolID           = 0

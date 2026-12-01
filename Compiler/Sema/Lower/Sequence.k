@@ -155,12 +155,12 @@ import Token::TokenKind::TokenKind
 /// or a closure names them. Conservative: one such use anywhere counts for
 /// the whole function.
 pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
-    pub var  out:       [unsafe *Decl]
-    priv var _closures: u32            = 0
+    pub var  out:       [*Decl]
+    priv var _closures: u32     = 0
 
     fn SeqAddrScan(self) { }
 
-    priv fn _add(self, d: unsafe *Decl) {
+    priv fn _add(self, d: *Decl?) {
         if d == &null {
             return
         }
@@ -260,7 +260,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// The locals of the function being lowered whose value something
     /// other than a plain write can change (SeqAddrScan): a read of one is a
     /// state read.
-    priv var _escaped: [unsafe *Decl]
+    priv var _escaped: [*Decl]
     /// The expression that is a whole statement: an assignment there needs
     /// no address of its result.
     priv var _stmt_top: *Expr? = null
@@ -276,7 +276,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// arm runs, so it is bound to storage that starts empty (_bind_arm).
     priv var _hdr_arm: u32 = 0
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self._escaped.copy()
         var scan  = SeqAddrScan()
         scan.dyn()->dispatch_decl(n)
@@ -306,8 +306,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// inside a block of its own, which would end at that block's `}`. A
     /// generator handed any of them by reference reads it on every step.
     fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
-        var out = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
-        var unsafe *vd = dyn_cast<VariableDecl>(n->decl)
+        var out  = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
+        var *vd? = dyn_cast<VariableDecl>(n->decl)
         if out.size() != 1 || vd == &null || !vd->header_scope || vd->init == &null {
             return out
         }
@@ -372,16 +372,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var unsafe *t  = canon_unqual(e->type_)
-        var unsafe *vd = self.synth.local(e->range, "arm", t, &null)
+        var        *vd = self.synth.local(e->range, "arm", t, &null)
         if record {
             vd->dtor_mode    = LocalDtor::Flagged
             vd->starts_empty = true
         }
 
         vd->header_scope = true
-        out->push(
-            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
-        )
+        out->push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
 
         var *asg = Expressions::AssignOperatorExpr::create(
             self.ctx,
@@ -483,14 +481,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                         return e
                     }
 
-                    var unsafe *d = cast<VariableDecl>(ds->decl)
+                    var *d = cast<VariableDecl>(ds->decl)
                     if d->init == &null || d->raw_slot {
                         return e
                     }
                 }
 
                 for var i: usize = 0; i + 1 < nb; ++i {
-                    var unsafe *d = cast<VariableDecl>(
+                    var *d = cast<VariableDecl>(
                         cast<DeclStmt>(se->body->body[i])->decl,
                     )
 
@@ -960,7 +958,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                  ExprKind::TypeTraitExpr {
                 return true
             } case ExprKind::NamedIdentExpr {
-                var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
                 if d == &null {
                     return false
                 }
@@ -969,7 +967,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     return true
                 }
 
-                var unsafe *vd = dyn_cast<VariableDecl>(d)
+                var *vd? = dyn_cast<VariableDecl>(d)
                 return vd != &null && vd->is_eval()
             } case ExprKind::TypeCastExpr {
                 return SequenceLowering::constant_value(
@@ -1166,7 +1164,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             } case ExprKind::TypeTraitExpr {
                 return false
             } case ExprKind::NamedIdentExpr {
-                var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
                 if d == &null {
                     return true
                 }
@@ -1175,7 +1173,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     return false
                 }
 
-                var unsafe *vd = dyn_cast<VariableDecl>(d)
+                var *vd? = dyn_cast<VariableDecl>(d)
                 if vd != &null && vd->is_eval() {
                     return false
                 }
@@ -1314,20 +1312,20 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // u8, not bool: the self-host migration rewrites vec<bool> to vec<u8>
         // by name, and a local named like a field (`out`) dragged the field along.
         var lrs: [u8]
-        var f:   unsafe *FunctionDecl = &null
-        var is_ctor = n->ctor_decl != &null && isa<FunctionDecl>(n->ctor_decl)
+        var f:   *FunctionDecl? = null
+        var is_ctor = n->ctor_decl != &null && isa_and_present<FunctionDecl>(n->ctor_decl)
         if is_ctor {
-            f = cast<FunctionDecl>(n->ctor_decl)
+            f = cast<FunctionDecl>(unwrap!(n->ctor_decl))
         } else {
             var *c? = self.tu.strip_parens(n->callee)
             if c != &null && isa<NamedIdentExpr>(c) {
-                f = dyn_cast<FunctionDecl>(
+                f = dyn_cast_if_present<FunctionDecl>(
                     cast<NamedIdentExpr>(c)->resolved_decl,
                 )
             } else if c != &null && isa<ChainExpr>(c) {
                 var *ce = cast<ChainExpr>(c)
                 if ce->steps.size() > 0 {
-                    f = dyn_cast<FunctionDecl>(
+                    f = dyn_cast_if_present<FunctionDecl>(
                         ce->steps.get(ce->steps.size() - 1)->resolved_decl,
                     )
                 }
@@ -1340,7 +1338,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var skip_self = is_ctor || bound_recv && f->is_method()
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -1393,7 +1391,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// `d` is a local or parameter of the function being lowered that no
     /// pointer, `inout` argument or closure can reach.
-    priv fn _state_free_local(self, d: unsafe *Decl) -> bool {
+    priv fn _state_free_local(self, d: *Decl) -> bool {
         if (!isa<ParamDecl>(d)) && !isa<VariableDecl>(d) {
             return false
         }
@@ -1465,7 +1463,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // local is deduced: `auto&&` for a place, an `auto` copy (the
         // snapshot) for a value, which is what C++ gives it in each instance.
         if e->type_ == &null && !self._materialized(e) {
-            var unsafe *nv = self.synth.local(e->range, "ord", &null, e)
+            var *nv = self.synth.local(e->range, "ord", &null, e)
             if place {
                 nv->place_ref = true
             } else {
@@ -1473,11 +1471,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
 
             stmts->push(
-                DeclStmt::create(
-                    self.ctx,
-                    e->range,
-                    unsafe (nv as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, e->range, unsafe (nv as *Decl)),
             )
 
             return self.synth.use_of(nv, e->range, Expr::ValueCategory::LValue)
@@ -1495,14 +1489,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             && (e->type_->is_dependent() || e->type_->is_instantiation_dependent())
             && !isa<CXXRValueRefType>(e->type_)
             && !self._bitfield(e) {
-            var unsafe *sv = self.synth.local(e->range, "ord", e->type_, e)
+            var *sv = self.synth.local(e->range, "ord", e->type_, e)
             sv->snap_inst = true
             stmts->push(
-                DeclStmt::create(
-                    self.ctx,
-                    e->range,
-                    unsafe (sv as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, e->range, unsafe (sv as *Decl)),
             )
 
             return self.synth.use_of(sv, e->range, Expr::ValueCategory::LValue)
@@ -1530,14 +1520,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // `auto&& p = (e);`: the place itself, its cv and its reference
             // type kept (an imported `T&` return, a const field), and a
             // prvalue C++ sees (a by-value receiver) extended to the block.
-            var unsafe *vd = self.synth.local(e->range, "ord", e->type_, e)
+            var *vd = self.synth.local(e->range, "ord", e->type_, e)
             vd->place_ref = true
             stmts->push(
-                DeclStmt::create(
-                    self.ctx,
-                    e->range,
-                    unsafe (vd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)),
             )
 
             return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
@@ -1550,19 +1536,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var unsafe *pc = if (pv) => (canon_unqual(e->type_)) else => &null
         var record = pc != &null
             && pc->kind == TypeKind::RecordType
-            && !isa<EnumDecl>(cast<RecordType>(pc)->decl)
+            && !isa_and_present<EnumDecl>(cast<RecordType>(pc)->decl)
         var scalar = pc != &null && (isa<BuiltinType>(pc) || isa<PointerType>(pc))
         if pv
             && !record
             && (!scalar || e->type_->is_dependent() || e->type_->is_instantiation_dependent()) {
-            var unsafe *dv = self.synth.local(e->range, "ord", e->type_, e)
+            var *dv = self.synth.local(e->range, "ord", e->type_, e)
             dv->auto_copy = true
             stmts->push(
-                DeclStmt::create(
-                    self.ctx,
-                    e->range,
-                    unsafe (dv as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, e->range, unsafe (dv as *Decl)),
             )
 
             var *du = self.synth.use_of(
@@ -1635,9 +1617,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return
         }
 
-        var unsafe *vd = self.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
+        var *vd = self.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
         stmts->push(
-            DeclStmt::create(self.ctx, unwrap!(b)->range, unsafe (vd as unsafe *Decl)),
+            DeclStmt::create(self.ctx, unwrap!(b)->range, unsafe (vd as *Decl)),
         )
 
         ch->base = self.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
@@ -1675,7 +1657,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        return !isa<EnumDecl>(cast<RecordType>(c)->decl)
+        return !isa_and_present<EnumDecl>(cast<RecordType>(c)->decl)
     }
 
     /// `e` is a field step that is an imported bit-field: no reference binds
@@ -1686,7 +1668,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        var unsafe *fd = dyn_cast<FieldDecl>(
+        var *fd? = dyn_cast_if_present<FieldDecl>(
             c->steps.get(c->steps.size() - 1)->resolved_decl,
         )
 
@@ -1926,7 +1908,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 )
             }
 
-            var unsafe *vd = self.synth.local(
+            var *vd = self.synth.local(
                 e->range,
                 "ord",
                 u->operand->type_,
@@ -1935,11 +1917,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
             self.synth.mark_extended(u->operand)
             stmts.push(
-                DeclStmt::create(
-                    self.ctx,
-                    e->range,
-                    unsafe (vd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)),
             )
 
             var *use = self.synth.use_of(
@@ -1966,11 +1944,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var unsafe *t  = e->type_
-        var unsafe *vd = self.synth.local(e->range, "ord", t, e)
+        var        *vd = self.synth.local(e->range, "ord", t, e)
         self.synth.mark_extended(e) // a slice literal's backing lives in this block.
-        stmts.push(
-            DeclStmt::create(self.ctx, e->range, unsafe (vd as unsafe *Decl)),
-        )
+        stmts.push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }

@@ -831,7 +831,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                         var c = Ctor{}
                         c.kind  = CtorKind::Variant
                         c.index = (k as u32)
-                        c.arity = (adt_variant_at(d.en, k)->payload.size() as u32)
+                        c.arity = (unwrap!(adt_variant_at(d.en, k))->payload.size() as u32)
                         var r = self._useful_ctor(
                             unsafe &rows,
                             *q,

@@ -67,6 +67,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -213,17 +214,17 @@ pub class PanicTypeIds derives PackSetOrder {
     }
 
     /// The Panic lang item's enum, by identity (never by name), or null.
-    fn panic_enum(self) -> unsafe *EnumDecl {
+    fn panic_enum(self) -> *EnumDecl? {
         if self.well_known == &null {
             return &null
         }
 
-        var unsafe *d = self.well_known->get(WellKnownType::Panic)
+        var *d? = self.well_known->get(WellKnownType::Panic)
         if d == &null {
             return &null
         }
 
-        var unsafe *en = dyn_cast<EnumDecl>(NameLookup::representative(d))
+        var *en? = dyn_cast_if_present<EnumDecl>(NameLookup::representative(d))
         if en == &null || !en->is_adt {
             return &null
         }
@@ -232,22 +233,22 @@ pub class PanicTypeIds derives PackSetOrder {
     }
 
     /// `d` is the Panic lang item or an instance of it.
-    pub fn is_panic(self, d: unsafe *Decl) -> bool {
+    pub fn is_panic(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
 
-        var unsafe *pe = self.panic_enum()
+        var pe: *EnumDecl? = self.panic_enum()
         if pe == &null {
             return false
         }
 
-        var unsafe *p = decl_instantiated_from(d)
+        var *p? = decl_instantiated_from(d)
         if p == &null {
             p = d
         }
 
-        return NameLookup::representative(p) == pe
+        return NameLookup::representative(p) == unwrap!(pe)
     }
 
     /// The spelling `t`'s id hashes: its C++ spelling, written here rather
@@ -299,10 +300,10 @@ pub class PanicTypeIds derives PackSetOrder {
                 return inner + "*"
             } case TypeKind::NullableType {
                 var inner = self.spelling(cast<NullableType>(c)->inner)
-                var unsafe *nd = if (self.well_known != &null) => (self.well_known->get(
-                                     WellKnownType::Null,
-                                 ))
-                                 else => &null
+                var *nd? = if (self.well_known != &null) => (self.well_known->get(
+                               WellKnownType::Null,
+                           ))
+                           else => &null
                 if inner.size() == 0 || nd == &null {
                     return ""
                 }
@@ -351,8 +352,8 @@ pub class PanicTypeIds derives PackSetOrder {
 
                 return s + ")>"
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
-                var unsafe *d = r->decl
+                var unsafe *r  = cast<RecordType>(c)
+                var        *d? = r->decl
                 if d == &null || isa<InterfaceDecl>(d) {
                     return ""
                 }
@@ -361,7 +362,7 @@ pub class PanicTypeIds derives PackSetOrder {
                     return decl_cxx_spelling(d)
                 }
 
-                var unsafe *p = decl_instantiated_from(d)
+                var *p? = decl_instantiated_from(d)
                 if p == &null {
                     p = d
                 }
@@ -422,7 +423,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// `::ns::Outer::Name` for a Kairo record, through Speller over a
     /// sink-less context (TypeExport's pattern): what every TU's C++ calls
     /// it. "" when the decl has no TU or the PP symbols are not wired.
-    priv fn _qual(self, d: unsafe *Decl) -> string {
+    priv fn _qual(self, d: *Decl?) -> string {
         var *tu? = Speller::tu_of(d)
         if tu == &null || tu->ctx == &null || self.psym == null {
             return ""
@@ -438,12 +439,12 @@ pub class PanicTypeIds derives PackSetOrder {
     /// canonical order (Compiler/Spec/Panic.md#canonical-sets). Unchanged when an element has no id
     /// (a dependent instance keeps the order it was written in: its set is
     /// not formed yet) or `d` is anything else.
-    fn order(self, d: unsafe *Decl, args: unsafe *[unsafe *Type]) {
+    fn order(self, d: *Decl, args: unsafe *[unsafe *Type]) {
         if !self.is_panic(d) {
             return
         }
 
-        var at = adt_pack_param(self.panic_enum())
+        var at = adt_pack_param(unwrap!(self.panic_enum()))
         if at == usize::MAX || args->size() <= at + 1 {
             return
         }
@@ -517,11 +518,11 @@ pub class PanicSets {
         }
     }
 
-    pub fn panic_enum(self) -> unsafe *EnumDecl {
+    pub fn panic_enum(self) -> *EnumDecl? {
         return self.ids.panic_enum()
     }
 
-    pub fn is_panic(self, d: unsafe *Decl) -> bool {
+    pub fn is_panic(self, d: *Decl) -> bool {
         return self.ids.is_panic(d)
     }
 
@@ -543,7 +544,7 @@ pub class PanicSets {
     /// formation already gets (PanicTypeIds::order); for a caller holding a
     /// list it has not formed into a type yet. Dedup is the type store's.
     fn canonicalize(self, args: unsafe *[unsafe *Type]) -> bool {
-        var unsafe *pe = self.panic_enum()
+        var *pe? = self.panic_enum()
         if pe == &null {
             return false
         }
@@ -556,7 +557,7 @@ pub class PanicSets {
     /// canonical `args` with one id. Reported at `at`, naming both types;
     /// true when the set is clean.
     fn check_collisions(self, at: SourceRange, const args: [unsafe *Type]) -> bool {
-        var unsafe *pe = self.panic_enum()
+        var *pe? = self.panic_enum()
         if pe == &null {
             return true
         }
@@ -599,8 +600,8 @@ pub class PanicSets {
             )
 
             bld.first(at, "the panic set formed here")
-            var unsafe *da = self.tu.record_decl(a)
-            var unsafe *db = self.tu.record_decl(b)
+            var *da? = self.tu.record_decl(a)
+            var *db? = self.tu.record_decl(b)
             if da != &null {
                 bld.note(
                     DiagCode(DiagID::SC223N),
@@ -659,7 +660,7 @@ pub class PanicSets {
             return
         }
 
-        var unsafe *d = self.tu.record_decl(t)
+        var *d? = self.tu.record_decl(t)
         if d == &null {
             return
         }

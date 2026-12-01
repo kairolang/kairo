@@ -40,7 +40,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -80,9 +82,9 @@ extend EmitPlan {
     /// mutual recursion stays free of cycles).
     fn _early(self) {
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d                    = self._set[i]
-            var        seeds: [unsafe *Decl]
-            var        rec                   = self._is_type_decl(d)
+            var *d             = self._set[i]
+            var seeds: [*Decl]
+            var rec            = self._is_type_decl(d)
             if rec {
                 if self._need[i] != PlanNeed::Complete {
                     continue
@@ -90,9 +92,9 @@ extend EmitPlan {
 
                 self._decl_type_items(d, unsafe &seeds)
             } else if isa<Declarations::FunctionDecl>(d) {
-                var unsafe *f = cast<Declarations::FunctionDecl>(d)
+                var *f = cast<Declarations::FunctionDecl>(d)
                 for var p: usize = 0; p < f->params.size(); ++p {
-                    var unsafe *pd = f->params[p]
+                    var *pd = f->params[p]
                     if pd != &null && !pd->is_self {
                         self._type_items(pd->type_, unsafe &seeds)
                     }
@@ -110,7 +112,7 @@ extend EmitPlan {
                 continue
             }
 
-            var cl: [unsafe *Decl]
+            var cl: [*Decl]
             self._early_close(seeds, 0, unsafe &cl)
             for var k: usize = 0; k < cl.size(); ++k {
                 EarlyNeeds::_once(&self.early, cl[k])
@@ -121,9 +123,9 @@ extend EmitPlan {
         }
 
         for var k: usize = 0; k < self.early.size(); ++k {
-            var unsafe *x = self.early[k]
+            var *x = self.early[k]
             self._early_needs(x)
-            var defs = llvm::SmallVector<unsafe *Decl, 2>()
+            var defs = llvm::SmallVector<*Decl, 2>()
             var want = if (isa<Declarations::VariableDecl>(x)) => (0 as u8) else => (1)
             for var i: usize = 0; i < self._en.size(); ++i {
                 if self._en[i].item != x {
@@ -131,7 +133,7 @@ extend EmitPlan {
                 }
 
                 if self._en[i].kind == (2 as u8) {
-                    var unsafe *r = self._layout_key(self._en[i].val)
+                    var *r? = self._layout_key(self._en[i].val)
                     if r != &null && r != x {
                         var at = self._index_of(r)
                         if at != usize::MAX && self._need[at] == PlanNeed::Complete {
@@ -143,9 +145,9 @@ extend EmitPlan {
                 }
             }
 
-            var cl: [unsafe *Decl]
+            var cl: [*Decl]
             self._early_close(
-                Slice<const unsafe *Decl>(defs.data(), defs.size()),
+                Slice<const *Decl>(defs.data(), defs.size()),
                 0,
                 unsafe &cl,
             )
@@ -164,15 +166,13 @@ extend EmitPlan {
                     continue
                 }
 
-                var unsafe *y = dyn_cast<Declarations::FunctionDecl>(
-                    self._en[i].val,
-                )
+                var *y? = dyn_cast<Declarations::FunctionDecl>(self._en[i].val)
 
-                if y == &null || (unsafe (y as unsafe *Decl)) == x {
+                if y == &null || (unsafe (y as *Decl)) == x {
                     continue
                 }
 
-                var sig: [unsafe *Decl]
+                var sig: [*Decl]
                 self.sig_items(y, unsafe &sig)
                 for var si: usize = 0; si < sig.size(); ++si {
                     if sig[si] != x {
@@ -186,14 +186,14 @@ extend EmitPlan {
     /// The early items `f`'s own signature computes from (`eval fn f(a: [i32;
     /// g(1)])`, a computed return type): C++ evaluates them where f is
     /// DECLARED, so f is declared only after they are defined. Never f itself.
-    fn sig_items(self, f: unsafe *Declarations::FunctionDecl, out: unsafe *[unsafe *Decl]) {
+    fn sig_items(self, f: *Declarations::FunctionDecl?, out: unsafe *[*Decl]) {
         if f == &null {
             return
         }
 
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         for var p: usize = 0; p < f->params.size(); ++p {
-            var unsafe *pd = f->params[p]
+            var *pd = f->params[p]
             if pd != &null && !pd->is_self {
                 self._type_items(pd->type_, unsafe &all)
             }
@@ -201,14 +201,14 @@ extend EmitPlan {
 
         self._type_items(f->return_type, unsafe &all)
         for var i: usize = 0; i < all.size(); ++i {
-            if all[i] != (unsafe (f as unsafe *Decl)) && self.is_early(all[i]) {
+            if all[i] != (f) && self.is_early(all[i]) {
                 EarlyNeeds::_once(&*out, all[i])
             }
         }
     }
 
     /// `x`'s EarlyNeeds, computed once into the _en_ tables.
-    fn _early_needs(self, x: unsafe *Decl) {
+    fn _early_needs(self, x: *Decl) {
         for var i: usize = 0; i < self._en_done.size(); ++i {
             if self._en_done[i] == x {
                 return
@@ -216,15 +216,15 @@ extend EmitPlan {
         }
 
         self._en_done.push(x)
-        var        n  = EarlyNeeds()
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(x)
+        var n   = EarlyNeeds()
+        var *f? = dyn_cast<Declarations::FunctionDecl>(x)
         if f != &null {
             // A member's definition is out of line: its class is complete first.
             n.named(x)
             n.dispatch_decl(x)
         }
 
-        var unsafe *v = dyn_cast<Declarations::VariableDecl>(x)
+        var *v? = dyn_cast<Declarations::VariableDecl>(x)
         if v != &null {
             n.rec_type(v->type_)
             if v->init != &null {
@@ -253,7 +253,7 @@ extend EmitPlan {
         }
     }
 
-    priv fn _en_add(self, item: unsafe *Decl, kind: u8, val: unsafe *Decl) {
+    priv fn _en_add(self, item: *Decl, kind: u8, val: *Decl) {
         var r = EarlyNeed{}
         r.item = item
         r.kind = kind
@@ -262,13 +262,13 @@ extend EmitPlan {
     }
 
     /// `seeds` and every item they read (kind 0), transitively, into `out`.
-    fn _early_close(self, seeds: [const unsafe *Decl;], kind: u8, out: unsafe *[unsafe *Decl]) {
+    fn _early_close(self, seeds: [const *Decl;], kind: u8, out: unsafe *[*Decl]) {
         for var i: usize = 0; i < seeds.size(); ++i {
             EarlyNeeds::_once(&*out, (seeds)[i])
         }
 
         for var k: usize = 0; k < out->size(); ++k {
-            var unsafe *it = (*out)[k]
+            var *it = (*out)[k]
             self._early_needs(it)
             for var i: usize = 0; i < self._en.size(); ++i {
                 if self._en[i].item == it && self._en[i].kind == kind {
@@ -281,12 +281,12 @@ extend EmitPlan {
     /// The items the types written in record `d`'s definition compute from:
     /// fields, bases, method signatures, nested records' (they are defined
     /// inside it).
-    priv fn _decl_type_items(self, d: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
-        var unsafe *rec = self.adt_record(d)
-        var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
-        if isa<Declarations::ClassDecl>(rec) {
-            var unsafe *c = cast<Declarations::ClassDecl>(rec)
+    priv fn _decl_type_items(self, d: *Decl?, out: unsafe *[*Decl]) {
+        var *rec? = self.adt_record(d)
+        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
+        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        if isa_and_present<Declarations::ClassDecl>(rec) {
+            var *c = cast<Declarations::ClassDecl>(unwrap!(rec))
             fields  = unsafe &c->fields
             methods = unsafe &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
@@ -295,17 +295,17 @@ extend EmitPlan {
                     self._type_items(e->base, out)
                 }
             }
-        } else if isa<Declarations::StructDecl>(rec) {
-            fields  = unsafe &cast<Declarations::StructDecl>(rec)->fields
-            methods = unsafe &cast<Declarations::StructDecl>(rec)->methods
-        } else if isa<Declarations::UnionDecl>(rec) {
-            fields  = unsafe &cast<Declarations::UnionDecl>(rec)->fields
-            methods = unsafe &cast<Declarations::UnionDecl>(rec)->methods
+        } else if isa_and_present<Declarations::StructDecl>(rec) {
+            fields  = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->fields
+            methods = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->methods
+        } else if isa_and_present<Declarations::UnionDecl>(rec) {
+            fields  = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
+            methods = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
         }
 
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
-                var unsafe *f = (*fields)[i]
+                var *f = (*fields)[i]
                 if f != &null {
                     self._type_items(f->type_, out)
                 }
@@ -314,13 +314,13 @@ extend EmitPlan {
 
         if methods != &null {
             for var i: usize = 0; i < methods->size(); ++i {
-                var unsafe *m = (*methods)[i]
+                var *m = (*methods)[i]
                 if m == &null {
                     continue
                 }
 
                 for var p: usize = 0; p < m->params.size(); ++p {
-                    var unsafe *pd = m->params[p]
+                    var *pd = m->params[p]
                     if pd != &null && !pd->is_self {
                         self._type_items(pd->type_, out)
                     }
@@ -359,7 +359,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null || !self._is_type_decl(nd) {
                 continue
             }
@@ -373,7 +373,7 @@ extend EmitPlan {
     }
 
     /// The items computed values in `t` name.
-    priv fn _type_items(self, t: unsafe *Type, out: unsafe *[unsafe *Decl]) {
+    priv fn _type_items(self, t: unsafe *Type, out: unsafe *[*Decl]) {
         if t == &null {
             return
         }
@@ -429,7 +429,7 @@ extend EmitPlan {
         }
     }
 
-    priv fn _eo_add(self, who: unsafe *Decl, dep: unsafe *Decl) {
+    priv fn _eo_add(self, who: *Decl?, dep: *Decl?) {
         if who == &null || dep == &null || who == dep {
             return
         }
@@ -442,7 +442,7 @@ extend EmitPlan {
         self._eo_dep.push(dep)
     }
 
-    fn _eo_has(self, who: unsafe *Decl, dep: unsafe *Decl) -> bool {
+    fn _eo_has(self, who: *Decl?, dep: *Decl?) -> bool {
         for var i: usize = 0; i < self._eo_who.size(); ++i {
             if self._eo_who[i] == who && self._eo_dep[i] == dep {
                 return true
@@ -454,8 +454,8 @@ extend EmitPlan {
 
     /// The tier-1 decl whose definition lays out record `d`: its primary for
     /// an instance, its outermost record for a nested one.
-    priv fn _layout_key(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *c = Speller::rep(d)
+    priv fn _layout_key(self, d: *Decl) -> *Decl? {
+        var *c? = Speller::rep(d)
         if c == &null {
             return &null
         }
@@ -480,7 +480,7 @@ extend EmitPlan {
     }
 
     /// `d` (a defining link) is defined in tier 1 as an early item.
-    fn is_early(self, d: unsafe *Decl) -> bool {
+    fn is_early(self, d: *Decl) -> bool {
         for var i: usize = 0; i < self.early.size(); ++i {
             if self.early[i] == d {
                 return true
@@ -535,7 +535,7 @@ extend EmitPlan {
     /// only instantiated for the instances Kairo never saw. Those `extern
     /// template` lines are NOT redundant with this; removing them would compile
     /// every known instance in every TU that uses it.
-    fn visible_bodies(self) -> [unsafe *Declarations::FunctionDecl] {
+    fn visible_bodies(self) -> [*Declarations::FunctionDecl] {
         // Preamble: foreign only (own bodies are emitted off the program).
         // Header: own only.
         // Include: both. The host is a C++ TU that includes nothing else of
@@ -555,7 +555,7 @@ extend EmitPlan {
     /// when the preamble defines it.
     fn declares_generator(self) -> bool {
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d = self._set[i]
+            var *d = self._set[i]
             if d == &null {
                 continue
             }
@@ -568,7 +568,7 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+            var *f? = dyn_cast<Declarations::FunctionDecl>(d)
             if f != &null && f->is_generator {
                 return true
             }
@@ -577,7 +577,7 @@ extend EmitPlan {
         for var i: usize = 0; i < self._scopes.size(); ++i {
             var *sc = &self._scopes[i]
             for var k: usize = 0; k < sc->members.size(); ++k {
-                var unsafe *m = sc->members[k]
+                var *m = sc->members[k]
                 if m != &null && m->is_generator {
                     return true
                 }
@@ -587,7 +587,7 @@ extend EmitPlan {
         return false
     }
 
-    priv fn _record_has_generator(self, d: unsafe *Decl) -> bool {
+    priv fn _record_has_generator(self, d: *Decl) -> bool {
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             if methods[i] != &null && methods[i]->is_generator {
@@ -601,7 +601,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd != &null
                 && (isa<Declarations::ClassDecl>(nd)
                     || isa<Declarations::StructDecl>(nd)
@@ -615,7 +615,7 @@ extend EmitPlan {
     }
 
     /// The foreign bodies, then the own ones: what an Include plan carries.
-    fn include_bodies(self) -> [unsafe *Declarations::FunctionDecl] {
+    fn include_bodies(self) -> [*Declarations::FunctionDecl] {
         var out = self._bodies(false)
         var own = self._bodies(true)
         for var i: usize = 0; i < own.size(); ++i {
@@ -625,10 +625,10 @@ extend EmitPlan {
         return out
     }
 
-    priv fn _bodies(self, want_own: bool) -> [unsafe *Declarations::FunctionDecl] {
-        var out: [unsafe *Declarations::FunctionDecl]
+    priv fn _bodies(self, want_own: bool) -> [*Declarations::FunctionDecl] {
+        var out: [*Declarations::FunctionDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *d = self._set[i]
+            var *d = self._set[i]
             if Speller::fid_of(d) == self._home != want_own {
                 continue
             }
@@ -660,7 +660,7 @@ extend EmitPlan {
         for var i: usize = 0; i < self._scopes.size(); ++i {
             var *sc = &self._scopes[i]
             for var k: usize = 0; k < sc->members.size(); ++k {
-                var unsafe *m = sc->members[k]
+                var *m = sc->members[k]
                 if m == &null {
                     continue
                 }
@@ -669,9 +669,7 @@ extend EmitPlan {
                 // that wrote the block compiles a body only when it uses the
                 // member, as every other file does, and a header never
                 // carries one.
-                var unsafe *mx = DeclFacts::decl_extension_of(
-                    unsafe (m as unsafe *Decl),
-                )
+                var *mx? = DeclFacts::decl_extension_of(unsafe (m as *Decl))
 
                 var own = Speller::fid_of(m) == self._home
                 if mx != &null && mx->gate != &null {
@@ -682,7 +680,7 @@ extend EmitPlan {
                     continue
                 }
 
-                if Speller::template_params(unsafe (m as unsafe *Decl)).size() == 0
+                if Speller::template_params(unsafe (m as *Decl)).size() == 0
                     && !m->is_inline()
                     && !m->is_eval() {
                     continue
@@ -699,13 +697,13 @@ extend EmitPlan {
     /// class template (`in_template`), only its member templates and `inline`
     /// members otherwise. Nested records recurse, as EmitIR::_record_bodies does.
     priv fn _visible_record_bodies(self,
-                                   d:           unsafe *Decl,
+                                   d:           *Decl,
                                    in_template: bool,
-                                   out:         unsafe *[unsafe *Declarations::FunctionDecl]) {
+                                   out:         unsafe *[*Declarations::FunctionDecl]) {
         var templ = in_template || DeclFacts::decl_generic_params(d).size() > 0
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null {
                 continue
             }
@@ -724,7 +722,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null {
                 continue
             }
@@ -741,16 +739,16 @@ extend EmitPlan {
     /// line is in the member list, the body is on the chain), so it is listed once. Nothing
     /// without a block body: there is nothing to make visible.
     priv fn _push_body(self,
-                       f:          unsafe *Declarations::FunctionDecl,
-                       @inout out: [unsafe *Declarations::FunctionDecl]) {
-        var unsafe *def = f
+                       f:          *Declarations::FunctionDecl,
+                       @inout out: [*Declarations::FunctionDecl]) {
+        var *def = f
         if !def->has_body() {
             var unsafe *d = def->definition()
             if d == &null || d->is_poisoned() {
                 return
             }
 
-            def = d
+            def = unsafe (d as *Declarations::FunctionDecl)
         }
 
         if def->is_poisoned() || def->body_kind != Declarations::FnBodyKind::Block {
@@ -769,10 +767,10 @@ extend EmitPlan {
     /// One visible body, walked as this TU's own bodies are. An extension
     /// member's receiver is emitted as its first parameter, so the extension's
     /// target is laid out here.
-    fn _walk_body(self, f: unsafe *Declarations::FunctionDecl) {
+    fn _walk_body(self, f: *Declarations::FunctionDecl) {
         var outer = self._in_body
         self._in_body = true
-        var unsafe *x = DeclFacts::decl_extension_of(f)
+        var *x? = DeclFacts::decl_extension_of(f)
         if x != &null && x->target != &null {
             self._admit_type(x->target, PlanNeed::Complete)
         }
@@ -820,12 +818,12 @@ extend EmitPlan {
     /// A use site. A member of a type (method, field, static, nested type)
     /// needs its OWNER complete: C++ cannot look into an incomplete class.
     /// A free function or a type needs a declaration.
-    fn _admit_use(self, d: unsafe *Decl) {
+    fn _admit_use(self, d: *Decl?) {
         if d == &null {
             return
         }
 
-        var unsafe *owner = self._member_owner(d)
+        var *owner? = self._member_owner(d)
         if owner != &null {
             self._admit(owner, PlanNeed::Complete)
             return
@@ -884,7 +882,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(
             Speller::rep(cast<RecordType>(p)->decl),
         )
 
@@ -917,7 +915,7 @@ extend EmitPlan {
         }
 
         // The arity is the pattern's (TupleRecords), never an instance's.
-        var unsafe *sd = dyn_cast<Declarations::StructDecl>(
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(
             self.layout_decl(cast<RecordType>(c)->decl),
         )
 
@@ -967,8 +965,8 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *r = cast<RecordType>(c)
-        var unsafe *d = Speller::rep(r->decl)
+        var unsafe *r  = cast<RecordType>(c)
+        var        *d? = Speller::rep(r->decl)
         if d == &null {
             return
         }
@@ -989,7 +987,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *rec = self.adt_record(d)
+        var *rec? = self.adt_record(d)
         if rec == &null {
             return
         }
@@ -997,14 +995,14 @@ extend EmitPlan {
         var fields  = DeclFacts::decl_fields(rec)
         var methods = DeclFacts::decl_methods(rec)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f != &null {
                 self._duck_reach(f->type_, depth + 1)
             }
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m != &null {
                 self._duck_reach(m->return_type, depth + 1)
             }
@@ -1012,7 +1010,7 @@ extend EmitPlan {
     }
 
     /// The type whose scope holds `d`, or null for a namespace-scope decl.
-    priv fn _member_owner(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _member_owner(self, d: *Decl) -> *Decl? {
         var *dc? = d->semantic_dc
         if dc == &null {
             return &null

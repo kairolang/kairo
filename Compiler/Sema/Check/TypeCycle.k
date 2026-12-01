@@ -89,17 +89,17 @@ pub class TypeCycleCheck {
     pub var sc: *SemaContext
 
     /// The DFS stack: the grey set, in path order.
-    priv var _stack: [unsafe *Decl]
+    priv var _stack: [*Decl]
 
     /// `_site[i]` is the by-value edge inside `_stack[i]` that the walk
     /// descended through. One entry per stack entry, pushed together.
     priv var _site: [SourceRange]
 
     /// Fully explored, acyclic. Never revisited.
-    priv var _black: [unsafe *Decl]
+    priv var _black: [*Decl]
 
     /// Decls already named on a reported cycle.
-    priv var _reported: [unsafe *Decl]
+    priv var _reported: [*Decl]
 
     fn TypeCycleCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -127,7 +127,7 @@ pub class TypeCycleCheck {
 
     /// # The outer walk: find every record, root a DFS at it
 
-    priv fn _walk_decl(self, d: unsafe *Decl) {
+    priv fn _walk_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
@@ -146,7 +146,7 @@ pub class TypeCycleCheck {
         }
     }
 
-    priv fn _is_record(self, d: unsafe *Decl) -> bool {
+    priv fn _is_record(self, d: *Decl) -> bool {
         return d->kind == DeclKind::ClassDecl
             || d->kind == DeclKind::StructDecl
             || d->kind == DeclKind::UnionDecl
@@ -157,7 +157,7 @@ pub class TypeCycleCheck {
 
     /// Descend into `d`, having arrived through the by-value edge written
     /// at `site`. Grey-on-grey is the cycle.
-    priv fn _visit(self, d: unsafe *Decl, site: SourceRange) {
+    priv fn _visit(self, d: *Decl?, site: SourceRange) {
         if d == &null {
             return
         }
@@ -191,24 +191,24 @@ pub class TypeCycleCheck {
     }
 
     /// Every by-value edge out of one record.
-    priv fn _edges(self, d: unsafe *Decl) {
+    priv fn _edges(self, d: *Decl) {
         match d->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<ClassDecl>(d)
+                var *n = cast<ClassDecl>(d)
                 self._base_edges(&n->derives_list)
                 self._field_edges(&n->fields)
             } case DeclKind::StructDecl {
-                var unsafe *n = cast<StructDecl>(d)
+                var *n = cast<StructDecl>(d)
                 self._field_edges(&n->fields)
             } case DeclKind::UnionDecl {
-                var unsafe *n = cast<UnionDecl>(d)
+                var *n = cast<UnionDecl>(d)
                 self._field_edges(&n->fields)
             } case DeclKind::EnumDecl {
                 // Only an ADT has layout of its own beyond the discriminant;
                 // `underlying` is always a builtin.
-                var unsafe *n = cast<EnumDecl>(d)
+                var *n = cast<EnumDecl>(d)
                 for var i: usize = 0; i < n->variants.size(); ++i {
-                    var unsafe *v = *n->variants.get(i)
+                    var *v = *n->variants.get(i)
                     if v == &null {
                         continue
                     }
@@ -232,9 +232,9 @@ pub class TypeCycleCheck {
         }
     }
 
-    priv fn _field_edges(self, fields: *FrozenList<unsafe *FieldDecl>) {
+    priv fn _field_edges(self, fields: *FrozenList<*FieldDecl>) {
         for var i: usize = 0; i < fields->size(); ++i {
-            var unsafe *f = *fields->get(i)
+            var *f = *fields->get(i)
             if f == &null {
                 continue
             }
@@ -285,7 +285,7 @@ pub class TypeCycleCheck {
                 // held record's layout: a forward declaration never defined
                 // has none to give (C++ "field has incomplete type").
                 if decl_only_forward(r->decl) {
-                    self._report_incomplete(r->decl, site, fix_at)
+                    self._report_incomplete(unwrap!(r->decl), site, fix_at)
                     return
                 }
 
@@ -293,7 +293,7 @@ pub class TypeCycleCheck {
                 // Which arguments the record stores by value is a question
                 // for the PATTERN: an instance shell has no fields until M2
                 // fills it, and would answer "none" for every `(i32, Arr)`.
-                var unsafe *pat = decl_pattern(r->decl)
+                var *pat? = decl_pattern(r->decl)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     if self._param_by_value(pat, i, 0) {
                         self._type_edges(
@@ -341,7 +341,7 @@ pub class TypeCycleCheck {
     /// type inside the object. Depth-capped rather than colour-mapped: the
     /// walk is over a record's fields, and a genuinely recursive one is what
     /// the outer DFS is here to report.
-    priv fn _param_by_value(self, rec: unsafe *Decl, index: usize, depth: u32) -> bool {
+    priv fn _param_by_value(self, rec: *Decl?, index: usize, depth: u32) -> bool {
         if rec == &null {
             return false
         }
@@ -352,7 +352,7 @@ pub class TypeCycleCheck {
 
         match rec->kind {
             case DeclKind::ClassDecl {
-                var unsafe *n = cast<ClassDecl>(rec)
+                var *n = cast<ClassDecl>(rec)
                 if self._bases_use_param(&n->derives_list, rec, index, depth) {
                     return true
                 }
@@ -373,9 +373,9 @@ pub class TypeCycleCheck {
                     depth,
                 )
             } case DeclKind::EnumDecl {
-                var unsafe *n = cast<EnumDecl>(rec)
+                var *n = cast<EnumDecl>(rec)
                 for var i: usize = 0; i < n->variants.size(); ++i {
-                    var unsafe *v = *n->variants.get(i)
+                    var *v = *n->variants.get(i)
                     if v == &null {
                         continue
                     }
@@ -394,7 +394,7 @@ pub class TypeCycleCheck {
 
     priv fn _bases_use_param(self,
                              bases: *FrozenList<InheritEdge>,
-                             rec:   unsafe *Decl,
+                             rec:   *Decl,
                              index: usize,
                              depth: u32) -> bool {
         for var i: usize = 0; i < bases->size(); ++i {
@@ -412,12 +412,12 @@ pub class TypeCycleCheck {
     }
 
     priv fn _fields_use_param(self,
-                              fields: *FrozenList<unsafe *FieldDecl>,
-                              rec:    unsafe *Decl,
+                              fields: *FrozenList<*FieldDecl>,
+                              rec:    *Decl,
                               index:  usize,
                               depth:  u32) -> bool {
         for var i: usize = 0; i < fields->size(); ++i {
-            var unsafe *f = *fields->get(i)
+            var *f = *fields->get(i)
             if f == &null {
                 continue
             }
@@ -440,11 +440,7 @@ pub class TypeCycleCheck {
 
     /// The by-value spine again, but looking for one generic parameter
     /// rather than collecting records.
-    priv fn _type_uses_param(self,
-                             t:     unsafe *Type,
-                             rec:   unsafe *Decl,
-                             index: usize,
-                             depth: u32) -> bool {
+    priv fn _type_uses_param(self, t: unsafe *Type, rec: *Decl, index: usize, depth: u32) -> bool {
         if t == &null {
             return false
         }
@@ -514,8 +510,8 @@ pub class TypeCycleCheck {
             }
         }
 
-        var unsafe *head = self._stack[grey]
-        var        hn    = self._decl_name(head)
+        var *head = self._stack[grey]
+        var hn    = self._decl_name(head)
         var msg = f"'{hn}' contains itself by value; its layout would have to include its own size"
 
         var b = self.sc->diag->report(
@@ -534,13 +530,13 @@ pub class TypeCycleCheck {
             b.note(self._site[i + 1].start, step)
         }
 
-        var unsafe *tail = self._stack[self._stack.size() - 1]
-        var        last  = self._holds(tail, head) + ", closing the cycle"
+        var *tail = self._stack[self._stack.size() - 1]
+        var last  = self._holds(tail, head) + ", closing the cycle"
         b.note(site.start, last)
         b.emit()
 
         for var i: usize = grey; i < self._stack.size(); ++i {
-            var unsafe *d = self._stack[i]
+            var *d = self._stack[i]
             self._reported.push(d)
             d->poison()
         }
@@ -549,17 +545,14 @@ pub class TypeCycleCheck {
     /// `held`, only ever forward-declared, reached by value at `site` from
     /// the record on top of the stack. Reported once per edge: each record's
     /// edges are walked once (black), so no dedup set is needed.
-    priv fn _report_incomplete(self,
-                               held:   unsafe *Decl,
-                               site:   SourceRange,
-                               fix_at: SourceLocation) {
+    priv fn _report_incomplete(self, held: *Decl, site: SourceRange, fix_at: SourceLocation) {
         if self._stack.size() == 0 {
             return
         }
 
-        var unsafe *owner = self._stack[self._stack.size() - 1]
-        var        on     = self._decl_name(owner)
-        var        hn     = self._decl_name(held)
+        var *owner = self._stack[self._stack.size() - 1]
+        var on     = self._decl_name(owner)
+        var hn     = self._decl_name(held)
         var b = self.sc->diag->report(
             DiagID::SC227E,
             site.start,
@@ -582,13 +575,13 @@ pub class TypeCycleCheck {
     /// # Small helpers
 
     /// "'A' holds 'B' by value", the one shape every path note takes.
-    priv fn _holds(self, owner: unsafe *Decl, held: unsafe *Decl) -> string {
+    priv fn _holds(self, owner: *Decl, held: *Decl) -> string {
         var a = self._decl_name(owner)
         var b = self._decl_name(held)
         return f"'{a}' holds '{b}' by value"
     }
 
-    priv fn _index_of(self, const v: [unsafe *Decl], d: unsafe *Decl) -> usize {
+    priv fn _index_of(self, const v: [*Decl], d: *Decl) -> usize {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return i
@@ -598,7 +591,7 @@ pub class TypeCycleCheck {
         return usize::MAX
     }
 
-    priv fn _decl_name(self, d: unsafe *Decl) -> string {
+    priv fn _decl_name(self, d: *Decl?) -> string {
         if d == &null {
             return "<null>"
         }

@@ -151,7 +151,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -227,24 +229,24 @@ pub class EmitIR {
     prot var _cg:        unsafe *CodegenContext
     prot var _spell:     Speller
     /// The function whose body is being emitted. Decides what `self` means.
-    prot var _cur_fn: unsafe *FunctionDecl = &null
+    prot var _cur_fn: *FunctionDecl? = null
     /// _agree's answer to plan_under_duck for the function it last asked
     /// about: every call of one body asks the same question.
-    prot var _agree_fn:   unsafe *FunctionDecl = &null
-    prot var _agree_duck: bool                 = false
+    prot var _agree_fn:   *FunctionDecl? = null
+    prot var _agree_duck: bool           = false
     /// The callee step of the call being emitted whose overload only an
     /// instance can pick because an argument is dependent (_dependent_arg_member).
     prot var _arg_dep_step: unsafe *ChainExpr::Step = &null
-    prot var _cur_ext:      unsafe *ExtensionDecl   = &null ///< non-null inside an extension member.
+    prot var _cur_ext:      *ExtensionDecl?         = null ///< non-null inside an extension member.
     /// The method _body writes went out with its `requires` as a trailing
     /// clause (Speller::member_requires): no static_asserts for it.
     prot var _req_in_head: bool = false
     /// A split constructor whose slots are live (file header), its record,
     /// and whether this is its S_pre, where only the bases are built and
     /// an own field `self.x` is a slot.
-    prot var _ci_fn:    unsafe *FunctionDecl = &null
-    prot var _ci_owner: unsafe *Decl         = &null
-    prot var _ci_pre:   bool                 = false
+    prot var _ci_fn:    *FunctionDecl? = null
+    prot var _ci_owner: *Decl?         = null
+    prot var _ci_pre:   bool           = false
     /// The closure whose body is being emitted, innermost: a `return` in it
     /// returns from the lambda, with the closure's type. `_cur_fn` stays
     /// the enclosing function, which still decides what `self` is.
@@ -274,7 +276,7 @@ pub class EmitIR {
     /// closure and never rebound (EmitIR::_direct_closure), each with the
     /// closure it was declared in (null: the function itself). A call of
     /// one, written in that same closure, calls the lambda by its own name.
-    prot var _dc_decl: [unsafe *Decl]
+    prot var _dc_decl: [*Decl]
     prot var _dc_ctx:  [*ClosureExpr?]
     /// The closure _closure_expr writes as the bare lambda, with no `fn`
     /// value around it (_direct_closure).
@@ -310,7 +312,7 @@ pub class EmitIR {
     /// scanned per decl: an eval-heavy TU asked once per body.
     priv var _marks: llvm::DenseMap<u64, u8>
     /// The namespace-scope variable whose initializer is being emitted.
-    prot var _cur_global: unsafe *VariableDecl = &null
+    prot var _cur_global: *VariableDecl? = null
     /// The calling conventions this TU defines or calls a function with
     /// (bit cc-1 of FunctionDecl::call_conv), for the object's ABI note
     /// (_abi_note). Collected while the bodies are written, so a convention
@@ -322,7 +324,7 @@ pub class EmitIR {
     /// drops its own on the way out. Parallel: the storage (`__k_s_x`), the
     /// object as a use reads it (`__k_s_x.v`, `__k_s_x.s.v` when flagged),
     /// the sites written that end it; `_ul_row` finds the row by decl.
-    prot var _ul_decl:  [unsafe *VariableDecl]
+    prot var _ul_decl:  [*VariableDecl]
     prot var _ul_store: [string]
     prot var _ul_obj:   [string]
     prot var _ul_ends:  [usize]
@@ -367,7 +369,7 @@ pub class EmitIR {
         // expression needs it defined as much.
         var hoisted = plan->include_eval_vars()
         for var i: usize = 0; i < hoisted.size(); ++i {
-            self._mark(unsafe (hoisted[i] as unsafe *Decl), BodyMark::Hoisted)
+            self._mark(unsafe (hoisted[i] as *Decl), BodyMark::Hoisted)
         }
 
         // An eval field's thunk is evaluated by the field's definition right
@@ -403,13 +405,13 @@ pub class EmitIR {
                     if round == 1 {
                         var fields = decl_fields(item.as_decl())
                         for var k: usize = 0; k < fields.size(); ++k {
-                            var unsafe *fd = fields[k]
+                            var *fd = fields[k]
                             if fd != &null
                                 && fd->is_eval()
                                 && fd->init_fold == FieldFold::Thunk
-                                && isa<FunctionDecl>(fd->init_thunk) {
+                                && isa_and_present<FunctionDecl>(fd->init_thunk) {
                                 self._thunk_reads_first(
-                                    cast<FunctionDecl>(fd->init_thunk),
+                                    cast<FunctionDecl>(unwrap!(fd->init_thunk)),
                                     &hoisted,
                                 )
                             }
@@ -493,7 +495,7 @@ pub class EmitIR {
             return
         }
 
-        var unsafe *ta = dyn_cast<TypeAliasDecl>(tu->global_alloc)
+        var *ta? = dyn_cast_if_present<TypeAliasDecl>(tu->global_alloc)
         if ta == &null || ta->aliased == &null || ta->aliased->canonical == &null {
             return
         }
@@ -565,7 +567,7 @@ pub class EmitIR {
     }
 
     /// Records `f`'s calling convention, if it has one, for the ABI note.
-    prot fn _cc_mark(self, f: unsafe *FunctionDecl) {
+    prot fn _cc_mark(self, f: *FunctionDecl?) {
         if f == &null {
             return
         }
@@ -696,18 +698,18 @@ pub class EmitIR {
     }
 
     /// Whether the interface PCH this TU loads already defines `d`'s body.
-    prot fn _in_pch(self, d: unsafe *Decl) -> bool {
+    prot fn _in_pch(self, d: *Decl) -> bool {
         return self.pch_bodies != &null && self.pch_bodies->contains(d as usize as u64)
     }
 
     /// A body a constant expression may run: `consteval` or `constexpr`.
-    prot fn _compile_time(self, f: unsafe *FunctionDecl) -> bool {
+    prot fn _compile_time(self, f: *FunctionDecl) -> bool {
         return f->is_eval() || f->is_constexpr()
     }
 
     /// `f` is an eval field's initializer thunk (FieldInitLowering): a
     /// compiler-made consteval function the field's definition calls.
-    priv fn _eval_thunk(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _eval_thunk(self, f: *FunctionDecl) -> bool {
         return f->is_eval() && f->is_implicit
     }
 
@@ -717,17 +719,17 @@ pub class EmitIR {
     /// eval bindings it reads are defined first, with every binding before
     /// them in `vars` (the plan's order puts a binding's own dependencies
     /// ahead of it). Any other compile-time body is evaluated only later.
-    priv fn _thunk_reads_first(self, f: unsafe *FunctionDecl, vars: *[unsafe *VariableDecl]) {
+    priv fn _thunk_reads_first(self, f: *FunctionDecl, vars: *[*VariableDecl]) {
         if !self._eval_thunk(f) || vars->size() == 0 {
             return
         }
 
         var n = EarlyNeeds()
-        n.dispatch_decl(unsafe (f as unsafe *Decl))
+        n.dispatch_decl(unsafe (f as *Decl))
         var last = usize::MAX
         for var i: usize = 0; i < vars->size(); ++i {
             for var k: usize = 0; k < n.items.size(); ++k {
-                if n.items[k] == unsafe ((*vars)[i] as unsafe *Decl) {
+                if n.items[k] == (*vars)[i] {
                     last = i
                 }
             }
@@ -738,26 +740,23 @@ pub class EmitIR {
         }
 
         for var i: usize = 0; i <= last; ++i {
-            self.early(unsafe ((*vars)[i] as unsafe *Decl))
+            self.early(unsafe ((*vars)[i] as *Decl))
         }
     }
 
     /// Eval bindings' `inline constexpr` definitions, in the plan's order
     /// (dependencies first), each in its namespace (Compiler/Spec/Eval.md#eval-bindings).
-    priv fn _eval_vars(self, list: [const unsafe *VariableDecl;]) {
+    priv fn _eval_vars(self, list: [const *VariableDecl;]) {
         for var i: usize = 0; i < list.size(); ++i {
-            if !self._marked(
-                unsafe (list[i] as unsafe *Decl),
-                BodyMark::EarlyVar,
-            ) {
+            if !self._marked(unsafe (list[i] as *Decl), BodyMark::EarlyVar) {
                 self._global_var(list[i])
             }
         }
     }
 
     /// Whether `d` carries mark `m` (_marks).
-    prot fn _marked(self, d: unsafe *Decl, m: BodyMark) -> bool {
-        var it = self._marks.find(d as usize as u64)
+    prot fn _marked(self, d: *Decl?, m: BodyMark) -> bool {
+        var it = self._marks.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
         if it == self._marks.end() {
             return false
         }
@@ -765,19 +764,19 @@ pub class EmitIR {
         return (it->second & (m as u8)) != 0
     }
 
-    priv fn _mark(self, d: unsafe *Decl, m: BodyMark) {
-        var unsafe *slot = unsafe &self._marks[d as usize as u64]
+    priv fn _mark(self, d: *Decl?, m: BodyMark) {
+        var unsafe *slot = unsafe &self._marks[(if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64]
         (*slot) = (*slot) | (m as u8)
     }
 
     /// Whether compile-time body `f` is already written (the eval pass, or
     /// an early item).
-    prot fn _done(self, f: unsafe *FunctionDecl) -> bool {
-        return self._marked(unsafe (f as unsafe *Decl), BodyMark::Done)
+    prot fn _done(self, f: *FunctionDecl) -> bool {
+        return self._marked(unsafe (f as *Decl), BodyMark::Done)
     }
 
-    prot fn _mark_done(self, f: unsafe *FunctionDecl) {
-        self._mark(unsafe (f as unsafe *Decl), BodyMark::Done)
+    prot fn _mark_done(self, f: *FunctionDecl) {
+        self._mark(unsafe (f as *Decl), BodyMark::Done)
     }
 
     /// One early item (EmitPlan::early, Compiler/Spec/Eval.md#value-nodes), defined where
@@ -785,8 +784,8 @@ pub class EmitIR {
     /// owner's wrapper, a method out of line, an eval field's definition
     /// after its thunk), or an eval binding's `inline constexpr`
     /// definition. Recorded, so emit_tu / emit_bodies do not write it again.
-    fn early(self, d: unsafe *Decl) {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    fn early(self, d: *Decl?) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f != &null {
             if self._done(f) {
                 return
@@ -797,7 +796,7 @@ pub class EmitIR {
             return
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
         if v == &null {
             return
         }
@@ -825,7 +824,7 @@ pub class EmitIR {
     /// include_bodies / include_eval_vars, pruned by the caller), each
     /// emitted as emit_visible emits one: the compile-time bodies, then the
     /// eval bindings that read them, then the rest (as emit_tu orders them).
-    fn emit_bodies(self, list: [const unsafe *FunctionDecl;], vars: [unsafe *VariableDecl]) {
+    fn emit_bodies(self, list: [const *FunctionDecl;], vars: [*VariableDecl]) {
         self._cg->require_phase(CodegenPhase::Planned)
         for var i: usize = 0; i < list.size(); ++i {
             if self._compile_time(list[i]) && !self._done(list[i]) && !self._eval_thunk(list[i]) {
@@ -887,19 +886,19 @@ pub class EmitIR {
 
     /// ## Names
 
-    prot fn _is_self_decl(self, d: unsafe *Decl) -> bool {
-        var unsafe *p = dyn_cast<ParamDecl>(d)
+    prot fn _is_self_decl(self, d: *Decl?) -> bool {
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
         return p != &null && p->is_self
     }
 
     /// Params, body locals, binders, generic params, and statement-scope
     /// decls: everything with no symbol-table home.
-    prot fn _is_local(self, d: unsafe *Decl) -> bool {
+    prot fn _is_local(self, d: *Decl) -> bool {
         if isa<ParamDecl>(d) || isa<GenericParamDecl>(d) {
             return true
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(d)
+        var *v? = dyn_cast<VariableDecl>(d)
         if v != &null {
             var *dc? = d->semantic_dc
             if dc == &null {
@@ -952,12 +951,15 @@ pub class EmitIR {
 
     /// ## Closures
 
-    prot fn _is_extension_member(self, d: unsafe *Decl) -> bool {
+    prot fn _is_extension_member(self, d: *Decl?) -> bool {
         return decl_extension_of(d) != &null
     }
 
-    prot fn _is_type_decl(self, d: unsafe *Decl) -> bool {
-        return isa<ClassDecl>(d) || isa<StructDecl>(d) || isa<UnionDecl>(d) || isa<EnumDecl>(d)
+    prot fn _is_type_decl(self, d: *Decl?) -> bool {
+        return isa_and_present<ClassDecl>(d)
+            || isa_and_present<StructDecl>(d)
+            || isa_and_present<UnionDecl>(d)
+            || isa_and_present<EnumDecl>(d)
     }
 
     /// An untyped `e` reached codegen: I011W at its source (CodegenICE).
@@ -993,7 +995,7 @@ pub class EmitIR {
 
     /// ## Base initializers
 
-    prot fn _is_ctor(self, f: unsafe *FunctionDecl) -> bool {
+    prot fn _is_ctor(self, f: *FunctionDecl?) -> bool {
         if f == &null || !f->is_method() {
             return false
         }

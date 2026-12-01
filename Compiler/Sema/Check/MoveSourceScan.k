@@ -32,6 +32,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::FieldDecl
 import AST::Node::Expressions::{
@@ -49,7 +50,7 @@ import Token::TokenKind::TokenKind
 
 /// The identifier a place expression is rooted at (`x`, `x.a`, `x.a[i]`,
 /// `*x.p`, parentheses allowed); null for anything else.
-fn place_root(e: *Expr) -> unsafe *Decl {
+fn place_root(e: *Expr) -> *Decl? {
     var *x? = strip_parens(e)
     while x != &null {
         var *ni? = dyn_cast<NamedIdentExpr>(x)
@@ -82,13 +83,13 @@ fn place_root(e: *Expr) -> unsafe *Decl {
 }
 
 pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
-    pub var target: unsafe *Decl = &null
+    pub var target: *Decl? = null
     /// An assignment whose target is rooted at the parameter.
     pub var wrote: bool = false
     /// Mentions of the parameter that are not a plain field read.
     pub var other_uses: u32 = 0
 
-    fn MoveSourceScan(self, d: unsafe *Decl) {
+    fn MoveSourceScan(self, d: *Decl) {
         self.target = d
     }
 
@@ -118,7 +119,7 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
                 if (st->access_kind != ChainExpr::AccessKind::Dot
                     && st->access_kind != ChainExpr::AccessKind::Arrow)
                     || st->resolved_decl == &null
-                    || !isa<FieldDecl>(st->resolved_decl) {
+                    || !isa_and_present<FieldDecl>(st->resolved_decl) {
                     plain = false
                 }
             }

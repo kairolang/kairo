@@ -401,7 +401,7 @@ pub class PPWalker {
             rng = SourceRange(loc, loc)
         }
 
-        var unsafe *id = ImportDecl::create(self._ctx, rng, ImportKind::Native)
+        var *id = ImportDecl::create(self._ctx, rng, ImportKind::Native)
         id->is_wildcard    = true
         id->is_prelude     = true
         id->resolved_fid   = target
@@ -1556,7 +1556,7 @@ pub class PPWalker {
             }
 
             var fr = ffi_kw.range | last.range
-            var unsafe *fid_node = ImportDecl::create(
+            var *fid_node = ImportDecl::create(
                 self._ctx,
                 fr,
                 ImportKind::Native,
@@ -1748,7 +1748,7 @@ pub class PPWalker {
         }
 
         // build the ImportDecl node into the TU (authority for klib)
-        var unsafe *id = self._build_import_decl(&spec, vis)
+        var *id = self._build_import_decl(&spec, vis)
         self._tu->imports.push(id)
 
         // resolve NOW; errors HERE. record() stamps id->resolved_fid and hands
@@ -1774,8 +1774,8 @@ pub class PPWalker {
         // NOTHING emitted import is PP-invisible in the output buffer.
     }
 
-    priv fn _build_import_decl(self, spec: *ImportSpec, vis: VisibilityKind) -> unsafe *ImportDecl {
-        var unsafe *id = ImportDecl::create(self._ctx, spec->range, spec->kind)
+    priv fn _build_import_decl(self, spec: *ImportSpec, vis: VisibilityKind) -> *ImportDecl {
+        var *id = ImportDecl::create(self._ctx, spec->range, spec->kind)
 
         var segs: llvm::SmallVector<Token, 8>
         for var i: usize = 0; i < spec->segments.size(); ++i {
@@ -1991,11 +1991,7 @@ pub class PPWalker {
         }
 
         // node into TU
-        var unsafe *decl = MacroDecl::create(
-            self._ctx,
-            kw.range | lbrace,
-            hdr.name,
-        )
+        var *decl = MacroDecl::create(self._ctx, kw.range | lbrace, hdr.name)
 
         decl->params_spec.from_buf_pp(specs.data(), (specs.size() as usize), self._ctx)
         decl->accepts_params = hdr.accepts_params

@@ -97,10 +97,10 @@ pub class ParentRef {
         return r
     }
 
-    pub static fn from_decl(d: *Decl) -> ParentRef {
+    pub static fn from_decl(d: *Decl?) -> ParentRef {
         var r = ParentRef()
         r.kind = ParentKind::Decl
-        r.ptr  = unsafe (d as unsafe *void)
+        r.ptr  = (if (d != null) => (unsafe (unwrap!(d) as unsafe *void)) else => &null)
         return r
     }
 
@@ -165,7 +165,7 @@ pub class ParentRef {
         return unsafe (self.ptr as unsafe *Stmt as *Stmt)
     }
 
-    fn as_decl(self) -> unsafe *Decl {
+    fn as_decl(self) -> *Decl {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::Decl) {
                 kairo::std::ice_fail(
@@ -174,7 +174,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Decl)
+        return unsafe ((self.ptr as unsafe *Decl) as *Decl)
     }
 
     fn as_type(self) -> unsafe *Type {
@@ -225,7 +225,7 @@ pub class ParentRef {
 }
 
 pub struct BodyRange {
-    pub var decl:      unsafe *unsafe *Decl
+    pub var decl:      unsafe **Decl
     pub var tok_start: SourceLocation
     pub var tok_end:   SourceLocation
 }
@@ -236,8 +236,8 @@ pub struct BodyRange {
 /// `resolved_fid`: the source-module file the edge points at (0 = ffi/unres).
 /// alias / items / wildcard / visibility all live on the node, not here.
 pub struct ImportEdge {
-    pub var target_fid: u32                = 0
-    pub var decl:       unsafe *ImportDecl = &null
+    pub var target_fid: u32          = 0
+    pub var decl:       *ImportDecl? = null
 }
 
 /// An invocation of a macro no table knows, inside an `eval if` branch
@@ -256,24 +256,24 @@ pub class TranslationUnit derives DeclContext {
     pub var fid:         u32
     pub var module_path: ModulePath
     pub var program:     unsafe *Program
-    pub var imports:     ArenaList<unsafe *Decl>
-    pub var macros:      ArenaList<unsafe *Decl>
+    pub var imports:     ArenaList<*Decl>
+    pub var macros:      ArenaList<*Decl>
     pub var tu_attrs:    ArenaList<*Decl>
-    pub var error_count: u32                     = 0
-    pub var warn_count:  u32                     = 0
+    pub var error_count: u32                  = 0
+    pub var warn_count:  u32                  = 0
     pub var body_ranges: ArenaList<BodyRange>
     /// --check-past-syntax-errors only: each function whose block body had
     /// syntax errors the parser kept inside its braces (the body ends at the
     /// brace the text pairs with its opener), outermost bodies only, and how
     /// many errors those bodies held. When that is every error of the file,
     /// the file is checked without the bodies (Driver/CompilerRecovery.k).
-    pub var recovered_bodies: ArenaList<unsafe *Decl>
-    pub var recovered_errors: u32                     = 0
+    pub var recovered_bodies: ArenaList<*Decl>
+    pub var recovered_errors: u32              = 0
 
     pub var scope:          *DisambigTable
     pub var global_scope:   *GlobalDisambigTable
-    pub var out_of_line:    ArenaList<unsafe *Decl>
-    pub var import_overlay: unsafe *ImportOverlay   ///< built by phase I; null until then.
+    pub var out_of_line:    ArenaList<*Decl>
+    pub var import_overlay: unsafe *ImportOverlay ///< built by phase I; null until then.
     /// What this TU's Sema read of other files, or null: only under
     /// --dump-deps / --dump-interface (SemaContext allocates it).
     pub var dep_log: unsafe *DepLog = &null
@@ -287,14 +287,14 @@ pub class TranslationUnit derives DeclContext {
     /// and codegen spells them `::std::…`. Nothing downstream reads this
     /// field except the two diagnostics for `cxx` used alone, which compare
     /// against it by identity.
-    pub var cxx_module: unsafe *Decl = &null
+    pub var cxx_module: *Decl? = null
 
     /// Synthetic per-file module node: a real ModuleDecl whose dc_symbols is
     /// SHARED with this TU (A2 model), created at parse exit. Gives plain
     /// imports a genuine *Decl to bind (no TU->Decl reinterpret) and unifies
     /// file-modules with `module foo {}` blocks under one lookup path. Null
     /// for an anonymous root file.
-    pub var module_self: unsafe *ModuleDecl = &null
+    pub var module_self: *ModuleDecl? = null
 
     /// Resolved import edges, in declaration order. One writer: the PP walk
     /// (FileImportIndex). Readers: parser disambig fallback + ImportResolution.
@@ -346,8 +346,8 @@ pub class TranslationUnit derives DeclContext {
     /// (Speller::is_anon). Filled once, by this
     /// TU's first EmitPlan (EmitPlan::_find_escaping), from the file alone,
     /// so every run spells them the same.
-    pub var cxx_escaping:      [unsafe *Decl]
-    pub var cxx_escaping_done: bool           = false
+    pub var cxx_escaping:      [*Decl]
+    pub var cxx_escaping_done: bool    = false
 
     /// Compiler/Spec/Panic.md#site-ids: this TU's panic sites, in registration order, ids
     /// unique within the TU. One writer, PanicSites::site_id (Sema); one
@@ -374,8 +374,8 @@ pub class TranslationUnit derives DeclContext {
     /// strong `kairo_global_*` forwarders from it, and the driver rejects a
     /// second file of one link that sets one too. `global_alloc_at` spans
     /// the attribute.
-    pub var global_alloc:    unsafe *Decl = &null
-    pub var global_alloc_at: SourceRange  = SourceRange::invalid()
+    pub var global_alloc:    *Decl?      = null
+    pub var global_alloc_at: SourceRange = SourceRange::invalid()
     /// Visibility facts (AST/VisibilityFacts.k): the directory of the
     /// nearest module.k above the file ("" in no module), and whether the
     /// file is builtin or std. Written once per build by the driver before

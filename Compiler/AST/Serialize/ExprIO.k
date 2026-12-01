@@ -227,7 +227,7 @@ fn io_init_fields(ar: *ASTArchive, @inout l: FrozenList<Expressions::InitField>)
         ar->expr<Expr>(&f->value)
         ar->range(&f->range)
         eval if defined!(DEBUG) {
-            ar->sema_null<Decl>(f->field_decl, "InitField::field_decl")
+            ar->sema_none<Decl>(f->field_decl, "InitField::field_decl")
         }
     }
 }
@@ -309,12 +309,12 @@ fn io_string_literal_expr(ar: *ASTArchive, n: *StringLiteralExpr) {
     ar->expr_list<Expr>(&n->parts)
 
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->string_ctor, "StringLiteralExpr::string_ctor")
-        ar->sema_null<Decl>(n->bytes_ctor, "StringLiteralExpr::bytes_ctor")
-        ar->sema_null<Decl>(n->fmt_ctor, "StringLiteralExpr::fmt_ctor")
-        ar->sema_null<Decl>(n->fmt_text, "StringLiteralExpr::fmt_text")
-        ar->sema_null<Decl>(n->fmt_finish, "StringLiteralExpr::fmt_finish")
-        ar->sema_null<Decl>(n->fmt_len, "StringLiteralExpr::fmt_len")
+        ar->sema_none<Decl>(n->string_ctor, "StringLiteralExpr::string_ctor")
+        ar->sema_none<Decl>(n->bytes_ctor, "StringLiteralExpr::bytes_ctor")
+        ar->sema_none<Decl>(n->fmt_ctor, "StringLiteralExpr::fmt_ctor")
+        ar->sema_none<Decl>(n->fmt_text, "StringLiteralExpr::fmt_text")
+        ar->sema_none<Decl>(n->fmt_finish, "StringLiteralExpr::fmt_finish")
+        ar->sema_none<Decl>(n->fmt_len, "StringLiteralExpr::fmt_len")
         ar->sema_zero(
             n->fmt_holes.size() as u64,
             "StringLiteralExpr::fmt_holes",
@@ -323,7 +323,7 @@ fn io_string_literal_expr(ar: *ASTArchive, n: *StringLiteralExpr) {
         ar->sema_false(n->const_eval, "StringLiteralExpr::const_eval")
         ar->sema_false(n->lit_header, "StringLiteralExpr::lit_header")
         ar->sema_null<Type>(n->c_string, "StringLiteralExpr::c_string")
-        ar->sema_null<Decl>(n->udl_op, "StringLiteralExpr::udl_op")
+        ar->sema_none<Decl>(n->udl_op, "StringLiteralExpr::udl_op")
         if has && !ar->reading() {
             ar->sema_is(
                 n->imm == unwrap!(ar->ctx->get_payload_table(n->token))->get<Immediate::StringData>(
@@ -364,13 +364,13 @@ fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
     }
 
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->resolved_decl, "NamedIdentExpr::resolved_decl")
+        ar->sema_none<Decl>(n->resolved_decl, "NamedIdentExpr::resolved_decl")
         ar->sema_is(
             n->candidate_cell == &null,
             "NamedIdentExpr::candidate_cell",
         )
 
-        ar->sema_null<Decl>(n->variant_decl, "NamedIdentExpr::variant_decl")
+        ar->sema_none<Decl>(n->variant_decl, "NamedIdentExpr::variant_decl")
         ar->sema_null<Type>(n->narrowed_from, "NamedIdentExpr::narrowed_from")
         ar->sema_false(n->capture_ptr, "NamedIdentExpr::capture_ptr")
     }
@@ -400,7 +400,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
                 "ChainExpr::Step::resolved_type",
             )
 
-            ar->sema_null<Decl>(
+            ar->sema_none<Decl>(
                 s->resolved_decl,
                 "ChainExpr::Step::resolved_decl",
             )
@@ -417,7 +417,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
 
             ar->sema_null<Type>(s->through, "ChainExpr::Step::through")
             ar->sema_null<Type>(s->hop_type, "ChainExpr::Step::hop_type")
-            ar->sema_null<Decl>(s->hop_conv, "ChainExpr::Step::hop_conv")
+            ar->sema_none<Decl>(s->hop_conv, "ChainExpr::Step::hop_conv")
             ar->sema_null<Type>(
                 s->witness_iface,
                 "ChainExpr::Step::witness_iface",
@@ -431,7 +431,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
     }
 
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->variant_decl, "ChainExpr::variant_decl")
+        ar->sema_none<Decl>(n->variant_decl, "ChainExpr::variant_decl")
     }
 }
 
@@ -445,8 +445,8 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_zero(n->arg_map.size() as u64, "CallExpr::arg_map")
         ar->sema_zero(n->pack_len as u64, "CallExpr::pack_len")
         ar->sema_is(n->instance == &null, "CallExpr::instance")
-        ar->sema_null<Decl>(n->ctor_decl, "CallExpr::ctor_decl")
-        ar->sema_null<Decl>(n->functor_op, "CallExpr::functor_op")
+        ar->sema_none<Decl>(n->ctor_decl, "CallExpr::ctor_decl")
+        ar->sema_none<Decl>(n->functor_op, "CallExpr::functor_op")
         ar->sema_false(n->via_adl, "CallExpr::via_adl")
         ar->sema_null<void>(n->cxx_spec, "CallExpr::cxx_spec")
         ar->sema_null<void>(n->cxx_spec_set, "CallExpr::cxx_spec_set")
@@ -472,7 +472,7 @@ fn io_subscript_expr(ar: *ASTArchive, n: *Expressions::SubscriptExpr) {
     ar->expr<Expr>(&n->base)
     ar->expr<Expr>(&n->index)
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->resolved_op, "SubscriptExpr::resolved_op")
+        ar->sema_none<Decl>(n->resolved_op, "SubscriptExpr::resolved_op")
         ar->sema_false(n->op_via_free, "SubscriptExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "SubscriptExpr::op_instance")
         ar->sema_zero(n->place_ctx as u64, "SubscriptExpr::place_ctx")
@@ -488,8 +488,8 @@ fn io_list_literal_expr(ar: *ASTArchive, n: *Expressions::ListLiteralExpr) {
             "ListLiteralExpr::storage",
         )
 
-        ar->sema_null<Decl>(n->slice_ctor, "ListLiteralExpr::slice_ctor")
-        ar->sema_null<Decl>(n->owner_ctor, "ListLiteralExpr::owner_ctor")
+        ar->sema_none<Decl>(n->slice_ctor, "ListLiteralExpr::slice_ctor")
+        ar->sema_none<Decl>(n->owner_ctor, "ListLiteralExpr::owner_ctor")
     }
 }
 
@@ -531,7 +531,7 @@ fn io_named_initializer_expr(ar: *ASTArchive, n: *Expressions::NamedInitializerE
     }
 
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(
+        ar->sema_none<Decl>(
             n->variant_decl,
             "NamedInitializerExpr::variant_decl",
         )
@@ -556,7 +556,7 @@ fn io_unary_operator_expr(ar: *ASTArchive, n: *Expressions::UnaryOperatorExpr) {
         ar->sema_false(n->is_mode_marker, "UnaryOperatorExpr::is_mode_marker")
         ar->sema_false(n->materialize, "UnaryOperatorExpr::materialize")
         ar->sema_false(n->no_wrap, "UnaryOperatorExpr::no_wrap")
-        ar->sema_null<Decl>(n->resolved_op, "UnaryOperatorExpr::resolved_op")
+        ar->sema_none<Decl>(n->resolved_op, "UnaryOperatorExpr::resolved_op")
         ar->sema_false(n->op_via_free, "UnaryOperatorExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "UnaryOperatorExpr::op_instance")
         ar->sema_null<Type>(
@@ -597,7 +597,7 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
         ar->expr<Expr>(&n->rhs)
         ar->tok(&n->op_token)
         eval if defined!(DEBUG) {
-            ar->sema_null<Decl>(
+            ar->sema_none<Decl>(
                 n->resolved_op,
                 "BinaryOperatorExpr::resolved_op",
             )
@@ -633,7 +633,7 @@ fn io_assign_operator_expr(ar: *ASTArchive, n: *Expressions::AssignOperatorExpr)
     ar->expr<Expr>(&n->rhs)
     ar->tok(&n->op_token)
     eval if defined!(DEBUG) {
-        ar->sema_null<Decl>(n->resolved_op, "AssignOperatorExpr::resolved_op")
+        ar->sema_none<Decl>(n->resolved_op, "AssignOperatorExpr::resolved_op")
         ar->sema_false(n->op_via_free, "AssignOperatorExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "AssignOperatorExpr::op_instance")
         ar->sema_false(n->ci_elem_init, "AssignOperatorExpr::ci_elem_init")
@@ -799,10 +799,10 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
     ar->en<Expressions::CastMode>(&n->mode)
     eval if defined!(DEBUG) {
         // CastTyping's verdict on the cast.
-        ar->sema_null<Decl>(n->resolved_op, "TypeCastExpr::resolved_op")
+        ar->sema_none<Decl>(n->resolved_op, "TypeCastExpr::resolved_op")
         ar->sema_false(n->op_via_free, "TypeCastExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "TypeCastExpr::op_instance")
-        ar->sema_null<Decl>(n->resolved_ctor, "TypeCastExpr::resolved_ctor")
+        ar->sema_none<Decl>(n->resolved_ctor, "TypeCastExpr::resolved_ctor")
         ar->sema_false(n->widening, "TypeCastExpr::widening")
         ar->sema_false(n->checked_downcast, "TypeCastExpr::checked_downcast")
         ar->sema_false(n->null_lift, "TypeCastExpr::null_lift")
@@ -812,10 +812,10 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
         )
 
         ar->sema_false(n->dynamic_only, "TypeCastExpr::dynamic_only")
-        ar->sema_null<Decl>(n->enum_check, "TypeCastExpr::enum_check")
+        ar->sema_none<Decl>(n->enum_check, "TypeCastExpr::enum_check")
         ar->sema_false(n->base_adjust, "TypeCastExpr::base_adjust")
-        ar->sema_null<Decl>(n->disarms, "TypeCastExpr::disarms")
-        ar->sema_null<Decl>(n->hand, "TypeCastExpr::hand")
+        ar->sema_none<Decl>(n->disarms, "TypeCastExpr::disarms")
+        ar->sema_none<Decl>(n->hand, "TypeCastExpr::hand")
         ar->sema_false(n->kept, "TypeCastExpr::kept")
         ar->sema_false(n->instance_move, "TypeCastExpr::instance_move")
     }

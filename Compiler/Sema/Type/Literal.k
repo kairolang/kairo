@@ -119,6 +119,7 @@ import Sema::Type::OverloadResolution::{
     ListShape,
     LitKind,
     OvlOutcome,
+    OvlResult,
     RANGE_HAS_BEGIN,
     RANGE_HAS_END,
 }
@@ -137,7 +138,7 @@ import Token::TokenKind::TokenKind
 pub struct NullTarget {
     var root:    *Expr
     var written: *Type
-    var owner:   unsafe *Decl
+    var owner:   *Decl?
 }
 
 // TODO(DUCK-GENERIC): T uses arg_info, check_convertible, conv, dotted_variant_shape, fail, missing_lang_item, ml, null_compared, null_targets, ovl, poison_only, propagate, ... (16). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -1144,8 +1145,11 @@ pub class <T: type> LiteralTyping {
 
         if r.found() {
             for var i: usize = 0; i < r.cell->size(); ++i {
-                var f = dyn_cast<FunctionDecl>(r.cell->get(i))
-                if f != &null && f->params.size() == 2 && f->return_type != &null {
+                var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
+                    r.cell->get(i),
+                )
+
+                if f != &null && unwrap!(f)->params.size() == 2 && unwrap!(f)->return_type != &null {
                     n->udl_op = r.cell->get(i)
                     return f->return_type->canonical
                 }
@@ -1283,7 +1287,9 @@ pub class <T: type> LiteralTyping {
             var who = if (slot->owner == &null) => ("the slot")
                       else => f"'{self.dyn()->tu.decl_name(slot->owner)}'"
             var what = if (slot->owner != &null
-                           && isa<FunctionDecl>(slot->owner)) => ("is declared to return")
+                           && isa_and_present<FunctionDecl>(
+                               slot->owner,
+                           )) => ("is declared to return")
                        else => "is declared"
             b.note(w->range.start, f"{who} {what} '{ts}' here; {why}")
             b.insert(w->range.end, "?", f"make the pointer nullable: '{ts}?'")
@@ -1549,16 +1555,16 @@ pub class <T: type> LiteralTyping {
                          recv:       unsafe *Type,
                          const name: string,
                          args:       *[ArgInfo],
-                         out:        unsafe *(unsafe *Decl),
+                         out:        unsafe *(*Decl?),
                          inst:       *(*InstanceEntry?)) -> bool {
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         var imm = self.dyn()->sc->imm_table()->intern_ident_copy(name.copy())
         self.dyn()->ml.lookup(recv, DeclName::ident(imm), &cands)
         if cands.size() == 0 {
             return false
         }
 
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             &cands,
             args,
             true,
@@ -1572,8 +1578,8 @@ pub class <T: type> LiteralTyping {
         }
 
         r.ded.bind_from_record(recv)
-        self.dyn()->call_result_type(r.decl, &r)
-        *out  = unsafe (r.decl as unsafe *Decl)
+        self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        *out  = unwrap!(r.decl)
         *inst = r.instance
         return true
     }
@@ -1591,7 +1597,7 @@ pub class <T: type> LiteralTyping {
     /// A lang record's constructor BY SHAPE: `nparams` non-self parameters,
     /// and for `from_slice` the single one is a Slice. Found through the lang
     /// item, never by name.
-    priv fn _lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> unsafe *Decl {
+    priv fn _lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> *Decl? {
         return self.dyn()->tu.lang_ctor(k, nparams, from_slice)
     }
 
@@ -1671,8 +1677,8 @@ pub class <T: type> LiteralTyping {
             h.doc      = hs.doc
             h.deferred = false
 
-            var repr: unsafe *Decl = &null
-            var conv: unsafe *Decl = &null
+            var repr: *Decl? = null
+            var conv: *Decl? = null
             if !self._classify_hole(e, t, &h, &repr, &conv) {
                 ok = false
                 continue
@@ -1821,8 +1827,8 @@ pub class <T: type> LiteralTyping {
                            e:    *Expr,
                            t:    *Type,
                            h:    *FormatHole,
-                           repr: unsafe *(unsafe *Decl),
-                           conv: unsafe *(unsafe *Decl)) -> bool {
+                           repr: unsafe *(*Decl?),
+                           conv: unsafe *(*Decl?)) -> bool {
         var v = self.dyn()->tu.as_value(t)
         if v == &null {
             return false
@@ -1919,8 +1925,11 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var en = dyn_cast<EnumDecl>(NameLookup::representative(d))
-        if en != &null && !en->is_adt {
+        var en: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
+            NameLookup::representative(d),
+        )
+
+        if en != &null && !unwrap!(en)->is_adt {
             // A plain enum prints its discriminant until the synthesized repr exists.
             var under: unsafe *Type = &null
             if en->underlying != &null && en->underlying->canonical != &null {
@@ -1944,10 +1953,7 @@ pub class <T: type> LiteralTyping {
     /// members and extensions alike, in that order of preference. Through
     /// ExprTyper's MemberLookup, whose extension index is built once at
     /// construction.
-    priv fn _string_conv(self,
-                         v:    unsafe *Type,
-                         repr: unsafe *(unsafe *Decl),
-                         conv: unsafe *(unsafe *Decl)) {
+    priv fn _string_conv(self, v: unsafe *Type, repr: unsafe *(*Decl?), conv: unsafe *(*Decl?)) {
         var s = self.dyn()->tu.string_type()
         // A bounds-checked parameter's members are its bounds' requirements.
         var scopes: [unsafe *Type]
@@ -1961,18 +1967,18 @@ pub class <T: type> LiteralTyping {
             LangMembers::repr(),
         )
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         for var k: usize = 0; k < scopes.size(); ++k {
             self.dyn()->ml.lookup(scopes[k], DeclName::ident(imm), &cands)
         }
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null || !f->is_method() || f->is_operator {
                 continue
             }
 
-            if OperatorFacts::arity(f) != 0 || !self._returns(f, s) {
+            if OperatorFacts::arity(f) != 0 || !self._returns(unwrap!(f), s) {
                 continue
             }
 
@@ -1990,12 +1996,12 @@ pub class <T: type> LiteralTyping {
         }
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null || !f->is_method() || !f->is_operator {
                 continue
             }
 
-            if OperatorFacts::arity(f) != 0 || !self._returns(f, s) {
+            if OperatorFacts::arity(f) != 0 || !self._returns(unwrap!(f), s) {
                 continue
             }
 
@@ -2013,7 +2019,7 @@ pub class <T: type> LiteralTyping {
     }
 
     /// A lang record's method by NAME, spelled into that record's own TU.
-    priv fn _lang_method(self, k: WellKnownType, const name: string) -> unsafe *Decl {
+    priv fn _lang_method(self, k: WellKnownType, const name: string) -> *Decl? {
         return self.dyn()->tu.lang_member(k, name.copy(), true)
     }
 

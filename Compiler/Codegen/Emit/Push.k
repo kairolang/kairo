@@ -135,18 +135,18 @@ extend EmitIR {
     /// written together when the loop takes the push form: the local is
     /// not declared, and the loop is _push_for.
     prot fn _stmts(self, b: *CompoundStmt, from: usize) {
-        var pend:    *Stmt?               = null
-        var pend_it: unsafe *VariableDecl = &null
+        var pend:    *Stmt?         = null
+        var pend_it: *VariableDecl? = null
         for var i: usize = from; i < b->body.size(); ++i {
             var *s = b->body[i]
             if pend != &null && s == pend {
-                self._push_for(pend_it, cast<WhileLoopStmt>(s))
+                self._push_for(unwrap!(pend_it), cast<WhileLoopStmt>(s))
                 pend = &null
                 continue
             }
 
             if pend == &null {
-                var unsafe *vd = self._gen_iter_of(s)
+                var *vd? = self._gen_iter_of(s)
                 if vd != &null {
                     var *w? = self._push_loop_of(b, i, vd)
                     if w != &null && self._push_ok(vd, w) {
@@ -162,13 +162,13 @@ extend EmitIR {
     }
 
     /// The generator local `s` declares (VariableDecl::gen_iter), or null.
-    priv fn _gen_iter_of(self, s: *Stmt) -> unsafe *VariableDecl {
+    priv fn _gen_iter_of(self, s: *Stmt) -> *VariableDecl? {
         var *ds? = dyn_cast<DeclStmt>(s)
         if ds == &null || ds->decl == &null {
             return &null
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(ds->decl)
+        var *vd? = dyn_cast<VariableDecl>(ds->decl)
         if vd == &null || !vd->gen_iter || vd->init == &null {
             return &null
         }
@@ -178,10 +178,7 @@ extend EmitIR {
 
     /// The loop of block `b`, after statement `i`, that resumes generator
     /// local `vd`: `while (vd.resume())`. Null when no such loop is there.
-    priv fn _push_loop_of(self,
-                          b:  *CompoundStmt,
-                          i:  usize,
-                          vd: unsafe *VariableDecl) -> *WhileLoopStmt? {
+    priv fn _push_loop_of(self, b: *CompoundStmt, i: usize, vd: *VariableDecl) -> *WhileLoopStmt? {
         for var j: usize = i + 1; j < b->body.size(); ++j {
             var *w? = dyn_cast<WhileLoopStmt>(b->body[j])
             if w == &null || w->cond == &null || w->body == &null {
@@ -202,7 +199,7 @@ extend EmitIR {
                 self._strip(ch->base),
             )
 
-            if ni != &null && ni->resolved_decl == unsafe (vd as unsafe *Decl) {
+            if ni != &null && ni->resolved_decl == vd {
                 return w
             }
         }
@@ -212,8 +209,8 @@ extend EmitIR {
 
     /// Whether the loop `w` over generator local `vd` is written in push
     /// form here (file header, "When the loop keeps the coroutine").
-    priv fn _push_ok(self, vd: unsafe *VariableDecl, w: *WhileLoopStmt) -> bool {
-        var unsafe *cf = self._cur_fn
+    priv fn _push_ok(self, vd: *VariableDecl, w: *WhileLoopStmt) -> bool {
+        var *cf? = self._cur_fn
         if cf == &null || !cf->no_unwind || cf->is_eval() || cf->is_async() {
             return false
         }
@@ -239,14 +236,17 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *g = dyn_cast<FunctionDecl>(self._callee_decl(c->callee))
+        var *g? = dyn_cast_if_present<FunctionDecl>(
+            self._callee_decl(c->callee),
+        )
+
         if g == &null {
             return false
         }
 
-        var unsafe *def = g
+        var *def? = g
         if !def->has_body() {
-            def = def->definition()
+            def = unsafe (def->definition() as *FunctionDecl?)
         }
 
         if def == &null
@@ -260,7 +260,7 @@ extend EmitIR {
         var np: usize = 0
         var ns: usize = 0
         for var i: usize = 0; i < def->params.size(); ++i {
-            var unsafe *p = def->params[i]
+            var *p = def->params[i]
             if p == &null {
                 continue
             }
@@ -301,8 +301,8 @@ extend EmitIR {
 
     /// The body of `f` is written in every TU that writes its callers: a
     /// template or an `inline` function.
-    priv fn _push_shared(self, f: unsafe *FunctionDecl) -> bool {
-        if f->is_inline() || self._spell.template_head(unsafe (f as unsafe *Decl)).size() > 0 {
+    priv fn _push_shared(self, f: *FunctionDecl) -> bool {
+        if f->is_inline() || self._spell.template_head(unsafe (f as *Decl)).size() > 0 {
             return true
         }
 
@@ -319,22 +319,22 @@ extend EmitIR {
     /// and the function being written are this file's own and that
     /// function is written nowhere else. The second case never holds for
     /// an `inline` caller, whose text must be the same in every TU.
-    priv fn _push_visible(self, def: unsafe *FunctionDecl) -> bool {
+    priv fn _push_visible(self, def: *FunctionDecl) -> bool {
         if self._push_shared(def) {
             return true
         }
 
         var fid = unwrap!(self._cg->tu)->fid
-        return Speller::fid_of(unsafe (def as unsafe *Decl)) == fid
-            && Speller::fid_of(unsafe (self._cur_fn as unsafe *Decl)) == fid
-            && !self._push_shared(self._cur_fn)
+        return Speller::fid_of(unsafe (def as *Decl)) == fid
+            && Speller::fid_of(unsafe (self._cur_fn as *Decl?)) == fid
+            && !self._push_shared(unwrap!(self._cur_fn))
     }
 
     /// A `return` in a push-form body of function `f` can carry its value
     /// out through a plain local: `f` returns nothing, a number or a
     /// pointer. A record would be moved once more than the `return` it
     /// was written as, and a panicking function returns its Panic record.
-    priv fn _push_return_ok(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _push_return_ok(self, f: *FunctionDecl) -> bool {
         if f->panic_result != &null || f->is_noreturn || f->is_generator {
             return false
         }
@@ -350,7 +350,7 @@ extend EmitIR {
 
     /// The function being written returns a value (not `void`, not `!`).
     priv fn _push_has_value(self) -> bool {
-        var unsafe *f = self._cur_fn
+        var *f? = self._cur_fn
         if f == &null || f->is_noreturn || f->return_type == &null {
             return false
         }
@@ -360,7 +360,7 @@ extend EmitIR {
     }
 
     /// The loop `w` over generator local `vd`, in push form (file header).
-    priv fn _push_for(self, vd: unsafe *VariableDecl, w: *WhileLoopStmt) {
+    priv fn _push_for(self, vd: *VariableDecl, w: *WhileLoopStmt) {
         var at = w->range
         var s  = self._cg->sink
         var *c = cast<CallExpr>(unwrap!(self._strip(vd->init)))
@@ -395,7 +395,7 @@ extend EmitIR {
             } else if valued {
                 s->spell(
                     at,
-                    self._spell._type(self._cur_fn->return_type) + " " + val + ";",
+                    self._spell._type(unwrap!(self._cur_fn)->return_type) + " " + val + ";",
                 )
             }
         }
@@ -408,7 +408,7 @@ extend EmitIR {
         s->spell(
             at,
             "[[maybe_unused]] ::" + LowerTargets::gen_at() + "<" + et + "> " + self._local_name(
-                unsafe (vd as unsafe *Decl),
+                unsafe (vd as *Decl),
             ) + "{" + LowerTargets::clang_addressof() + "(" + cur + ")};",
         )
 
@@ -458,7 +458,7 @@ extend EmitIR {
             s->spell(n->range, LowerTargets::gen_ret_val() + " = true;")
         } else if n->value != &null {
             s->spell(n->range, LowerTargets::gen_ret_val() + " = (")
-            self._value(n->value, self._cur_fn->return_type)
+            self._value(n->value, unwrap!(self._cur_fn)->return_type)
             s->spell(n->range, ");")
         }
 
@@ -477,7 +477,7 @@ extend EmitIR {
     }
 
     /// The push form's last parameter, `::__kairo_each<T> __kairo_f`.
-    priv fn _push_sink(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _push_sink(self, f: *FunctionDecl) -> string {
         return "::" + LowerTargets::gen_each() + "<" + self._spell._type(
             generator_elem(f),
         ) + "> " + LowerTargets::gen_sink()
@@ -486,10 +486,7 @@ extend EmitIR {
     /// The push form of free generator `n` (or an extension's, `ext`),
     /// defined after the coroutine from the same body:
     /// `bool n(params, ::__kairo_each<T> __kairo_f) noexcept { ... }`.
-    prot fn _push_twin_free(self,
-                            n:   unsafe *FunctionDecl,
-                            ext: unsafe *ExtensionDecl,
-                            at:  SourceRange) {
+    prot fn _push_twin_free(self, n: *FunctionDecl, ext: *ExtensionDecl?, at: SourceRange) {
         if !generator_push_form(n, self._cg->instances) {
             return
         }
@@ -516,8 +513,8 @@ extend EmitIR {
     /// the coroutine. `tail` is what follows the parameter list of the
     /// method's own definition (` const`, ` noexcept`, its `requires`).
     prot fn _push_twin_method(self,
-                              m:          unsafe *FunctionDecl,
-                              owner:      unsafe *Decl,
+                              m:          *FunctionDecl,
+                              owner:      *Decl?,
                               at:         SourceRange,
                               const qual: string,
                               const tail: string) {
@@ -546,7 +543,7 @@ extend EmitIR {
     /// The body of `f` once more, as its push form: `_twin` turns each
     /// `yield` and `return` (EmitIR::_yield, _return) and the end of the
     /// body (_body).
-    priv fn _push_twin_body(self, f: unsafe *FunctionDecl, ext: unsafe *ExtensionDecl) {
+    priv fn _push_twin_body(self, f: *FunctionDecl, ext: *ExtensionDecl?) {
         var st   = self._twin
         var sp   = self._pf_depth
         var sd   = self._ef_depth

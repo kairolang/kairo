@@ -58,7 +58,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -93,13 +95,13 @@ import Token::TokenKind::TokenKind
 /// top-level items for generic declarations calls this on each, so a
 /// declaration inside `module m { }` is reached as one at file scope is
 /// (RequiresDesugar, ConstraintExtraction: a bound there was dropped).
-pub fn scope_decls(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
+pub fn scope_decls(d: *Decl?, @inout out: [*Decl]) {
     if d == &null {
         return
     }
 
     if isa<Declarations::ModuleDecl>(d) {
-        var unsafe *m = cast<Declarations::ModuleDecl>(d)
+        var *m = cast<Declarations::ModuleDecl>(d)
         for var i: usize = 0; i < m->dc_decls.size(); i++ {
             scope_decls(*m->dc_decls.get(i), &out)
         }
@@ -108,7 +110,7 @@ pub fn scope_decls(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
     }
 
     if isa<Declarations::VisibilityGroupDecl>(d) {
-        var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+        var *g = cast<Declarations::VisibilityGroupDecl>(d)
         for var i: usize = 0; i < g->members.size(); i++ {
             scope_decls(*g->members.get(i), &out)
         }
@@ -117,7 +119,7 @@ pub fn scope_decls(d: unsafe *Decl, @inout out: [unsafe *Decl]) {
     }
 
     if isa<Declarations::EvalBlockDecl>(d) {
-        var unsafe *b = cast<Declarations::EvalBlockDecl>(d)
+        var *b = cast<Declarations::EvalBlockDecl>(d)
         for var i: usize = 0; i < b->body.size(); i++ {
             scope_decls(*b->body.get(i), &out)
         }
@@ -205,18 +207,18 @@ priv macro ffi_linkage_of!(d, pre, post) {
 ///
 /// Function, Struct, Class, Interface, Extension, Enum, Union, TypeAlias.
 
-pub fn decl_generic_params(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::GenericParamDecl> {
+pub fn decl_generic_params(d: *Decl?) -> FrozenList<*Declarations::GenericParamDecl> {
     if d == &null {
-        return create_empty_frozen_list<unsafe *Declarations::GenericParamDecl>()
+        return create_empty_frozen_list<*Declarations::GenericParamDecl>()
     }
 
     template_params_of!(d, return, ->generic_params)
-    return create_empty_frozen_list<unsafe *Declarations::GenericParamDecl>()
+    return create_empty_frozen_list<*Declarations::GenericParamDecl>()
 }
 
 /// The decl's `requires` clause (RequiresDesugar hoisted every inline
 /// bound into it), or null.
-pub fn decl_requires_clause(d: unsafe *Decl) -> *Expr? {
+pub fn decl_requires_clause(d: *Decl?) -> *Expr? {
     if d == &null {
         return &null
     }
@@ -227,7 +229,7 @@ pub fn decl_requires_clause(d: unsafe *Decl) -> *Expr? {
 
 /// The slot itself, for a writer (DeclImport fills it). Null for a kind
 /// that has none.
-pub fn decl_generic_params_slot(d: unsafe *Decl) -> unsafe *FrozenList<unsafe *Declarations::GenericParamDecl> {
+pub fn decl_generic_params_slot(d: *Decl?) -> unsafe *FrozenList<*Declarations::GenericParamDecl> {
     if d == &null {
         return &null
     }
@@ -236,7 +238,7 @@ pub fn decl_generic_params_slot(d: unsafe *Decl) -> unsafe *FrozenList<unsafe *D
     return &null
 }
 
-pub fn decl_spec_kind(d: unsafe *Decl) -> Declarations::SpecKind {
+pub fn decl_spec_kind(d: *Decl?) -> Declarations::SpecKind {
     if d == &null {
         return Declarations::SpecKind::None
     }
@@ -245,7 +247,7 @@ pub fn decl_spec_kind(d: unsafe *Decl) -> Declarations::SpecKind {
     return Declarations::SpecKind::None
 }
 
-pub fn decl_set_spec_kind(d: unsafe *Decl, k: Declarations::SpecKind) {
+pub fn decl_set_spec_kind(d: *Decl?, k: Declarations::SpecKind) {
     if d == &null {
         return
     }
@@ -253,7 +255,7 @@ pub fn decl_set_spec_kind(d: unsafe *Decl, k: Declarations::SpecKind) {
     template_params_of!(d, , ->spec_kind = k; return)
 }
 
-pub fn decl_spec_args(d: unsafe *Decl) -> FrozenList<unsafe *Type> {
+pub fn decl_spec_args(d: *Decl?) -> FrozenList<unsafe *Type> {
     if d == &null {
         return create_empty_frozen_list<unsafe *Type>()
     }
@@ -264,7 +266,7 @@ pub fn decl_spec_args(d: unsafe *Decl) -> FrozenList<unsafe *Type> {
 
 /// `instantiated_from`, or null: the primary for a spec, the pattern for an
 /// implicit instance, null for a plain decl.
-pub fn decl_instantiated_from(d: unsafe *Decl) -> unsafe *Decl {
+pub fn decl_instantiated_from(d: *Decl?) -> *Decl? {
     if d == &null {
         return &null
     }
@@ -273,7 +275,7 @@ pub fn decl_instantiated_from(d: unsafe *Decl) -> unsafe *Decl {
     return &null
 }
 
-pub fn decl_set_instantiated_from(d: unsafe *Decl, p: unsafe *Decl) {
+pub fn decl_set_instantiated_from(d: *Decl?, p: *Decl?) {
     if d == &null {
         return
     }
@@ -282,18 +284,18 @@ pub fn decl_set_instantiated_from(d: unsafe *Decl, p: unsafe *Decl) {
 }
 
 /// The pattern a decl is an instance of, or the decl itself.
-pub fn decl_pattern(d: unsafe *Decl) -> unsafe *Decl {
-    var unsafe *p = decl_instantiated_from(d)
+pub fn decl_pattern(d: *Decl?) -> *Decl? {
+    var *p? = decl_instantiated_from(d)
     return if (p != &null) => (p) else => d
 }
 
-pub fn decl_is_instance(d: unsafe *Decl) -> bool {
+pub fn decl_is_instance(d: *Decl?) -> bool {
     return decl_spec_kind(d) == Declarations::SpecKind::Instantiated
 }
 
 /// The ForeignFill byte of `d`, or null for a kind that carries none a
 /// fill could set (only the record kinds and Interface/Enum do).
-priv fn _foreign_fill_slot(d: unsafe *Decl) -> unsafe *u8 {
+priv fn _foreign_fill_slot(d: *Decl?) -> unsafe *u8 {
     if d == &null {
         return &null
     }
@@ -325,7 +327,7 @@ priv fn _foreign_fill_slot(d: unsafe *Decl) -> unsafe *u8 {
 /// Sema thread with no lock while ForeignInstantiate::fill may be
 /// publishing it, and a reader that sees Filled goes on to read the tables
 /// the fill wrote before its release store (ForeignFill's header).
-pub fn decl_foreign_fill(d: unsafe *Decl) -> ForeignFill {
+pub fn decl_foreign_fill(d: *Decl?) -> ForeignFill {
     var unsafe *s = _foreign_fill_slot(d)
     if s == &null {
         return ForeignFill::Shell
@@ -336,13 +338,13 @@ pub fn decl_foreign_fill(d: unsafe *Decl) -> ForeignFill {
 
 /// clang has filled `d` (ForeignFill::Filled): its own tables are the
 /// answer, not its pattern's.
-pub fn decl_instantiated(d: unsafe *Decl) -> bool {
+pub fn decl_instantiated(d: *Decl?) -> bool {
     return decl_foreign_fill(d) == ForeignFill::Filled
 }
 
 /// True for a kind ForeignInstantiate cannot fill at all, so a caller
 /// asking "did the fill fail" gets "yes, and do not try" for free.
-pub fn decl_fill_failed(d: unsafe *Decl) -> bool {
+pub fn decl_fill_failed(d: *Decl?) -> bool {
     if d == &null {
         return true
     }
@@ -362,7 +364,7 @@ pub fn decl_fill_failed(d: unsafe *Decl) -> bool {
 /// them; it is a RELEASE store for the unlocked readers, and the last
 /// write of the fill. Leaving a terminal state is a fill bug (two fills
 /// of one shell, or a verdict over a filled one): an ICE in a debug build.
-pub fn decl_publish_fill(d: unsafe *Decl, f: ForeignFill) {
+pub fn decl_publish_fill(d: *Decl, f: ForeignFill) {
     var unsafe *s = _foreign_fill_slot(d)
     if s == &null {
         return
@@ -388,7 +390,7 @@ pub fn decl_publish_fill(d: unsafe *Decl, f: ForeignFill) {
 /// Function, Variable, Struct, Class, Interface, Enum, Union, TypeAlias,
 /// Import.
 
-pub fn decl_is_imported(d: unsafe *Decl) -> bool {
+pub fn decl_is_imported(d: *Decl?) -> bool {
     if d == &null {
         return false
     }
@@ -402,7 +404,7 @@ pub fn decl_is_imported(d: unsafe *Decl) -> bool {
 /// a type could live in), or in an enum (its payload structs and layout
 /// record ARE the enum's, laid out by EnumLayoutLowering, never member
 /// types named through an instance).
-pub fn decl_type_owner(d: unsafe *Decl) -> unsafe *Decl {
+pub fn decl_type_owner(d: *Decl?) -> *Decl? {
     if d == &null {
         return &null
     }
@@ -426,7 +428,7 @@ pub fn decl_type_owner(d: unsafe *Decl) -> unsafe *Decl {
 
 /// `d` is a record nested, at any depth, in a GENERIC record: its owners'
 /// parameters are implicit in it (Type::TypeFlags::InGenericOwner).
-pub fn decl_in_generic_owner(d: unsafe *Decl) -> bool {
+pub fn decl_in_generic_owner(d: *Decl?) -> bool {
     if d == &null
         || !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
@@ -442,8 +444,8 @@ pub fn decl_in_generic_owner(d: unsafe *Decl) -> bool {
         return false
     }
 
-    var unsafe *o         = decl_type_owner(d)
-    var        depth: u32 = 0
+    var *o?        = decl_type_owner(d)
+    var depth: u32 = 0
     while o != &null && depth < 64 {
         if decl_generic_params(o).size() > 0 {
             return true
@@ -458,7 +460,7 @@ pub fn decl_in_generic_owner(d: unsafe *Decl) -> bool {
 
 /// The clang decl behind an imported entity, as *void (this layer cannot
 /// name clang). Null on a Kairo-authored decl and on kinds without the mixin.
-pub fn decl_clang(d: unsafe *Decl) -> unsafe *void {
+pub fn decl_clang(d: *Decl?) -> unsafe *void {
     if d == &null {
         return &null
     }
@@ -467,7 +469,7 @@ pub fn decl_clang(d: unsafe *Decl) -> unsafe *void {
     return &null
 }
 
-pub fn decl_origin_set(d: unsafe *Decl) -> unsafe *void {
+pub fn decl_origin_set(d: *Decl?) -> unsafe *void {
     if d == &null {
         return &null
     }
@@ -476,7 +478,7 @@ pub fn decl_origin_set(d: unsafe *Decl) -> unsafe *void {
     return &null
 }
 
-pub fn decl_origin_fid(d: unsafe *Decl) -> u32 {
+pub fn decl_origin_fid(d: *Decl?) -> u32 {
     if d == &null {
         return 0
     }
@@ -485,7 +487,7 @@ pub fn decl_origin_fid(d: unsafe *Decl) -> u32 {
     return 0
 }
 
-pub fn decl_cxx_spelling(d: unsafe *Decl) -> string {
+pub fn decl_cxx_spelling(d: *Decl?) -> string {
     if d == &null {
         return ""
     }
@@ -496,7 +498,7 @@ pub fn decl_cxx_spelling(d: unsafe *Decl) -> string {
 
 /// The elaborated keyword of an imported tag whose name is hidden by an
 /// ordinary name (FFILinkage::ffi_tag_keyword), or "".
-pub fn decl_ffi_tag_keyword(d: unsafe *Decl) -> string {
+pub fn decl_ffi_tag_keyword(d: *Decl?) -> string {
     if d == &null {
         return ""
     }
@@ -520,7 +522,7 @@ pub fn decl_ffi_tag_keyword(d: unsafe *Decl) -> string {
     return ""
 }
 
-pub fn decl_set_ffi_tag_keyword(d: unsafe *Decl, const kw: string) {
+pub fn decl_set_ffi_tag_keyword(d: *Decl?, const kw: string) {
     if d == &null {
         return
     }
@@ -548,27 +550,27 @@ pub fn decl_set_ffi_tag_keyword(d: unsafe *Decl, const kw: string) {
 
 /// The header tag a bodiless `ffi` record declaration names
 /// (FFILinkage::ffi_tag_target), or null.
-pub fn decl_ffi_tag_target(d: unsafe *Decl) -> unsafe *Decl {
+pub fn decl_ffi_tag_target(d: *Decl?) -> *Decl? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return unsafe (cast<Declarations::ClassDecl>(d)->ffi_tag_target as unsafe *Decl)
+        return unsafe ((cast<Declarations::ClassDecl>(d)->ffi_tag_target as unsafe *Decl) as *Decl)
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return unsafe (cast<Declarations::StructDecl>(d)->ffi_tag_target as unsafe *Decl)
+        return unsafe ((cast<Declarations::StructDecl>(d)->ffi_tag_target as unsafe *Decl) as *Decl)
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return unsafe (cast<Declarations::UnionDecl>(d)->ffi_tag_target as unsafe *Decl)
+        return unsafe ((cast<Declarations::UnionDecl>(d)->ffi_tag_target as unsafe *Decl) as *Decl)
     }
 
     return &null
 }
 
-pub fn decl_set_ffi_tag_target(d: unsafe *Decl, t: unsafe *Decl) {
+pub fn decl_set_ffi_tag_target(d: *Decl?, t: *Decl) {
     if d == &null {
         return
     }
@@ -602,7 +604,7 @@ pub fn decl_set_ffi_tag_target(d: unsafe *Decl, t: unsafe *Decl) {
 
 /// Imported from a header: the FFILinkage kinds, plus an enumerator of an
 /// imported enum (EnumVariantDecl carries no mixin of its own).
-pub fn decl_is_ffi(d: unsafe *Decl) -> bool {
+pub fn decl_is_ffi(d: *Decl?) -> bool {
     if d == &null {
         return false
     }
@@ -620,20 +622,20 @@ pub fn decl_is_ffi(d: unsafe *Decl) -> bool {
 }
 
 /// An imported C/C++ tag: clang's IDNS_Tag.
-pub fn decl_is_ffi_tag(d: unsafe *Decl) -> bool {
+pub fn decl_is_ffi_tag(d: *Decl?) -> bool {
     if !decl_is_imported(d) {
         return false
     }
 
-    return isa<Declarations::StructDecl>(d)
-        || isa<Declarations::ClassDecl>(d)
-        || isa<Declarations::UnionDecl>(d)
-        || isa<Declarations::EnumDecl>(d)
+    return isa_and_present<Declarations::StructDecl>(d)
+        || isa_and_present<Declarations::ClassDecl>(d)
+        || isa_and_present<Declarations::UnionDecl>(d)
+        || isa_and_present<Declarations::EnumDecl>(d)
 }
 
 /// An imported typedef that names exactly `tag`: `typedef struct X X`
 /// is one entity under one name, not a typedef hiding its own tag.
-pub fn decl_is_ffi_typedef_of(d: unsafe *Decl, tag: unsafe *Decl) -> bool {
+pub fn decl_is_ffi_typedef_of(d: *Decl?, tag: *Decl?) -> bool {
     if d == &null || tag == &null {
         return false
     }
@@ -652,12 +654,12 @@ pub fn decl_is_ffi_typedef_of(d: unsafe *Decl, tag: unsafe *Decl) -> bool {
 
 /// An imported decl in the ORDINARY namespace that hides `tag`: anything
 /// imported that is not itself a tag and not a typedef of that very tag.
-pub fn decl_ffi_hides_tag(d: unsafe *Decl, tag: unsafe *Decl) -> bool {
+pub fn decl_ffi_hides_tag(d: *Decl?, tag: *Decl) -> bool {
     if !decl_is_ffi(d) || decl_is_ffi_tag(d) {
         return false
     }
 
-    if isa<Declarations::ModuleDecl>(d) { // a namespace is not an ordinary name.
+    if isa_and_present<Declarations::ModuleDecl>(d) { // a namespace is not an ordinary name.
         return false
     }
 
@@ -683,7 +685,7 @@ pub fn decl_ffi_hides_tag(d: unsafe *Decl, tag: unsafe *Decl) -> bool {
 /// a `typedef struct X X` collapses into its tag, and an imported tag
 /// beside an imported ordinary name drops out. Returns true when anything
 /// was removed. Kairo decls are never touched.
-pub fn ffi_hide_tags(cands: unsafe *[unsafe *Decl]) -> bool {
+pub fn ffi_hide_tags(cands: unsafe *[*Decl]) -> bool {
     var n = cands->size()
     if n < 2 {
         return false
@@ -708,17 +710,17 @@ pub fn ffi_hide_tags(cands: unsafe *[unsafe *Decl]) -> bool {
         return false
     }
 
-    var keep: [unsafe *Decl]
+    var keep: [*Decl]
     for var i: usize = 0; i < n; ++i {
-        var unsafe *d   = (*cands)[i]
-        var        drop = false
+        var *d   = (*cands)[i]
+        var drop = false
         if is_tag[i] != 0 {
             for var j: usize = 0; j < n && !drop; ++j {
                 if i == j {
                     continue
                 }
 
-                var unsafe *o = (*cands)[j]
+                var *o = (*cands)[j]
                 if o == d {
                     continue
                 }
@@ -736,7 +738,7 @@ pub fn ffi_hide_tags(cands: unsafe *[unsafe *Decl]) -> bool {
                     continue
                 }
 
-                var unsafe *o = (*cands)[j]
+                var *o = (*cands)[j]
                 if o == d {
                     continue
                 }
@@ -761,7 +763,7 @@ pub fn ffi_hide_tags(cands: unsafe *[unsafe *Decl]) -> bool {
 }
 
 /// The clang builtin a decl stands for, or 0.
-pub fn decl_builtin_id(d: unsafe *Decl) -> u32 {
+pub fn decl_builtin_id(d: *Decl?) -> u32 {
     if d == &null || !isa<Declarations::FunctionDecl>(d) {
         return 0
     }
@@ -769,7 +771,7 @@ pub fn decl_builtin_id(d: unsafe *Decl) -> u32 {
     return cast<Declarations::FunctionDecl>(d)->ffi_builtin_id
 }
 
-pub fn decl_set_imported(d:         unsafe *Decl,
+pub fn decl_set_imported(d:         *Decl?,
                          cd:        unsafe *void,
                          const usr: string,
                          const sp:  string,
@@ -824,7 +826,7 @@ pub fn decl_set_imported(d:         unsafe *Decl,
 
 /// The name token of a named decl. `Token{}` (kind TkUnknown) for the
 /// unnamed kinds; callers test the kind, never the imm.
-pub fn decl_name_tok(d: unsafe *Decl) -> Token {
+pub fn decl_name_tok(d: *Decl?) -> Token {
     if d == &null {
         return Token()
     }
@@ -887,7 +889,7 @@ pub fn decl_name_tok(d: unsafe *Decl) -> Token {
 /// The ASTContext `d`'s names live in, or null when no scope of `d`
 /// reaches a file. Names are interned per file, so a decl reached through
 /// an import is spelled with this context, never the importing file's.
-pub fn decl_ctx(d: unsafe *Decl) -> *ASTContext? {
+pub fn decl_ctx(d: *Decl?) -> *ASTContext? {
     if d == &null {
         return &null
     }
@@ -913,7 +915,7 @@ pub fn decl_ctx(d: unsafe *Decl) -> *ASTContext? {
 /// (decl_ctx), or in `fallback` when no scope of `d` reaches a file.
 /// An operator is "op " and its symbol. "<null>" for a null decl; "<decl>"
 /// for an unnamed kind and when there is no context to spell with.
-pub fn decl_name(d: unsafe *Decl, fallback: *ASTContext? = null) -> string {
+pub fn decl_name(d: *Decl?, fallback: *ASTContext? = null) -> string {
     if d == &null {
         return "<null>"
     }
@@ -946,7 +948,7 @@ pub fn decl_name(d: unsafe *Decl, fallback: *ASTContext? = null) -> string {
 /// declares `d` when `ctx` is null. u32::MAX for a null decl, an
 /// operator, an unnamed kind, and a name `ctx` never interned. An imm
 /// compares only against imms of the same context.
-pub fn decl_name_imm(d: unsafe *Decl, ctx: *ASTContext? = null) -> u32 {
+pub fn decl_name_imm(d: *Decl?, ctx: *ASTContext? = null) -> u32 {
     if d == &null {
         return u32::MAX
     }
@@ -992,37 +994,37 @@ pub fn tu_of(dc: *DeclContext?) -> *TranslationUnit? {
 /// struct, union, enum, interface, module or extension. Null for every
 /// other kind, a function included: its DeclContext holds parameters and
 /// locals, which no name lookup from outside reaches.
-pub fn dc_of(d: unsafe *Decl) -> *DeclContext? {
+pub fn dc_of(d: *Decl?) -> *DeclContext? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
+        return (cast<Declarations::ClassDecl>(d))
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
+        return (cast<Declarations::StructDecl>(d))
     }
 
     if isa<Declarations::EnumDecl>(d) {
-        return (unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl))
+        return (cast<Declarations::EnumDecl>(d))
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
+        return (cast<Declarations::UnionDecl>(d))
     }
 
     if isa<Declarations::InterfaceDecl>(d) {
-        return (unsafe (cast<Declarations::InterfaceDecl>(d) as *Declarations::InterfaceDecl))
+        return (cast<Declarations::InterfaceDecl>(d))
     }
 
     if isa<Declarations::ModuleDecl>(d) {
-        return (unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl))
+        return (cast<Declarations::ModuleDecl>(d))
     }
 
     if isa<Declarations::ExtensionDecl>(d) {
-        return (unsafe (cast<Declarations::ExtensionDecl>(d) as *Declarations::ExtensionDecl))
+        return (cast<Declarations::ExtensionDecl>(d))
     }
 
     return &null
@@ -1031,37 +1033,51 @@ pub fn dc_of(d: unsafe *Decl) -> *DeclContext? {
 /// The canonical link of `d`'s redeclaration chain, or null when `d` is
 /// not a redeclarable kind. A function's chain is linked after its
 /// signature is typed; before that each function is its own canonical.
-pub fn chain_canonical(d: unsafe *Decl) -> unsafe *Decl {
+pub fn chain_canonical(d: *Decl?) -> *Decl? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return (cast<Declarations::ClassDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::ClassDecl>(
+            d,
+        )->canonical_decl() as *Declarations::ClassDecl))
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return (cast<Declarations::StructDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::StructDecl>(
+            d,
+        )->canonical_decl() as *Declarations::StructDecl))
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return (cast<Declarations::UnionDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::UnionDecl>(
+            d,
+        )->canonical_decl() as *Declarations::UnionDecl))
     }
 
     if isa<Declarations::InterfaceDecl>(d) {
-        return (cast<Declarations::InterfaceDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::InterfaceDecl>(
+            d,
+        )->canonical_decl() as *Declarations::InterfaceDecl))
     }
 
     if isa<Declarations::EnumDecl>(d) {
-        return (cast<Declarations::EnumDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::EnumDecl>(
+            d,
+        )->canonical_decl() as *Declarations::EnumDecl))
     }
 
     if isa<Declarations::ModuleDecl>(d) {
-        return (cast<Declarations::ModuleDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::ModuleDecl>(
+            d,
+        )->canonical_decl() as *Declarations::ModuleDecl))
     }
 
     if isa<Declarations::FunctionDecl>(d) {
-        return (cast<Declarations::FunctionDecl>(d)->canonical_decl())
+        return (unsafe (cast<Declarations::FunctionDecl>(
+            d,
+        )->canonical_decl() as *Declarations::FunctionDecl))
     }
 
     return &null
@@ -1071,13 +1087,13 @@ pub fn chain_canonical(d: unsafe *Decl) -> unsafe *Decl {
 /// for an `ffi` forward declaration of it, else the canonical link of
 /// `d`'s redeclaration chain, else `d` itself. Every type and binding is
 /// keyed on it.
-pub fn representative(d: unsafe *Decl) -> unsafe *Decl {
-    var unsafe *ft = decl_ffi_tag_target(d)
+pub fn representative(d: *Decl?) -> *Decl? {
+    var *ft? = decl_ffi_tag_target(d)
     if ft != &null {
         return ft
     }
 
-    var unsafe *c = chain_canonical(d)
+    var *c? = chain_canonical(d)
     if c == &null {
         return d
     }
@@ -1092,12 +1108,12 @@ pub fn representative(d: unsafe *Decl) -> unsafe *Decl {
 /// declaration, else the representative. An out-of-line definition writes
 /// no keyword, so a member defined out of line is as visible as its
 /// in-class declaration says.
-pub fn visibility_decl(d: unsafe *Decl) -> unsafe *Decl {
+pub fn visibility_decl(d: *Decl?) -> *Decl? {
     if d == &null || d->visibility != VisibilityKind::None {
         return d
     }
 
-    var unsafe *r = representative(d)
+    var *r? = representative(d)
     if r == &null {
         return d
     }
@@ -1106,21 +1122,21 @@ pub fn visibility_decl(d: unsafe *Decl) -> unsafe *Decl {
         return r
     }
 
-    var unsafe *f = dyn_cast<Declarations::FunctionDecl>(r)
+    var *f? = dyn_cast<Declarations::FunctionDecl>(r)
     if f == &null {
         return r
     }
 
-    var        in_class: unsafe *Decl = &null
-    var unsafe *head                  = f->first_decl()
-    var unsafe *cur                   = head
+    var        in_class: *Decl? = null
+    var unsafe *head            = f->first_decl()
+    var unsafe *cur             = head
     while true {
         if cur->visibility != VisibilityKind::None {
-            return unsafe (cur as unsafe *Decl)
+            return unsafe (cur as *Declarations::FunctionDecl)
         }
 
         if in_class == &null && !cur->is_out_of_line() {
-            in_class = unsafe (cur as unsafe *Decl)
+            in_class = unsafe (cur as *Declarations::FunctionDecl)
         }
 
         cur = cur->next_in_chain()
@@ -1137,13 +1153,13 @@ pub fn visibility_decl(d: unsafe *Decl) -> unsafe *Decl {
 /// holds: a visibility group's members, an `eval` block's body, an `ffi`
 /// block's body, through nested wrappers. A module is a scope, not a
 /// wrapper: it is visited as one decl (scope_decls flattens it).
-pub fn for_each_unwrapped_decl(d: unsafe *Decl, visit: fn(unsafe *Decl)) {
+pub fn for_each_unwrapped_decl(d: *Decl?, visit: fn(*Decl)) {
     if d == &null {
         return
     }
 
     if isa<Declarations::VisibilityGroupDecl>(d) {
-        var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+        var *g = cast<Declarations::VisibilityGroupDecl>(d)
         for var i: usize = 0; i < g->members.size(); i++ {
             for_each_unwrapped_decl(*g->members.get(i), visit)
         }
@@ -1152,7 +1168,7 @@ pub fn for_each_unwrapped_decl(d: unsafe *Decl, visit: fn(unsafe *Decl)) {
     }
 
     if isa<Declarations::EvalBlockDecl>(d) {
-        var unsafe *b = cast<Declarations::EvalBlockDecl>(d)
+        var *b = cast<Declarations::EvalBlockDecl>(d)
         for var i: usize = 0; i < b->body.size(); i++ {
             for_each_unwrapped_decl(*b->body.get(i), visit)
         }
@@ -1161,7 +1177,7 @@ pub fn for_each_unwrapped_decl(d: unsafe *Decl, visit: fn(unsafe *Decl)) {
     }
 
     if isa<Declarations::FFIBlockDecl>(d) {
-        var unsafe *b = cast<Declarations::FFIBlockDecl>(d)
+        var *b = cast<Declarations::FFIBlockDecl>(d)
         for var i: usize = 0; i < b->body.size(); i++ {
             for_each_unwrapped_decl(*b->body.get(i), visit)
         }
@@ -1175,9 +1191,9 @@ pub fn for_each_unwrapped_decl(d: unsafe *Decl, visit: fn(unsafe *Decl)) {
 /// # Records
 
 /// The fields of a class, struct or union; empty for every other kind.
-pub fn decl_fields(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::FieldDecl> {
+pub fn decl_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
     if d == &null {
-        return create_empty_frozen_list<unsafe *Declarations::FieldDecl>()
+        return create_empty_frozen_list<*Declarations::FieldDecl>()
     }
 
     if isa<Declarations::ClassDecl>(d) {
@@ -1192,13 +1208,13 @@ pub fn decl_fields(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::FieldDec
         return cast<Declarations::UnionDecl>(d)->fields
     }
 
-    return create_empty_frozen_list<unsafe *Declarations::FieldDecl>()
+    return create_empty_frozen_list<*Declarations::FieldDecl>()
 }
 
 /// The methods of a class, struct or union; empty for every other kind.
-pub fn decl_methods(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::FunctionDecl> {
+pub fn decl_methods(d: *Decl?) -> FrozenList<*Declarations::FunctionDecl> {
     if d == &null {
-        return create_empty_frozen_list<unsafe *Declarations::FunctionDecl>()
+        return create_empty_frozen_list<*Declarations::FunctionDecl>()
     }
 
     if isa<Declarations::ClassDecl>(d) {
@@ -1213,26 +1229,26 @@ pub fn decl_methods(d: unsafe *Decl) -> FrozenList<unsafe *Declarations::Functio
         return cast<Declarations::UnionDecl>(d)->methods
     }
 
-    return create_empty_frozen_list<unsafe *Declarations::FunctionDecl>()
+    return create_empty_frozen_list<*Declarations::FunctionDecl>()
 }
 
 /// The scope a class, struct or union opens; null for every other kind
 /// (dc_of answers for every scope-opening kind).
-pub fn decl_context(d: unsafe *Decl) -> *DeclContext? {
+pub fn decl_context(d: *Decl?) -> *DeclContext? {
     if d == &null {
         return &null
     }
 
     if isa<Declarations::ClassDecl>(d) {
-        return (unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl))
+        return (cast<Declarations::ClassDecl>(d))
     }
 
     if isa<Declarations::StructDecl>(d) {
-        return (unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl))
+        return (cast<Declarations::StructDecl>(d))
     }
 
     if isa<Declarations::UnionDecl>(d) {
-        return (unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl))
+        return (cast<Declarations::UnionDecl>(d))
     }
 
     return &null
@@ -1245,7 +1261,7 @@ pub fn decl_context(d: unsafe *Decl) -> *DeclContext? {
 /// imms of different files do not compare. A transfer constructor
 /// (`@copy` / `@move`) and an enum variant's constructor (`adt_role`) are
 /// constructors here; a caller that excludes them tests that itself.
-pub fn decl_is_ctor(f: unsafe *Declarations::FunctionDecl, fallback: *ASTContext? = null) -> bool {
+pub fn decl_is_ctor(f: *Declarations::FunctionDecl?, fallback: *ASTContext? = null) -> bool {
     if f == &null || f->is_operator || !f->is_method() {
         return false
     }
@@ -1283,13 +1299,12 @@ pub fn decl_is_ctor(f: unsafe *Declarations::FunctionDecl, fallback: *ASTContext
 /// moved-from, so an element it names is the place form of a split
 /// subscript, as for a `@move` parameter. The name is spelled as
 /// decl_name does.
-pub fn decl_is_cxx_handoff(f:        unsafe *Declarations::FunctionDecl,
-                           fallback: *ASTContext? = null) -> bool {
+pub fn decl_is_cxx_handoff(f: *Declarations::FunctionDecl?, fallback: *ASTContext? = null) -> bool {
     if f == &null || !decl_is_imported(f) || f->params.size() != 1 {
         return false
     }
 
-    var unsafe *p = f->params[0]
+    var *p = f->params[0]
     if p == &null || p->type_ == &null {
         return false
     }
@@ -1309,7 +1324,7 @@ pub fn decl_is_cxx_handoff(f:        unsafe *Declarations::FunctionDecl,
 /// declared, or one declared at file, module or type scope. An `eval`
 /// constant is a compile-time value, not storage, and is never global. A
 /// local is indexed into no scope table, so it has no semantic_dc.
-pub fn is_global_storage(v: unsafe *Declarations::VariableDecl) -> bool {
+pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
     if v == &null || v->storage == Declarations::StorageClass::Eval {
         return false
     }
@@ -1351,7 +1366,7 @@ pub fn peel_ref(t: unsafe *Type) -> unsafe *Type {
 /// The parameter carrying the `...`, or null when there is none. This is the
 /// one walk that answers WHICH parameter is the pack; `is_variadic` is exactly
 /// `decl_pack_param(d) != null` and says only that one exists.
-pub fn decl_pack_param(d: unsafe *Decl) -> unsafe *Declarations::ParamDecl {
+pub fn decl_pack_param(d: *Decl?) -> *Declarations::ParamDecl? {
     if d == &null {
         return &null
     }
@@ -1360,9 +1375,9 @@ pub fn decl_pack_param(d: unsafe *Decl) -> unsafe *Declarations::ParamDecl {
         return &null
     }
 
-    var unsafe *f = cast<Declarations::FunctionDecl>(d)
+    var *f = cast<Declarations::FunctionDecl>(d)
     for var i: usize = 0; i < f->params.size(); ++i {
-        var unsafe *p = f->params[i]
+        var *p = f->params[i]
         if p != &null && p->is_pack {
             return p
         }
@@ -1373,7 +1388,7 @@ pub fn decl_pack_param(d: unsafe *Decl) -> unsafe *Declarations::ParamDecl {
 
 /// The type pack `p` expands (param_is_type_pack, below), through the one
 /// C++ reference an imported pattern may add; null when it is not one.
-pub fn param_type_pack_param(p: unsafe *Declarations::ParamDecl) -> unsafe *GenericParamType {
+pub fn param_type_pack_param(p: *Declarations::ParamDecl?) -> unsafe *GenericParamType {
     if p == &null || !p->is_pack || p->type_ == &null || p->type_->canonical == &null {
         return &null
     }
@@ -1398,18 +1413,18 @@ pub fn param_type_pack_param(p: unsafe *Declarations::ParamDecl) -> unsafe *Gene
 /// pattern can be a reference to the pack (`Args&&... args`, `const Ts&...`):
 /// still a C++ parameter pack, one argument per element. Only an import has
 /// such a parameter; Kairo spells no C++ reference.
-pub fn param_is_type_pack(p: unsafe *Declarations::ParamDecl) -> bool {
+pub fn param_is_type_pack(p: *Declarations::ParamDecl?) -> bool {
     return param_type_pack_param(p) != &null
 }
 
 /// The pack-expanded variant of ADT `en` (`Err { e: E }...`), or null.
-pub fn adt_pack_variant(en: unsafe *Declarations::EnumDecl) -> unsafe *Declarations::EnumVariantDecl {
+pub fn adt_pack_variant(en: *Declarations::EnumDecl?) -> *Declarations::EnumVariantDecl? {
     if en == &null {
         return &null
     }
 
     for var i: usize = 0; i < en->variants.size(); ++i {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         if v != &null && v->is_pack_expansion {
             return v
         }
@@ -1422,13 +1437,13 @@ pub fn adt_pack_variant(en: unsafe *Declarations::EnumDecl) -> unsafe *Declarati
 /// pack-expanded variant expands, or usize(-1) when it has none. An
 /// instance's arguments from here on are the pack's elements
 /// (InstanceEntry::args keeps packs flat, at the tail).
-pub fn adt_pack_param(en: unsafe *Declarations::EnumDecl) -> usize {
+pub fn adt_pack_param(en: *Declarations::EnumDecl) -> usize {
     if adt_pack_variant(en) == &null {
         return usize::MAX
     }
 
     for var i: usize = 0; i < en->generic_params.size(); ++i {
-        var unsafe *gp = en->generic_params[i]
+        var *gp = en->generic_params[i]
         if gp != &null && gp->is_pack {
             return i
         }
@@ -1438,8 +1453,7 @@ pub fn adt_pack_param(en: unsafe *Declarations::EnumDecl) -> usize {
 }
 
 /// The position of variant `v` in `en`, or usize(-1).
-pub fn adt_variant_pos(en: unsafe *Declarations::EnumDecl,
-                       v:  unsafe *Declarations::EnumVariantDecl) -> usize {
+pub fn adt_variant_pos(en: *Declarations::EnumDecl?, v: *Declarations::EnumVariantDecl?) -> usize {
     if en == &null || v == &null {
         return usize::MAX
     }
@@ -1458,8 +1472,7 @@ pub fn adt_variant_pos(en: unsafe *Declarations::EnumDecl,
 /// position; element k of the pack-expanded variant (always the last, at
 /// position p) is p + k, so for an enum without one the two are the same.
 /// The variant expanded index `i` belongs to, or null past the last.
-pub fn adt_variant_at(en: unsafe *Declarations::EnumDecl,
-                      i:  usize) -> unsafe *Declarations::EnumVariantDecl {
+pub fn adt_variant_at(en: *Declarations::EnumDecl?, i: usize) -> *Declarations::EnumVariantDecl? {
     if en == &null {
         return &null
     }
@@ -1470,11 +1483,11 @@ pub fn adt_variant_at(en: unsafe *Declarations::EnumDecl,
     }
 
     if i < n {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         return v
     }
 
-    var unsafe *last = en->variants[n - 1]
+    var *last = en->variants[n - 1]
     if last != &null && last->is_pack_expansion {
         return last
     }
@@ -1484,8 +1497,8 @@ pub fn adt_variant_at(en: unsafe *Declarations::EnumDecl,
 
 /// The pack element expanded index `i` stands for, or -1 for an ordinary
 /// variant (adt_variant_at).
-pub fn adt_expansion_at(en: unsafe *Declarations::EnumDecl, i: usize) -> i32 {
-    var unsafe *v = adt_variant_at(en, i)
+pub fn adt_expansion_at(en: *Declarations::EnumDecl, i: usize) -> i32 {
+    var *v? = adt_variant_at(en, i)
     if v == &null || !v->is_pack_expansion {
         return -1
     }
@@ -1496,17 +1509,17 @@ pub fn adt_expansion_at(en: unsafe *Declarations::EnumDecl, i: usize) -> i32 {
 /// Where `d`'s arguments become a set (decl_dedup_pack_args): the pack
 /// position of an enum with a pack-expanded variant, `d` being it or an
 /// instance of it; usize(-1) for every other decl.
-pub fn decl_pack_set_at(d: unsafe *Decl) -> usize {
+pub fn decl_pack_set_at(d: *Decl?) -> usize {
     if d == &null {
         return usize::MAX
     }
 
-    var unsafe *p = decl_instantiated_from(d)
+    var *p? = decl_instantiated_from(d)
     if p == &null {
         p = d
     }
 
-    var unsafe *en = dyn_cast<Declarations::EnumDecl>(p)
+    var *en? = dyn_cast<Declarations::EnumDecl>(p)
     if en == &null || !en->is_adt {
         return usize::MAX
     }
@@ -1522,7 +1535,7 @@ pub fn decl_pack_set_at(d: unsafe *Decl) -> usize {
 /// inside type formation.
 pub class PackSetOrder {
     fn PackSetOrder(self) { }
-    virtual fn order(self, d: unsafe *Decl, args: unsafe *[unsafe *Type]) { }
+    virtual fn order(self, d: *Decl, args: unsafe *[unsafe *Type]) { }
 }
 
 /// `R<i32, string, string>` IS `R<i32, string>` when R's pack is expanded
@@ -1531,7 +1544,7 @@ pub class PackSetOrder {
 /// formed (CanonicalTypes::record, InstantiationRegistry) and every reader
 /// after it sees one list: the instance's args, the expansions' tags, C++'s template
 /// arguments. `d` is the primary or an instance of it.
-pub fn decl_dedup_pack_args(d:    unsafe *Decl,
+pub fn decl_dedup_pack_args(d:    *Decl?,
                             args: unsafe *[unsafe *Type],
                             ord:  unsafe *PackSetOrder = &null) {
     if d == &null || args == &null {
@@ -1577,7 +1590,7 @@ pub fn decl_dedup_pack_args(d:    unsafe *Decl,
 
 /// The `impl` list a class, struct or union declares; empty for every
 /// other kind (an extension's is ExtensionDecl::implements).
-pub fn decl_implements(d: unsafe *Decl) -> FrozenList<Declarations::InheritEdge> {
+pub fn decl_implements(d: *Decl?) -> FrozenList<Declarations::InheritEdge> {
     if d == &null {
         return create_empty_frozen_list<Declarations::InheritEdge>()
     }
@@ -1598,7 +1611,7 @@ pub fn decl_implements(d: unsafe *Decl) -> FrozenList<Declarations::InheritEdge>
 }
 
 /// `derives_list`: the kinds with nominal bases.
-pub fn decl_bases(d: unsafe *Decl) -> FrozenList<Declarations::InheritEdge> {
+pub fn decl_bases(d: *Decl?) -> FrozenList<Declarations::InheritEdge> {
     if d == &null {
         return create_empty_frozen_list<Declarations::InheritEdge>()
     }
@@ -1618,7 +1631,7 @@ pub fn decl_bases(d: unsafe *Decl) -> FrozenList<Declarations::InheritEdge> {
 
 /// The extension `d` was written in, or null. Lexical: an extension
 /// member's C++ home and template parameters are its extension's.
-pub fn decl_extension_of(d: unsafe *Decl) -> unsafe *Declarations::ExtensionDecl {
+pub fn decl_extension_of(d: *Decl?) -> *Declarations::ExtensionDecl? {
     if d == &null || !isa<Declarations::FunctionDecl>(d) {
         return &null
     }
@@ -1628,7 +1641,7 @@ pub fn decl_extension_of(d: unsafe *Decl) -> unsafe *Declarations::ExtensionDecl
         return &null
     }
 
-    return dyn_cast<Declarations::ExtensionDecl>(lex->dc_owner)
+    return dyn_cast_if_present<Declarations::ExtensionDecl>(lex->dc_owner)
 }
 
 /// # Interface requirements
@@ -1641,12 +1654,12 @@ pub fn decl_extension_of(d: unsafe *Decl) -> unsafe *Declarations::ExtensionDecl
 /// interface that wrote it, so a requirement composed into a derived
 /// interface is still one. Names are interned per file and a method shares
 /// its interface's file, so the imms compare.
-pub fn decl_is_ctor_requirement(m: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn decl_is_ctor_requirement(m: *Declarations::FunctionDecl?) -> bool {
     if m == &null || m->is_operator || m->semantic_dc == &null {
         return false
     }
 
-    var unsafe *owner = (unwrap!(m->semantic_dc))->owner_decl()
+    var *owner? = (unwrap!(m->semantic_dc))->owner_decl()
     if owner == &null || !isa<Declarations::InterfaceDecl>(owner) {
         return false
     }
@@ -1665,12 +1678,12 @@ pub fn decl_is_ctor_requirement(m: unsafe *Declarations::FunctionDecl) -> bool {
 /// own: a builtin's own operator or an imported record's native `==`
 /// (ConformanceChecking::_native_implementation), a lifecycle slot, so
 /// EmitWitness spells the native operation instead of a forwarding call.
-pub fn decl_is_requirement(d: unsafe *Decl) -> bool {
+pub fn decl_is_requirement(d: *Decl?) -> bool {
     if d == &null || d->semantic_dc == &null {
         return false
     }
 
-    var unsafe *owner = (unwrap!(d->semantic_dc))->owner_decl()
+    var *owner? = (unwrap!(d->semantic_dc))->owner_decl()
     return owner != &null && isa<Declarations::InterfaceDecl>(owner)
 }
 
@@ -1681,26 +1694,26 @@ pub fn decl_is_requirement(d: unsafe *Decl) -> bool {
 /// unknown and it can be used through a pointer only. False for a header's
 /// record (clang owns completeness) and for an `ffi` forward declaration
 /// that names a header tag, which IS that tag.
-pub fn decl_only_forward(d: unsafe *Decl) -> bool {
+pub fn decl_only_forward(d: *Decl?) -> bool {
     if d == &null {
         return false
     }
 
-    var unsafe *p = decl_pattern(d)
+    var *p? = decl_pattern(d)
     if decl_is_imported(p) || decl_ffi_tag_target(p) != &null {
         return false
     }
 
-    if isa<Declarations::ClassDecl>(p) {
-        return !cast<Declarations::ClassDecl>(p)->has_definition()
+    if isa_and_present<Declarations::ClassDecl>(p) {
+        return !cast<Declarations::ClassDecl>(unwrap!(p))->has_definition()
     }
 
-    if isa<Declarations::StructDecl>(p) {
-        return !cast<Declarations::StructDecl>(p)->has_definition()
+    if isa_and_present<Declarations::StructDecl>(p) {
+        return !cast<Declarations::StructDecl>(unwrap!(p))->has_definition()
     }
 
-    if isa<Declarations::UnionDecl>(p) {
-        return !cast<Declarations::UnionDecl>(p)->has_definition()
+    if isa_and_present<Declarations::UnionDecl>(p) {
+        return !cast<Declarations::UnionDecl>(unwrap!(p))->has_definition()
     }
 
     return false
@@ -1708,7 +1721,7 @@ pub fn decl_only_forward(d: unsafe *Decl) -> bool {
 
 /// The C++ literal EvalIfLateFolding pinned an `eval` constant to
 /// (VariableDecl / FieldDecl::fold_pin), or "" when it pinned none.
-pub fn decl_fold_pin(d: unsafe *Decl) -> string {
+pub fn decl_fold_pin(d: *Decl?) -> string {
     if d == &null {
         return ""
     }
@@ -1717,12 +1730,12 @@ pub fn decl_fold_pin(d: unsafe *Decl) -> string {
     var neg      = false
     var mag: u64 = (0)
     if isa<Declarations::VariableDecl>(d) {
-        var unsafe *v = cast<Declarations::VariableDecl>(d)
+        var *v = cast<Declarations::VariableDecl>(d)
         k   = v->fold_pin
         neg = v->fold_pin_neg
         mag = v->fold_pin_mag
     } else if isa<Declarations::FieldDecl>(d) {
-        var unsafe *f = cast<Declarations::FieldDecl>(d)
+        var *f = cast<Declarations::FieldDecl>(d)
         k   = f->fold_pin
         neg = f->fold_pin_neg
         mag = f->fold_pin_mag
@@ -1770,7 +1783,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
 
         if isa<SubscriptExpr>(x) {
             var *sx = cast<SubscriptExpr>(x)
-            var unsafe *opf = dyn_cast<Declarations::FunctionDecl>(
+            var *opf? = dyn_cast_if_present<Declarations::FunctionDecl>(
                 sx->resolved_op,
             )
 
@@ -1826,7 +1839,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
                 return false
             }
 
-            var unsafe *fd = dyn_cast<Declarations::FieldDecl>(
+            var *fd? = dyn_cast_if_present<Declarations::FieldDecl>(
                 st->resolved_decl,
             )
 
@@ -1846,7 +1859,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
         return false
     }
 
-    var unsafe *d = cast<NamedIdentExpr>(x)->resolved_decl
+    var *d? = cast<NamedIdentExpr>(x)->resolved_decl
     if d == &null {
         return false
     }
@@ -1876,7 +1889,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
 /// `f`'s by-value parameters keep their C++ by-value type whatever their
 /// Kairo type: its C++ signature is not Kairo's to choose, or its frame
 /// outlives the call and must own what it was passed. A null `f` keeps.
-pub fn fn_keeps_value_params(f: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn fn_keeps_value_params(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null || f->is_implicit || f->is_imported() {
         return true
     }
@@ -1910,9 +1923,9 @@ pub fn fn_keeps_value_params(f: unsafe *Declarations::FunctionDecl) -> bool {
     }
 
     // The entry point's signature is the C runtime's.
-    if !f->is_method() && decl_name(unsafe (f as unsafe *Decl)) == entry_point_name() {
-        var        *dc? = f->semantic_dc
-        var unsafe *o   = if (dc != &null) => (dc->owner_decl()) else => &null
+    if !f->is_method() && decl_name(unsafe (f as *Decl)) == entry_point_name() {
+        var *dc? = f->semantic_dc
+        var *o?  = if (dc != &null) => (dc->owner_decl()) else => &null
         if o == &null || isa<Declarations::ModuleDecl>(o) {
             return true
         }
@@ -1930,15 +1943,15 @@ pub fn fn_keeps_value_params(f: unsafe *Declarations::FunctionDecl) -> bool {
 /// `::__kairo_param<T>` gives nothing to. A member an extension declares
 /// is a template of its own, instantiated where it is called. A parameter
 /// of a type that names no generic parameter is unaffected.
-pub fn fn_keeps_dependent_value_params(f: unsafe *Declarations::FunctionDecl) -> bool {
-    if f == &null || decl_extension_of(unsafe (f as unsafe *Decl)) != &null {
+pub fn fn_keeps_dependent_value_params(f: *Declarations::FunctionDecl?) -> bool {
+    if f == &null || decl_extension_of(unsafe (f as *Decl)) != &null {
         return false
     }
 
     var *dc?       = f->semantic_dc
     var depth: u32 = 0
     while dc != &null && depth < 64 && dc->is_type_scope() {
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o == &null {
             break
         }
@@ -1958,7 +1971,7 @@ pub fn fn_keeps_dependent_value_params(f: unsafe *Declarations::FunctionDecl) ->
 /// `fn <T> f(x: T)`, of `x: Box<T>`), as opposed to one of the record,
 /// extension or interface `f` is a member of. True for a dependent type
 /// this cannot take apart.
-pub fn type_names_param_of(t: unsafe *Type, f: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn type_names_param_of(t: unsafe *Type, f: *Declarations::FunctionDecl?) -> bool {
     if t == &null || f == &null {
         return false
     }
@@ -1970,19 +1983,19 @@ pub fn type_names_param_of(t: unsafe *Type, f: unsafe *Declarations::FunctionDec
 
     match c->kind {
         case TypeKind::GenericParamType {
-            var unsafe *o = cast<GenericParamType>(c)->owner
+            var *o? = cast<GenericParamType>(c)->owner
             if o == &null {
                 return true
             }
 
-            var unsafe *of = dyn_cast<Declarations::FunctionDecl>(o)
+            var *of? = dyn_cast<Declarations::FunctionDecl>(o)
             if of == &null {
                 return false
             }
 
             return of == f
                 || of->canonical_decl() == f->canonical_decl()
-                || decl_pattern(o) == decl_pattern(unsafe (f as unsafe *Decl))
+                || decl_pattern(o) == decl_pattern(unsafe (f as *Decl))
         } case TypeKind::QualifiedType {
             return type_names_param_of(cast<QualifiedType>(c)->inner, f)
         } case TypeKind::PointerType {
@@ -2038,8 +2051,7 @@ pub fn type_names_param_of(t: unsafe *Type, f: unsafe *Declarations::FunctionDec
 /// its body (fn_keeps_dependent_value_params).
 /// Codegen/Spell reads the type against the answer
 /// (Speller::value_param_form); MoveCheck follows the same parameters.
-pub fn value_param_rule(f: unsafe *Declarations::FunctionDecl,
-                        p: unsafe *Declarations::ParamDecl) -> u8 {
+pub fn value_param_rule(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> u8 {
     if p == &null || fn_keeps_value_params(f) {
         return 0
     }
@@ -2055,7 +2067,7 @@ pub fn value_param_rule(f: unsafe *Declarations::FunctionDecl,
 /// function, a member of a generic record or extension, a function local
 /// to one of those, or an `inline` function. Every other body is compiled
 /// once, into the object of the file that defines it.
-pub fn fn_body_in_dependents(f: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn fn_body_in_dependents(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null {
         return false
     }
@@ -2064,15 +2076,15 @@ pub fn fn_body_in_dependents(f: unsafe *Declarations::FunctionDecl) -> bool {
         return true
     }
 
-    var unsafe *ext = decl_extension_of(unsafe (f as unsafe *Decl))
-    if ext != &null && decl_generic_params(unsafe (ext as unsafe *Decl)).size() > 0 {
+    var *ext? = decl_extension_of(unsafe (f as *Decl))
+    if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
         return true
     }
 
     var *dc?       = f->semantic_dc
     var depth: u32 = 0
     while dc != &null && depth < 64 {
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         if o == &null {
             break
         }
@@ -2081,7 +2093,7 @@ pub fn fn_body_in_dependents(f: unsafe *Declarations::FunctionDecl) -> bool {
             return true
         }
 
-        var unsafe *of = dyn_cast<Declarations::FunctionDecl>(o)
+        var *of? = dyn_cast<Declarations::FunctionDecl>(o)
         if of != &null && of->is_inline() {
             return true
         }
@@ -2096,7 +2108,7 @@ pub fn fn_body_in_dependents(f: unsafe *Declarations::FunctionDecl) -> bool {
 /// `p` is passed by value with nothing that already makes it a reference:
 /// mode by value, not `self`, not `const` (a `const T&`, written or
 /// inferred), not a pack.
-pub fn param_is_plain_value(p: unsafe *Declarations::ParamDecl) -> bool {
+pub fn param_is_plain_value(p: *Declarations::ParamDecl?) -> bool {
     if p == &null || p->is_self || p->is_const || p->inferred_const || p->is_pack {
         return false
     }
@@ -2142,8 +2154,8 @@ pub fn type_may_be_destructive(t: unsafe *Type) -> bool {
                 return false
             }
 
-            var unsafe *pd = decl_pattern(r->decl)
-            return isa<Declarations::ClassDecl>(pd)
+            var *pd? = decl_pattern(r->decl)
+            return isa_and_present<Declarations::ClassDecl>(pd)
                 && !decl_is_imported(r->decl)
                 && !decl_is_imported(pd)
         } default {

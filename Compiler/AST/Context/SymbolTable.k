@@ -206,14 +206,14 @@ pub class DeclName {
 /// Redeclarable chain linking, and overload validation are N(a)'s
 /// job, nowhere else).
 pub class OverloadCell {
-    pub var first: unsafe *Decl   ///< first decl appended; non-null once the cell exists.
-    pub var rest:  [unsafe *Decl] ///< 2nd+ decls; empty in the common case.
+    pub var first: *Decl?  ///< first decl appended; non-null once the cell exists.
+    pub var rest:  [*Decl] ///< 2nd+ decls; empty in the common case.
 
     pub fn OverloadCell(self) {
         self.first = &null
     }
 
-    pub fn append(self, d: unsafe *Decl) {
+    pub fn append(self, d: *Decl) {
         if self.first == &null {
             self.first = d
             return
@@ -230,7 +230,7 @@ pub class OverloadCell {
         return 1 + self.rest.size()
     }
 
-    pub fn get(self, i: usize) -> unsafe *Decl {
+    pub fn get(self, i: usize) -> *Decl? {
         if i == 0 {
             return self.first
         }
@@ -288,7 +288,7 @@ pub class SymbolTable {
 
     /// # Population (parse-time only)
 
-    pub fn append(self, name: DeclName, d: unsafe *Decl) {
+    pub fn append(self, name: DeclName, d: *Decl?) {
         eval if defined!(DEBUG) {
             if self._frozen {
                 kairo::std::ice_fail(
@@ -306,10 +306,10 @@ pub class SymbolTable {
             *slot = self._ctx->alloc<OverloadCell>()
         }
 
-        (*slot)->append(d)
+        (*slot)->append(unwrap!(d))
     }
 
-    pub fn append_ident(self, imm: u32, d: unsafe *Decl) {
+    pub fn append_ident(self, imm: u32, d: *Decl) {
         self.append(DeclName::ident(imm), d)
     }
 

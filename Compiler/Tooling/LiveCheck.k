@@ -344,7 +344,7 @@ pub class LiveCheck {
                 continue
             }
 
-            if e->decl != &null && e->decl->is_prelude {
+            if e->decl != &null && unwrap!(e->decl)->is_prelude {
                 continue
             }
 

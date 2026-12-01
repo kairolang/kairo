@@ -40,7 +40,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -64,8 +66,8 @@ import Resolution::ModulePath::cxx_segment_of
 import Support::Ascii::is_ident_char
 
 extend Speller {
-    pub fn leaf(self, d: unsafe *Decl) -> string {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    pub fn leaf(self, d: *Decl?) -> string {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f != &null && f->is_operator {
             return self.operator_name(f)
         }
@@ -82,7 +84,7 @@ extend Speller {
         // different headers of one fill: reading the scope's table gave a
         // different identifier at that index (`Triple::UnknownVendor` came
         // out as `VendorType::mips64`). The range names the right table.
-        if isa<Declarations::EnumVariantDecl>(d)
+        if isa_and_present<Declarations::EnumVariantDecl>(d)
             && self._cg->ctx->sm != &null
             && t.range.is_valid() {
             nfid = self._cg->ctx->sm->get_fid(t.range)
@@ -105,8 +107,8 @@ extend Speller {
 
         var nm = self.tok_name(t, nfid)
         // An ADT's layout record IS the enum to C++, and takes its name.
-        var unsafe *lay   = dyn_cast<Declarations::StructDecl>(d)
-        var unsafe *named = d
+        var *lay?   = dyn_cast_if_present<Declarations::StructDecl>(d)
+        var *named? = d
         if lay != &null && lay->adt_of != &null {
             named = lay->adt_of
         }
@@ -136,13 +138,13 @@ extend Speller {
     /// A hoisted local's namespace-scope name (LowerTargets::local_decl),
     /// from the position of its own name: the same in every TU, since it is
     /// a fact about the source alone.
-    priv fn _local_leaf(self, d: unsafe *Decl, const nm: string) -> string {
-        var unsafe *r  = Speller::rep(d)
-        var        at  = DeclFacts::decl_name_tok(r).range.start
-        var        *sm = self._cg->ctx->sm
+    priv fn _local_leaf(self, d: *Decl?, const nm: string) -> string {
+        var *r? = Speller::rep(d)
+        var at  = DeclFacts::decl_name_tok(r).range.start
+        var *sm = self._cg->ctx->sm
         if sm == &null || !at.is_valid() {
             self._ice(
-                r->range,
+                unwrap!(r)->range,
                 "CXXSpell: a local declaration with no source position to name it by",
             )
         }
@@ -209,7 +211,7 @@ extend Speller {
     /// namespace and never in a header. A `main` is the program's wherever its
     /// file sits, because every input is a module. One in a `module foo
     /// { }` block is `foo::main`, an ordinary function.
-    fn is_main(self, d: unsafe *Decl) -> bool {
+    fn is_main(self, d: *Decl?) -> bool {
         if d == &null || !isa<Declarations::FunctionDecl>(d) {
             return false
         }
@@ -366,7 +368,7 @@ extend Speller {
     /// namespace and external linkage; nothing imports a pathless file, and
     /// two of them share a namespace only when their stems do, where their
     /// `pub` decls already collide.
-    static fn is_anon(d: unsafe *Decl) -> bool {
+    static fn is_anon(d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -389,7 +391,7 @@ extend Speller {
         }
 
         if tu != &null {
-            var unsafe *r = Speller::rep(d)
+            var *r? = Speller::rep(d)
             for var i: usize = 0; i < tu->cxx_escaping.size(); ++i {
                 if tu->cxx_escaping[i] == d || tu->cxx_escaping[i] == r {
                     return false
@@ -409,7 +411,7 @@ extend Speller {
     /// everything declared in one: it is emitted at namespace scope, so
     /// the walk stops at it as at a namespace. A local of one of its
     /// functions still meets that function's scope first.
-    static fn in_function_scope(d: unsafe *Decl) -> bool {
+    static fn in_function_scope(d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -454,7 +456,7 @@ extend Speller {
     /// function's locals (ClosureCaptures rejects that), so nothing it needs
     /// is lost by the move. A lowering's record (FinallyLowering's guard) is
     /// implicit and stays in the body.
-    static fn is_hoisted_local(d: unsafe *Decl) -> bool {
+    static fn is_hoisted_local(d: *Decl?) -> bool {
         if d == &null || d->is_implicit {
             return false
         }
@@ -481,14 +483,12 @@ extend Speller {
     /// the extension's parent (its scope struct lives in the enclosing
     /// module; owner_types supplies the struct), otherwise the decl's
     /// semantic scope.
-    prot fn _home_dc(self, d: unsafe *Decl) -> *DeclContext? {
+    prot fn _home_dc(self, d: *Decl) -> *DeclContext? {
         // A function specialization is declared in its primary's namespace
         // ([temp.expl.spec]), which is another module's when it was written
         // away from the primary.
         if Speller::is_fn_spec(d) {
-            var unsafe *prim = Speller::rep(
-                DeclFacts::decl_instantiated_from(d),
-            )
+            var *prim? = Speller::rep(DeclFacts::decl_instantiated_from(d))
 
             if prim != &null && prim->semantic_dc != &null {
                 return prim->semantic_dc
@@ -504,15 +504,15 @@ extend Speller {
     }
 
     /// Namespace segments (modules only) enclosing `d`, outermost first.
-    pub fn ns_segments(self, d: unsafe *Decl) -> [string] {
-        return self._ns_from(self._home_dc(d))
+    pub fn ns_segments(self, d: *Decl?) -> [string] {
+        return self._ns_from(self._home_dc(unwrap!(d)))
     }
 
     /// The namespace N of `x`'s scope struct: the scope its members are
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.
-    fn scope_ns(self, x: unsafe *Declarations::ExtensionDecl) -> [string] {
-        var *dc?                = Speller::dc_of(unsafe (x as unsafe *Decl))
+    fn scope_ns(self, x: *Declarations::ExtensionDecl) -> [string] {
+        var *dc?                = Speller::dc_of(unsafe (x as *Decl))
         var home: *DeclContext? = null
         if dc != &null {
             home = dc->dc_parent
@@ -530,7 +530,10 @@ extend Speller {
             }
 
             if dc->dc_kind == DeclContextKind::Module {
-                var unsafe *m = cast<Declarations::ModuleDecl>(dc->dc_owner)
+                var *m? = dyn_cast_if_present<Declarations::ModuleDecl>(
+                    dc->dc_owner,
+                )
+
                 if m != &null && !m->is_anonymous {
                     mods.push_back(self.tok_name(m->name, Speller::fid_of(m)))
                 }
@@ -574,7 +577,7 @@ extend Speller {
     /// `__kairo_ext_<X>__if__<paths>`: it is defined only in the
     /// translation units that use it, and the unconditional scope of the
     /// same target must be one text in all of them.
-    fn ext_scope_name(self, x: unsafe *Declarations::ExtensionDecl) -> string {
+    fn ext_scope_name(self, x: *Declarations::ExtensionDecl) -> string {
         var base = self._ext_scope_base(x)
         if x->gate != &null {
             return base + "__if__" + x->gate->scope
@@ -583,7 +586,7 @@ extend Speller {
         return base
     }
 
-    priv fn _ext_scope_base(self, x: unsafe *Declarations::ExtensionDecl) -> string {
+    priv fn _ext_scope_base(self, x: *Declarations::ExtensionDecl?) -> string {
         if x == &null || x->target == &null || x->target->canonical == &null {
             kairo::std::ice_fail(
                 "CXXSpell: extension with an unresolved target reached codegen",
@@ -621,7 +624,7 @@ extend Speller {
             )
         }
 
-        var unsafe *prim = Speller::rep(
+        var *prim? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
         )
 
@@ -686,8 +689,8 @@ extend Speller {
 
     /// Enclosing TYPE names for a nested decl, outermost first. An extension
     /// member's one owner is its scope struct.
-    pub fn owner_types(self, d: unsafe *Decl) -> [string] {
-        var unsafe *x = DeclFacts::decl_extension_of(d)
+    pub fn owner_types(self, d: *Decl?) -> [string] {
+        var *x? = DeclFacts::decl_extension_of(d)
         if x != &null {
             var one: [string]
             one.push(self.ext_scope_name(x))
@@ -695,7 +698,7 @@ extend Speller {
         }
 
         var rev  = llvm::SmallVector<string, 2>()
-        var *dc? = self._home_dc(d)
+        var *dc? = self._home_dc(unwrap!(d))
         while dc != &null && dc->is_type_scope() {
             if dc->dc_kind != DeclContextKind::Extension {
                 rev.push_back(self.leaf(Speller::rep(dc->dc_owner)))
@@ -735,22 +738,22 @@ extend Speller {
         return q
     }
 
-    pub fn qual_name(self, d: unsafe *Decl) -> string {
+    pub fn qual_name(self, d: *Decl?) -> string {
         if Speller::in_function_scope(d) {
             return self.leaf(d)
         }
 
-        var unsafe *r = Speller::rep(d)
+        var *r? = Speller::rep(d)
         if DeclFacts::decl_is_imported(r) {
             return DeclFacts::decl_cxx_spelling(r)
         }
 
         // A Kairo definition of a C++-declared function is called by
         // the C++ name, not under the module it is written in.
-        var unsafe *rf = dyn_cast<Declarations::FunctionDecl>(r)
+        var *rf? = dyn_cast_if_present<Declarations::FunctionDecl>(r)
         if rf != &null && Speller::defines_foreign(rf) {
             return DeclFacts::decl_cxx_spelling(
-                unsafe (rf->first_decl() as unsafe *Decl),
+                unsafe (rf->first_decl() as *Declarations::FunctionDecl),
             )
         }
 
@@ -760,10 +763,10 @@ extend Speller {
         // module (`::memory_order::std::memory_order::relaxed`), which names
         // nothing in C++. Its C++ name is its enum's scope: `E::b` is legal
         // C++11 for a scoped and an unscoped enum alike.
-        if isa<Declarations::EnumVariantDecl>(r) {
-            var *hdc? = self._home_dc(r)
+        if isa_and_present<Declarations::EnumVariantDecl>(r) {
+            var *hdc? = self._home_dc(unwrap!(r))
             if hdc != &null && hdc->is_type_scope() && hdc->owner_decl() != &null {
-                var unsafe *en = Speller::rep(hdc->owner_decl())
+                var *en? = Speller::rep(hdc->owner_decl())
                 if DeclFacts::decl_is_imported(en) {
                     return Speller::_unnamed_scope_cut(
                         DeclFacts::decl_cxx_spelling(en),
@@ -776,7 +779,7 @@ extend Speller {
         // `::ns::G::E::B` names the template without arguments, which C++
         // rejects. Spell the owner chain over its own parameters, as the
         // template body sees it (the same path a nested type takes).
-        if isa<Declarations::EnumVariantDecl>(r) {
+        if isa_and_present<Declarations::EnumVariantDecl>(r) {
             var gq = self._generic_owner_qual(r)
             if gq.size() > 0 {
                 return gq + "::" + self.leaf(r)

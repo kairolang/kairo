@@ -103,7 +103,13 @@ import std::c_char
 
 fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
     if cat == CAT_DECL {
-        return unsafe (decl_alloc(ar) as unsafe *void)
+        var *d? = decl_alloc(ar)
+        if d == null {
+            return &null
+        }
+
+        var nd: *Decl = d
+        return unsafe (nd as unsafe *void)
     }
 
     if cat == CAT_EXPR {
@@ -139,7 +145,7 @@ fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
 
 fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     if cat == CAT_DECL {
-        decl_io(ar, unsafe (p as unsafe *Decl))
+        decl_io(ar, unsafe ((p as unsafe *Decl) as *Decl))
     } else if cat == CAT_EXPR {
         expr_io(ar, unsafe (p as unsafe *Expr as *Expr))
     } else if cat == CAT_STMT {
@@ -151,7 +157,7 @@ fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     }
 }
 
-fn hook_dc(d: unsafe *Decl) -> *DeclContext? {
+fn hook_dc(d: *Decl) -> *DeclContext? {
     return decl_dc(d)
 }
 
@@ -274,7 +280,7 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
 
             ar->en<TopLevelKind>(&kind)
             if kind == TopLevelKind::Decl {
-                var d: unsafe *Decl = &null
+                var d: *Decl? = null
                 if !ar->reading() {
                     d = prog->items.get(i)->as_decl()
                 }
@@ -319,7 +325,7 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
             "TranslationUnit::import_overlay",
         )
 
-        ar->sema_null<Decl>(tu->cxx_module, "TranslationUnit::cxx_module")
+        ar->sema_none<Decl>(tu->cxx_module, "TranslationUnit::cxx_module")
         ar->sema_false(tu->is_foreign, "TranslationUnit::is_foreign")
         ar->sema_false(tu->has_eval_string, "TranslationUnit::has_eval_string")
         ar->sema_false(tu->no_extensions, "TranslationUnit::no_extensions")

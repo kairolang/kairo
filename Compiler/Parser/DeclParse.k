@@ -388,7 +388,7 @@ pub class <T: type> DeclParse {
     /// PendingAnnotations buffer, parses the core decl, then stamps
     /// annotations + visibility onto it. Returns null at EOF or when
     /// the lead token cannot begin a decl.
-    fn parse_decl(self, allow_closure_fallback: bool = false) -> unsafe *Decl {
+    fn parse_decl(self, allow_closure_fallback: bool = false) -> *Decl? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -400,7 +400,7 @@ pub class <T: type> DeclParse {
             return &null
         }
 
-        var unsafe *d = self._dispatch_decl(allow_closure_fallback)
+        var *d? = self._dispatch_decl(allow_closure_fallback)
         if d != &null {
             if !isa<Declarations::VisibilityGroupDecl>(d) {
                 self.dyn()->apply_annotations_to_decl(d, &annot)
@@ -422,7 +422,7 @@ pub class <T: type> DeclParse {
         var t = ASTTentativeGuard(self.dyn())
         self.dyn()->advance(T::SkipNL::After) // past `fn`
         if self.dyn()->check(TokenKind::OpLess) {
-            var gp: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+            var gp: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
             self._parse_generic_params(&gp) // allocates; acceptable, discarded
         }
 
@@ -459,7 +459,7 @@ pub class <T: type> DeclParse {
     /// final/static) are consumed here into a small modifier set that
     /// is threaded into the function/type productions. Anything not a
     /// decl lead-in returns null (caller's problem).
-    priv fn _dispatch_decl(self, allow_closure_fallback: bool = false) -> unsafe *Decl {
+    priv fn _dispatch_decl(self, allow_closure_fallback: bool = false) -> *Decl? {
         var cur_ptr = self.dyn()->current_ptr()
         if cur_ptr == &null {
             return &null
@@ -500,7 +500,7 @@ pub class <T: type> DeclParse {
             } case TokenKind::KwEnum {
                 return self._parse_enum()
             } case TokenKind::KwInterface {
-                var unsafe *iface = self._parse_interface()
+                var *iface = self._parse_interface()
                 // `virtual interface`: the lead `virtual` is the interface's.
                 if lead.abi == Declarations::AbiKind::Virtual
                     && iface != &null
@@ -561,7 +561,10 @@ pub class <T: type> DeclParse {
                 "expected a declaration after modifiers",
             ).first(r)->emit()
             self._sync_decl(Self::DeclSyncCtx::TopLevel)
-            return unsafe (Declarations::FunctionDecl::create_error(self.dyn()->ctx, r) as unsafe *Decl)
+            return unsafe (Declarations::FunctionDecl::create_error(
+                self.dyn()->ctx,
+                r,
+            ) as *Decl)
         }
 
         return &null
@@ -754,7 +757,7 @@ pub class <T: type> DeclParse {
 
     /// a visibility group's head, the keyword and its `{`, as the
     /// group node; the members are the caller's.
-    priv fn _open_vis_group(self) -> unsafe *Declarations::VisibilityGroupDecl {
+    priv fn _open_vis_group(self) -> *Declarations::VisibilityGroupDecl {
         var start = self._cur_range()
         var vis   = VisibilityKind::Public
         if self.dyn()->check(TokenKind::KwPriv) {
@@ -775,9 +778,9 @@ pub class <T: type> DeclParse {
     /// a visibility group's `}` (S051E when it is missing) and its
     /// members; `start` is the group keyword's range.
     priv fn _close_vis_group(self,
-                             vg:      unsafe *Declarations::VisibilityGroupDecl,
+                             vg:      *Declarations::VisibilityGroupDecl,
                              start:   SourceRange,
-                             members: unsafe *llvm::SmallVector<unsafe *Decl, 8>) {
+                             members: unsafe *llvm::SmallVector<*Decl, 8>) {
         if self.dyn()->check(TokenKind::OpRBrace) {
             self.dyn()->advance(T::SkipNL::Before)
         } else {
@@ -803,12 +806,12 @@ pub class <T: type> DeclParse {
     /// visibility). attributes/doc-comments on the GROUP itself are
     /// rejected by parse_decl (see annotation check there); members
     /// carry their own annotations normally.
-    priv fn _parse_visibility_group(self) -> unsafe *Decl {
+    priv fn _parse_visibility_group(self) -> *Decl {
         var start    = self._cur_range()
-        var vg       = self._open_vis_group()
+        var *vg      = self._open_vis_group()
         var vis_kind = (vg->group_visibility as VisibilityKind)
 
-        var members: llvm::SmallVector<unsafe *Decl, 8>
+        var members: llvm::SmallVector<*Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -817,7 +820,7 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            var unsafe *d = self.parse_decl()
+            var *d? = self.parse_decl()
             if d == &null {
                 break
             }
@@ -852,16 +855,16 @@ pub class <T: type> DeclParse {
         self,
         owner:              *DeclContext,
         owner_name:         Token,
-        @inout fields_out:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
-        @inout methods_out: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
+        @inout fields_out:  llvm::SmallVector<*Declarations::FieldDecl, 8>,
+        @inout methods_out: llvm::SmallVector<*Declarations::FunctionDecl, 8>,
         allow_methods:      bool,
         field_idx:          unsafe *u32,
     ) {
         var start    = self._cur_range()
-        var vg       = self._open_vis_group()
+        var *vg      = self._open_vis_group()
         var vis_kind = (vg->group_visibility as VisibilityKind)
 
-        var members: llvm::SmallVector<unsafe *Decl, 8>
+        var members: llvm::SmallVector<*Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -907,9 +910,9 @@ pub class <T: type> DeclParse {
                     continue
                 }
 
-                var unsafe *m = self._parse_function(unsafe &lead)
+                var *m = self._parse_function(unsafe &lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
-                    var unsafe *fm = cast<Declarations::FunctionDecl>(m)
+                    var *fm = cast<Declarations::FunctionDecl>(m)
                     // struct/union bodies: constructors and operators only.
                     if !allow_methods && !fm->is_operator && !self._is_ctor_of(fm, owner_name) {
                         self.dyn()->diag->report(DiagID::S048E, mr.start,
@@ -927,13 +930,13 @@ pub class <T: type> DeclParse {
                     }
 
                     self.dyn()->apply_annotations_to_decl(
-                        unsafe (fm as unsafe *Decl),
+                        unsafe (fm as *Decl),
                         unsafe &m_annot,
                     )
 
                     fm->set_visibility(vis_kind, start)
                     methods_out.push_back(fm)
-                    members.push_back(unsafe (fm as unsafe *Decl))
+                    members.push_back(unsafe (fm as *Decl))
                 }
 
                 continue
@@ -947,16 +950,16 @@ pub class <T: type> DeclParse {
                 || k == TokenKind::KwMutable
 
             if is_field_lead {
-                var unsafe *f = self._parse_field(*field_idx)
-                if !is_recovery(unsafe (f as unsafe *Decl)) {
+                var *f = self._parse_field(*field_idx)
+                if !is_recovery(unsafe (f as *Decl)) {
                     self.dyn()->apply_annotations_to_decl(
-                        unsafe (f as unsafe *Decl),
+                        unsafe (f as *Decl),
                         unsafe &m_annot,
                     )
 
                     f->set_visibility(vis_kind, start)
                     fields_out.push_back(f)
-                    members.push_back(unsafe (f as unsafe *Decl))
+                    members.push_back(unsafe (f as *Decl))
                     *field_idx += 1
                 } else {
                     self._sync_decl_progress(Self::DeclSyncCtx::TypeBody)
@@ -966,7 +969,7 @@ pub class <T: type> DeclParse {
             }
 
             // nested types etc.
-            var unsafe *nested = self._dispatch_decl()
+            var *nested? = self._dispatch_decl()
             if nested != &null {
                 self.dyn()->apply_annotations_to_decl(nested, unsafe &m_annot)
                 nested->set_visibility(vis_kind, start)
@@ -979,7 +982,7 @@ pub class <T: type> DeclParse {
         }
 
         self._close_vis_group(vg, start, unsafe &members)
-        owner->add_decl(unsafe (vg as unsafe *Decl))
+        owner->add_decl(unsafe (vg as *Decl))
     }
 
     //  Generic parameter list  <T, T impl Foo, const N: i32, ...T>
@@ -1011,7 +1014,7 @@ pub class <T: type> DeclParse {
     /// true if recovery was entered while parsing type params.
     priv fn _parse_generic_or_spec_intro(
         self,
-        out:   unsafe *llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
+        out:   unsafe *llvm::SmallVector<*Declarations::GenericParamDecl, 2>,
         intro: *Declarations::SpecKind,
     ) -> bool {
         *intro = Declarations::SpecKind::None
@@ -1206,7 +1209,7 @@ pub class <T: type> DeclParse {
     priv fn _classify_record_spec(
         self,
         spec_args: unsafe *llvm::SmallVector<unsafe *Type, 4>,
-        gparams:   unsafe *llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
+        gparams:   unsafe *llvm::SmallVector<*Declarations::GenericParamDecl, 2>,
     ) -> Declarations::SpecKind {
         var k = self._classify_spec(&*spec_args, !gparams->empty())
         if k != Declarations::SpecKind::Primary {
@@ -1224,8 +1227,8 @@ pub class <T: type> DeclParse {
                 return k
             }
 
-            var        arg = self.dyn()->ctx->get_spelling(seg->name->name)
-            var unsafe *gp = (*gparams)[i]
+            var arg = self.dyn()->ctx->get_spelling(seg->name->name)
+            var *gp = (*gparams)[i]
             if gp == &null {
                 return k
             }
@@ -1270,10 +1273,8 @@ pub class <T: type> DeclParse {
     ///
     /// precondition: current token is `<` (caller checked). On a
     /// malformed list, recovers to `>` and returns what parsed.
-    priv fn _parse_generic_params(
-        self,
-        @inout out: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>,
-    ) -> bool {
+    priv fn _parse_generic_params(self,
+                                  @inout out: llvm::SmallVector<*Declarations::GenericParamDecl, 2>) -> bool {
         if !self.dyn()->check(TokenKind::OpLess) {
             return false
         }
@@ -1301,7 +1302,7 @@ pub class <T: type> DeclParse {
 
         var idx: u32 = 0
         while !self.dyn()->is_eof() {
-            var unsafe *gp = self._parse_one_generic_param(idx)
+            var *gp? = self._parse_one_generic_param(idx)
             if gp == &null {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 // honor a pending close-angle during recovery too
@@ -1376,7 +1377,7 @@ pub class <T: type> DeclParse {
     }
 
     /// parses a single generic parameter.
-    priv fn _parse_one_generic_param(self, idx: u32) -> unsafe *Declarations::GenericParamDecl {
+    priv fn _parse_one_generic_param(self, idx: u32) -> *Declarations::GenericParamDecl? {
         self.dyn()->_reject_mode_binding() // `<@move T>`: a generic param is not passed.
         var start = self._cur_range()
 
@@ -1886,7 +1887,7 @@ pub class <T: type> DeclParse {
         b.emit()
     }
 
-    priv fn _parse_function(self, lead: unsafe *Self::LeadMods) -> unsafe *Decl {
+    priv fn _parse_function(self, lead: unsafe *Self::LeadMods) -> *Decl {
         var start = if (lead->any) => (lead->range) else => self._cur_range()
 
         if !self.dyn()->enter_depth() {
@@ -1941,7 +1942,7 @@ pub class <T: type> DeclParse {
         //   `fn <T> name(...)`  -> type params
         //   `fn <> name<i32>()` -> specialization marker (#68)
         var fn_intro: Declarations::SpecKind = Declarations::SpecKind::None
-        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         self._parse_generic_or_spec_intro(unsafe &gparams, &fn_intro)
         var has_generics = !gparams.empty()
         fd->generic_params.from_buf(
@@ -2147,7 +2148,7 @@ pub class <T: type> DeclParse {
             self.dyn()->_index_skip_stmt()
             fd->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
-            return unsafe (fd as unsafe *Decl)
+            return fd
         }
 
         // parameter list
@@ -2169,7 +2170,7 @@ pub class <T: type> DeclParse {
             ))
         }
 
-        var params: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
+        var params: llvm::SmallVector<*Declarations::ParamDecl, 4>
         self._parse_param_list(&params)
         fd->params.from_buf(params.data(), params.size(), self.dyn()->ctx)
         // The list's `)`, where a fix-it inserts a ` panic` specifier.
@@ -2191,7 +2192,7 @@ pub class <T: type> DeclParse {
         // name: every positional argument from the pack onward belongs to it.
         var seen_pack = false
         for var i: usize = 0; i < fd->params.size(); ++i {
-            var unsafe *p = fd->params[i]
+            var *p = fd->params[i]
             if p == &null {
                 continue
             }
@@ -2325,7 +2326,7 @@ pub class <T: type> DeclParse {
         fd->range = start | self.dyn()->prev().range
         self.dyn()->exit_scope()
         self.dyn()->exit_depth()
-        return unsafe (fd as unsafe *Decl)
+        return fd
     }
 
     /// parses the `Class::` (or `Class::Inner::`) qualifier path of an
@@ -2394,7 +2395,7 @@ pub class <T: type> DeclParse {
     /// ### Returns
     /// true if a trailing variadic pack `...name: T` was seen.
     priv fn _parse_param_list(self,
-                              @inout out: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>) -> bool {
+                              @inout out: llvm::SmallVector<*Declarations::ParamDecl, 4>) -> bool {
         var lparen_tok = self.dyn()->current() // kept whole: expansion-aware diags below need the token, not just the range
         var lparen     = lparen_tok.range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
@@ -3083,7 +3084,7 @@ pub class <T: type> DeclParse {
         var c_range = self._cur_range()
         self.dyn()->advance() // consume `const`
 
-        var recv: unsafe *Declarations::ParamDecl = &null
+        var recv: *Declarations::ParamDecl? = null
         for var i: usize = 0; i < fd->params.size(); ++i {
             if fd->params[i]->is_self {
                 recv = fd->params[i]
@@ -3268,9 +3269,7 @@ pub class <T: type> DeclParse {
             fd->body_block = block
             var errs = self.dyn()->diag->error_count() - errs0
             if watch && errs > 0 && self.dyn()->closes_lexically(open) {
-                self.dyn()->tu->recovered_bodies.push(
-                    unsafe (fd as unsafe *Decl),
-                )
+                self.dyn()->tu->recovered_bodies.push(unsafe (fd as *Decl))
 
                 self.dyn()->tu->recovered_errors += errs
             }
@@ -3419,7 +3418,7 @@ pub class <T: type> DeclParse {
     /// **Note:** destructuring (`var (a, b) = ...`) is handled by StmtParse at
     /// statement scope; this path is for plain single-name bindings,
     /// including the C-style for-loop init and namespace/local decls.
-    priv fn _parse_var_decl(self) -> unsafe *Decl {
+    priv fn _parse_var_decl(self) -> *Decl {
         var start = self._cur_range()
 
         var head    = self._parse_storage_head()
@@ -3612,7 +3611,7 @@ pub class <T: type> DeclParse {
     ///
     /// fields require an explicit type (no inference at member scope)
     /// except where a default initializer is present; sema enforces.
-    priv fn _parse_field(self, idx: u32) -> unsafe *Declarations::FieldDecl {
+    priv fn _parse_field(self, idx: u32) -> *Declarations::FieldDecl {
         var start = self._cur_range()
 
         var is_mutable = false
@@ -4170,7 +4169,7 @@ pub class <T: type> DeclParse {
 
             var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
             if self._starts_decl_here(k) {
-                var unsafe *d = self.parse_decl()
+                var *d? = self.parse_decl()
                 if d == &null {
                     self.dyn()->_index_skip_stmt()
                 } else {
@@ -4218,7 +4217,7 @@ pub class <T: type> DeclParse {
     /// identifiers are interned per file, so the enclosing type's name
     /// and a ctor's name share an imm - the same test the symbol
     /// indexer uses to key a decl as DeclName::ctor().
-    priv fn _is_ctor_of(self, fd: unsafe *Declarations::FunctionDecl, owner_name: Token) -> bool {
+    priv fn _is_ctor_of(self, fd: *Declarations::FunctionDecl, owner_name: Token) -> bool {
         if fd->is_operator {
             return false
         }
@@ -4240,8 +4239,8 @@ pub class <T: type> DeclParse {
         self,
         owner:         *DeclContext,
         owner_name:    Token,
-        fields_out:    unsafe *llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>,
-        methods_out:   unsafe *llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>,
+        fields_out:    unsafe *llvm::SmallVector<*Declarations::FieldDecl, 8>,
+        methods_out:   unsafe *llvm::SmallVector<*Declarations::FunctionDecl, 8>,
         allow_methods: bool,
     ) -> bool {
         if self.dyn()->is_eof() {
@@ -4335,7 +4334,7 @@ pub class <T: type> DeclParse {
             if k == TokenKind::KwEval
                 && (self.dyn()->check_peek(TokenKind::KwIf)
                     || self.dyn()->check_peek(TokenKind::KwFor)) {
-                var unsafe *ev = self._parse_eval_stmt_decl()
+                var *ev = self._parse_eval_stmt_decl()
                 if ev != &null {
                     self.dyn()->apply_annotations_to_decl(ev, unsafe &m_annot)
                     owner->add_decl(ev)
@@ -4356,11 +4355,11 @@ pub class <T: type> DeclParse {
             if is_method_lead && allow_methods {
                 var lead = self._consume_leading_modifiers(false)
                 if self.dyn()->check(TokenKind::KwFn) {
-                    var unsafe *m = self._parse_function(unsafe &lead)
+                    var *m = self._parse_function(unsafe &lead)
                     if m != &null && isa<Declarations::FunctionDecl>(m) {
-                        var unsafe *fm = cast<Declarations::FunctionDecl>(m)
+                        var *fm = cast<Declarations::FunctionDecl>(m)
                         self.dyn()->apply_annotations_to_decl(
-                            unsafe (fm as unsafe *Decl),
+                            unsafe (fm as *Decl),
                             unsafe &m_annot,
                         )
 
@@ -4385,14 +4384,14 @@ pub class <T: type> DeclParse {
             // desync the body and turn one bad member into a cascade - and only
             // the named-function case is rejected, for exactly one diagnostic.
             if is_method_lead {
-                var        mr   = self._cur_range()
-                var        lead = self._consume_leading_modifiers(false)
-                var unsafe *m   = self._parse_function(unsafe &lead)
+                var mr   = self._cur_range()
+                var lead = self._consume_leading_modifiers(false)
+                var *m   = self._parse_function(unsafe &lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
-                    var unsafe *fm = cast<Declarations::FunctionDecl>(m)
+                    var *fm = cast<Declarations::FunctionDecl>(m)
                     if fm->is_operator || self._is_ctor_of(fm, owner_name) {
                         self.dyn()->apply_annotations_to_decl(
-                            unsafe (fm as unsafe *Decl),
+                            unsafe (fm as *Decl),
                             unsafe &m_annot,
                         )
 
@@ -4422,7 +4421,7 @@ pub class <T: type> DeclParse {
                 || k == TokenKind::KwUnion
                 || k == TokenKind::KwInterface
                 || k == TokenKind::KwType {
-                var unsafe *nested = self._dispatch_decl()
+                var *nested? = self._dispatch_decl()
                 if nested != &null {
                     self.dyn()->apply_annotations_to_decl(
                         nested,
@@ -4444,10 +4443,10 @@ pub class <T: type> DeclParse {
                 || k == TokenKind::KwMutable
 
             if is_field_lead {
-                var unsafe *f = self._parse_field(field_idx)
-                if !is_recovery(unsafe (f as unsafe *Decl)) {
+                var *f = self._parse_field(field_idx)
+                if !is_recovery(unsafe (f as *Decl)) {
                     self.dyn()->apply_annotations_to_decl(
-                        unsafe (f as unsafe *Decl),
+                        unsafe (f as *Decl),
                         unsafe &m_annot,
                     )
 
@@ -4501,14 +4500,14 @@ pub class <T: type> DeclParse {
     /// three record kinds it built. Each kind derives its own mixin
     /// instantiations, so no base pointer reaches them.
     struct RecordSlots {
-        var generic_params: unsafe *FrozenList<unsafe *Declarations::GenericParamDecl> = &null
-        var spec_args:      unsafe *FrozenList<unsafe *Type>                           = &null
-        var spec_kind:      unsafe *Declarations::SpecKind                             = &null
-        var implements:     unsafe *FrozenList<Declarations::InheritEdge>              = &null
+        var generic_params: unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
+        var spec_args:      unsafe *FrozenList<unsafe *Type>                    = &null
+        var spec_kind:      unsafe *Declarations::SpecKind                      = &null
+        var implements:     unsafe *FrozenList<Declarations::InheritEdge>       = &null
         var requires_clause: unsafe *(*Expr?) = &null
-        var fields:  unsafe *FrozenList<unsafe *Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<unsafe *Declarations::FunctionDecl> = &null
-        var dc:      *DeclContext?                                          = null
+        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
+        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        var dc:      *DeclContext?                                   = null
     }
 
     /// the record keyword's word, as diagnostics spell it.
@@ -4524,7 +4523,7 @@ pub class <T: type> DeclParse {
         return "union"
     }
 
-    priv fn _record_error(self, kw: TokenKind, range: SourceRange) -> unsafe *Decl {
+    priv fn _record_error(self, kw: TokenKind, range: SourceRange) -> *Decl {
         if kw == TokenKind::KwClass {
             return Declarations::ClassDecl::create_error(self.dyn()->ctx, range)
         }
@@ -4545,7 +4544,7 @@ pub class <T: type> DeclParse {
                            kw:    TokenKind,
                            start: SourceRange,
                            name:  Token,
-                           slots: unsafe *Self::RecordSlots) -> unsafe *Decl {
+                           slots: unsafe *Self::RecordSlots) -> *Decl {
         var parent: *DeclContext? = self.dyn()->scope.current_dc()
         if kw == TokenKind::KwClass {
             var unsafe *cd = Declarations::ClassDecl::create(
@@ -4563,7 +4562,7 @@ pub class <T: type> DeclParse {
             slots->fields          = unsafe &cd->fields
             slots->methods         = unsafe &cd->methods
             slots->dc              = cd
-            return unsafe (cd as unsafe *Decl)
+            return unsafe (cd as *Decl)
         }
 
         if kw == TokenKind::KwStruct {
@@ -4582,7 +4581,7 @@ pub class <T: type> DeclParse {
             slots->fields          = unsafe &sd->fields
             slots->methods         = unsafe &sd->methods
             slots->dc              = sd
-            return unsafe (sd as unsafe *Decl)
+            return unsafe (sd as *Decl)
         }
 
         var unsafe *ud = Declarations::UnionDecl::create(
@@ -4600,10 +4599,10 @@ pub class <T: type> DeclParse {
         slots->fields          = unsafe &ud->fields
         slots->methods         = unsafe &ud->methods
         slots->dc              = ud
-        return unsafe (ud as unsafe *Decl)
+        return unsafe (ud as *Decl)
     }
 
-    priv fn _mark_record_definition(self, d: unsafe *Decl) {
+    priv fn _mark_record_definition(self, d: *Decl) {
         if isa<Declarations::ClassDecl>(d) {
             cast<Declarations::ClassDecl>(d)->mark_definition()
         } else if isa<Declarations::StructDecl>(d) {
@@ -4625,7 +4624,7 @@ pub class <T: type> DeclParse {
     /// (ImportResolution::_bind_ffi_forwards keys on the ffi linkage, not on
     /// the missing body). A struct or union body admits constructors and
     /// operators but no named method; only a class reads lead modifiers.
-    priv fn _parse_record(self, kw: TokenKind, lead: unsafe *Self::LeadMods) -> unsafe *Decl {
+    priv fn _parse_record(self, kw: TokenKind, lead: unsafe *Self::LeadMods) -> *Decl {
         var is_class = kw == TokenKind::KwClass
         var start = if (is_class && lead->any) => (lead->range) else => self._cur_range()
 
@@ -4640,7 +4639,7 @@ pub class <T: type> DeclParse {
         //   `class <> Box<T>`   -> primary via specialization form (#68)
         //   `class <> Box<i32>` -> explicit specialization
         //   `class <> Box<[T]>` -> partial specialization
-        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var intro: Declarations::SpecKind = Declarations::SpecKind::None
         self._parse_generic_or_spec_intro(unsafe &gparams, &intro)
         var has_generics = !gparams.empty()
@@ -4751,8 +4750,8 @@ pub class <T: type> DeclParse {
         if self.dyn()->check(TokenKind::OpLBrace) {
             var body_dc: *DeclContext = unwrap!(slots.dc)
             self.dyn()->enter_scope(ScopeKind::Block, body_dc)
-            var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8>
-            var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
+            var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8>
+            var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
             self._parse_member_body(body_dc, name, &fields, &methods, is_class)
             slots.fields->from_buf(
                 fields.data(),
@@ -4783,9 +4782,9 @@ pub class <T: type> DeclParse {
     /// abstract (a bodyless method that is not virtual stays a
     /// declaration). FnBodyKind::Virtual is what every later stage
     /// reads: TypeUtil's polymorphism, ClassLifecycle, the `= 0`.
-    priv fn _mark_abstract(self, cd: unsafe *Declarations::ClassDecl) {
+    priv fn _mark_abstract(self, cd: *Declarations::ClassDecl) {
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m->abi == Declarations::AbiKind::Virtual
                 && m->body_kind == Declarations::FnBodyKind::None {
                 m->body_kind = Declarations::FnBodyKind::Virtual
@@ -4802,7 +4801,7 @@ pub class <T: type> DeclParse {
     /// parses an interface declaration.
     /// Grammar:  'interface' generics? name (derives ...)? '{' sig* '}'
     /// sig := method/operator/ctor/static signature (no body)
-    priv fn _parse_interface(self) -> unsafe *Decl {
+    priv fn _parse_interface(self) -> *Decl {
         var start = self._cur_range()
 
         if !self.dyn()->enter_depth() {
@@ -4814,8 +4813,8 @@ pub class <T: type> DeclParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `interface`
 
-        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                              = false
+        var gparams:     llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        var has_generics                                                       = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -4861,7 +4860,7 @@ pub class <T: type> DeclParse {
 
             id->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
-            return unsafe (id as unsafe *Decl)
+            return id
         }
 
         // interface composition via `derives <expr>`. `impl` is accepted for
@@ -4906,8 +4905,8 @@ pub class <T: type> DeclParse {
         // accepts a body for recovery via _parse_member_body's method path,
         // which yields FunctionDecls with body_kind set sema rejects bodies).
         self.dyn()->enter_scope(ScopeKind::Block, id)
-        var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8> // sema rejects fields in interfaces
-        var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>
+        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // sema rejects fields in interfaces
+        var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(id, name, &fields, &methods, true)
         id->methods.from_buf(methods.data(), methods.size(), self.dyn()->ctx)
 
@@ -4915,14 +4914,14 @@ pub class <T: type> DeclParse {
         id->range = start | self.dyn()->prev().range
         self.dyn()->exit_scope()
         self.dyn()->exit_depth()
-        return unsafe (id as unsafe *Decl)
+        return id
     }
 
     //  Extension
 
     /// parses an extension declaration.
     /// Grammar:  'extend' generics? type (impl ...)? '{' (method|static)* '}'
-    priv fn _parse_extension(self) -> unsafe *Decl {
+    priv fn _parse_extension(self) -> *Decl {
         var start = self._cur_range()
 
         if !self.dyn()->enter_depth() {
@@ -4939,7 +4938,7 @@ pub class <T: type> DeclParse {
         // those, the specialization arguments live in the *target type*
         // (`Foo<bool>`) rather than after a name, so there is no separate
         // _parse_spec_args step here.
-        var gparams: llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
+        var gparams: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var ext_intro: Declarations::SpecKind = Declarations::SpecKind::None
         self._parse_generic_or_spec_intro(unsafe &gparams, &ext_intro)
         var has_generics = !gparams.empty()
@@ -4999,8 +4998,8 @@ pub class <T: type> DeclParse {
         }
 
         self.dyn()->enter_scope(ScopeKind::Block, ed)
-        var fields:  llvm::SmallVector<unsafe *Declarations::FieldDecl, 8> // not valid in extends; sema rejects
-        var methods: llvm::SmallVector<unsafe *Declarations::FunctionDecl, 8>
+        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // not valid in extends; sema rejects
+        var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(
             unsafe ((ed as unsafe *DeclContext) as *DeclContext),
             Token(),
@@ -5014,7 +5013,7 @@ pub class <T: type> DeclParse {
         ed->range = start | self.dyn()->prev().range
         self.dyn()->exit_scope()
         self.dyn()->exit_depth()
-        return unsafe (ed as unsafe *Decl)
+        return ed
     }
 
     //  Enum
@@ -5023,17 +5022,20 @@ pub class <T: type> DeclParse {
     /// Grammar:  'enum' generics? name ('derives' int_type)? ('requires' expr)? '{' variant* '}'
     /// variant := name ('=' const_expr)?                  (plain)
     ///      | name '{' field (',' field)* '}'         (ADT payload)
-    priv fn _parse_enum(self) -> unsafe *Decl {
+    priv fn _parse_enum(self) -> *Decl {
         var start = self._cur_range()
 
         if !self.dyn()->enter_depth() {
-            return unsafe (Declarations::EnumDecl::create_error(self.dyn()->ctx, start) as unsafe *Decl)
+            return unsafe (Declarations::EnumDecl::create_error(
+                self.dyn()->ctx,
+                start,
+            ) as *Decl)
         }
 
         self.dyn()->advance(T::SkipNL::After) // consume `enum`
 
-        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                              = false
+        var gparams:     llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        var has_generics                                                       = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -5047,7 +5049,10 @@ pub class <T: type> DeclParse {
             ).first(start)->emit()
             self.dyn()->exit_depth()
             self._sync_decl(Self::DeclSyncCtx::TopLevel)
-            return unsafe (Declarations::EnumDecl::create_error(self.dyn()->ctx, start | self.dyn()->prev().range) as unsafe *Decl)
+            return unsafe (Declarations::EnumDecl::create_error(
+                self.dyn()->ctx,
+                start | self.dyn()->prev().range,
+            ) as *Decl)
         }
 
         var name = self.dyn()->current()
@@ -5077,7 +5082,7 @@ pub class <T: type> DeclParse {
 
             en->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
-            return unsafe (en as unsafe *Decl)
+            return unsafe (en as *Decl)
         }
 
         // `derives <int type>` underlying type (NOT inheritance for enums).
@@ -5109,14 +5114,14 @@ pub class <T: type> DeclParse {
         if !self.dyn()->check(TokenKind::OpLBrace) {
             en->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
-            return unsafe (en as unsafe *Decl)
+            return unsafe (en as *Decl)
         }
 
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
-        var variants: llvm::SmallVector<unsafe *Declarations::EnumVariantDecl, 8>
-        var vidx:     u32                                                         = 0
-        var any_adt                                                               = false
+        var variants: llvm::SmallVector<*Declarations::EnumVariantDecl, 8>
+        var vidx:     u32                                                  = 0
+        var any_adt                                                        = false
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine) || self.dyn()->check(TokenKind::OpComma) {
@@ -5130,14 +5135,14 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            var unsafe *v = self._parse_enum_variant(vidx)
+            var *v? = self._parse_enum_variant(vidx)
             if v == &null {
                 self._sync_decl_progress(Self::DeclSyncCtx::TypeBody)
                 continue
             }
 
             self.dyn()->apply_annotations_to_decl(
-                unsafe (v as unsafe *Decl),
+                unsafe (v as *Decl),
                 unsafe &v_annot,
             )
 
@@ -5177,11 +5182,11 @@ pub class <T: type> DeclParse {
         en->mark_definition()
         en->range = start | self.dyn()->prev().range
         self.dyn()->exit_depth()
-        return unsafe (en as unsafe *Decl)
+        return unsafe (en as *Decl)
     }
 
     /// parses one enum variant (plain or ADT-payload).
-    priv fn _parse_enum_variant(self, idx: u32) -> unsafe *Declarations::EnumVariantDecl {
+    priv fn _parse_enum_variant(self, idx: u32) -> *Declarations::EnumVariantDecl? {
         if !self.dyn()->check_is_ident() {
             var r = self._cur_range()
             self.dyn()->diag->report(
@@ -5206,8 +5211,8 @@ pub class <T: type> DeclParse {
         // ADT payload: `Found { key: K, value: V }`
         if self.dyn()->check(TokenKind::OpLBrace) {
             self.dyn()->advance(T::SkipNL::After) // consume `{`
-            var pf:   llvm::SmallVector<unsafe *Declarations::FieldDecl, 4>
-            var fidx: u32                                                   = 0
+            var pf:   llvm::SmallVector<*Declarations::FieldDecl, 4>
+            var fidx: u32                                            = 0
             while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
                 if self.dyn()->check(TokenKind::TkNewLine)
                     || self.dyn()->check(TokenKind::OpComma) {
@@ -5292,12 +5297,12 @@ pub class <T: type> DeclParse {
 
     /// parses a type alias.
     /// Grammar:  'type' generics? name '=' type
-    priv fn _parse_type_alias(self) -> unsafe *Decl {
+    priv fn _parse_type_alias(self) -> *Decl {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `type`
 
-        var gparams:     llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
-        var has_generics                                                              = false
+        var gparams:     llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        var has_generics                                                       = false
         if self.dyn()->check(TokenKind::OpLess) {
             self._parse_generic_params(&gparams)
             has_generics = true
@@ -5484,7 +5489,7 @@ pub class <T: type> DeclParse {
 
     /// parses a module declaration.
     /// Grammar:  'inline'? 'module' name? '{' decl* '}'
-    priv fn _parse_module(self) -> unsafe *Decl {
+    priv fn _parse_module(self) -> *Decl {
         var start = self._cur_range()
 
         if !self.dyn()->enter_depth() {
@@ -5554,7 +5559,7 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            var unsafe *inner = self.parse_decl()
+            var *inner? = self.parse_decl()
             if inner == &null {
                 break
             }
@@ -5578,14 +5583,14 @@ pub class <T: type> DeclParse {
         md->range = start | self.dyn()->prev().range
         self.dyn()->exit_scope()
         self.dyn()->exit_depth()
-        return unsafe (md as unsafe *Decl)
+        return md
     }
 
     //  Test
 
     /// parses a test declaration.
     /// Grammar:  'test' string_literal block
-    priv fn _parse_test(self) -> unsafe *Decl {
+    priv fn _parse_test(self) -> *Decl {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `test`
 
@@ -5599,7 +5604,7 @@ pub class <T: type> DeclParse {
         if self.dyn()->mode == T::ParseMode::Index {
             self.dyn()->_index_skip_stmt()
             td->range = start | self.dyn()->prev().range
-            return unsafe (td as unsafe *Decl)
+            return td
         }
 
         if self.dyn()->check(TokenKind::LitString) {
@@ -5632,7 +5637,7 @@ pub class <T: type> DeclParse {
         self.dyn()->exit_scope()
 
         td->range = start | self.dyn()->prev().range
-        return unsafe (td as unsafe *Decl)
+        return td
     }
 
     //  Macro (token macro vs proc/attribute macro)
@@ -5640,7 +5645,7 @@ pub class <T: type> DeclParse {
     /// parses a macro declaration.
     /// Grammar:  'macro' ( name '!' '(' params? ')' '{' raw '}'      (token macro)
     ///              | '@' name '(' typed_params? ')' block )   (proc macro)
-    priv fn _parse_macro(self) -> unsafe *Decl {
+    priv fn _parse_macro(self) -> *Decl {
         var start = self._cur_range()
 
         // dispatch invariant, not a user error: this production is only ever
@@ -5745,7 +5750,7 @@ pub class <T: type> DeclParse {
     }
 
     /// parses a procedural / attribute macro `macro @name(...) { }`.
-    priv fn _parse_proc_macro(self, start: SourceRange) -> unsafe *Decl {
+    priv fn _parse_proc_macro(self, start: SourceRange) -> *Decl {
         self.dyn()->advance() // consume `@`
         if !self.dyn()->check_is_ident() {
             self.dyn()->diag->report(
@@ -5776,14 +5781,14 @@ pub class <T: type> DeclParse {
         if self.dyn()->mode == T::ParseMode::Index {
             self.dyn()->_index_skip_stmt()
             pm->range = start | self.dyn()->prev().range
-            return unsafe (pm as unsafe *Decl)
+            return pm
         }
 
         self.dyn()->enter_scope(ScopeKind::Function, pm)
 
         // typed param list (reuse the function param parser shape)
         if self.dyn()->check(TokenKind::OpLParen) {
-            var params: llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
+            var params: llvm::SmallVector<*Declarations::ParamDecl, 4>
             self._parse_param_list(&params)
             pm->params.from_buf(params.data(), params.size(), self.dyn()->ctx)
         }
@@ -5825,7 +5830,7 @@ pub class <T: type> DeclParse {
 
         self.dyn()->exit_scope()
         pm->range = start | self.dyn()->prev().range
-        return unsafe (pm as unsafe *Decl)
+        return pm
     }
 
     //  Import
@@ -5848,7 +5853,7 @@ pub class <T: type> DeclParse {
     /// each in one place: Foo.k or Foo/module.k there, both is an error
     /// `import Foo::bar`    resolve Foo, then find symbol bar
     /// `import module Foo`  removed (S089E, fix-it drops `module`)
-    priv fn _parse_import(self) -> unsafe *Decl {
+    priv fn _parse_import(self) -> *Decl {
         var start = self._cur_range()
 
         var spec: ImportSpec = self.dyn()->parse_import_spec()
@@ -5964,7 +5969,7 @@ pub class <T: type> DeclParse {
         b.emit()
     }
 
-    priv fn _parse_ffi(self) -> unsafe *Decl {
+    priv fn _parse_ffi(self) -> *Decl {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `ffi`
 
@@ -6067,7 +6072,7 @@ pub class <T: type> DeclParse {
                 lang_tok,
             )
 
-            var decls: llvm::SmallVector<unsafe *Decl, 8>
+            var decls: llvm::SmallVector<*Decl, 8>
 
             while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
                 if self.dyn()->check(TokenKind::TkNewLine)
@@ -6077,14 +6082,14 @@ pub class <T: type> DeclParse {
                 }
 
                 self.dyn()->ffi_decl_depth = self.dyn()->ffi_decl_depth + 1
-                var unsafe *d = self.parse_decl()
+                var d: *Decl? = self.parse_decl()
                 self.dyn()->ffi_decl_depth = self.dyn()->ffi_decl_depth - 1
                 if d == &null {
                     break
                 }
 
                 if !self._stamp_ffi_linkage(
-                    d,
+                    unwrap!(d),
                     linkage_kind,
                     lang_tok,
                     ffi_range,
@@ -6116,7 +6121,7 @@ pub class <T: type> DeclParse {
 
         /// # ffi "c++" fn foo(...)
         self.dyn()->ffi_decl_depth = self.dyn()->ffi_decl_depth + 1
-        var unsafe *d = self._dispatch_decl()
+        var d: *Decl? = self._dispatch_decl()
         self.dyn()->ffi_decl_depth = self.dyn()->ffi_decl_depth - 1
         if d == &null {
             self.dyn()->diag->report(
@@ -6131,7 +6136,7 @@ pub class <T: type> DeclParse {
             ))
         }
 
-        if !self._stamp_ffi_linkage(d, linkage_kind, lang_tok, ffi_range) {
+        if !self._stamp_ffi_linkage(unwrap!(d), linkage_kind, lang_tok, ffi_range) {
             self.dyn()->diag->report(
                 DiagID::S064E,
                 d->range.start,
@@ -6249,7 +6254,7 @@ pub class <T: type> DeclParse {
     ///          the full-mode symbol index makes (ASTParse::_index_eval_branches).
     ///          The hoist recursion (ASTParse::_index_hoist_decl, EvalBlockDecl)
     ///          puts `out` in the table as if hoisted.
-    priv fn _index_eval_chain(self, out: unsafe *llvm::SmallVector<unsafe *Decl, 8>) {
+    priv fn _index_eval_chain(self, out: unsafe *llvm::SmallVector<*Decl, 8>) {
         while !self.dyn()->is_eof() {
             var depth: u32 = 0
             while !self.dyn()->is_eof() {
@@ -6308,7 +6313,7 @@ pub class <T: type> DeclParse {
                     )
 
                     if self._starts_decl_here(k) {
-                        var unsafe *d = self.parse_decl()
+                        var *d? = self.parse_decl()
                         if d == &null {
                             self.dyn()->_index_skip_stmt()
                         } else {
@@ -6356,13 +6361,13 @@ pub class <T: type> DeclParse {
     /// yet supported. Index mode walks an `eval if`'s branches into
     /// the carrier's `body` (_index_eval_chain) and skips an
     /// `eval for`, whose body hoists nothing.
-    priv fn _parse_eval_stmt_decl(self) -> unsafe *Decl {
+    priv fn _parse_eval_stmt_decl(self) -> *Decl {
         var start = self._cur_range()
         var eb    = Declarations::EvalBlockDecl::create(self.dyn()->ctx, start)
 
         if self.dyn()->mode == T::ParseMode::Index {
             if self.dyn()->check_peek(TokenKind::KwIf) {
-                var decls: llvm::SmallVector<unsafe *Decl, 8>
+                var decls: llvm::SmallVector<*Decl, 8>
                 self._index_eval_chain(unsafe &decls)
                 eb->body.from_buf(decls.data(), decls.size(), self.dyn()->ctx)
                 eb->range = start | self.dyn()->prev().range
@@ -6397,7 +6402,7 @@ pub class <T: type> DeclParse {
 
     /// parses a decl-only eval block at namespace/type scope.
     /// Grammar:  'eval' '{' decl* '}'
-    priv fn _parse_eval_block_decl(self) -> unsafe *Decl {
+    priv fn _parse_eval_block_decl(self) -> *Decl {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `eval`
 
@@ -6417,7 +6422,7 @@ pub class <T: type> DeclParse {
         self.dyn()->advance(T::SkipNL::After) // consume `{`
 
         var eb = Declarations::EvalBlockDecl::create(self.dyn()->ctx, start)
-        var decls: llvm::SmallVector<unsafe *Decl, 8>
+        var decls: llvm::SmallVector<*Decl, 8>
 
         while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
             if self.dyn()->check(TokenKind::TkNewLine)
@@ -6426,7 +6431,7 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            var unsafe *d = self.parse_decl()
+            var *d? = self.parse_decl()
             if d == &null {
                 break
             }
@@ -6585,12 +6590,12 @@ pub class <T: type> DeclParse {
     // Closures
 
     /// Parses a complete closure signature with structured error recovery.
-    pub fn _parse_closure_sig(self) -> (FrozenList<unsafe *Declarations::ParamDecl>, FrozenList<unsafe *Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, unsafe *Type, bool) {
-        var gparams:            llvm::SmallVector<unsafe *Declarations::GenericParamDecl, 2>
-        var params:             llvm::SmallVector<unsafe *Declarations::ParamDecl, 4>
+    pub fn _parse_closure_sig(self) -> (FrozenList<*Declarations::ParamDecl>, FrozenList<*Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, unsafe *Type, bool) {
+        var gparams:            llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        var params:             llvm::SmallVector<*Declarations::ParamDecl, 4>
         var captures:           llvm::SmallVector<ClosureExpr::Capture, 4>
-        var ret_type:           unsafe *Type                                                 = &null
-        var explicit_no_capture                                                              = false
+        var ret_type:           unsafe *Type                                          = &null
+        var explicit_no_capture                                                       = false
         var errs_at_start = self.dyn()->diag->error_count()
 
         // optional generic params: `fn <T> |captures| (params) -> T`
@@ -6721,8 +6726,8 @@ pub class <T: type> DeclParse {
             }
         }
 
-        var gp_list:  FrozenList<unsafe *Declarations::GenericParamDecl>
-        var p_list:   FrozenList<unsafe *Declarations::ParamDecl>
+        var gp_list:  FrozenList<*Declarations::GenericParamDecl>
+        var p_list:   FrozenList<*Declarations::ParamDecl>
         var cap_list: FrozenList<ClosureExpr::Capture>
 
         gp_list.from_buf(gparams.data(), gparams.size(), self.dyn()->ctx)

@@ -146,6 +146,7 @@ import Sema::Type::NullnessFlow::null_env_copy
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
+    OvlResult,
 }
 import Token::TokenKind::TokenKind
 import std
@@ -155,21 +156,21 @@ import std
 /// so it has no parameters to read; this is a language rule, not a lowering
 /// limit.
 pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
-    pub var fn_decl: unsafe *FunctionDecl = &null
-    pub var hit:     *NamedIdentExpr?     = null
+    pub var fn_decl: *FunctionDecl?   = null
+    pub var hit:     *NamedIdentExpr? = null
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if self.hit != &null || n == &null {
             return true
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(n->resolved_decl)
+        var *p? = dyn_cast_if_present<ParamDecl>(n->resolved_decl)
         if p == &null {
             return true
         }
 
-        for var i: usize = 0; i < self.fn_decl->params.size(); ++i {
-            if self.fn_decl->params[i] == p {
+        for var i: usize = 0; i < unwrap!(self.fn_decl)->params.size(); ++i {
+            if unwrap!(self.fn_decl)->params[i] == p {
                 self.hit = n
                 return true
             }
@@ -180,12 +181,12 @@ pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
 }
 
 pub class TyperFrame {
-    pub var fn_decl:          unsafe *FunctionDecl = &null ///< null for a closure.
-    pub var closure:          *ClosureExpr?        = null
-    pub var declared:         unsafe *Type         = &null ///< return type, null = infer.
-    pub var inferred:         unsafe *Type         = &null ///< join of `return e` seen so far.
-    pub var saw_return_value: bool                 = false
-    pub var saw_bare_return:  bool                 = false
+    pub var fn_decl:          *FunctionDecl? = null  ///< null for a closure.
+    pub var closure:          *ClosureExpr?  = null
+    pub var declared:         unsafe *Type   = &null ///< return type, null = infer.
+    pub var inferred:         unsafe *Type   = &null ///< join of `return e` seen so far.
+    pub var saw_return_value: bool           = false
+    pub var saw_bare_return:  bool           = false
     /// `-> yield T`: `declared` is the canonical, which carries cv only and
     /// drops the qualifier, so the frame keeps it here.
     pub var is_generator: bool = false
@@ -217,7 +218,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// # frames
 
-    fn push_fn_frame(self, f: unsafe *FunctionDecl, declared: unsafe *Type) {
+    fn push_fn_frame(self, f: *FunctionDecl?, declared: unsafe *Type) {
         var fr = TyperFrame()
         fr.fn_decl  = f
         fr.declared = declared
@@ -241,7 +242,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var facts = fr.outer_same.copy()
         self.dyn()->conv.same_type_facts(f, unsafe &facts)
         *same = facts.copy()
-        var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(f)
+        var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(unwrap!(f))
 
         fr.outer_clauses = clauses
         var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
@@ -331,7 +332,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var unsafe *fr = self.cur_frame()
-        if fr != &null && fr->fn_decl != &null && fr->fn_decl->is_unsafe() {
+        if fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe() {
             return true
         }
 
@@ -342,7 +343,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// PRE: T ran. Declared -> canonical; `!` -> Never; expr-bodied without an
     /// annotation -> typed now under a cycle guard; a foreign one is read.
-    fn fn_return_type(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    fn fn_return_type(self, f: *FunctionDecl?) -> unsafe *Type {
         if f == &null {
             return &null
         }
@@ -383,7 +384,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->sc->diag->report(
                 DiagID::SC043E,
                 f->range.start,
-                f"cannot infer the return type of '{self.dyn()->tu.decl_name((unsafe (f as unsafe *Decl)))}': its body refers to itself; annotate the return type",
+                f"cannot infer the return type of '{self.dyn()->tu.decl_name((unsafe (f as *Decl)))}': its body refers to itself; annotate the return type",
             ).first(f->range)->emit()
             f->poison()
             self.dyn()->sc->rstate.fail_decl(f)
@@ -391,7 +392,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if !self.dyn()->sc->rstate.begin_decl(f, f->range) {
-            self._inference_capped(unsafe (f as unsafe *Decl))
+            self._inference_capped(unsafe (f as *Decl))
             return &null
         }
 
@@ -424,7 +425,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// left every declaration that waited on `d` untyped with no error at
     /// all, and the program accepted. Failed, so the chain above it stays
     /// quiet behind this one report.
-    priv fn _inference_capped(self, d: unsafe *Decl) {
+    priv fn _inference_capped(self, d: *Decl) {
         var nm  = self.dyn()->tu.decl_name(d)
         var cap = self.dyn()->sc->rstate.max_depth_for(d)
         self.dyn()->sc->diag->report(
@@ -440,7 +441,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// A variable's canonical, inferring a file-scope `var x = e` on demand
     /// when a use precedes its declaration in walk order.
-    fn var_type(self, v: unsafe *VariableDecl) -> unsafe *Type {
+    fn var_type(self, v: *VariableDecl?) -> unsafe *Type {
         if v == &null {
             return &null
         }
@@ -470,7 +471,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->sc->diag->report(
                 DiagID::SC043E,
                 v->range.start,
-                f"cannot infer the type of '{self.dyn()->tu.decl_name((unsafe (v as unsafe *Decl)))}': its initializer refers to itself",
+                f"cannot infer the type of '{self.dyn()->tu.decl_name((unsafe (v as *Decl)))}': its initializer refers to itself",
             ).first(v->range)->emit()
             v->poison()
             self.dyn()->sc->rstate.fail_decl(v)
@@ -482,7 +483,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if !self.dyn()->sc->rstate.begin_decl(v, v->range) {
-            self._inference_capped(unsafe (v as unsafe *Decl))
+            self._inference_capped(unsafe (v as *Decl))
             return &null
         }
 
@@ -501,9 +502,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self.dyn()->mark_list_storage(unwrap!(v->init))
-        self._reject_array_copy(v, t)
+        self._reject_array_copy(unwrap!(v), t)
         if t != &null {
-            v->type_ = self._shorthand_type(v, t)
+            v->type_ = self._shorthand_type(unwrap!(v), t)
         }
 
         self.dyn()->sc->rstate.finish_decl(v, t != &null)
@@ -616,7 +617,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     ///
     /// ### Returns
     /// reported.
-    priv fn _reject_non_value(self, v: unsafe *VariableDecl) -> bool {
+    priv fn _reject_non_value(self, v: *VariableDecl?) -> bool {
         if v == &null || v->init == &null || unwrap!(v->init)->is_poisoned() {
             return false
         }
@@ -653,14 +654,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var e                         = self.dyn()->tu.strip_parens(init)
         var names_fn                  = isa_and_present<ClosureExpr>(e)
         var ni:      *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(e)
-        if ni != &null && ni->resolved_decl != &null && isa<FunctionDecl>(ni->resolved_decl) {
+        if ni != &null
+            && ni->resolved_decl != &null
+            && isa_and_present<FunctionDecl>(ni->resolved_decl) {
             names_fn = true
         }
 
         var ch: *ChainExpr? = dyn_cast_if_present<ChainExpr>(e)
         if ch != &null && ch->steps.size() > 0 {
             var unsafe *last = ch->steps.get(ch->steps.size() - 1)
-            if last->resolved_decl != &null && isa<FunctionDecl>(last->resolved_decl) {
+            if last->resolved_decl != &null && isa_and_present<FunctionDecl>(last->resolved_decl) {
                 names_fn = true
             }
         }
@@ -878,7 +881,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// the literal so the error names the shorthand, not the generic
     /// "annotate the target" SC076E that `type_null_literal` would give;
     /// same code, it is the same mistake (nothing to infer from).
-    priv fn _shorthand_has_source(self, v: unsafe *VariableDecl) -> bool {
+    priv fn _shorthand_has_source(self, v: *VariableDecl) -> bool {
         if !v->nullable_shorthand || v->init == &null {
             return true
         }
@@ -903,7 +906,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return false
     }
 
-    priv fn _reject_array_return(self, f: unsafe *FunctionDecl, t: unsafe *Type) {
+    priv fn _reject_array_return(self, f: *FunctionDecl, t: unsafe *Type) {
         var unsafe *c = canon_unqual(t)
         if c == &null || !isa<FixedArrayType>(c) {
             return
@@ -912,7 +915,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->sc->diag->report(
             DiagID::SC044E,
             f->range.start,
-            f"'{self.dyn()->tu.decl_name((unsafe (f as unsafe *Decl)))}' returns an array; an array is not returned by value, return '[T]' or fill an {LangAttrs::quoted(LangAttrs::param_inout())} parameter",
+            f"'{self.dyn()->tu.decl_name((unsafe (f as *Decl)))}' returns an array; an array is not returned by value, return '[T]' or fill an {LangAttrs::quoted(LangAttrs::param_inout())} parameter",
         ).first(f->name.range)->emit()
     }
 
@@ -935,7 +938,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *d = cast<RecordType>(c)->decl
+        var *d? = cast<RecordType>(c)->decl
         if d == &null {
             return
         }
@@ -962,12 +965,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var pure = self.dyn()->tu.first_pure_left(d, c)
+        var pure: *FunctionDecl? = self.dyn()->tu.first_pure_left(d, c)
         if pure == &null {
             return
         }
 
-        var mname = self.dyn()->tu.decl_name(pure)
+        var mname = self.dyn()->tu.decl_name(unwrap!(pure))
         var b = self.dyn()->sc->diag->report(
             DiagID::SC249E,
             at.start,
@@ -977,7 +980,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         b.first(at)
         b.note(
             DiagCode(DiagID::SC249N),
-            pure->range.start,
+            unwrap!(pure)->range.start,
             f"'{mname}' is pure virtual and nothing overrides it, so '{dn}' is abstract",
         )->child_first(pure->range)
         b.emit()
@@ -985,13 +988,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// An array is initialized from a list literal and from nothing else
     /// (LiteralTyping::reject_array_copy, shared with a field initializer).
-    priv fn _reject_array_copy(self, v: unsafe *VariableDecl, t: unsafe *Type) {
+    priv fn _reject_array_copy(self, v: *VariableDecl, t: unsafe *Type) {
         self.dyn()->reject_array_copy(unwrap!(v->init), t)
     }
 
     /// # traversal overrides (scope)
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         if n == &null {
             return n
         }
@@ -1004,7 +1007,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // default may not read another parameter or `self`, and may not be a
         // slice literal (its thunk would return a view of a dead array).
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null || p->default_val == &null {
                 continue
             }
@@ -1028,7 +1031,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             scan.fn_decl = n
             scan.dispatch_expr(p->default_val)
             if scan.hit != &null {
-                var unsafe *rp = cast<ParamDecl>(scan.hit->resolved_decl)
+                var *rp = cast<ParamDecl>(unwrap!(scan.hit->resolved_decl))
                 var what = if (rp->is_self) => ("'self'")
                            else => f"parameter '{self.dyn()->tu.param_name(rp)}'"
                 self.dyn()->fail(
@@ -1042,7 +1045,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `[T; N]` is a C array: by value it would decay to a pointer and
         // pass by reference. `const` and `@inout` say what is meant.
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null || p->is_self || p->type_ == &null {
                 continue
             }
@@ -1070,7 +1073,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // C++; `const` and `@inout` parameters are references.
         if n->body_kind == FnBodyKind::Block || n->body_kind == FnBodyKind::Expr {
             for var i: usize = 0; i < n->params.size(); ++i {
-                var unsafe *p = n->params[i]
+                var *p = n->params[i]
                 if p == &null
                     || p->is_self
                     || p->type_ == &null
@@ -1096,7 +1099,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.reject_unheld_by_value(
                     n->return_type,
                     rr,
-                    f"the return value of '{self.dyn()->tu.decl_name((unsafe (n as unsafe *Decl)))}'",
+                    f"the return value of '{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}'",
                     false,
                 )
             }
@@ -1220,7 +1223,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// header already states. Both attributes on one function is SC001E.
     /// Names probed, never interned: a name this file never spelled is on
     /// no decl.
-    priv fn _stamp_no_unwind(self, n: unsafe *FunctionDecl) {
+    priv fn _stamp_no_unwind(self, n: *FunctionDecl) {
         if n->has_ffi_linkage() || n->clang_decl != &null {
             return
         }
@@ -1233,12 +1236,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             LangAttrs::unwind(),
         )
 
-        var no_at: unsafe *FunctionDecl = &null
-        var un_at: unsafe *FunctionDecl = &null
-        var ring:  [unsafe *Decl]
-        NameLookup::collect_chain(unsafe (n as unsafe *Decl), &ring)
+        var no_at: *FunctionDecl? = null
+        var un_at: *FunctionDecl? = null
+        var ring:  [*Decl]
+        NameLookup::collect_chain(unsafe (n as *Decl), &ring)
         for var i: usize = 0; i < ring.size(); ++i {
-            var unsafe *cur = cast<FunctionDecl>(ring[i])
+            var *cur = cast<FunctionDecl>(ring[i])
             if no_unwind_id != u32::MAX
                 && cur->has_attribute_named(no_unwind_id)
                 && no_at == &null {
@@ -1278,7 +1281,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The functions that cannot be generators, each for a reason C++ makes
     /// fatal or Kairo makes meaningless. One error, at the name.
-    priv fn _check_generator_kind(self, n: unsafe *FunctionDecl) {
+    priv fn _check_generator_kind(self, n: *FunctionDecl) {
         var why = ""
         if n->is_operator && n->op_token.size() > 0 && n->op_token[0].kind == TokenKind::KwFinally {
             why = "a destructor cannot be a generator; it runs to completion when the object dies"
@@ -1304,7 +1307,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// A free function named `main` outside any type. Whether this TU is the
     /// entry is codegen's question; a generator `main` is wrong in any TU.
-    priv fn _is_main(self, f: unsafe *FunctionDecl) -> bool {
+    priv fn _is_main(self, f: *FunctionDecl) -> bool {
         if f->is_operator || f->is_method() {
             return false
         }
@@ -1317,7 +1320,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return self.dyn()->tu.decl_name(f) == entry_point_name()
     }
 
-    fn traverse_field_decl(self, n: unsafe *FieldDecl) -> unsafe *FieldDecl {
+    fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
         if n == &null {
             return n
         }
@@ -1354,13 +1357,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
-    fn traverse_enum_variant_decl(self, n: unsafe *EnumVariantDecl) -> unsafe *EnumVariantDecl {
+    fn traverse_enum_variant_decl(self, n: *EnumVariantDecl) -> *EnumVariantDecl {
         if n == &null {
             return n
         }
 
         var *edc? = n->semantic_dc
-        var unsafe *ed = if (edc != &null) => (dyn_cast<EnumDecl>(edc->owner_decl())) else => &null
+        var *ed? = if (edc != &null) => (dyn_cast_if_present<EnumDecl>(
+                       edc->owner_decl(),
+                   ))
+                   else => &null
         var under: unsafe *Type = self.dyn()->tu.builtin(BuiltinKind::U32)
         if ed != &null && ed->underlying != &null && ed->underlying->canonical != &null {
             under = ed->underlying->canonical
@@ -1374,7 +1380,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->discr_enum = if (ed != &null) => (NameLookup::representative(
                                          ed,
                                      ))
-                                     else => &null
+                                     else => null
             self.dyn()->type_of(n->discriminant, under)
             typed_ok = self.dyn()->check_convertible(n->discriminant, under)
             self.dyn()->discr_enum = saved
@@ -1394,8 +1400,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// and every slot a discriminant may name, is already written. An
     /// imported C++ enum is clang's to number and is left alone.
     priv fn _enum_variant_value(self,
-                                n:        unsafe *EnumVariantDecl,
-                                ed:       unsafe *EnumDecl,
+                                n:        *EnumVariantDecl,
+                                ed:       *EnumDecl?,
                                 under:    unsafe *Type,
                                 typed_ok: bool) {
         n->value = IntConst{}
@@ -1471,8 +1477,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *prev = if (ed != &null && pos < ed->variants.size()) => (ed->variants[pos - 1])
-                           else => &null
+        var *prev? = if (ed != &null
+                         && pos < ed->variants.size()) => (ed->variants[pos - 1] as *EnumVariantDecl?)
+                     else => &null
         if prev == &null || !prev->value.ok { // the previous one failed, and said so.
             return
         }
@@ -1489,7 +1496,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             ed,
             under,
             n->name.range,
-            f"'{self.dyn()->tu.decl_name((unsafe (n as unsafe *Decl)))}' is one past '{self.dyn()->tu.decl_name((unsafe (prev as unsafe *Decl)))}', so it is {ce.str(c)}",
+            f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' is one past '{self.dyn()->tu.decl_name((unsafe (prev as *Decl)))}', so it is {ce.str(c)}",
         )
     }
 
@@ -1503,17 +1510,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// whose value failed has no ok slot and takes no part; its error is
     /// already out. An ADT is not checked: its match switches on the tag,
     /// which is the variant's position (MatchLowering), never its value.
-    priv fn _reject_duplicate_value(self,
-                                    n:   unsafe *EnumVariantDecl,
-                                    ed:  unsafe *EnumDecl,
-                                    pos: usize) {
+    priv fn _reject_duplicate_value(self, n: *EnumVariantDecl, ed: *EnumDecl?, pos: usize) {
         if ed == &null || ed->is_adt || !n->value.ok {
             return
         }
 
         var lim = if (pos < ed->variants.size()) => (pos) else => ed->variants.size()
         for var i: usize = 0; i < lim; ++i {
-            var unsafe *a = ed->variants[i]
+            var *a = ed->variants[i]
             if a == &null || a == n || !a->value.ok || a->value.overflow {
                 continue
             }
@@ -1527,7 +1531,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC130E,
                 n->name.range.start,
-                f"'{self.dyn()->tu.decl_name((unsafe (n as unsafe *Decl)))}' has the same value as '{an}' ({ce.str(n->value)})",
+                f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' has the same value as '{an}' ({ce.str(n->value)})",
             )
 
             b.first(n->name.range)
@@ -1545,7 +1549,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// SC128E for a value outside the underlying type, with a note on
     /// where that type comes from.
     priv fn _report_value_misfit(self,
-                                 ed:         unsafe *EnumDecl,
+                                 ed:         *EnumDecl?,
                                  under:      unsafe *Type,
                                  at:         SourceRange,
                                  const what: string) {
@@ -1564,7 +1568,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         } else if ed != &null {
             b.note(
                 ed->name.range.start,
-                f"'{self.dyn()->tu.decl_name((unsafe (ed as unsafe *Decl)))}' has the default underlying type 'u32'; name a wider one with 'derives'",
+                f"'{self.dyn()->tu.decl_name((unsafe (ed as *Decl)))}' has the default underlying type 'u32'; name a wider one with 'derives'",
             )
         }
 
@@ -1573,7 +1577,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// End `n`'s resolution the way it began: with its own frame, or (at the
     /// depth cap) as a bare outcome.
-    priv fn _release_local(self, n: unsafe *VariableDecl, framed: bool, ok: bool) {
+    priv fn _release_local(self, n: *VariableDecl, framed: bool, ok: bool) {
         if framed {
             self.dyn()->sc->rstate.finish_decl(n, ok)
         } else {
@@ -1585,7 +1589,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// is mutable: the binding is a view that may be written
     /// through; `const t = a[i..j]` binds the read form. A declared type
     /// that is a read-only view keeps the read form.
-    priv fn _mark_range_binding(self, n: unsafe *VariableDecl, declared: unsafe *Type) {
+    priv fn _mark_range_binding(self, n: *VariableDecl, declared: unsafe *Type) {
         if n->is_const() || n->init == &null {
             return
         }
@@ -1612,7 +1616,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->mark_subscript_use(unwrap!(n->init), SUB_BIND)
     }
 
-    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if n == &null {
             return n
         }
@@ -1643,7 +1647,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->sc->diag->report(
                     DiagID::SC046E,
                     n->range.start,
-                    f"'{self.dyn()->tu.decl_name((unsafe (n as unsafe *Decl)))}' has neither a type nor an initializer",
+                    f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' has neither a type nor an initializer",
                 ).first(n->range)->emit()
                 n->poison()
             }
@@ -1684,7 +1688,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->sc->diag->report(
                     DiagID::SC047E,
                     n->range.start,
-                    f"'{self.dyn()->tu.decl_name((unsafe (n as unsafe *Decl)))}' is initialized with an expression of type 'void'",
+                    f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' is initialized with an expression of type 'void'",
                 ).first(n->range)->emit()
                 n->poison()
                 ok = false
@@ -1907,8 +1911,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         fr->saw_return_value = true
-        var rw: unsafe *Type = if (fr->fn_decl != &null) => (fr->fn_decl->return_type) else => &null
-        self.dyn()->push_null_target(unwrap!(n->value), rw, fr->fn_decl)
+        var rw: unsafe *Type = if (fr->fn_decl != &null) => (unwrap!(fr->fn_decl)->return_type) else => &null
+        var fn_of: *FunctionDecl? = fr->fn_decl
+        var owner: *Decl?         = null
+        if fn_of != null {
+            owner = unwrap!(fn_of)
+        }
+
+        self.dyn()->push_null_target(unwrap!(n->value), rw, owner)
         var t = self.dyn()->type_of(n->value, fr->declared)
         self.dyn()->pop_null_target()
         // Re-read: typing a closure in the value pushes its frame, and a
@@ -2213,7 +2223,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var kind                  = Statements::IterKind::None
-        var _op:  unsafe *Decl    = &null
+        var _op:  *Decl?          = null
         var inst: *InstanceEntry? = null
         var unsafe *elem = self._iter_classify(
             at,
@@ -2243,10 +2253,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                          at:   *Expr,
                          t:    unsafe *Type,
                          kind: unsafe *Statements::IterKind,
-                         _op:  unsafe *(unsafe *Decl),
+                         _op:  unsafe *(*Decl?),
                          inst: *(*InstanceEntry?),
                          rf:   *Statements::RangedForStmt? = null) -> unsafe *Type {
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self.dyn()->ml.lookup(
             self.dyn()->tu.strip_nullable(t),
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
@@ -2258,10 +2268,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // with only `op in (self)` the loop is SC063E here ("'op in' is not
         // const"). Dropping the const would let clang accept the loop in
         // the emitted code (`for x in m` with `const m: {K: V}`).
-        var forms: [unsafe *Decl]
-        var yelem                 = llvm::SmallVector<unsafe *Type, 2>()
+        var forms: [*Decl]
+        var yelem          = llvm::SmallVector<unsafe *Type, 2>()
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
             if f == &null {
                 continue
             }
@@ -2313,7 +2323,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             qrecv = self.dyn()->sc->types->qualified(recv, QUAL_CONST)
         }
 
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             &forms,
             &none,
             true,
@@ -2330,7 +2340,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var pick: usize = 0
         if r.outcome == OvlOutcome::Selected {
             for var i: usize = 0; i < forms.size(); ++i {
-                if forms[i] == unsafe (r.decl as unsafe *Decl) {
+                if forms[i] == unwrap!(r.decl) {
                     pick = i
                 }
             }
@@ -2339,7 +2349,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var unsafe *elem = yelem[pick]
         if r.outcome == OvlOutcome::Selected {
             r.ded.bind_from_record(recv)
-            var srt = self.dyn()->call_result_type(r.decl, &r)
+            var srt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
             *inst = r.instance
             if srt != &null && self.dyn()->tu.is_lang(srt, WellKnownType::Yield) {
                 var sargs = self.dyn()->tu.record_args(srt)
@@ -2362,9 +2372,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `op in (self)`, the one form that can bind it. A loop that only reads
     /// a by-value parameter is then a read of it for ParamPassInference,
     /// which passes the parameter as `const T&`.
-    priv fn _binders_take_const(self,
-                                rf:    *Statements::RangedForStmt?,
-                                forms: *[unsafe *Decl]) -> bool {
+    priv fn _binders_take_const(self, rf: *Statements::RangedForStmt?, forms: *[*Decl]) -> bool {
         if rf == &null {
             return false
         }
@@ -2381,7 +2389,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < forms->size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((*forms)[i])
+            var *f? = dyn_cast<FunctionDecl>((*forms)[i])
             if f != &null && f->is_const() {
                 return true
             }
@@ -2407,7 +2415,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                            at:   *Expr,
                            t:    unsafe *Type,
                            kind: unsafe *Statements::IterKind,
-                           _op:  unsafe *(unsafe *Decl),
+                           _op:  unsafe *(*Decl?),
                            inst: *(*InstanceEntry?),
                            rf:   *Statements::RangedForStmt?) -> unsafe *Type {
         var arr = self.dyn()->tu.element_of(t)
@@ -2586,29 +2594,29 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var mb: [unsafe *Decl]
-        var me: [unsafe *Decl]
-        var kb                 = LowerTargets::cxx_range_begin()
-        var ke                 = LowerTargets::cxx_range_end()
-        var nb                 = self._cxx_name(kb)
-        var ne                 = self._cxx_name(ke)
+        var mb: [*Decl]
+        var me: [*Decl]
+        var kb          = LowerTargets::cxx_range_begin()
+        var ke          = LowerTargets::cxx_range_end()
+        var nb          = self._cxx_name(kb)
+        var ne          = self._cxx_name(ke)
         self.dyn()->ml.lookup(obj, nb, &mb)
         self.dyn()->ml.lookup(obj, ne, &me)
         // A hidden friend `friend It begin(R&)` sits in the class's table but
         // is no member ([stmt.ranged] asks for a MEMBER named begin): it is
         // one of the free candidates, which ADL alone would never reach.
-        var hb: [unsafe *Decl]
-        var he: [unsafe *Decl]
+        var hb: [*Decl]
+        var he: [*Decl]
         self._split_friends(&mb, &hb)
         self._split_friends(&me, &he)
 
-        var bt:  unsafe *Type         = &null
-        var et:  unsafe *Type         = &null
-        var bf:  unsafe *FunctionDecl = &null
-        var ef:  unsafe *FunctionDecl = &null
-        var bi:  *InstanceEntry?      = null
-        var ei:  *InstanceEntry?      = null
-        var free                      = false
+        var bt:  unsafe *Type    = &null
+        var et:  unsafe *Type    = &null
+        var bf:  *FunctionDecl?  = null
+        var ef:  *FunctionDecl?  = null
+        var bi:  *InstanceEntry? = null
+        var ei:  *InstanceEntry? = null
+        var free                 = false
         if mb.size() > 0 || me.size() > 0 {
             // Members, both or neither: one alone is not a fallback to the
             // free pair ([stmt.ranged]/1.2), it is an error.
@@ -2648,7 +2656,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // not a failed call.
             var probe: [ArgInfo]
             probe.push(self.dyn()->arg_info(at))
-            var nofree: [unsafe *Decl]
+            var nofree: [*Decl]
             if !self.dyn()->ovl.any_viable(&nofree, &probe, false, &fb, &probe) {
                 return &null
             }
@@ -2680,10 +2688,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var        synth = LowerSynth(self.dyn()->sc)
-        var        r     = at->range
-        var unsafe *it   = synth.local(r, "it", bt, &null)
-        var unsafe *end  = synth.local(r, "end", et, &null)
+        var synth = LowerSynth(self.dyn()->sc)
+        var r     = at->range
+        var *it   = synth.local(r, "it", bt, &null)
+        var *end  = synth.local(r, "end", et, &null)
 
         var ctx = self.dyn()->sc->ctx
         var cond = (BinaryOperatorExpr::create(
@@ -2729,8 +2737,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if rf != &null {
-            rf->cxx_begin_fn   = unsafe (bf as unsafe *Decl)
-            rf->cxx_end_fn     = unsafe (ef as unsafe *Decl)
+            rf->cxx_begin_fn   = bf
+            rf->cxx_end_fn     = ef
             rf->cxx_free       = free
             rf->cxx_begin_inst = bi
             rf->cxx_end_inst   = ei
@@ -2795,10 +2803,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.
-    priv fn _split_friends(self, @inout found: [unsafe *Decl], @inout frees: [unsafe *Decl]) {
-        var keep: [unsafe *Decl]
+    priv fn _split_friends(self, @inout found: [*Decl], @inout frees: [*Decl]) {
+        var keep: [*Decl]
         for var i: usize = 0; i < found.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((found)[i])
+            var *f? = dyn_cast<FunctionDecl>((found)[i])
             if f != &null && !f->is_method() {
                 frees.push((found)[i])
                 continue
@@ -2822,12 +2830,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _cxx_member(self,
                         at:         *Expr,
                         obj:        unsafe *Type,
-                        cands:      unsafe *[unsafe *Decl],
+                        cands:      unsafe *[*Decl],
                         const name: string,
                         ty:         unsafe *(unsafe *Type),
-                        inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
+                        inst:       *(*InstanceEntry?)) -> *FunctionDecl? {
         var args: [ArgInfo]
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             cands,
             &args,
             true,
@@ -2841,7 +2849,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         r.ded.bind_from_record(canon_unqual(obj))
-        var rt = self.dyn()->call_result_type(r.decl, &r)
+        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         if rt == &null {
             return &null
         }
@@ -2855,13 +2863,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// argument.
     priv fn _cxx_free(self,
                       at:         *Expr,
-                      cands:      unsafe *[unsafe *Decl],
+                      cands:      unsafe *[*Decl],
                       const name: string,
                       ty:         unsafe *(unsafe *Type),
-                      inst:       *(*InstanceEntry?)) -> unsafe *FunctionDecl {
+                      inst:       *(*InstanceEntry?)) -> *FunctionDecl? {
         var args: [ArgInfo]
         args.push(self.dyn()->arg_info(at))
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             cands,
             &args,
             false,
@@ -2873,7 +2881,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var rt = self.dyn()->call_result_type(r.decl, &r)
+        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         if rt == &null {
             return &null
         }
@@ -2897,7 +2905,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(b->decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
         if vd == &null {
             return
         }
@@ -2911,7 +2919,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// that value must convert to.
     priv fn _type_binder(self,
                          b:      unsafe *Statements::Binding,
-                         vd:     unsafe *VariableDecl,
+                         vd:     *VariableDecl,
                          shaped: unsafe *Type) {
         if b->type_ == &null {
             if shaped != &null {
@@ -2956,9 +2964,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var ops: [unsafe *FunctionDecl]
+        var ops: [*FunctionDecl]
         self.dyn()->conv.implicit_ops(fu, tv, unsafe &ops)
-        if ops.size() == 0 || decl_extension_of(unsafe (ops[0] as unsafe *Decl)) == &null {
+        if ops.size() == 0 || decl_extension_of(unsafe (ops[0] as *Decl)) == &null {
             return
         }
 
@@ -3089,7 +3097,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `for x in xs` over a type pack: one copy of the body per element,
         // each with its own type, so `x` is typed as the pack (dependent,
         // like any generic body) and C++ unrolls it (EmitIR::_pack_for).
-        var unsafe *pk = self._type_pack_ref(n->iterable)
+        var *pk? = self._type_pack_ref(n->iterable)
         if pk != &null && !n->is_eval {
             n->iter_kind = Statements::IterKind::Pack
             n->iter_elem = canon_unqual(pk->type_->canonical)
@@ -3102,8 +3110,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             || n->iter_yield == Statements::IterYield::UnsafePointer {
             // The binders take the pointee: `for x` copies it, `for *x` is
             // the yielded pointer, read-only through `op in (const self)`.
-            var unsafe *pe = self.dyn()->tu.pointee(elem)
-            var unsafe *of = dyn_cast<FunctionDecl>(n->iter_op)
+            var unsafe *pe  = self.dyn()->tu.pointee(elem)
+            var        *of? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
             self._bind_list(
                 &n->bindings,
                 pe,
@@ -3111,14 +3119,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 (of != &null && of->is_const()) || self.dyn()->tu.has_const(pe),
             )
         } else if n->iter_yield == Statements::IterYield::Tuple {
-            var unsafe *of = dyn_cast<FunctionDecl>(n->iter_op)
+            var *of? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
             self._bind_tuple_yield(n, elem, of != &null && of->is_const())
         } else if self._binds_yielded_pointer(n, elem) {
             // `for *k in m.keys()`: the yielded pointer itself.
             n->binds_yielded_ptr = true
-            var unsafe *vd = dyn_cast<VariableDecl>(n->bindings.get(0)->decl)
+            var vd: *VariableDecl? = dyn_cast_if_present<VariableDecl>(
+                n->bindings.get(0)->decl,
+            )
+
             if vd != &null {
-                self._type_binder(n->bindings.get(0), vd, canon_unqual(elem))
+                self._type_binder(n->bindings.get(0), unwrap!(vd), canon_unqual(elem))
             }
         } else {
             self._bind_list(
@@ -3270,7 +3281,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            var unsafe *vd = dyn_cast<VariableDecl>(b->decl)
+            var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
             if vd == &null || vd->type_ == &null {
                 continue
             }
@@ -3319,13 +3330,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return free
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(n->iter_op)
+        var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
         if f == &null {
             return free
         }
 
         var unsafe *home = self.dyn()->tu.pattern_of(n->iter_op)
-        var unsafe *hf   = dyn_cast<FunctionDecl>(home)
+        var unsafe *hf   = dyn_cast_if_present<FunctionDecl>(home)
         var        form  = self.dyn()->tu.fn_iter_yield(hf)
         if form == Statements::IterYield::Free {
             return free
@@ -3333,7 +3344,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var by_const = f->is_const()
         if form == Statements::IterYield::Tuple {
-            self._check_tuple_binders(n, f, hf, elem, by_const)
+            self._check_tuple_binders(n, unwrap!(f), hf, elem, by_const)
             return form
         }
 
@@ -3345,7 +3356,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
             if b != &null && !b->is_discard {
-                self._check_iter_binder(n, f, b, elem, form, by_const, ro)
+                self._check_iter_binder(n, unwrap!(f), b, elem, form, by_const, ro)
             }
         }
 
@@ -3359,8 +3370,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// Another arity is _bind_tuple_yield's SC042E.
     priv fn _check_tuple_binders(self,
                                  n:        *Statements::RangedForStmt,
-                                 f:        unsafe *FunctionDecl,
-                                 hf:       unsafe *FunctionDecl,
+                                 f:        *FunctionDecl,
+                                 hf:       *FunctionDecl?,
                                  elem:     unsafe *Type,
                                  by_const: bool) {
         var elems = self.dyn()->tu.tuple_elems(canon_unqual(elem))
@@ -3410,7 +3421,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// the binder list of the tuple's arity it takes instead.
     priv fn _whole_tuple_binder(self,
                                 n:        *Statements::RangedForStmt,
-                                f:        unsafe *FunctionDecl,
+                                f:        *FunctionDecl,
                                 b:        unsafe *Statements::Binding,
                                 elem:     unsafe *Type,
                                 arity:    usize,
@@ -3451,7 +3462,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )->child_first(f->range)
         d.emit()
         if b->decl != &null {
-            b->decl->poison()
+            unwrap!(b->decl)->poison()
         }
     }
 
@@ -3463,7 +3474,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// an element of a tuple yield.
     priv fn _check_iter_binder(self,
                                n:        *Statements::RangedForStmt,
-                               f:        unsafe *FunctionDecl,
+                               f:        *FunctionDecl,
                                b:        unsafe *Statements::Binding,
                                elem:     unsafe *Type,
                                form:     Statements::IterYield,
@@ -3565,7 +3576,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         d.emit()
         if b->decl != &null {
-            b->decl->poison()
+            unwrap!(b->decl)->poison()
         }
     }
 
@@ -3614,7 +3625,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// `t` (the iterable's type) declares `op in (const self)`.
     priv fn _has_const_iter_form(self, t: unsafe *Type) -> bool {
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self.dyn()->ml.lookup(
             self.dyn()->tu.strip_nullable(self.dyn()->tu.as_value(t)),
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
@@ -3622,7 +3633,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>(cands[i])
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
             if f != &null && f->is_const() && OperatorFacts::is_iteration(f) {
                 return true
             }
@@ -3643,7 +3654,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var unsafe *tt   = canon_unqual(elem)
         var        elems = self.dyn()->tu.tuple_elems(tt)
         var forms: [Statements::IterYield] = self.dyn()->tu.fn_iter_yield_elems(
-            dyn_cast<FunctionDecl>(self.dyn()->tu.pattern_of(n->iter_op)),
+            dyn_cast_if_present<FunctionDecl>(
+                self.dyn()->tu.pattern_of(n->iter_op),
+            ),
         )
 
         if n->bindings.size() == 1 {
@@ -3738,7 +3751,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(n->iter_op)
+        var *f? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
         if f == &null {
             f = self._generator_called(unwrap!(n->iterable))
         }
@@ -3772,13 +3785,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var unsafe *g = self._generator_called(unwrap!(n->iterable))
+        var *g? = self._generator_called(unwrap!(n->iterable))
         if g == &null {
             return true
         }
 
-        var unsafe *gp = dyn_cast<FunctionDecl>(
-            self.dyn()->tu.pattern_of(unsafe (g as unsafe *Decl)),
+        var unsafe *gp = dyn_cast_if_present<FunctionDecl>(
+            self.dyn()->tu.pattern_of(unsafe (g as *Decl)),
         )
 
         if gp == &null {
@@ -3790,13 +3803,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The generator a `Yield<T>` iterable is a direct call of
     /// (`for *x in b.squares()`), or null.
-    priv fn _generator_called(self, e: *Expr) -> unsafe *FunctionDecl {
+    priv fn _generator_called(self, e: *Expr) -> *FunctionDecl? {
         var unsafe *d = callee_decl(
             dyn_cast_if_present<CallExpr>(self.dyn()->tu.strip_parens(e)),
         )
 
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
-        return if (f != &null && f->is_generator) => (f) else => &null
+        var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(d)
+        return if (f != &null && unwrap!(f)->is_generator) => (f) else => &null
     }
 
     /// A const array or vector owns its elements, so what `for *x` points
@@ -3845,11 +3858,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(
+        var cd: *ClassDecl? = dyn_cast_if_present<ClassDecl>(
             self.dyn()->tu.record_decl(canon_unqual(elem)),
         )
 
-        if cd == &null || (!cd->is_abstract) {
+        if cd == &null || (!unwrap!(cd)->is_abstract) {
             return
         }
 
@@ -3862,22 +3875,22 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         d.first(b->range)
-        d.note(cd->name.range.start, f"'{tn}' is declared abstract here")
+        d.note(unwrap!(cd)->name.range.start, f"'{tn}' is declared abstract here")
         d.insert(b->range.start, "*", "bind a pointer to each element")
         d.emit()
         if b->decl != &null {
-            b->decl->poison()
+            unwrap!(b->decl)->poison()
         }
     }
 
     /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
-    priv fn _type_pack_ref(self, e: *Expr?) -> unsafe *ParamDecl {
+    priv fn _type_pack_ref(self, e: *Expr?) -> *ParamDecl? {
         var u: *Expr? = self.dyn()->tu.strip_parens(e)
         if u == &null || !isa<NamedIdentExpr>(u) {
             return &null
         }
 
-        var unsafe *p = dyn_cast<ParamDecl>(
+        var *p? = dyn_cast_if_present<ParamDecl>(
             cast<NamedIdentExpr>(u)->resolved_decl,
         )
 
@@ -3928,7 +3941,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                     spelled,
                 )
 
-                var fd = if (cell.found()) => (dyn_cast<FieldDecl>(cell.first())) else => &null
+                var fd: *FieldDecl? = if (cell.found()) => (dyn_cast_if_present<FieldDecl>(
+                                          cell.first(),
+                                      ))
+                                      else => &null
                 if fd == &null {
                     self.dyn()->sc->diag->report(
                         DiagID::SC040E,
@@ -3938,7 +3954,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                     continue
                 }
 
-                if fd->type_ != &null {
+                if unwrap!(fd)->type_ != &null {
                     ft = self.dyn()->ded_scratch()->member_through(
                         t,
                         fd->type_->canonical,
@@ -4050,8 +4066,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// expression's) takes its type: the arm's filter `filter`, or the bare
     /// Panic record for an arm with none. A binder already typed, or no
     /// binder, is left alone.
-    fn type_catch_binder(self, decl: unsafe *Decl, filter: unsafe *Type) {
-        var unsafe *vd = dyn_cast<VariableDecl>(decl)
+    fn type_catch_binder(self, decl: *Decl?, filter: unsafe *Type) {
+        var *vd? = dyn_cast_if_present<VariableDecl>(decl)
         if vd == &null || vd->type_ != &null {
             return
         }
@@ -4220,7 +4236,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                     "a closure cannot yield yet",
                 ).first(n->range)->emit()
             } else {
-                var unsafe *f = fr->fn_decl
+                var *f? = fr->fn_decl
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC111E,
                     n->range.start,
@@ -4247,7 +4263,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if fr->fn_decl != &null {
-            fr->fn_decl->has_yield = true
+            unwrap!(fr->fn_decl)->has_yield = true
         }
 
         if n->value == &null {

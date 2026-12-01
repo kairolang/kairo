@@ -354,12 +354,12 @@ extend EmitPlan {
                 }
             }
 
-            var unsafe *lp   = plans[least]
-            var unsafe *prim = Speller::rep(ie->primary)
-            var        pit   = prims.find(prim as usize as u64)
-            var        pn    = prims.size() as u32
+            var unsafe *lp    = plans[least]
+            var        *prim? = Speller::rep(ie->primary)
+            var pit = prims.find((if (prim != null) => (unwrap!(prim) as usize) else => (0 as usize)) as u64)
+            var pn = prims.size() as u32
             if pit == prims.end() {
-                prims.try_emplace(prim as usize as u64, pn)
+                prims.try_emplace((if (prim != null) => (unwrap!(prim) as usize) else => (0 as usize)) as u64, pn)
             } else {
                 pn = pit->second
             }

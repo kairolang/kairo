@@ -107,7 +107,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
                 continue
             }
 
-            var unsafe *id = dyn_cast<Declarations::ImportDecl>(*slot)
+            var *id? = dyn_cast<Declarations::ImportDecl>(*slot)
             if id == &null {
                 continue
             }
@@ -200,7 +200,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
             // `self` is the receiver, not a parameter the user wrote.
             var count: usize = 0
             for var i: usize = 0; i < n->params.size(); ++i {
-                var unsafe *p = n->params[i]
+                var *p = n->params[i]
                 if p == &null || p->is_self {
                     continue
                 }
@@ -264,7 +264,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
     /// parameter: then the opaque `<T>` it leaves accepts the same body. With
     /// a member use, deleting it would trade this error for R051E and naming
     /// an interface would invent one, so the way out is a note instead.
-    fn visit_generic_param_decl(self, n: unsafe *Declarations::GenericParamDecl) -> bool {
+    fn visit_generic_param_decl(self, n: *Declarations::GenericParamDecl) -> bool {
         if self.sc->opts.duck_generics {
             return true
         }
@@ -599,7 +599,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
 
     /// # helpers
 
-    priv fn _import(self, id: unsafe *Declarations::ImportDecl) {
+    priv fn _import(self, id: *Declarations::ImportDecl) {
         // The injected `import builtin::*` is not in the source.
         if id->is_prelude {
             return

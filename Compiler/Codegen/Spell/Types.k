@@ -47,7 +47,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -86,10 +88,7 @@ extend Speller {
     /// template's arguments, which a nested decl's canonical does not carry.
     /// It is the decl being emitted, never ambient state, so the text stays a
     /// function of that decl (InterfaceEmitter's ODR argument).
-    fn _type(self,
-             t:     unsafe *Type,
-             subst: *InstanceEntry? = null,
-             scope: unsafe *Decl = &null) -> string {
+    fn _type(self, t: unsafe *Type, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
         return self.decl(t, "", subst, scope)
     }
 
@@ -102,7 +101,7 @@ extend Speller {
     fn type_specifier(self,
                       t:     unsafe *Type,
                       subst: *InstanceEntry? = null,
-                      scope: unsafe *Decl = &null) -> string {
+                      scope: *Decl? = null) -> string {
         var        s  = self._type(t, subst, scope)
         var unsafe *c = if (t != &null && t->canonical != &null) => (t->canonical) else => t
         if c != &null && isa<FixedArrayType>(canon_unqual(c)) {
@@ -134,7 +133,9 @@ extend Speller {
             && isa<GenericParamType>(s0->resolved_type->canonical) {
             out = "typename " + self._type(s0->resolved_type)
         } else if s0->resolved_decl != &null
-            && isa<Declarations::GenericParamDecl>(s0->resolved_decl)
+            && isa_and_present<Declarations::GenericParamDecl>(
+                s0->resolved_decl,
+            )
             && s0->name != &null {
             out = "typename " + *TokenText::from_range(
                 s0->name->range,
@@ -194,7 +195,7 @@ extend Speller {
             t_in:       unsafe *Type,
             const name: string,
             subst:      *InstanceEntry? = null,
-            scope:      unsafe *Decl = &null) -> string {
+            scope:      *Decl? = null) -> string {
         if t_in == &null {
             return self._join("void", name)
         }
@@ -507,7 +508,7 @@ extend Speller {
     fn value(self,
              v:     unsafe *TypeExpr,
              subst: *InstanceEntry? = null,
-             scope: unsafe *Decl = &null) -> string {
+             scope: *Decl? = null) -> string {
         if v->is_exact() {
             return if (v->vneg) => (f"-{v->vmag}") else => f"{v->vmag}"
         }
@@ -516,7 +517,10 @@ extend Speller {
             case ValueOp::Decl {
                 // An `eval for` binding is a local with no scope home: its
                 // name, read from the table of the file it is written in.
-                var unsafe *vd = dyn_cast<Declarations::VariableDecl>(v->vdecl)
+                var *vd? = dyn_cast_if_present<Declarations::VariableDecl>(
+                    v->vdecl,
+                )
+
                 if vd != &null
                     && (vd->semantic_dc == &null || Speller::in_function_scope(v->vdecl)) {
                     return self.tok_name(
@@ -529,8 +533,8 @@ extend Speller {
             } case ValueOp::Call {
                 // An eval class's constructor (Compiler/Spec/Eval.md#eval-classes) is named by its
                 // class; with no arguments, braced, or `X()` reads as a type.
-                var isrec = isa<Declarations::ClassDecl>(v->vdecl)
-                    || isa<Declarations::StructDecl>(v->vdecl)
+                var isrec = isa_and_present<Declarations::ClassDecl>(v->vdecl)
+                    || isa_and_present<Declarations::StructDecl>(v->vdecl)
                 if isrec && v->vops.size() == 0 {
                     return self.qual_name(v->vdecl) + "{}"
                 }
@@ -631,7 +635,7 @@ extend Speller {
     fn fn_signature(self,
                     f:     unsafe *FunctionPointerType,
                     subst: *InstanceEntry? = null,
-                    scope: unsafe *Decl = &null) -> string {
+                    scope: *Decl? = null) -> string {
         var ps = ""
         for var i: usize = 0; i < f->params.size(); ++i {
             if i > 0 {
@@ -672,10 +676,10 @@ extend Speller {
     /// function's signature is Kairo's to choose (value_param_form), so
     /// with none it stays by value.
     fn param_type(self,
-                  p:     unsafe *Declarations::ParamDecl,
+                  p:     *Declarations::ParamDecl,
                   subst: *InstanceEntry? = null,
-                  scope: unsafe *Decl = &null,
-                  of:    unsafe *Declarations::FunctionDecl = &null) -> string {
+                  scope: *Decl? = null,
+                  of:    *Declarations::FunctionDecl? = null) -> string {
         // A type pack is `T...` (the C++ parameter pack); under an instance it
         // is that instance's elements, one parameter each.
         if DeclFacts::param_is_type_pack(p) {
@@ -772,8 +776,8 @@ extend Speller {
             return 0
         }
 
-        var unsafe *r  = Speller::rep(rt->decl)
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(r)
+        var *r?  = Speller::rep(rt->decl)
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(r)
         if cd == &null || DeclFacts::decl_is_imported(r) {
             return 0
         }
@@ -785,8 +789,8 @@ extend Speller {
     /// object that a body may end (value_param_form is not 0): a plain
     /// by-value parameter of a function that does not keep its by-value
     /// parameters.
-    static fn value_param_passed_rref(f: unsafe *Declarations::FunctionDecl,
-                                      p: unsafe *Declarations::ParamDecl) -> bool {
+    static fn value_param_passed_rref(f: *Declarations::FunctionDecl,
+                                      p: *Declarations::ParamDecl) -> bool {
         if !DeclFacts::param_is_plain_value(p) {
             return false
         }
@@ -801,7 +805,7 @@ extend Speller {
     /// (ParamPassInference). Only a record is ever inferred, so an inferred
     /// one always takes _param_type's `const T&` arm; a written `const` on a
     /// scalar stays `const T`.
-    static fn const_param(p: unsafe *Declarations::ParamDecl) -> bool {
+    static fn const_param(p: *Declarations::ParamDecl?) -> bool {
         return p != &null && (p->is_const || p->inferred_const)
     }
 
@@ -809,7 +813,7 @@ extend Speller {
     /// `const T&` (a concrete record, `const` or inferred): its `fn` type's
     /// by-value parameter is a different C++ type, so a `fn` value of `f`
     /// goes through an adapter (EmitIR::_fn_ref_adapter).
-    static fn by_ref_value_param(p: unsafe *Declarations::ParamDecl) -> bool {
+    static fn by_ref_value_param(p: *Declarations::ParamDecl?) -> bool {
         if p == &null || p->is_self || p->is_pack || p->mode != ParamMode::Value {
             return false
         }
@@ -835,11 +839,11 @@ extend Speller {
     /// never by value (StmtTyping rejects that). Empty `name` is the
     /// abstract form. `scope` as for _type.
     fn param_decl(self,
-                  p:          unsafe *Declarations::ParamDecl,
+                  p:          *Declarations::ParamDecl,
                   const name: string,
                   subst:      *InstanceEntry? = null,
-                  scope:      unsafe *Decl = &null,
-                  of:         unsafe *Declarations::FunctionDecl = &null) -> string {
+                  scope:      *Decl? = null,
+                  of:         *Declarations::FunctionDecl? = null) -> string {
         var unsafe *c = if (p->type_ != &null) => (p->type_->canonical) else => &null
         if !p->is_pack && c != &null && canon_unqual(c)->kind == TypeKind::FixedArrayType {
             if p->mode == ParamMode::Value && !p->is_const {
@@ -897,7 +901,7 @@ extend Speller {
     /// parameter is that type's parameter for its mode, and a written
     /// `const` qualifies the parameter itself, which C++ leaves out of the
     /// function type.
-    fn closure_param(self, p: unsafe *Declarations::ParamDecl, const name: string) -> string {
+    fn closure_param(self, p: *Declarations::ParamDecl, const name: string) -> string {
         if p->is_pack || DeclFacts::param_is_type_pack(p) {
             return self.param_decl(p, name)
         }
@@ -929,7 +933,7 @@ extend Speller {
                         is_const:   bool,
                         const name: string,
                         subst:      *InstanceEntry?,
-                        scope:      unsafe *Decl,
+                        scope:      *Decl?,
                         fn_param:   bool = false,
                         rref:       u8 = 0) -> string {
         // `[T; N]` is never passed by value: a Value-mode array is a
@@ -1040,7 +1044,7 @@ extend Speller {
                   t:          unsafe *Type,
                   const name: string,
                   subst:      *InstanceEntry? = null,
-                  scope:      unsafe *Decl = &null) -> string {
+                  scope:      *Decl? = null) -> string {
         if Speller::is_pointer(t) {
             return self.decl(
                 t,
@@ -1076,7 +1080,7 @@ extend Speller {
                              a:          unsafe *Type,
                              const name: string,
                              subst:      *InstanceEntry?,
-                             scope:      unsafe *Decl) -> string {
+                             scope:      *Decl?) -> string {
         if Speller::is_pointer(a) {
             return self.decl(a, "const (&" + name + ")", subst, scope)
         }
@@ -1155,7 +1159,7 @@ extend Speller {
     fn args_str(self,
                 const args: [unsafe *Type],
                 subst:      *InstanceEntry? = null,
-                scope:      unsafe *Decl = &null) -> string {
+                scope:      *Decl? = null) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
@@ -1191,7 +1195,7 @@ extend Speller {
                              const leaf: string,
                              args:       unsafe *[unsafe *Type] = &null,
                              subst:      *InstanceEntry? = null,
-                             scope:      unsafe *Decl = &null) -> string {
+                             scope:      *Decl? = null) -> string {
         if record == &null || record->canonical == &null {
             kairo::std::ice_fail(
                 "CXXSpell: dependent_member_type with no canonical qualifier",
@@ -1308,7 +1312,7 @@ extend Speller {
                 )
             } case TypeKind::RecordType {
                 var unsafe *r = cast<RecordType>(c)
-                if r->decl != &null && isa<Declarations::InterfaceDecl>(r->decl) {
+                if r->decl != &null && isa_and_present<Declarations::InterfaceDecl>(r->decl) {
                     return true
                 }
 
@@ -1352,13 +1356,11 @@ extend Speller {
 
     /// `d`'s C++ template parameters: an extension member's extension's,
     /// then its own. One list; a non-member function takes one.
-    static fn template_params(d: unsafe *Decl) -> [unsafe *Declarations::GenericParamDecl] {
-        var out: [unsafe *Declarations::GenericParamDecl]
-        var unsafe *ext = DeclFacts::decl_extension_of(d)
+    static fn template_params(d: *Decl?) -> [*Declarations::GenericParamDecl] {
+        var out: [*Declarations::GenericParamDecl]
+        var *ext? = DeclFacts::decl_extension_of(d)
         if ext != &null {
-            var eps = DeclFacts::decl_generic_params(
-                unsafe (ext as unsafe *Decl),
-            )
+            var eps = DeclFacts::decl_generic_params(unsafe (ext as *Decl))
 
             for var i: usize = 0; i < eps.size(); ++i {
                 out.push(eps[i])
@@ -1395,8 +1397,8 @@ extend Speller {
             return false
         }
 
-        var unsafe *gp = own[idx]
-        var        tps = Speller::template_params(Speller::rep(subst->primary))
+        var *gp = own[idx]
+        var tps = Speller::template_params(Speller::rep(subst->primary))
         for var k: usize = 0; k < tps.size(); ++k {
             if tps[k] != gp {
                 continue
@@ -1423,8 +1425,8 @@ extend Speller {
             return &null
         }
 
-        var unsafe *gp = own[idx]
-        var        tps = Speller::template_params(Speller::rep(subst->primary))
+        var *gp = own[idx]
+        var tps = Speller::template_params(Speller::rep(subst->primary))
         for var k: usize = 0; k < tps.size(); ++k {
             if tps[k] != gp {
                 continue
@@ -1445,8 +1447,8 @@ extend Speller {
     /// An extension member's receiver parameter, unnamed: `[const ]X*`, or
     /// `[const ]X&` for an operator ([over.oper]/7 wants a class type).
     fn ext_receiver(self,
-                    f:     unsafe *Declarations::FunctionDecl,
-                    x:     unsafe *Declarations::ExtensionDecl,
+                    f:     *Declarations::FunctionDecl,
+                    x:     *Declarations::ExtensionDecl,
                     subst: *InstanceEntry? = null) -> string {
         var s = ""
         if f->is_const() {

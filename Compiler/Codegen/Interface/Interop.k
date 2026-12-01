@@ -31,7 +31,9 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::FixedArrayType
@@ -75,8 +77,8 @@ extend InterfaceEmitter {
     /// (adt_site_field / adt_void_unit: its site slot and `void` payload
     /// have their own C++ view, Compiler/Spec/Panic.md).
     prot fn _adt_factories(self,
-                           en:       unsafe *Declarations::EnumDecl,
-                           lay:      unsafe *Declarations::StructDecl,
+                           en:       *Declarations::EnumDecl,
+                           lay:      *Declarations::StructDecl,
                            const nm: string,
                            generic:  bool) {
         if self._plan->mode() == PlanMode::Preamble {
@@ -87,13 +89,13 @@ extend InterfaceEmitter {
             return
         }
 
-        var unsafe *d    = unsafe (en as unsafe *Decl)
-        var        mk    = LowerTargets::adt_factory_param()
-        var        nx    = self._adt_noexcept()
-        var        vt    = "::" + LowerTargets::adt_variant_tag()
-        var        names = self._adt_factory_names(en, lay, nm, mk)
+        var *d    = unsafe (en as *Decl)
+        var mk    = LowerTargets::adt_factory_param()
+        var nx    = self._adt_noexcept()
+        var vt    = "::" + LowerTargets::adt_variant_tag()
+        var names = self._adt_factory_names(en, lay, nm, mk)
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v == &null || names[i].is_empty() {
                 continue
             }
@@ -116,8 +118,8 @@ extend InterfaceEmitter {
             var ps   = ""
             var vals = ""
             for var j: usize = 0; j < v->payload.size(); ++j {
-                var unsafe *f = v->payload[j]
-                var        pn = self._spell->leaf(unsafe (f as unsafe *Decl))
+                var *f = v->payload[j]
+                var pn = self._spell->leaf(unsafe (f as *Decl))
                 while pn == nm || pn == mk {
                     pn += "_"
                 }
@@ -201,7 +203,7 @@ extend InterfaceEmitter {
     /// explicit instantiation (Preamble text) has no operators, so C++ must
     /// instantiate them itself (the reason _adt_factories are templates;
     /// an allocation function may not be one).
-    prot fn _cxx_alloc_ops(self, d: unsafe *Decl, const nm: string, at: SourceRange) {
+    prot fn _cxx_alloc_ops(self, d: *Decl, const nm: string, at: SourceRange) {
         if self._plan->mode() == PlanMode::Preamble {
             return
         }
@@ -418,11 +420,12 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if isa<Declarations::ClassDecl>(e->decl) || isa<Declarations::StructDecl>(e->decl) {
+            if isa_and_present<Declarations::ClassDecl>(e->decl)
+                || isa_and_present<Declarations::StructDecl>(e->decl) {
                 return true
             }
 
-            var unsafe *en = dyn_cast<Declarations::EnumDecl>(e->decl)
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
             if en != &null && en->is_adt {
                 return true
             }
@@ -442,12 +445,12 @@ extend InterfaceEmitter {
     /// variant literally named `V_` keeps it and the clashing `V` moves on
     /// to `V__`: the answer depends on the set of names, not their order.
     priv fn _adt_factory_names(self,
-                               en:       unsafe *Declarations::EnumDecl,
-                               lay:      unsafe *Declarations::StructDecl,
+                               en:       *Declarations::EnumDecl,
+                               lay:      *Declarations::StructDecl,
                                const nm: string,
                                const mk: string) -> [string] {
-        var unsafe *d              = unsafe (en as unsafe *Decl)
-        var        taken: [string]
+        var *d              = unsafe (en as *Decl)
+        var taken: [string]
         taken.push(nm.copy())
         taken.push(mk.copy())
         var gps = Speller::template_params(d)
@@ -459,9 +462,9 @@ extend InterfaceEmitter {
         // fields (EnumLayoutLowering's), the union members a variant's
         // payload lives in, the role functions, and the members the
         // emitter spells itself (the niche and Null surfaces).
-        var *dc = unsafe (lay as *Declarations::StructDecl)
+        var *dc = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null {
                 continue
             }
@@ -474,21 +477,21 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < lay->fields.size(); ++i {
-            var unsafe *f = lay->fields[i]
+            var *f = lay->fields[i]
             if f != &null && !f->is_anonymous_union {
-                taken.push(self._spell->leaf(unsafe (f as unsafe *Decl)))
+                taken.push(self._spell->leaf(unsafe (f as *Decl)))
             }
         }
 
         for var i: usize = 0; i < lay->methods.size(); ++i {
-            var unsafe *m = lay->methods[i]
+            var *m = lay->methods[i]
             if m != &null {
-                taken.push(self._spell->leaf(unsafe (m as unsafe *Decl)))
+                taken.push(self._spell->leaf(unsafe (m as *Decl)))
             }
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v != &null && v->adt_member != &null {
                 taken.push(self._spell->leaf(v->adt_member))
             }
@@ -504,7 +507,7 @@ extend InterfaceEmitter {
         // The Null surface's names are not reserved (`is_null`), so
         // only the record that has that surface takes them.
         for var i: usize = 0; i < lay->methods.size(); ++i {
-            var unsafe *m = lay->methods[i]
+            var *m = lay->methods[i]
             if m != &null && Declarations::adt_role_is_nullable(m->adt_role) {
                 taken.push(LowerTargets::nullable_is_null())
                 taken.push(LowerTargets::nullable_value())
@@ -516,8 +519,8 @@ extend InterfaceEmitter {
         var clash:  llvm::SmallVector<u8, 2> // 1 where the variant's own name was taken
         var members                          = taken.size()
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v   = en->variants[i]
-            var        keep = v != &null && !v->is_pack_expansion
+            var *v   = en->variants[i]
+            var keep = v != &null && !v->is_pack_expansion
             if keep {
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     var unsafe *t = v->payload[j]->type_
@@ -536,7 +539,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var n   = self._spell->leaf(unsafe (v as unsafe *Decl))
+            var n   = self._spell->leaf(unsafe (v as *Decl))
             var hit = false
             for var k: usize = 0; k < members; ++k {
                 if taken[k] == n {

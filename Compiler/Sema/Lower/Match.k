@@ -140,6 +140,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -237,9 +238,9 @@ pub struct ArmPlan {
 
 /// A binder slot: `const T* __kairo_mN_pI`, for one decl of one arm.
 pub struct Slot {
-    var arm:  u32                  = 0
-    var decl: unsafe *VariableDecl = &null
-    var var_: unsafe *VariableDecl = &null
+    var arm:  u32            = 0
+    var decl: *VariableDecl? = null
+    var var_: *VariableDecl? = null
 }
 
 pub class MatchLowering derives ASTWriter<MatchLowering> {
@@ -263,25 +264,25 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A binder of this match takes its payload by move
     /// (VariableDecl::moves_payload): the scrutinee is read in place
     /// through a mutable reference, so the payload can be moved out.
-    priv var _owns:      bool                   = false
-    priv var _locals:    [unsafe *VariableDecl] ///< by occurrence; null when reached through a parent.
+    priv var _owns:      bool             = false
+    priv var _locals:    [*VariableDecl?] ///< by occurrence; null when reached through a parent.
     priv var _labels:    [Token] ///< by node.
     priv var _queued:    [u8]
     priv var _queue:     [u32]
     priv var _arms:      [ArmPlan]
     priv var _slots:     [Slot]
-    priv var _arm_ix:    unsafe *VariableDecl   = &null
-    priv var _cont:      unsafe *VariableDecl   = &null
+    priv var _arm_ix:    *VariableDecl?   = null
+    priv var _cont:      *VariableDecl?   = null
     priv var _fail:      Token
-    priv var _fail_used: bool                   = false
+    priv var _fail_used: bool             = false
     /// A jump to the fail block from a test that is not an ADT tag's: the
     /// block then takes the general policy, not the ADT one (_policy).
-    priv var _fail_general: bool           = false
-    priv var _adt_ctx:      bool           = false ///< the test now rendering is over a variant-only enum (_holds_only_variants).
+    priv var _fail_general: bool     = false
+    priv var _adt_ctx:      bool     = false ///< the test now rendering is over a variant-only enum (_holds_only_variants).
     priv var _end:          Token
-    priv var _buckets:      usize          = 0
-    priv var _qi:           usize          = 0 ///< next queued node to emit.
-    priv var _ro_written:   [unsafe *Decl] ///< locals the arm _arm_reads_only scanned assigns.
+    priv var _buckets:      usize    = 0
+    priv var _qi:           usize    = 0 ///< next queued node to emit.
+    priv var _ro_written:   [*Decl?] ///< locals the arm _arm_reads_only scanned assigns.
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -313,7 +314,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # entry points
 
     /// Labels are function-scoped, so the match number restarts per function.
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self._fn_matches
         self._fn_matches = 0
         var out = ASTWriter<MatchLowering>::transform_function_decl(self, n)
@@ -413,7 +414,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         self._reset()
         self._owns = false
         for var i: usize = 0; i < self._t->binds.size(); ++i {
-            var unsafe *bd = dyn_cast<VariableDecl>(self._t->binds[i].pat->decl)
+            var *bd? = dyn_cast_if_present<VariableDecl>(
+                self._t->binds[i].pat->decl,
+            )
+
             if bd != &null && bd->moves_payload {
                 self._owns = true
             }
@@ -585,7 +589,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                  )
         }
 
-        var unsafe *vd = VariableDecl::create(
+        var *vd = VariableDecl::create(
             self.ctx,
             self._at,
             self._name(name),
@@ -594,9 +598,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         vd->type_ = lt
         vd->init  = e
-        pre->push(
-            DeclStmt::create(self.ctx, self._at, unsafe (vd as unsafe *Decl)),
-        )
+        pre->push(DeclStmt::create(self.ctx, self._at, unsafe (vd as *Decl)))
 
         if occ >= 0 {
             self._locals[occ as usize] = vd
@@ -605,7 +607,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// The Field occurrence of `f` under `parent`, or -1 when no pattern
     /// reached it (its element is still evaluated, into a local nothing reads).
-    priv fn _find_occ_field(self, parent: u32, f: unsafe *FieldDecl) -> i32 {
+    priv fn _find_occ_field(self, parent: u32, f: *FieldDecl?) -> i32 {
         if f == &null {
             return -1
         }
@@ -706,7 +708,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     priv fn _tag_ok(self, o: u32) -> bool {
-        var unsafe *en = self._enum_at(o)
+        var *en? = self._enum_at(o)
         if en == &null {
             return false
         }
@@ -722,7 +724,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// tag) or a closed plain enum (`as` into it is checked, CastTyping). An
     /// `@open` enum, and every imported one, may hold any value of its
     /// underlying type, so its complete match keeps UnmatchedPolicy.
-    priv fn _holds_only_variants(self, en: unsafe *EnumDecl) -> bool {
+    priv fn _holds_only_variants(self, en: *EnumDecl?) -> bool {
         if en == &null {
             return false
         }
@@ -730,12 +732,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return en->is_adt || !en->is_open
     }
 
-    priv fn _enum_at(self, o: u32) -> unsafe *EnumDecl {
+    priv fn _enum_at(self, o: u32) -> *EnumDecl? {
         return self.ps.domain_of(self._occ_type(o)).en
     }
 
-    priv fn _variant_of(self, o: u32, index: u32) -> unsafe *EnumVariantDecl {
-        var unsafe *en = self._enum_at(o)
+    priv fn _variant_of(self, o: u32, index: u32) -> *EnumVariantDecl? {
+        var *en? = self._enum_at(o)
         return adt_variant_at(en, index as usize) // `index` is expanded (EnumLayoutQuery).
     }
 
@@ -810,9 +812,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
             var rep = self._t->nodes[a->rep as usize]
             for var i: u32 = 0; i < rep.nbind; ++i {
-                var        b   = self._t->binds[(rep.bind0 + i) as usize]
-                var unsafe *vd = cast<VariableDecl>(b.pat->decl)
-                var        s   = Slot{}
+                var b   = self._t->binds[(rep.bind0 + i) as usize]
+                var *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
+                var s   = Slot{}
                 s.arm  = (k as u32)
                 s.decl = vd
                 s.var_ = VariableDecl::create(
@@ -837,7 +839,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     DeclStmt::create(
                         self.ctx,
                         self._at,
-                        unsafe (s.var_ as unsafe *Decl),
+                        unsafe (s.var_ as *Decl),
                     ),
                 )
 
@@ -854,12 +856,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
 
             self._arm_ix->type_ = self._u32()
-            self._arm_ix->init  = &null
+            unwrap!(self._arm_ix)->init  = &null
             pre.push(
                 DeclStmt::create(
                     self.ctx,
                     self._at,
-                    unsafe (self._arm_ix as unsafe *Decl),
+                    unwrap!(unsafe (self._arm_ix as *Decl?)),
                 ),
             )
         }
@@ -873,12 +875,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
 
             self._cont->type_ = self._u32()
-            self._cont->init  = &null
+            unwrap!(self._cont)->init  = &null
             pre.push(
                 DeclStmt::create(
                     self.ctx,
                     self._at,
-                    unsafe (self._cont as unsafe *Decl),
+                    unwrap!(unsafe (self._cont as *Decl?)),
                 ),
             )
         }
@@ -886,7 +888,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A binder's value type: what X typed it, before this pass makes a
     /// `const` binder a reference.
-    priv fn _binder_type(self, vd: unsafe *VariableDecl) -> unsafe *Type {
+    priv fn _binder_type(self, vd: *VariableDecl) -> unsafe *Type {
         return canon_unqual(self._referee(vd->type_))
     }
 
@@ -898,13 +900,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var n = self._t->nodes[i as usize]
         for var k: u32 = 0; k < n.nbind; ++k {
-            var        b  = self._t->binds[(n.bind0 + k) as usize]
-            var unsafe *s = self._slot(arm, cast<VariableDecl>(b.pat->decl))
+            var b   = self._t->binds[(n.bind0 + k) as usize]
+            var *s? = self._slot(arm, cast<VariableDecl>(unwrap!(b.pat->decl)))
             out.push(
                 self._expr_stmt(
                     self._assign(
                         self.synth.use_of(
-                            s,
+                            unwrap!(s),
                             self._at,
                             Expr::ValueCategory::LValue,
                         ),
@@ -915,7 +917,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
-    priv fn _slot(self, arm: u32, vd: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    priv fn _slot(self, arm: u32, vd: *VariableDecl) -> *VariableDecl? {
         for var i: usize = 0; i < self._slots.size(); ++i {
             if self._slots[i].arm == arm && self._slots[i].decl == vd {
                 return self._slots[i].var_
@@ -929,13 +931,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `vd`'s initializer for arm `arm`: its occurrence on the
     /// representative path, or through its slot.
-    priv fn _binder_init(self, arm: u32, vd: unsafe *VariableDecl) -> *Expr {
+    priv fn _binder_init(self, arm: u32, vd: *VariableDecl) -> *Expr {
         var *a = &self._arms[arm as usize]
         if a->slots {
-            var unsafe *s = self._slot(arm, vd)
+            var *s? = self._slot(arm, vd)
             return self.synth.deref(
                 self._at,
-                self.synth.use_of(s, self._at, Expr::ValueCategory::LValue),
+                self.synth.use_of(unwrap!(s), self._at, Expr::ValueCategory::LValue),
                 self._binder_type(vd),
             )
         }
@@ -961,7 +963,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var ro = rep.nbind > 0 && self._arm_reads_only(arm)
         for var k: u32 = 0; k < rep.nbind; ++k {
             var        b   = self._t->binds[(rep.bind0 + k) as usize]
-            var unsafe *vd = cast<VariableDecl>(b.pat->decl)
+            var        *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
             var unsafe *vt = self._binder_type(vd)
             vd->init = self._binder_init(arm, vd)
             // `case const v`, and `case var v` of a type that cannot be
@@ -993,11 +995,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
 
             out.push(
-                DeclStmt::create(
-                    self.ctx,
-                    b.pat->range,
-                    unsafe (vd as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, b.pat->range, unsafe (vd as *Decl)),
             )
         }
     }
@@ -1005,13 +1003,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A `var` binder that _arm_binders may bind as `const T&`: a builtin
     /// scalar (no constructor, destructor or move to keep), not taking or
     /// borrowing its payload, and never assigned in the arm.
-    priv fn _reads_in_place(self, vd: unsafe *VariableDecl, vt: unsafe *Type) -> bool {
+    priv fn _reads_in_place(self, vd: *VariableDecl, vt: unsafe *Type) -> bool {
         if vd->moves_payload || vd->borrow_inst || !self._ro_scalar(vt) {
             return false
         }
 
         for var i: usize = 0; i < self._ro_written.size(); ++i {
-            if self._ro_written[i] == unsafe (vd as unsafe *Decl) {
+            if self._ro_written[i] == vd {
                 return false
             }
         }
@@ -1072,7 +1070,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             } case StmtKind::ExpressionStmt {
                 return self._ro_expr(cast<ExpressionStmt>(s)->expr)
             } case StmtKind::DeclStmt {
-                var unsafe *vd = dyn_cast<VariableDecl>(cast<DeclStmt>(s)->decl)
+                var *vd? = dyn_cast<VariableDecl>(cast<DeclStmt>(s)->decl)
                 return vd != &null && self._ro_scalar(vd->type_) && self._ro_expr(vd->init)
             } case StmtKind::ConditionalStmt {
                 var *c = cast<ConditionalStmt>(s)
@@ -1128,7 +1126,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                         || st->hop_conv != &null
                         || st->hop_type != &null
                         || st->resolved_decl == &null
-                        || !isa<FieldDecl>(st->resolved_decl) {
+                        || !isa_and_present<FieldDecl>(st->resolved_decl) {
                         return false
                     }
                 }
@@ -1213,7 +1211,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return false
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(ni->resolved_decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(ni->resolved_decl)
         if vd == &null || !self._ro_scalar(vd->type_) {
             return false
         }
@@ -1228,9 +1226,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
         for var k: u32 = 0; k < rep.nbind; ++k {
-            var        b   = self._t->binds[(rep.bind0 + k) as usize]
-            var unsafe *vd = cast<VariableDecl>(b.pat->decl)
-            var unsafe *g = VariableDecl::create(
+            var b   = self._t->binds[(rep.bind0 + k) as usize]
+            var *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
+            var *g = VariableDecl::create(
                 self.ctx,
                 b.pat->range,
                 vd->name,
@@ -1243,11 +1241,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
             g->init = self._binder_init(arm, vd)
             out.push(
-                DeclStmt::create(
-                    self.ctx,
-                    b.pat->range,
-                    unsafe (g as unsafe *Decl),
-                ),
+                DeclStmt::create(self.ctx, b.pat->range, unsafe (g as *Decl)),
             )
         }
     }
@@ -1310,12 +1304,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
 
             // A borrowing binder holds no value of its own to move.
-            if cast<VariableDecl>(b.pat->decl)->borrows
-                || cast<VariableDecl>(b.pat->decl)->borrow_inst {
+            if cast<VariableDecl>(unwrap!(b.pat->decl))->borrows
+                || cast<VariableDecl>(unwrap!(b.pat->decl))->borrow_inst {
                 return e
             }
 
-            var unsafe *vt = self._binder_type(cast<VariableDecl>(b.pat->decl))
+            var unsafe *vt = self._binder_type(cast<VariableDecl>(unwrap!(b.pat->decl)))
             if !self._is_class(vt) {
                 return e
             }
@@ -1460,7 +1454,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv fn _is_arm(self, k: u32) -> *Expr {
         return self._eq(
             self.synth.use_of(
-                self._arm_ix,
+                unwrap!(self._arm_ix),
                 self._at,
                 Expr::ValueCategory::LValue,
             ),
@@ -1533,7 +1527,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 self._expr_stmt(
                     self._assign(
                         self.synth.use_of(
-                            self._arm_ix,
+                            unwrap!(self._arm_ix),
                             self._at,
                             Expr::ValueCategory::LValue,
                         ),
@@ -1567,7 +1561,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 self._expr_stmt(
                     self._assign(
                         self.synth.use_of(
-                            self._cont,
+                            unwrap!(self._cont),
                             self._at,
                             Expr::ValueCategory::LValue,
                         ),
@@ -1600,7 +1594,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 self._expr_stmt(
                     self._assign(
                         self.synth.use_of(
-                            self._arm_ix,
+                            unwrap!(self._arm_ix),
                             self._at,
                             Expr::ValueCategory::LValue,
                         ),
@@ -1660,7 +1654,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             out->push(
                 self._dispatch(
                     self.synth.use_of(
-                        self._cont,
+                        unwrap!(self._cont),
                         self._at,
                         Expr::ValueCategory::LValue,
                     ),
@@ -1715,7 +1709,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var value: *Expr? = null
         if d.kind == DomainKind::ClosedEnum {
-            value = self._enum_value(n.occ, d.en)
+            value = self._enum_value(n.occ, unwrap!(d.en))
             if value == &null {
                 self._chain(n, out)
                 return
@@ -1743,7 +1737,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             var c = DispatchCase{}
             c.target = self._target(e.child as i32)
             if d.kind == DomainKind::ClosedEnum {
-                c.lo = self._enum_case(d.en, e.index, self._occ_type(n.occ))
+                c.lo = self._enum_case(unwrap!(d.en), e.index, self._occ_type(n.occ))
                 c.hi = &null
             } else {
                 var unsafe *t = self._occ_type(n.occ)
@@ -1770,10 +1764,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// it is the only variant left, which is the switch's unreachable
     /// default spelled as control flow.
     priv fn _chain(self, n: DNode, out: unsafe *[*Stmt]) {
-        var        count    = n.nedge
-        var        other    = n.other
-        var        open_end = other < 0 || self._t->nodes[other as usize].kind == DKind::Fail
-        var unsafe *en      = self._enum_at(n.occ)
+        var count    = n.nedge
+        var other    = n.other
+        var open_end = other < 0 || self._t->nodes[other as usize].kind == DKind::Fail
+        var *en?     = self._enum_at(n.occ)
         for var k: u32 = 0; k < count; ++k {
             var e = self._t->edges[(n.edge0 + k) as usize]
             if k + 1 == count
@@ -1787,7 +1781,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 self.layout.variant_test(
                     self._at,
                     self._occ(n.occ),
-                    en,
+                    unwrap!(en),
                     e.index,
                 ),
                 e.child as i32,
@@ -1806,7 +1800,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The switch operand for an enum: the value itself, or for an ADT the
     /// word its layout dispatches on (EnumLayoutQuery::tag_word); null for
     /// an ADT with no tag (_chain).
-    priv fn _enum_value(self, occ: u32, en: unsafe *EnumDecl) -> *Expr? {
+    priv fn _enum_value(self, occ: u32, en: *EnumDecl) -> *Expr? {
         if !en->is_adt {
             return self._occ(occ)
         }
@@ -1816,13 +1810,13 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A case value: the enumerator, or for an ADT the variant's stored
     /// discriminant (EnumLayoutQuery::tag_case).
-    priv fn _enum_case(self, en: unsafe *EnumDecl, index: u32, ty: unsafe *Type) -> *Expr {
+    priv fn _enum_case(self, en: *EnumDecl, index: u32, ty: unsafe *Type) -> *Expr {
         if en->is_adt {
             return self.layout.tag_case(self._at, ty, en, index)
         }
 
         return self._decl_ref(
-            unsafe (en->variants[index as usize] as unsafe *Decl),
+            unsafe (en->variants[index as usize] as *Decl),
             ty,
         )
     }
@@ -1978,19 +1972,19 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 return c
             } case CtorKind::Variant {
-                var unsafe *en = self._enum_at(occ)
-                if en->is_adt {
+                var *en? = self._enum_at(occ)
+                if unwrap!(en)->is_adt {
                     return self.layout.variant_test(
                         self._at,
                         self._occ(occ),
-                        en,
+                        unwrap!(en),
                         e.index,
                     )
                 }
 
                 return self._eq(
-                    self._enum_value(occ, en),
-                    self._enum_case(en, e.index, self._occ_type(occ)),
+                    self._enum_value(occ, unwrap!(en)),
+                    self._enum_case(unwrap!(en), e.index, self._occ_type(occ)),
                 )
             } case CtorKind::Opaque {
                 return self._opaque_cond(occ, e.pat)
@@ -2137,7 +2131,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
     priv fn _memcmp_eq(self, occ: u32, bytes: unsafe *[u8]) -> *Expr {
-        var unsafe *f = self._builtin(LowerTargets::clang_memcmp())
+        var *f = self._builtin(LowerTargets::clang_memcmp())
         var unsafe *pu8 = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
@@ -2230,7 +2224,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// The value at occurrence `o`, a fresh tree on every call: a node has
     /// one parent.
     priv fn _occ(self, o: u32) -> *Expr {
-        var unsafe *local = self._locals[o as usize]
+        var *local? = self._locals[o as usize]
         if local != &null {
             var *use = self.synth.use_of(
                 local,
@@ -2371,7 +2365,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self._expr_stmt(self._call(self._builtin(name), &none))
     }
 
-    priv fn _builtin(self, const name: string) -> unsafe *FunctionDecl {
+    priv fn _builtin(self, const name: string) -> *FunctionDecl {
         if self.sc->builtins == &null {
             kairo::std::ice_fail(
                 "MatchLowering: no builtin importer; the driver must initialize BuiltinImport before sema",
@@ -2388,17 +2382,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return e.decl
     }
 
-    priv fn _call(self, f: unsafe *FunctionDecl, @inout args: ListBuilder<*Expr>) -> *Expr {
+    priv fn _call(self, f: *FunctionDecl, @inout args: ListBuilder<*Expr>) -> *Expr {
         var *callee = NamedIdentExpr::create(
             self.ctx,
             self._at,
-            self.synth.ident(
-                self._at,
-                self.tu.decl_name(unsafe (f as unsafe *Decl)),
-            ),
+            self.synth.ident(self._at, self.tu.decl_name(unsafe (f as *Decl))),
         )
 
-        callee->resolved_decl = unsafe (f as unsafe *Decl)
+        callee->resolved_decl = f
         var *c = CallExpr::create(self.ctx, self._at, callee)
         args.freeze_into(&c->args)
         c->type_          = f->return_type
@@ -2408,8 +2399,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// # lang-item members (IterLowering::_lang_member)
 
-    priv fn _lang_member(self, k: WellKnownType, const name: string) -> unsafe *Decl {
-        var unsafe *m = self.tu.lang_member(k, name)
+    priv fn _lang_member(self, k: WellKnownType, const name: string) -> *Decl {
+        var *m? = self.tu.lang_member(k, name)
         if m == &null {
             kairo::std::ice_fail(
                 f"MatchLowering: '{to_string(k)}' is unbound or has no member '{name}'; Lib/builtin and the lowering disagree",
@@ -2457,7 +2448,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// A name for an enumerator or a constant, spelled by EmitIR from the decl.
-    priv fn _decl_ref(self, d: unsafe *Decl, ty: unsafe *Type) -> *Expr {
+    priv fn _decl_ref(self, d: *Decl?, ty: unsafe *Type) -> *Expr {
         var *r = NamedIdentExpr::create(
             self.ctx,
             self._at,

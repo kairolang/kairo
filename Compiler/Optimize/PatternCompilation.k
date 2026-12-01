@@ -117,7 +117,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -168,11 +170,11 @@ pub enum OccKind derives u8 {
 }
 
 pub struct DOcc {
-    pub var parent: i32               = -1
-    pub var kind:   OccKind           = OccKind::Root
-    pub var index:  u32               = 0
-    pub var field:  unsafe *FieldDecl = &null
-    pub var type_:  unsafe *Type      = &null ///< the values at this path; from a pattern when one is typed.
+    pub var parent: i32          = -1
+    pub var kind:   OccKind      = OccKind::Root
+    pub var index:  u32          = 0
+    pub var field:  *FieldDecl?  = null
+    pub var type_:  unsafe *Type = &null ///< the values at this path; from a pattern when one is typed.
 }
 
 pub enum DKind derives u8 {
@@ -238,7 +240,7 @@ pub fn pattern_string_bytes(sc: *SemaContext, p: unsafe *AstPattern, out: unsafe
         e = cast<LiteralPattern>(p)->value
     } else if p->kind == PatternKind::ConstructorPattern
         || p->kind == PatternKind::UnresolvedConstructorPattern {
-        var unsafe *vd = dyn_cast<VariableDecl>(p->resolved_decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(p->resolved_decl)
         if vd == &null || !vd->is_const() && !vd->is_eval() {
             return false
         }
@@ -554,7 +556,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                  parent: u32,
                  kind:   OccKind,
                  index:  u32,
-                 field:  unsafe *FieldDecl,
+                 field:  *FieldDecl,
                  t:      unsafe *Type) -> u32 {
         for var i: usize = 0; i < self._occs.size(); ++i {
             var unsafe *o = unsafe &self._occs[i]
@@ -616,12 +618,12 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                     out.push(self._occ(occ, OccKind::Field, 0, fs[i], ft))
                 }
             } case CtorKind::Variant {
-                var unsafe *v = adt_variant_at(d.en, c.index as usize)
+                var *v? = adt_variant_at(d.en, c.index as usize)
                 // Element k of a pack-expanded variant: its fields read at
                 // that element's type, which is the occurrence's.
-                var k = adt_expansion_at(d.en, c.index as usize)
-                for var i: usize = 0; i < v->payload.size() && i < (c.arity as usize); ++i {
-                    var unsafe *f  = v->payload[i]
+                var k = adt_expansion_at(unwrap!(d.en), c.index as usize)
+                for var i: usize = 0; i < unwrap!(v)->payload.size() && i < (c.arity as usize); ++i {
+                    var        *f  = unwrap!(v)->payload[i]
                     var unsafe *ft = self._canon(f->type_)
                     if k >= 0 {
                         ft = VariadicEnum(self._ps.sc).field_at(
@@ -1170,7 +1172,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             var c = Ctor{}
             c.kind  = CtorKind::Variant
             c.index = order[k]
-            c.arity = (adt_variant_at(d.en, order[k] as usize)->payload.size() as u32)
+            c.arity = (unwrap!(adt_variant_at(d.en, order[k] as usize))->payload.size() as u32)
             var sub   = self._sub_occs((*occs)[0], c, d)
             var idx   = self._merge_idx(buckets[k], wilds)
             var srows = self._specialize_idx(*rows, occs, c, idx)
@@ -1711,8 +1713,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return
         }
 
-        var unsafe *rd = self._tu.pattern_of(cast<RecordType>(u)->decl)
-        if isa<EnumDecl>(rd) {
+        var *rd? = self._tu.pattern_of(cast<RecordType>(u)->decl)
+        if isa_and_present<EnumDecl>(rd) {
             return
         }
 
@@ -1927,24 +1929,24 @@ pub fn decision_occ(sc: *SemaContext, t: unsafe *DecisionTree, o: u32) -> string
             return "$"
         } case OccKind::Field {
             // A tuple's element prints as it is indexed, `$.0`, not `$._0`.
-            var *owner? = (unsafe (d.field as unsafe *Decl))->semantic_dc
+            var *owner? = unwrap!(unsafe (d.field as *Decl?))->semantic_dc
             if owner != &null && tu.is_tuple_decl(owner->dc_owner) {
-                return decision_occ(sc, t, d.parent as u32) + f".{d.field->index}"
+                return decision_occ(sc, t, d.parent as u32) + f".{unwrap!(d.field)->index}"
             }
 
             return decision_occ(sc, t, d.parent as u32) + "." + tu.decl_name(
                 d.field,
             )
         } case OccKind::Payload {
-            var        ps  = PatternSpace(sc)
-            var        pd  = ps.domain_of(t->occs[d.parent as usize].type_)
-            var        v   = "?"
-            var unsafe *pv = adt_variant_at(pd.en, d.index as usize)
+            var ps   = PatternSpace(sc)
+            var pd   = ps.domain_of(t->occs[d.parent as usize].type_)
+            var v    = "?"
+            var *pv? = adt_variant_at(pd.en, d.index as usize)
             if pv != &null {
                 v = tu.decl_name(pv)
             }
 
-            var pk = adt_expansion_at(pd.en, d.index as usize)
+            var pk = adt_expansion_at(unwrap!(pd.en), d.index as usize)
             if pk >= 0 {
                 v += f"[{pk}]"
             }

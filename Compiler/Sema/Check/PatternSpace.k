@@ -76,6 +76,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -126,13 +127,13 @@ pub enum DomainKind derives u8 {
 }
 
 pub struct Domain {
-    pub var kind:    DomainKind       = DomainKind::Unknown
-    pub var en:      unsafe *EnumDecl = &null ///< ClosedEnum / OpenEnum: the pattern decl.
-    pub var rec:     unsafe *Decl     = &null ///< Record: the pattern decl.
-    var     bits:    u32              = 0 ///< Int.
-    var     signed_: bool             = false ///< Int.
-    pub var max_key: u64              = 0 ///< Int: the largest key (2^bits - 1).
-    pub var arity:   u32              = 0 ///< Record.
+    pub var kind:    DomainKind = DomainKind::Unknown
+    pub var en:      *EnumDecl? = null                ///< ClosedEnum / OpenEnum: the pattern decl.
+    pub var rec:     *Decl?     = null                ///< Record: the pattern decl.
+    var     bits:    u32        = 0                   ///< Int.
+    var     signed_: bool       = false               ///< Int.
+    pub var max_key: u64        = 0                   ///< Int: the largest key (2^bits - 1).
+    pub var arity:   u32        = 0                   ///< Record.
     /// ClosedEnum: its constructors at this type, in EXPANDED index order
     /// (adt_variant_at): the variants, a pack-expanded one once per element.
     pub var nctors: u32          = 0
@@ -235,7 +236,7 @@ pub class PatternSpace {
             // pattern's, one list for every instance unless a variant is
             // pack-expanded (PatternTyping::dependent_adt).
             if isa<RecordType>(u) {
-                var unsafe *den = dyn_cast<EnumDecl>(
+                var *den? = dyn_cast_if_present<EnumDecl>(
                     self.tu.pattern_of(cast<RecordType>(u)->decl),
                 )
 
@@ -280,8 +281,8 @@ pub class PatternSpace {
                 return d
             }
 
-            var unsafe *rd = self.tu.pattern_of(cast<RecordType>(u)->decl)
-            var unsafe *en = dyn_cast<EnumDecl>(rd)
+            var *rd? = self.tu.pattern_of(cast<RecordType>(u)->decl)
+            var *en? = dyn_cast_if_present<EnumDecl>(rd)
             if en != &null {
                 d.en = en
                 d.kind = if (self.is_open_enum(en)) => (DomainKind::OpenEnum)
@@ -291,7 +292,7 @@ pub class PatternSpace {
                 return d
             }
 
-            if isa<StructDecl>(rd) || isa<ClassDecl>(rd) {
+            if isa_and_present<StructDecl>(rd) || isa_and_present<ClassDecl>(rd) {
                 if decl_is_imported(rd) {
                     d.kind = DomainKind::Opaque
                     return d
@@ -312,7 +313,7 @@ pub class PatternSpace {
     /// enum, or a flags enum. Flags are inferred from the WRITTEN discriminant
     /// syntax, a `|` or `<<` at its top, never from the numeric values:
     /// `West = 3 = East | South` in a default-numbered enum is a coincidence.
-    fn is_open_enum(self, en: unsafe *EnumDecl) -> bool {
+    fn is_open_enum(self, en: *EnumDecl?) -> bool {
         if en == &null {
             return false
         }
@@ -322,7 +323,7 @@ pub class PatternSpace {
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v == &null || v->discriminant == &null {
                 continue
             }
@@ -342,17 +343,17 @@ pub class PatternSpace {
     }
 
     /// Fields a record pattern destructures: the non-static ones, in order.
-    pub fn instance_fields(self, rd: unsafe *Decl) -> [unsafe *FieldDecl] {
-        var out: [unsafe *FieldDecl]
-        var fields = create_empty_frozen_list<unsafe *FieldDecl>()
-        if isa<StructDecl>(rd) {
-            fields = cast<StructDecl>(rd)->fields
-        } else if isa<ClassDecl>(rd) {
-            fields = cast<ClassDecl>(rd)->fields
+    pub fn instance_fields(self, rd: *Decl?) -> [*FieldDecl] {
+        var out:   [*FieldDecl]
+        var fields              = create_empty_frozen_list<*FieldDecl>()
+        if isa_and_present<StructDecl>(rd) {
+            fields = cast<StructDecl>(unwrap!(rd))->fields
+        } else if isa_and_present<ClassDecl>(rd) {
+            fields = cast<ClassDecl>(unwrap!(rd))->fields
         }
 
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || f->is_static() {
                 continue
             }
@@ -363,12 +364,12 @@ pub class PatternSpace {
         return out
     }
 
-    fn instance_field_count(self, rd: unsafe *Decl) -> usize {
+    fn instance_field_count(self, rd: *Decl?) -> usize {
         return self.instance_fields(rd).size()
     }
 
     /// The variant's position in `en`, or -1.
-    fn variant_index(self, en: unsafe *EnumDecl, v: unsafe *EnumVariantDecl) -> i32 {
+    fn variant_index(self, en: *EnumDecl?, v: *EnumVariantDecl?) -> i32 {
         if en == &null || v == &null {
             return -1
         }
@@ -387,10 +388,10 @@ pub class PatternSpace {
 
         // A generic enum's instance may carry its own variant decls: match by
         // name, which is unique within one enum.
-        var want = self.tu.decl_name(unsafe (v as unsafe *Decl))
+        var want = self.tu.decl_name(unsafe (v as *Decl))
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *o = en->variants[i]
-            if o != &null && self.tu.decl_name(unsafe (o as unsafe *Decl)) == want {
+            var *o = en->variants[i]
+            if o != &null && self.tu.decl_name(unsafe (o as *Decl)) == want {
                 return i as i32
             }
         }
@@ -563,12 +564,12 @@ pub class PatternSpace {
     }
 
     priv fn _ctor_from_resolved(self, p: unsafe *AstPattern, d: Domain) -> Ctor {
-        var unsafe *rd = p->resolved_decl
+        var *rd? = p->resolved_decl
         if rd == &null {
             return self._opaque(f"pat:{(p as usize as u64)}")
         }
 
-        var unsafe *v = dyn_cast<EnumVariantDecl>(rd)
+        var *v? = dyn_cast<EnumVariantDecl>(rd)
         if v != &null {
             if d.kind == DomainKind::ClosedEnum {
                 var idx = self.variant_index(d.en, v)
@@ -589,7 +590,7 @@ pub class PatternSpace {
 
             // Open enum: a variant is one value among unlisted others.
             return self._opaque(
-                f"variant:{self.tu.decl_name((unsafe (v as unsafe *Decl)))}",
+                f"variant:{self.tu.decl_name((unsafe (v as *Decl)))}",
             )
         }
 
@@ -600,7 +601,7 @@ pub class PatternSpace {
             return c
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(rd)
+        var *vd? = dyn_cast<VariableDecl>(rd)
         if vd != &null {
             if d.kind == DomainKind::Int {
                 var k: u64 = 0
@@ -709,7 +710,7 @@ pub class PatternSpace {
             }
 
             for var k: usize = 0; k < fields.size() && k < (arity as usize); ++k {
-                if (unsafe (fields[k] as unsafe *Decl)) == sp->field_decl {
+                if (unsafe (fields[k] as *Decl)) == sp->field_decl {
                     out[k] = sp
                     break
                 }
@@ -721,13 +722,13 @@ pub class PatternSpace {
 
     /// The fields a constructor head destructures, in declaration order:
     /// a variant's payload, or a record's instance fields.
-    fn fields_of_resolved(self, rd: unsafe *Decl) -> [unsafe *FieldDecl] {
-        var out: [unsafe *FieldDecl]
+    fn fields_of_resolved(self, rd: *Decl?) -> [*FieldDecl] {
+        var out: [*FieldDecl]
         if rd == &null {
             return out
         }
 
-        var unsafe *v = dyn_cast<EnumVariantDecl>(rd)
+        var *v? = dyn_cast<EnumVariantDecl>(rd)
         if v != &null {
             for var i: usize = 0; i < v->payload.size(); ++i {
                 out.push(v->payload[i])
@@ -897,31 +898,31 @@ pub class PatternSpace {
             } case CtorKind::Opaque {
                 return "_"
             } case CtorKind::Variant {
-                var        name = "_"
-                var unsafe *vv  = adt_variant_at(d.en, c.index as usize)
+                var name = "_"
+                var *vv? = adt_variant_at(d.en, c.index as usize)
                 if vv != &null {
-                    name = "." + self.tu.decl_name(unsafe (vv as unsafe *Decl))
+                    name = "." + self.tu.decl_name(unsafe (vv as *Decl))
                 }
 
                 // An element of a pack-expanded variant reads as the pattern
                 // that picks it: its pack field's binder, typed.
-                var k = adt_expansion_at(d.en, c.index as usize)
+                var k = adt_expansion_at(unwrap!(d.en), c.index as usize)
                 if k >= 0 && self._all_wild(*subs) {
                     var ve = VariadicEnum(self.sc)
-                    for var j: usize = 0; j < vv->payload.size(); ++j {
-                        if !ve.is_pack_field(vv->payload[j]) {
+                    for var j: usize = 0; j < unwrap!(vv)->payload.size(); ++j {
+                        if !ve.is_pack_field(unwrap!(vv)->payload[j]) {
                             continue
                         }
 
                         var unsafe *et = ve.field_at(
                             d.ty,
-                            vv->payload[j],
+                            unwrap!(vv)->payload[j],
                             k as usize,
                         )
 
                         var tn = if (et == &null) => ("?") else => self.tu.str(et)
                         return name + "(var " + self.tu.decl_name(
-                            vv->payload[j],
+                            unwrap!(vv)->payload[j],
                         ) + ": " + tn + ")"
                     }
                 }

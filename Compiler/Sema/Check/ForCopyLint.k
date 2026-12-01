@@ -55,6 +55,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FieldDecl,
@@ -97,7 +98,7 @@ import Token::TokenKind::TokenKind
 /// The place `e` names is the binder `d` itself or a field path of it
 /// (`d`, `d.a`, `d.a.b`, parentheses allowed). A `->`, a call, a subscript
 /// or a static field leaves the copy: the write lands somewhere shared.
-fn for_copy_place(e: *Expr, d: unsafe *Decl) -> bool {
+fn for_copy_place(e: *Expr, d: *Decl?) -> bool {
     var *x? = strip_parens(e)
 
     if x == &null {
@@ -125,11 +126,11 @@ fn for_copy_place(e: *Expr, d: unsafe *Decl) -> bool {
             return false
         }
 
-        if st->resolved_decl == &null || !isa<FieldDecl>(st->resolved_decl) {
+        if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
             return false
         }
 
-        if dyn_cast<FieldDecl>(st->resolved_decl)->is_static() {
+        if unwrap!(dyn_cast_if_present<FieldDecl>(st->resolved_decl))->is_static() {
             return false
         }
     }
@@ -138,7 +139,7 @@ fn for_copy_place(e: *Expr, d: unsafe *Decl) -> bool {
 }
 
 /// `e` mentions `d` at its root (`&x.a` takes the copy's address too).
-fn for_copy_rooted(e: *Expr, d: unsafe *Decl) -> bool {
+fn for_copy_rooted(e: *Expr, d: *Decl?) -> bool {
     var *x? = strip_parens(e)
 
     var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
@@ -158,17 +159,17 @@ fn for_copy_rooted(e: *Expr, d: unsafe *Decl) -> bool {
 /// One binder's uses in one loop body, in evaluation order: the RHS
 /// of an assignment is walked before its target is recorded.
 pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
-    pub var  target:      unsafe *Decl = &null
+    pub var  target:      *Decl?      = null
     pub var  first_write: SourceRange
-    pub var  has_write:   bool         = false
-    pub var  read_after:  bool         = false ///< a read after the first write.
-    pub var  escaped:     bool         = false ///< a non-@inout `&x`, or `x` in a closure.
-    pub var  inner_write: bool         = false ///< a write inside a nested loop.
-    pub var  inner_read:  bool         = false ///< a read inside a nested loop.
-    priv var _depth:      i32          = 0
-    priv var _closure:    i32          = 0
+    pub var  has_write:   bool        = false
+    pub var  read_after:  bool        = false ///< a read after the first write.
+    pub var  escaped:     bool        = false ///< a non-@inout `&x`, or `x` in a closure.
+    pub var  inner_write: bool        = false ///< a write inside a nested loop.
+    pub var  inner_read:  bool        = false ///< a read inside a nested loop.
+    priv var _depth:      i32         = 0
+    priv var _closure:    i32         = 0
 
-    fn ForCopyScan(self, d: unsafe *Decl) {
+    fn ForCopyScan(self, d: *Decl) {
         self.target = d
     }
 
@@ -366,7 +367,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             }
 
             // A borrowing binder is read-only: a write to it is an error.
-            if b->decl->borrows || b->decl->borrow_inst {
+            if unwrap!(b->decl)->borrows || unwrap!(b->decl)->borrow_inst {
                 continue
             }
 
@@ -377,15 +378,11 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
                 continue
             }
 
-            self._check_binder(n, b->decl, unwrap!(b->name)->range, i)
+            self._check_binder(n, unwrap!(b->decl), unwrap!(b->name)->range, i)
         }
     }
 
-    priv fn _check_binder(self,
-                          n:    *RangedForStmt,
-                          v:    unsafe *VariableDecl,
-                          name: SourceRange,
-                          i:    usize) {
+    priv fn _check_binder(self, n: *RangedForStmt, v: *VariableDecl, name: SourceRange, i: usize) {
         if v->is_poisoned() || v->type_ == &null || !name.is_valid() {
             return
         }
@@ -411,8 +408,8 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             return
         }
 
-        var unsafe *d   = unsafe (v as unsafe *Decl)
-        var        scan = ForCopyScan(d)
+        var *d   = unsafe (v as *Decl)
+        var scan = ForCopyScan(d)
         scan.scan(n->body)
         if !scan.has_write || scan.read_after || scan.escaped {
             return

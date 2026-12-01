@@ -121,9 +121,9 @@ pub class ConstEval {
     /// Why the last evaluation failed: the sub-expression that does not
     /// evaluate, a phrase saying why, and a decl worth a note (a variant
     /// named before it is defined, a variable that is not constant).
-    pub var bad:      *Expr?       = null
+    pub var bad:      *Expr? = null
     pub var bad_why:  string
-    pub var bad_decl: unsafe *Decl = &null
+    pub var bad_decl: *Decl? = null
     /// How the last evaluation failed, if it did; bad / bad_why / bad_decl
     /// are its record. Written only by _reset, _fail, _blame and _quiet.
     priv var _failure: EvalFailure = EvalFailure::None
@@ -131,13 +131,13 @@ pub class ConstEval {
     /// the name that read it. A pattern bound or a discriminant may read
     /// one; an array length or a generic value argument must be eval-able
     /// (Compiler/Spec/Eval.md#generic-value-parameters), and reports it with a fix-it to `eval`.
-    pub var const_decl: unsafe *VariableDecl = &null
-    pub var const_at:   *Expr?               = null
+    pub var const_decl: *VariableDecl? = null
+    pub var const_at:   *Expr?         = null
 
     /// The enum whose discriminant is being evaluated, and the defining
     /// variant's position in it; null outside a discriminant.
-    priv var _en:  unsafe *EnumDecl = &null
-    priv var _pos: usize            = 0
+    priv var _en:  *EnumDecl? = null
+    priv var _pos: usize      = 0
 
     fn ConstEval(self) { }
 
@@ -159,7 +159,7 @@ pub class ConstEval {
     /// The value of the variable `d` names, as if `at` (a name of it) were
     /// evaluated: a generic value argument written as a bare name parses as
     /// a type, so there is no expression to hand eval_int (Compiler/Spec/Eval.md#generic-value-parameters).
-    fn eval_decl(self, at: *Expr, d: unsafe *Decl) -> IntConst {
+    fn eval_decl(self, at: *Expr, d: *Decl?) -> IntConst {
         self._reset()
         self._en  = &null
         self._pos = 0
@@ -168,7 +168,7 @@ pub class ConstEval {
 
     /// `e` as the discriminant of the variant at position `pos` of `en`:
     /// the variants above it are constants too.
-    fn eval_discriminant(self, e: *Expr?, en: unsafe *EnumDecl, pos: usize) -> IntConst {
+    fn eval_discriminant(self, e: *Expr?, en: *EnumDecl?, pos: usize) -> IntConst {
         self._reset()
         self._en  = en
         self._pos = pos
@@ -338,7 +338,7 @@ pub class ConstEval {
 
         return st->is_tuple_index()
             || st->resolved_decl == &null
-            || isa<FieldDecl>(st->resolved_decl)
+            || isa_and_present<FieldDecl>(st->resolved_decl)
     }
 
     /// The type of `e`: the typer's, else, before typing, its declaration's
@@ -373,8 +373,8 @@ pub class ConstEval {
             return &null
         }
 
-        var unsafe *d               = cast<NamedIdentExpr>(e)->resolved_decl
-        var        ty: unsafe *Type = &null
+        var *d?              = cast<NamedIdentExpr>(e)->resolved_decl
+        var ty: unsafe *Type = &null
         if d != &null && isa<VariableDecl>(d) {
             ty = cast<VariableDecl>(d)->type_
         } else if d != &null && isa<ParamDecl>(d) && !cast<ParamDecl>(d)->is_pack {
@@ -394,8 +394,8 @@ pub class ConstEval {
             return false
         }
 
-        var ml                    = MemberLookup(self.sc)
-        var probe: [unsafe *Decl]
+        var ml             = MemberLookup(self.sc)
+        var probe: [*Decl]
         return ml.lookup(arr, DeclName::ident(imm), unsafe &probe)
     }
 
@@ -407,7 +407,7 @@ pub class ConstEval {
     fn value_node(self,
                   vk:   ValueOp,
                   tok:  TokenKind,
-                  decl: unsafe *Decl,
+                  decl: *Decl?,
                   ops:  unsafe *[unsafe *Type],
                   ty:   unsafe *Type) -> unsafe *Type {
         var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
@@ -801,7 +801,7 @@ pub class ConstEval {
     /// # the walk
 
     /// A failure at `at`, unless an inner one already said why.
-    priv fn _fail(self, at: *Expr, const why: string, d: unsafe *Decl = &null) -> IntConst {
+    priv fn _fail(self, at: *Expr, const why: string, d: *Decl? = null) -> IntConst {
         if self._failure == EvalFailure::None {
             self._record(at, why, d)
         }
@@ -812,7 +812,7 @@ pub class ConstEval {
     /// A failure at `at` that replaces an inner one's reason (the inner
     /// sits in an initializer elsewhere), unless an earlier diagnostic
     /// already covers it.
-    priv fn _blame(self, at: *Expr, const why: string, d: unsafe *Decl) {
+    priv fn _blame(self, at: *Expr, const why: string, d: *Decl) {
         if self._failure != EvalFailure::Reported {
             self._record(at, why, d)
         }
@@ -820,7 +820,7 @@ pub class ConstEval {
 
     /// A record with no expression to point at leaves the slot open, so a
     /// later failure that has one still records.
-    priv fn _record(self, at: *Expr?, const why: string, d: unsafe *Decl) {
+    priv fn _record(self, at: *Expr?, const why: string, d: *Decl?) {
         self.bad      = at
         self.bad_why  = why.copy()
         self.bad_decl = d
@@ -929,7 +929,7 @@ pub class ConstEval {
                 return self._fail(e, "this does not evaluate at compile time")
             }
 
-            var unsafe *last = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            var *last? = ch->steps.get(ch->steps.size() - 1)->resolved_decl
             if last == &null {
                 last = self.scope_path(ch)
             }
@@ -954,12 +954,12 @@ pub class ConstEval {
     /// head of a chain is resolved. A path of `::` steps through modules and
     /// types is looked up here as ChainBinding would, through the frozen
     /// tables; a single unambiguous hit or nothing.
-    fn scope_path(self, ch: *ChainExpr) -> unsafe *Decl {
+    fn scope_path(self, ch: *ChainExpr) -> *Decl? {
         if ch->base == &null || !isa_and_present<NamedIdentExpr>(ch->base) {
             return &null
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(unwrap!(ch->base))->resolved_decl
+        var *d? = cast<NamedIdentExpr>(unwrap!(ch->base))->resolved_decl
         for var i: usize = 0; i < ch->steps.size(); ++i {
             var unsafe *st = ch->steps.get(i)
             if d == &null
@@ -985,7 +985,7 @@ pub class ConstEval {
                 }
             }
 
-            var hit: unsafe *Decl = &null
+            var hit: *Decl? = null
             for var k: usize = 0; k < scopes.size(); ++k {
                 var r = self.sc->lookup.in_context(scopes[k], name, spelled)
                 if !r.found() {
@@ -1181,7 +1181,7 @@ pub class ConstEval {
 
     /// A name: a `const` / `eval` variable, or a variant above the one
     /// being defined.
-    priv fn _ref(self, at: *Expr, d: unsafe *Decl, depth: u32) -> IntConst {
+    priv fn _ref(self, at: *Expr, d: *Decl?, depth: u32) -> IntConst {
         if d == &null {
             return self._fail(at, "this name does not evaluate at compile time")
         }
@@ -1194,7 +1194,7 @@ pub class ConstEval {
             deps->body(d as usize as u64)
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(d)
+        var *vd? = dyn_cast<VariableDecl>(d)
         // An imported `constexpr` variable holds the value clang computed
         // (DeclImport); it has no Kairo initializer to fold.
         if vd != &null && vd->ffi_value.ok {
@@ -1252,7 +1252,7 @@ pub class ConstEval {
 
         // An `eval` field is a class constant (Compiler/Spec/Eval.md#eval-bindings, 7d): one value
         // per class, its initializer, as an `eval` variable is.
-        var unsafe *fd = dyn_cast<FieldDecl>(d)
+        var *fd? = dyn_cast<FieldDecl>(d)
         if fd != &null && fd->is_eval() {
             var fnm = self.tu.decl_name(d)
             if fd->init == &null || depth > 8 {
@@ -1286,7 +1286,7 @@ pub class ConstEval {
             return fc
         }
 
-        var unsafe *v = dyn_cast<EnumVariantDecl>(d)
+        var *v? = dyn_cast<EnumVariantDecl>(d)
         if v != &null {
             return self._variant(at, v)
         }
@@ -1298,17 +1298,17 @@ pub class ConstEval {
     /// value is already written: StmtTyping fills the slot in declaration
     /// order. The test is by POSITION, never by whether the slot is ok, so a
     /// forward reference fails the same way however often the enum is walked.
-    priv fn _variant(self, at: *Expr, v: unsafe *EnumVariantDecl) -> IntConst {
-        var nm    = self.tu.decl_name(unsafe (v as unsafe *Decl))
+    priv fn _variant(self, at: *Expr, v: *EnumVariantDecl) -> IntConst {
+        var nm    = self.tu.decl_name(unsafe (v as *Decl))
         var *vdc? = v->semantic_dc
-        var unsafe *owner = if (vdc != &null) => (dyn_cast<EnumDecl>(
-                                vdc->owner_decl(),
-                            ))
-                            else => &null
+        var *owner? = if (vdc != &null) => (dyn_cast_if_present<EnumDecl>(
+                          vdc->owner_decl(),
+                      ))
+                      else => &null
         var same = self._en != &null && owner != &null
         if same {
-            var unsafe *a = NameLookup::representative(owner)
-            var unsafe *b = NameLookup::representative(self._en)
+            var *a? = NameLookup::representative(owner)
+            var *b? = NameLookup::representative(self._en)
             same = a == b
         }
 
@@ -1319,15 +1319,15 @@ pub class ConstEval {
             )
         }
 
-        var pos = owner->variants.size()
-        for var i: usize = 0; i < owner->variants.size(); ++i {
-            if owner->variants[i] == v {
+        var pos = unwrap!(owner)->variants.size()
+        for var i: usize = 0; i < unwrap!(owner)->variants.size(); ++i {
+            if unwrap!(owner)->variants[i] == v {
                 pos = i
                 break
             }
         }
 
-        if pos == owner->variants.size() {
+        if pos == unwrap!(owner)->variants.size() {
             return self._fail(at, f"'{nm}' is not a variant of this enum")
         }
 
@@ -1339,7 +1339,7 @@ pub class ConstEval {
             return self._fail(
                 at,
                 f"'{nm}' is declared below this variant, so it has no value yet",
-                unsafe (v as unsafe *Decl),
+                unsafe (v as *Decl),
             )
         }
 

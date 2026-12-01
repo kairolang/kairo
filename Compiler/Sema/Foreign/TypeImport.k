@@ -100,7 +100,7 @@ pub class TypeImport {
     /// DeclImport::define before it imports anything. A CANONICAL template
     /// type parameter carries only (depth, index), and this is how it finds
     /// the GenericParamDecl it stands for.
-    pub var tpl_owners: [unsafe *Decl]
+    pub var tpl_owners: [*Decl]
 
     /// A fill's Kairo pointer arguments, by the clang type they spell
     /// (unqualified canonical clang::Type* -> unqualified Kairo canonical).
@@ -124,7 +124,7 @@ pub class TypeImport {
     priv var _int_args: llvm::DenseMap<u64, unsafe *Type>
 
     /// A variant fill's own members (DeclImport::_fill_usr, a VariantFill); null otherwise.
-    pub var fill_usr: unsafe *llvm::StringMap<unsafe *Decl> = &null
+    pub var fill_usr: unsafe *llvm::StringMap<*Decl> = &null
 
     fn TypeImport(self,
                   store:     unsafe *CanonicalTypeStore,
@@ -664,8 +664,8 @@ pub class TypeImport {
             // _import canonicalizes first, and a canonical parameter has no
             // decl, so the decl path is for sugared callers, and the depth
             // table is the one every signature actually takes.
-            var        owner: unsafe *Decl = &null
-            var unsafe *pd                 = tp->getDecl()
+            var        owner: *Decl? = null
+            var unsafe *pd           = tp->getDecl()
             if pd != &null {
                 owner = self._owner_of_param(pd)
             } else if (tp->getDepth() as usize) < self.tpl_owners.size() {
@@ -698,7 +698,7 @@ pub class TypeImport {
 
         var unsafe *et = llvm::dyn_cast<clang::EnumType>(ty)
         if et != &null {
-            var unsafe *kd = self._decl_for(et->getDecl())
+            var *kd? = self._decl_for(et->getDecl())
             if kd == &null {
                 return &null
             }
@@ -719,7 +719,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var unsafe *prim = self._decl_for(td)
+            var *prim? = self._decl_for(td)
             if prim == &null {
                 return &null
             }
@@ -784,7 +784,7 @@ pub class TypeImport {
         )
 
         if spec != &null && !llvm::isa<clang::ClassTemplatePartialSpecializationDecl>(rd) {
-            var unsafe *prim = self._decl_for(spec->getSpecializedTemplate())
+            var *prim? = self._decl_for(spec->getSpecializedTemplate())
             if prim == &null {
                 return &null
             }
@@ -801,7 +801,7 @@ pub class TypeImport {
                 }
             }
 
-            var unsafe *rep = NameLookup::representative(prim)
+            var *rep? = NameLookup::representative(prim)
             // `::builtin::Null<T>` is `T?`, never a record: TypeExport
             // spells every `T?` as it (a fill's `vector<*Node?>`), and the
             // record has no Kairo surface before NullableTypeLowering: a
@@ -848,16 +848,16 @@ pub class TypeImport {
                 self.reg->note_spec(e->decl, unsafe (spec as unsafe *void))
             }
 
-            var unsafe *inst = if (e != &null) => (e->decl) else => rep
+            var *inst? = if (e != &null) => (e->decl) else => rep
             return self.store->record(inst, unsafe &args)
         }
 
-        var unsafe *kd = self._decl_for(rd)
+        var *kd? = self._decl_for(rd)
         if kd == &null {
             return &null
         }
 
-        var unsafe *rep = NameLookup::representative(kd)
+        var *rep? = NameLookup::representative(kd)
         // A template's own record (the injected-class-name / pattern) is the
         // primary with its own params as args, dependent by construction.
         var args: [unsafe *Type]
@@ -876,12 +876,12 @@ pub class TypeImport {
     }
 
     /// `rep` is the Null lang item (ForeignRegistry::nullable_lang).
-    priv fn _is_nullable(self, rep: unsafe *Decl) -> bool {
+    priv fn _is_nullable(self, rep: *Decl?) -> bool {
         if self.reg == &null || rep == &null {
             return false
         }
 
-        var unsafe *nd = self.reg->nullable_lang()
+        var *nd? = self.reg->nullable_lang()
         return nd != &null && NameLookup::representative(nd) == rep
     }
 
@@ -1181,7 +1181,7 @@ pub class TypeImport {
 
     /// The Kairo decl a clang decl was imported as. Through the canonical
     /// decl's USR, so redeclarations and instances of one entity agree.
-    priv fn _decl_for(self, d: unsafe *const clang::Decl) -> unsafe *Decl {
+    priv fn _decl_for(self, d: unsafe *const clang::Decl) -> *Decl? {
         if d == &null {
             return &null
         }
@@ -1232,7 +1232,7 @@ pub class TypeImport {
             return &null
         }
 
-        var unsafe *owner = NameLookup::representative(
+        var *owner? = NameLookup::representative(
             self.tpl_owners[nt->getDepth() as usize],
         )
 
@@ -1245,7 +1245,7 @@ pub class TypeImport {
 
     /// The Kairo decl that DECLARES a template parameter: the templated
     /// decl (class/function/alias) that owns the parameter list.
-    priv fn _owner_of_param(self, pd: unsafe *const clang::TemplateTypeParmDecl) -> unsafe *Decl {
+    priv fn _owner_of_param(self, pd: unsafe *const clang::TemplateTypeParmDecl) -> *Decl? {
         var unsafe *dc = pd->getDeclContext()
         // DeclContext is not in the Decl isa hierarchy; clang's explicit
         // cross-cast is the only correct one.
@@ -1256,7 +1256,7 @@ pub class TypeImport {
 
         // The context is the TEMPLATED decl (the CXXRecordDecl / FunctionDecl);
         // its USR is what DeclImport registered.
-        var unsafe *kd = self._decl_for(owner)
+        var *kd? = self._decl_for(owner)
         if kd == &null {
             return &null
         }

@@ -74,7 +74,7 @@ extend EmitPlan {
     /// walked through; an extension block puts its scope in the plan.
     priv fn _collect_own(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -83,21 +83,19 @@ extend EmitPlan {
         }
     }
 
-    priv fn _collect_own_decl(self, d: unsafe *Decl) {
+    priv fn _collect_own_decl(self, d: *Decl) {
         if d->is_poisoned() {
             return
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            self._collect_own(
-                unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl),
-            )
+            self._collect_own((cast<Declarations::ModuleDecl>(d)))
 
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(d) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(d)
+            var *g = cast<Declarations::VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
                 self._collect_own_decl(g->members[i])
             }
@@ -106,7 +104,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::FFIBlockDecl>(d) {
-            var unsafe *g = cast<Declarations::FFIBlockDecl>(d)
+            var *g = cast<Declarations::FFIBlockDecl>(d)
             for var i: usize = 0; i < g->body.size(); ++i {
                 self._collect_own_decl(g->body[i])
             }
@@ -115,7 +113,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ExtensionDecl>(d) {
-            var unsafe *x = cast<Declarations::ExtensionDecl>(d)
+            var *x = cast<Declarations::ExtensionDecl>(d)
             // A conditional block is no root of its own file: its signatures
             // may name what this file's headers do not declare. It enters a
             // plan through a use (_admit_use), in a file that declares them.
@@ -131,7 +129,7 @@ extend EmitPlan {
 
             var visible = false
             for var i: usize = 0; i < x->methods.size(); ++i {
-                var unsafe *m = x->methods[i]
+                var *m = x->methods[i]
                 if m == &null {
                     continue
                 }
@@ -184,9 +182,9 @@ extend EmitPlan {
     /// held as a complete class's member signature is (_expand_member_sig:
     /// by value Complete, a pointer still Fwd). An object build's preamble
     /// only declares, and keeps _expand_fn's Fwd.
-    priv fn _own_sig_complete(self, n: unsafe *Declarations::FunctionDecl) {
+    priv fn _own_sig_complete(self, n: *Declarations::FunctionDecl) {
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p == &null || p->is_self {
                 continue
             }
@@ -245,7 +243,7 @@ extend EmitPlan {
     /// Filled COMPLETELY at creation, never from the use that touched it: with
     /// members appended per use, TU A's struct would have the three it calls
     /// and TU B's the five it calls, two definitions of one class.
-    fn _scope_for(self, x: unsafe *Declarations::ExtensionDecl, reach: bool) -> usize {
+    fn _scope_for(self, x: *Declarations::ExtensionDecl?, reach: bool) -> usize {
         if x == &null || x->target == &null || x->target->canonical == &null {
             kairo::std::ice_fail(
                 "EmitPlan: extension with an unresolved target reached codegen",
@@ -326,7 +324,7 @@ extend EmitPlan {
         self._scope_dep(k, x->target)
         var nm = self._scopes[k].members.size()
         for var i: usize = 0; i < nm; ++i {
-            var unsafe *m = self._scopes[k].members[i]
+            var *m = self._scopes[k].members[i]
             // Each block's own target: one scope holds the blocks of every
             // specialization (`extend <> Store<bool>` beside `extend <T>
             // Store<T>`), and a member's receiver names its block's.
@@ -338,7 +336,7 @@ extend EmitPlan {
             }
 
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *p = m->params[j]
+                var *p = m->params[j]
                 if p == &null || p->is_self {
                     continue
                 }
@@ -356,7 +354,7 @@ extend EmitPlan {
             }
 
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *p = m->params[j]
+                var *p = m->params[j]
                 if p == &null || p->is_self || p->mode != ParamMode::Value {
                     continue
                 }
@@ -370,13 +368,13 @@ extend EmitPlan {
 
     /// Walk `cand` (modules, visibility groups) for every extend block of
     /// scope `k`, adding its members in source order.
-    priv fn _fill_scope(self, k: usize, cand: unsafe *Decl) {
+    priv fn _fill_scope(self, k: usize, cand: *Decl?) {
         if cand == &null || cand->is_poisoned() {
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(cand) {
-            var unsafe *g = cast<Declarations::VisibilityGroupDecl>(cand)
+            var *g = cast<Declarations::VisibilityGroupDecl>(cand)
             for var i: usize = 0; i < g->members.size(); ++i {
                 self._fill_scope(k, g->members[i])
             }
@@ -385,7 +383,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::FFIBlockDecl>(cand) {
-            var unsafe *g = cast<Declarations::FFIBlockDecl>(cand)
+            var *g = cast<Declarations::FFIBlockDecl>(cand)
             for var i: usize = 0; i < g->body.size(); ++i {
                 self._fill_scope(k, g->body[i])
             }
@@ -394,7 +392,7 @@ extend EmitPlan {
         }
 
         if isa<Declarations::ModuleDecl>(cand) {
-            var *dc = unsafe (cast<Declarations::ModuleDecl>(cand) as *Declarations::ModuleDecl)
+            var *dc = cast<Declarations::ModuleDecl>(cand)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 self._fill_scope(k, *dc->dc_decls.get(i))
             }
@@ -402,7 +400,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(cand)
+        var *x? = dyn_cast<Declarations::ExtensionDecl>(cand)
         if x == &null || x->target == &null || x->target->canonical == &null {
             return
         }
@@ -426,14 +424,14 @@ extend EmitPlan {
             self._scopes[k].anchor = x
         }
 
-        for var i: usize = 0; i < x->methods.size(); ++i {
-            var unsafe *m = x->methods[i]
+        for var i: usize = 0; i < unwrap!(x)->methods.size(); ++i {
+            var *m = unwrap!(x)->methods[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
 
-            var unsafe *c  = cast<Declarations::FunctionDecl>(Speller::rep(m))
-            var        dup = false
+            var *c  = cast<Declarations::FunctionDecl>(unwrap!(Speller::rep(m)))
+            var dup = false
             for var j: usize = 0; j < self._scopes[k].members.size(); ++j {
                 if self._scopes[k].members[j] == c {
                     dup = true
@@ -446,13 +444,13 @@ extend EmitPlan {
             }
 
             self._scopes[k].members.push(c)
-            self._scopes[k].exts.push(x)
+            self._scopes[k].exts.push(unwrap!(x))
         }
     }
 
     /// `x`'s target is scope `k`'s: the same layout decl for a record, the
     /// same canonical type for a builtin. Namespace is the caller's to compare.
-    priv fn _same_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) -> bool {
+    priv fn _same_scope(self, k: usize, x: *Declarations::ExtensionDecl) -> bool {
         var unsafe *c = canon_unqual(x->target->canonical)
         var        *s = &self._scopes[k]
         if isa<RecordType>(c) {
@@ -479,7 +477,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *d = self.layout_decl(cast<RecordType>(c)->decl)
+        var *d? = self.layout_decl(cast<RecordType>(c)->decl)
         if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
             return
         }
@@ -551,14 +549,14 @@ extend EmitPlan {
                     self._scope_sig_dep(k, r->outer)
                 }
 
-                var unsafe *d = self.layout_decl(r->decl)
+                var *d? = self.layout_decl(r->decl)
                 if d == &null
                     || DeclFacts::decl_is_imported(d)
                     || isa<Declarations::InterfaceDecl>(d) {
                     return
                 }
 
-                var unsafe *outer = self._outermost_type(d)
+                var *outer = self._outermost_type(d)
                 // An ADT's layout record sits in the enum's scope, but it IS the
                 // enum, not a type nested in it.
                 if outer == d || self.adt_record(outer) == d {
@@ -571,7 +569,7 @@ extend EmitPlan {
         }
     }
 
-    priv fn _scope_add_dep(self, k: usize, d: unsafe *Decl) {
+    priv fn _scope_add_dep(self, k: usize, d: *Decl) {
         for var i: usize = 0; i < self._scopes[k].deps.size(); ++i {
             if self._scopes[k].deps[i] == d {
                 return
@@ -598,9 +596,9 @@ extend EmitPlan {
         // that type's template bodies become visible in turn. In a header the
         // same walk is what declares the priv helpers and types an own inline
         // body names: _collect_own left them out, _admit does not.
-        var walked: [unsafe *Declarations::FunctionDecl]
-        var walked_vars = llvm::SmallVector<unsafe *Declarations::VariableDecl, 64>()
-        var progressed = true
+        var walked: [*Declarations::FunctionDecl]
+        var walked_vars = llvm::SmallVector<*Declarations::VariableDecl, 64>()
+        var progressed  = true
         while progressed {
             progressed = false
             var vis = self.visible_bodies()
@@ -640,7 +638,7 @@ extend EmitPlan {
                 }
 
                 walked_vars.push_back(vv[i])
-                self.dispatch_decl(unsafe (vv[i] as unsafe *Decl))
+                self.dispatch_decl(unsafe (vv[i] as *Decl))
                 progressed = true
             }
         }
@@ -652,7 +650,7 @@ extend EmitPlan {
     /// own, both for an include. An importer cannot read an `extern const` in
     /// a constant expression, so the definition, like a consteval body, is part
     /// of the interface.
-    fn visible_eval_vars(self) -> [unsafe *Declarations::VariableDecl] {
+    fn visible_eval_vars(self) -> [*Declarations::VariableDecl] {
         if self._mode == PlanMode::Include {
             return self.include_eval_vars()
         }
@@ -660,7 +658,7 @@ extend EmitPlan {
         return self._eval_vars(self._mode == PlanMode::Header)
     }
 
-    fn include_eval_vars(self) -> [unsafe *Declarations::VariableDecl] {
+    fn include_eval_vars(self) -> [*Declarations::VariableDecl] {
         var out = self._eval_vars(false)
         var own = self._eval_vars(true)
         for var i: usize = 0; i < own.size(); ++i {
@@ -673,10 +671,10 @@ extend EmitPlan {
     /// In dependency order: a constant expression reads another constant only
     /// once it is defined, and declarations across files have no order of
     /// their own. A cycle is not a constant at all; C++ reports it.
-    priv fn _eval_vars(self, want_own: bool) -> [unsafe *Declarations::VariableDecl] {
-        var pick: [unsafe *Declarations::VariableDecl]
+    priv fn _eval_vars(self, want_own: bool) -> [*Declarations::VariableDecl] {
+        var pick: [*Declarations::VariableDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
-            var unsafe *v = dyn_cast<Declarations::VariableDecl>(self._set[i])
+            var *v? = dyn_cast<Declarations::VariableDecl>(self._set[i])
             if v == &null || !v->is_eval() || v->init == &null || v->is_poisoned() {
                 continue
             }
@@ -688,7 +686,7 @@ extend EmitPlan {
             pick.push(v)
         }
 
-        var out:   [unsafe *Declarations::VariableDecl]
+        var out:   [*Declarations::VariableDecl]
         var state: [u8] // 0 new, 1 on the path, 2 placed; parallel to pick.
         for var i: usize = 0; i < pick.size(); ++i {
             state.push(0 as u8)
@@ -703,9 +701,9 @@ extend EmitPlan {
 
     priv fn _place_eval_var(self,
                             i:     usize,
-                            pick:  unsafe *[unsafe *Declarations::VariableDecl],
+                            pick:  unsafe *[*Declarations::VariableDecl],
                             state: unsafe *[u8],
-                            out:   unsafe *[unsafe *Declarations::VariableDecl]) {
+                            out:   unsafe *[*Declarations::VariableDecl]) {
         if (*state)[i] != (0 as u8) {
             return
         }
@@ -714,18 +712,18 @@ extend EmitPlan {
         // What the initializer reads, through the eval fns it calls too: `eval
         // A = f()` with f returning B needs B defined first, though A's
         // initializer never names it.
-        var unsafe *me = unsafe ((*pick)[i] as unsafe *Decl)
+        var *me = unsafe ((*pick)[i] as *Decl)
         self._early_needs(me)
-        var seeds = llvm::SmallVector<unsafe *Decl, 2>()
+        var seeds = llvm::SmallVector<*Decl, 2>()
         for var r: usize = 0; r < self._en.size(); ++r {
             if self._en[r].item == me && self._en[r].kind == (0 as u8) {
                 seeds.push_back(self._en[r].val)
             }
         }
 
-        var refs: [unsafe *Decl]
+        var refs: [*Decl]
         self._early_close(
-            Slice<const unsafe *Decl>(seeds.data(), seeds.size()),
+            Slice<const *Decl>(seeds.data(), seeds.size()),
             0,
             unsafe &refs,
         )

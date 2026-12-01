@@ -30,6 +30,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -53,14 +54,14 @@ import Token::TokenKind::TokenKind
 
 /// `vd` is a plain binder that borrows: written without `const`, read-only
 /// because its type cannot be copied.
-pub fn is_borrowing_binder(vd: unsafe *VariableDecl) -> bool {
+pub fn is_borrowing_binder(vd: *VariableDecl?) -> bool {
     return vd != &null && vd->borrows && vd->storage != StorageClass::Const
 }
 
 /// The borrowing plain binder a change through `e` reaches: `x`, a field
 /// path or an element of it (`x.f`, `x[i]`), its address (`&x`), parens
 /// aside. Null for anything else.
-pub fn borrowed_binder_of(e: *Expr) -> unsafe *VariableDecl {
+pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
     var *x = e
     while x != &null {
         if isa<ParenExpr>(x) {
@@ -91,7 +92,7 @@ pub fn borrowed_binder_of(e: *Expr) -> unsafe *VariableDecl {
         return &null
     }
 
-    var unsafe *vd = dyn_cast<VariableDecl>(
+    var *vd? = dyn_cast_if_present<VariableDecl>(
         cast<NamedIdentExpr>(x)->resolved_decl,
     )
 
@@ -100,7 +101,7 @@ pub fn borrowed_binder_of(e: *Expr) -> unsafe *VariableDecl {
 
 /// The notes for a change to `vd`, a borrowing binder: where it is bound,
 /// why it is read-only, and the two ways to a value that can be changed.
-pub fn note_borrowed_binder(sc: *SemaContext, b: *DiagBuilder, vd: unsafe *VariableDecl) {
+pub fn note_borrowed_binder(sc: *SemaContext, b: *DiagBuilder, vd: *VariableDecl) {
     var        tu  = TypeUtil(sc)
     var        nm  = sc->ctx->get_spelling(vd->name)
     var unsafe *c  = tu.as_value(vd->type_)

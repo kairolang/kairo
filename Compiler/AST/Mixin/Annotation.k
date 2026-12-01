@@ -159,7 +159,7 @@ pub class AnnotationEntry {
     ///
     /// Argument expressions in `args` are NOT resolved by N: attribute
     /// argument folding is a later concern, names only here.
-    pub var resolved_decl: unsafe *Decl = &null
+    pub var resolved_decl: *Decl? = null
 
     fn AnnotationEntry(self) { }
 

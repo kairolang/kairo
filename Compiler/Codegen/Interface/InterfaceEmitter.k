@@ -119,6 +119,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations
 import AST::VisibilityFacts::{
@@ -252,10 +253,10 @@ pub class InterfaceEmitter {
     /// A TU under the interface PCH: the records whose definitions its plan
     /// named and the PCH holds (keep_pch_statics), in plan order. The TU
     /// writes their dynamic static definitions itself, at the end of tier 1.
-    pub var pch_static_owners: [unsafe *Decl]
+    pub var pch_static_owners: [*Decl]
     /// The value-parameter templates tier 1 has forward-declared
     /// (_vp_fwd_decls), each once.
-    prot var _vp_declared: [unsafe *Decl]
+    prot var _vp_declared: [*Decl]
 
     pub fn InterfaceEmitter(self, cg: unsafe *CodegenContext, plan: unsafe *EmitPlan) {
         self._cg    = cg
@@ -266,9 +267,9 @@ pub class InterfaceEmitter {
     /// A TU under the interface PCH: `d` is the record of a definition
     /// entry the PCH holds. Kept in pch_static_owners when it or a nested
     /// record has a static the PCH left out.
-    pub fn keep_pch_statics(self, d: unsafe *Decl) {
+    pub fn keep_pch_statics(self, d: *Decl?) {
         if self._has_dynamic_statics(d) {
-            self.pch_static_owners.push(d)
+            self.pch_static_owners.push(unwrap!(d))
         }
     }
 
@@ -819,10 +820,10 @@ pub class InterfaceEmitter {
         // name, which needs a declaration ahead of the record: the
         // definition's own head, at global scope (EmitIR::_free_fn).
         if self._plan->main_friend != &null {
-            var unsafe *mf = self._plan->main_friend
+            var *mf? = self._plan->main_friend
             self._cg->sink->spell(
-                self._fwd_at(mf),
-                self._main_decl_text(mf, false),
+                self._fwd_at(unwrap!(mf)),
+                self._main_decl_text(unwrap!(mf), false),
             )
 
             self._cg->sink->brk()
@@ -903,7 +904,7 @@ pub class InterfaceEmitter {
                     // A template over a class-typed value parameter (Compiler/Spec/Eval.md
                     // 7e) cannot be declared before that class is complete:
                     // tier 1 declares it right after the class (_vp_fwd_decls).
-                    self._fwd_decl(f->decl)
+                    self._fwd_decl(unwrap!(f->decl))
                 }
 
                 i += 1
@@ -916,7 +917,7 @@ pub class InterfaceEmitter {
         // declarations: its templates name the Panic lang item.
         if !self.written.has(HelperBlock::PanicApi) && self._panic_enum_defined() != &null {
             self._cg->sink->unanchored(true)
-            self._panic_api(self._panic_enum_defined(), header)
+            self._panic_api(unwrap!(self._panic_enum_defined()), header)
             self._cg->sink->unanchored(false)
             self.written.set(HelperBlock::PanicApi)
         }
@@ -946,13 +947,13 @@ pub class InterfaceEmitter {
         // that item where it is declared: it is declared once those are
         // defined instead (_late_decls), and EmitPlan::_early puts every
         // item that calls it after them too.
-        var late:   [unsafe *Declarations::FunctionDecl]
-        var late_d: [unsafe *Decl]
-        var todo:   [unsafe *Decl] // the early items tier 1 below still defines.
+        var late:   [*Declarations::FunctionDecl]
+        var late_d: [*Decl?]
+        var todo:   [*Decl]                       // the early items tier 1 below still defines.
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
             var *te = &self._plan->entries[j]
             if te->eval_item != &null && (!header || te->own) {
-                todo.push(te->eval_item)
+                todo.push(unwrap!(te->eval_item))
             }
         }
 
@@ -962,13 +963,19 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var unsafe *ev = dyn_cast<Declarations::VariableDecl>(ee->eval_item)
+            var *ev? = dyn_cast_if_present<Declarations::VariableDecl>(
+                ee->eval_item,
+            )
+
             if ev != &null {
                 self._wrapped(ee->decl, fn () { self._global_var_decl(ev) })
                 continue
             }
 
-            var unsafe *ef = dyn_cast<Declarations::FunctionDecl>(ee->eval_item)
+            var *ef? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                ee->eval_item,
+            )
+
             if ef == &null || DeclFacts::decl_extension_of(ee->eval_item) != &null {
                 continue
             }
@@ -982,7 +989,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var sig: [unsafe *Decl]
+            var sig: [*Decl]
             self._plan->sig_items(ef, unsafe &sig)
             if sig.size() > 0 {
                 late.push(ef)
@@ -1000,13 +1007,13 @@ pub class InterfaceEmitter {
         // declares only its own module's: another's come with the header
         // that defines the record.
         for var j: usize = 0; j < self._plan->friend_early.size(); ++j {
-            var unsafe *fe = self._plan->friend_early[j]
-            if header && Speller::fid_of(unsafe (fe as unsafe *Decl)) != self._plan->home() {
+            var *fe = self._plan->friend_early[j]
+            if header && Speller::fid_of(unsafe (fe as *Decl)) != self._plan->home() {
                 continue
             }
 
             self._wrapped(
-                unsafe (fe as unsafe *Decl),
+                unsafe (fe as *Decl),
                 fn () { self._free_fn_decl(fe, &null) },
             )
         }
@@ -1049,7 +1056,7 @@ pub class InterfaceEmitter {
                     local_ir.early(e->eval_item)
                 }
 
-                var left: [unsafe *Decl]
+                var left: [*Decl]
                 for var k: usize = 0; k < todo.size(); ++k {
                     if todo[k] != e->eval_item {
                         left.push(todo[k])
@@ -1109,20 +1116,20 @@ pub class InterfaceEmitter {
             // A preamble includes nothing and is a token stream, which
             // carries no directive (the helpers above are guarded the same
             // way).
-            var unsafe *tup  = dyn_cast<Declarations::StructDecl>(e->decl)
-            var        guard = header && (tup != &null && tup->tuple_arity > 0)
+            var *tup? = dyn_cast_if_present<Declarations::StructDecl>(e->decl)
+            var guard = header && (tup != &null && tup->tuple_arity > 0)
             if guard {
                 self._cg->sink->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::tuple_guard(
-                        tup->tuple_arity as usize,
+                        unwrap!(tup)->tuple_arity as usize,
                     ),
                 )
 
                 self._cg->sink->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::tuple_guard(
-                        tup->tuple_arity as usize,
+                        unwrap!(tup)->tuple_arity as usize,
                     ),
                 )
             }
@@ -1130,7 +1137,7 @@ pub class InterfaceEmitter {
             self._wrapped(
                 e->decl,
                 fn () {
-                    self._type_def(e->decl)
+                    self._type_def(unwrap!(e->decl))
                     self._static_defs(e->decl)
                 },
             )
@@ -1145,7 +1152,7 @@ pub class InterfaceEmitter {
 
             // A plain enum's niche: the trait's explicit specialization, at
             // global scope, right after the definition every use of it needs.
-            var unsafe *pe = dyn_cast<Declarations::EnumDecl>(e->decl)
+            var *pe? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
             if pe != &null && enum_has_niche_trait(pe) {
                 self._enum_niche_trait(pe)
             }
@@ -1156,7 +1163,7 @@ pub class InterfaceEmitter {
         self._vp_fwd_decls(t0_end, i, header)
 
         for var j: usize = 0; j < self.pch_static_owners.size(); ++j {
-            var unsafe *so = self.pch_static_owners[j]
+            var *so = self.pch_static_owners[j]
             self._wrapped(so, fn () { self._static_defs(so, true) })
         }
 
@@ -1175,10 +1182,12 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            if e->decl->kind == DeclKind::VariableDecl {
+            if unwrap!(e->decl)->kind == DeclKind::VariableDecl {
                 self._wrapped(
                     e->decl,
-                    fn () { self._global_var_decl(cast<Declarations::VariableDecl>(e->decl)) },
+                    fn () {
+                        self._global_var_decl(cast<Declarations::VariableDecl>(unwrap!(e->decl)))
+                    },
                 )
 
                 continue
@@ -1186,7 +1195,9 @@ pub class InterfaceEmitter {
 
             self._wrapped(
                 e->decl,
-                fn () { self._free_fn_decl(cast<Declarations::FunctionDecl>(e->decl), &null) },
+                fn () {
+                    self._free_fn_decl(cast<Declarations::FunctionDecl>(unwrap!(e->decl)), &null)
+                },
             )
         }
 
@@ -1342,7 +1353,7 @@ pub class InterfaceEmitter {
     }
 
     /// `d`, or a record nested in it, is `@relocatable`.
-    priv fn _holds_relocatable(self, d: unsafe *Decl) -> bool {
+    priv fn _holds_relocatable(self, d: *Decl?) -> bool {
         if !self._is_type(d) {
             return false
         }
@@ -1357,7 +1368,7 @@ pub class InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd != &null && self._holds_relocatable(nd) {
                 return true
             }
@@ -1389,7 +1400,7 @@ pub class InterfaceEmitter {
 
     /// Returns how many braces were opened: the named namespace, plus an
     /// unnamed one nested in it for a decl with no linkage outside its file.
-    priv fn _ns_open(self, d: unsafe *Decl, const ns: [string], anon: bool) -> u32 {
+    priv fn _ns_open(self, d: *Decl?, const ns: [string], anon: bool) -> u32 {
         var at     = self._at(d)
         var n: u32 = 0
         if ns.size() > 0 {
@@ -1425,15 +1436,15 @@ pub class InterfaceEmitter {
     /// item its signature needs is still in `todo`; one defined meanwhile
     /// needs no declaration. Taken off `late` either way.
     priv fn _late_decls(self,
-                        @inout late:   [unsafe *Declarations::FunctionDecl],
-                        @inout late_d: [unsafe *Decl],
-                        todo:          [const unsafe *Decl;]) {
-        var keep:   [unsafe *Declarations::FunctionDecl]
-        var keep_d: [unsafe *Decl]
+                        @inout late:   [*Declarations::FunctionDecl],
+                        @inout late_d: [*Decl?],
+                        todo:          [const *Decl;]) {
+        var keep:   [*Declarations::FunctionDecl]
+        var keep_d: [*Decl?]
         for var k: usize = 0; k < late.size(); ++k {
-            var unsafe *f      = (late)[k]
-            var unsafe *fd     = unsafe (f as unsafe *Decl)
-            var        defined = true
+            var *f      = (late)[k]
+            var *fd     = unsafe (f as *Decl)
+            var defined = true
             for var t: usize = 0; t < todo.size(); ++t {
                 if (todo)[t] == fd {
                     defined = false
@@ -1445,7 +1456,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            var sig: [unsafe *Decl]
+            var sig: [*Decl]
             self._plan->sig_items(f, unsafe &sig)
             var ready = true
             for var a: usize = 0; a < sig.size() && ready; ++a {
@@ -1470,10 +1481,10 @@ pub class InterfaceEmitter {
         (late_d) = keep_d
     }
 
-    prot fn _wrapped(self, d: unsafe *Decl, body: fn()) {
+    prot fn _wrapped(self, d: *Decl?, body: fn()) {
         // A definition of a C++-declared function declares nothing, so it
         // opens no namespace either (it is not in the module's).
-        var unsafe *df = dyn_cast<Declarations::FunctionDecl>(d)
+        var *df? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if df != &null && Speller::defines_foreign(df) {
             return
         }
@@ -1519,7 +1530,7 @@ pub class InterfaceEmitter {
     }
 
 
-    prot fn _at(self, d: unsafe *Decl) -> SourceRange {
+    prot fn _at(self, d: *Decl?) -> SourceRange {
         return Speller::at(d)
     }
 
@@ -1537,11 +1548,11 @@ pub class InterfaceEmitter {
         return self._cg->ctx->sm->get_range(fid, 0, 1)
     }
 
-    prot fn _is_type(self, d: unsafe *Decl) -> bool {
-        return d->kind == DeclKind::ClassDecl
-            || d->kind == DeclKind::StructDecl
-            || d->kind == DeclKind::EnumDecl
-            || d->kind == DeclKind::UnionDecl
+    prot fn _is_type(self, d: *Decl?) -> bool {
+        return unwrap!(d)->kind == DeclKind::ClassDecl
+            || unwrap!(d)->kind == DeclKind::StructDecl
+            || unwrap!(d)->kind == DeclKind::EnumDecl
+            || unwrap!(d)->kind == DeclKind::UnionDecl
     }
 
     /// Emit an access specifier when the member's visibility differs from
@@ -1598,7 +1609,7 @@ pub class InterfaceEmitter {
     ///     variables private and the rest public, so nothing Kairo-made
     ///     outside the record's friends loses access to it.
     ///     Not an operator: C++ probes those (VisibilityFacts::is_operator_fn).
-    prot fn _cxx_vis(self, d: unsafe *Decl) -> u8 {
+    prot fn _cxx_vis(self, d: *Decl?) -> u8 {
         var v = self._spell->cxx_vis(d)
         if d == &null || d->is_implicit || v == VIS_PUB() || v == VIS_INTERNAL() {
             return v
@@ -1628,12 +1639,12 @@ pub class InterfaceEmitter {
         return v
     }
 
-    prot fn _is_ctor(self, m: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) -> bool {
+    prot fn _is_ctor(self, m: *Declarations::FunctionDecl, owner: *Decl) -> bool {
         if m->is_operator {
             return false
         }
 
-        return self._spell->leaf(unsafe (m as unsafe *Decl)) == self._spell->leaf(
+        return self._spell->leaf(unsafe (m as *Decl)) == self._spell->leaf(
             owner,
         )
     }

@@ -68,7 +68,7 @@ pub class AttrFacts {
     /// `d`'s attribute named `name`, or null. `local` is the table of
     /// the file `d` is written in, for a decl no scope reaches (a local
     /// variable has no semantic_dc): the caller knows the file it is in.
-    pub static fn find(d:          unsafe *Decl,
+    pub static fn find(d:          *Decl?,
                        const name: string,
                        local:      *ImmediateTable? = null) -> unsafe *AnnotationEntry {
         if d == &null || !d->has_attribute() {
@@ -206,23 +206,23 @@ pub class AttrFacts {
     /// The C name `@export` gives function `f`, or "" when it has none (or
     /// an invalid one). Read from the definition's own annotations: the
     /// attribute stands on a definition (AttributeCheck).
-    pub static fn export_name(f: unsafe *FunctionDecl) -> string {
+    pub static fn export_name(f: *FunctionDecl?) -> string {
         if f == &null {
             return ""
         }
 
         return AttrFacts::export_value(
-            AttrFacts::find(unsafe (f as unsafe *Decl), LangAttrs::export_fn()),
+            AttrFacts::find(unsafe (f as *Decl), LangAttrs::export_fn()),
         )
     }
 
     /// `@packed` on `d` (a record).
-    pub static fn is_packed(d: unsafe *Decl) -> bool {
+    pub static fn is_packed(d: *Decl?) -> bool {
         return AttrFacts::find(d, LangAttrs::packed()) != &null
     }
 
     /// `@relocatable` on `d` (a record).
-    pub static fn is_relocatable(d: unsafe *Decl) -> bool {
+    pub static fn is_relocatable(d: *Decl?) -> bool {
         return AttrFacts::find(d, LangAttrs::relocatable()) != &null
     }
 
@@ -249,12 +249,12 @@ pub class AttrFacts {
             return true
         }
 
-        var unsafe *pd = decl_pattern(rt->decl)
+        var *pd? = decl_pattern(rt->decl)
         return pd != &null && AttrFacts::is_relocatable(pd)
     }
 
     /// The N of `d`'s `@align(N)`, or 0 when it has none (or an invalid one).
-    pub static fn align_of(d: unsafe *Decl, local: *ImmediateTable? = null) -> u64 {
+    pub static fn align_of(d: *Decl?, local: *ImmediateTable? = null) -> u64 {
         return AttrFacts::align_value(
             AttrFacts::find(d, LangAttrs::align(), local),
         )
@@ -273,7 +273,7 @@ pub class AttrFacts {
     /// every record that holds a move-only `@relocatable` one, with a
     /// warning per record. The record is relocatable on those targets by
     /// its marker alone (LowerTargets::relocatable_marker).
-    pub static fn record_attr(d: unsafe *Decl, ms_abi: bool) -> string {
+    pub static fn record_attr(d: *Decl, ms_abi: bool) -> string {
         var list: string = ""
         if AttrFacts::is_packed(d) {
             list = "packed"
@@ -305,7 +305,7 @@ pub class AttrFacts {
 
     /// The C++ attribute leading a field or variable declaration, with its
     /// trailing space, or "". GNU `aligned` for the reason record_attr gives.
-    pub static fn decl_align_attr(d: unsafe *Decl, local: *ImmediateTable? = null) -> string {
+    pub static fn decl_align_attr(d: *Decl, local: *ImmediateTable? = null) -> string {
         var n = AttrFacts::align_of(d, local)
         if n == 0 {
             return ""

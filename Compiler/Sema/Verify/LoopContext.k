@@ -333,7 +333,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         return n
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         var saved_depth = self.loop_depth
         var saved_floor = self.label_floor
         var saved_fin   = self.finally_depth
@@ -341,7 +341,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         self.label_floor   = self.labels.size()
         self.finally_depth = 0
         self.body_depth    = self.body_depth + 1
-        var unsafe *out = RecursiveASTVisitor<LoopContextCheck>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<LoopContextCheck>::traverse_function_decl(
             self,
             n,
         )

@@ -54,6 +54,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -116,7 +117,7 @@ priv fn _rfind_str(const s: string, const needle: string) -> usize {
 extend EmitIR {
     /// # Declarations
 
-    fn emit(self, d: unsafe *Decl) {
+    fn emit(self, d: *Decl?) {
         if d == &null {
             kairo::std::ice_fail("EmitIR: null decl reached codegen")
         }
@@ -187,12 +188,12 @@ extend EmitIR {
             } case DeclKind::InterfaceDecl {
                 return
             } case DeclKind::ModuleDecl {
-                var *dc = unsafe (cast<ModuleDecl>(d) as *ModuleDecl)
+                var *dc = cast<ModuleDecl>(d)
                 for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                     self.emit(*dc->dc_decls.get(i))
                 }
             } case DeclKind::VisibilityGroupDecl {
-                var unsafe *g = cast<VisibilityGroupDecl>(d)
+                var *g = cast<VisibilityGroupDecl>(d)
                 for var i: usize = 0; i < g->members.size(); ++i {
                     self.emit(g->members[i])
                 }
@@ -200,7 +201,7 @@ extend EmitIR {
                 // `ffi "c" { ... }` groups top-level declarations, each stamped
                 // with the block's linkage (imports.mdx): emitted as if each
                 // had been written with its own `ffi "c"`.
-                var unsafe *fb = cast<FFIBlockDecl>(d)
+                var *fb = cast<FFIBlockDecl>(d)
                 for var i: usize = 0; i < fb->body.size(); ++i {
                     if fb->body[i] != &null {
                         self.emit(fb->body[i])
@@ -209,7 +210,7 @@ extend EmitIR {
             } case DeclKind::EvalBlockDecl {
                 return // compile-time only: nothing to emit.
             } case DeclKind::ExtensionDecl {
-                var unsafe *x = cast<ExtensionDecl>(d)
+                var *x = cast<ExtensionDecl>(d)
                 // A conditional block's bodies are emitted where a use
                 // brought its scope into the plan (EmitPlan::visible_bodies),
                 // this file included; never because the block is written here.
@@ -218,7 +219,7 @@ extend EmitIR {
                 }
 
                 for var i: usize = 0; i < x->methods.size(); ++i {
-                    var unsafe *m = x->methods[i]
+                    var *m = x->methods[i]
                     if m != &null {
                         self._free_fn(m, x)
                     }
@@ -239,10 +240,10 @@ extend EmitIR {
     }
 
     /// The methods of a record, out of line, then its nested records'.
-    priv fn _record_bodies(self, d: unsafe *Decl) {
+    priv fn _record_bodies(self, d: *Decl) {
         var methods = decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null {
                 continue
             }
@@ -252,7 +253,7 @@ extend EmitIR {
             if !m->has_body() {
                 var unsafe *def = m->definition()
                 if def != &null && !def->is_poisoned() {
-                    m = def
+                    m = unsafe (def as *FunctionDecl)
                 }
             }
 
@@ -279,7 +280,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd == &null {
                 continue
             }
@@ -295,8 +296,8 @@ extend EmitIR {
     /// goes out of line on its record (`f` is already the defining link);
     /// an extension member still needs its extension (the receiver
     /// parameter and the extension's template parameters).
-    priv fn _visible_body(self, f: unsafe *FunctionDecl) {
-        var unsafe *x = decl_extension_of(f)
+    priv fn _visible_body(self, f: *FunctionDecl) {
+        var *x? = decl_extension_of(f)
         if x != &null {
             self._free_fn(f, x)
             return
@@ -316,7 +317,7 @@ extend EmitIR {
     /// no linkage outside its file, never for an extension member, whose
     /// scope struct lives in the named one whatever its visibility. Returns
     /// how many braces to close.
-    prot fn _open_ns(self, d: unsafe *Decl, at: SourceRange) -> u32 {
+    prot fn _open_ns(self, d: *Decl?, at: SourceRange) -> u32 {
         var n: u32 = 0
         var ns     = self._spell.ns_segments(d)
         if ns.size() > 0 {
@@ -365,7 +366,7 @@ extend EmitIR {
     /// A free function, or an extension member (`ext` non-null): the
     /// out-of-line definition of its scope's static member, receiver first
     /// (`void __kairo_ext_Vec::push(Vec* self, ...)`; no `static` out of line).
-    priv fn _free_fn(self, n: unsafe *FunctionDecl, ext: unsafe *ExtensionDecl) {
+    priv fn _free_fn(self, n: *FunctionDecl, ext: *ExtensionDecl?) {
         if !n->has_body() {
             return
         }
@@ -383,7 +384,7 @@ extend EmitIR {
             return
         }
 
-        var at          = Speller::at(unsafe (n as unsafe *Decl))
+        var at          = Speller::at(unsafe (n as *Decl))
         var is_main     = ext == &null && self._spell.is_main(n)
         var wrap:   u32 = 0
         if !is_main {
@@ -411,7 +412,7 @@ extend EmitIR {
         // forwarding definition after it (_export_def).
         // Only in the function's own TU: an `inline` body is written into
         // every TU that imports it, and the C symbol must be defined once.
-        var own = Speller::tu_of(unsafe (n as unsafe *Decl)) == self._cg->tu
+        var own = Speller::tu_of(unsafe (n as *Decl)) == self._cg->tu
         var xname = if (ext == &null && !is_main && own) => (AttrFacts::export_name(n)) else => ""
         var x_self = !xname.is_empty()
             && Speller::c_linkage(n).size() > 0
@@ -464,8 +465,8 @@ extend EmitIR {
     /// namespaces: in an unnamed one the definition would have internal
     /// linkage. AttributeCheck admits only C parameter and return types,
     /// passed by value, so the parameters forward as they are.
-    priv fn _export_def(self, n: unsafe *FunctionDecl, const xname: string, at: SourceRange) {
-        var ns   = self._spell.ns_segments(unsafe (n as unsafe *Decl))
+    priv fn _export_def(self, n: *FunctionDecl, const xname: string, at: SourceRange) {
+        var ns   = self._spell.ns_segments(unsafe (n as *Decl))
         var qual = "::"
         if ns.size() > 0 {
             qual += self._spell.ns_join(ns) + "::"
@@ -475,7 +476,7 @@ extend EmitIR {
         var args  = ""
         var first = true
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -487,7 +488,7 @@ extend EmitIR {
             first = false
             args += self._spell.tok_name(
                 p->name,
-                Speller::fid_of(unsafe (n as unsafe *Decl)),
+                Speller::fid_of(unsafe (n as *Decl)),
             )
         }
 
@@ -502,7 +503,7 @@ extend EmitIR {
     }
 
     /// `RET Owner::name(params) [const|noexcept] { body }`, inside the owner's wrapper.
-    priv fn _method(self, m: unsafe *FunctionDecl, owner: unsafe *Decl) {
+    priv fn _method(self, m: *FunctionDecl, owner: *Decl?) {
         if !m->has_body() {
             return
         }
@@ -523,7 +524,7 @@ extend EmitIR {
             return
         }
 
-        var at   = Speller::at(unsafe (m as unsafe *Decl))
+        var at   = Speller::at(unsafe (m as *Decl))
         var wrap = self._open_ns(owner, at)
 
         var head = self._spell.owner_template_head(owner)
@@ -632,10 +633,10 @@ extend EmitIR {
     /// body per instance; a C++ caller of `g.m<int>()` gets the same one.
     /// Two that both apply where neither fixes both (one fixes the method's
     /// arguments, the other the class's) are SC333E in the method's own TU.
-    priv fn _member_spec_dispatch(self, f: unsafe *FunctionDecl, at: SourceRange) {
-        var specs: [unsafe *Decl]
+    priv fn _member_spec_dispatch(self, f: *FunctionDecl, at: SourceRange) {
+        var specs: [*Decl]
         Speller::member_specs_of(
-            unsafe (f as unsafe *Decl),
+            unsafe (f as *Decl),
             unsafe &specs,
             self._cg->instances,
         )
@@ -644,15 +645,15 @@ extend EmitIR {
             return
         }
 
-        var unsafe *cls   = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
-        var        cgs    = decl_generic_params(cls)
-        var        fgs    = f->generic_params
-        var        cond_t = llvm::SmallVector<string, 8>()
-        var        cond_u = llvm::SmallVector<string, 8>()
-        var        calls  = llvm::SmallVector<string, 8>()
+        var *cls?  = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
+        var cgs    = decl_generic_params(cls)
+        var fgs    = f->generic_params
+        var cond_t = llvm::SmallVector<string, 8>()
+        var cond_u = llvm::SmallVector<string, 8>()
+        var calls  = llvm::SmallVector<string, 8>()
         for var i: usize = 0; i < specs.size(); ++i {
-            var unsafe *s   = cast<FunctionDecl>(specs[i])
-            var unsafe *ext = decl_extension_of(specs[i])
+            var *s    = cast<FunctionDecl>(specs[i])
+            var *ext? = decl_extension_of(specs[i])
             var unsafe *rt = if (ext != &null
                                  && ext->target != &null
                                  && ext->target->canonical != &null) => (dyn_cast<RecordType>(
@@ -666,7 +667,7 @@ extend EmitIR {
                 )
             }
 
-            var fixed_t = decl_generic_params(unsafe (ext as unsafe *Decl)).size() == 0
+            var fixed_t = decl_generic_params(unsafe (ext as *Decl?)).size() == 0
             var ct = ""
             for var k: usize = 0; fixed_t && k < cgs.size() && k < rt->args.size(); ++k {
                 if ct.size() > 0 {
@@ -688,7 +689,7 @@ extend EmitIR {
 
                     cu += "__is_same(" + self._spell.tparam_name(
                         fgs[k],
-                        unsafe (f as unsafe *Decl),
+                        unsafe (f as *Decl),
                     ) + ", " + self._spell._type(s->spec_args[k]->canonical) + ")"
                 }
             }
@@ -708,10 +709,7 @@ extend EmitIR {
                 if s->spec_kind != SpecKind::Explicit {
                     for var k: usize = 0; k < fgs.size(); ++k {
                         names.push_back(
-                            self._spell.tparam_name(
-                                fgs[k],
-                                unsafe (f as unsafe *Decl),
-                            ),
+                            self._spell.tparam_name(fgs[k], unsafe (f as *Decl)),
                         )
                     }
                 }
@@ -733,9 +731,9 @@ extend EmitIR {
                 args = "this"
             }
 
-            var fid = Speller::fid_of(unsafe (f as unsafe *Decl))
+            var fid = Speller::fid_of(unsafe (f as *Decl))
             for var k: usize = 0; k < f->params.size(); ++k {
-                var unsafe *p = f->params[k]
+                var *p = f->params[k]
                 if p == &null || p->is_self {
                     continue
                 }
@@ -757,7 +755,7 @@ extend EmitIR {
 
         // Overlap: one fixing only the method's arguments beside one fixing
         // only the class's, with none fixing both of theirs; or two alike.
-        var home = Speller::fid_of(unsafe (f as unsafe *Decl)) == self._cg->ctx->fid
+        var home = Speller::fid_of(unsafe (f as *Decl)) == self._cg->ctx->fid
         for var i: usize = 0; home && i < specs.size(); ++i {
             for var j: usize = 0; j < specs.size(); ++j {
                 if i == j {
@@ -783,7 +781,7 @@ extend EmitIR {
 
                 var nm = self._spell.tok_name(
                     f->name,
-                    Speller::fid_of(unsafe (f as unsafe *Decl)),
+                    Speller::fid_of(unsafe (f as *Decl)),
                 )
 
                 self._cg->ctx->diag_sink.report(
@@ -825,10 +823,7 @@ extend EmitIR {
     /// result or operand (`Slice<T>`, `Range<usize>`) is complete, and with
     /// `m`'s own inline-ness and owner template head, so it is wherever
     /// `m`'s definition is.
-    priv fn _subscript_forwarder_def(self,
-                                     m:     unsafe *FunctionDecl,
-                                     owner: unsafe *Decl,
-                                     at:    SourceRange) {
+    priv fn _subscript_forwarder_def(self, m: *FunctionDecl, owner: *Decl?, at: SourceRange) {
         if !self._spell.subscript_forwarded(m) {
             return
         }
@@ -857,9 +852,9 @@ extend EmitIR {
 
         head += self._spell.member_requires(m, owner)
         var args = ""
-        var fid  = Speller::fid_of(unsafe (m as unsafe *Decl))
+        var fid  = Speller::fid_of(unsafe (m as *Decl))
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -874,9 +869,7 @@ extend EmitIR {
 
         self._cg->sink->spell(
             at,
-            head + " { return " + self._spell.leaf(
-                unsafe (m as unsafe *Decl),
-            ) + "(" + args + "); }",
+            head + " { return " + self._spell.leaf(unsafe (m as *Decl)) + "(" + args + "); }",
         )
     }
 
@@ -888,7 +881,7 @@ extend EmitIR {
     /// declare a second function beside the one C++ calls, and the C++
     /// declaration would stay undefined. The names are the definition's
     /// own, so the body reads them as written.
-    priv fn _foreign_def(self, f: unsafe *FunctionDecl) {
+    priv fn _foreign_def(self, f: *FunctionDecl) {
         if !f->has_body() || self._in_pch(f) {
             return
         }
@@ -899,10 +892,10 @@ extend EmitIR {
         }
 
         var unsafe *cxx = f->first_decl()
-        var        at   = Speller::at(unsafe (f as unsafe *Decl))
+        var        at   = Speller::at(unsafe (f as *Decl))
         // The C++ name as imported; qual_name would go through Speller::rep,
         // which is this Kairo definition, and spell it under the module.
-        var nm = decl_cxx_spelling(unsafe (cxx as unsafe *Decl))
+        var nm = decl_cxx_spelling(unsafe (cxx as *FunctionDecl))
         if nm.starts_with("::") {
             nm = nm.subslice(2, nm.size())
         }
@@ -922,7 +915,7 @@ extend EmitIR {
 
         if last.starts_with("~")
             || last == prev
-            || decl_generic_params(unsafe (f as unsafe *Decl)).size() > 0
+            || decl_generic_params(unsafe (f as *Decl)).size() > 0
             || _rfind_str(nm, "<") != usize::MAX {
             return
         }
@@ -934,7 +927,7 @@ extend EmitIR {
         var fp:   usize = 0
         var first       = true
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -960,7 +953,7 @@ extend EmitIR {
                 cxx->params[fp]->type_,
                 self._spell.tok_name(
                     p->name,
-                    Speller::fid_of(unsafe (f as unsafe *Decl)),
+                    Speller::fid_of(unsafe (f as *Decl)),
                 ),
             )
 
@@ -987,14 +980,14 @@ extend EmitIR {
     /// defined, so InterfaceEmitter, which writes the other statics after
     /// the class, leaves this one here. The thunk is an eval fn, so its body
     /// (and with it this definition) is in every TU that sees the class.
-    priv fn _eval_field_def(self, m: unsafe *FunctionDecl, owner: unsafe *Decl, at: SourceRange) {
+    priv fn _eval_field_def(self, m: *FunctionDecl, owner: *Decl?, at: SourceRange) {
         if !m->is_eval() || !m->is_implicit {
             return
         }
 
         var fields = decl_fields(owner)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || !f->is_eval() || f->init_fold != FieldFold::Thunk {
                 continue
             }
@@ -1003,10 +996,8 @@ extend EmitIR {
                 continue
             }
 
-            var q = self._spell.owner_qual(owner)
-            var nm = q.copy() + "::" + self._spell.leaf(
-                unsafe (f as unsafe *Decl),
-            )
+            var q  = self._spell.owner_qual(owner)
+            var nm = q.copy() + "::" + self._spell.leaf(unsafe (f as *Decl))
 
             var s = self._spell.owner_template_head(owner) + "inline constexpr const "
             s += self._spell.decl(f->type_, nm)
@@ -1027,11 +1018,11 @@ extend EmitIR {
 
     /// Parameter text for a DEFINITION: names always, `self` only for an
     /// extension member (as the receiver pointer).
-    prot fn _params_text(self, f: unsafe *FunctionDecl, ext: unsafe *ExtensionDecl) -> string {
+    prot fn _params_text(self, f: *FunctionDecl, ext: *ExtensionDecl?) -> string {
         var s     = ""
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -1063,7 +1054,7 @@ extend EmitIR {
                 p,
                 self._spell.tok_name(
                     p->name,
-                    Speller::fid_of(unsafe (f as unsafe *Decl)),
+                    Speller::fid_of(unsafe (f as *Decl)),
                 ),
                 &null,
                 &null,
@@ -1083,10 +1074,10 @@ extend EmitIR {
         return s
     }
 
-    prot fn _body(self, f: unsafe *FunctionDecl, ext: unsafe *ExtensionDecl) {
-        var unsafe *saved_fn  = self._cur_fn
-        var unsafe *saved_ext = self._cur_ext
-        var        ul_mark    = self._ul_decl.size()
+    prot fn _body(self, f: *FunctionDecl, ext: *ExtensionDecl?) {
+        var *saved_fn?  = self._cur_fn
+        var *saved_ext? = self._cur_ext
+        var ul_mark     = self._ul_decl.size()
         self._cur_fn  = f
         self._cur_ext = ext
         // Opened here rather than through emit_block: an extension operator's
@@ -1210,7 +1201,7 @@ extend EmitIR {
 
     /// 1 for the DynamicSize lang item, 2 for DynamicAlign, else 0
     /// (FunctionDecl::dynamic_layout, on the decl or its representative).
-    priv fn _dynamic_layout_of(self, f: unsafe *FunctionDecl) -> u8 {
+    priv fn _dynamic_layout_of(self, f: *FunctionDecl?) -> u8 {
         if f == &null {
             return 0
         }
@@ -1219,7 +1210,7 @@ extend EmitIR {
             return f->dynamic_layout
         }
 
-        var unsafe *xf = dyn_cast<FunctionDecl>(Speller::rep(f))
+        var *xf? = dyn_cast_if_present<FunctionDecl>(Speller::rep(f))
         if xf != &null {
             return xf->dynamic_layout
         }
@@ -1234,7 +1225,7 @@ extend EmitIR {
     /// T's own. A polymorphic T without one would answer for the base, as a
     /// delete through it already destroys only the base: refused, here as
     /// in ConformanceChecking.
-    priv fn _dynamic_layout_body(self, f: unsafe *FunctionDecl, which: u8, b: *CompoundStmt) {
+    priv fn _dynamic_layout_body(self, f: *FunctionDecl, which: u8, b: *CompoundStmt) {
         if f->params.size() != 1 || f->generic_params.size() != 1 || f->params[0] == &null {
             self._ice(
                 f->range,
@@ -1244,25 +1235,25 @@ extend EmitIR {
 
         var p = self._spell.tok_name(
             f->params[0]->name,
-            Speller::fid_of(unsafe (f as unsafe *Decl)),
+            Speller::fid_of(unsafe (f as *Decl)),
         )
 
         var t = self._spell.tparam_name(
             f->generic_params[0],
-            Speller::rep(unsafe (f as unsafe *Decl)),
+            Speller::rep(unsafe (f as *Decl)),
         )
 
         var lv = LowerTargets::layout_virtual()
         var k  = if (which == 1) => ("0") else => "1"
         var kw = if (which == 1) => ("sizeof") else => "alignof"
-        var nm = self._spell.leaf(unsafe (f as unsafe *Decl))
+        var nm = self._spell.leaf(unsafe (f as *Decl))
         self._cg->sink->spell(
             b->range,
             "if constexpr (requires { " + p + "->" + lv + "(); }) { return " + p + "->" + lv + "()[" + k + "]; }" + " else { static_assert(!__is_polymorphic(" + t + "), \"" + nm + ": T is polymorphic but has no virtual destructor, so the size of what p points at is unknown\");" + " return " + kw + "(" + t + "); }",
         )
     }
 
-    priv fn _unsupported_body(self, f: unsafe *FunctionDecl) {
+    priv fn _unsupported_body(self, f: *FunctionDecl) {
         match f->body_kind {
             case FnBodyKind::Expr {
                 self._ice(

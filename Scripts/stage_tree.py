@@ -163,20 +163,50 @@ def stale(src: Path, dst: Path) -> bool:
     return src.stat().st_mtime > dst.stat().st_mtime
 
 
-def copy_file(src: Path, dst: Path) -> bool:
+def copy_file(src: Path, dst: Path, link: bool = False) -> bool:
     if not stale(src, dst):
         return False
     # Unlink first: overwriting in place corrupts a process that has the file
     # mapped (a lit run holding the old clang), as in build_llvm.fresh_copy.
+    # It also keeps a hard link (link=True) from writing through to its source.
     if dst.exists() or dst.is_symlink():
         if dst.is_dir() and not dst.is_symlink():
             shutil.rmtree(dst)
         else:
             dst.unlink()
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if link:
+        try:
+            os.link(src, dst)
+            return True
+        except OSError:
+            pass  # another filesystem: copy
     shutil.copy2(src, dst)
     os.chmod(dst, os.stat(dst).st_mode | 0o200)
     return True
+
+
+def link_llvm(tree: Path) -> bool:
+    """A worktree's tree (under build/wt/) hard-links what it stages from the
+    LLVM build (clang, lld, the llvm-* tools, the resource dir: ~550 MB per
+    tree) instead of copying it; a dozen worktrees with two or three trees
+    each copied that over and over. Other trees (the installed one, the gate's,
+    packaging input) stay real copies. KAIRO_STAGE_LINK=0/1 overrides."""
+    forced = os.environ.get("KAIRO_STAGE_LINK")
+    if forced in ("0", "1"):
+        return forced == "1"
+    return "/build/wt/" in tree.resolve().as_posix()
+
+
+def own_copy(f: Path) -> None:
+    """Before a tool rewrites f in place (patchelf, install_name_tool): a hard
+    link is swapped for a private copy, or the rewrite would land in the LLVM
+    build's file and every other tree linked to it."""
+    if f.is_symlink() or f.stat().st_nlink < 2:
+        return
+    tmp = f.with_name(f.name + ".own")
+    shutil.copy2(f, tmp)
+    os.replace(tmp, f)
 
 
 def remove(p: Path) -> None:
@@ -206,10 +236,11 @@ MIRROR_ONLY = {
 }
 
 
-def mirror(src: Path, dst: Path, rel: str = "") -> int:
+def mirror(src: Path, dst: Path, rel: str = "", link: bool = False) -> int:
     """Copies the tree src to dst; drops what src no longer has. A dst that
     is a symlink (a debug tree turned release) is replaced by a real copy.
-    rel is src's path in the staged lib/, for MIRROR_ONLY."""
+    rel is src's path in the staged lib/, for MIRROR_ONLY; link hard-links
+    the files instead (copy_file)."""
     if dst.is_symlink() or dst.is_file():
         dst.unlink()
     dst.mkdir(parents=True, exist_ok=True)
@@ -227,8 +258,8 @@ def mirror(src: Path, dst: Path, rel: str = "") -> int:
         if entry.is_dir():
             if out.is_symlink() or out.is_file():
                 out.unlink()
-            n += mirror(entry, out, f"{rel}/{entry.name}" if rel else entry.name)
-        elif copy_file(entry, out):
+            n += mirror(entry, out, f"{rel}/{entry.name}" if rel else entry.name, link)
+        elif copy_file(entry, out, link):
             n += 1
     for extra in dst.iterdir():
         if extra.name not in want:
@@ -251,7 +282,7 @@ def resource_dir() -> Path:
 # staging
 # ---------------------------------------------------------------------------
 
-def stage_tools(bin_dir: Path, ver: str) -> list[str]:
+def stage_tools(bin_dir: Path, ver: str, link: bool = False) -> list[str]:
     src = LLVM_BUILD / "bin"
     staged: list[str] = []
     plan = required_tools(ver)
@@ -266,11 +297,11 @@ def stage_tools(bin_dir: Path, ver: str) -> list[str]:
         if p.is_file() and not p.is_symlink():
             plan.append((t, [l for l in OPTIONAL_LINKS.get(t, []) if (src / (l + EXE)).exists()]))
     for real, links in plan:
-        copy_file(src / (real + EXE), bin_dir / (real + EXE))
+        copy_file(src / (real + EXE), bin_dir / (real + EXE), link)
         staged.append(real)
         for l in links:
             if TREE_OS == "Windows":
-                copy_file(src / (real + EXE), bin_dir / (l + EXE))  # no symlinks without privilege
+                copy_file(src / (real + EXE), bin_dir / (l + EXE), link)  # no symlinks without privilege
             else:
                 symlink(real + EXE, bin_dir / (l + EXE))
             staged.append(f"{l} -> {real}")
@@ -292,7 +323,7 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
         for old in clang_lib.iterdir():
             if old.name != rd.name:
                 remove(old)
-    n = mirror(rd, clang_lib / rd.name)
+    n = mirror(rd, clang_lib / rd.name, link=link_llvm(tree))
     log(f"{tree.name}: lib/clang/{rd.name} ({n} updated)")
 
     for name in LIB_TREES:
@@ -325,7 +356,7 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
         n = mirror(TEMPLATES_SRC, tdst)
         log(f"{tree.name}: share/kairo/templates ({n} updated)")
 
-    tools = stage_tools(tree / "bin", rd.name)
+    tools = stage_tools(tree / "bin", rd.name, link_llvm(tree))
     log(f"{tree.name}: bin/ {', '.join(tools)}")
 
 
@@ -537,6 +568,7 @@ def bundle_linux(tree: Path, lib: Path, link: bool) -> list[str]:
         want = want_path(tree, f)
         if paths == [want]:
             continue
+        own_copy(f)
         subprocess.run([need_tool("patchelf"), "--set-rpath", want, str(f)], check=True)
         log(f"runpath {want}: {f.relative_to(tree)}")
 
@@ -661,6 +693,7 @@ def bundle_darwin(tree: Path, lib: Path) -> list[str]:
             cmd += ["-add_rpath", want]
         if not cmd:
             continue
+        own_copy(f)
         subprocess.run([need_tool("install_name_tool"), *cmd, str(f)], check=True)
         # install_name_tool invalidates the signature; unsigned arm64 code is
         # SIGKILLed on exec.

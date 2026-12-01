@@ -196,19 +196,19 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     /// # the records that carry defaults
 
-    fn transform_class_decl(self, n: unsafe *ClassDecl) -> [unsafe *Decl] {
+    fn transform_class_decl(self, n: *ClassDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_class_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *StructDecl) -> [unsafe *Decl] {
+    fn transform_struct_decl(self, n: *StructDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_struct_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out
     }
 
-    fn transform_union_decl(self, n: unsafe *UnionDecl) -> [unsafe *Decl] {
+    fn transform_union_decl(self, n: *UnionDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_union_decl(self, n)
         self._lower_fields(n, n->fields, unsafe &n->methods)
         return out
@@ -219,16 +219,16 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// nested one written inside a visibility group) finds every
     /// initializer already consumed and changes nothing.
     priv fn _lower_fields(self,
-                          owner:   unsafe *Decl,
-                          fields:  FrozenList<unsafe *FieldDecl>,
-                          methods: unsafe *FrozenList<unsafe *FunctionDecl>) {
+                          owner:   *Decl,
+                          fields:  FrozenList<*FieldDecl>,
+                          methods: unsafe *FrozenList<*FunctionDecl>) {
         if owner->is_poisoned() {
             return
         }
 
-        var rw = self.rewriter<unsafe *FunctionDecl>(methods)
+        var rw = self.rewriter<*FunctionDecl>(methods)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || f->init == &null {
                 continue
             }
@@ -256,7 +256,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     /// The initializers that stay on the field (file header, Not lowered),
     /// and a poisoned one, which is not this pass's to judge.
-    priv fn _kept(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _kept(self, f: *FieldDecl) -> bool {
         if f->is_poisoned() || unwrap!(f->init)->is_poisoned() || f->type_ == &null {
             return true
         }
@@ -268,7 +268,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// A constant the emitter can spell (file header, Constants), recorded
     /// on the field. An integer that does not fit the field's type is left
     /// to the thunk, where C++ converts it as the typer allowed.
-    priv fn _fold(self, f: unsafe *FieldDecl) -> bool {
+    priv fn _fold(self, f: *FieldDecl) -> bool {
         var unsafe *t  = f->type_->canonical
         var        *e? = f->init
         if self.tu.is_integer(t) {
@@ -300,13 +300,13 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// own: a generic record's are the template head its out-of-line
     /// definition is written under. A static field's thunk has no `self`
     /// (file header, Statics).
-    priv fn _mint(self, f: unsafe *FieldDecl) -> unsafe *FunctionDecl {
+    priv fn _mint(self, f: *FieldDecl) -> *FunctionDecl {
         var *e? = f->init
-        var unsafe *th = self._thunk(
+        var *th = self._thunk(
             f,
             unwrap!(e),
             LowerTargets::field_init_thunk(
-                self.tu.decl_name(unsafe (f as unsafe *Decl)),
+                self.tu.decl_name(unsafe (f as *Decl)),
             ),
             f->type_,
         )
@@ -320,12 +320,12 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// `fn <name>(self) -> <rt> { return <e> }` in `f`'s record: the thunk
     /// of a field's whole initializer, or of one element of it.
     priv fn _thunk(self,
-                   f:          unsafe *FieldDecl,
+                   f:          *FieldDecl,
                    e:          *Expr,
                    const name: string,
-                   rt:         unsafe *Type) -> unsafe *FunctionDecl {
+                   rt:         unsafe *Type) -> *FunctionDecl {
         var at = e->range
-        var unsafe *th = FunctionDecl::create_synth(
+        var *th = FunctionDecl::create_synth(
             self.ctx,
             at,
             self.synth.ident(at, name),
@@ -349,7 +349,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             th->modifiers = th->modifiers | FnModifier::IsConstexpr | FnModifier::IsInline
         }
 
-        var ps = self.list_builder<unsafe *ParamDecl>()
+        var ps = self.list_builder<*ParamDecl>()
         if !f->is_static() {
             ps.push(
                 ParamDecl::create_self(
@@ -375,9 +375,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// header, Arrays), appended in row-major order and stamped on the
     /// field: an array of arrays is flat here, and the emitter re-nests the
     /// braces from the field's type.
-    priv fn _mint_elems(self,
-                        f:  unsafe *FieldDecl,
-                        rw: unsafe *ListRewriter<unsafe *FunctionDecl>) {
+    priv fn _mint_elems(self, f: *FieldDecl, rw: unsafe *ListRewriter<*FunctionDecl>) {
         var *lit?           = self.tu.array_field_list(f)
         var leaves: [*Expr]
         var unsafe *el = self.tu.array_field_leaves(
@@ -386,11 +384,11 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             unsafe &leaves,
         )
 
-        var nm  = self.tu.decl_name(unsafe (f as unsafe *Decl))
-        var out = self.list_builder<unsafe *Decl>()
+        var nm  = self.tu.decl_name(unsafe (f as *Decl))
+        var out = self.list_builder<*Decl>()
         for var i: usize = 0; i < leaves.size(); ++i {
             var *e = leaves[i]
-            var unsafe *th = self._thunk(
+            var *th = self._thunk(
                 f,
                 e,
                 LowerTargets::field_init_elem_thunk(nm, i),
@@ -408,14 +406,14 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     /// The record `f` belongs to has an eval constructor (an eval class,
     /// Compiler/Spec/Eval.md#eval-classes).
-    priv fn _eval_class(self, f: unsafe *FieldDecl) -> bool {
-        var        *dc?   = f->semantic_dc
-        var unsafe *owner = if (dc != &null) => (dc->owner_decl()) else => &null
+    priv fn _eval_class(self, f: *FieldDecl) -> bool {
+        var *dc?    = f->semantic_dc
+        var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
         if owner == &null {
             return false
         }
 
-        var ms: unsafe *FrozenList<unsafe *FunctionDecl> = &null
+        var ms: unsafe *FrozenList<*FunctionDecl> = &null
         if isa<ClassDecl>(owner) {
             ms = unsafe &cast<ClassDecl>(owner)->methods
         } else if isa<StructDecl>(owner) {
@@ -428,11 +426,11 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
         var on = self.tu.decl_name(owner)
         for var i: usize = 0; i < ms->size(); ++i {
-            var unsafe *m = (*ms)[i]
+            var *m = (*ms)[i]
             if m != &null
                 && m->is_eval()
                 && !m->is_operator
-                && self.tu.decl_name(unsafe (m as unsafe *Decl)) == on {
+                && self.tu.decl_name(unsafe (m as *Decl)) == on {
                 return true
             }
         }

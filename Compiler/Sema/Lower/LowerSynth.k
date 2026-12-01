@@ -56,7 +56,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtRole,
@@ -220,8 +222,8 @@ pub class LowerSynth {
              range:      SourceRange,
              const hint: string,
              ty:         unsafe *Type,
-             init:       *Expr?) -> unsafe *VariableDecl {
-        var unsafe *vd = VariableDecl::create(
+             init:       *Expr?) -> *VariableDecl {
+        var *vd = VariableDecl::create(
             self.sc->ctx,
             range,
             self.fresh(range, hint),
@@ -240,21 +242,16 @@ pub class LowerSynth {
             const hint: string,
             ty:         unsafe *Type,
             init:       *Expr?,
-            stmts:      unsafe *ListBuilder<*Stmt>) -> unsafe *VariableDecl {
-        var unsafe *vd = self.local(range, hint, ty, init)
-        stmts->push(
-            DeclStmt::create(self.sc->ctx, range, unsafe (vd as unsafe *Decl)),
-        )
+            stmts:      unsafe *ListBuilder<*Stmt>) -> *VariableDecl {
+        var *vd = self.local(range, hint, ty, init)
+        stmts->push(DeclStmt::create(self.sc->ctx, range, unsafe (vd as *Decl)))
 
         return vd
     }
 
     /// A read of a local this pass minted. One node per use: a node has one
     /// parent, and two parents sharing one is a rewrite waiting to happen.
-    fn use_of(self,
-              vd:    unsafe *VariableDecl,
-              range: SourceRange,
-              cat:   Expr::ValueCategory) -> *Expr {
+    fn use_of(self, vd: *VariableDecl, range: SourceRange, cat: Expr::ValueCategory) -> *Expr {
         var *use = NamedIdentExpr::create(self.sc->ctx, range, vd->name)
         use->resolved_decl  = vd
         use->type_          = vd->type_
@@ -292,7 +289,7 @@ pub class LowerSynth {
             return false
         }
 
-        var unsafe *en = dyn_cast<EnumDecl>(
+        var *en? = dyn_cast_if_present<EnumDecl>(
             decl_pattern(cast<RecordType>(c)->decl),
         )
 
@@ -369,7 +366,7 @@ pub class LowerSynth {
 
     /// What a call of `f` yields, read from the decl: `!` for a function
     /// that does not return, `void` for one that declares no result.
-    fn result_type(self, f: unsafe *FunctionDecl) -> unsafe *Type {
+    fn result_type(self, f: *FunctionDecl) -> unsafe *Type {
         if f->is_noreturn {
             return self.sc->builtin(BuiltinKind::Never)
         }
@@ -412,12 +409,12 @@ pub class LowerSynth {
             return false
         }
 
-        var unsafe *rd                                                = rt->decl
-        var        decl_fields: unsafe *FrozenList<unsafe *FieldDecl> = &null
-        if isa<StructDecl>(rd) {
-            decl_fields = unsafe &cast<StructDecl>(rd)->fields
-        } else if isa<ClassDecl>(rd) {
-            decl_fields = unsafe &cast<ClassDecl>(rd)->fields
+        var *rd?                                        = rt->decl
+        var decl_fields: unsafe *FrozenList<*FieldDecl> = &null
+        if isa_and_present<StructDecl>(rd) {
+            decl_fields = unsafe &cast<StructDecl>(unwrap!(rd))->fields
+        } else if isa_and_present<ClassDecl>(rd) {
+            decl_fields = unsafe &cast<ClassDecl>(unwrap!(rd))->fields
         }
 
         if decl_fields == &null {
@@ -433,7 +430,7 @@ pub class LowerSynth {
             var nm = self.sc->ctx->get_spelling(n->fields.get(i)->name)
             var at = usize::MAX
             for var j: usize = 0; j < decl_fields->size(); ++j {
-                var unsafe *fd = (*decl_fields)[j]
+                var *fd = (*decl_fields)[j]
                 if fd != &null && self.sc->ctx->get_spelling(fd->name) == nm {
                     at = j
                     break
@@ -521,7 +518,7 @@ pub class LowerSynth {
     pub fn field_of(self,
                     range: SourceRange,
                     base:  *Expr,
-                    field: unsafe *Decl,
+                    field: *Decl?,
                     ty:    unsafe *Type) -> *Expr {
         var tu     = TypeUtil(self.sc)
         var *chain = ChainExpr::create(self.sc->ctx, range, base)
@@ -555,12 +552,12 @@ pub class LowerSynth {
     pub fn member_call(self,
                        range:       SourceRange,
                        recv:        *Expr,
-                       method:      unsafe *Decl,
+                       method:      *Decl?,
                        @inout args: ListBuilder<*Expr>,
                        ty:          unsafe *Type,
                        ordered:     bool = false) -> *Expr {
-        var        tu = TypeUtil(self.sc)
-        var unsafe *f = dyn_cast<FunctionDecl>(method)
+        var tu  = TypeUtil(self.sc)
+        var *f? = dyn_cast_if_present<FunctionDecl>(method)
         if f == &null {
             kairo::std::ice_fail(
                 "LowerSynth::member_call: method is not a function",
@@ -608,15 +605,15 @@ pub class LowerSynth {
     /// `init` converted to the type written on binder `vd` through the
     /// extension's `@implicit op as` StmtTyping found for it
     /// (SemaContext::binder_convs); `init` itself for any other binder.
-    fn binder_converted(self, vd: unsafe *VariableDecl, init: *Expr?) -> *Expr? {
+    fn binder_converted(self, vd: *VariableDecl, init: *Expr?) -> *Expr? {
         var key = vd as usize as u64
         var it  = self.sc->binder_convs.find(key)
         if it == self.sc->binder_convs.end() || init == &null {
             return init
         }
 
-        var        args = ListBuilder<*Expr>(self.sc->ctx)
-        var unsafe *cv  = unsafe (it->second as unsafe *Decl)
+        var args = ListBuilder<*Expr>(self.sc->ctx)
+        var *cv  = unsafe (it->second as *Decl)
         var *call = self.member_call(
             init->range,
             init,
@@ -638,7 +635,7 @@ pub class LowerSynth {
     /// `ordered` as member_call's.
     fn ctor_call(self,
                  range:       SourceRange,
-                 ctor:        unsafe *Decl,
+                 ctor:        *Decl?,
                  const name:  string,
                  @inout args: ListBuilder<*Expr>,
                  ty:          unsafe *Type,
@@ -700,7 +697,7 @@ pub class LowerSynth {
     /// `f` by its own name.
     fn free_call(self,
                  range:   SourceRange,
-                 f:       unsafe *Decl,
+                 f:       *Decl?,
                  args:    unsafe *ListBuilder<*Expr>,
                  ty:      unsafe *Type,
                  ordered: bool = false) -> *Expr {
@@ -715,7 +712,7 @@ pub class LowerSynth {
     /// runtime writes these bytes and a newline and aborts. No newline here;
     /// the runtime owns it. `who` names the calling pass in the ICE.
     fn crash_call(self, range: SourceRange, const text: string, const who: string) -> *Expr {
-        var unsafe *d = self.sc->well_known->get(WellKnownType::UnwrapFailed)
+        var *d? = self.sc->well_known->get(WellKnownType::UnwrapFailed)
         if d == &null {
             kairo::std::ice_fail(
                 who.copy() + ": the '" + to_string(
@@ -724,7 +721,10 @@ pub class LowerSynth {
             )
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(NameLookup::representative(d))
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            NameLookup::representative(d),
+        )
+
         if f == &null {
             kairo::std::ice_fail(
                 who.copy() + ": the '" + to_string(
@@ -937,8 +937,8 @@ pub class LowerSynth {
     /// that lang item's record carries, AdtRole), any ADT layout's
     /// `__kairo_which()` (AdtRole::Which), or one of string's
     /// PureAccessors::string_member, looked up once in the String lang item.
-    fn is_pure_accessor(self, d: unsafe *Decl) -> bool {
-        var unsafe *f = dyn_cast<FunctionDecl>(d)
+    fn is_pure_accessor(self, d: *Decl?) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null {
             return false
         }
@@ -966,8 +966,8 @@ pub class LowerSynth {
         return false
     }
 
-    priv var _acc:       [unsafe *Decl]
-    priv var _acc_ready: bool           = false
+    priv var _acc:       [*Decl]
+    priv var _acc_ready: bool    = false
 
     priv fn _resolve_accessors(self) {
         self._acc_ready = true
@@ -975,14 +975,14 @@ pub class LowerSynth {
             return
         }
 
-        var unsafe *sd = self.sc->well_known->get(WellKnownType::String)
+        var *sd? = self.sc->well_known->get(WellKnownType::String)
         if sd == &null {
             return
         }
 
         var tu = TypeUtil(self.sc)
         for var i: usize = 0; i < PureAccessors::string_count(); ++i {
-            var unsafe *m = tu.lang_member(
+            var *m? = tu.lang_member(
                 WellKnownType::String,
                 PureAccessors::string_member(i, self.sc->well_known->two_word()),
                 true,

@@ -691,8 +691,8 @@ extend EmitIR {
             self._ice(e->range, "EmitIR: initializer of a non-record type")
         }
 
-        var unsafe *rd     = Speller::rep(cast<RecordType>(c)->decl)
-        var unsafe *layout = self._layout_of(rd)
+        var *rd?     = Speller::rep(cast<RecordType>(c)->decl)
+        var *layout? = self._layout_of(rd)
         if self._has_user_ctor(layout) {
             self._ice(
                 e->range,
@@ -705,12 +705,12 @@ extend EmitIR {
         var lfields = decl_fields(layout)
         var first   = true
         for var fi: usize = 0; fi < lfields.size(); ++fi {
-            var unsafe *fd = lfields[fi]
+            var *fd = lfields[fi]
             if fd == &null {
                 continue
             }
 
-            var fname = self._spell.leaf(unsafe (fd as unsafe *Decl))
+            var fname = self._spell.leaf(unsafe (fd as *Decl))
             for var i: usize = 0; i < fields.size(); ++i {
                 var unsafe *f = fields.get(i)
                 if self._spell.tok_name(f->name, self._owning_fid()) != fname {
@@ -763,20 +763,20 @@ extend EmitIR {
             )
         }
 
-        var unsafe *en = dyn_cast<EnumDecl>(n->en)
+        var *en? = dyn_cast_if_present<EnumDecl>(n->en)
         if en == &null {
             self._ice(n->range, "EmitIR: variant construction with no enum")
         }
 
-        if !en->is_adt {
+        if !unwrap!(en)->is_adt {
             self._ice(
                 n->range,
                 "EmitIR: VariantInitExpr of a plain enum; VariantInitLowering spells a plain variant as its enumerator",
             )
         }
 
-        var unsafe *v = en->variants[n->variant as usize]
-        var        t  = self._spell._type(n->type_)
+        var *v = unwrap!(en)->variants[n->variant as usize]
+        var t  = self._spell._type(n->type_)
         var tag = "::" + LowerTargets::adt_variant_tag() + "<" + f"{n->variant}" + ">{}"
         if v->payload.size() == 0 {
             self._cg->sink->spell(n->range, t + "(" + tag + ")")
@@ -813,7 +813,7 @@ extend EmitIR {
         }
 
         var leaf = LowerTargets::adt_payload_type(
-            self._spell.leaf(unsafe (v as unsafe *Decl)),
+            self._spell.leaf(unsafe (v as *Decl)),
         )
 
         var pt = self._spell.dependent_member_type(n->type_, leaf)
@@ -843,7 +843,7 @@ extend EmitIR {
 
             // A site slot's pack constructor takes the site id (Compiler/Spec/Panic.md
             // §1.4; InterfaceEmitter writes it): 0 for none.
-            if en->adt_site_field != &null {
+            if unwrap!(en)->adt_site_field != &null {
                 tag += ", " + f"{n->site}" + "u"
             }
         }
@@ -861,8 +861,8 @@ extend EmitIR {
                 self._cg->sink->spell(n->range, ",")
             }
 
-            var unsafe *fd = v->payload[i]
-            var        *f  = n->fields[i]
+            var *fd = v->payload[i]
+            var *f  = n->fields[i]
             // An array member takes bare braces, as in _init.
             var fc: unsafe *Type = &null
             if fd->type_ != &null && fd->type_->canonical != &null {
@@ -889,7 +889,7 @@ extend EmitIR {
     /// Reading the primary for a partial's instance dropped every field of
     /// an initializer the partial declares (`Store<*i64> { wide: p }`
     /// emitted `{}`).
-    priv fn _layout_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    priv fn _layout_of(self, d: *Decl?) -> *Decl? {
         if decl_is_instance(d) {
             var *e? = self._cg->instances->entry_of(d)
             if e != &null && e->pattern != &null {
@@ -902,11 +902,11 @@ extend EmitIR {
         return d
     }
 
-    priv fn _has_user_ctor(self, d: unsafe *Decl) -> bool {
+    priv fn _has_user_ctor(self, d: *Decl?) -> bool {
         var ms = decl_methods(d)
         var nm = self._spell.leaf(d)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m != &null && !m->is_operator && self._spell.leaf(m) == nm {
                 return true
             }

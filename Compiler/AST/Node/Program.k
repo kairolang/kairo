@@ -46,8 +46,8 @@ pub class TopLevelItem {
         self.ptr  = ptr
     }
 
-    pub static fn from_decl(decl: unsafe *Decl) -> TopLevelItem {
-        return TopLevelItem(TopLevelKind::Decl, unsafe (decl as unsafe *void))
+    pub static fn from_decl(decl: *Decl?) -> TopLevelItem {
+        return TopLevelItem(TopLevelKind::Decl, (if (decl != null) => (unsafe (unwrap!(decl) as unsafe *void)) else => &null))
     }
 
     pub static fn from_stmt(stmt: *Stmt) -> TopLevelItem {
@@ -58,7 +58,7 @@ pub class TopLevelItem {
         return TopLevelItem(TopLevelKind::Expr, unsafe (expr as unsafe *void))
     }
 
-    pub inline fn as_decl(self) -> unsafe *Decl {
+    pub inline fn as_decl(self) -> *Decl {
         eval if defined!(DEBUG) {
             if !(self.kind == TopLevelKind::Decl) {
                 kairo::std::ice_fail(
@@ -67,7 +67,7 @@ pub class TopLevelItem {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Decl)
+        return unsafe ((self.ptr as unsafe *Decl) as *Decl)
     }
 
     pub inline fn as_stmt(self) -> *Stmt {

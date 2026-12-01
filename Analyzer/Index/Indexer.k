@@ -71,6 +71,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -154,7 +155,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// line goes, and the type.
     var layout_hover_: [u32]
     var layout_at_:    [usize]
-    var layout_decl_:  [unsafe *Decl]
+    var layout_decl_:  [*Decl]
     /// Parallel: the type a use named (`Pair<i64>`, `vector<i32>`, an
     /// alias's target) for a hover of that use, else null and the type is
     /// layout_decl_'s own; and how the line names it ("" for the decl's).
@@ -177,7 +178,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// Locals and parameters seen so far, in walk order: what an unqualified
     /// completion offers before the file's own names.
-    var locals_: [unsafe *Decl]
+    var locals_: [*Decl]
     /// Parallel: the byte offset of each one's name, for the block-scope
     /// test at the marker (CompletionSite::declared_in_scope).
     var locals_at_: [u32]
@@ -185,11 +186,11 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// File-, module- and type-level declarations seen so far. A top-level
     /// `const` is in no DeclContext list a completion can read, so the walk
     /// keeps its own.
-    var globals_: [unsafe *Decl]
+    var globals_: [*Decl]
 
     /// The function whose body the walk is in, for the access check; null
     /// in a declaration outside every function (a field's initialiser).
-    var cur_fn_: unsafe *Declarations::FunctionDecl = &null
+    var cur_fn_: *Declarations::FunctionDecl? = null
     /// Where the walk stands for the enclosing types: the context of the
     /// function, or of the field (or other declaration) outside one.
     var cur_dc_: *DeclContext? = null
@@ -307,11 +308,11 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// before a type at file level, and before a function all but the type
     /// parameters of the types around it (`keep_type_params`).
     fn leave_locals_(self, keep_type_params: bool) {
-        var kept: [unsafe *Decl]
+        var kept: [*Decl]
         var at:   [u32]
         if keep_type_params {
             for var i: usize = 0; i < self.locals_.size(); ++i {
-                var unsafe *l = self.locals_[i]
+                var *l = self.locals_[i]
                 if isa<Declarations::GenericParamDecl>(l)
                     && (l->semantic_dc != &null)
                     && unwrap!(l->semantic_dc)->is_type_scope() {
@@ -327,7 +328,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// Whether `d` is declared inside a function or a closure (a local
     /// type's member is), not at file, module or type level.
-    fn in_function_(self, d: unsafe *Decl) -> bool {
+    fn in_function_(self, d: *Decl) -> bool {
         var *dc? = d->semantic_dc
         while dc != &null {
             if (dc->dc_kind == DeclContextKind::Function)
@@ -389,13 +390,13 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     // --- classification --------------------------------------------------
 
-    fn kind_of_(self, d: unsafe *Decl) -> u32 {
+    fn kind_of_(self, d: *Decl?) -> u32 {
         if d == &null {
             return TT_NONE()
         }
 
         if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(d)
+            var *f = cast<Declarations::FunctionDecl>(d)
             if f->is_method() {
                 return TT_METHOD()
             }
@@ -466,14 +467,14 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         return TT_NONE()
     }
 
-    fn mods_of_(self, d: unsafe *Decl) -> u32 {
+    fn mods_of_(self, d: *Decl?) -> u32 {
         var m: u32 = 0
         if d == &null {
             return m
         }
 
         if isa<Declarations::VariableDecl>(d) {
-            var unsafe *v = cast<Declarations::VariableDecl>(d)
+            var *v = cast<Declarations::VariableDecl>(d)
             if (v->storage == Declarations::StorageClass::Const)
                 || (v->storage == Declarations::StorageClass::Eval) {
                 m = m | TM_READONLY() | TM_CONSTANT()
@@ -487,7 +488,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 m = m | TM_STATIC()
             }
         } else if isa<Declarations::FieldDecl>(d) {
-            var unsafe *f = cast<Declarations::FieldDecl>(d)
+            var *f = cast<Declarations::FieldDecl>(d)
             if (f->storage == Declarations::StorageClass::Const)
                 || (f->storage == Declarations::StorageClass::Eval) {
                 m = m | TM_READONLY() | TM_CONSTANT()
@@ -501,7 +502,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 m = m | TM_READONLY()
             }
         } else if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(d)
+            var *f = cast<Declarations::FunctionDecl>(d)
             if f->where_lead != &null {
                 m = m | TM_DISPATCHED()
             }
@@ -529,18 +530,18 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// `d` carries `@deprecated`, read as AttributeCheck::_deprecation
     /// reads it from the decl and its pattern (an instance). Its third link,
     /// NameLookup::representative, is `prot` to the compiler module.
-    fn deprecated_(self, d: unsafe *Decl) -> bool {
+    fn deprecated_(self, d: *Decl) -> bool {
         var nm = LangAttrs::deprecated()
         if AttrFacts::find(d, nm) != &null {
             return true
         }
 
-        var unsafe *p = decl_pattern(d)
+        var *p? = decl_pattern(d)
         return (p != &null) && (p != d) && (AttrFacts::find(p, nm) != &null)
     }
 
     /// LSP SymbolKind for the outline.
-    fn symbol_kind_(self, d: unsafe *Decl) -> u32 {
+    fn symbol_kind_(self, d: *Decl) -> u32 {
         var k = self.kind_of_(d)
         if k == TT_FUNCTION() {
             return SYM_FUNCTION as u32
@@ -598,7 +599,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     /// LSP CompletionItemKind.
-    fn item_kind_(self, d: unsafe *Decl) -> u32 {
+    fn item_kind_(self, d: *Decl) -> u32 {
         var k = self.kind_of_(d)
         if k == TT_FUNCTION() {
             return CIK_FUNCTION as u32
@@ -671,7 +672,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     /// Is `d` (of token kind `kd`) a type declared in the builtin library?
-    fn builtin_type_(self, d: unsafe *Decl, kd: u32) -> bool {
+    fn builtin_type_(self, d: *Decl?, kd: u32) -> bool {
         if !((kd == TT_CLASS())
             || (kd == TT_STRUCT())
             || (kd == TT_ENUM())
@@ -695,7 +696,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     /// Records a use of `d` at `tok`: a token, and an edge to the declaration.
-    fn use_(self, tok_in: Token, d: unsafe *Decl, extra: u32) {
+    fn use_(self, tok_in: Token, d: *Decl?, extra: u32) {
         if d == &null {
             return
         }
@@ -728,7 +729,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     pub fn visit_decl(self, n: *Decl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = n
         // A function or a type declared at file, module or type level
         // starts a scope of its own: the locals of the one before it are
         // not in it. (A type parameter of an enclosing type still is.)
@@ -775,7 +776,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         // Sema writes the inferred type back with no source range, which is
         // how an inferred slot is told from a written one.
         if isa<Declarations::VariableDecl>(d) {
-            var unsafe *v = cast<Declarations::VariableDecl>(d)
+            var *v = cast<Declarations::VariableDecl>(d)
             if (v->type_ != &null) && (!v->type_->range.is_valid()) && (!d->is_implicit) {
                 var name = self.ctx->unwrap_token(v->name)
                 var off  = self.own_off_(name.range.end)
@@ -801,7 +802,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
             if (!b->is_discard) && (b->decl != &null) {
-                self.declare_(unsafe (b->decl as unsafe *Decl))
+                self.declare_(unsafe (b->decl as *Decl?))
             }
         }
 
@@ -866,7 +867,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 }
 
                 var rt: unsafe *Type = &null
-                var rd: unsafe *Decl = &null
+                var rd: *Decl?       = null
                 if i > 0 {
                     var unsafe *prev = c->steps.get(i - 1)
                     rt = prev->resolved_type
@@ -950,7 +951,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             return true
         }
 
-        var callee: unsafe *Decl = &null
+        var callee: *Decl? = null
         if isa<NamedIdentExpr>(c->callee) {
             var *id = cast<NamedIdentExpr>(c->callee)
             self.mark_call_(id->name, id->resolved_decl)
@@ -1011,7 +1012,10 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             return true
         }
 
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(n->resolved_op)
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            n->resolved_op,
+        )
+
         self.subscript_use_(
             lb,
             re - 1,

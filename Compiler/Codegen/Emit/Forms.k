@@ -38,6 +38,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::FieldDecl
 import AST::Node::Expressions::{
@@ -139,7 +140,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(x)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(x)->resolved_decl
         return d != &null && self._is_local(d)
     }
 
@@ -159,7 +160,7 @@ extend EmitIR {
             var *c = cast<ChainExpr>(x)
             for var i: usize = 0; i < c->steps.size(); ++i {
                 var unsafe *st = c->steps.get(i)
-                if st->is_operator() || !isa<FieldDecl>(st->resolved_decl) {
+                if st->is_operator() || !isa_and_present<FieldDecl>(st->resolved_decl) {
                     return false
                 }
             }
@@ -182,7 +183,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *fd = dyn_cast<FieldDecl>(
+        var *fd? = dyn_cast_if_present<FieldDecl>(
             c->steps.get(c->steps.size() - 1)->resolved_decl,
         )
 
@@ -217,7 +218,7 @@ extend EmitIR {
         self._bind_depth += 1
         var        o   = LowerTargets::wrap_tmp("p", d)
         var        old = LowerTargets::wrap_tmp("o", d)
-        var unsafe *fd = cast<FieldDecl>(place->steps.get(0)->resolved_decl)
+        var        *fd = cast<FieldDecl>(unwrap!(place->steps.get(0)->resolved_decl))
         var unsafe *bt = unwrap!(place->base)->type_
         var arrow = bt != &null
             && bt->canonical != &null

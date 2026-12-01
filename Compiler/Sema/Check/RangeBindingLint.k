@@ -82,9 +82,9 @@ import Sema::Type::Member::{
 
 /// One candidate binding and what its references were.
 pub struct RangeBindCand {
-    pub var decl: unsafe *VariableDecl = &null
-    pub var refs: usize                = 0     ///< references seen.
-    pub var oks:  usize                = 0     ///< references approved as reads.
+    pub var decl: *VariableDecl? = null
+    pub var refs: usize          = 0    ///< references seen.
+    pub var oks:  usize          = 0    ///< references approved as reads.
 }
 
 /// The pass. Read-only: emits SC281W, writes nothing to the AST.
@@ -115,7 +115,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
 
         for var i: usize = 0; i < self._cand.size(); ++i {
             if self._cand[i].refs == self._cand[i].oks {
-                self._warn(self._cand[i].decl)
+                self._warn(unwrap!(self._cand[i].decl))
             }
         }
     }
@@ -127,7 +127,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return 0
         }
 
-        var it = self._index.find(ni->resolved_decl as usize as u64)
+        var it = self._index.find((if (ni->resolved_decl != null) => (unwrap!(ni->resolved_decl) as usize) else => (0 as usize)) as u64)
         if it == self._index.end() {
             return 0
         }
@@ -176,13 +176,13 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(s->resolved_op)
+        var *f? = dyn_cast_if_present<FunctionDecl>(s->resolved_op)
         if f == &null || !OperatorFacts::is_subscript_set(f) {
             return true
         }
 
         var c = RangeBindCand{}
-        c.decl = unsafe (v as unsafe *VariableDecl)
+        c.decl = v
         self._cand.push(c)
         self._index[v as usize as u64] = self._cand.size() as u64
         return true
@@ -193,7 +193,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        var it = self._index.find(n->resolved_decl as usize as u64)
+        var it = self._index.find((if (n->resolved_decl != null) => (unwrap!(n->resolved_decl) as usize) else => (0 as usize)) as u64)
         if it != self._index.end() {
             self._cand[(it->second - 1) as usize].refs += 1
         }
@@ -218,10 +218,10 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
         }
 
         var unsafe *st = ce->steps.get(0)
-        var unsafe *f = if (st->resolved_decl != &null) => (dyn_cast<FunctionDecl>(
-                            st->resolved_decl,
-                        ))
-                        else => &null
+        var *f? = if (st->resolved_decl != &null) => (dyn_cast_if_present<FunctionDecl>(
+                      st->resolved_decl,
+                  ))
+                  else => &null
         if f == &null {
             return true
         }
@@ -233,7 +233,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
         return true
     }
 
-    priv fn _warn(self, v: unsafe *VariableDecl) {
+    priv fn _warn(self, v: *VariableDecl) {
         if !v->name.range.is_valid() {
             return
         }

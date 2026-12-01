@@ -42,10 +42,10 @@ pub class ForeignRegistry {
     /// StringMap, not a map over std::string: it owns the key bytes in the
     /// entry, hashes once, and is probed with the StringRef clang already
     /// hands back, so a lookup allocates nothing.
-    priv var _by_usr:  llvm::StringMap<unsafe *Decl>
+    priv var _by_usr:  llvm::StringMap<*Decl>
     priv var _mu:      kairo::std::SharedMutex
-    priv var _spec_of: llvm::DenseMap<unsafe *Decl, unsafe *void> ///< see note_spec().
-    priv var _ns_head: llvm::StringMap<unsafe *ModuleDecl>        ///< see link_namespace().
+    priv var _spec_of: llvm::DenseMap<*Decl, unsafe *void> ///< see note_spec().
+    priv var _ns_head: llvm::StringMap<*ModuleDecl>        ///< see link_namespace().
     /// opaque type -> flat (ASTContext, QualType opaque ptr) pairs; see note_opaque_qt().
     priv var _opaque_qt: llvm::DenseMap<unsafe *void, cxx::std::vector<unsafe *void>>
 
@@ -55,17 +55,17 @@ pub class ForeignRegistry {
     /// has no phase-A spelling while it is null.
     pub var  well_known: unsafe *WellKnownDecls                 = &null
     priv var _orphans:   llvm::StringSet<llvm::MallocAllocator> ///< see forget() and adopt().
-    pub var  adopted:    [unsafe *Decl]
+    pub var  adopted:    [*Decl]
 
     fn ForeignRegistry(self) {
-        self._by_usr = llvm::StringMap<unsafe *Decl>(4096)
+        self._by_usr = llvm::StringMap<*Decl>(4096)
     }
 
     /// The Null lang item's decl, or null (no builtin root, or not bound
     /// yet). Read at every use rather than cached: the lang items are bound
     /// once the builtin root has resolved, which may be after the driver
     /// wired this registry.
-    fn nullable_lang(self) -> unsafe *Decl {
+    fn nullable_lang(self) -> *Decl? {
         if self.well_known == &null {
             return &null
         }
@@ -73,7 +73,7 @@ pub class ForeignRegistry {
         return self.well_known->get(WellKnownType::Null)
     }
 
-    fn find(self, usr: llvm::StringRef) -> unsafe *Decl {
+    fn find(self, usr: llvm::StringRef) -> *Decl? {
         var rlock = kairo::std::SharedLock(self._mu)
         var it    = self._by_usr.find(usr)
         if it == self._by_usr.end() {
@@ -85,10 +85,10 @@ pub class ForeignRegistry {
 
     /// Insert if absent; returns the decl that IS registered afterwards
     /// (the existing one on a race or a second set).
-    fn put(self, usr: llvm::StringRef, d: unsafe *Decl) -> unsafe *Decl {
+    fn put(self, usr: llvm::StringRef, d: *Decl?) -> *Decl {
         var lock = kairo::std::LockGuard(self._mu)
         // One probe: try_emplace leaves an existing entry alone.
-        var r = self._by_usr.try_emplace(usr, d)
+        var r = self._by_usr.try_emplace(usr, unwrap!(d))
         return r.first->second
     }
 
@@ -110,7 +110,7 @@ pub class ForeignRegistry {
     /// containers has hundreds of thousands, and copying them was
     /// most of a retraction): valid until the table changes, which
     /// forget() does.
-    pub fn entries(self, usrs: unsafe *[llvm::StringRef], decls: unsafe *[unsafe *Decl]) {
+    pub fn entries(self, usrs: unsafe *[llvm::StringRef], decls: unsafe *[*Decl]) {
         var rlock = kairo::std::SharedLock(self._mu)
         usrs->reserve(self._by_usr.size() as usize)
         decls->reserve(self._by_usr.size() as usize)
@@ -128,7 +128,7 @@ pub class ForeignRegistry {
     pub fn forget(self,
                   usrs:    unsafe *[llvm::StringRef],
                   orphans: unsafe *[llvm::StringRef],
-                  shells:  unsafe *[unsafe *Decl]) {
+                  shells:  unsafe *[*Decl]) {
         var lock = kairo::std::LockGuard(self._mu)
         // A stand-in whose Kairo declaration is being re-read stays
         // declared in the clang AST: the next declaration that asks for a
@@ -156,7 +156,7 @@ pub class ForeignRegistry {
     /// `adopted` lists what was taken over, so the caller can
     /// refuse the result when a layout moved (FrontendAction::
     /// refresh compares the interface hashes).
-    pub fn adopt(self, usr: llvm::StringRef, d: unsafe *Decl) -> bool {
+    pub fn adopt(self, usr: llvm::StringRef, d: *Decl) -> bool {
         var lock = kairo::std::LockGuard(self._mu)
         if !self._orphans.contains(usr) {
             return false
@@ -168,19 +168,19 @@ pub class ForeignRegistry {
         return true
     }
 
-    fn link_namespace(self, qual: llvm::StringRef, m: unsafe *ModuleDecl) {
+    fn link_namespace(self, qual: llvm::StringRef, m: *ModuleDecl?) {
         if m == &null {
             return
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        var r    = self._ns_head.try_emplace(qual, m)
+        var r    = self._ns_head.try_emplace(qual, unwrap!(m))
         if r.second {
             return
         }
 
         if r.first->second != m {
-            m->set_prev(r.first->second)
+            m->set_prev(unsafe (r.first->second as unsafe *ModuleDecl))
         }
     }
 
@@ -199,7 +199,7 @@ pub class ForeignRegistry {
     /// char_traits<char>>` trips libc++'s static_assert). First writer wins,
     /// as for put(). The decl belongs to one set's ASTContext; the reader
     /// checks that before using it.
-    fn note_spec(self, shell: unsafe *Decl, spec: unsafe *void) {
+    fn note_spec(self, shell: *Decl?, spec: unsafe *void) {
         if shell == &null || spec == &null {
             return
         }
@@ -208,9 +208,9 @@ pub class ForeignRegistry {
         self._spec_of.try_emplace(shell, spec) // first one wins
     }
 
-    fn spec_of(self, shell: unsafe *Decl) -> unsafe *void {
+    fn spec_of(self, shell: *Decl) -> unsafe *void {
         var rlock = kairo::std::SharedLock(self._mu)
-        var it    = self._spec_of.find(shell)
+        var it    = self._spec_of.find(unsafe (shell as unsafe *Decl))
         if it == self._spec_of.end() {
             return &null
         }

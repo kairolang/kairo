@@ -420,17 +420,17 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var unsafe *d = cast_present<NamedIdentExpr>(x)->resolved_decl
+        var d: *Decl? = cast_present<NamedIdentExpr>(x)->resolved_decl
         if d == &null {
             return false
         }
 
-        if isa<VariableDecl>(d) {
-            return cast<VariableDecl>(d)->is_const()
+        if isa_and_present<VariableDecl>(d) {
+            return cast<VariableDecl>(unwrap!(d))->is_const()
         }
 
-        if isa<ParamDecl>(d) {
-            return cast<ParamDecl>(d)->is_const
+        if isa_and_present<ParamDecl>(d) {
+            return cast<ParamDecl>(unwrap!(d))->is_const
         }
 
         return false
@@ -460,7 +460,7 @@ pub class <T: type> CallTyping {
     fn build_args(self,
                   list:       FrozenList<*Expr>,
                   @inout out: [ArgInfo],
-                  cands:      unsafe *[unsafe *Decl] = &null) -> bool {
+                  cands:      unsafe *[*Decl] = &null) -> bool {
         var ok = true
         for var i: usize = 0; i < list.size(); ++i {
             var *e = list[i]
@@ -490,9 +490,9 @@ pub class <T: type> CallTyping {
     /// Some function in `cands` takes its `i`th explicit argument `@move`,
     /// or is the C++ hand-off (decl_is_cxx_handoff), which moves its one
     /// argument as a `@move` parameter does.
-    priv fn _some_moves_at(self, cands: unsafe *[unsafe *Decl], i: usize) -> bool {
+    priv fn _some_moves_at(self, cands: unsafe *[*Decl], i: usize) -> bool {
         for var k: usize = 0; k < cands->size(); ++k {
-            var unsafe *f = dyn_cast<FunctionDecl>((*cands)[k])
+            var *f? = dyn_cast<FunctionDecl>((*cands)[k])
             if f == &null {
                 continue
             }
@@ -503,7 +503,7 @@ pub class <T: type> CallTyping {
 
             var seen: usize = 0
             for var j: usize = 0; j < f->params.size(); ++j {
-                var unsafe *p = f->params[j]
+                var *p = f->params[j]
                 if p == &null || p->is_self {
                     continue
                 }
@@ -580,7 +580,7 @@ pub class <T: type> CallTyping {
     /// a C string at: `T&&` (or a pack's `T&&...`) unsubstituted, or `pt`
     /// already substituted to `const char*&&`. The CallTyping side of
     /// OverloadResolution::_forwards_cstr, which judged the call so.
-    priv fn _forwards_cstr_slot(self, p: unsafe *ParamDecl, pt: unsafe *Type) -> bool {
+    priv fn _forwards_cstr_slot(self, p: *ParamDecl?, pt: unsafe *Type) -> bool {
         if p == &null || p->type_ == &null {
             return false
         }
@@ -629,7 +629,7 @@ pub class <T: type> CallTyping {
     /// at -O1 and above: the assert that checks the promise at -O0 is gone
     /// there, so a false condition is undefined behavior the compiler no
     /// longer catches.
-    priv fn _warn_unchecked_assumption(self, n: *CallExpr, f: unsafe *FunctionDecl) {
+    priv fn _warn_unchecked_assumption(self, n: *CallExpr, f: *FunctionDecl?) {
         if f == &null || self.dyn()->sc->ctx->ci->codegen.opt_level < 1 || self.dyn()->in_unsafe() {
             return
         }
@@ -671,7 +671,8 @@ pub class <T: type> CallTyping {
                 pn = self.dyn()->tu.param_name(r->inout_params[k])
             }
 
-            var unsafe *pd = if (k < r->inout_params.size()) => (r->inout_params[k]) else => &null
+            var pd: *ParamDecl? = if (k < r->inout_params.size()) => (r->inout_params[k])
+                                  else => null
             var unsafe *bare = self.dyn()->tu.strip_parens(a->expr)
             if bare != &null && isa_and_present<IfExpr>(bare) {
                 self._if_to_lref(unwrap!(a->expr), pd, pn)
@@ -696,7 +697,7 @@ pub class <T: type> CallTyping {
     /// `@inout`. C++ binds `T&` to the conditional of two lvalues, so the
     /// callee would write an arm, while to Kairo the expression is a value.
     /// No `&` fix-it: `&(if ...)` is the address of a temporary (SC069E).
-    priv fn _if_to_lref(self, e: *Expr, p: unsafe *ParamDecl, pn: string) {
+    priv fn _if_to_lref(self, e: *Expr, p: *ParamDecl?, pn: string) {
         var cxx_ref = p != &null
             && p->type_ != &null
             && isa<CXXLValueRefType>(canon_unqual(p->type_->canonical))
@@ -722,10 +723,7 @@ pub class <T: type> CallTyping {
     /// resolved: `Self` and the receiver's and the call's generic arguments
     /// substituted, as finish_call_args reads each argument's slot. Null
     /// when it is still dependent.
-    fn param_slot_type(self,
-                       f: unsafe *FunctionDecl,
-                       r: *OvlResult,
-                       p: unsafe *ParamDecl) -> unsafe *Type {
+    fn param_slot_type(self, f: *FunctionDecl, r: *OvlResult, p: *ParamDecl?) -> unsafe *Type {
         if p == &null || p->type_ == &null {
             return &null
         }
@@ -741,11 +739,11 @@ pub class <T: type> CallTyping {
     /// After selection: type the untyped literals against their parameters,
     /// commit `&` markers, and re-check every argument against the
     /// substituted parameter type.
-    fn finish_call_args(self, f: unsafe *FunctionDecl, args: unsafe *[ArgInfo], r: *OvlResult) {
+    fn finish_call_args(self, f: *FunctionDecl, args: unsafe *[ArgInfo], r: *OvlResult) {
         self._array_copied_in_body(f, args, r)
-        var params: [unsafe *ParamDecl]
+        var params: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -758,7 +756,7 @@ pub class <T: type> CallTyping {
         // IS index 0, so an argument maps to it and never to `self`. Matching
         // the operand to `self` would check `x as Wrap` through a converting
         // ctor against Wrap itself.
-        var view: [unsafe *ParamDecl]
+        var view: [*ParamDecl]
         for var i: usize = 0; i < params.size(); ++i {
             if i == 0 && params[0]->is_self && r->receiver_bound {
                 continue
@@ -770,7 +768,7 @@ pub class <T: type> CallTyping {
         for var i: usize = 0; i < args->size(); ++i {
             var *a = &(*args)[i]
             var pi = if (i < r->arg_to_param.size()) => (r->arg_to_param[i]) else => ARG_PACK_TAIL
-            var p: unsafe *ParamDecl = &null
+            var p: *ParamDecl? = null
             if pi != ARG_PACK_TAIL {
                 if pi < view.size() {
                     p = view[pi]
@@ -981,7 +979,7 @@ pub class <T: type> CallTyping {
                         // A member of a generic extension (`extend <U> Bag<U>`)
                         // is typed over the extension's parameters.
                         rs.bind_extension_of(
-                            unsafe (f as unsafe *Decl),
+                            unsafe (f as *Decl),
                             dyn_cast<RecordType>(canon_unqual(r->receiver)),
                         )
 
@@ -1080,15 +1078,12 @@ pub class <T: type> CallTyping {
     /// array, which is not copyable (SC083E, as for a concrete one). Said at
     /// the argument T is deduced from (else the first), naming the generic,
     /// the parameter and the array, with a note at the copy.
-    priv fn _array_copied_in_body(self,
-                                  f:    unsafe *FunctionDecl,
-                                  args: unsafe *[ArgInfo],
-                                  r:    *OvlResult) {
+    priv fn _array_copied_in_body(self, f: *FunctionDecl?, args: unsafe *[ArgInfo], r: *OvlResult) {
         if f == &null || r->ded.bindings.size() == 0 || args->size() == 0 {
             return
         }
 
-        if decl_is_imported(unsafe (f as unsafe *Decl)) {
+        if decl_is_imported(unsafe (f as *Decl)) {
             return
         }
 
@@ -1187,16 +1182,12 @@ pub class <T: type> CallTyping {
     /// `p`, a Kairo parameter whose declared type is generic, takes `pt`,
     /// a fixed array, by value: the case SC045E rejects on a declared
     /// `[T; N]`. A declared array type was reported at the declaration.
-    priv fn _array_by_value(self,
-                            f:  unsafe *FunctionDecl,
-                            p:  unsafe *ParamDecl,
-                            pt: unsafe *Type) -> bool {
+    priv fn _array_by_value(self, f: *FunctionDecl, p: *ParamDecl, pt: unsafe *Type) -> bool {
         if pt == &null || p->is_self || p->is_pack || p->is_const || p->mode != ParamMode::Value {
             return false
         }
 
-        if decl_is_imported(unsafe (f as unsafe *Decl))
-            || (!isa<FixedArrayType>(canon_unqual(pt))) {
+        if decl_is_imported(unsafe (f as *Decl)) || (!isa<FixedArrayType>(canon_unqual(pt))) {
             return false
         }
 
@@ -1213,7 +1204,7 @@ pub class <T: type> CallTyping {
     /// a return type has to substitute, and call_result_type says why that
     /// fails once Self is the caller's T.
     priv fn _self_first(self,
-                        f:   unsafe *FunctionDecl,
+                        f:   *FunctionDecl,
                         r:   *OvlResult,
                         t:   unsafe *Type,
                         any: bool) -> unsafe *Type {
@@ -1323,32 +1314,28 @@ pub class <T: type> CallTyping {
         // Register the generic function instance for M1/EmitPlan (see spec).
         // An extension member's instance arguments are its extension's, then
         // its own: the order Speller::template_params spells them in.
-        var unsafe *ext = decl_extension_of(unsafe (f as unsafe *Decl))
+        var *ext? = decl_extension_of(unsafe (f as *Decl))
         var ext_n = if (ext != &null) => (decl_generic_params(
-                        unsafe (ext as unsafe *Decl),
+                        unsafe (ext as *Decl),
                     ).size())
                     else => (0)
         if f->generic_params.size() > 0 || ext_n > 0 {
             var args: [unsafe *Type]
             var ok = (ext == &null || self._bound_args(r, ext, &args))
-                && self._bound_args(r, unsafe (f as unsafe *Decl), &args)
+                && self._bound_args(r, unsafe (f as *Decl), &args)
             if ok {
                 r->instance = self.dyn()->sc->instances->instance_for(
-                    NameLookup::representative(unsafe (f as unsafe *Decl)),
+                    NameLookup::representative(unsafe (f as *Decl)),
                     &args,
                     self.dyn()->sc->ctx->fid,
-                    NameLookup::ctx_of(unsafe (f as unsafe *Decl)),
+                    NameLookup::ctx_of(unsafe (f as *Decl)),
                 )
             } else {
                 // Dependent: keep what deduction found, for the enclosing
                 // generic's instances to substitute (CallExpr::dep_args).
                 r->dep_args.clear()
                 var dok = (ext == &null || self._loose_args(r, ext, &r->dep_args))
-                    && self._loose_args(
-                        r,
-                        unsafe (f as unsafe *Decl),
-                        &r->dep_args,
-                    )
+                    && self._loose_args(r, unsafe (f as *Decl), &r->dep_args)
 
                 if !dok {
                     r->dep_args.clear()
@@ -1361,13 +1348,10 @@ pub class <T: type> CallTyping {
 
     /// `owner`'s deduced arguments, dependent ones included; false only on
     /// an unbound parameter or a pack.
-    priv fn _loose_args(self,
-                        r:          *OvlResult,
-                        owner:      unsafe *Decl,
-                        @inout out: [unsafe *Type]) -> bool {
+    priv fn _loose_args(self, r: *OvlResult, owner: *Decl, @inout out: [unsafe *Type]) -> bool {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null || gp->is_pack {
                 return false
             }
@@ -1387,7 +1371,7 @@ pub class <T: type> CallTyping {
     /// when it has none). The bound table holds only this module's
     /// declarations, so an imported callee's bounds (a library function's,
     /// a library type's constructor's) are read from the clause itself.
-    priv fn _impl_bounds_of(self, f: unsafe *FunctionDecl) -> [*ConstraintExpr] {
+    priv fn _impl_bounds_of(self, f: *FunctionDecl?) -> [*ConstraintExpr] {
         var out: [*ConstraintExpr]
         if f == &null {
             return out
@@ -1396,7 +1380,7 @@ pub class <T: type> CallTyping {
         var req: *Expr? = f->requires_clause
         if req == &null {
             req = decl_requires_clause(
-                NameLookup::representative(unsafe (f as unsafe *Decl)),
+                NameLookup::representative(unsafe (f as *Decl)),
             )
         }
 
@@ -1422,13 +1406,13 @@ pub class <T: type> CallTyping {
     /// False on the first bound the caller's parameter does not grant,
     /// reported at `n` unless `n` is null (a conversion's constructor rung
     /// reports the conversion's own bound error instead).
-    fn check_forwarded_bounds(self, n: *CallExpr, f: unsafe *FunctionDecl, r: *OvlResult) -> bool {
+    fn check_forwarded_bounds(self, n: *CallExpr, f: *FunctionDecl?, r: *OvlResult) -> bool {
         if f == &null || f->generic_params.size() == 0 {
             return true
         }
 
-        var unsafe *fd         = unsafe (f as unsafe *Decl)
-        var        req: *Expr? = f->requires_clause
+        var *fd         = unsafe (f as *Decl)
+        var req: *Expr? = f->requires_clause
         if req == &null {
             req = decl_requires_clause(NameLookup::representative(fd))
         }
@@ -1453,7 +1437,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var unsafe *pat = NameLookup::representative(
+        var pat: *Decl? = NameLookup::representative(
             self.dyn()->tu.pattern_of(d),
         )
 
@@ -1465,7 +1449,7 @@ pub class <T: type> CallTyping {
         ded.bind_own(rec)
         return self._forwarded_clause_ok(
             at,
-            pat,
+            unwrap!(pat),
             decl_requires_clause(pat),
             unsafe &ded,
         )
@@ -1479,7 +1463,7 @@ pub class <T: type> CallTyping {
     /// unless it is null.
     priv fn _forwarded_clause_ok(self,
                                  at:    *Expr?,
-                                 owner: unsafe *Decl,
+                                 owner: *Decl,
                                  req:   *Expr?,
                                  ded:   unsafe *Deduction) -> bool {
         if req == &null {
@@ -1499,7 +1483,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var gp = dyn_cast<GenericParamDecl>(id->resolved_decl)
+            var *gp? = dyn_cast_if_present<GenericParamDecl>(id->resolved_decl)
             if gp == &null {
                 continue
             }
@@ -1534,7 +1518,7 @@ pub class <T: type> CallTyping {
                     x = canon_unqual((cast<VariadicPackType>(x)->param))
                 }
 
-                var cgp = self.dyn()->tu.op_checked_param(x)
+                var cgp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(x)
                 if cgp == &null {
                     continue
                 }
@@ -1549,7 +1533,7 @@ pub class <T: type> CallTyping {
                         unwrap!(at),
                         owner,
                         k,
-                        cgp,
+                        unwrap!(cgp),
                         x,
                         iface,
                         Slice<const *ConstraintExpr>(
@@ -1575,21 +1559,21 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var unsafe *ot = unsafe (open as unsafe *Type)
-        var        cgp = self.dyn()->tu.op_checked_param(ot)
+        var unsafe *ot                     = unsafe (open as unsafe *Type)
+        var        cgp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(ot)
         if cgp == &null {
             return true
         }
 
         if at != &null {
-            self._report_ungranted(unwrap!(at), owner, unwrap!(part), cgp, ot)
+            self._report_ungranted(unwrap!(at), owner, unwrap!(part), unwrap!(cgp), ot)
         }
 
         return false
     }
 
     /// True when `fd`, a representative, is alloc.k's function `k`.
-    priv fn _is_alloc_fn(self, fd: unsafe *Decl, k: AllocFn) -> bool {
+    priv fn _is_alloc_fn(self, fd: *Decl?, k: AllocFn) -> bool {
         var unsafe *d = self.dyn()->sc->well_known->alloc_fn(k)
         return d != &null && NameLookup::representative(d) == fd
     }
@@ -1614,10 +1598,7 @@ pub class <T: type> CallTyping {
     /// A dependent T's own bounds are still held to the caller's
     /// (check_record_bounds), with arguments or none, as `T(args)` holds
     /// them.
-    priv fn _check_created_ctor(self,
-                                n: *CallExpr,
-                                f: unsafe *FunctionDecl,
-                                r: *OvlResult) -> bool {
+    priv fn _check_created_ctor(self, n: *CallExpr, f: *FunctionDecl?, r: *OvlResult) -> bool {
         var sc = self.dyn()->sc
         if f == &null || sc->well_known == &null || f->generic_params.size() == 0 {
             return true
@@ -1625,7 +1606,7 @@ pub class <T: type> CallTyping {
 
         // create, create_in, try_create and try_create_in: each takes T
         // first and forwards its arguments to T's constructor.
-        var unsafe *fd = NameLookup::representative(unsafe (f as unsafe *Decl))
+        var        *fd?    = NameLookup::representative(unsafe (f as *Decl))
         var        creates = false
         var unsafe *lang   = sc->well_known->get(WellKnownType::Create)
         if lang != &null && fd == NameLookup::representative(lang) {
@@ -1673,14 +1654,15 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc:    *DeclContext?  = NameLookup::context_of(body)
-        var cands: [unsafe *Decl]
+        var dc:    *DeclContext? = NameLookup::context_of(body)
+        var cands: [*Decl]
         if dc != &null {
             var scope: *DeclContext = dc
             var cell = sc->lookup.in_context(scope, DeclName::ctor())
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
-                    cands.push(cell.cell->get(i))
+                    var cand: *Decl? = cell.cell->get(i)
+                    cands.push(unwrap!(cand))
                 }
             }
         }
@@ -1734,10 +1716,7 @@ pub class <T: type> CallTyping {
     /// is an error only when every candidate has such a bound unmet: one
     /// that may take the expansion (no pack, no bound on it, a bound met,
     /// a C++ or non-generic function) leaves the call to the instance.
-    priv fn _check_forwarded_pack(self,
-                                  n:          *CallExpr,
-                                  all:        [const unsafe *Decl;],
-                                  const args: [ArgInfo]) {
+    priv fn _check_forwarded_pack(self, n: *CallExpr, all: [const *Decl;], const args: [ArgInfo]) {
         if all.size() == 0 {
             return
         }
@@ -1760,7 +1739,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var unsafe *pd = dyn_cast<ParamDecl>(id->resolved_decl)
+            var *pd? = dyn_cast_if_present<ParamDecl>(id->resolved_decl)
             if pd == &null {
                 continue
             }
@@ -1776,18 +1755,18 @@ pub class <T: type> CallTyping {
             return
         }
 
-        var cgp = self.dyn()->tu.op_checked_param(x)
+        var cgp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(x)
         if cgp == &null {
             return
         }
 
         // A forward declaration and its definition are one candidate.
-        var seen  = llvm::SmallVector<unsafe *Decl, 2>()
-        var fs    = llvm::SmallVector<unsafe *FunctionDecl, 2>()
+        var seen  = llvm::SmallVector<*Decl, 2>()
+        var fs    = llvm::SmallVector<*FunctionDecl, 2>()
         var unmet = llvm::SmallVector<*ConstraintExpr, 2>()
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *rep = NameLookup::representative((all)[i])
-            var        dup  = false
+            var *rep? = NameLookup::representative((all)[i])
+            var dup   = false
             for var j: usize = 0; j < seen.size(); ++j {
                 if seen[j] == rep {
                     dup = true
@@ -1798,14 +1777,14 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            seen.push_back(rep)
-            var unsafe *f  = dyn_cast<FunctionDecl>((all)[i])
-            var        *k? = self._unmet_pack_bound(f, x)
+            seen.push_back(unwrap!(rep))
+            var *f? = dyn_cast<FunctionDecl>((all)[i])
+            var *k? = self._unmet_pack_bound(f, x)
             if k == &null {
                 return
             }
 
-            fs.push_back(f)
+            fs.push_back(unwrap!(f))
             unmet.push_back(k)
         }
 
@@ -1825,9 +1804,9 @@ pub class <T: type> CallTyping {
 
         self._report_forwarded(
             n,
-            unsafe (fs[0] as unsafe *Decl),
+            unsafe (fs[0] as *Decl),
             unmet[0],
-            cgp,
+            unwrap!(cgp),
             x,
             iface,
             Slice<const *ConstraintExpr>(more.data(), more.size()),
@@ -1838,10 +1817,8 @@ pub class <T: type> CallTyping {
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
     /// `x` does not meet, or null when `f` may take the expansion: no
     /// Kairo generic function, no type pack, or every bound on it met.
-    priv fn _unmet_pack_bound(self, f: unsafe *FunctionDecl, x: unsafe *Type) -> *ConstraintExpr? {
-        if f == &null
-            || f->generic_params.size() == 0
-            || decl_is_imported(unsafe (f as unsafe *Decl)) {
+    priv fn _unmet_pack_bound(self, f: *FunctionDecl?, x: unsafe *Type) -> *ConstraintExpr? {
+        if f == &null || f->generic_params.size() == 0 || decl_is_imported(unsafe (f as *Decl)) {
             return &null
         }
 
@@ -1865,7 +1842,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var gp = dyn_cast<GenericParamDecl>(kid->resolved_decl)
+            var *gp? = dyn_cast_if_present<GenericParamDecl>(kid->resolved_decl)
             if gp == &null || gp->index != pg->param_index {
                 continue
             }
@@ -1888,10 +1865,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var unsafe *want = if (isa<RecordType>(iface)) => (cast<RecordType>(
-                               iface,
-                           )->decl)
-                           else => &null
+        var *want? = if (isa<RecordType>(iface)) => (cast<RecordType>(iface)->decl) else => &null
         if want == &null {
             return true
         }
@@ -1930,9 +1904,9 @@ pub class <T: type> CallTyping {
     /// each.
     priv fn _report_forwarded(self,
                               at:    *Expr,
-                              owner: unsafe *Decl,
+                              owner: *Decl,
                               k:     *ConstraintExpr,
-                              cgp:   unsafe *GenericParamDecl,
+                              cgp:   *GenericParamDecl,
                               xt:    unsafe *Type,
                               iface: unsafe *Type,
                               more:  [const *ConstraintExpr;],
@@ -2007,9 +1981,9 @@ pub class <T: type> CallTyping {
     /// to add is the author's choice.
     priv fn _report_ungranted(self,
                               at:    *Expr,
-                              owner: unsafe *Decl,
+                              owner: *Decl,
                               part:  *Expr,
-                              cgp:   unsafe *GenericParamDecl,
+                              cgp:   *GenericParamDecl,
                               xt:    unsafe *Type) {
         var pname                = self.dyn()->tu.decl_name(cgp)
         var name                 = self.dyn()->tu.decl_name(owner)
@@ -2059,13 +2033,10 @@ pub class <T: type> CallTyping {
     /// `owner`'s deduced arguments, appended to `out` in parameter order,
     /// a type pack flat (its elements, as InstanceEntry::args keeps them);
     /// false on an unbound or still-dependent binding.
-    priv fn _bound_args(self,
-                        r:          *OvlResult,
-                        owner:      unsafe *Decl,
-                        @inout out: [unsafe *Type]) -> bool {
+    priv fn _bound_args(self, r: *OvlResult, owner: *Decl, @inout out: [unsafe *Type]) -> bool {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 continue
             }
@@ -2184,7 +2155,7 @@ pub class <T: type> CallTyping {
             if id->is_deferred() {
                 var cands: [*Decl]
                 for var i: usize = 0; i < id->candidate_cell->size(); ++i {
-                    cands.push(unsafe (id->candidate_cell->get(i) as *Decl))
+                    cands.push(unwrap!(id->candidate_cell->get(i)))
                 }
 
                 self._set_explicit(&id->generic_args)
@@ -2226,10 +2197,10 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var unsafe *d = id->resolved_decl
-            if isa<FunctionDecl>(d) {
+            var *d? = id->resolved_decl
+            if isa_and_present<FunctionDecl>(d) {
                 var cands: [*Decl]
-                cands.push(unsafe (d as *Decl))
+                cands.push(unwrap!(d))
 
                 // An allocation attribute's callee is bound to the first
                 // overload of its alloc.k function (AllocSugarDesugar); the
@@ -2239,9 +2210,9 @@ pub class <T: type> CallTyping {
                     var ak = wk->alloc_fn_of(d)
                     if ak != AllocFn::COUNT {
                         for var oi: usize = 1; oi < ALLOC_FN_OVERLOADS; ++oi {
-                            var unsafe *od = wk->alloc_fn(ak, oi)
+                            var od: *Decl? = wk->alloc_fn(ak, oi)
                             if od != &null {
-                                cands.push(od)
+                                cands.push(unwrap!(od))
                             }
                         }
                     }
@@ -2297,7 +2268,7 @@ pub class <T: type> CallTyping {
                     // T, so the construction is the instance's, as written
                     // (like `T::Guard(x)` itself). Poisoning it would make codegen
                     // ICE on a call that is only unknown.
-                    if self._dependent_alias(unsafe (d as *Decl)) {
+                    if self._dependent_alias(d) {
                         self.dyn()->mark_unknown(n)
                         self._type_args_blind(n)
                         return &null
@@ -2310,10 +2281,10 @@ pub class <T: type> CallTyping {
                 return self._ctor_call(n, rec)
             }
 
-            if isa<GenericParamDecl>(d) {
+            if isa_and_present<GenericParamDecl>(d) {
                 return self._param_ctor_call(
                     n,
-                    unsafe (cast<GenericParamDecl>(d) as *GenericParamDecl),
+                    cast<GenericParamDecl>(unwrap!(d)),
                 )
             }
 
@@ -2321,7 +2292,7 @@ pub class <T: type> CallTyping {
             // A/B/both.k and a `both` in A/B.k binds the MODULE (imports.mdx,
             // "Resolution with `::`": the module path is tried first), and the
             // call reached codegen as CL001E "no member named '_'".
-            if isa<ModuleDecl>(d) {
+            if isa_and_present<ModuleDecl>(d) {
                 var sp = self.dyn()->sc->ctx->get_spelling(id->name)
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC001E,
@@ -2331,7 +2302,7 @@ pub class <T: type> CallTyping {
 
                 b.first(callee->range)
                 b.note(
-                    d->range.start,
+                    unwrap!(d)->range.start,
                     "\x27" + sp + "\x27 is this module: where a module and a declaration share a name, an import path names the module and a braced import (`::{" + sp + "}`) names the declaration",
                 )
 
@@ -2381,7 +2352,7 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var ccands: *[unsafe *Decl] = &info->callable_cands
+            var ccands: *[*Decl] = &info->callable_cands
             if ccands->size() == 0 {
                 self.dyn()->settle_receiver_subscript(ce, &null)
             }
@@ -2438,10 +2409,10 @@ pub class <T: type> CallTyping {
                     // array's view (hop_type): its receiver is that result,
                     // never the subscript's own type.
                     var rb: *Expr? = self.dyn()->tu.strip_parens(ce->base)
-                    var unsafe *sel                  = last->resolved_decl
-                    var        sel_dc: *DeclContext? = null
+                    var sel:    *Decl?        = last->resolved_decl
+                    var sel_dc: *DeclContext? = null
                     if sel != &null {
-                        sel_dc = sel->semantic_dc
+                        sel_dc = unwrap!(sel)->semantic_dc
                     }
 
                     if ce->steps.size() == 1
@@ -2538,20 +2509,20 @@ pub class <T: type> CallTyping {
 
         var d = self.dyn()->tu.record_decl(canon_unqual(t))
         return d != &null
-            && isa<InterfaceDecl>(
+            && isa_and_present<InterfaceDecl>(
                 NameLookup::representative(self.dyn()->tu.pattern_of(d)),
             )
     }
 
     /// `d` is none of `cands` (as a `where` group's lead and as a
     /// redeclaration chain's representative): ADL added it.
-    priv fn _outside(self, const cands: [unsafe *Decl], d: unsafe *Decl) -> bool {
-        var unsafe *want = NameLookup::representative(d)
+    priv fn _outside(self, const cands: [*Decl], d: *Decl) -> bool {
+        var *want? = NameLookup::representative(d)
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *c = (cands)[i]
-            var unsafe *f = dyn_cast<FunctionDecl>(c)
+            var *c  = (cands)[i]
+            var *f? = dyn_cast<FunctionDecl>(c)
             if f != &null && f->where_lead != &null {
-                c = f->where_lead
+                c = unwrap!(f->where_lead)
             }
 
             if NameLookup::representative(c) == want {
@@ -2562,9 +2533,9 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    priv fn _any_method(self, const cands: [unsafe *Decl]) -> bool {
+    priv fn _any_method(self, const cands: [*Decl]) -> bool {
         for var i: usize = 0; i < cands.size(); ++i {
-            var unsafe *f = dyn_cast<FunctionDecl>((cands)[i])
+            var *f? = dyn_cast<FunctionDecl>((cands)[i])
             if f != &null && f->is_method() {
                 return true
             }
@@ -2589,7 +2560,7 @@ pub class <T: type> CallTyping {
             return
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(id->resolved_decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(id->resolved_decl)
         if vd == &null || vd->init == &null {
             return
         }
@@ -2605,7 +2576,7 @@ pub class <T: type> CallTyping {
         var have           = n->args.size()
         var extra: [*Expr]
         for var i: usize = have; i < want; ++i {
-            var unsafe *p = ce->params[i]
+            var *p = ce->params[i]
             if p == &null || p->default_val == &null {
                 return
             }
@@ -2638,7 +2609,7 @@ pub class <T: type> CallTyping {
     /// only in its function, like any local). Any other variable with static
     /// storage may be written from another function or file, so it never
     /// qualifies unless const.
-    priv fn _holds_init(self, vd: unsafe *VariableDecl) -> bool {
+    priv fn _holds_init(self, vd: *VariableDecl) -> bool {
         if vd->is_const() {
             return true
         }
@@ -2648,8 +2619,8 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var scan                      = BindingWriteScan(vd)
-        var fd:  unsafe *FunctionDecl = &null
+        var scan                = BindingWriteScan(vd)
+        var fd:  *FunctionDecl? = null
         if !global {
             var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
             for var k: usize = frames->size(); k > 0; --k {
@@ -2786,7 +2757,7 @@ pub class <T: type> CallTyping {
     priv fn _static_through_value(self,
                                   n:    *CallExpr,
                                   step: *ChainExpr::Step,
-                                  f:    unsafe *FunctionDecl,
+                                  f:    *FunctionDecl?,
                                   recv: unsafe *Type) -> bool {
         if f == &null || f->is_method() || f->is_operator {
             return false
@@ -2796,11 +2767,11 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var unsafe *fd = unsafe (f as unsafe *Decl)
-        var        req = false
+        var *fd = unsafe (f as *Decl)
+        var req = false
         if f->semantic_dc != &null {
-            var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
-            req = home != &null && isa<InterfaceDecl>(NameLookup::representative(home))
+            var *home? = (unwrap!(f->semantic_dc))->owner_decl()
+            req = home != &null && isa_and_present<InterfaceDecl>(NameLookup::representative(home))
         }
 
         if !req && decl_extension_of(fd) == &null {
@@ -2859,7 +2830,7 @@ pub class <T: type> CallTyping {
     /// and nowhere else after X. A requirement goes through its witness
     /// and an extension member is rewritten to a free call, so neither is
     /// named through a record here.
-    priv fn _instance_qualifier(self, f: unsafe *FunctionDecl, recv: unsafe *Type) -> unsafe *Type {
+    priv fn _instance_qualifier(self, f: *FunctionDecl?, recv: unsafe *Type) -> unsafe *Type {
         if f == &null || recv == &null || f->is_method() || f->semantic_dc == &null {
             return &null
         }
@@ -2869,8 +2840,8 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var unsafe *owner = unwrap!(dc)->owner_decl()
-        if owner == &null || isa<InterfaceDecl>(NameLookup::representative(owner)) {
+        var *owner? = unwrap!(dc)->owner_decl()
+        if owner == &null || isa_and_present<InterfaceDecl>(NameLookup::representative(owner)) {
             return &null
         }
 
@@ -2899,12 +2870,12 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var unsafe *gp = dyn_cast<GenericParamDecl>(id->resolved_decl)
+        var *gp? = dyn_cast_if_present<GenericParamDecl>(id->resolved_decl)
         if gp == &null || gp->owner == &null || gp->is_pack || gp->is_const_param {
             return &null
         }
 
-        var unsafe *cd = dyn_cast<ClassDecl>(gp->owner)
+        var *cd? = dyn_cast_if_present<ClassDecl>(gp->owner)
         if cd == &null {
             return &null
         }
@@ -2926,7 +2897,7 @@ pub class <T: type> CallTyping {
     ///   argument-dependent lookup before resolving.
     priv fn _call_candidates(self,
                              n:            *CallExpr,
-                             cands:        unsafe *[unsafe *Decl],
+                             cands:        unsafe *[*Decl],
                              has_receiver: bool,
                              receiver:     unsafe *Type,
                              const name:   string,
@@ -2958,7 +2929,7 @@ pub class <T: type> CallTyping {
         // AFTER build_args, because it needs the argument types; an untyped
         // literal has none and associates nothing. Suppressed, as in C++,
         // when ordinary lookup found a method.
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         for var i: usize = 0; i < cands->size(); ++i {
             all.push((*cands)[i])
         }
@@ -3024,10 +2995,10 @@ pub class <T: type> CallTyping {
             // fits, but that is a second lookup to keep sound; the arguments
             // are one edit away.
             var unsafe *qr = dyn_cast<RecordType>(qual)
-            var qd = if (qr != &null) => (NameLookup::representative(
-                         self.dyn()->tu.pattern_of(qr->decl),
-                     ))
-                     else => &null
+            var qd: *Decl? = if (qr != &null) => (NameLookup::representative(
+                                 self.dyn()->tu.pattern_of(qr->decl),
+                             ))
+                             else => &null
             if qd != &null
                 && decl_generic_params(qd).size() > 0
                 && self.dyn()->ded_scratch()->own_args(qr, qd) {
@@ -3039,7 +3010,7 @@ pub class <T: type> CallTyping {
                 )
 
                 d.first(n->range)
-                d.note(qd->range.start, named_declared_here(iname))->child_first(
+                d.note(unwrap!(qd)->range.start, named_declared_here(iname))->child_first(
                     qd->range,
                 )
 
@@ -3062,7 +3033,7 @@ pub class <T: type> CallTyping {
         var outer_callee = self.dyn()->ovl.call_callee
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_callee = n->callee
-        var r = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve(
             &all,
             &args,
             has_receiver,
@@ -3099,7 +3070,13 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        if step != &null && self._static_through_value(n, step, r.decl, recv) {
+        if step != &null
+            && self._static_through_value(
+                unsafe (n as *CallExpr),
+                unsafe (step as *ChainExpr::Step),
+                r.decl,
+                recv,
+            ) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -3110,7 +3087,7 @@ pub class <T: type> CallTyping {
 
         if step != &null && step->access_kind == ChainExpr::AccessKind::ColonColon {
             n->qualifier = self._instance_qualifier(r.decl, recv)
-            if n->qualifier == &null && r.decl != &null && r.decl->is_method() {
+            if n->qualifier == &null && r.decl != &null && unwrap!(r.decl)->is_method() {
                 n->qualifier = self._param_base_qualifier(n)
             }
         }
@@ -3121,12 +3098,12 @@ pub class <T: type> CallTyping {
         // d)` with a Kairo `tag(b, x: bool)` in scope and C++'s `adl::tag`
         // winning called the Kairo one, converting the f64 to bool, a
         // conversion resolution had refused.
-        if ident != &null && (ident->resolved_decl == &null || self._outside(*cands, r.decl)) {
+        if ident != &null && (ident->resolved_decl == &null || self._outside(*cands, unwrap!(r.decl))) {
             ident->resolved_decl  = r.decl
             ident->candidate_cell = &null
         }
 
-        n->via_adl = adl && self._outside(*cands, r.decl)
+        n->via_adl = adl && self._outside(*cands, unwrap!(r.decl))
 
         if step != &null && step->resolved_decl == &null {
             step->resolved_decl  = r.decl
@@ -3137,14 +3114,14 @@ pub class <T: type> CallTyping {
             n->functor_op = r.decl
         }
 
-        self.finish_call_args(r.decl, &args, &r)
+        self.finish_call_args(unwrap!(r.decl), unsafe &args, &r)
         // A method taking a mutable `self` may write any field of its
         // receiver (Compiler/Spec/Nullables.md#weakening); a `const self` one cannot.
         if step != &null
             && r.receiver_bound
-            && r.decl->is_method()
-            && !r.decl->is_const()
-            && !r.decl->params[0]->is_const {
+            && unwrap!(r.decl)->is_method()
+            && !unwrap!(r.decl)->is_const()
+            && !unwrap!(r.decl)->params[0]->is_const {
             var ce = dyn_cast_if_present<ChainExpr>(
                 self.dyn()->tu.strip_parens(n->callee),
             )
@@ -3154,21 +3131,21 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !self._check_constant_args(r.decl, &args, &r) {
+        if !self._check_constant_args(unwrap!(r.decl), unsafe &args, &r) {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        self._warn_unmarked(&args, &r)
+        self._warn_unmarked(unsafe &args, &r)
         self._warn_unchecked_assumption(n, r.decl)
         self._write_arg_map(n, r.decl, args, &r)
         self.check_forwarded_bounds(n, r.decl, &r)
-        if !self._check_created_ctor(n, r.decl, &r) {
+        if !self._check_created_ctor(unsafe (n as *CallExpr), r.decl, &r) {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        var rt = self.call_result_type(r.decl, &r)
+        var unsafe *rt = self.call_result_type(unwrap!(r.decl), &r)
         n->instance     = r.instance
         n->cxx_spec     = r.cxx_spec
         n->cxx_spec_set = r.cxx_spec_set
@@ -3213,11 +3190,11 @@ pub class <T: type> CallTyping {
     /// check that `cands` are only some of the forms that may take the
     /// arguments makes, before the one that resolves.
     fn narrow_args(self,
-                   cands:        unsafe *[unsafe *Decl],
+                   cands:        unsafe *[*Decl],
                    args:         unsafe *[ArgInfo],
                    has_receiver: bool,
                    recv:         unsafe *Type,
-                   frees:        unsafe *[unsafe *Decl] = &null,
+                   frees:        unsafe *[*Decl] = &null,
                    fargs:        unsafe *[ArgInfo] = &null,
                    must:         bool = true) -> bool {
         var idx: [usize]
@@ -3374,7 +3351,7 @@ pub class <T: type> CallTyping {
             self.dyn()->fail(
                 a->expr,
                 DiagID::SC108E,
-                f"argument {pi + 1} of '{self.dyn()->tu.decl_name((unsafe (f as unsafe *Decl)))}' must be an integer constant",
+                f"argument {pi + 1} of '{self.dyn()->tu.decl_name((unsafe (f as *Decl)))}' must be an integer constant",
             )
 
             ok = false
@@ -3440,7 +3417,7 @@ pub class <T: type> CallTyping {
     /// inverting it here means nothing downstream re-derives the mapping.
     priv fn _write_arg_map(self,
                            n:          *CallExpr?,
-                           f:          unsafe *FunctionDecl,
+                           f:          *FunctionDecl?,
                            const args: [ArgInfo],
                            r:          *OvlResult) {
         if n == &null || f == &null {
@@ -3515,15 +3492,15 @@ pub class <T: type> CallTyping {
     /// the generated C++. A pointer or reference to one is fine. Reports,
     /// poisons `n` and returns true when `d` is abstract.
     fn reject_abstract(self, n: *Expr, d: *Decl, of: unsafe *Type = &null) -> bool {
-        var pure = self.dyn()->tu.first_pure_left(d, of)
+        var pure: *FunctionDecl? = self.dyn()->tu.first_pure_left(d, of)
         if pure == &null {
             return false
         }
 
         var cname: string        = self.dyn()->tu.decl_name(d)
-        var mname                = self.dyn()->tu.decl_name(pure)
-        var odc:   *DeclContext? = pure->semantic_dc
-        var od = if (odc != &null) => (odc->owner_decl()) else => &null
+        var mname                = self.dyn()->tu.decl_name(unwrap!(pure))
+        var odc:   *DeclContext? = unwrap!(pure)->semantic_dc
+        var *od? = if (odc != &null) => (odc->owner_decl()) else => &null
         var owner = if (od != &null) => (self.dyn()->tu.decl_name(od)) else => cname.copy()
         var b = self.dyn()->sc->diag->report(
             DiagID::SC249E,
@@ -3537,7 +3514,7 @@ pub class <T: type> CallTyping {
             why = f"'{mname}' is pure virtual: a 'virtual fn' with no body"
         }
 
-        b.note(DiagCode(DiagID::SC249N), pure->range.start, why.copy())->child_first(
+        b.note(DiagCode(DiagID::SC249N), unwrap!(pure)->range.start, why.copy())->child_first(
             pure->range,
         )
 
@@ -3563,8 +3540,8 @@ pub class <T: type> CallTyping {
     /// `d` is a type alias whose body Sema cannot resolve until an instance
     /// fixes a generic parameter (the alias names a member of a `: type`
     /// parameter): a sema gap that is not an error.
-    priv fn _dependent_alias(self, d: *Decl) -> bool {
-        var *td? = dyn_cast<TypeAliasDecl>(d)
+    priv fn _dependent_alias(self, d: *Decl?) -> bool {
+        var *td? = dyn_cast_if_present<TypeAliasDecl>(d)
         if td == &null || td->aliased == &null {
             return false
         }
@@ -3579,8 +3556,8 @@ pub class <T: type> CallTyping {
             return self._assoc_ctor_call(n, rec)
         }
 
-        var d   = self.dyn()->tu.record_decl(rec)
-        var dep = rec->is_dependent()
+        var d:  *Decl? = self.dyn()->tu.record_decl(rec)
+        var dep        = rec->is_dependent()
         if d == &null && dep {
             self.dyn()->mark_unknown(n)
             self._type_args_blind(n)
@@ -3598,7 +3575,7 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        if !dep && self.reject_abstract(n, d, rec) {
+        if !dep && self.reject_abstract(unsafe ((n as unsafe *Expr) as *Expr), d, rec) {
             self._type_args_blind(n)
             return &null
         }
@@ -3628,8 +3605,8 @@ pub class <T: type> CallTyping {
             body = self.dyn()->tu.pattern_of(d)
         }
 
-        var dc:    *DeclContext?  = NameLookup::context_of(body)
-        var cands: [unsafe *Decl]
+        var dc:    *DeclContext? = NameLookup::context_of(body)
+        var cands: [*Decl]
         if dc != &null {
             var scope: *DeclContext = dc
             var cell = self.dyn()->sc->lookup.in_context(
@@ -3639,7 +3616,8 @@ pub class <T: type> CallTyping {
 
             if cell.found() {
                 for var i: usize = 0; i < cell.cell->size(); ++i {
-                    cands.push(cell.cell->get(i))
+                    var cand: *Decl? = cell.cell->get(i)
+                    cands.push(unwrap!(cand))
                 }
             }
         }
@@ -3658,7 +3636,7 @@ pub class <T: type> CallTyping {
                         f"'{nm}()' cannot be called: {why}",
                     ).first(n->range)->note(
                         DiagCode(DiagID::SC250N),
-                        d->range.start,
+                        unwrap!(d)->range.start,
                         f"'{nm}' declared here",
                     )->child_first(d->range)->emit()
                     n->poison()
@@ -3673,7 +3651,7 @@ pub class <T: type> CallTyping {
                 DiagID::SC038E,
                 n->range.start,
                 f"'{self.dyn()->tu.decl_name(d)}' declares no constructor taking arguments",
-            ).first(n->range)->note(d->range.start, type_declared_here())->child_first(
+            ).first(n->range)->note(unwrap!(d)->range.start, type_declared_here())->child_first(
                 d->range,
             )->emit()
             n->poison()
@@ -3738,7 +3716,7 @@ pub class <T: type> CallTyping {
         }
 
         r.ded.bind_from_record(rec)
-        self.finish_call_args(r.decl, unsafe &args, &r)
+        self.finish_call_args(unwrap!(r.decl), unsafe &args, &r)
         self._warn_unmarked(unsafe &args, &r)
         self._write_arg_map(n, r.decl, args, &r)
         // A generic constructor's bounds bind the caller's parameters as a
@@ -3752,11 +3730,11 @@ pub class <T: type> CallTyping {
         n->ctor_decl = r.decl
         if dep {
             n->value_category = Expr::ValueCategory::RValue
-        } else if !r.decl->is_imported() {
+        } else if !unwrap!(r.decl)->is_imported() {
             // A generic constructor's instance, registered as a generic
             // function's is: ConformanceChecking checks its `impl` bounds
             // at this call through `n->instance`.
-            self.call_result_type(unsafe (r.decl as *FunctionDecl), &r)
+            self.call_result_type(unwrap!(r.decl), &r)
             n->instance = r.instance
         }
 
@@ -3809,9 +3787,9 @@ pub class <T: type> CallTyping {
 
         b.first(n->range)
         b.note(
-            a->assoc->range.start,
+            unwrap!(a->assoc)->range.start,
             f"'{an}' is declared here; bound it with an interface that declares a constructor requirement",
-        )->child_first(a->assoc->range)
+        )->child_first(unwrap!(a->assoc)->range)
         b.emit()
         self.dyn()->poison_only(n)
         return &null
@@ -3867,7 +3845,7 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var cands: [unsafe *Decl]
+        var cands: [*Decl]
         self.dyn()->ml.lookup(
             t,
             DeclName::op_name(TokenKind::OpLParen, TokenKind::OpRParen),

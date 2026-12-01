@@ -112,6 +112,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -220,15 +221,15 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// Every (method, base method or requirement, where it is met) pair
     /// held so far (_met): a method can be reached through a visibility
     /// group and the list, and can meet several.
-    priv var _met_fn:  [unsafe *Declarations::FunctionDecl]
-    priv var _met_sup: [unsafe *Declarations::FunctionDecl]
+    priv var _met_fn:  [*Declarations::FunctionDecl]
+    priv var _met_sup: [*Declarations::FunctionDecl]
     priv var _met_at:  [unsafe *Type]
     /// Methods already reported meeting two different sets.
     priv var _two_done: llvm::DenseSet<u64>
     priv var _scratch:  [unsafe *Type]
     /// The functions whose bodies the traversal is inside, innermost last:
     /// a closure's enclosing function (a `<T: type>` gate reaches it).
-    priv var _fn_stack: [unsafe *Declarations::FunctionDecl]
+    priv var _fn_stack: [*Declarations::FunctionDecl]
     /// Structural conformance rows already held to their requirements' sets.
     priv var _rows_done: llvm::DenseSet<u64>
 
@@ -268,7 +269,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 var w    = PanicWalk(self.sc)
                 w.keep_sites = true
                 if item.get_kind() == TopLevelKind::Stmt {
-                    var unsafe *b = self._sr.binding_of(item)
+                    var *b? = self._sr.binding_of(item)
                     if b != &null {
                         if b->init != &null {
                             w.walk_expr(b->init)
@@ -279,7 +280,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 } else if item.get_kind() == TopLevelKind::Expr {
                     w.walk_expr(item.as_expr())
                 } else {
-                    var unsafe *vd = dyn_cast<Declarations::VariableDecl>(
+                    var *vd? = dyn_cast<Declarations::VariableDecl>(
                         item.as_decl(),
                     )
 
@@ -330,19 +331,19 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
 
             self._structural_rows(e)
-            var unsafe *prim = e->primary
-            if isa<Declarations::FunctionDecl>(prim) {
-                var unsafe *h = panic_home(
-                    cast<Declarations::FunctionDecl>(prim),
+            var *prim? = e->primary
+            if isa_and_present<Declarations::FunctionDecl>(prim) {
+                var *h? = panic_home(
+                    cast<Declarations::FunctionDecl>(unwrap!(prim)),
                 )
 
-                if h->panic_arms.size() == 0 {
+                if unwrap!(h)->panic_arms.size() == 0 {
                     continue
                 }
 
                 var d = Deduction(self.sc, &null)
                 self._bind_instance(&d, e, prim)
-                self._instance_arms(e, h, &d)
+                self._instance_arms(e, unwrap!(h), &d)
                 continue
             }
 
@@ -357,8 +358,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                     continue
                 }
 
-                var unsafe *h = panic_home(ms[k])
-                if h->panic_arms.size() == 0 {
+                var *h? = panic_home(ms[k])
+                if unwrap!(h)->panic_arms.size() == 0 {
                     continue
                 }
 
@@ -367,7 +368,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                     d.bind_from_record(rt)
                 }
 
-                self._instance_arms(e, h, &d)
+                self._instance_arms(e, unwrap!(h), &d)
             }
         }
     }
@@ -391,13 +392,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
             self._rows_done.insert(key)
             for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
-                var unsafe *w = dyn_cast<Declarations::FunctionDecl>(
+                var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(
                     row->witnesses[i],
                 )
 
-                var unsafe *q = dyn_cast<Declarations::FunctionDecl>(
-                    row->reqs[i],
-                )
+                var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
 
                 if w == &null || q == &null || w == q {
                     continue
@@ -473,12 +472,12 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// `e`'s arguments bound to `prim`'s parameters (an extension
     /// member's extension's first), ConformanceChecking's order.
-    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: unsafe *Decl) {
-        var        k: usize = 0
-        var unsafe *x       = decl_extension_of(prim)
+    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: *Decl?) {
+        var k:  usize = 0
+        var *x?       = decl_extension_of(prim)
         if x != &null {
-            var        eps = decl_generic_params(x)
-            var unsafe *xr = NameLookup::representative(x)
+            var eps  = decl_generic_params(x)
+            var *xr? = NameLookup::representative(x)
             for var i: usize = 0; i < eps.size() && k < e->args.size(); ++i {
                 if eps[i] != &null {
                     d->bind(xr, eps[i]->index, e->args[k])
@@ -488,10 +487,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
         }
 
-        var        gps = decl_generic_params(prim)
-        var unsafe *pr = NameLookup::representative(prim)
+        var gps  = decl_generic_params(prim)
+        var *pr? = NameLookup::representative(prim)
         for var i: usize = 0; i < gps.size() && k < e->args.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if gp == &null {
                 k += 1
                 continue
@@ -512,28 +511,25 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
     }
 
-    priv fn _methods_of(self, d: unsafe *Decl) -> FrozenList<unsafe *Declarations::FunctionDecl> {
-        if isa<Declarations::ClassDecl>(d) {
-            return cast<Declarations::ClassDecl>(d)->methods
+    priv fn _methods_of(self, d: *Decl?) -> FrozenList<*Declarations::FunctionDecl> {
+        if isa_and_present<Declarations::ClassDecl>(d) {
+            return cast<Declarations::ClassDecl>(unwrap!(d))->methods
         }
 
-        if isa<Declarations::StructDecl>(d) {
-            return cast<Declarations::StructDecl>(d)->methods
+        if isa_and_present<Declarations::StructDecl>(d) {
+            return cast<Declarations::StructDecl>(unwrap!(d))->methods
         }
 
-        if isa<Declarations::UnionDecl>(d) {
-            return cast<Declarations::UnionDecl>(d)->methods
+        if isa_and_present<Declarations::UnionDecl>(d) {
+            return cast<Declarations::UnionDecl>(unwrap!(d))->methods
         }
 
-        return create_empty_frozen_list<unsafe *Declarations::FunctionDecl>()
+        return create_empty_frozen_list<*Declarations::FunctionDecl>()
     }
 
     /// Each `try` of `h`'s (panic_arms: its arm types, null-separated):
     /// the first pair of arms naming one type at `d`'s bindings.
-    priv fn _instance_arms(self,
-                           e: *InstanceEntry,
-                           h: unsafe *Declarations::FunctionDecl,
-                           d: *Deduction) {
+    priv fn _instance_arms(self, e: *InstanceEntry, h: *Declarations::FunctionDecl, d: *Deduction) {
         var start: usize = 0
         var n            = h->panic_arms.size()
         for var i: usize = 0; i <= n; ++i {
@@ -611,7 +607,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     priv fn _inst_name(self, e: *InstanceEntry) -> string {
-        if e->decl != &null && !isa<Declarations::FunctionDecl>(e->primary) {
+        if e->decl != &null && !isa_and_present<Declarations::FunctionDecl>(e->primary) {
             var unsafe *t = self.sc->types->record(e->decl, unsafe &e->args)
             if t != &null {
                 return self._tu.str(t)
@@ -632,10 +628,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// # bodies
 
-    fn traverse_function_decl(self,
-                              f: unsafe *Declarations::FunctionDecl) -> unsafe *Declarations::FunctionDecl {
+    fn traverse_function_decl(self, f: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
         self._fn_stack.push(f)
-        var unsafe *r = RecursiveASTVisitor<PanicEffectChecking>::traverse_function_decl(
+        var *r = RecursiveASTVisitor<PanicEffectChecking>::traverse_function_decl(
             self,
             f,
         )
@@ -644,7 +639,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return r
     }
 
-    fn visit_function_decl(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    fn visit_function_decl(self, f: *Declarations::FunctionDecl) -> bool {
         if f == &null || f->is_poisoned() {
             return true
         }
@@ -655,7 +650,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         self._seen.insert(key)
-        if decl_is_imported(unsafe (f as unsafe *Decl)) {
+        if decl_is_imported(unsafe (f as *Decl)) {
             return true
         }
 
@@ -667,7 +662,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var w = PanicWalk(self.sc)
         w.keep_sites = true
         w.walk_fn(f)
-        var kind = if (self._sr.is_main(unsafe (f as unsafe *Decl))) => (PanicBody::Main)
+        var kind = if (self._sr.is_main(unsafe (f as *Decl))) => (PanicBody::Main)
                    else => PanicBody::Fn
         var life = self._lifecycle_fn(f)
         if life.size() > 0 {
@@ -696,7 +691,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// A global's initializer (§4.5); a local's is its function's.
-    fn visit_variable_decl(self, v: unsafe *Declarations::VariableDecl) -> bool {
+    fn visit_variable_decl(self, v: *Declarations::VariableDecl) -> bool {
         if v == &null || v->is_poisoned() {
             return true
         }
@@ -708,9 +703,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             && !self._arm_decls.contains(v as usize as u64)
             && v->type_ != &null
             && v->type_->canonical != &null {
-            var unsafe *rd = self._tu.record_decl(
-                canon_unqual(v->type_->canonical),
-            )
+            var *rd? = self._tu.record_decl(canon_unqual(v->type_->canonical))
 
             if rd != &null && PanicSets(self.sc).is_panic(rd) {
                 self._gate(v->name.range, "a stored panic result")
@@ -737,7 +730,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return true
     }
 
-    fn visit_field_decl(self, fd: unsafe *Declarations::FieldDecl) -> bool {
+    fn visit_field_decl(self, fd: *Declarations::FieldDecl) -> bool {
         if fd == &null || fd->is_poisoned() || fd->init == &null {
             return true
         }
@@ -746,11 +739,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         w.keep_sites = true
         w.walk_expr(fd->init)
         var kind = if (fd->is_static()) => (PanicBody::Global) else => PanicBody::Field
-        self._judge(&w, kind, &null, &null, unsafe (fd as unsafe *Decl))
+        self._judge(&w, kind, &null, &null, unsafe (fd as *Decl))
         return true
     }
 
-    fn visit_param_decl(self, p: unsafe *Declarations::ParamDecl) -> bool {
+    fn visit_param_decl(self, p: *Declarations::ParamDecl) -> bool {
         if p == &null || p->is_poisoned() || p->default_val == &null {
             return true
         }
@@ -758,13 +751,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var w = PanicWalk(self.sc)
         w.keep_sites = true
         w.walk_expr(p->default_val)
-        self._judge(
-            &w,
-            PanicBody::Param,
-            &null,
-            &null,
-            unsafe (p as unsafe *Decl),
-        )
+        self._judge(&w, PanicBody::Param, &null, &null, unsafe (p as *Decl))
 
         return true
     }
@@ -779,7 +766,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // `panic e` of a catch arm's binding re-panics the caught error: its
         // type was judged where it was raised (and a bare arm's binding has
         // no single type).
-        var unsafe *rp = self._repanic_of(n)
+        var *rp? = self._repanic_of(n)
         if rp != &null {
             n->repanic = rp
             return true
@@ -800,11 +787,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         for var i: usize = 0; i < n->arms.size(); ++i {
             var unsafe *arm = n->arms.get(i)
             if arm->decl != &null {
-                self._arm_decls.insert(arm->decl as usize as u64)
+                self._arm_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
 
             if arm->decl != &null && arm->filter == &null {
-                self._bare_decls.insert(arm->decl as usize as u64)
+                self._bare_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
 
             if arm->filter != &null
@@ -883,11 +870,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var unsafe *arm = n->catch_arms.get(i)
             if arm->decl != &null {
-                self._arm_decls.insert(arm->decl as usize as u64)
+                self._arm_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
 
             if arm->decl != &null && arm->filter == &null {
-                self._bare_decls.insert(arm->decl as usize as u64)
+                self._bare_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
 
             if arm->filter != &null
@@ -905,13 +892,13 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// The arm whose binding a `panic e` names, or null.
-    priv fn _repanic_of(self, n: *PanicStmt) -> unsafe *Decl {
+    priv fn _repanic_of(self, n: *PanicStmt) -> *Decl? {
         var *e? = self._tu.strip_parens(n->payload)
         if e == &null || !isa<NamedIdentExpr>(e) {
             return &null
         }
 
-        var unsafe *d = cast<NamedIdentExpr>(e)->resolved_decl
+        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
         if d == &null {
             return &null
         }
@@ -926,7 +913,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// A C++ type in a `catch`: a C++ exception arm unless the set holds it
     /// (§3.5), so it is never held to the payload rules here.
     priv fn _is_cxx_type(self, t: unsafe *Type) -> bool {
-        var unsafe *d = self._tu.record_decl(canon_unqual(t))
+        var *d? = self._tu.record_decl(canon_unqual(t))
         return d != &null && decl_is_imported(d)
     }
 
@@ -953,7 +940,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             why = "'void' is not a value"
         }
 
-        var unsafe *d = self._tu.record_decl(t)
+        var *d? = self._tu.record_decl(t)
         if why.size() == 0 && d != &null && !decl_is_imported(d) && !self._complete(d) {
             why = "it is incomplete; an error is held by value, so its size must be known"
         }
@@ -990,7 +977,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         b.emit()
     }
 
-    priv fn _complete(self, d: unsafe *Decl) -> bool {
+    priv fn _complete(self, d: *Decl) -> bool {
         if isa<Declarations::ClassDecl>(d) {
             return cast<Declarations::ClassDecl>(d)->has_definition()
         }
@@ -1008,7 +995,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// # declaration rules
 
-    priv fn _check_fn_decl(self, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _check_fn_decl(self, f: *Declarations::FunctionDecl) {
         if !f->is_panic() {
             return
         }
@@ -1016,7 +1003,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var at = if (f->panic_range.is_valid()) => (f->panic_range) else => f->range
         var nm = self._fn_name(f)
 
-        if self._sr.is_main(unsafe (f as unsafe *Decl)) {
+        if self._sr.is_main(unsafe (f as *Decl)) {
             var b = self.sc->diag->report(
                 DiagID::SC213E,
                 at.start,
@@ -1294,28 +1281,28 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// `f`'s inferred set, when it has a body that was solved; else null.
-    priv fn _fn_inferred(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *[unsafe *Type] {
-        var unsafe *h = panic_home(f)
-        if h->panic_state != Declarations::PanicSetState::Final
-            || h->body_block == &null && h->body_expr == &null {
+    priv fn _fn_inferred(self, f: *Declarations::FunctionDecl) -> unsafe *[unsafe *Type] {
+        var *h? = panic_home(f)
+        if unwrap!(h)->panic_state != Declarations::PanicSetState::Final
+            || unwrap!(h)->body_block == &null && unwrap!(h)->body_expr == &null {
             return &null
         }
 
         self._scratch.clear()
-        for var i: usize = 0; i < h->panic_eff.size(); ++i {
-            self._scratch.push(h->panic_eff[i])
+        for var i: usize = 0; i < unwrap!(h)->panic_eff.size(); ++i {
+            self._scratch.push(unwrap!(h)->panic_eff[i])
         }
 
         return unsafe &self._scratch
     }
 
-    priv fn _in_interface(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    priv fn _in_interface(self, f: *Declarations::FunctionDecl) -> bool {
         var *dc? = f->semantic_dc
         if dc == &null {
             return false
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         return o != &null && isa<Declarations::InterfaceDecl>(o)
     }
 
@@ -1323,13 +1310,13 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// An override's set is a subset of the base method's: a caller through
     /// the base handles only the base's set.
-    fn visit_class_decl(self, cd: unsafe *Declarations::ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as unsafe *Decl)) {
+    fn visit_class_decl(self, cd: *Declarations::ClassDecl) -> bool {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
             return true
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             // Every override, a non-panicking one too: it may also meet a
             // requirement whose set differs from its base's (_met).
             if m == &null || m->is_poisoned() || m->abi != Declarations::AbiKind::Override {
@@ -1337,7 +1324,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
 
             var bt: unsafe *Type = &null
-            var unsafe *base = panic_overridden_at(
+            var *base? = panic_overridden_at(
                 unsafe &self._tu,
                 cd,
                 m,
@@ -1355,17 +1342,17 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return true
     }
 
-    fn visit_struct_decl(self, sd: unsafe *Declarations::StructDecl) -> bool {
+    fn visit_struct_decl(self, sd: *Declarations::StructDecl) -> bool {
         if sd != &null && !sd->is_poisoned() {
-            self._conformances(unsafe (sd as unsafe *Decl))
+            self._conformances(unsafe (sd as *Decl))
         }
 
         return true
     }
 
-    fn visit_extension_decl(self, x: unsafe *Declarations::ExtensionDecl) -> bool {
+    fn visit_extension_decl(self, x: *Declarations::ExtensionDecl) -> bool {
         if x != &null && !x->is_poisoned() {
-            self._conformances(unsafe (x as unsafe *Decl))
+            self._conformances(unsafe (x as *Decl))
         }
 
         return true
@@ -1373,7 +1360,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// A conforming method's set is a subset of the requirement's, for each
     /// conformance `by` declares (`class X impl I`, `extend X impl I`).
-    priv fn _conformances(self, by: unsafe *Decl) {
+    priv fn _conformances(self, by: *Decl) {
         if self.sc->instances == &null {
             return
         }
@@ -1387,13 +1374,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
 
             for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
-                var unsafe *w = dyn_cast<Declarations::FunctionDecl>(
+                var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(
                     row->witnesses[i],
                 )
 
-                var unsafe *q = dyn_cast<Declarations::FunctionDecl>(
-                    row->reqs[i],
-                )
+                var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
 
                 if w == &null || q == &null || w == q {
                     continue
@@ -1420,8 +1405,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// set is read at its arguments, `B<i32>`'s `panic(T)` is
     /// `panic(i32)`.
     priv fn _subset(self,
-                    sub:        unsafe *Declarations::FunctionDecl,
-                    sup:        unsafe *Declarations::FunctionDecl,
+                    sub:        *Declarations::FunctionDecl,
+                    sup:        *Declarations::FunctionDecl,
                     through:    unsafe *Type,
                     const verb: string,
                     const what: string) {
@@ -1482,7 +1467,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         if sup->has_panic_set()
             && sup->panic_range.is_valid()
-            && !decl_is_imported(unsafe (sup as unsafe *Decl))
+            && !decl_is_imported(unsafe (sup as *Decl))
             && !generic_sup {
             d.insert(
                 sup->panic_range.end.with_offset(-1),
@@ -1499,8 +1484,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// interfaces, or an override that is also a conformer) is held to
     /// each), and against every other it meets (_two_sets).
     priv fn _met(self,
-                 w:          unsafe *Declarations::FunctionDecl,
-                 sup:        unsafe *Declarations::FunctionDecl,
+                 w:          *Declarations::FunctionDecl,
+                 sup:        *Declarations::FunctionDecl,
                  through:    unsafe *Type,
                  const verb: string,
                  const what: string) {
@@ -1532,7 +1517,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// `f`'s result or a type in its declared set names `Self` (the type,
     /// a pointer to it, an argument of a record).
-    priv fn _result_names_self(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    priv fn _result_names_self(self, f: *Declarations::FunctionDecl) -> bool {
         if f->return_type != &null && self._names_self(f->return_type->canonical, 0) {
             return true
         }
@@ -1540,7 +1525,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return self._set_names_self(f)
     }
 
-    priv fn _set_names_self(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    priv fn _set_names_self(self, f: *Declarations::FunctionDecl) -> bool {
         for var i: usize = 0; i < f->panic_set.size(); ++i {
             var unsafe *t = f->panic_set[i]
             if t != &null && self._names_self(t->canonical, 0) {
@@ -1573,7 +1558,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return false
         }
 
-        var unsafe *d = self._tu.record_decl(c)
+        var *d? = self._tu.record_decl(c)
         if d != &null && isa<Declarations::InterfaceDecl>(d) {
             return true
         }
@@ -1605,10 +1590,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// yet, so it is reported here rather than failing in C++. Equal sets
     /// form one result, and are fine.
     priv fn _two_sets(self,
-                      w:    unsafe *Declarations::FunctionDecl,
-                      a_fn: unsafe *Declarations::FunctionDecl,
+                      w:    *Declarations::FunctionDecl,
+                      a_fn: *Declarations::FunctionDecl,
                       a_at: unsafe *Type,
-                      b_fn: unsafe *Declarations::FunctionDecl,
+                      b_fn: *Declarations::FunctionDecl,
                       b_at: unsafe *Type) {
         var key = (w as usize as u64)
         if self._two_done.contains(key) {
@@ -1664,9 +1649,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// `Base::m` / `I::m`: a method as a message names it.
-    priv fn _qual_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
-        var        *dc? = f->semantic_dc
-        var unsafe *o   = if (dc != &null) => (dc->owner_decl()) else => &null
+    priv fn _qual_name(self, f: *Declarations::FunctionDecl) -> string {
+        var *dc? = f->semantic_dc
+        var *o?  = if (dc != &null) => (dc->owner_decl()) else => &null
         if o != &null
             && (isa<Declarations::ClassDecl>(o)
                 || isa<Declarations::StructDecl>(o)
@@ -1696,13 +1681,13 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // `try` was judged (_type_bare_binder, which ran with the body's
         // walk, before this use is visited). Its uses follow.
         if n->resolved_decl != &null
-            && self._bare_types.contains(n->resolved_decl as usize as u64) {
-            n->type_ = cast<Declarations::VariableDecl>(n->resolved_decl)->type_
+            && self._bare_types.contains((if (n->resolved_decl != null) => (unwrap!(n->resolved_decl) as usize) else => (0 as usize)) as u64) {
+            n->type_ = cast<Declarations::VariableDecl>(unwrap!(n->resolved_decl))->type_
             return true
         }
 
         if n->resolved_decl != &null
-            && self._bare_decls.contains(n->resolved_decl as usize as u64) {
+            && self._bare_decls.contains((if (n->resolved_decl != null) => (unwrap!(n->resolved_decl) as usize) else => (0 as usize)) as u64) {
             return true
         }
 
@@ -1728,14 +1713,14 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return true
     }
 
-    priv fn _value_use(self, at: SourceRange, d: unsafe *Decl) {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(d)
+    priv fn _value_use(self, at: SourceRange, d: *Decl?) {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f == &null || !f->is_panic() {
             return
         }
 
-        var unsafe *h = panic_home(f)
-        if h->has_panic_set() || f->has_panic_set() {
+        var *h? = panic_home(f)
+        if unwrap!(h)->has_panic_set() || f->has_panic_set() {
             return
         }
 
@@ -1747,7 +1732,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         )
 
         b.first(at)
-        var pr = if (h->panic_range.is_valid()) => (h->panic_range) else => f->panic_range
+        var pr = if (unwrap!(h)->panic_range.is_valid()) => (unwrap!(h)->panic_range) else => f->panic_range
         var nat = if (pr.is_valid()) => (pr) else => self._name_range(f)
         b.note(
             DiagCode(DiagID::SC219N),
@@ -1869,7 +1854,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// "a constructor" / "a destructor" for any constructor (with or
     /// without parameters, a transfer one included) or the destructor;
     /// "" for every other function.
-    priv fn _lifecycle_fn(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _lifecycle_fn(self, f: *Declarations::FunctionDecl) -> string {
         if f->transfer != Declarations::TransferKind::NotTransfer {
             return "a transfer constructor"
         }
@@ -1887,7 +1872,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// Called where no call is written (constructors and the destructor are
     /// _lifecycle_fn's, which runs first).
-    priv fn _hidden_call(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _hidden_call(self, f: *Declarations::FunctionDecl) -> string {
         if f->is_operator && f->op_token.size() > 0 {
             var k = f->op_token[0].kind
             if k == TokenKind::KwPanic {
@@ -1921,9 +1906,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _judge(self,
                    w:      *PanicWalk,
                    kind:   PanicBody,
-                   f:      unsafe *Declarations::FunctionDecl,
+                   f:      *Declarations::FunctionDecl?,
                    c:      *ClosureExpr?,
-                   holder: unsafe *Decl) {
+                   holder: *Decl?) {
         if w->sites.size() == 0 && w->tries.size() == 0 && w->unbound_at.size() == 0 {
             return
         }
@@ -1947,7 +1932,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 gate = "an 'async' closure"
             } else if self._fn_stack.size() > 0
                 && panic_in_duck(
-                    unsafe (self._fn_stack[self._fn_stack.size() - 1] as unsafe *Decl),
+                    unsafe (self._fn_stack[self._fn_stack.size() - 1] as *Decl),
                 ) {
                 gate = "a closure under a '<T: type>' parameter (C++-checked generics)"
             }
@@ -1980,8 +1965,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // `op as` (a C++ conversion function, whose result is its target
         // type), and `===`'s `==` (CoalesceLowering's).
         for var i: usize = 0; i < w->sites.size(); ++i {
-            var        *s  = &w->sites[i]
-            var unsafe *cf = dyn_cast<Declarations::FunctionDecl>(s->callee)
+            var *s = &w->sites[i]
+            var *cf? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                s->callee,
+            )
+
             if cf == &null || !cf->is_operator {
                 continue
             }
@@ -2184,7 +2172,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// (FunctionDecl::panic_arms) for the instance check: §3.1's duplicate
     /// arm is an error, and at `catch e: T` beside `catch e: A` only an
     /// instance can say whether T is A (PanicInstances).
-    priv fn _record_arms(self, w: *PanicWalk, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _record_arms(self, w: *PanicWalk, f: *Declarations::FunctionDecl) {
         var ts: [unsafe *Type]
         var rs: [SourceRange]
         for var i: usize = 0; i < w->tries.size(); ++i {
@@ -2234,9 +2222,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        var unsafe *home = panic_home(f)
-        home->panic_arms.from_vec(unsafe &ts, self.sc->ctx)
-        home->panic_arm_at.from_vec(unsafe &rs, self.sc->ctx)
+        var *home? = panic_home(f)
+        unwrap!(home)->panic_arms.from_vec(unsafe &ts, self.sc->ctx)
+        unwrap!(home)->panic_arm_at.from_vec(unsafe &rs, self.sc->ctx)
     }
 
     /// A C++ exception arm (§3.5): marked for PanicLowering, which keeps it
@@ -2271,7 +2259,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             "a C++ type outside the panic set: this arm catches a C++ exception",
         )
 
-        var unsafe *d = self._tu.record_decl(c)
+        var *d? = self._tu.record_decl(c)
         if d != &null && d->range.is_valid() {
             b.note(
                 DiagCode(DiagID::SC220N),
@@ -2295,7 +2283,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var n = if (t->stmt != &null) => (unwrap!(t->stmt)->arms.size()) else => unwrap!(t->expr)->catch_arms.size()
         for var i: usize = 0; i < n; ++i {
             var filt: unsafe *Type = &null
-            var d:    unsafe *Decl = &null
+            var d:    *Decl?       = null
             var r                  = self._arm_range(t, i)
             if t->stmt != &null {
                 filt = unwrap!(t->stmt)->arms.get(i)->filter
@@ -2355,7 +2343,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _outside_declared(self,
                               s:       *PanicSite,
                               missing: unsafe *[unsafe *Type],
-                              f:       unsafe *Declarations::FunctionDecl,
+                              f:       *Declarations::FunctionDecl?,
                               c:       *ClosureExpr?) {
         var names = pset_names(&self._tu, missing)
         var owner = if (c != &null) => ("the closure") else => f"'{self._fn_name(f)}'"
@@ -2368,7 +2356,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         b.first(s->range, self._site_label(s, names))
         self._origin_note(&b, s)
-        var pr = if (c != &null) => (c->panic_range) else => f->panic_range
+        var pr = if (c != &null) => (c->panic_range) else => unwrap!(f)->panic_range
         if pr.is_valid() {
             b.insert(
                 pr.end.with_offset(-1),
@@ -2385,9 +2373,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                        s:       *PanicSite,
                        missing: unsafe *[unsafe *Type],
                        kind:    PanicBody,
-                       f:       unsafe *Declarations::FunctionDecl,
+                       f:       *Declarations::FunctionDecl?,
                        c:       *ClosureExpr?,
-                       holder:  unsafe *Decl) {
+                       holder:  *Decl?) {
         var names = pset_names(&self._tu, missing)
         var head  = ""
         var what  = self._site_what(s)
@@ -2477,7 +2465,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// §4.5: nothing in a global's initializer may panic.
-    priv fn _global_site(self, s: *PanicSite, holder: unsafe *Decl) {
+    priv fn _global_site(self, s: *PanicSite, holder: *Decl?) {
         var names = pset_names(&self._tu, unsafe &s->all)
         var b = self.sc->diag->report(
             DiagID::SC222E,
@@ -2498,7 +2486,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         b.emit()
     }
 
-    priv fn _global_try(self, t: *PanicTry, holder: unsafe *Decl) {
+    priv fn _global_try(self, t: *PanicTry, holder: *Decl?) {
         var r = if (t->stmt != &null) => (unwrap!(t->stmt)->range) else => unwrap!(t->expr)->range
         var b = self.sc->diag->report(
             DiagID::SC222E,
@@ -2524,8 +2512,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return "this 'panic' raises"
         }
 
-        if s->callee != &null && isa<Declarations::FunctionDecl>(s->callee) {
-            var unsafe *cf = cast<Declarations::FunctionDecl>(s->callee)
+        if s->callee != &null && isa_and_present<Declarations::FunctionDecl>(s->callee) {
+            var *cf = cast<Declarations::FunctionDecl>(unwrap!(s->callee))
             if cf->is_operator {
                 return "this operator may panic with"
             }
@@ -2546,11 +2534,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// The note at where the set came from: the callee's declaration.
     priv fn _origin_note(self, b: *DiagBuilder, s: *PanicSite) {
-        if s->callee == &null || !isa<Declarations::FunctionDecl>(s->callee) {
+        if s->callee == &null || !isa_and_present<Declarations::FunctionDecl>(s->callee) {
             return
         }
 
-        var unsafe *cf = cast<Declarations::FunctionDecl>(s->callee)
+        var *cf = cast<Declarations::FunctionDecl>(unwrap!(s->callee))
         if !cf->range.is_valid() {
             return
         }
@@ -2569,7 +2557,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return ((c->modifiers as u16) & (Declarations::FnModifier::IsPanic as u16)) != 0
     }
 
-    priv fn _fn_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _fn_name(self, f: *Declarations::FunctionDecl?) -> string {
         if f == &null {
             return "<fn>"
         }
@@ -2578,10 +2566,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return "op " + OperatorFacts::symbol(f)
         }
 
-        return self._tu.decl_name(unsafe (f as unsafe *Decl))
+        return self._tu.decl_name(unsafe (f as *Decl))
     }
 
-    priv fn _name_range(self, f: unsafe *Declarations::FunctionDecl) -> SourceRange {
+    priv fn _name_range(self, f: *Declarations::FunctionDecl) -> SourceRange {
         if !f->is_operator && f->name.range.is_valid() {
             return f->name.range
         }
@@ -2591,7 +2579,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// At file or module scope. A local `static` is not one: C++ runs its
     /// initializer inside the function, which handles or propagates it.
-    priv fn _at_file_scope(self, vd: unsafe *Declarations::VariableDecl) -> bool {
+    priv fn _at_file_scope(self, vd: *Declarations::VariableDecl) -> bool {
         var *dc? = vd->semantic_dc
         if dc == &null {
             return false
@@ -2601,7 +2589,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return true
         }
 
-        var unsafe *o = dc->owner_decl()
+        var *o? = dc->owner_decl()
         return o != &null && isa<Declarations::ModuleDecl>(o)
     }
 }

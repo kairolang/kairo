@@ -129,7 +129,7 @@ pub class CallExpr derives Expr {
     /// (EmitIR spells the type from `type_`), so without this nothing after X
     /// knows which ctor `arg_map` is parallel to. Written by
     /// CallTyping::_ctor_call at Selected.
-    pub var ctor_decl: unsafe *Decl = &null
+    pub var ctor_decl: *Decl? = null
 
     /// An imported function template's clang specialization this call
     /// selected (a `clang::FunctionDecl`) and the HeaderSet it lives in;
@@ -151,7 +151,7 @@ pub class CallExpr derives Expr {
     /// parallel to (its `self` is the callee object). EmitIR writes the
     /// call as written and clang picks the same operator. Written by
     /// CallTyping::_functor_call at Selected.
-    pub var functor_op: unsafe *Decl = &null
+    pub var functor_op: *Decl? = null
 
     /// The record a static-member callee is named THROUGH, when that record
     /// is a generic one's instance, so EmitIR spells `Box<int>::zero()`
@@ -359,8 +359,8 @@ pub class SubscriptExpr derives Expr {
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
     /// read by OperatorLowering, which rewrites the node into the call.
-    pub var resolved_op: unsafe *Decl = &null
-    pub var op_via_free: bool         = false ///< a free `op` found by ADL (every operand is an argument).
+    pub var resolved_op: *Decl? = null
+    pub var op_via_free: bool   = false ///< a free `op` found by ADL (every operand is an argument).
     /// The registry entry of a GENERIC `op []`'s instance (a member
     /// template's, or a bound's generic requirement), as on
     /// BinaryOperatorExpr.
@@ -433,9 +433,9 @@ pub class ListLiteralExpr derives Expr {
 
     /// Written by X (LiteralTyping / StmtTyping), read by ListLiteralLowering.
     /// The TARGET is `type_` itself: `[T; N]`, Slice or Vector.
-    pub var storage:    ListStorage  = ListStorage::FullExpr
-    pub var slice_ctor: unsafe *Decl = &null ///< Slice(data, len); set for a Slice or non-empty Vector target.
-    pub var owner_ctor: unsafe *Decl = &null ///< Vector(items), or Vector() when empty; set for a Vector target.
+    pub var storage:    ListStorage = ListStorage::FullExpr
+    pub var slice_ctor: *Decl?      = null ///< Slice(data, len); set for a Slice or non-empty Vector target.
+    pub var owner_ctor: *Decl?      = null ///< Vector(items), or Vector() when empty; set for a Vector target.
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
         var *node = unsafe (ctx->alloc<ListLiteralExpr>() as *ListLiteralExpr)
@@ -539,7 +539,7 @@ pub class StmtExpr derives Expr {
 ///
 pub class VariantInitExpr derives Expr {
     /// The pattern EnumDecl: a `*Decl`, as every decl link in this file is.
-    pub var en:           unsafe *Decl      = &null
+    pub var en:           *Decl?            = null
     pub var variant:      u32               = 0 ///< position in en->variants.
     pub var fields:       FrozenList<*Expr> ///< declaration order; empty for a nullary variant.
     pub var source_order: FrozenList<u32> ///< parallel to fields.
@@ -561,7 +561,7 @@ pub class VariantInitExpr derives Expr {
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         en:      unsafe *Decl,
+                         en:      *Decl,
                          variant: u32) -> *VariantInitExpr {
         var *node = unsafe (ctx->alloc<VariantInitExpr>() as *VariantInitExpr)
         node->kind         = ExprKind::VariantInitExpr
@@ -709,7 +709,7 @@ pub struct InitField {
     /// On a variant construction's field: the payload FieldDecl it fills.
     /// Null on a record's initializer, whose fields EmitIR matches by name.
     /// One writer: X (ControlTyping); read by VariantInitLowering.
-    pub var field_decl: unsafe *Decl = &null
+    pub var field_decl: *Decl? = null
 }
 
 ///
@@ -740,7 +740,7 @@ pub class NamedInitializerExpr derives Expr {
     /// fields against its payload; null for a record's initializer and for a
     /// construction that failed. One writer: X (ControlTyping); read through
     /// variant_decl_of. VariantInitLowering replaces the node.
-    pub var variant_decl: unsafe *Decl = &null
+    pub var variant_decl: *Decl? = null
     /// variant_decl is pack-expanded: the element its payload's type picked
     /// (ControlTyping::_check_variant); -1 otherwise.
     pub var variant_pack: i32 = -1
@@ -791,7 +791,7 @@ pub class NamedInitializerExpr derives Expr {
 /// (`E::V { .. }`, `.V`), a path (`Opt::None`), a bare name (`None` inside its
 /// enum), and each carries the fact as its own `variant_decl`. One reader
 /// for the three.
-pub fn variant_decl_of(e: *Expr?) -> unsafe *Decl {
+pub fn variant_decl_of(e: *Expr?) -> *Decl? {
     if e == &null {
         return &null
     }
@@ -885,8 +885,8 @@ pub class UnaryOperatorExpr derives Expr {
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
     /// read by OperatorLowering, which rewrites the node into the call.
-    pub var resolved_op: unsafe *Decl = &null
-    pub var op_via_free: bool         = false ///< a free `op` found by ADL (every operand is an argument).
+    pub var resolved_op: *Decl? = null
+    pub var op_via_free: bool   = false ///< a free `op` found by ADL (every operand is an argument).
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
@@ -980,9 +980,9 @@ pub class BinaryOperatorExpr derives Expr {
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
     /// read by OperatorLowering, which rewrites the node into the call.
-    pub var resolved_op: unsafe *Decl = &null
-    pub var op_via_free: bool         = false ///< a free `op` found by ADL (every operand is an argument).
-    pub var op_rewrite:  OpRewrite    = OpRewrite::None
+    pub var resolved_op: *Decl?    = null
+    pub var op_via_free: bool      = false ///< a free `op` found by ADL (every operand is an argument).
+    pub var op_rewrite:  OpRewrite = OpRewrite::None
     /// `==` / `!=` on two values of one ADT enum that declares no `op ==`:
     /// equal when the variants are, whatever the payloads. resolved_op stays
     /// null (no operator is bound), and OperatorLowering rewrites the node
@@ -1071,8 +1071,8 @@ pub class AssignOperatorExpr derives Expr {
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
     /// read by OperatorLowering, which rewrites the node into the call.
-    pub var resolved_op: unsafe *Decl = &null
-    pub var op_via_free: bool         = false ///< a free `op` found by ADL (every operand is an argument).
+    pub var resolved_op: *Decl? = null
+    pub var op_via_free: bool   = false ///< a free `op` found by ADL (every operand is an argument).
     /// The registry entry of a GENERIC free operator's instance, written by X
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
@@ -1317,7 +1317,7 @@ pub class TryCatchExpr derives Expr {
         pub var range:       SourceRange
         /// Declaration introduced by `binding`; see Statements.k Binding::decl.
         /// Null when !has_binding.
-        pub var decl: unsafe *Decl = &null ///< always a VariableDecl; see Binding::decl.
+        pub var decl: *Decl? = null ///< always a VariableDecl; see Binding::decl.
         /// The arm never runs (Statements.k CatchArm::is_dead).
         pub var is_dead: bool = false
         /// A C++ exception arm (Statements.k CatchArm::is_cxx).
@@ -2197,8 +2197,8 @@ pub class TypeCastExpr derives Expr {
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
     /// read by OperatorLowering, which rewrites the node into the call.
-    pub var resolved_op: unsafe *Decl = &null
-    pub var op_via_free: bool         = false ///< a free `op` found by ADL (every operand is an argument).
+    pub var resolved_op: *Decl? = null
+    pub var op_via_free: bool   = false ///< a free `op` found by ADL (every operand is an argument).
 
     /// The registered instance of a GENERIC extension's `op as` chosen as
     /// resolved_op (`extend <T> [T] { fn op as ... }` on a `[i32]`), or null:
@@ -2209,7 +2209,7 @@ pub class TypeCastExpr derives Expr {
     /// The converting constructor rung 5d selected, or null. Separate from
     /// resolved_op: a constructor has no op_token to spell. OperatorLowering
     /// rewrites the cast into the construction.
-    pub var resolved_ctor: unsafe *Decl = &null
+    pub var resolved_ctor: *Decl? = null
 
     /// A widening the implicit rules would also do (a lattice I/W rung or a
     /// pointer upcast). Written by CastTyping; read where the slot's type is
@@ -2244,7 +2244,7 @@ pub class TypeCastExpr derives Expr {
     /// made at a move site a provider disarmed (SemaContext::disarm_sites,
     /// Optimize/LocalDisposition.k). EmitIR ends the local's lifetime
     /// here without running its destructor. Null on every other cast.
-    pub var disarms: unsafe *Decl = &null
+    pub var disarms: *Decl? = null
     /// The by-value parameter (a ParamDecl) this value is the argument of,
     /// when it may hand its storage to the callee: the parameter's type as
     /// the call instantiates it is the value's own, and nothing can leave
@@ -2254,7 +2254,7 @@ pub class TypeCastExpr derives Expr {
     /// this. EmitIR hands the storage over only where the callee ends the
     /// object (ParamOwner, EmitIR::_value_arg), and writes the wrapped
     /// prvalue as it stands everywhere else.
-    pub var hand: unsafe *Decl = &null
+    pub var hand: *Decl? = null
 
     /// This move is into a parameter MoveCheck could not see
     /// (SemaContext::kept_move_sites): the moved place keeps whatever
@@ -2272,7 +2272,7 @@ pub class TypeCastExpr derives Expr {
     /// is checked against E's variants at run time and a miss crashes (the crash family, Compiler/Spec/Panic.md#crashes-are-not-panics). Written
     /// by CastTyping once the operand is known not to fold (a constant is
     /// checked there, at compile time); OperatorLowering builds the check.
-    pub var enum_check: unsafe *Decl = &null
+    pub var enum_check: *Decl? = null
 
     /// `p as unsafe *B` between two record pointees one of which derives
     /// from the other: the address moves to (or back from) the base
@@ -2526,13 +2526,13 @@ pub class ClosureExpr derives Expr {
     }
 
     pub var captures:       FrozenList<Self::Capture> ///< captured variables, in source order.
-    pub var params:         FrozenList<unsafe *ParamDecl>
-    pub var generic_params: FrozenList<unsafe *GenericParamDecl>
-    pub var body_block:     *CompoundStmt?                       = null
-    pub var body_expr:      *Expr?                               = null
+    pub var params:         FrozenList<*ParamDecl>
+    pub var generic_params: FrozenList<*GenericParamDecl>
+    pub var body_block:     *CompoundStmt?                = null
+    pub var body_expr:      *Expr?                        = null
     pub var return_type:    unsafe *Type ///< null if inferred.
-    pub var body_kind:      FnBodyKind                           = FnBodyKind::None
-    pub var modifiers:      FnModifier                           = FnModifier::None
+    pub var body_kind:      FnBodyKind                    = FnBodyKind::None
+    pub var modifiers:      FnModifier                    = FnModifier::None
     /// `fn (x: i32) panic(E) -> T`: the declared set, as on FunctionDecl.
     pub var panic_set: FrozenList<unsafe *Type>
     /// As on FunctionDecl: the specifier as written and the parameter
@@ -2551,8 +2551,8 @@ pub class ClosureExpr derives Expr {
 
     /// One binding the closure holds.
     pub struct Held {
-        pub var decl: unsafe *Decl = &null
-        pub var mode: CaptureMode  = CaptureMode::Copy
+        pub var decl: *Decl?      = null
+        pub var mode: CaptureMode = CaptureMode::Copy
         /// An enclosing closure holds `decl` by pointer, so the name is that
         /// pointer here.
         pub var via_ptr: bool = false

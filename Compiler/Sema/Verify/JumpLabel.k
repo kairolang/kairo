@@ -85,7 +85,7 @@ pub class ScriptJumpScan derives RecursiveASTVisitor<ScriptJumpScan> {
 /// A deferred script binding and the top-level line that gives it its value.
 struct ScriptDeferredLine {
     var at: usize
-    var v:  unsafe *VariableDecl
+    var v:  *VariableDecl
 }
 
 /// A top-level `label!` and the top-level line it sits in.
@@ -138,7 +138,7 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Decl {
-                var unsafe *dv = rules.binding_of(item)
+                var *dv? = rules.binding_of(item)
                 if dv != &null && rules.defers(dv) {
                     deferred.push(ScriptDeferredLine { at: i, v: dv })
                 }
@@ -146,7 +146,7 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
                 continue
             }
 
-            var unsafe *v = rules.binding_of(item)
+            var *v? = rules.binding_of(item)
             if v != &null {
                 if rules.defers(v) {
                     deferred.push(ScriptDeferredLine { at: i, v: v })
@@ -216,7 +216,7 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
     priv fn _crossing(self,
                       jn:   *JumpIntrinsicStmt,
                       lab:  *LabelIntrinsicStmt,
-                      v:    unsafe *VariableDecl,
+                      v:    *VariableDecl,
                       back: bool) {
         var name = TypeUtil(self.sc).decl_name(v)
         var b = self.sc->diag->report(
@@ -328,12 +328,12 @@ pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {
         return n
     }
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         var saved_lf = self.label_floor
         var saved_jf = self.jump_floor
         self.label_floor = self.labels.size()
         self.jump_floor  = self.jumps.size()
-        var unsafe *out = RecursiveASTVisitor<JumpLabelCheck>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<JumpLabelCheck>::traverse_function_decl(
             self,
             n,
         )

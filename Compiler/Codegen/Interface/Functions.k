@@ -42,7 +42,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -72,9 +74,7 @@ extend InterfaceEmitter {
 
     /// A method declaration inside its class. `self` is dropped (it is
     /// `this`); a function without `self` is `static`.
-    prot fn _method_decl(self,
-                         m:     unsafe *Declarations::FunctionDecl,
-                         owner: unsafe *Decl) -> string {
+    prot fn _method_decl(self, m: *Declarations::FunctionDecl, owner: *Decl) -> string {
         var s       = self._spell->template_head(m)
         var is_ctor = self._is_ctor(m, owner)
         // One spelling, computed once. `op delete` comes back from leaf() as
@@ -171,8 +171,8 @@ extend InterfaceEmitter {
     /// constructor's name, where the Sema agreement pass looks for the
     /// callee Kairo chose.
     priv fn _transfer_forwarder(self,
-                                m:            unsafe *Declarations::FunctionDecl,
-                                owner:        unsafe *Decl,
+                                m:            *Declarations::FunctionDecl,
+                                owner:        *Decl,
                                 const params: string) -> string {
         var leaf = self._spell->leaf(owner)
         var s    = LowerTargets::attr_always_inline()
@@ -189,14 +189,14 @@ extend InterfaceEmitter {
 
         s += " : " + leaf + "(" + Speller::transfer_tag() + "{}"
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
 
             var nm = self._spell->tok_name(
                 p->name,
-                Speller::fid_of(unsafe (m as unsafe *Decl)),
+                Speller::fid_of(unsafe (m as *Decl)),
             )
 
             s += ", static_cast<decltype(" + nm + ")&&>(" + nm + ")"
@@ -209,9 +209,7 @@ extend InterfaceEmitter {
     /// declared beside it in the class: the same name and parameters, then
     /// the loop body, returning whether the sequence ran to its end.
     /// Always inlined: it exists to become its caller's loop.
-    priv fn _push_method_decl(self,
-                              m:     unsafe *Declarations::FunctionDecl,
-                              owner: unsafe *Decl) -> string {
+    priv fn _push_method_decl(self, m: *Declarations::FunctionDecl, owner: *Decl) -> string {
         if !generator_push_form(m, self._cg->instances) {
             return ""
         }
@@ -237,7 +235,7 @@ extend InterfaceEmitter {
     }
 
     /// The push form's last parameter, `::__kairo_each<T> __kairo_f`.
-    prot fn _push_sink(self, f: unsafe *Declarations::FunctionDecl, scope: unsafe *Decl) -> string {
+    prot fn _push_sink(self, f: *Declarations::FunctionDecl, scope: *Decl?) -> string {
         return "::" + LowerTargets::gen_each() + "<" + self._spell->_type(
             generator_elem(f),
             &null,
@@ -248,8 +246,8 @@ extend InterfaceEmitter {
     /// The push form of free generator `f`, or of an extension's, declared
     /// after `f`'s own declaration (_push_method_decl).
     priv fn _push_free_decl(self,
-                            f:   unsafe *Declarations::FunctionDecl,
-                            ext: unsafe *Declarations::ExtensionDecl) -> string {
+                            f:   *Declarations::FunctionDecl,
+                            ext: *Declarations::ExtensionDecl?) -> string {
         if !generator_push_form(f, self._cg->instances) {
             return ""
         }
@@ -274,13 +272,13 @@ extend InterfaceEmitter {
     /// each beside its form's definition, where every type the signature
     /// names is complete.
     prot fn _subscript_forwarders(self,
-                                  d:          unsafe *Decl,
-                                  methods:    FrozenList<unsafe *Declarations::FunctionDecl>,
+                                  d:          *Decl,
+                                  methods:    FrozenList<*Declarations::FunctionDecl>,
                                   cur_access: u8,
                                   at:         SourceRange) -> u8 {
         var acc = cur_access
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || !self._spell->subscript_forwarded(m) {
                 continue
             }
@@ -305,7 +303,7 @@ extend InterfaceEmitter {
             s += ";"
             acc = self._access(
                 acc,
-                self._cxx_vis(unsafe (m as unsafe *Decl)),
+                self._cxx_vis(unsafe (m as *Decl)),
                 false,
                 at,
             )
@@ -320,7 +318,7 @@ extend InterfaceEmitter {
     /// namespace-scope `const` has external linkage in C++ only when an
     /// `extern` declaration precedes its definition, and a `pub const` has to
     /// be reachable from every module that imports it.
-    priv fn _global_var_decl(self, v: unsafe *Declarations::VariableDecl) {
+    priv fn _global_var_decl(self, v: *Declarations::VariableDecl) {
         self._cg->sink->spell(
             self._at(v),
             "extern " + self._spell->global_var(v) + ";",
@@ -328,8 +326,8 @@ extend InterfaceEmitter {
     }
 
     priv fn _free_fn_decl(self,
-                          f:   unsafe *Declarations::FunctionDecl,
-                          ext: unsafe *Declarations::ExtensionDecl) {
+                          f:   *Declarations::FunctionDecl,
+                          ext: *Declarations::ExtensionDecl?) {
         // A definition of a C++-declared function: the header declares it.
         if Speller::defines_foreign(f) {
             return
@@ -337,15 +335,15 @@ extend InterfaceEmitter {
 
         // A namespace-scope default argument names its thunk at the point of
         // declaration, and the thunk is placed after `f`: declare it first.
-        if ext == &null && Speller::template_params(unsafe (f as unsafe *Decl)).size() == 0 {
+        if ext == &null && Speller::template_params(unsafe (f as *Decl)).size() == 0 {
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p == &null || self._default_arg(f, i).size() == 0 {
                     continue
                 }
 
-                var unsafe *th = cast<Declarations::FunctionDecl>(
-                    p->default_thunk,
+                var *th = cast<Declarations::FunctionDecl>(
+                    unwrap!(p->default_thunk),
                 )
 
                 self._cg->sink->spell(
@@ -363,8 +361,8 @@ extend InterfaceEmitter {
     /// (`Self*` / `const Self*`), its template head the merged one (the
     /// extension's, then its own).
     priv fn _free_fn_text(self,
-                          f:   unsafe *Declarations::FunctionDecl,
-                          ext: unsafe *Declarations::ExtensionDecl) -> string {
+                          f:   *Declarations::FunctionDecl,
+                          ext: *Declarations::ExtensionDecl?) -> string {
         var s = self._spell->template_head(f)
         // An extension member is a static member of its scope struct, and a
         // class member cannot have a language linkage.
@@ -405,7 +403,7 @@ extend InterfaceEmitter {
             ext != &null,
             ext,
             &null,
-            ext == &null && Speller::template_params(unsafe (f as unsafe *Decl)).size() == 0,
+            ext == &null && Speller::template_params(unsafe (f as *Decl)).size() == 0,
         )
 
         s += ")"
@@ -430,8 +428,8 @@ extend InterfaceEmitter {
         // Specializations after every primary (as _record_def's members).
         var n = sc->members.size()
         for var k: usize = 0; k < n * 2; ++k {
-            var unsafe *m = sc->members[k % n]
-            if Speller::is_fn_spec(unsafe (m as unsafe *Decl)) != (k >= n) {
+            var *m = sc->members[k % n]
+            if Speller::is_fn_spec(unsafe (m as *Decl)) != (k >= n) {
                 continue
             }
 
@@ -444,7 +442,7 @@ extend InterfaceEmitter {
         self._cg->sink->spell(at, "};")
         self._cg->sink->brk()
         for var i: usize = 0; i < sc->members.size(); ++i {
-            var unsafe *m = sc->members[i]
+            var *m = sc->members[i]
             if !m->is_operator {
                 continue
             }
@@ -494,12 +492,12 @@ extend InterfaceEmitter {
     /// the receiver and T := i32 by `o`, a conflict to C++ alone. A generic
     /// body's infix use of the operator is compiled through the forwarder.
     priv fn _receiver_decides(self,
-                              f:   unsafe *Declarations::FunctionDecl,
-                              ext: unsafe *Declarations::ExtensionDecl,
-                              p:   unsafe *Declarations::ParamDecl) -> bool {
+                              f:   *Declarations::FunctionDecl,
+                              ext: *Declarations::ExtensionDecl?,
+                              p:   *Declarations::ParamDecl) -> bool {
         if f->generic_params.size() > 0
             || p->is_pack
-            || DeclFacts::decl_generic_params(unsafe (ext as unsafe *Decl)).size() == 0 {
+            || DeclFacts::decl_generic_params(unsafe (ext as *Decl?)).size() == 0 {
             return false
         }
 
@@ -517,8 +515,8 @@ extend InterfaceEmitter {
     /// postfix dummy is passed as is.
     priv fn _forwarder(self,
                        sc:  unsafe *ExtScope,
-                       f:   unsafe *Declarations::FunctionDecl,
-                       ext: unsafe *Declarations::ExtensionDecl) {
+                       f:   *Declarations::FunctionDecl,
+                       ext: *Declarations::ExtensionDecl?) {
         var _op = self._spell->ext_forwarder_name(f)
         if _op.size() == 0 { // `in`, `^^`, ...: no C++ operator to forward from.
             return
@@ -529,10 +527,10 @@ extend InterfaceEmitter {
         // long, long)` is CL001E at the extension. Kairo never
         // calls the forwarder (it calls the static member, and a bound
         // generic the witness), and no C++ caller could reach one either.
-        if !self._forwardable_operand(ext->target) {
+        if !self._forwardable_operand(unwrap!(ext)->target) {
             var any = false
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p != &null && (!p->is_self) && self._forwardable_operand(p->type_) {
                     any = true
                     break
@@ -544,8 +542,8 @@ extend InterfaceEmitter {
             }
         }
 
-        var fid = Speller::fid_of(unsafe (f as unsafe *Decl))
-        var s   = self._spell->template_head(unsafe (f as unsafe *Decl))
+        var fid = Speller::fid_of(unsafe (f as *Decl))
+        var s   = self._spell->template_head(unsafe (f as *Decl))
         // A forwarder of an eval operator is one too: an `inline` one could
         // not pass its parameters on to a consteval call.
         s += (if (f->is_eval()) => ("consteval ") else => "inline ")
@@ -556,7 +554,7 @@ extend InterfaceEmitter {
         var call       = ""
         var k:   usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -568,7 +566,7 @@ extend InterfaceEmitter {
             }
 
             if p->is_self {
-                s += self._spell->ext_receiver(f, ext) + " " + nm
+                s += self._spell->ext_receiver(f, unwrap!(ext)) + " " + nm
                 call += nm
             } else if self._receiver_decides(f, ext, p) {
                 s += "typename ::" + LowerTargets::nondeduced() + "<" + self._spell->param_decl(
@@ -601,7 +599,7 @@ extend InterfaceEmitter {
         // Explicit template arguments: the forwarder's own parameters are the
         // static member's, so nothing is left for deduction to choose.
         var targs = ""
-        var tps   = Speller::template_params(unsafe (f as unsafe *Decl))
+        var tps   = Speller::template_params(unsafe (f as *Decl))
         for var i: usize = 0; i < tps.size(); ++i {
             targs += (if (i == 0) => ("<") else => ", ")
             targs += self._spell->tok_name(tps[i]->name, fid)
@@ -620,7 +618,7 @@ extend InterfaceEmitter {
         }
 
         s += " { return " + self._scope_qual(sc) + "::" + self._spell->leaf(
-            unsafe (f as unsafe *Decl),
+            unsafe (f as *Decl),
         ) + targs + "(" + call + "); }"
         self._cg->sink->spell(self._at(f), s)
     }
@@ -634,15 +632,15 @@ extend InterfaceEmitter {
     /// .first(r)`) has no callee to fill from; clang resolves it per instance
     /// and needs the C++ declaration to carry the default.
     prot fn _params(self,
-                    f:         unsafe *Declarations::FunctionDecl,
+                    f:         *Declarations::FunctionDecl,
                     with_self: bool,
-                    ext:       unsafe *Declarations::ExtensionDecl,
-                    scope:     unsafe *Decl = &null,
+                    ext:       *Declarations::ExtensionDecl?,
+                    scope:     *Decl? = null,
                     defaults:  bool = false) -> string {
         var s     = ""
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
-            var unsafe *p = f->params[i]
+            var *p = f->params[i]
             if p == &null {
                 continue
             }
@@ -667,7 +665,7 @@ extend InterfaceEmitter {
                 // An extension operator is a real non-member C++ operator, and
                 // [over.oper]/7 wants a class-typed parameter: the receiver is
                 // `X&`. Unnamed here; EmitIR's definition names it.
-                s += self._spell->ext_receiver(f, ext)
+                s += self._spell->ext_receiver(f, unwrap!(ext))
                 if !f->is_operator { // just the type for an operator; EmitIR names it.
                     s += " " + LowerTargets::ext_receiver_name()
                 }
@@ -684,7 +682,7 @@ extend InterfaceEmitter {
             if !p->unname {
                 nm = self._spell->tok_name(
                     p->name,
-                    Speller::fid_of(unsafe (f as unsafe *Decl)),
+                    Speller::fid_of(unsafe (f as *Decl)),
                 )
             }
 
@@ -712,14 +710,14 @@ extend InterfaceEmitter {
     /// default is an error, so only the writer's link carries it). Empty
     /// when a later parameter has none: C++ rejects a gap, and a call that
     /// fills it is Kairo's, as before.
-    priv fn _default_arg(self, f: unsafe *Declarations::FunctionDecl, i: usize) -> string {
-        var unsafe *p = f->params[i]
+    priv fn _default_arg(self, f: *Declarations::FunctionDecl, i: usize) -> string {
+        var *p = f->params[i]
         if p->default_thunk == &null || !p->default_thunk_home || p->is_pack {
             return ""
         }
 
         for var k: usize = i + 1; k < f->params.size(); ++k {
-            var unsafe *q = f->params[k]
+            var *q = f->params[k]
             if q == &null || q->is_pack {
                 continue
             }
@@ -729,10 +727,10 @@ extend InterfaceEmitter {
             }
         }
 
-        var unsafe *th   = cast<Declarations::FunctionDecl>(p->default_thunk)
-        var        fid   = Speller::fid_of(unsafe (f as unsafe *Decl))
-        var        targs = ""
-        var        tps   = Speller::template_params(th)
+        var *th   = cast<Declarations::FunctionDecl>(unwrap!(p->default_thunk))
+        var fid   = Speller::fid_of(unsafe (f as *Decl))
+        var targs = ""
+        var tps   = Speller::template_params(th)
         for var j: usize = 0; j < tps.size(); ++j {
             targs += (if (j == 0) => ("<") else => ", ")
             targs += self._spell->tok_name(tps[j]->name, fid)
@@ -748,11 +746,11 @@ extend InterfaceEmitter {
         return " = " + self._spell->leaf(th) + targs + "()"
     }
 
-    prot fn _fn_name(self, f: unsafe *Declarations::FunctionDecl) -> string {
-        return self._spell->leaf(unsafe (f as unsafe *Decl))
+    prot fn _fn_name(self, f: *Declarations::FunctionDecl) -> string {
+        return self._spell->leaf(unsafe (f as *Decl))
     }
 
-    priv fn _body_suffix(self, f: unsafe *Declarations::FunctionDecl) -> string {
+    priv fn _body_suffix(self, f: *Declarations::FunctionDecl) -> string {
         match f->body_kind {
             case Declarations::FnBodyKind::Virtual {
                 return " = 0"
@@ -771,8 +769,8 @@ extend InterfaceEmitter {
     /// `template class X<A>;` in the home TU, `extern template ...` elsewhere.
     /// A function instance spells its signature with the args substituted.
     priv fn _instantiation(self, e: *PlanEntry) {
-        var unsafe *d   = e->decl
-        var        *ie? = e->inst
+        var *d?  = e->decl
+        var *ie? = e->inst
         // An instance over a value C++ computes (`Buf<twice(1)>`, Compiler/Spec/Eval.md
         // 0.2) may be the very specialization another spelling names
         // (`Buf<2>`), and C++ rejects two explicit instantiations of one: no
@@ -794,15 +792,15 @@ extend InterfaceEmitter {
         // visible in every TU, so the instance is instantiated implicitly,
         // member by member as used. No `extern template` either: it would
         // suppress that.
-        if !isa<Declarations::FunctionDecl>(d) && plan_under_duck(d) {
+        if !isa_and_present<Declarations::FunctionDecl>(d) && plan_under_duck(d) {
             self._dm_instance_assert(d, ie)
             return
         }
 
         var s = if (e->is_home) => ("") else => "extern "
         s += "template "
-        if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f = cast<Declarations::FunctionDecl>(d)
+        if isa_and_present<Declarations::FunctionDecl>(d) {
+            var *f = cast<Declarations::FunctionDecl>(unwrap!(d))
             // A result whose set names a type parameter (Compiler/Spec/Panic.md#generic-bodies): C++
             // orders it at this instance through the alias; Sema predicted
             // the canonical result (InstanceEntry::panic_result), which the
@@ -836,10 +834,10 @@ extend InterfaceEmitter {
             s += ")("
             // An extension member's receiver is a real first parameter; a
             // method's `self` is `this` and has no slot.
-            var unsafe *ext  = DeclFacts::decl_extension_of(d)
-            var        first = true
+            var *ext? = DeclFacts::decl_extension_of(d)
+            var first = true
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if p == &null {
                     continue
                 }
@@ -852,7 +850,7 @@ extend InterfaceEmitter {
                 // parameter, and takes no separator.
                 var one = if (p->is_self) => (self._spell->ext_receiver(
                               f,
-                              ext,
+                              unwrap!(ext),
                               ie,
                           ))
                           else => self._spell->param_decl(p, "", ie, &null, f)
@@ -879,11 +877,11 @@ extend InterfaceEmitter {
             s += ";"
         } else {
             var kw: string = "struct "
-            if d->kind == DeclKind::ClassDecl {
+            if unwrap!(d)->kind == DeclKind::ClassDecl {
                 kw = "class "
             }
 
-            if d->kind == DeclKind::UnionDecl {
+            if unwrap!(d)->kind == DeclKind::UnionDecl {
                 kw = "union "
             }
 
@@ -903,7 +901,7 @@ extend InterfaceEmitter {
             self._cg->sink->brk()
         }
 
-        if e->is_home && !isa<Declarations::FunctionDecl>(d) {
+        if e->is_home && !isa_and_present<Declarations::FunctionDecl>(d) {
             var bas = self._spell->bound_asserts(d, ie)
             for var i: usize = 0; i < bas.size(); ++i {
                 self._cg->sink->spell(self._at(d), bas[i])
@@ -920,10 +918,10 @@ extend InterfaceEmitter {
     /// the primary, 1 + the partial's registration index; -1 when no tag is
     /// written. Only such templates carry one: a pattern-only partial is
     /// selected by the same structural match on both sides.
-    prot fn _spec_tag(self, d: unsafe *Decl) -> i64 {
-        if !(isa<Declarations::ClassDecl>(d)
-            || isa<Declarations::StructDecl>(d)
-            || isa<Declarations::UnionDecl>(d)) {
+    prot fn _spec_tag(self, d: *Decl?) -> i64 {
+        if !(isa_and_present<Declarations::ClassDecl>(d)
+            || isa_and_present<Declarations::StructDecl>(d)
+            || isa_and_present<Declarations::UnionDecl>(d)) {
             return -1
         }
 
@@ -931,8 +929,8 @@ extend InterfaceEmitter {
             return -1
         }
 
-        var unsafe *primary = Speller::rep(d)
-        var        k        = DeclFacts::decl_spec_kind(d)
+        var *primary? = Speller::rep(d)
+        var k         = DeclFacts::decl_spec_kind(d)
         if k == Declarations::SpecKind::Partial {
             primary = DeclFacts::decl_instantiated_from(d)
             if primary == &null {
@@ -942,7 +940,7 @@ extend InterfaceEmitter {
             return -1
         }
 
-        var unsafe *ps = self._cg->instances->partials_of(primary)
+        var unsafe *ps = self._cg->instances->partials_of(unwrap!(primary))
         if ps == &null {
             return -1
         }
@@ -972,8 +970,8 @@ extend InterfaceEmitter {
 
     /// Beside an instance's explicit instantiation in its home: the body
     /// Sema selected (InstanceEntry::pattern) is the one C++ selected.
-    priv fn _instance_spec_assert(self, d: unsafe *Decl, ie: *InstanceEntry?, home: bool) {
-        if !home || ie == &null || isa<Declarations::FunctionDecl>(d) {
+    priv fn _instance_spec_assert(self, d: *Decl?, ie: *InstanceEntry?, home: bool) {
+        if !home || ie == &null || isa_and_present<Declarations::FunctionDecl>(d) {
             return
         }
 
@@ -1003,12 +1001,12 @@ extend InterfaceEmitter {
     /// (ClassDecl::destructive on its node), pinned, so a trait that
     /// disagrees with Sema is a compile error here, never a skipped
     /// destructor. A body with a fixed answer needs none.
-    priv fn _dm_instance_assert(self, d: unsafe *Decl, ie: *InstanceEntry?) {
-        if ie == &null || ie->is_explicit || !isa<Declarations::ClassDecl>(d) {
+    priv fn _dm_instance_assert(self, d: *Decl?, ie: *InstanceEntry?) {
+        if ie == &null || ie->is_explicit || !isa_and_present<Declarations::ClassDecl>(d) {
             return
         }
 
-        var unsafe *body = if (ie->pattern != &null) => (ie->pattern) else => d
+        var *body? = if (ie->pattern != &null) => (ie->pattern) else => d
         if self._dm_member_value(body).size() == 0 {
             return
         }
@@ -1031,8 +1029,8 @@ extend InterfaceEmitter {
     /// written once per C++ TU (tid_seen; a header's guarded by its
     /// spelling's key): several instances, and a kcc include chain, share
     /// an element.
-    priv fn _type_id_specs(self, d: unsafe *Decl, ie: *InstanceEntry?) {
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
+    priv fn _type_id_specs(self, d: *Decl?, ie: *InstanceEntry?) {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
         if en == &null || !en->adt_explicit_tags {
             return
         }
@@ -1102,8 +1100,8 @@ extend InterfaceEmitter {
     /// instead of Sema reading a field that is not where it thinks. A
     /// niche-filled instance is its payload struct and nothing else, and is
     /// standard-layout, so it is passed and returned as its one field is.
-    priv fn _instance_layout_asserts(self, d: unsafe *Decl, ie: *InstanceEntry) {
-        var unsafe *en = dyn_cast<Declarations::EnumDecl>(d)
+    priv fn _instance_layout_asserts(self, d: *Decl?, ie: *InstanceEntry) {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
         if en == &null || !en->is_adt || ie->adt_shape == (AdtShape::Unknown as u8) {
             return
         }
@@ -1122,7 +1120,7 @@ extend InterfaceEmitter {
             return
         }
 
-        var unsafe *pv = en->variants[adt_niche_payload_variant(en) as usize]
+        var *pv = en->variants[adt_niche_payload_variant(en) as usize]
         var ps = x.copy() + "::" + LowerTargets::adt_payload_type(
             self._spell->leaf(pv),
         )
@@ -1135,7 +1133,7 @@ extend InterfaceEmitter {
         self._cg->sink->brk()
     }
 
-    priv fn _ret_subst(self, f: unsafe *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {
+    priv fn _ret_subst(self, f: *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {
         if ie != &null && ie->panic_result != &null { // its set at the instance.
             return self._spell->_type(ie->panic_result)
         }

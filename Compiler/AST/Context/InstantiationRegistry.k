@@ -164,18 +164,18 @@ import std
 pub class ConformanceRow {
     pub var conformer:  unsafe *Type = &null ///< canonical, unqualified: `Metric`, `i32`.
     pub var iface:      unsafe *Type = &null ///< the canonical interface instance (a RecordType).
-    pub var iface_decl: unsafe *Decl = &null ///< its InterfaceDecl's representative.
+    pub var iface_decl: *Decl?       = null  ///< its InterfaceDecl's representative.
     /// The `impl` that declared it (`class X impl I`, `extend X impl I`), or
     /// null for a STRUCTURAL row found at a use.
-    pub var declared: unsafe *Decl = &null
+    pub var declared: *Decl? = null
     /// Parallel to `iface_decl`'s methods: the implementing decl, or null
     /// where the conformer has none (then `ok` is false).
-    pub var witnesses: FrozenList<unsafe *Decl>
+    pub var witnesses: FrozenList<*Decl?>
     /// Parallel to `witnesses`: the requirement each implements (the
     /// interface's composed list), for the checks that hold a witness to its
     /// requirement (PanicEffectChecking: its panic set within the
     /// requirement's).
-    pub var reqs: FrozenList<unsafe *Decl>
+    pub var reqs: FrozenList<*Decl>
     /// A witness that is a GENERIC extension's member is called with the
     /// extension's arguments, as the conformer binds them (`extend <E>
     /// Wrap<E>` met by `Wrap<i32>`: E := i32): flat, `ext_arg_count[i]` of
@@ -231,7 +231,7 @@ pub class ConformanceRow {
     /// cannot see it (the reason it is not ok), `clash` the table's row when
     /// the match found a DIFFERENT implementation that this TU can see: one
     /// conformance with two implementations, which C++ cannot hold (ODR).
-    pub var hidden: unsafe *Decl           = &null
+    pub var hidden: *Decl?                 = null
     pub var clash:  unsafe *ConformanceRow = &null
     pub fn ConformanceRow(self) { }
 
@@ -304,9 +304,9 @@ pub enum AdtShape derives u8 {
 /// points at, what M2 fills) and the EMIT-side fact (the explicit
 /// instantiation directive EmitPlan writes, once, in `home_fid`).
 pub class InstanceEntry {
-    pub var primary:     unsafe *Decl   = &null ///< the primary's representative.
+    pub var primary:     *Decl?         = null ///< the primary's representative.
     pub var args:        [unsafe *Type] ///< canonical, parameter order, packs flat.
-    pub var decl:        unsafe *Decl   = &null ///< THE instance: explicit spec (representative) or implicit node.
+    pub var decl:        *Decl?         = null ///< THE instance: explicit spec (representative) or implicit node.
     pub var is_explicit: bool           = false ///< `decl` is user-written.
     pub var home_fid:    u32            = 0 ///< TU that first named it; EmitPlan's home.
     /// The instance of a record whose transfers its pattern leaves to the
@@ -337,7 +337,7 @@ pub class InstanceEntry {
     /// is this an instance of" (deduction compares it, is_lang and the
     /// tuple tests key on it), and only the table walks want the body --
     /// they ask Sema's body_of, which reads this.
-    pub var pattern: unsafe *Decl = &null
+    pub var pattern: *Decl? = null
     /// Parallel to `pattern`'s generic params: each one's binding for
     /// `args`. `Store<*i32>` against `<P> Store<*P>` is [i32], where `args`
     /// is [*i32]: args are in the PRIMARY's parameter space, so nothing
@@ -346,16 +346,16 @@ pub class InstanceEntry {
     /// Two partials both match and neither is more specialized: `pattern`
     /// stays null and these name the first two for Sema's diagnostic,
     /// reported once (`ambiguity_reported`) at a naming site.
-    pub var ambiguous_a:        unsafe *Decl = &null
-    pub var ambiguous_b:        unsafe *Decl = &null
-    pub var ambiguity_reported: bool         = false
+    pub var ambiguous_a:        *Decl? = null
+    pub var ambiguous_b:        *Decl? = null
+    pub var ambiguity_reported: bool   = false
     /// A partial whose pattern matches but whose `requires` clause this
     /// layer could not decide at these arguments (Compiler/Spec/Generics.md#where-groups-on-generic-functions: a `sizeof`
     /// of a record, an `eval` call): it is not selected, and Sema reports
     /// the instance at a naming site, once (`undecided_reported`), rather
     /// than let C++ pick a body Kairo did not type against.
-    pub var undecided:          unsafe *Decl = &null
-    pub var undecided_reported: bool         = false
+    pub var undecided:          *Decl? = null
+    pub var undecided_reported: bool   = false
     /// A generic ADT's instance: the layout Sema's niche engine predicts C++
     /// picks (an AdtShape as u8: 0 unknown, 1 tagged, 2 niche-filled) and its size in bytes (0
     /// unknown). One writer, EnumLayoutQuery::sweep; InterfaceEmitter pins
@@ -474,14 +474,14 @@ pub class InstantiationRegistry {
     /// primary -> its partial specializations, in registration order. The
     /// lists live in _partials_arena: partials_of() hands one out, and a
     /// DenseMap rehash would move it.
-    priv var _partials:       llvm::DenseMap<u64, unsafe *cxx::std::vector<unsafe *Decl>>
-    priv var _partials_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<unsafe *Decl>>
+    priv var _partials:       llvm::DenseMap<u64, unsafe *cxx::std::vector<*Decl>>
+    priv var _partials_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<*Decl>>
     /// A generic function's full specializations written in another module
     /// than the primary (RedeclMerge::_pair_spec), keyed by the primary's
     /// representative. One written beside its primary is found in the
     /// primary's scope and is not here. Same lifetime rule as _partials.
-    priv var _fn_specs:       llvm::DenseMap<u64, unsafe *cxx::std::vector<unsafe *Decl>>
-    priv var _fn_specs_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<unsafe *Decl>>
+    priv var _fn_specs:       llvm::DenseMap<u64, unsafe *cxx::std::vector<*Decl>>
+    priv var _fn_specs_arena: llvm::SpecificBumpPtrAllocator<cxx::std::vector<*Decl>>
     /// implicit node -> the entry it was minted for. An implicit node's own
     /// `spec_args` stay EMPTY (they are the user-written `<...>` of an
     /// explicit spec, and every printer reads them that way), so this is how
@@ -536,7 +536,7 @@ pub class InstantiationRegistry {
     /// # Lookup / create
 
     /// The entry for (primary, args), or null if none was ever named.
-    pub fn find(self, primary: unsafe *Decl, args_in: unsafe *[unsafe *Type]) -> *InstanceEntry? {
+    pub fn find(self, primary: *Decl?, args_in: unsafe *[unsafe *Type]) -> *InstanceEntry? {
         var dd: [unsafe *Type]
         var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
         var        rlock = kairo::std::SharedLock(self._mu)
@@ -545,9 +545,9 @@ pub class InstantiationRegistry {
 
     /// The entry an IMPLICIT node was minted for, or null (an explicit spec,
     /// or not a registry node at all).
-    pub fn entry_of(self, node: unsafe *Decl) -> *InstanceEntry? {
+    pub fn entry_of(self, node: *Decl?) -> *InstanceEntry? {
         var rlock = kairo::std::SharedLock(self._mu)
-        var it    = self._by_node.find(node as usize as u64)
+        var it = self._by_node.find((if (node != null) => (unwrap!(node) as usize) else => (0 as usize)) as u64)
         if it == self._by_node.end() {
             return &null
         }
@@ -561,7 +561,7 @@ pub class InstantiationRegistry {
     /// PRE: every arg canonical and non-dependent. Callers that cannot
     /// promise that (T on a dependent use) must not call this.
     pub fn instance_for(self,
-                        primary: unsafe *Decl,
+                        primary: *Decl?,
                         args_in: unsafe *[unsafe *Type],
                         fid:     u32,
                         ctx:     *ASTContext?) -> *InstanceEntry? {
@@ -591,7 +591,7 @@ pub class InstantiationRegistry {
             return hit
         }
 
-        var unsafe *node = self._new_instance(primary, ctx)
+        var *node? = self._new_instance(primary, ctx)
         if node == &null {
             return &null
         }
@@ -614,9 +614,9 @@ pub class InstantiationRegistry {
     ///                                use named these args before the spec
     ///                                was seen. T diagnoses.
     pub fn register_explicit(self,
-                             primary: unsafe *Decl,
+                             primary: *Decl?,
                              args_in: unsafe *[unsafe *Type],
-                             spec:    unsafe *Decl,
+                             spec:    *Decl?,
                              fid:     u32) -> *InstanceEntry? {
         if primary == &null || args_in == &null || spec == &null {
             return &null
@@ -643,7 +643,7 @@ pub class InstantiationRegistry {
 
     /// After T links a fwd-declared spec to its definition the representative
     /// changes; the entry must point at it BEFORE any RecordType is minted.
-    pub fn retarget(self, e: *InstanceEntry?, rep: unsafe *Decl) {
+    pub fn retarget(self, e: *InstanceEntry?, rep: *Decl?) {
         if e == &null || rep == &null {
             return
         }
@@ -659,7 +659,7 @@ pub class InstantiationRegistry {
     /// minted for `primary` are re-selected: T registers a TU's specs before
     /// it resolves anything else in it, so a re-selection here only ever
     /// moves an instance no body has been typed against yet.
-    pub fn register_partial(self, primary: unsafe *Decl, spec: unsafe *Decl) {
+    pub fn register_partial(self, primary: *Decl?, spec: *Decl?) {
         if primary == &null || spec == &null {
             return
         }
@@ -668,7 +668,7 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._partials[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._partials_arena.Allocate(1)
-            __builtin_construct_at<cxx::std::vector<unsafe *Decl>>(
+            __builtin_construct_at<cxx::std::vector<*Decl>>(
                 unsafe (v as unsafe *u8),
             )
 
@@ -690,7 +690,7 @@ pub class InstantiationRegistry {
 
     /// `spec` specializes `primary` (a representative) from a module other
     /// than the primary's. Idempotent.
-    pub fn register_fn_spec(self, primary: unsafe *Decl, spec: unsafe *Decl) {
+    pub fn register_fn_spec(self, primary: *Decl?, spec: *Decl?) {
         if primary == &null || spec == &null {
             return
         }
@@ -699,7 +699,7 @@ pub class InstantiationRegistry {
         var unsafe **slot = unsafe &self._fn_specs[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._fn_specs_arena.Allocate(1)
-            __builtin_construct_at<cxx::std::vector<unsafe *Decl>>(
+            __builtin_construct_at<cxx::std::vector<*Decl>>(
                 unsafe (v as unsafe *u8),
             )
 
@@ -717,7 +717,7 @@ pub class InstantiationRegistry {
 
     /// Every specialization register_fn_spec recorded for `primary`, in
     /// registration order, appended to `out`.
-    pub fn fn_specs_of(self, primary: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
+    pub fn fn_specs_of(self, primary: *Decl?, out: unsafe *[*Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -733,7 +733,7 @@ pub class InstantiationRegistry {
         }
     }
 
-    pub fn partials_of(self, primary: unsafe *Decl) -> unsafe *cxx::std::vector<unsafe *Decl> {
+    pub fn partials_of(self, primary: *Decl) -> unsafe *cxx::std::vector<*Decl> {
         var rlock = kairo::std::SharedLock(self._mu)
         var it    = self._partials.find(primary as usize as u64)
         if it == self._partials.end() {
@@ -749,7 +749,7 @@ pub class InstantiationRegistry {
     /// EmitPlan declares them wherever it declares the primary. A TU that
     /// sees `Store` but not `Store<bool>` would instantiate the primary for
     /// it, an ODR violation no linker reports.
-    pub fn specs_of(self, primary: unsafe *Decl, out: unsafe *[unsafe *Decl]) {
+    pub fn specs_of(self, primary: *Decl?, out: unsafe *[*Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -766,7 +766,7 @@ pub class InstantiationRegistry {
             for var i: usize = 0; i < t->second.size(); ++i {
                 var *e = t->second[i]
                 if e->primary == primary && e->is_explicit {
-                    out->push(e->decl)
+                    out->push(unwrap!(e->decl))
                 }
             }
         }
@@ -780,16 +780,16 @@ pub class InstantiationRegistry {
     /// parameters are opaque here, so `*P` selects `<Q> Store<*Q>` with
     /// Q := P, and a bare `T` selects nothing.
     pub fn select_partial(self,
-                          primary:  unsafe *Decl,
+                          primary:  *Decl?,
                           args:     unsafe *[unsafe *Type],
-                          out_args: unsafe *[unsafe *Type]) -> unsafe *Decl {
+                          out_args: unsafe *[unsafe *Type]) -> *Decl? {
         if primary == &null || args == &null {
             return &null
         }
 
-        var rlock              = kairo::std::SharedLock(self._mu)
-        var a:    unsafe *Decl = &null
-        var b:    unsafe *Decl = &null
+        var rlock        = kairo::std::SharedLock(self._mu)
+        var a:    *Decl? = null
+        var b:    *Decl? = null
         return self._select(primary, args, out_args, unsafe &a, unsafe &b)
     }
 
@@ -802,23 +802,23 @@ pub class InstantiationRegistry {
     /// primary's instances are clang's to fill, partial included
     /// (ForeignInstantiate), so it never selects here.
     priv fn _select(self,
-                    primary:   unsafe *Decl,
+                    primary:   *Decl?,
                     args:      unsafe *[unsafe *Type],
                     out_args:  unsafe *[unsafe *Type],
-                    amb_a:     unsafe *(unsafe *Decl),
-                    amb_b:     unsafe *(unsafe *Decl),
-                    undecided: unsafe *(unsafe *Decl) = &null) -> unsafe *Decl {
+                    amb_a:     unsafe *(*Decl?),
+                    amb_b:     unsafe *(*Decl?),
+                    undecided: unsafe *(*Decl?) = &null) -> *Decl? {
         if decl_is_imported(primary) {
             return &null
         }
 
-        var it = self._partials.find(primary as usize as u64)
+        var it = self._partials.find((if (primary != null) => (unwrap!(primary) as usize) else => (0 as usize)) as u64)
         if it == self._partials.end() {
             return &null
         }
 
-        var unsafe *ps                  = it->second
-        var        hits: [unsafe *Decl]
+        var unsafe *ps           = it->second
+        var        hits: [*Decl]
         for var i: usize = 0; i < ps->size(); ++i {
             var binds: [unsafe *Type]
             if !self._matches((*ps)[i], *args, unsafe &binds) {
@@ -848,7 +848,7 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var best: unsafe *Decl = &null
+        var best: *Decl? = null
         for var i: usize = 0; i < hits.size(); ++i {
             var wins = true
             for var j: usize = 0; j < hits.size(); ++j {
@@ -890,9 +890,9 @@ pub class InstantiationRegistry {
         e->ambiguous_a = &null
         e->ambiguous_b = &null
         e->undecided   = &null
-        var a: unsafe *Decl = &null
-        var b: unsafe *Decl = &null
-        var u: unsafe *Decl = &null
+        var a: *Decl? = null
+        var b: *Decl? = null
+        var u: *Decl? = null
         e->pattern = self._select(
             e->primary,
             unsafe &e->args,
@@ -916,7 +916,7 @@ pub class InstantiationRegistry {
     /// parameter the pattern never names cannot be deduced, which C++
     /// rejects at the declaration).
     priv fn _matches(self,
-                     spec:       unsafe *Decl,
+                     spec:       *Decl,
                      const args: [unsafe *Type],
                      binds:      unsafe *[unsafe *Type]) -> bool {
         var pat = decl_spec_args(spec)
@@ -958,7 +958,7 @@ pub class InstantiationRegistry {
     /// with clauses are unordered (C++ would order them by subsumption of
     /// their atomic constraints, which Kairo does not compute: an ambiguity
     /// here, never a different pick).
-    priv fn _more_specialized(self, a: unsafe *Decl, b: unsafe *Decl) -> bool {
+    priv fn _more_specialized(self, a: *Decl, b: *Decl) -> bool {
         var ba = self._covers(b, a)
         var ab = self._covers(a, b)
         if ba && ab {
@@ -990,7 +990,7 @@ pub class InstantiationRegistry {
     /// decided left side settles an undecidable right one). Anything else
     /// (a record's size, an `eval` call or constant, a conformance) is
     /// -1, and the partial is not selected.
-    fn requires_holds(self, spec: unsafe *Decl, binds: unsafe *[unsafe *Type]) -> i32 {
+    fn requires_holds(self, spec: *Decl, binds: unsafe *[unsafe *Type]) -> i32 {
         var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
@@ -1004,10 +1004,7 @@ pub class InstantiationRegistry {
         return if (v.v != 0) => (1) else => 0
     }
 
-    priv fn _pred(self,
-                  e:     *Expr?,
-                  spec:  unsafe *Decl,
-                  binds: unsafe *[unsafe *Type]) -> PartialPredValue {
+    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: unsafe *[unsafe *Type]) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null {
             return out
@@ -1201,7 +1198,7 @@ pub class InstantiationRegistry {
     /// else, records included.
     priv fn _layout(self,
                     t:     unsafe *Type,
-                    spec:  unsafe *Decl,
+                    spec:  *Decl,
                     binds: unsafe *[unsafe *Type],
                     size:  unsafe *u64,
                     align: unsafe *u64) -> bool {
@@ -1262,7 +1259,7 @@ pub class InstantiationRegistry {
         return false
     }
 
-    priv fn _covers(self, general: unsafe *Decl, special: unsafe *Decl) -> bool {
+    priv fn _covers(self, general: *Decl, special: *Decl) -> bool {
         var sp                   = decl_spec_args(special)
         var args: [unsafe *Type]
         for var i: usize = 0; i < sp.size(); ++i {
@@ -1288,7 +1285,7 @@ pub class InstantiationRegistry {
     priv fn _match(self,
                    p:     unsafe *Type,
                    a:     unsafe *Type,
-                   spec:  unsafe *Decl,
+                   spec:  *Decl,
                    binds: unsafe *[unsafe *Type]) -> bool {
         if p == &null || a == &null {
             return false
@@ -1569,7 +1566,7 @@ pub class InstantiationRegistry {
 
     /// Record `row` as declared by `by`. Once per pair: a decl's TU
     /// checks it once, but a re-run must not double the list.
-    pub fn declare_row(self, by: unsafe *Decl, row: unsafe *ConformanceRow) {
+    pub fn declare_row(self, by: *Decl?, row: unsafe *ConformanceRow) {
         if by == &null || row == &null {
             return
         }
@@ -1586,7 +1583,7 @@ pub class InstantiationRegistry {
     }
 
     /// The rows `by` declared, in declaration order, appended to `out`.
-    pub fn declared_rows(self, by: unsafe *Decl, out: unsafe *[unsafe *ConformanceRow]) {
+    pub fn declared_rows(self, by: *Decl?, out: unsafe *[unsafe *ConformanceRow]) {
         if by == &null || out == &null {
             return
         }
@@ -1738,13 +1735,13 @@ pub class InstantiationRegistry {
         for var i: usize = 0; i < self._dropped.size(); ++i {
             var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
-                out->insert(e->decl as usize as u64)
+                out->insert((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
             }
         }
     }
 
     priv fn _decl_dead(self,
-                       d:      unsafe *Decl,
+                       d:      *Decl?,
                        dead:   unsafe *kairo::AddrRanges,
                        shells: unsafe *llvm::DenseSet<u64>) -> bool {
         return d != &null
@@ -1855,8 +1852,8 @@ pub class InstantiationRegistry {
         // A retracted file's specializations, and those of a retracted
         // primary, leave the table with their trees.
         for var it = self._fn_specs.begin(); it != self._fn_specs.end(); ++it {
-            var unsafe *v                   = it->second
-            var        keep: [unsafe *Decl]
+            var unsafe *v            = it->second
+            var        keep: [*Decl]
             if !dead->has(unsafe ((it->first as usize) as unsafe *const void)) {
                 for var i: usize = 0; i < v->size(); ++i {
                     if !dead->has(unsafe ((*v)[i] as unsafe *const void)) {
@@ -1875,7 +1872,7 @@ pub class InstantiationRegistry {
         for var i: usize = 0; i < self._dropped.size(); ++i {
             var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
-                shells.insert(e->decl as usize as u64)
+                shells.insert((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
             }
         }
 
@@ -1977,8 +1974,8 @@ pub class InstantiationRegistry {
             r->hidden     = &null
             r->covered_by = &null
             r->clash      = &null
-            r->witnesses  = FrozenList<unsafe *Decl>::empty()
-            r->reqs       = FrozenList<unsafe *Decl>::empty()
+            r->witnesses  = FrozenList<*Decl?>::empty()
+            r->reqs       = FrozenList<*Decl>::empty()
             r->assoc_rows = FrozenList<unsafe *ConformanceRow>::empty()
             r->bound_rows = FrozenList<unsafe *ConformanceRow>::empty()
             r->ok         = false
@@ -1989,8 +1986,8 @@ pub class InstantiationRegistry {
         for var i: usize = 0; i < self._dropped.size(); ++i {
             var *e = self._dropped[i]
             if e->decl != &null && e->decl != e->primary && !e->is_explicit {
-                e->decl->lexical_dc  = &null
-                e->decl->semantic_dc = &null
+                unwrap!(e->decl)->lexical_dc  = &null
+                unwrap!(e->decl)->semantic_dc = &null
             }
 
             e->primary     = &null
@@ -2037,7 +2034,10 @@ pub class InstantiationRegistry {
             // Only its own node: a function template's entries share the
             // template's declaration, which may map to a kept entry.
             if (*dead)[i]->decl != &null {
-                var nit = self._by_node.find((*dead)[i]->decl as usize as u64)
+                var nit = self._by_node.find(
+                (if ((*dead)[i]->decl != null) => (unwrap!((*dead)[i]->decl) as usize) else => (0 as usize)) as u64,
+                )
+
                 if nit != self._by_node.end() && nit->second == (*dead)[i] {
                     self._by_node.erase(nit)
                 }
@@ -2240,8 +2240,8 @@ pub class InstantiationRegistry {
 
     /// # Internals
 
-    priv fn _hash(self, primary: unsafe *Decl, args: unsafe *[unsafe *Type]) -> u64 {
-        var h        = canon_hash_ptr(0, unsafe (primary as unsafe *void))
+    priv fn _hash(self, primary: *Decl?, args: unsafe *[unsafe *Type]) -> u64 {
+        var h = canon_hash_ptr(0, (if (primary != null) => (unsafe (unwrap!(primary) as unsafe *void)) else => &null))
         var n: usize = 0
         if args != &null {
             n = args->size()
@@ -2294,7 +2294,7 @@ pub class InstantiationRegistry {
     /// `args` with an expanded enum pack's duplicates gone
     /// (decl_dedup_pack_args), in `scratch` when anything was dropped.
     priv fn _set_args(self,
-                      primary: unsafe *Decl,
+                      primary: *Decl?,
                       args:    unsafe *[unsafe *Type],
                       scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
         if args == &null || decl_pack_set_at(primary) == usize::MAX {
@@ -2310,10 +2310,7 @@ pub class InstantiationRegistry {
     }
 
     /// Under the lock (either mode).
-    priv fn _probe(self,
-                   h:          u64,
-                   primary:    unsafe *Decl,
-                   const args: [unsafe *Type]) -> *InstanceEntry? {
+    priv fn _probe(self, h: u64, primary: *Decl?, const args: [unsafe *Type]) -> *InstanceEntry? {
         var it = self._table.find(h)
         if it == self._table.end() {
             return &null
@@ -2348,9 +2345,9 @@ pub class InstantiationRegistry {
     }
 
     priv fn _new_entry(self,
-                       primary:     unsafe *Decl,
+                       primary:     *Decl,
                        const args:  [unsafe *Type],
-                       decl:        unsafe *Decl,
+                       decl:        *Decl,
                        is_explicit: bool,
                        fid:         u32,
                        kr:          u64,
@@ -2666,8 +2663,8 @@ pub class InstantiationRegistry {
     /// renderer land in the right interner.
     // TODO(DUCK-GENERIC): T uses dc_decls, generic_params, init_annotations, init_dc, init_redecl, foreign_fill, instantiated_from, is_implicit, is_this_definition, kind, lexical_dc, name, ... (17). Stage 0 was duck-typed; bound it or keep `: type`.
     priv fn <T: type> _shell(self,
-                             n:    unsafe *T,
-                             p:    unsafe *T,
+                             n:    *T,
+                             p:    *T,
                              kind: DeclKind,
                              dck:  DeclContextKind,
                              ctx:  *ASTContext) {
@@ -2683,7 +2680,7 @@ pub class InstantiationRegistry {
         n->lexical_dc         = p->semantic_dc
         n->semantic_dc        = p->semantic_dc
         n->generic_params.from_raw(
-            unsafe (&null as unsafe *(unsafe *GenericParamDecl)),
+            unsafe (&null as unsafe *(*GenericParamDecl)),
             0,
         )
 
@@ -2697,79 +2694,70 @@ pub class InstantiationRegistry {
     /// The implicit node: the primary's DeclKind, empty body. Only the kinds
     /// that carry generic params exist here; an Interface instance is a
     /// conformance target, not a body, but it still needs an identity.
-    priv fn _new_instance(self, primary: unsafe *Decl, ctx: *ASTContext) -> unsafe *Decl {
+    priv fn _new_instance(self, primary: *Decl, ctx: *ASTContext) -> *Decl? {
         if isa<ClassDecl>(primary) {
-            var unsafe *p = cast<ClassDecl>(primary)
+            var        *p = cast<ClassDecl>(primary)
             var unsafe *n = self._alloc<ClassDecl>()
             self._shell<ClassDecl>(
-                n,
+                unsafe (n as *ClassDecl),
                 p,
                 DeclKind::ClassDecl,
                 DeclContextKind::Class,
                 ctx,
             )
 
-            n->fields.from_raw(unsafe (&null as unsafe *(unsafe *FieldDecl)), 0)
-            n->methods.from_raw(
-                unsafe (&null as unsafe *(unsafe *FunctionDecl)),
-                0,
-            )
+            n->fields.from_raw(unsafe (&null as unsafe *(*FieldDecl)), 0)
+            n->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
 
             n->derives_list.from_raw(&null, 0)
             n->implements.from_raw(&null, 0)
             n->is_final    = p->is_final
             n->is_abstract = p->is_abstract
-            return n
+            return unsafe (n as *ClassDecl)
         }
 
         if isa<StructDecl>(primary) {
-            var unsafe *p = cast<StructDecl>(primary)
+            var        *p = cast<StructDecl>(primary)
             var unsafe *n = self._alloc<StructDecl>()
             self._shell<StructDecl>(
-                n,
+                unsafe (n as *StructDecl),
                 p,
                 DeclKind::StructDecl,
                 DeclContextKind::Struct,
                 ctx,
             )
 
-            n->fields.from_raw(unsafe (&null as unsafe *(unsafe *FieldDecl)), 0)
-            n->methods.from_raw(
-                unsafe (&null as unsafe *(unsafe *FunctionDecl)),
-                0,
-            )
+            n->fields.from_raw(unsafe (&null as unsafe *(*FieldDecl)), 0)
+            n->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
 
             n->implements.from_raw(&null, 0)
-            return n
+            return unsafe (n as *StructDecl)
         }
 
         if isa<UnionDecl>(primary) {
-            var unsafe *p = cast<UnionDecl>(primary)
+            var        *p = cast<UnionDecl>(primary)
             var unsafe *n = self._alloc<UnionDecl>()
             self._shell<UnionDecl>(
-                n,
+                unsafe (n as *UnionDecl),
                 p,
                 DeclKind::UnionDecl,
                 DeclContextKind::Union,
                 ctx,
             )
 
-            n->fields.from_raw(unsafe (&null as unsafe *(unsafe *FieldDecl)), 0)
-            n->methods.from_raw(
-                unsafe (&null as unsafe *(unsafe *FunctionDecl)),
-                0,
-            )
+            n->fields.from_raw(unsafe (&null as unsafe *(*FieldDecl)), 0)
+            n->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
 
             n->implements.from_raw(&null, 0)
             n->is_anonymous = p->is_anonymous
-            return n
+            return unsafe (n as *UnionDecl)
         }
 
         if isa<EnumDecl>(primary) {
-            var unsafe *p = cast<EnumDecl>(primary)
+            var        *p = cast<EnumDecl>(primary)
             var unsafe *n = self._alloc<EnumDecl>()
             self._shell<EnumDecl>(
-                n,
+                unsafe (n as *EnumDecl),
                 p,
                 DeclKind::EnumDecl,
                 DeclContextKind::Enum,
@@ -2777,34 +2765,31 @@ pub class InstantiationRegistry {
             )
 
             n->variants.from_raw(
-                unsafe (&null as unsafe *(unsafe *EnumVariantDecl)),
+                unsafe (&null as unsafe *(*EnumVariantDecl)),
                 0,
             )
 
             n->underlying = p->underlying
             n->is_adt     = p->is_adt
             n->is_open    = p->is_open
-            return n
+            return unsafe (n as *EnumDecl)
         }
 
         if isa<InterfaceDecl>(primary) {
-            var unsafe *p = cast<InterfaceDecl>(primary)
+            var        *p = cast<InterfaceDecl>(primary)
             var unsafe *n = self._alloc<InterfaceDecl>()
             self._shell<InterfaceDecl>(
-                n,
+                unsafe (n as *InterfaceDecl),
                 p,
                 DeclKind::InterfaceDecl,
                 DeclContextKind::Interface,
                 ctx,
             )
 
-            n->methods.from_raw(
-                unsafe (&null as unsafe *(unsafe *FunctionDecl)),
-                0,
-            )
+            n->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
 
             n->derives_list.from_raw(&null, 0)
-            return n
+            return unsafe (n as *InterfaceDecl)
         }
 
         // A FUNCTION instance is the primary itself. The shell nodes above

@@ -65,12 +65,12 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 /// `thread` and `eval` bindings are globals in every sense. Where the use
 /// sits (the top-level code, or a function of the script) is the caller's
 /// half: ExprTyper reads its frames, ClosureCaptures its walk.
-pub fn script_top_var(script_root: bool, d: unsafe *Decl) -> bool {
+pub fn script_top_var(script_root: bool, d: *Decl?) -> bool {
     if (!script_root) || d == &null || (!isa<VariableDecl>(d)) {
         return false
     }
 
-    var unsafe *v = cast<VariableDecl>(d)
+    var *v = cast<VariableDecl>(d)
     if v->is_static() || v->is_thread || v->is_eval() {
         return false
     }
@@ -85,7 +85,7 @@ pub fn script_top_var(script_root: bool, d: unsafe *Decl) -> bool {
 /// (closures.mdx, Capture Modes), and C++ needs the copy spelled, since a
 /// lambda captures no global. `|*|`, `|*d|`, `||` and a list
 /// that does not name it keep the global named in place.
-pub fn copies_script_var(n: *ClosureExpr?, d: unsafe *Decl) -> bool {
+pub fn copies_script_var(n: *ClosureExpr?, d: *Decl) -> bool {
     if n == &null || n->explicit_no_capture {
         return false
     }
@@ -117,7 +117,7 @@ pub fn copies_script_var(n: *ClosureExpr?, d: unsafe *Decl) -> bool {
 /// a sibling or a child: a macro invocation that makes the closure and the
 /// declaration puts every token of both at the invocation, so there the
 /// tree answers.
-pub fn closure_declares(c: *ClosureExpr?, d: unsafe *Decl) -> bool {
+pub fn closure_declares(c: *ClosureExpr?, d: *Decl?) -> bool {
     if c == &null || d == &null {
         return false
     }
@@ -140,11 +140,11 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// Bindings used in the walked tree and declared outside it, first use
     /// first. Statics and globals included: the caller decides what a free
     /// binding means.
-    pub var free: [unsafe *Decl]
+    pub var free: [*Decl]
     /// The first use of each `free[i]`, parallel: where a diagnostic about
     /// the capture points.
     pub var  free_at:   [*NamedIdentExpr]
-    priv var _declared: [unsafe *Decl]
+    priv var _declared: [*Decl]
 
     fn FreeVarScan(self) { }
 
@@ -168,11 +168,11 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     }
 
     /// Whether the walked tree declares `d`.
-    fn declares(self, d: unsafe *Decl) -> bool {
+    fn declares(self, d: *Decl) -> bool {
         return self._has(self._declared, d)
     }
 
-    priv fn _has(self, const v: [unsafe *Decl], d: unsafe *Decl) -> bool {
+    priv fn _has(self, const v: [*Decl], d: *Decl) -> bool {
         for var i: usize = 0; i < v.size(); ++i {
             if (v)[i] == d {
                 return true
@@ -182,7 +182,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
         return false
     }
 
-    priv fn _declare(self, d: unsafe *Decl) {
+    priv fn _declare(self, d: *Decl?) {
         if d != &null && !self._has(self._declared, d) {
             self._declared.push(d)
         }
@@ -191,12 +191,12 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// # declarations
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        self._declare(unsafe (n as unsafe *Decl))
+        self._declare(unsafe (n as *Decl))
         return true
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
-        self._declare(unsafe (n as unsafe *Decl))
+        self._declare(unsafe (n as *Decl))
         return true
     }
 
@@ -250,7 +250,7 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// # uses
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d == &null {
             return true
         }

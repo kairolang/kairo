@@ -51,6 +51,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::EnumDecl
@@ -100,7 +101,7 @@ pub fn niche_int_kind(t: unsafe *Type, out: *BuiltinKind) -> bool {
 }
 
 /// A plain enum's underlying word: its `derives` type, else u32.
-pub fn enum_niche_kind(en: unsafe *EnumDecl) -> BuiltinKind {
+pub fn enum_niche_kind(en: *EnumDecl) -> BuiltinKind {
     var b = BuiltinKind::U32
     if en->underlying != &null && !en->underlying->is_poisoned() {
         var k = BuiltinKind::U32
@@ -113,12 +114,12 @@ pub fn enum_niche_kind(en: unsafe *EnumDecl) -> BuiltinKind {
 }
 
 /// Plain enum `en` carries `__kairo_niche<E>` (file header).
-pub fn enum_has_niche_trait(en: unsafe *EnumDecl) -> bool {
+pub fn enum_has_niche_trait(en: *EnumDecl?) -> bool {
     if en == &null || en->is_adt || en->is_open || en->is_poisoned() {
         return false
     }
 
-    var unsafe *d = unsafe (en as unsafe *Decl)
+    var *d = unsafe (en as *Decl)
     if decl_is_imported(d) || en->variants.size() == 0 {
         return false
     }
@@ -131,7 +132,7 @@ pub fn enum_has_niche_trait(en: unsafe *EnumDecl) -> bool {
     }
 
     for var i: usize = 0; i < en->variants.size(); ++i {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         if v == &null || !v->value.ok || v->value.neg || v->value.mag != (i as u64) {
             return false
         }
@@ -142,7 +143,7 @@ pub fn enum_has_niche_trait(en: unsafe *EnumDecl) -> bool {
 
 /// The trait's count for plain enum `en`: every value of its word past
 /// its N variants. 0 without the trait.
-pub fn enum_niche_count(en: unsafe *EnumDecl) -> u64 {
+pub fn enum_niche_count(en: *EnumDecl) -> u64 {
     if !enum_has_niche_trait(en) {
         return 0
     }
@@ -158,7 +159,7 @@ pub fn enum_niche_count(en: unsafe *EnumDecl) -> u64 {
 /// by them. EnumLayoutLowering builds the tag from it (a lang item's knobs
 /// may override), and TypeExport's stand-in reads it before that pass has
 /// run, so the two cannot drift.
-pub fn adt_declared_tag_kind(en: unsafe *EnumDecl) -> BuiltinKind {
+pub fn adt_declared_tag_kind(en: *EnumDecl) -> BuiltinKind {
     var unsafe *u = en->underlying
     if u != &null && !u->is_poisoned() && u->canonical != &null {
         var unsafe *c = canon_unqual(u->canonical)
@@ -177,13 +178,13 @@ pub fn adt_declared_tag_kind(en: unsafe *EnumDecl) -> BuiltinKind {
 }
 
 /// ADT `en`'s tag word, read off its layout's tag field.
-pub fn adt_tag_kind(en: unsafe *EnumDecl) -> BuiltinKind {
+pub fn adt_tag_kind(en: *EnumDecl?) -> BuiltinKind {
     var b = BuiltinKind::U8
     if en == &null || en->adt_tag_field == &null {
         return b
     }
 
-    var unsafe *tt = en->adt_tag_field->type_
+    var unsafe *tt = unwrap!(en->adt_tag_field)->type_
     if tt == &null || tt->canonical == &null {
         return b
     }
@@ -193,7 +194,7 @@ pub fn adt_tag_kind(en: unsafe *EnumDecl) -> BuiltinKind {
         return b
     }
 
-    var unsafe *te = dyn_cast<EnumDecl>(cast<RecordType>(c)->decl)
+    var *te? = dyn_cast_if_present<EnumDecl>(cast<RecordType>(c)->decl)
     if te == &null || te->underlying == &null {
         return b
     }
@@ -208,7 +209,7 @@ pub fn adt_tag_kind(en: unsafe *EnumDecl) -> BuiltinKind {
 
 /// A tagged ADT's niche: the tag values past its N variants. None when the
 /// tags are explicit values: "past N" may be a live tag then.
-pub fn adt_tag_niche_count(en: unsafe *EnumDecl) -> u64 {
+pub fn adt_tag_niche_count(en: *EnumDecl) -> u64 {
     if en->adt_explicit_tags {
         return 0
     }
@@ -234,15 +235,15 @@ pub fn adt_tag_niche_count(en: unsafe *EnumDecl) -> u64 {
 /// and test). Only meaningful while adt_tag_niche_count is nonzero, which
 /// rules out explicit (type-id) tags and pack-expanded variants, whose
 /// tags are not `0..N-1`.
-pub fn adt_first_spare_tag(en: unsafe *EnumDecl) -> u64 {
+pub fn adt_first_spare_tag(en: *EnumDecl) -> u64 {
     return en->variants.size() as u64
 }
 
 /// The variant that carries the payload of a niche-shaped ADT, and the
 /// position among the dataless ones of each other variant (its pattern).
-pub fn adt_niche_payload_variant(en: unsafe *EnumDecl) -> u32 {
+pub fn adt_niche_payload_variant(en: *EnumDecl) -> u32 {
     for var i: usize = 0; i < en->variants.size(); ++i {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         if v != &null && v->payload.size() > 0 {
             return i as u32
         }
@@ -252,10 +253,10 @@ pub fn adt_niche_payload_variant(en: unsafe *EnumDecl) -> u32 {
 }
 
 /// Variant `index`'s pattern: how many dataless variants precede it.
-pub fn adt_niche_pattern_of(en: unsafe *EnumDecl, index: u32) -> u64 {
+pub fn adt_niche_pattern_of(en: *EnumDecl, index: u32) -> u64 {
     var k: u64 = 0
     for var i: usize = 0; i < en->variants.size() && i < (index as usize); ++i {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         if v != &null && v->payload.size() == 0 {
             k += 1
         }
@@ -265,10 +266,10 @@ pub fn adt_niche_pattern_of(en: unsafe *EnumDecl, index: u32) -> u64 {
 }
 
 /// How many dataless variants `en` has: the patterns it uses.
-pub fn adt_niche_dataless(en: unsafe *EnumDecl) -> u64 {
+pub fn adt_niche_dataless(en: *EnumDecl) -> u64 {
     var k: u64 = 0
     for var i: usize = 0; i < en->variants.size(); ++i {
-        var unsafe *v = en->variants[i]
+        var *v = en->variants[i]
         if v != &null && v->payload.size() == 0 {
             k += 1
         }

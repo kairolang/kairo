@@ -123,7 +123,7 @@ pub class IncludedDecls {
     }
 
     /// True the first time body `f` is offered.
-    fn admit_body(self, f: unsafe *FunctionDecl) -> bool {
+    fn admit_body(self, f: *FunctionDecl) -> bool {
         var key = (f as usize as u64)
         if self._bodies.contains(key) {
             return false
@@ -135,14 +135,14 @@ pub class IncludedDecls {
 
     /// Whether body or eval binding `d` was already offered (admit_body,
     /// admit_eval_var), without offering it.
-    fn has_body(self, d: unsafe *Decl) -> bool {
-        return self._bodies.contains(d as usize as u64)
+    fn has_body(self, d: *Decl?) -> bool {
+        return self._bodies.contains((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
     }
 
     /// True the first time eval binding `v`'s definition is offered
     /// (EmitPlan::include_eval_vars). Keyed with the bodies: a decl's
     /// address is unique whatever its kind.
-    fn admit_eval_var(self, v: unsafe *VariableDecl) -> bool {
+    fn admit_eval_var(self, v: *VariableDecl) -> bool {
         var key = (v as usize as u64)
         if self._bodies.contains(key) {
             return false
@@ -172,7 +172,7 @@ pub class IncludedDecls {
         }
 
         var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
-                   else => (e->decl as usize as u64)
+                   else => ((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
         return self._keys.contains(node | (e->tier as u8 as u64))
     }
 
@@ -230,7 +230,7 @@ pub class IncludedDecls {
         }
 
         var node = if (e->tier == PlanTier::Instantiations) => (unwrap!(e->inst) as usize as u64)
-                   else => (e->decl as usize as u64)
+                   else => ((if (e->decl != null) => (unwrap!(e->decl) as usize) else => (0 as usize)) as u64)
         var key = node | (e->tier as u8 as u64)
         if self._keys.contains(key) {
             return false
@@ -437,7 +437,7 @@ pub class IncludeEmitter {
 
             // An early item (EmitPlan::early) an earlier include already
             // defined, as an early item or among its bodies: defined once.
-            var unsafe *ei = plan->entries[i].eval_item
+            var *ei? = plan->entries[i].eval_item
             if ei != &null && seen->has_body(ei) {
                 continue
             }
@@ -467,18 +467,18 @@ pub class IncludeEmitter {
         // The early items it defined are bodies this host TU has now: the
         // body list below, and a later include, leave them out.
         for var i: usize = 0; i < plan->entries.size(); ++i {
-            var unsafe *ei = plan->entries[i].eval_item
+            var *ei? = plan->entries[i].eval_item
             if ei == &null {
                 continue
             }
 
-            var unsafe *ef = dyn_cast<FunctionDecl>(ei)
+            var *ef? = dyn_cast<FunctionDecl>(ei)
             if ef != &null {
                 seen->admit_body(ef)
                 continue
             }
 
-            var unsafe *ev = dyn_cast<VariableDecl>(ei)
+            var *ev? = dyn_cast<VariableDecl>(ei)
             if ev != &null {
                 seen->admit_eval_var(ev)
             }
@@ -486,7 +486,7 @@ pub class IncludeEmitter {
 
         seen->take(unsafe &ie)
 
-        var bodies = llvm::SmallVector<unsafe *FunctionDecl, 2>()
+        var bodies = llvm::SmallVector<*FunctionDecl, 2>()
         var all    = plan->include_bodies()
         for var i: usize = 0; i < all.size(); ++i {
             if seen->admit_body(all[i]) {
@@ -494,8 +494,8 @@ pub class IncludeEmitter {
             }
         }
 
-        var vars: [unsafe *VariableDecl]
-        var allv                         = plan->include_eval_vars()
+        var vars: [*VariableDecl]
+        var allv                  = plan->include_eval_vars()
         for var i: usize = 0; i < allv.size(); ++i {
             if seen->admit_eval_var(allv[i]) {
                 vars.push(allv[i])
@@ -503,7 +503,7 @@ pub class IncludeEmitter {
         }
 
         ir.emit_bodies(
-            Slice<const unsafe *FunctionDecl>(bodies.data(), bodies.size()),
+            Slice<const *FunctionDecl>(bodies.data(), bodies.size()),
             vars,
         )
 
@@ -521,10 +521,7 @@ pub class IncludeEmitter {
             }
 
             for var i: usize = 0; i < bodies.size(); ++i {
-                _add_set(
-                    Speller::tu_of(unsafe (bodies[i] as unsafe *Decl)),
-                    &sets,
-                )
+                _add_set(Speller::tu_of(unsafe (bodies[i] as *Decl)), &sets)
             }
 
             for var i: usize = 0; i < sets.size(); ++i {

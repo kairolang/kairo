@@ -120,7 +120,7 @@ pub class LabelLowering derives ASTWriter<LabelLowering> {
         ASTWriter<LabelLowering>::run(self, run_tu)
     }
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self._count
         self._count = 0
         var out = ASTWriter<LabelLowering>::transform_function_decl(self, n)

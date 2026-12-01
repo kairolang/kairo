@@ -51,6 +51,7 @@ import AST::Node::Base::{
 }
 import AST::Node::Casting::{
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -121,7 +122,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     /// # functions
 
-    fn visit_function_decl(self, n: unsafe *FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null || n->is_poisoned() || n->call_conv == 0 {
             return true
         }
@@ -187,13 +188,13 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     /// The method set rule: `cd`'s overrides against the methods they
     /// override. A plain virtual with no base has nothing to agree with.
-    fn visit_class_decl(self, cd: unsafe *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as unsafe *Decl)) {
+    fn visit_class_decl(self, cd: *ClassDecl) -> bool {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
             return true
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
@@ -216,7 +217,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 }
             }
 
-            var unsafe *base = panic_overridden(unsafe &self._tu, cd, m)
+            var *base? = panic_overridden(unsafe &self._tu, cd, m)
             if base == &null && m->abi == AbiKind::Override {
                 self._overrides_nothing(cd, m)
                 continue
@@ -270,17 +271,17 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// one, or overrides one through its own bases: the whole chain takes
     /// the parameter types that declaration spells
     /// (FunctionDecl::overrides_cxx).
-    priv fn _root_is_imported(self, b: unsafe *FunctionDecl) -> bool {
-        var unsafe *x          = b
-        var        hops: usize = 0
+    priv fn _root_is_imported(self, b: *FunctionDecl?) -> bool {
+        var *x?         = b
+        var hops: usize = 0
         while x != &null && hops < 64 {
-            if decl_is_imported(unsafe (x as unsafe *Decl)) || x->overrides_cxx {
+            if decl_is_imported(unsafe (x as *Decl)) || x->overrides_cxx {
                 return true
             }
 
-            var unsafe *o = if (x->semantic_dc != &null) => (unwrap!(x->semantic_dc)->owner_decl())
+            var *o? = if (x->semantic_dc != &null) => (unwrap!(x->semantic_dc)->owner_decl())
                             else => &null
-            var unsafe *oc = dyn_cast<ClassDecl>(o)
+            var *oc? = dyn_cast_if_present<ClassDecl>(o)
             if oc == &null {
                 return false
             }
@@ -298,21 +299,15 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// method overrides nothing. Reported only when such a base method
     /// exists, the one the override was meant for; the fix is the base's
     /// parameter form.
-    priv fn _overrides_nothing(self, cd: unsafe *ClassDecl, m: unsafe *FunctionDecl) {
+    priv fn _overrides_nothing(self, cd: *ClassDecl, m: *FunctionDecl) {
         var bt: unsafe *Type = &null
-        var unsafe *meant = overridden_at(
-            unsafe &self._tu,
-            cd,
-            m,
-            unsafe &bt,
-            true,
-        )
+        var *meant? = overridden_at(unsafe &self._tu, cd, m, unsafe &bt, true)
 
         if meant == &null {
             return
         }
 
-        var nm = self._tu.decl_name(unsafe (m as unsafe *Decl))
+        var nm = self._tu.decl_name(unsafe (m as *Decl))
         // The receiver differs (`const self` over a plain-`self` virtual, or
         // the reverse): only the same one overrides (overridden_at).
         if m->is_const() != meant->is_const() {
@@ -382,7 +377,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     /// What `f` is, when it is a kind no convention may be set on; "" when
     /// it may carry one.
-    priv fn _forbidden_kind(self, f: unsafe *FunctionDecl) -> string {
+    priv fn _forbidden_kind(self, f: *FunctionDecl) -> string {
         var *dc? = f->semantic_dc
         // An operator's name is its token, which has no spelling to ask
         // for; `op delete` is the destructor.
@@ -395,9 +390,9 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         }
 
         if dc != &null && dc->is_type_scope() && f->is_method() {
-            var unsafe *owner = dc->owner_decl()
+            var *owner? = dc->owner_decl()
             if owner != &null
-                && self._tu.decl_name(unsafe (f as unsafe *Decl)) == self._tu.decl_name(
+                && self._tu.decl_name(unsafe (f as *Decl)) == self._tu.decl_name(
                     owner,
                 ) {
                 return "a constructor"

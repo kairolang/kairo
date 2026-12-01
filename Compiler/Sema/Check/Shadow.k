@@ -133,11 +133,11 @@ import Token::TokenKind::{
 /// see the dedup FIXME in the file header.
 pub class ShadowFrame {
     pub var names: [u32]
-    pub var decls: [unsafe *Decl]
+    pub var decls: [*Decl]
 
     fn ShadowFrame(self) { }
 
-    fn declare(self, imm: u32, d: unsafe *Decl) {
+    fn declare(self, imm: u32, d: *Decl) {
         self.names.push(imm)
         self.decls.push(d)
     }
@@ -197,7 +197,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// Push `d` into the innermost frame, warning first if it hides an
     /// outer binding of the same type.
-    priv fn _declare(self, imm: u32, d: unsafe *Decl, at: SourceRange) {
+    priv fn _declare(self, imm: u32, d: *Decl?, at: SourceRange) {
         if imm == u32::MAX {
             return
         }
@@ -223,13 +223,13 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// Search the OUTER frames only, innermost first. The innermost frame is
     /// same-frame territory and belongs to N (see the header).
-    priv fn _check_shadow(self, imm: u32, d: unsafe *Decl, at: SourceRange) {
+    priv fn _check_shadow(self, imm: u32, d: *Decl, at: SourceRange) {
         var n = self._frames.size()
         if n < 2 {
             return
         }
 
-        var hidden: unsafe *Decl = &null
+        var hidden: *Decl? = null
         for var i: usize = 0; i < n - 1; ++i {
             var fi     = n - 2 - i
             var *frame = &self._frames[fi]
@@ -276,7 +276,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     /// The canonical type of a binding, or null when it is not yet known.
-    priv fn _type_of(self, d: unsafe *Decl) -> unsafe *Type {
+    priv fn _type_of(self, d: *Decl?) -> unsafe *Type {
         if d == &null {
             return &null
         }
@@ -300,7 +300,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// # frame management (mirrors NameResolution)
 
-    fn traverse_function_decl(self, n: unsafe *FunctionDecl) -> unsafe *FunctionDecl {
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
         if n == &null {
             return n
         }
@@ -309,7 +309,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null {
                 continue
             }
@@ -318,7 +318,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
 
         self._join_block = n->body_block
-        var unsafe *out = RecursiveASTVisitor<ShadowCheck>::traverse_function_decl(
+        var *out = RecursiveASTVisitor<ShadowCheck>::traverse_function_decl(
             self,
             n,
         )
@@ -337,7 +337,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null {
                 continue
             }
@@ -384,12 +384,12 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
 
     /// The initializer is walked FIRST, so `var x = x` sees the OUTER x and
     /// the shadow check runs against the world this name is about to hide.
-    fn traverse_variable_decl(self, n: unsafe *VariableDecl) -> unsafe *VariableDecl {
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if n == &null {
             return n
         }
 
-        var unsafe *out = RecursiveASTVisitor<ShadowCheck>::traverse_variable_decl(
+        var *out? = RecursiveASTVisitor<ShadowCheck>::traverse_variable_decl(
             self,
             n,
         )
@@ -613,12 +613,12 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         }
     }
 
-    priv fn _declare_binder_decl(self, d: unsafe *Decl) {
+    priv fn _declare_binder_decl(self, d: *Decl?) {
         if d == &null {
             return
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(d)
+        var *vd? = dyn_cast<VariableDecl>(d)
         if vd == &null {
             return
         }

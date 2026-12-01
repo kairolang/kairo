@@ -107,7 +107,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -201,20 +203,20 @@ pub class ExtScope {
     pub var name: string   ///< `__kairo_ext_X`.
     /// The target's layout decl for a record (a generic one's primary), or
     /// null for a builtin, which is keyed by `target_ty` instead.
-    pub var target: unsafe *Decl = &null
+    pub var target: *Decl? = null
     /// The record target's TEMPLATE (EmitPlan::_scope_key): what scopes are
     /// matched on, so every specialization's extensions share one struct.
-    pub var key:       unsafe *Decl = &null
+    pub var key:       *Decl?       = null
     pub var target_ty: unsafe *Type = &null
     /// The first extend block in source order: where the scope sits.
-    pub var anchor: unsafe *Declarations::ExtensionDecl = &null
+    pub var anchor: *Declarations::ExtensionDecl? = null
     /// Every member, in source order, parallel to the block it was written in.
-    pub var members: [unsafe *Declarations::FunctionDecl]
-    pub var exts:    [unsafe *Declarations::ExtensionDecl]
+    pub var members: [*Declarations::FunctionDecl]
+    pub var exts:    [*Declarations::ExtensionDecl]
     /// What the definition and its operator forwarders need complete: the
     /// target, and every by-value record a forwarder's signature names (a
     /// forwarder is an inline DEFINITION, and a definition lays them out).
-    pub var deps: [unsafe *Decl]
+    pub var deps: [*Decl]
     /// A member is reachable from the plan's roots. Header mode defines only
     /// reachable scopes; an unreachable one is declared for a friend line.
     pub var reachable: bool = false
@@ -236,37 +238,37 @@ pub class FileFriends {
     /// Every other outermost record of the file, and every hoisted local
     /// one (`friend ::ns::X;`, `template <...> friend class ::ns::G;`): a
     /// friend class covers its members and nested classes.
-    pub var records: [unsafe *Decl]
+    pub var records: [*Decl]
     /// The file's free functions in the record's namespace, generic ones
     /// and hoisted locals included (unqualified `friend R f(P);`).
-    pub var fns: [unsafe *Declarations::FunctionDecl]
+    pub var fns: [*Declarations::FunctionDecl]
     /// Parallel to `fns`: befriended by its qualified name, after its own
     /// declaration ahead of every record (EmitPlan::friend_early).
     pub var far: [u8]
     /// One extension of each scope struct in the record's namespace whose
     /// target is another type (unqualified `friend struct __kairo_ext_X;`);
     /// the record's own scopes are friend_scopes_of's.
-    pub var scopes: [unsafe *Declarations::ExtensionDecl]
+    pub var scopes: [*Declarations::ExtensionDecl]
     /// The interfaces the file declares the record implements, with what
     /// they derive: their witness primaries forward to its members.
-    pub var ifaces: [unsafe *Decl]
+    pub var ifaces: [*Decl]
     /// The program's `main`, when it is in this file.
-    pub var main: unsafe *Declarations::FunctionDecl = &null
+    pub var main: *Declarations::FunctionDecl? = null
     /// The file's namespace-scope variables in the record's namespace
     /// initialized through a thunk (GlobalInitReach): the thunk is the
     /// friend (`friend T __kairo_ginit_x();`).
-    pub var globals: [unsafe *Declarations::VariableDecl]
+    pub var globals: [*Declarations::VariableDecl]
 
     fn FileFriends(self) { }
 }
 
 pub class PlanEntry {
-    pub var decl: unsafe *Decl = &null
-    pub var need: PlanNeed     = PlanNeed::Fwd
-    pub var tier: PlanTier     = PlanTier::FwdDecls
-    pub var fid:  u32          = 0
-    pub var off:  usize        = 0
-    pub var own:  bool         = false              ///< declared by the TU being emitted.
+    pub var decl: *Decl?   = null
+    pub var need: PlanNeed = PlanNeed::Fwd
+    pub var tier: PlanTier = PlanTier::FwdDecls
+    pub var fid:  u32      = 0
+    pub var off:  usize    = 0
+    pub var own:  bool     = false              ///< declared by the TU being emitted.
     /// Tier 3 only: the instance. `decl` is the primary.
     pub var inst: *InstanceEntry? = null
     /// Tier 3 only: this TU defines the instantiation.
@@ -283,7 +285,7 @@ pub class PlanEntry {
     /// Tier 1 only: an early item (EmitPlan::early, Compiler/Spec/Eval.md#value-nodes): a
     /// compile-time body or an eval binding this entry DEFINES, ahead of
     /// the records whose types need it. `decl` is the item too.
-    pub var eval_item: unsafe *Decl = &null
+    pub var eval_item: *Decl? = null
 
     fn PlanEntry(self) { }
 }
@@ -292,9 +294,9 @@ pub class PlanEntry {
 /// `item` reads (kind 0), one it evaluates at its definition (1), or a record
 /// it needs complete (2).
 pub struct EarlyNeed {
-    var item: unsafe *Decl
+    var item: *Decl
     var kind: u8
-    var val:  unsafe *Decl
+    var val:  *Decl
 }
 
 /// A compile-time string literal held by name: its bytes, their count and
@@ -372,7 +374,7 @@ var _G_PHASE: GraphPhase = GraphPhase::Unset
 /// once`, with the linkage the module's own object gives them. Filled by
 /// note_borrowed on the driver thread before any header is made, read-only
 /// after; cleared by clear_borrowed.
-var _BORROWED: [unsafe *Decl] = Vector<unsafe *Decl>()
+var _BORROWED: [*Decl] = Vector<*Decl>()
 
 /// The headers of this `--emit-headers` run that sit in an include cycle
 /// (modules that import each other, the builtin library's among them), by header
@@ -388,7 +390,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _mode:  PlanMode               = PlanMode::Preamble
     prot var _home:  u32                    = 0
 
-    prot var _set:  [unsafe *Decl]
+    prot var _set:  [*Decl]
     prot var _need: [PlanNeed]
     /// Per _set entry, the strongest need reached from the declarations
     /// rather than from a body walk (_walk_visible), as a PlanNeed's value;
@@ -421,9 +423,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// scan; a build has tens of generic primaries, not thousands.
     prot var _pbv_key: [u64]
     /// Records _duck_reach has walked, once each.
-    prot var _duck_seen: [unsafe *Decl]
+    prot var _duck_seen: [*Decl]
     prot var _pbv_val:   [u8]
-    prot var _pbv_depth: usize          = 0
+    prot var _pbv_depth: usize   = 0
 
     pub var entries: [PlanEntry]
 
@@ -489,11 +491,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// A record defined here befriends the program's `main`
     /// (FileFriends::main): `friend int ::main(...)` names it qualified, so
     /// InterfaceEmitter declares it at global scope ahead of every record.
-    pub var main_friend: unsafe *Declarations::FunctionDecl = &null
+    pub var main_friend: *Declarations::FunctionDecl? = null
     /// Functions a friend line names qualified (FileFriends::far): each is
     /// declared in its own namespace ahead of the records, by its own
     /// declaration's text.
-    pub var friend_early: [unsafe *Declarations::FunctionDecl]
+    pub var friend_early: [*Declarations::FunctionDecl]
 
     /// Nothing of this TU's own to define. Written once, at the end of run().
     prot var _empty: bool = true
@@ -512,13 +514,13 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// written, in the interface, so each item is defined in tier 1 ahead of
     /// the records needing it (an entry with eval_item), and declared ahead
     /// of all of tier 1 (InterfaceEmitter); EmitIR then skips them.
-    pub var early: [unsafe *Decl]
+    pub var early: [*Decl]
     /// Order edges among tier-1 entries that involve an early item:
     /// _eo_who[i] is written after _eo_dep[i].
-    prot var _eo_who: [unsafe *Decl]
-    prot var _eo_dep: [unsafe *Decl]
+    prot var _eo_who: [*Decl]
+    prot var _eo_dep: [*Decl]
     /// EarlyNeeds per item, flattened: one row per thing an item needs.
-    prot var _en_done: [unsafe *Decl]
+    prot var _en_done: [*Decl]
     prot var _en:      [EarlyNeed]
     /// _set's index by decl address: _admit asked _index_of for every
     /// use, a linear scan of the set. _set only grows, at one push site.
@@ -705,8 +707,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 continue
             }
 
-            if !(e->decl in tu->cxx_escaping) {
-                tu->cxx_escaping.push(e->decl)
+            var ed: *Decl = unwrap!(e->decl)
+            if !(ed in tu->cxx_escaping) {
+                tu->cxx_escaping.push(ed)
             }
         }
 
@@ -718,7 +721,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// only for a C++ TU of the module (host_in_module); an unmarked decl is
     /// what its file's default makes it. A hidden decl still gets there when a
     /// visible inline or template body names it, as a written `priv` always has.
-    fn _hidden(self, d: unsafe *Decl) -> bool {
+    fn _hidden(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -795,7 +798,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     nm += self._spell.args_str(unwrap!(e->inst)->args)
                 }
 
-                kd = self._kind_name(e->decl)
+                kd = self._kind_name(unwrap!(e->decl))
                 if e->inst != &null {
                     extra = if (e->is_home) => (" home") else => " extern"
                 }
@@ -827,7 +830,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         return if (n == PlanNeed::Complete) => ("complete") else => "fwd"
     }
 
-    priv fn _kind_name(self, d: unsafe *Decl) -> string {
+    priv fn _kind_name(self, d: *Decl) -> string {
         match d->kind {
             case DeclKind::ClassDecl {
                 return "class"
@@ -955,10 +958,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     && ce->rhs != &null
                     && ce->rhs->canonical != &null
                     && isa<RecordType>(canon_unqual(ce->rhs->canonical)) {
-                    var unsafe *cd = cast<RecordType>(
+                    var *cd? = cast<RecordType>(
                         canon_unqual(ce->rhs->canonical),
                     )->decl
-                    if isa<Declarations::InterfaceDecl>(
+                    if isa_and_present<Declarations::InterfaceDecl>(
                         Speller::rep(DeclFacts::decl_pattern(Speller::rep(cd))),
                     ) {
                         self._admit(cd, PlanNeed::Complete)
@@ -1050,11 +1053,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (the block's own conversions, C++ types this file's headers may not
     /// declare) enters a plan only where a use made one of them a visible
     /// body (_walk_visible), which walks the body itself.
-    fn visit_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> bool {
+    fn visit_extension_decl(self, n: *Declarations::ExtensionDecl) -> bool {
         return n->gate == &null
     }
 
-    fn visit_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> bool {
+    fn visit_function_decl(self, n: *Declarations::FunctionDecl) -> bool {
         if n == &null {
             return true
         }
@@ -1096,7 +1099,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     /// Declared types are LAYOUT positions: Complete, weakened by the shape.
-    fn visit_decl(self, d: unsafe *Decl) -> bool {
+    fn visit_decl(self, d: *Decl) -> bool {
         if d == &null {
             return true
         }
@@ -1132,7 +1135,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     PlanNeed::Complete,
                 )
             } case DeclKind::ParamDecl {
-                var unsafe *p = cast<Declarations::ParamDecl>(d)
+                var *p = cast<Declarations::ParamDecl>(d)
                 if !self.needs_value_param
                     && p->type_ != &null
                     && Speller::value_param_form(p->type_) != 0 {
@@ -1171,7 +1174,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// # Predicates
 
     /// `d` is a member of a generic record (its own generic params aside).
-    fn _member_of_template(self, d: unsafe *Decl) -> bool {
+    fn _member_of_template(self, d: *Decl?) -> bool {
         if d == &null || !isa<Declarations::FunctionDecl>(d) || d->semantic_dc == &null {
             return false
         }
@@ -1181,21 +1184,21 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return false
         }
 
-        var unsafe *owner = unwrap!(dc)->owner_decl()
+        var *owner? = unwrap!(dc)->owner_decl()
         return owner != &null && DeclFacts::decl_generic_params(owner).size() > 0
     }
 
     /// `d` is declared in an interface: a requirement, never a C++ function.
-    fn _is_requirement(self, d: unsafe *Decl) -> bool {
+    fn _is_requirement(self, d: *Decl?) -> bool {
         if d == &null || !isa<Declarations::FunctionDecl>(d) || d->semantic_dc == &null {
             return false
         }
 
-        var unsafe *home = (unwrap!(d->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(d->semantic_dc))->owner_decl()
         return home != &null && isa<Declarations::InterfaceDecl>(home)
     }
 
-    fn _plannable(self, d: unsafe *Decl) -> bool {
+    fn _plannable(self, d: *Decl) -> bool {
         return self._is_type_decl(d) || d->kind == DeclKind::FunctionDecl || self._is_global_var(d)
     }
 
@@ -1203,7 +1206,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// local reaches _admit too (_admit_use on each NamedIdentExpr) and must
     /// stay out; a static data member never gets here (_member_owner
     /// redirects it to its owner). Same predicate as EmitIR::_is_local.
-    priv fn _is_global_var(self, d: unsafe *Decl) -> bool {
+    priv fn _is_global_var(self, d: *Decl) -> bool {
         if d->kind != DeclKind::VariableDecl {
             return false
         }
@@ -1218,26 +1221,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     /// The kinds with a C++ type. Interfaces are excluded on purpose.
-    fn _is_type_decl(self, d: unsafe *Decl) -> bool {
+    fn _is_type_decl(self, d: *Decl) -> bool {
         return d->kind == DeclKind::ClassDecl
             || d->kind == DeclKind::StructDecl
             || d->kind == DeclKind::UnionDecl
             || d->kind == DeclKind::EnumDecl
     }
 
-    fn _outermost_type(self, d: unsafe *Decl) -> unsafe *Decl {
-        var unsafe *cur = d
-        var        *dc? = d->semantic_dc
+    fn _outermost_type(self, d: *Decl) -> *Decl {
+        var *cur = d
+        var *dc? = d->semantic_dc
         while dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
-            cur = Speller::rep(dc->dc_owner)
-            dc  = dc->dc_parent
+            cur = unwrap!(Speller::rep(dc->dc_owner))
+            dc = dc->dc_parent
         }
 
         return cur
     }
 
-    fn _index_of(self, d: unsafe *Decl) -> usize {
-        var it = self._set_at.find(d as usize as u64)
+    fn _index_of(self, d: *Decl?) -> usize {
+        var it = self._set_at.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
         if it == self._set_at.end() {
             return usize::MAX
         }
@@ -1245,7 +1248,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         return it->second as usize
     }
 
-    fn _off_of(self, d: unsafe *Decl) -> usize {
+    fn _off_of(self, d: *Decl) -> usize {
         var *sm = self._cg->ctx->sm
         if sm == &null {
             return 0
@@ -1325,13 +1328,13 @@ pub class PlanLease {
 /// (pre-migration) structural containers stop the walk.
 pub class LayoutSpine {
     priv var _plan:   *EmitPlan
-    priv var _target: unsafe *Decl
+    priv var _target: *Decl?
     /// Collect mode (EmitPlan::_need_row): every layout decl the walk would
     /// compare against the target goes in here, and nothing answers true,
     /// so the walk covers the whole spine once for every target.
     pub var collect: unsafe *llvm::DenseSet<u64> = &null
 
-    fn LayoutSpine(self, plan: *EmitPlan, target: unsafe *Decl) {
+    fn LayoutSpine(self, plan: *EmitPlan, target: *Decl?) {
         self._plan = plan
         // In the form reaches() compares against: layout_decl's, which for
         // an ADT is its layout record.
@@ -1353,9 +1356,9 @@ pub class LayoutSpine {
         return false
     }
 
-    fn fields(self, list: unsafe *FrozenList<unsafe *Declarations::FieldDecl>) -> bool {
+    fn fields(self, list: unsafe *FrozenList<*Declarations::FieldDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *f = *list->get(i)
+            var *f = *list->get(i)
             if f == &null {
                 continue
             }
@@ -1363,7 +1366,7 @@ pub class LayoutSpine {
             // An anonymous union's members are laid out inside this record,
             // so they order it exactly as its own fields do.
             if f->is_anonymous_union {
-                if self.fields(unsafe &self._plan->anon_union_of(f)->fields) {
+                if self.fields(unsafe &unwrap!(self._plan->anon_union_of(f))->fields) {
                     return true
                 }
 
@@ -1381,15 +1384,15 @@ pub class LayoutSpine {
     /// A method written with a C++ default argument (`= __kairo_default_f_x()`)
     /// has clang call the thunk where the member is declared, inside the
     /// record's body, so the default's type is defined ahead of the record.
-    fn defaults(self, list: *FrozenList<unsafe *Declarations::FunctionDecl>) -> bool {
+    fn defaults(self, list: *FrozenList<*Declarations::FunctionDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *m = *list->get(i)
-            if m == &null || Speller::template_params(unsafe (m as unsafe *Decl)).size() > 0 {
+            var *m = *list->get(i)
+            if m == &null || Speller::template_params(unsafe (m as *Decl)).size() > 0 {
                 continue
             }
 
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *p = *m->params.get(j)
+                var *p = *m->params.get(j)
                 if p == &null
                     || p->is_self
                     || p->is_pack
@@ -1426,10 +1429,10 @@ pub class LayoutSpine {
             case TypeKind::NullableType {
                 return self.reaches(cast<NullableType>(c)->lowered)
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
-                var unsafe *d = self._plan->layout_decl(r->decl)
+                var unsafe *r  = cast<RecordType>(c)
+                var        *d? = self._plan->layout_decl(r->decl)
                 if self.collect != &null {
-                    self.collect->insert(d as usize as u64)
+                    self.collect->insert((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
                 } else if d == self._target {
                     return true
                 }
@@ -1437,7 +1440,7 @@ pub class LayoutSpine {
                 // A payload struct is defined inside its ADT's body, so what it
                 // holds by value orders the ADT exactly as its own fields
                 // would. Its type names the struct, never the ADT.
-                var unsafe *ps = dyn_cast<Declarations::StructDecl>(d)
+                var *ps? = dyn_cast_if_present<Declarations::StructDecl>(d)
                 if ps != &null && ps->is_adt_payload {
                     return self.fields(unsafe &ps->fields)
                 }
@@ -1483,14 +1486,14 @@ pub class LayoutSpine {
             } case TypeKind::BuiltinType {
                 // A builtin spelled as a class (`f256` -> F256) is that class
                 // held by value: a field of it needs the class defined first.
-                var unsafe *ld = cast<BuiltinType>(c)->lang_decl
+                var *ld? = cast<BuiltinType>(c)->lang_decl
                 if ld == &null {
                     return false
                 }
 
-                var unsafe *d = self._plan->layout_decl(ld)
+                var *d? = self._plan->layout_decl(ld)
                 if self.collect != &null {
-                    self.collect->insert(d as usize as u64)
+                    self.collect->insert((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
                 } else if d == self._target {
                     return true
                 }
@@ -1506,8 +1509,8 @@ pub class LayoutSpine {
 /// `d_in`, or a declaration enclosing it, has a `<T: type>` parameter
 /// (Sema's panic_in_duck): the C++-checked regime, whose member calls
 /// through T EmitIR wraps (LowerTargets::nopanic_call).
-pub fn plan_under_duck(d_in: unsafe *Decl) -> bool {
-    var unsafe *d = d_in
+pub fn plan_under_duck(d_in: *Decl?) -> bool {
+    var *d? = d_in
     for var depth: u32 = 0; d != &null && depth < 64; ++depth {
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
@@ -1530,9 +1533,9 @@ pub fn plan_under_duck(d_in: unsafe *Decl) -> bool {
 /// Sema's `destructive` answer for record `d` (ClassDecl::destructive), the
 /// one the emitter reads: No for anything that is not a Kairo class and for
 /// a class whose facts were never computed.
-pub fn plan_dm_fact(d: unsafe *Decl) -> Declarations::DestructiveFact {
-    var unsafe *r = Speller::rep(d)
-    var unsafe *c = dyn_cast<Declarations::ClassDecl>(r)
+pub fn plan_dm_fact(d: *Decl?) -> Declarations::DestructiveFact {
+    var *r? = Speller::rep(d)
+    var *c? = dyn_cast_if_present<Declarations::ClassDecl>(r)
     if c == &null || DeclFacts::decl_is_imported(r) {
         return Declarations::DestructiveFact::No
     }

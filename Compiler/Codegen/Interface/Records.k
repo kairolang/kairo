@@ -39,6 +39,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -76,7 +77,7 @@ import Token::TokenKind::TokenKind
 extend InterfaceEmitter {
     /// # Tier 0
 
-    priv fn _fwd_decl(self, d: unsafe *Decl) {
+    priv fn _fwd_decl(self, d: *Decl) {
         var s = self._spell->record_head(d)
         match d->kind {
             case DeclKind::ClassDecl {
@@ -86,7 +87,7 @@ extend InterfaceEmitter {
             } case DeclKind::UnionDecl {
                 s += "union "
             } case DeclKind::EnumDecl {
-                var unsafe *en = cast<Declarations::EnumDecl>(d)
+                var *en = cast<Declarations::EnumDecl>(d)
                 // An ADT is written as a record (_adt_def), so it is declared
                 // as one.
                 if self._plan->adt_record(d) != d {
@@ -155,15 +156,20 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._vp_declared.push(f->decl)
-            var unsafe *fd = f->decl
-            self._wrapped(fd, fn () { self._fwd_decl(fd) })
+            self._vp_declared.push(unwrap!(f->decl))
+            var *fd? = f->decl
+            self._wrapped(
+                fd,
+                fn () {
+                    self._fwd_decl(unwrap!(fd))
+                },
+            )
         }
     }
 
     /// One of `d`'s value-parameter classes is defined by tier 1 at or
     /// after entry `at`: not yet written.
-    priv fn _vp_class_pending(self, d: unsafe *Decl, at: usize) -> bool {
+    priv fn _vp_class_pending(self, d: *Decl?, at: usize) -> bool {
         for var j: usize = at; j < self._plan->entries.size(); ++j {
             var *e = &self._plan->entries[j]
             if e->tier != PlanTier::Definitions {
@@ -186,7 +192,7 @@ extend InterfaceEmitter {
     /// record (EmitIR emits every body of its program). A header or an
     /// include carries only the inline and template ones, and a record of
     /// another file is defined in that file's TU.
-    priv fn _defines_methods(self, d: unsafe *Decl) -> bool {
+    priv fn _defines_methods(self, d: *Decl) -> bool {
         if self._plan->mode() != PlanMode::Preamble {
             return false
         }
@@ -194,7 +200,7 @@ extend InterfaceEmitter {
         return Speller::fid_of(d) == self._plan->home()
     }
 
-    priv fn _fwd_at(self, d: unsafe *Decl) -> SourceRange {
+    priv fn _fwd_at(self, d: *Decl) -> SourceRange {
         if !d->range.is_valid() {
             return self._at(d)
         }
@@ -202,7 +208,7 @@ extend InterfaceEmitter {
         return SourceRange::from_bounds(d->range.start, 1)
     }
 
-    prot fn _enum_underlying(self, en: unsafe *Declarations::EnumDecl) -> string {
+    prot fn _enum_underlying(self, en: *Declarations::EnumDecl) -> string {
         if en->underlying != &null {
             return self._spell->_type(en->underlying)
         }
@@ -212,7 +218,7 @@ extend InterfaceEmitter {
 
     /// # Tier 1
 
-    prot fn _type_def(self, d: unsafe *Decl) {
+    prot fn _type_def(self, d: *Decl) {
         match d->kind {
             case DeclKind::ClassDecl {
                 self._record_def(d, "class")
@@ -239,7 +245,7 @@ extend InterfaceEmitter {
     /// leaf: qualified, a nested type of a class template would need the
     /// template's arguments, and inside the body the injected class name
     /// already supplies them. A nested record's definition passes itself.
-    priv fn _record_def(self, d: unsafe *Decl, const kw: string) {
+    priv fn _record_def(self, d: *Decl, const kw: string) {
         var at       = self._at(d)
         var is_class = d->kind == DeclKind::ClassDecl
         var is_union = d->kind == DeclKind::UnionDecl
@@ -264,7 +270,7 @@ extend InterfaceEmitter {
         s += name
 
         if is_class {
-            var unsafe *n = cast<Declarations::ClassDecl>(d)
+            var *n = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < n->derives_list.size(); ++i {
                 var unsafe *e = n->derives_list.get(i)
                 if e == &null {
@@ -342,7 +348,7 @@ extend InterfaceEmitter {
         var *dc? = Speller::dc_of(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *nd = *dc->dc_decls.get(i)
+                var *nd = *dc->dc_decls.get(i)
                 if nd == &null {
                     continue
                 }
@@ -368,7 +374,7 @@ extend InterfaceEmitter {
                 // its representative is the definition: emit it at the link
                 // that IS the representative, once. Every other link would
                 // define it again (clang: "redefinition of 'Cell'").
-                var unsafe *rep = Speller::rep(nd)
+                var *rep? = Speller::rep(nd)
                 if rep != nd && DeclFacts::decl_ffi_tag_target(nd) == &null {
                     continue
                 }
@@ -380,7 +386,7 @@ extend InterfaceEmitter {
                     at,
                 )
 
-                self._type_def(rep)
+                self._type_def(unwrap!(rep))
             }
 
             // Member aliases, in declaration order, before any field or
@@ -392,12 +398,12 @@ extend InterfaceEmitter {
             // can only refer to what the record itself can name, and Kairo
             // does not let it name a later field, so hoisting is safe.
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *nd = *dc->dc_decls.get(i)
+                var *nd = *dc->dc_decls.get(i)
                 if nd == &null || !isa<Declarations::TypeAliasDecl>(nd) {
                     continue
                 }
 
-                var unsafe *ta = cast<Declarations::TypeAliasDecl>(nd)
+                var *ta = cast<Declarations::TypeAliasDecl>(nd)
                 if ta->aliased == &null {
                     continue
                 }
@@ -430,14 +436,14 @@ extend InterfaceEmitter {
         var payload = isa<Declarations::StructDecl>(d)
             && cast<Declarations::StructDecl>(d)->is_adt_payload
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null {
                 continue
             }
 
             cur_access = self._access(
                 cur_access,
-                self._cxx_vis(unsafe (f as unsafe *Decl)),
+                self._cxx_vis(unsafe (f as *Decl)),
                 is_class,
                 at,
             )
@@ -450,7 +456,7 @@ extend InterfaceEmitter {
 
             var fs = ""
             // `@align(N)` on the field: GNU `aligned` leads its declaration.
-            fs += AttrFacts::decl_align_attr(unsafe (f as unsafe *Decl))
+            fs += AttrFacts::decl_align_attr(unsafe (f as *Decl))
             if f->is_static() {
                 fs += "static "
             }
@@ -468,14 +474,14 @@ extend InterfaceEmitter {
             if f->is_const() || f->is_eval() {
                 fs += self._spell->const_decl(
                     f->type_,
-                    self._spell->leaf(unsafe (f as unsafe *Decl)),
+                    self._spell->leaf(unsafe (f as *Decl)),
                     &null,
                     d,
                 )
             } else {
                 fs += self._spell->decl(
                     f->type_,
-                    self._spell->leaf(unsafe (f as unsafe *Decl)),
+                    self._spell->leaf(unsafe (f as *Decl)),
                     &null,
                     d,
                 )
@@ -506,15 +512,14 @@ extend InterfaceEmitter {
         // Two passes: an explicit specialization is declared after every
         // primary it may specialize, wherever it was written.
         for var k: usize = 0; k < methods.size() * 2; ++k {
-            var unsafe *m = methods[k % methods.size()]
-            if m == &null
-                || Speller::is_fn_spec(unsafe (m as unsafe *Decl)) != (k >= methods.size()) {
+            var *m = methods[k % methods.size()]
+            if m == &null || Speller::is_fn_spec(unsafe (m as *Decl)) != (k >= methods.size()) {
                 continue
             }
 
             cur_access = self._access(
                 cur_access,
-                self._cxx_vis(unsafe (m as unsafe *Decl)),
+                self._cxx_vis(unsafe (m as *Decl)),
                 false,
                 at,
             )
@@ -530,12 +535,12 @@ extend InterfaceEmitter {
             // Only where this stream writes the definition: a class another
             // TU defines, or a header's, keeps the name for the declaration,
             // which is all the C++ that includes it sees.
-            var mat = self._at(unsafe (m as unsafe *Decl))
+            var mat = self._at(unsafe (m as *Decl))
             if m->has_body()
                 && m->body_kind == Declarations::FnBodyKind::Block
                 && m->ci_split == 0
                 && (self._is_ctor(m, d) || self._defines_methods(d)) {
-                mat = self._fwd_at(unsafe (m as unsafe *Decl))
+                mat = self._fwd_at(unsafe (m as *Decl))
             }
 
             self._cg->sink->spell(mat, self._method_decl(m, d))
@@ -564,7 +569,7 @@ extend InterfaceEmitter {
         // (_split_ctor_decls). Private: only the public constructor calls
         // them.
         for var i: usize = 0; i < methods.size(); ++i {
-            var unsafe *m = methods[i]
+            var *m = methods[i]
             if m == &null || m->ci_split == 0 {
                 continue
             }
@@ -620,7 +625,7 @@ extend InterfaceEmitter {
     /// constant pair rather than a struct, so no helper type has to be
     /// declared ahead of the class, and every override has the same return
     /// type. Defined in the class: it is the same text in every TU.
-    priv fn _layout_virtual(self, d: unsafe *Decl, at: SourceRange) {
+    priv fn _layout_virtual(self, d: *Decl, at: SourceRange) {
         var sz = "decltype(sizeof(0))"
         var me = self._spell->leaf(d)
         var ov = if (Speller::layout_overrides(d)) => (" override") else => ""
@@ -642,15 +647,12 @@ extend InterfaceEmitter {
     /// Constructors, the destructor and compiler-made members are never
     /// brought in (constructors are not inherited, and a made member's name
     /// is its own class's).
-    priv fn _base_usings(self,
-                         d:      unsafe *Declarations::ClassDecl,
-                         cur_in: u8,
-                         at:     SourceRange) -> u8 {
+    priv fn _base_usings(self, d: *Declarations::ClassDecl, cur_in: u8, at: SourceRange) -> u8 {
         var cur  = cur_in
-        var own  = self._spell->leaf(unsafe (d as unsafe *Decl))
+        var own  = self._spell->leaf(unsafe (d as *Decl))
         var done = llvm::SmallVector<string, 32>()
         for var i: usize = 0; i < d->methods.size(); ++i {
-            var unsafe *m = d->methods[i]
+            var *m = d->methods[i]
             if m == &null || m->is_implicit {
                 continue
             }
@@ -679,13 +681,13 @@ extend InterfaceEmitter {
                     continue
                 }
 
-                var seen: [unsafe *Decl]
+                var seen: [*Decl]
                 var found = self._base_method_named(
                     self._edge_decl(e),
                     nm,
                     unsafe &seen,
                     0,
-                    Speller::fid_of(unsafe (d as unsafe *Decl)),
+                    Speller::fid_of(unsafe (d as *Decl)),
                 )
 
                 if found == 0 || found == 255 {
@@ -726,27 +728,20 @@ extend InterfaceEmitter {
     /// the edge. Members of B's own bases are reached only through B's public
     /// edges. One using takes a whole overload set at one level, the
     /// narrowest of the edge's and the members' own.
-    priv fn _edge_narrowing(self,
-                            d:      unsafe *Declarations::ClassDecl,
-                            cur_in: u8,
-                            at:     SourceRange) -> u8 {
-        var        cur            = cur_in
-        var unsafe *dd            = unsafe (d as unsafe *Decl)
-        var        fid            = Speller::fid_of(dd)
-        var        mine: [string]
+    priv fn _edge_narrowing(self, d: *Declarations::ClassDecl, cur_in: u8, at: SourceRange) -> u8 {
+        var cur            = cur_in
+        var *dd            = unsafe (d as *Decl)
+        var fid            = Speller::fid_of(dd)
+        var mine: [string]
         for var i: usize = 0; i < d->fields.size(); ++i {
             if d->fields[i] != &null {
-                mine.push(
-                    self._spell->leaf(unsafe (d->fields[i] as unsafe *Decl)),
-                )
+                mine.push(self._spell->leaf(unsafe (d->fields[i] as *Decl)))
             }
         }
 
         for var i: usize = 0; i < d->methods.size(); ++i {
             if d->methods[i] != &null {
-                mine.push(
-                    self._spell->leaf(unsafe (d->methods[i] as unsafe *Decl)),
-                )
+                mine.push(self._spell->leaf(unsafe (d->methods[i] as *Decl)))
             }
         }
 
@@ -763,7 +758,7 @@ extend InterfaceEmitter {
 
             var names: [string]
             var acc:   [u8]
-            var seen:  [unsafe *Decl]
+            var seen:  [*Decl]
             self._edge_names(
                 self._edge_decl(e),
                 fid,
@@ -811,11 +806,11 @@ extend InterfaceEmitter {
     /// each name once, with the narrowest C++ access of its members, or 255
     /// when one of them is private to another file.
     priv fn _edge_names(self,
-                        b:     unsafe *Decl,
+                        b:     *Decl?,
                         fid:   u32,
                         names: unsafe *[string],
                         acc:   unsafe *[u8],
-                        seen:  unsafe *[unsafe *Decl],
+                        seen:  unsafe *[*Decl],
                         depth: u32) {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {
             return
@@ -828,12 +823,12 @@ extend InterfaceEmitter {
         }
 
         seen->push(b)
-        var unsafe *cd     = cast<Declarations::ClassDecl>(b)
-        var        own     = self._spell->leaf(b)
-        var        members = llvm::SmallVector<unsafe *Decl, 8>()
+        var *cd     = cast<Declarations::ClassDecl>(b)
+        var own     = self._spell->leaf(b)
+        var members = llvm::SmallVector<*Decl, 8>()
         for var i: usize = 0; i < cd->fields.size(); ++i {
             if cd->fields[i] != &null {
-                members.push_back(unsafe (cd->fields[i] as unsafe *Decl))
+                members.push_back(unsafe (cd->fields[i] as *Decl))
             }
         }
 
@@ -844,12 +839,12 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < members.size(); ++i {
-            var unsafe *m = members[i]
+            var *m = members[i]
             if m->is_implicit {
                 continue
             }
 
-            var unsafe *fd = dyn_cast<Declarations::FieldDecl>(m)
+            var *fd? = dyn_cast<Declarations::FieldDecl>(m)
             if fd != &null && fd->is_anonymous_union {
                 continue
             }
@@ -907,7 +902,7 @@ extend InterfaceEmitter {
 
     /// The record a base edge names, as the pattern whose members are
     /// declared (an implicit instance's own list may still be empty).
-    priv fn _edge_decl(self, e: unsafe *Declarations::InheritEdge) -> unsafe *Decl {
+    priv fn _edge_decl(self, e: unsafe *Declarations::InheritEdge) -> *Decl? {
         if e->base == &null || e->base->canonical == &null {
             return &null
         }
@@ -938,9 +933,9 @@ extend InterfaceEmitter {
     /// one the deriving class cannot name (private, in another file, so
     /// not befriended), and a using naming it is clang's access error.
     priv fn _base_method_named(self,
-                               b:        unsafe *Decl,
+                               b:        *Decl?,
                                const nm: string,
-                               seen:     unsafe *[unsafe *Decl],
+                               seen:     unsafe *[*Decl],
                                depth:    u32,
                                fid:      u32) -> u8 {
         if b == &null || depth > 64 || !isa<Declarations::ClassDecl>(b) {
@@ -954,10 +949,10 @@ extend InterfaceEmitter {
         }
 
         seen->push(b)
-        var unsafe *cd     = cast<Declarations::ClassDecl>(b)
-        var        hit: u8 = 0
+        var *cd     = cast<Declarations::ClassDecl>(b)
+        var hit: u8 = 0
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || m->is_implicit {
                 continue
             }
@@ -1015,12 +1010,12 @@ extend InterfaceEmitter {
     /// scopes, its functions, the witnesses of what it declares it
     /// implements, and `main`. That is C++'s spelling of Kairo's `priv`:
     /// the class and every function of its file.
-    prot fn _friends(self, d: unsafe *Decl) {
+    prot fn _friends(self, d: *Decl) {
         var fs: [unsafe *ExtScope]
         self._plan->friend_scopes_of(d, &fs)
         for var i: usize = 0; i < fs.size(); ++i {
             self._cg->sink->spell(
-                self._at(unsafe (fs[i]->anchor as unsafe *Decl)),
+                self._at(unsafe (fs[i]->anchor as *Decl?)),
                 "friend struct " + self._scope_qual(fs[i]) + ";",
             )
         }
@@ -1040,8 +1035,8 @@ extend InterfaceEmitter {
 
         var at = self._at(d)
         for var i: usize = 0; i < ff.records.size(); ++i {
-            var unsafe *r = ff.records[i]
-            var        q  = self._spell->qual_name(r)
+            var *r = ff.records[i]
+            var q  = self._spell->qual_name(r)
             if Speller::template_params(r).size() == 0 {
                 // The friend-type form: no class-key to disagree with the
                 // definition's (a mismatch is in the mangling on MSVC).
@@ -1067,7 +1062,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < ff.fns.size(); ++i {
-            self._spell->rename_tparams = unsafe (ff.fns[i] as unsafe *Decl)
+            self._spell->rename_tparams = ff.fns[i]
             var ft = self._friend_fn_text(ff.fns[i], (ff.far[i] != 0))
             // A generator's push form is a second function written from the
             // same body, so it reaches what the generator reaches.
@@ -1080,9 +1075,9 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < ff.ifaces.size(); ++i {
-            var unsafe *iface = ff.ifaces[i]
-            var h   = "template <class " + LowerTargets::friend_tparam(0)
-            var gps = DeclFacts::decl_generic_params(iface)
+            var *iface = ff.ifaces[i]
+            var h      = "template <class " + LowerTargets::friend_tparam(0)
+            var gps    = DeclFacts::decl_generic_params(iface)
             for var k: usize = 0; k < gps.size(); ++k {
                 h += ", class " + LowerTargets::friend_tparam(k + 1)
             }
@@ -1112,21 +1107,17 @@ extend InterfaceEmitter {
     /// when `qualified`. The parentheses keep a return type that ends in a
     /// name (`::builtin::Null<long>`, `decltype(sizeof(0))`) from lexing
     /// together with `::ns::f` as one nested-name-specifier.
-    priv fn _friend_declarator(self,
-                               f:         unsafe *Declarations::FunctionDecl,
-                               qualified: bool) -> string {
+    priv fn _friend_declarator(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
         if !qualified {
             return self._fn_name(f)
         }
 
-        return "(" + self._spell->qual_name(unsafe (f as unsafe *Decl)) + ")"
+        return "(" + self._spell->qual_name(unsafe (f as *Decl)) + ")"
     }
 
     /// The push form of generator `f` as a friend (_friend_fn_text).
-    priv fn _push_friend_text(self,
-                              f:         unsafe *Declarations::FunctionDecl,
-                              qualified: bool) -> string {
-        var s = self._spell->template_head(unsafe (f as unsafe *Decl)) + "friend bool "
+    priv fn _push_friend_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
+        var s = self._spell->template_head(unsafe (f as *Decl)) + "friend bool "
         s += self._friend_declarator(f, qualified)
         var ps = self._params(f, false, &null)
         if ps.size() > 0 {
@@ -1144,10 +1135,8 @@ extend InterfaceEmitter {
     /// the record's namespace, which file_friends made sure is its own;
     /// `qualified`, it names one declared ahead of the record
     /// (EmitPlan::friend_early).
-    priv fn _friend_fn_text(self,
-                            f:         unsafe *Declarations::FunctionDecl,
-                            qualified: bool) -> string {
-        var s = self._spell->template_head(unsafe (f as unsafe *Decl))
+    priv fn _friend_fn_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
+        var s = self._spell->template_head(unsafe (f as *Decl))
         s += "friend "
         // The calling convention is no attribute in that sense: it is part
         // of the function's type, so every redeclaration must repeat it.
@@ -1177,9 +1166,7 @@ extend InterfaceEmitter {
     /// `int ::main(int argc, ...) noexcept;` (`qualified`) or the global
     /// declaration `int main(...) noexcept;` the friend line needs before
     /// it: the definition's own head (EmitIR::_free_fn).
-    priv fn _main_decl_text(self,
-                            f:         unsafe *Declarations::FunctionDecl,
-                            qualified: bool) -> string {
+    priv fn _main_decl_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
         var s = if (qualified) => ("int ::" + entry_point_name() + "(")
                 else => "int " + entry_point_name() + "("
         s += self._params(f, false, &null)
@@ -1193,7 +1180,7 @@ extend InterfaceEmitter {
 
     /// The transfers ClassLifecycle chose for a record that writes a
     /// destructor and no transfer constructor; None for anything else.
-    prot fn _implicit_transfer_of(self, d: unsafe *Decl) -> Declarations::ImplicitTransfer {
+    prot fn _implicit_transfer_of(self, d: *Decl) -> Declarations::ImplicitTransfer {
         if isa<Declarations::ClassDecl>(d) {
             return cast<Declarations::ClassDecl>(d)->implicit_transfer
         }
@@ -1207,19 +1194,19 @@ extend InterfaceEmitter {
 
     /// The derived `op =` slots ClassLifecycle wrote on a record; Implicit
     /// and null for anything else.
-    prot fn _assign_form_of(self, d: unsafe *Decl) -> Declarations::AssignForm {
-        if isa<Declarations::ClassDecl>(d) {
-            return cast<Declarations::ClassDecl>(d)->assign_form
+    prot fn _assign_form_of(self, d: *Decl?) -> Declarations::AssignForm {
+        if isa_and_present<Declarations::ClassDecl>(d) {
+            return cast<Declarations::ClassDecl>(unwrap!(d))->assign_form
         }
 
-        if isa<Declarations::StructDecl>(d) {
-            return cast<Declarations::StructDecl>(d)->assign_form
+        if isa_and_present<Declarations::StructDecl>(d) {
+            return cast<Declarations::StructDecl>(unwrap!(d))->assign_form
         }
 
         return Declarations::AssignForm::Implicit
     }
 
-    prot fn _assign_from_of(self, d: unsafe *Decl) -> unsafe *Declarations::FunctionDecl {
+    prot fn _assign_from_of(self, d: *Decl) -> *Declarations::FunctionDecl? {
         if isa<Declarations::ClassDecl>(d) {
             return cast<Declarations::ClassDecl>(d)->assign_from
         }
@@ -1237,7 +1224,7 @@ extend InterfaceEmitter {
     /// explicitly instantiated, so each is checked, as a function's are by
     /// its body's asserts (EmitIR::_body). An ADT enum's go in the record it
     /// is written as (_adt_def).
-    prot fn _body_predicate_asserts(self, d: unsafe *Decl) {
+    prot fn _body_predicate_asserts(self, d: *Decl) {
         var bps = self._spell->body_predicates(d)
         if bps.size() == 0 {
             return
@@ -1262,7 +1249,7 @@ extend InterfaceEmitter {
     /// # The destructive-move trait
 
     /// Sema's `destructive` answer for a record body (plan_dm_fact).
-    prot fn _dm_fact(self, d: unsafe *Decl) -> Declarations::DestructiveFact {
+    prot fn _dm_fact(self, d: *Decl?) -> Declarations::DestructiveFact {
         return plan_dm_fact(d)
     }
 
@@ -1271,7 +1258,7 @@ extend InterfaceEmitter {
     /// specialization is written at global scope, and a class nested in a
     /// generic or specialized record is a member of a template, which no
     /// specialization's pattern can deduce. Those keep the primary's false.
-    priv fn _dm_nameable(self, d: unsafe *Decl) -> bool {
+    priv fn _dm_nameable(self, d: *Decl) -> bool {
         if !isa<Declarations::ClassDecl>(d) || DeclFacts::decl_is_imported(d) {
             return false
         }
@@ -1282,7 +1269,7 @@ extend InterfaceEmitter {
 
         var *dc? = d->semantic_dc
         while dc != &null && dc->is_type_scope() {
-            var unsafe *o = dc->dc_owner
+            var *o? = dc->dc_owner
             if o == &null
                 || DeclFacts::decl_generic_params(o).size() > 0
                 || Speller::is_record_spec(o) {
@@ -1299,7 +1286,7 @@ extend InterfaceEmitter {
     /// a specialization of the trait cannot mirror: every body of it then
     /// answers through its own member, and the primary's specialization
     /// calls the member of whichever body C++ selected.
-    priv fn _dm_by_member(self, d: unsafe *Decl) -> bool {
+    priv fn _dm_by_member(self, d: *Decl?) -> bool {
         return DeclFacts::decl_generic_params(d).size() > 0 && self._spec_tag(d) >= 0
     }
 
@@ -1310,8 +1297,8 @@ extend InterfaceEmitter {
     /// destructive), over C++'s view of the same parts: MOVE, a non-trivial
     /// destructor, not polymorphic, destructible, and every base and
     /// by-value field trivially destroyed or destructive itself.
-    prot fn _dm_member_value(self, d: unsafe *Decl) -> string {
-        if !self._dm_nameable(d) || DeclFacts::decl_generic_params(d).size() == 0 {
+    prot fn _dm_member_value(self, d: *Decl?) -> string {
+        if !self._dm_nameable(unwrap!(d)) || DeclFacts::decl_generic_params(d).size() == 0 {
             return ""
         }
 
@@ -1331,7 +1318,7 @@ extend InterfaceEmitter {
         var dm = "::" + LowerTargets::dm_trait()
         var r  = self._spell->leaf(d)
         var s = "!__is_constructible(" + r + ", const " + r + "&) && __is_constructible(" + r + ", " + r + "&&) && !__is_trivially_destructible(" + r + ") && !__is_polymorphic(" + r + ") && __is_destructible(" + r + ")"
-        var unsafe *n = cast<Declarations::ClassDecl>(d)
+        var *n = cast<Declarations::ClassDecl>(unwrap!(d))
         for var i: usize = 0; i < n->derives_list.size(); ++i {
             var unsafe *e = n->derives_list.get(i)
             if e == &null {
@@ -1344,7 +1331,7 @@ extend InterfaceEmitter {
 
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f = fields[i]
+            var *f = fields[i]
             if f == &null || f->is_static() {
                 continue
             }
@@ -1354,7 +1341,7 @@ extend InterfaceEmitter {
                 return "false"
             }
 
-            var ft = "decltype(" + self._spell->leaf(unsafe (f as unsafe *Decl)) + ")"
+            var ft = "decltype(" + self._spell->leaf(unsafe (f as *Decl)) + ")"
             s += " && (__is_trivially_destructible(" + ft + ") || " + dm + "<__remove_cv(" + ft + ")>)"
         }
 
@@ -1366,7 +1353,7 @@ extend InterfaceEmitter {
     /// static member function, because a static data member's initializer
     /// is not a complete-class context and a field's type cannot always be
     /// spelled outside the class.
-    priv fn _dm_member(self, d: unsafe *Decl, cur_access: u8, at: SourceRange) -> u8 {
+    priv fn _dm_member(self, d: *Decl, cur_access: u8, at: SourceRange) -> u8 {
         var v = self._dm_member_value(d)
         if v.size() == 0 {
             return cur_access
@@ -1383,7 +1370,7 @@ extend InterfaceEmitter {
 
     /// `<T, Ts...>` for a primary, `<T*>` for a partial specialization: the
     /// arguments the trait's specialization names the body at.
-    priv fn _dm_args(self, d: unsafe *Decl) -> string {
+    priv fn _dm_args(self, d: *Decl?) -> string {
         if Speller::is_record_spec(d) {
             return self._spell->spec_suffix(d)
         }
@@ -1412,7 +1399,7 @@ extend InterfaceEmitter {
     /// yet (`class Node { var kids: Stack<Node> }`: `Stack<Node>::put`
     /// takes a `::__kairo_param<Node>`), and a specialization after that
     /// use is ill-formed.
-    priv fn _dm_ahead(self, d: unsafe *Decl) -> bool {
+    priv fn _dm_ahead(self, d: *Decl) -> bool {
         if !self._dm_nameable(d)
             || DeclFacts::decl_generic_params(d).size() > 0
             || Speller::is_record_spec(d) {
@@ -1428,8 +1415,8 @@ extend InterfaceEmitter {
 
     /// The trait's specialization for a class _dm_ahead names, after a
     /// declaration of the class.
-    priv fn _dm_spec_ahead(self, d: unsafe *Decl) {
-        if !self._dm_ahead(d) {
+    priv fn _dm_spec_ahead(self, d: *Decl?) {
+        if !self._dm_ahead(unwrap!(d)) {
             return
         }
 
@@ -1469,11 +1456,11 @@ extend InterfaceEmitter {
     /// member's answer for a body that has one; false for a partial or
     /// explicit specialization that is not, so a specialization of its
     /// primary does not answer for it.
-    priv fn _dm_specs(self, d: unsafe *Decl) {
+    priv fn _dm_specs(self, d: *Decl?) {
         var *dc? = Speller::dc_of(d)
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *nd = *dc->dc_decls.get(i)
+                var *nd = *dc->dc_decls.get(i)
                 if nd == &null || !isa<Declarations::ClassDecl>(nd) || Speller::rep(nd) != nd {
                     continue
                 }
@@ -1482,7 +1469,7 @@ extend InterfaceEmitter {
             }
         }
 
-        if !self._dm_nameable(d) {
+        if !self._dm_nameable(unwrap!(d)) {
             return
         }
 
@@ -1498,7 +1485,7 @@ extend InterfaceEmitter {
 
         // A `@relocatable` record keeps the by-value form as a parameter
         // (`::__kairo_vf`), said beside the trait and as early.
-        if AttrFacts::is_relocatable(d) && !self._dm_ahead(d) && (gen || !spec) {
+        if AttrFacts::is_relocatable(d) && !self._dm_ahead(unwrap!(d)) && (gen || !spec) {
             self._cg->sink->spell(
                 self._at(d),
                 (if (gen) => (self._spell->record_head(d))
@@ -1514,7 +1501,7 @@ extend InterfaceEmitter {
 
             if fact == Declarations::DestructiveFact::Yes {
                 // Written ahead of the definitions (_dm_spec_ahead).
-                if self._dm_ahead(d) {
+                if self._dm_ahead(unwrap!(d)) {
                     return
                 }
 
@@ -1569,7 +1556,7 @@ extend InterfaceEmitter {
         return false
     }
 
-    priv fn _dm_any(self, d: unsafe *Decl) -> bool {
+    priv fn _dm_any(self, d: *Decl?) -> bool {
         if d == &null || !isa<Declarations::ClassDecl>(d) {
             return false
         }
@@ -1586,7 +1573,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *nd = *dc->dc_decls.get(i)
+            var *nd = *dc->dc_decls.get(i)
             if nd != &null && Speller::rep(nd) == nd && self._dm_any(nd) {
                 return true
             }

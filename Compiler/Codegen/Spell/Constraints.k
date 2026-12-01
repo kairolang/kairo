@@ -38,6 +38,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -79,7 +80,7 @@ extend Speller {
     }
 
     /// `::ns::I_witness`: the class template a bound call goes through.
-    fn witness_name(self, iface: unsafe *Decl) -> string {
+    fn witness_name(self, iface: *Decl?) -> string {
         return self._iface_qual(iface) + LowerTargets::witness_suffix()
     }
 
@@ -89,8 +90,8 @@ extend Speller {
     /// Kairo file's own pieces, under the header's module namespace, which
     /// a kcc header layout of the file does not contain ("no member
     /// named 'my_code' in the global namespace").
-    fn concept_name(self, iface: unsafe *Decl) -> string {
-        var unsafe *r = Speller::rep(iface)
+    fn concept_name(self, iface: *Decl?) -> string {
+        var *r? = Speller::rep(iface)
         if DeclFacts::decl_is_imported(r) {
             return DeclFacts::decl_cxx_spelling(r)
         }
@@ -101,11 +102,11 @@ extend Speller {
     /// `::ns::I`, the prefix both names share. An interface nested in a
     /// type would put its witness inside a class, where a specialization
     /// cannot be declared; none reaches here yet.
-    priv fn _iface_qual(self, iface: unsafe *Decl) -> string {
-        var unsafe *r = Speller::rep(iface)
+    priv fn _iface_qual(self, iface: *Decl?) -> string {
+        var *r? = Speller::rep(iface)
         if self.owner_types(r).size() > 0 {
             self._ice(
-                r->range,
+                unwrap!(r)->range,
                 "CXXSpell: a witness for an interface nested in a type; no naming rule for it yet",
             )
         }
@@ -131,7 +132,7 @@ extend Speller {
     fn assoc_spelling(self,
                       a:     unsafe *AssocType,
                       subst: *InstanceEntry? = null,
-                      scope: unsafe *Decl = &null) -> string {
+                      scope: *Decl? = null) -> string {
         var leaf = self.leaf(a->assoc)
         // A generic associated type is the witness's member alias template
         // (`template <class K> using Map = ...`), named with its arguments.
@@ -151,7 +152,7 @@ extend Speller {
 
         var unsafe *b = canon_unqual(a->base)
         if isa<RecordType>(b)
-            && isa<Declarations::InterfaceDecl>(
+            && isa_and_present<Declarations::InterfaceDecl>(
                 Speller::rep(
                     DeclFacts::decl_pattern(
                         Speller::rep(cast<RecordType>(b)->decl),
@@ -200,7 +201,7 @@ extend Speller {
             return ""
         }
 
-        var unsafe *idecl = Speller::rep(
+        var *idecl? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(ic)->decl)),
         )
 
@@ -220,14 +221,14 @@ extend Speller {
             return &null
         }
 
-        var unsafe *want = Speller::rep(a->assoc)
+        var *want? = Speller::rep(a->assoc)
         for var i: usize = 0; i < base->bounds.size(); ++i {
             var unsafe *bt = canon_unqual(base->bounds[i])
             if bt == &null || !isa<RecordType>(bt) {
                 continue
             }
 
-            var unsafe *idecl = dyn_cast<Declarations::InterfaceDecl>(
+            var *idecl? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                 Speller::rep(
                     DeclFacts::decl_pattern(
                         Speller::rep(cast<RecordType>(bt)->decl),
@@ -262,7 +263,7 @@ extend Speller {
             unsafe &cs,
         )
 
-        var unsafe *want = Speller::rep(a->assoc)
+        var *want? = Speller::rep(a->assoc)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c   = cs[i]
             var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
@@ -270,7 +271,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 id->resolved_decl,
             )
 
@@ -287,7 +288,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *idecl = dyn_cast<Declarations::InterfaceDecl>(
+            var *idecl? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                 Speller::rep(
                     DeclFacts::decl_pattern(
                         Speller::rep(cast<RecordType>(bt)->decl),
@@ -333,13 +334,13 @@ extend Speller {
             return v
         }
 
-        var unsafe *r = cast<RecordType>(c)
-        var unsafe *d = r->decl
+        var unsafe *r  = cast<RecordType>(c)
+        var        *d? = r->decl
         if DeclFacts::decl_is_instance(d) {
             var *e? = self._cg->instances->entry_of(d)
             if e == &null {
                 self._ice(
-                    d->range,
+                    unwrap!(d)->range,
                     "CXXSpell: interface instance with no registry entry",
                 )
             }
@@ -368,17 +369,17 @@ extend Speller {
     /// out-of-line member's owner head) comes through template_head, so
     /// the heads agree, as [temp.over.link] and the mangled constraint need.
     /// Concepts are tier 0 (EmitPlan), ahead of every head that names one.
-    fn requires_clause(self, d: unsafe *Decl) -> string {
+    fn requires_clause(self, d: *Decl?) -> string {
         var tps = Speller::template_params(d)
         if tps.size() == 0 {
             return ""
         }
 
-        var        cs: [*ConstraintExpr]
-        var unsafe *x                    = DeclFacts::decl_extension_of(d)
+        var cs: [*ConstraintExpr]
+        var *x?                   = DeclFacts::decl_extension_of(d)
         if x != &null {
             Speller::impl_bounds(
-                DeclFacts::decl_requires_clause(unsafe (x as unsafe *Decl)),
+                DeclFacts::decl_requires_clause(unsafe (x as *Decl)),
                 unsafe &cs,
             )
         }
@@ -400,7 +401,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *gp = Speller::_bound_param(c)
+            var *gp? = Speller::_bound_param(c)
             if gp == &null {
                 continue
             }
@@ -426,13 +427,13 @@ extend Speller {
                 continue
             }
 
-            var unsafe *idecl = Speller::rep(
+            var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
                     Speller::rep(cast<RecordType>(rhs)->decl),
                 ),
             )
 
-            if !isa<Declarations::InterfaceDecl>(idecl) {
+            if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
                 continue
             }
 
@@ -462,10 +463,10 @@ extend Speller {
         // function's predicates are its body's static_asserts (EmitIR::_body).
         // An enum's are its ADT record's: the record is written under
         // the enum's own head (InterfaceEmitter::_adt_def).
-        if isa<Declarations::ClassDecl>(d)
-            || isa<Declarations::StructDecl>(d)
-            || isa<Declarations::UnionDecl>(d)
-            || isa<Declarations::EnumDecl>(d) {
+        if isa_and_present<Declarations::ClassDecl>(d)
+            || isa_and_present<Declarations::StructDecl>(d)
+            || isa_and_present<Declarations::UnionDecl>(d)
+            || isa_and_present<Declarations::EnumDecl>(d) {
             var vps: [*Expr]
             Speller::value_predicates(
                 DeclFacts::decl_requires_clause(d),
@@ -487,13 +488,13 @@ extend Speller {
         // the same clauses Kairo did (`requires T derives B` beside
         // `!(T derives B)` or `T derives C`), so they are two templates rather than
         // one redefined. A record's stay off its head (mixin_bound_asserts).
-        var unsafe *fd = dyn_cast<Declarations::FunctionDecl>(d)
+        var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if fd != &null {
             var ds: [*ConstraintExpr]
             Speller::derives_bounds(fd->requires_clause, unsafe &ds)
             for var i: usize = 0; i < ds.size(); ++i {
-                var unsafe *gp  = Speller::_bound_param(ds[i])
-                var        mine = false
+                var *gp? = Speller::_bound_param(ds[i])
+                var mine = false
                 for var k: usize = 0; k < tps.size(); ++k {
                     if gp != &null && tps[k] == gp {
                         mine = true
@@ -536,16 +537,16 @@ extend Speller {
     /// clause: there it selects, and dropping it would let C++ pick the
     /// partial where Kairo did not. Functions keep theirs (their concept is
     /// in the mangled name, Compiler/Spec/Witnesses.md#the-concept).
-    static fn defers_bounds(d0: unsafe *Decl) -> bool {
+    static fn defers_bounds(d0: *Decl?) -> bool {
         if d0 == &null {
             return false
         }
 
-        var unsafe *d = Speller::rep(d0)
-        if !(isa<Declarations::ClassDecl>(d)
-            || isa<Declarations::StructDecl>(d)
-            || isa<Declarations::UnionDecl>(d)
-            || isa<Declarations::EnumDecl>(d)) {
+        var *d? = Speller::rep(d0)
+        if !(isa_and_present<Declarations::ClassDecl>(d)
+            || isa_and_present<Declarations::StructDecl>(d)
+            || isa_and_present<Declarations::UnionDecl>(d)
+            || isa_and_present<Declarations::EnumDecl>(d)) {
             return false
         }
 
@@ -560,12 +561,12 @@ extend Speller {
     /// `__builtin_dynamic_size` / `_align` read. An imported base is not
     /// looked into: it has no `__kairo_layout()` to override, and the
     /// intrinsic's body refuses a polymorphic T without one.
-    static fn has_virtual_dtor(d0: unsafe *Decl, depth: u32 = 0) -> bool {
+    static fn has_virtual_dtor(d0: *Decl?, depth: u32 = 0) -> bool {
         if d0 == &null || depth > 64 {
             return false
         }
 
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(
             Speller::rep(DeclFacts::decl_pattern(Speller::rep(d0))),
         )
 
@@ -574,7 +575,7 @@ extend Speller {
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null || !m->is_operator || m->op_token.size() == 0 {
                 continue
             }
@@ -655,10 +656,10 @@ extend Speller {
             }
 
             var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
-            var unsafe *gp = if (id != &null) => (dyn_cast<Declarations::GenericParamDecl>(
-                                 id->resolved_decl,
-                             ))
-                             else => &null
+            var *gp? = if (id != &null) => (dyn_cast_if_present<Declarations::GenericParamDecl>(
+                           id->resolved_decl,
+                       ))
+                       else => &null
             if gp == &null || gp->index != g->param_index {
                 continue
             }
@@ -669,7 +670,7 @@ extend Speller {
 
             if r != &null
                 && r->decl != &null
-                && isa<Declarations::ClassDecl>(
+                && isa_and_present<Declarations::ClassDecl>(
                     Speller::rep(DeclFacts::decl_pattern(Speller::rep(r->decl))),
                 ) {
                 return r
@@ -681,12 +682,12 @@ extend Speller {
 
     /// A Kairo base of `d0` has a virtual destructor, so `d0`'s
     /// `__kairo_layout()` overrides that base's and says so.
-    static fn layout_overrides(d0: unsafe *Decl) -> bool {
+    static fn layout_overrides(d0: *Decl?) -> bool {
         if d0 == &null {
             return false
         }
 
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(
             Speller::rep(DeclFacts::decl_pattern(Speller::rep(d0))),
         )
 
@@ -727,14 +728,14 @@ extend Speller {
     /// arguments are complete, so a C++ disagreement with Kairo's check is
     /// still an error there. A pack parameter's bound is not pinned (no one
     /// argument to spell).
-    fn bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> [string] {
+    fn bound_asserts(self, d0: *Decl?, ie: *InstanceEntry?) -> [string] {
         var out: [string]
         if ie == &null || !Speller::defers_bounds(d0) {
             return out
         }
 
-        var unsafe *d                    = Speller::rep(d0)
-        var        cs: [*ConstraintExpr]
+        var *d?                   = Speller::rep(d0)
+        var cs: [*ConstraintExpr]
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), unsafe &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
@@ -742,7 +743,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *gp = Speller::_bound_param(c)
+            var *gp? = Speller::_bound_param(c)
             if gp == &null || gp->is_pack || gp->owner == &null || Speller::rep(gp->owner) != d {
                 continue
             }
@@ -757,13 +758,13 @@ extend Speller {
                 continue
             }
 
-            var unsafe *idecl = Speller::rep(
+            var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
                     Speller::rep(cast<RecordType>(rhs)->decl),
                 ),
             )
 
-            if !isa<Declarations::InterfaceDecl>(idecl) {
+            if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
                 continue
             }
 
@@ -783,8 +784,8 @@ extend Speller {
     /// The `derives` bound of the type parameter class `d` derives (`class
     /// <A derives Base> Hooked derives A`: Base), or null for any other
     /// class.
-    static fn mixin_bound(d0: unsafe *Decl) -> unsafe *Type {
-        var unsafe *d = Speller::rep(d0)
+    static fn mixin_bound(d0: *Decl?) -> unsafe *Type {
+        var *d? = Speller::rep(d0)
         if d == &null || !isa<Declarations::ClassDecl>(d) {
             return &null
         }
@@ -819,8 +820,8 @@ extend Speller {
     /// The `derives` bounds of `d`'s generic parameter `gp`, from its
     /// requires clause (RequiresDesugar moves the inline `<A derives B>`
     /// there), in clause order.
-    static fn derives_bounds_of(d:   unsafe *Decl,
-                                gp:  unsafe *Declarations::GenericParamDecl,
+    static fn derives_bounds_of(d:   *Decl,
+                                gp:  *Declarations::GenericParamDecl,
                                 out: unsafe *[unsafe *Type]) {
         var cs: [*Expr]
         Speller::_conjuncts(DeclFacts::decl_requires_clause(d), unsafe &cs)
@@ -857,9 +858,9 @@ extend Speller {
     /// a class that derives its own type parameter `A` (`class <A derives
     /// B> Hooked derives A`), once per `derives` bound of `A`: the body was
     /// checked against B, so the C++ instance must derive it too.
-    fn mixin_bound_asserts(self, d0: unsafe *Decl, ie: *InstanceEntry?) -> [string] {
-        var        out: [string]
-        var unsafe *d            = Speller::rep(d0)
+    fn mixin_bound_asserts(self, d0: *Decl?, ie: *InstanceEntry?) -> [string] {
+        var out: [string]
+        var *d?           = Speller::rep(d0)
         if ie == &null || d == &null || !isa<Declarations::ClassDecl>(d) {
             return out
         }
@@ -907,13 +908,13 @@ extend Speller {
     /// the argument is complete, so a C++ user making `Holder<Bad>` is told
     /// which bound failed instead of failing inside a witness call.
     /// Empty for anything else, and for a pack's bound (no one argument).
-    fn ctor_bound_asserts(self, f: unsafe *Declarations::FunctionDecl) -> [string] {
+    fn ctor_bound_asserts(self, f: *Declarations::FunctionDecl?) -> [string] {
         var out: [string]
         if f == &null || f->semantic_dc == &null || !unwrap!(f->semantic_dc)->is_type_scope() {
             return out
         }
 
-        var unsafe *d = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
+        var *d? = Speller::rep(unwrap!(f->semantic_dc)->dc_owner)
         if d == &null
             || !Speller::defers_bounds(d)
             || DeclFacts::decl_generic_params(d).size() == 0 {
@@ -928,7 +929,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *gp = Speller::_bound_param(c)
+            var *gp? = Speller::_bound_param(c)
             if gp == &null || gp->is_pack || gp->owner == &null || Speller::rep(gp->owner) != d {
                 continue
             }
@@ -938,13 +939,13 @@ extend Speller {
                 continue
             }
 
-            var unsafe *idecl = Speller::rep(
+            var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
                     Speller::rep(cast<RecordType>(rhs)->decl),
                 ),
             )
 
-            if !isa<Declarations::InterfaceDecl>(idecl) {
+            if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
                 continue
             }
 
@@ -996,7 +997,7 @@ extend Speller {
     /// instance once the items are defined (EmitPlan::_decl_type_items puts
     /// them ahead of the record). Not on a specialization: its clause
     /// selects, and an assert would turn a non-match into an error.
-    fn body_predicates(self, d: unsafe *Decl) -> [*Expr] {
+    fn body_predicates(self, d: *Decl) -> [*Expr] {
         var out: [*Expr]
         if !(isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
@@ -1037,7 +1038,7 @@ extend Speller {
     /// function cannot be constrained), and only when every predicate
     /// spells (_pred_text): the declaration and the out-of-line definition
     /// must carry the same clause, so it is all or none.
-    fn member_requires(self, m: unsafe *Declarations::FunctionDecl, owner: unsafe *Decl) -> string {
+    fn member_requires(self, m: *Declarations::FunctionDecl?, owner: *Decl?) -> string {
         if m == &null || owner == &null || m->requires_clause == &null {
             return ""
         }
@@ -1076,9 +1077,7 @@ extend Speller {
     /// member `m`'s clause whose P is a parameter of `owner`, or "". The
     /// instance that does not meet it has no such member, so its body is
     /// never instantiated there.
-    priv fn _owner_impl_conjuncts(self,
-                                  m:     unsafe *Declarations::FunctionDecl,
-                                  owner: unsafe *Decl) -> string {
+    priv fn _owner_impl_conjuncts(self, m: *Declarations::FunctionDecl, owner: *Decl) -> string {
         var tps = Speller::template_params(Speller::rep(owner))
         var cs: [*ConstraintExpr]
         Speller::impl_bounds(m->requires_clause, unsafe &cs)
@@ -1091,7 +1090,7 @@ extend Speller {
 
             // The constrained type: a parameter of the owner, or an
             // associated type reached from one (`J::Item impl Eq`).
-            var unsafe *gp = Speller::_bound_param(c)
+            var *gp? = Speller::_bound_param(c)
             var unsafe *at = if (gp == &null) => (Speller::_bound_assoc(c)) else => &null
             if at != &null {
                 gp = Speller::_assoc_root(at)
@@ -1106,22 +1105,22 @@ extend Speller {
             }
 
             var unsafe *rhs = canon_unqual(c->rhs->canonical)
-            if !mine || gp->is_pack || !isa<RecordType>(rhs) {
+            if !mine || unwrap!(gp)->is_pack || !isa<RecordType>(rhs) {
                 continue
             }
 
-            var unsafe *idecl = Speller::rep(
+            var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
                     Speller::rep(cast<RecordType>(rhs)->decl),
                 ),
             )
 
-            if !isa<Declarations::InterfaceDecl>(idecl) {
+            if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
                 continue
             }
 
             var subj = if (at != &null) => (self.type_specifier(at))
-                       else => self.tparam_name(gp, Speller::rep(gp->owner))
+                       else => self.tparam_name(gp, Speller::rep(unwrap!(gp)->owner))
             s += if (s.size() == 0) => (" requires (") else => " && "
             s += self.concept_name(idecl) + self.witness_args(subj, rhs)
         }
@@ -1150,7 +1149,7 @@ extend Speller {
             return ""
         }
 
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
             Speller::rep(ni->resolved_decl),
         )
 
@@ -1187,7 +1186,7 @@ extend Speller {
             return ""
         }
 
-        var unsafe *target = Speller::rep(ini->resolved_decl)
+        var *target? = Speller::rep(ini->resolved_decl)
         if !DeclFacts::decl_is_imported(target) {
             return ""
         }
@@ -1208,7 +1207,7 @@ extend Speller {
             if isa<GenericParamType>(c0) {
                 // The eval fn's own parameter: the call's argument for it.
                 var unsafe *g = cast<GenericParamType>(c0)
-                if g->owner == &null || Speller::rep(g->owner) != f {
+                if g->owner == &null || (unwrap!(Speller::rep(g->owner)) as usize) != (f as usize) {
                     return ""
                 }
 
@@ -1249,7 +1248,7 @@ extend Speller {
             return ""
         }
 
-        var unsafe *gp = Speller::_bound_param(c)
+        var *gp? = Speller::_bound_param(c)
         if gp == &null || gp->is_pack || gp->owner == &null {
             return ""
         }
@@ -1277,7 +1276,7 @@ extend Speller {
             return ""
         }
 
-        var unsafe *gp = Speller::_bound_param(c)
+        var *gp? = Speller::_bound_param(c)
         if gp == &null || gp->is_pack || gp->owner == &null {
             return ""
         }
@@ -1287,11 +1286,11 @@ extend Speller {
             return ""
         }
 
-        var unsafe *idecl = Speller::rep(
+        var *idecl? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(rhs)->decl)),
         )
 
-        if !isa<Declarations::InterfaceDecl>(idecl) {
+        if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
             return ""
         }
 
@@ -1309,7 +1308,7 @@ extend Speller {
     /// !(T impl I)`), and two overloads that differ only in a predicate are
     /// two templates rather than one redefined. All or none, because the
     /// declaration and the definition carry the same head.
-    fn fn_preds_in_head(self, f: unsafe *Declarations::FunctionDecl) -> bool {
+    fn fn_preds_in_head(self, f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || f->requires_clause == &null || f->generic_params.size() == 0 {
             return false
         }
@@ -1397,7 +1396,7 @@ extend Speller {
         }
 
         if isa<NamedIdentExpr>(e) {
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 cast<NamedIdentExpr>(e)->resolved_decl,
             )
 
@@ -1475,13 +1474,15 @@ extend Speller {
     }
 
     /// The generic parameter a conjunct constrains, or null.
-    static fn _bound_param(c: *ConstraintExpr) -> unsafe *Declarations::GenericParamDecl {
+    static fn _bound_param(c: *ConstraintExpr) -> *Declarations::GenericParamDecl? {
         var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
         if id == &null {
             return &null
         }
 
-        return dyn_cast<Declarations::GenericParamDecl>(id->resolved_decl)
+        return dyn_cast_if_present<Declarations::GenericParamDecl>(
+            id->resolved_decl,
+        )
     }
 
     /// The associated type conjunct `c` constrains (`J::Item impl Eq`), or
@@ -1502,7 +1503,7 @@ extend Speller {
 
     /// The generic parameter associated type `a` is reached from at any
     /// depth (`J` of `J::Item::Key`), or null.
-    priv static fn _assoc_root(a: unsafe *AssocType) -> unsafe *Declarations::GenericParamDecl {
+    priv static fn _assoc_root(a: unsafe *AssocType) -> *Declarations::GenericParamDecl? {
         var unsafe *b = canon_unqual(a->base)
         while b != &null && isa<AssocType>(b) {
             b = canon_unqual(cast<AssocType>(b)->base)
@@ -1563,9 +1564,7 @@ extend Speller {
     }
 
     /// Generic parameter `gp` of `owner` by name (rename_tparams).
-    fn tparam_name(self,
-                   gp:    unsafe *Declarations::GenericParamDecl,
-                   owner: unsafe *Decl) -> string {
+    fn tparam_name(self, gp: *Declarations::GenericParamDecl, owner: *Decl?) -> string {
         if self.rename_tparams != &null {
             if self._renamed_for != self.rename_tparams {
                 self._renamed_for = self.rename_tparams
@@ -1583,15 +1582,15 @@ extend Speller {
     }
 
     /// `template <class T, class... Ts, int N>` for a generic decl; "" otherwise.
-    fn template_head(self, d_in: unsafe *Decl) -> string {
-        var unsafe *d = d_in
+    fn template_head(self, d_in: *Decl?) -> string {
+        var *d? = d_in
         // A generic function declared and then defined is one entity whose
         // links may name their parameters differently (`fn <U> m` in the
         // class, `fn <W> C::m` out of line). Every canonical `U` / `W` is
         // spelled through the representative (_gparam), so every link's head
         // is the representative's too: one set of names, one requires.
-        if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *r = Speller::rep(d)
+        if isa_and_present<Declarations::FunctionDecl>(d) {
+            var *r? = Speller::rep(d)
             if r != &null
                 && r != d
                 && DeclFacts::decl_generic_params(r).size() == DeclFacts::decl_generic_params(
@@ -1612,7 +1611,7 @@ extend Speller {
 
         var s = "template <"
         for var i: usize = 0; i < gps.size(); ++i {
-            var unsafe *gp = gps[i]
+            var *gp = gps[i]
             if i > 0 {
                 s += ", "
             }

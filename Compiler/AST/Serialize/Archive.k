@@ -208,7 +208,7 @@ pub class ASTArchive {
     /// Runs the node's `io_` function, in either direction.
     pub var io_hook: fn(*ASTArchive, u8, unsafe *void)
     /// The DeclContext of a scope declaration.
-    pub var dc_hook: fn(unsafe *Decl) -> *DeclContext?
+    pub var dc_hook: fn(*Decl) -> *DeclContext?
 
     //  statistics (reported by --print-stats and the round-trip gate)
 
@@ -1621,21 +1621,41 @@ pub class ASTArchive {
     /// A pointer to a declaration, whatever the field's static class: the
     /// base classes and every node class go through here. A reader checks
     /// that the node it got IS a T before the field holds it.
-    pub fn <T: type> decl(self, @inout p: unsafe *T) {
+    pub fn <T: type> decl(self, @inout p: *T) {
         if self.reading() {
-            var unsafe *d = unsafe (self._read_ref(CAT_DECL) as unsafe *Decl)
-            if d != &null && !self._decl_is<T>(d) {
-                self.fail("declaration of the wrong class for its field")
-                p = &null
-                return
-            }
-
-            p = unsafe (d as unsafe *T)
+            p = unsafe (self._read_decl<T>() as *T)
             return
         }
 
-        var d: unsafe *Decl = unsafe (p as unsafe *Decl)
-        self._write_ref(CAT_DECL, unsafe (d as unsafe *void))
+        self._write_ref(CAT_DECL, unsafe (p as unsafe *void))
+    }
+
+    /// A declaration field that may be absent.
+    pub fn <T: type> decl(self, @inout p: *T?) {
+        if self.reading() {
+            p = unsafe (self._read_decl<T>() as *T?)
+            return
+        }
+
+        var w: unsafe *void = &null
+        if p? {
+            var q: *T = p
+            w = unsafe (q as unsafe *void)
+        }
+
+        self._write_ref(CAT_DECL, w)
+    }
+
+    /// Decl is the first base of every declaration class, so the address written for a `T` and
+    /// the one read back as a `T` are the Decl's own.
+    priv fn <T: type> _read_decl(self) -> unsafe *T {
+        var unsafe *r = self._read_ref(CAT_DECL)
+        if r != &null && !self._decl_is<T>(unsafe (r as unsafe *Decl)) {
+            self.fail("declaration of the wrong class for its field")
+            return &null
+        }
+
+        return unsafe (r as unsafe *T)
     }
 
     /// An expression field a valid tree always has. A recovery node may leave it unset, so a
@@ -1758,7 +1778,7 @@ pub class ASTArchive {
             } else if tag == 1 {
                 p = tu_dc
             } else {
-                var owner: unsafe *Decl = &null
+                var owner: *Decl? = null
                 self.decl<Decl>(&owner)
                 if owner == &null {
                     self.fail("scope reference without its declaration")
@@ -1787,7 +1807,7 @@ pub class ASTArchive {
             return
         }
 
-        var unsafe *owner = p->dc_owner
+        var *owner? = p->dc_owner
         if owner == &null {
             self.fail(
                 "a DeclContext of another translation unit is reachable from the tree",
@@ -1831,8 +1851,8 @@ pub class ASTArchive {
         return n
     }
 
-    pub fn <T: type> decl_list(self, @inout l: FrozenList<unsafe *T>) {
-        var n = self.list<unsafe *T>(&l)
+    pub fn <T: type> decl_list(self, @inout l: FrozenList<*T>) {
+        var n = self.list<*T>(&l)
         for var i: usize = 0; i < n; ++i {
             self.decl<T>(&l.items[i])
         }
@@ -1874,17 +1894,17 @@ pub class ASTArchive {
     }
 
     /// A scope's declaration list (ArenaList: appended, never frozen).
-    pub fn decl_arena_list(self, @inout l: ArenaList<unsafe *Decl>) {
+    pub fn decl_arena_list(self, @inout l: ArenaList<*Decl>) {
         var n = self.len_(l.size())
         for var i: usize = 0; i < n; ++i {
-            var d: unsafe *Decl = &null
+            var d: *Decl? = null
             if !self.reading() {
                 d = *l.get(i)
             }
 
             self.decl<Decl>(&d)
             if self.reading() {
-                l.push(d)
+                l.push(unwrap!(d))
             }
         }
     }

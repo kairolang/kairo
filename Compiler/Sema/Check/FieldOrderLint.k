@@ -141,14 +141,14 @@ pub class FieldOrderLint {
         }
     }
 
-    priv fn _walk(self, d: unsafe *Decl) {
+    priv fn _walk(self, d: *Decl?) {
         if d == &null || d->is_poisoned() {
             return
         }
 
-        var unsafe *sd = dyn_cast<StructDecl>(d)
-        var unsafe *cd = dyn_cast<ClassDecl>(d)
-        var unsafe *en = dyn_cast<EnumDecl>(d)
+        var *sd? = dyn_cast<StructDecl>(d)
+        var *cd? = dyn_cast<ClassDecl>(d)
+        var *en? = dyn_cast<EnumDecl>(d)
         if sd != &null && !sd->has_ffi_linkage() && !sd->is_adt_payload {
             self._check_record(d, sd->name)
         } else if cd != &null && !cd->has_ffi_linkage() {
@@ -168,13 +168,13 @@ pub class FieldOrderLint {
     }
 
     /// `d` itself, or any of its fields, asks for a layout of its own.
-    priv fn _pinned(self, d: unsafe *Decl, const fields: [unsafe *FieldDecl]) -> bool {
+    priv fn _pinned(self, d: *Decl, const fields: [*FieldDecl]) -> bool {
         if AttrFacts::is_packed(d) || AttrFacts::align_of(d) != 0 {
             return true
         }
 
         for var i: usize = 0; i < fields.size(); ++i {
-            if AttrFacts::align_of(unsafe (fields[i] as unsafe *Decl)) != 0 {
+            if AttrFacts::align_of(unsafe (fields[i] as *Decl)) != 0 {
                 return true
             }
         }
@@ -182,7 +182,7 @@ pub class FieldOrderLint {
         return false
     }
 
-    priv fn _check_record(self, d: unsafe *Decl, name: Token) {
+    priv fn _check_record(self, d: *Decl, name: Token) {
         if d->is_implicit || decl_is_imported(d) || !name.range.is_valid() {
             return
         }
@@ -193,7 +193,7 @@ pub class FieldOrderLint {
             return
         }
 
-        var fields: [unsafe *FieldDecl]
+        var fields: [*FieldDecl]
         var sizes:  [u64]
         var aligns: [u64]
         if !self._q.record_fields(
@@ -213,7 +213,7 @@ pub class FieldOrderLint {
         self._judge(f"'{nm}'", name.range, fields, sizes, aligns, 0, 1)
     }
 
-    priv fn _check_enum(self, en: unsafe *EnumDecl) {
+    priv fn _check_enum(self, en: *EnumDecl) {
         if !en->is_adt || en->is_implicit || en->has_ffi_linkage() || decl_is_imported(en) {
             return
         }
@@ -222,7 +222,7 @@ pub class FieldOrderLint {
             return
         }
 
-        if NameLookup::representative(unsafe (en as unsafe *Decl)) != unsafe (en as unsafe *Decl) {
+        if NameLookup::representative(unsafe (en as *Decl)) != en {
             return
         }
 
@@ -244,10 +244,10 @@ pub class FieldOrderLint {
         var widest:     u64   = 0
         var widest_now: u64   = 0
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v                          = en->variants[i]
-            var        fields: [unsafe *FieldDecl]
-            var        sizes:  [u64]
-            var        aligns: [u64]
+            var *v                   = en->variants[i]
+            var fields: [*FieldDecl]
+            var sizes:  [u64]
+            var aligns: [u64]
             if !self._payload(v, &fields, &sizes, &aligns) {
                 return
             }
@@ -259,8 +259,7 @@ pub class FieldOrderLint {
 
             var was = self._size(declared, sizes, aligns, start, sal)
             var now = was
-            if self._may_gain(fields.size(), start)
-                && !self._pinned(unsafe (v as unsafe *Decl), fields) {
+            if self._may_gain(fields.size(), start) && !self._pinned(unsafe (v as *Decl), fields) {
                 var best = self._best(sizes, aligns, start, sal)
                 var size = self._size(best, sizes, aligns, start, sal)
                 if size < now {
@@ -290,10 +289,10 @@ pub class FieldOrderLint {
                 continue
             }
 
-            var unsafe *v                          = en->variants[i]
-            var        fields: [unsafe *FieldDecl]
-            var        sizes:  [u64]
-            var        aligns: [u64]
+            var *v                   = en->variants[i]
+            var fields: [*FieldDecl]
+            var sizes:  [u64]
+            var aligns: [u64]
             if !self._payload(v, &fields, &sizes, &aligns) {
                 return
             }
@@ -315,8 +314,8 @@ pub class FieldOrderLint {
     /// for a variant the layout cannot be computed for (poisoned, a pack
     /// expansion, a field of a type the compiler does not size).
     priv fn _payload(self,
-                     v:      unsafe *EnumVariantDecl,
-                     fields: *[unsafe *FieldDecl],
+                     v:      *EnumVariantDecl?,
+                     fields: *[*FieldDecl],
                      sizes:  *[u64],
                      aligns: *[u64]) -> bool {
         if v == &null || v->is_poisoned() || v->is_pack_expansion {
@@ -324,9 +323,9 @@ pub class FieldOrderLint {
         }
 
         for var j: usize = 0; j < v->payload.size(); ++j {
-            var unsafe *f      = v->payload[j]
-            var        fs: u64 = 0
-            var        fa: u64 = 0
+            var *f      = v->payload[j]
+            var fs: u64 = 0
+            var fa: u64 = 0
             if f == &null || !self._q.size_of(f->type_, unsafe &fs, unsafe &fa) {
                 return false
             }
@@ -412,7 +411,7 @@ pub class FieldOrderLint {
     priv fn _judge(self,
                    const what:   string,
                    name:         SourceRange,
-                   const fields: [unsafe *FieldDecl],
+                   const fields: [*FieldDecl],
                    const sizes:  [u64],
                    const aligns: [u64],
                    start:        u64,
@@ -449,7 +448,7 @@ pub class FieldOrderLint {
         )
 
         b.first(name, f"{was - now} bytes smaller with the fields reordered")
-        var unsafe *f0 = fields[0]
+        var *f0 = fields[0]
         b.note(
             DiagCode(DiagID::OPT003N),
             f0->name.range.start,

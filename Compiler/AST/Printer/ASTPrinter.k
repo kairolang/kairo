@@ -1115,8 +1115,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// `Enum::Variant { f: e, .. }`, the payload in declaration order.
     priv fn _e_variant_init(self, e: *Expressions::VariantInitExpr) {
-        var unsafe *en = cast<Declarations::EnumDecl>(e->en)
-        var unsafe *v  = en->variants[e->variant as usize]
+        var *en = cast<Declarations::EnumDecl>(unwrap!(e->en))
+        var *v  = en->variants[e->variant as usize]
         self.p.paint(Color::Ident, self.tok(en->name))
         self.p.paint(Color::Punct, "::")
         self.p.paint(Color::Ident, self.tok(v->name))
@@ -2037,7 +2037,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  DECLARATIONS  source-faithful
 
-    fn src_decl(self, decl: unsafe *Decl) {
+    fn src_decl(self, decl: *Decl?) {
         if decl == &null {
             self.p.paint(Color::Error, "<error>")
             return
@@ -2158,7 +2158,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// # shared decl pieces
 
-    priv fn _generic_params(self, gps: FrozenList<unsafe *Declarations::GenericParamDecl>) {
+    priv fn _generic_params(self, gps: FrozenList<*Declarations::GenericParamDecl>) {
         if gps.is_empty() {
             return
         }
@@ -2271,7 +2271,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// An interface's `derives`: the expression as written when it uses `-`
     /// or `&`; a plain union prints as the list it is (`A, B` == `A + B`).
-    priv fn _derives_clause(self, id: unsafe *Declarations::InterfaceDecl) {
+    priv fn _derives_clause(self, id: *Declarations::InterfaceDecl) {
         if id->derives_expr == &null || !id->derives_composed {
             self._inherit_list("derives", id->derives_list)
             return
@@ -2336,8 +2336,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Brace member body: fields then methods, "; "-separated on one line.
     /// NOTE: source path only. The DEBUG tree path walks dc_decls instead.
     priv fn _member_body(self,
-                         fields:  FrozenList<unsafe *Declarations::FieldDecl>,
-                         methods: FrozenList<unsafe *Declarations::FunctionDecl>) {
+                         fields:  FrozenList<*Declarations::FieldDecl>,
+                         methods: FrozenList<*Declarations::FunctionDecl>) {
         if fields.is_empty() && methods.is_empty() {
             self.p.paint(Color::Punct, " {}")
             return
@@ -2403,7 +2403,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// # FunctionDecl
 
-    priv fn _fn_modifiers(self, fd: unsafe *Declarations::FunctionDecl) {
+    priv fn _fn_modifiers(self, fd: *Declarations::FunctionDecl) {
         // a Kairo const method prints as `const self` in the parameter list;
         // only a const fn with no const receiver (an imported C++ method
         // whose receiver is implicit) still needs the flag shown here.
@@ -2440,9 +2440,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _has_const_self(self, fd: unsafe *Declarations::FunctionDecl) -> bool {
+    priv fn _has_const_self(self, fd: *Declarations::FunctionDecl) -> bool {
         for var i: usize = 0; i < fd->params.size(); ++i {
-            var unsafe *p = fd->params[i]
+            var *p = fd->params[i]
             if p != &null && p->is_self && p->is_const {
                 return true
             }
@@ -2451,7 +2451,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         return false
     }
 
-    priv fn _param_list(self, params: FrozenList<unsafe *Declarations::ParamDecl>) {
+    priv fn _param_list(self, params: FrozenList<*Declarations::ParamDecl>) {
         self.p.paint(Color::Punct, "(")
         for var i: usize = 0; i < params.size(); ++i {
             if i > 0 {
@@ -2464,7 +2464,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ")")
     }
 
-    priv fn _fn_body(self, fd: unsafe *Declarations::FunctionDecl) {
+    priv fn _fn_body(self, fd: *Declarations::FunctionDecl) {
         if fd->body_kind == Declarations::FnBodyKind::Default {
             self.p.paint(Color::Punct, " = ")
             self.p.paint(Color::Keyword, "default")
@@ -2483,7 +2483,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         // too: it is a `virtual fn` with no body, and the modifier prints.
     }
 
-    priv fn _d_function(self, fd: unsafe *Declarations::FunctionDecl) {
+    priv fn _d_function(self, fd: *Declarations::FunctionDecl) {
         if fd->abi == Declarations::AbiKind::Static {
             self.p.paint(Color::Keyword, "static ")
         } else if fd->abi == Declarations::AbiKind::Virtual {
@@ -2541,7 +2541,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// # VariableDecl / FieldDecl / ParamDecl
 
-    priv fn _d_variable(self, vd: unsafe *Declarations::VariableDecl) {
+    priv fn _d_variable(self, vd: *Declarations::VariableDecl) {
         self.p.paint(
             Color::Keyword,
             self._binding_kw(vd->storage, vd->is_thread, vd->const_binding),
@@ -2572,7 +2572,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_field(self, fd: unsafe *Declarations::FieldDecl) {
+    priv fn _d_field(self, fd: *Declarations::FieldDecl) {
         if fd->is_mutable {
             self.p.paint(Color::Keyword, "mutable ")
         }
@@ -2595,7 +2595,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_param(self, pd: unsafe *Declarations::ParamDecl) {
+    priv fn _d_param(self, pd: *Declarations::ParamDecl) {
         if pd->is_self {
             if pd->is_const {
                 self.p.paint(Color::Keyword, "const ")
@@ -2651,7 +2651,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_generic_param(self, gp: unsafe *Declarations::GenericParamDecl) {
+    priv fn _d_generic_param(self, gp: *Declarations::GenericParamDecl) {
         if gp->is_const_param {
             self.p.paint(Color::Keyword, "eval ")
             self.p.paint(Color::Ident, self.tok(gp->name))
@@ -2719,7 +2719,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// ever reproduced fields+methods; nested types were never in the source
     /// reproduction either. The DEBUG tree path (dump_*) walks dc_decls instead.
 
-    priv fn _d_struct(self, sd: unsafe *Declarations::StructDecl) {
+    priv fn _d_struct(self, sd: *Declarations::StructDecl) {
         self.p.paint(Color::Keyword, "struct")
         self._generic_params(sd->generic_params)
         self.p.put(" ")
@@ -2733,7 +2733,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._member_body(sd->fields, sd->methods)
     }
 
-    priv fn _d_class(self, cd: unsafe *Declarations::ClassDecl) {
+    priv fn _d_class(self, cd: *Declarations::ClassDecl) {
         if cd->is_final {
             self.p.paint(Color::Keyword, "final ")
         }
@@ -2750,8 +2750,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._member_body(cd->fields, cd->methods)
     }
 
-    priv fn _d_interface(self, id: unsafe *Declarations::InterfaceDecl) {
-        var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
+    priv fn _d_interface(self, id: *Declarations::InterfaceDecl) {
+        var empty_fields: FrozenList<*Declarations::FieldDecl>
         self.p.paint(Color::Keyword, "interface")
         self._generic_params(id->generic_params)
         self.p.put(" ")
@@ -2761,8 +2761,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._member_body(empty_fields, id->methods)
     }
 
-    priv fn _d_extension(self, ed: unsafe *Declarations::ExtensionDecl) {
-        var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
+    priv fn _d_extension(self, ed: *Declarations::ExtensionDecl) {
+        var empty_fields: FrozenList<*Declarations::FieldDecl>
         self.p.paint(Color::Keyword, "extend")
         self._generic_params(ed->generic_params)
         self.p.put(" ")
@@ -2772,7 +2772,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._member_body(empty_fields, ed->methods)
     }
 
-    priv fn _d_enum(self, en: unsafe *Declarations::EnumDecl) {
+    priv fn _d_enum(self, en: *Declarations::EnumDecl) {
         self.p.paint(Color::Keyword, "enum")
         self._generic_params(en->generic_params)
         self.p.put(" ")
@@ -2799,7 +2799,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _d_enum_variant(self, v: unsafe *Declarations::EnumVariantDecl) {
+    priv fn _d_enum_variant(self, v: *Declarations::EnumVariantDecl) {
         self.p.paint(Color::Ident, self.tok(v->name))
         if v->is_adt() {
             self.p.paint(Color::Punct, " { ")
@@ -2825,7 +2825,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_union(self, ud: unsafe *Declarations::UnionDecl) {
+    priv fn _d_union(self, ud: *Declarations::UnionDecl) {
         self.p.paint(Color::Keyword, "union")
         self._generic_params(ud->generic_params)
         self.p.put(" ")
@@ -2837,7 +2837,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._member_body(ud->fields, ud->methods)
     }
 
-    priv fn _d_type_alias(self, ta: unsafe *Declarations::TypeAliasDecl) {
+    priv fn _d_type_alias(self, ta: *Declarations::TypeAliasDecl) {
         self.p.paint(Color::Keyword, "type")
         self._generic_params(ta->generic_params)
         self.p.put(" ")
@@ -2847,7 +2847,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// ` = T`, or for an associated type its bounds and optional default:
     /// `type N impl X, Y = D` (the bounds are its requires clause's conjuncts).
-    priv fn _alias_rest(self, ta: unsafe *Declarations::TypeAliasDecl) {
+    priv fn _alias_rest(self, ta: *Declarations::TypeAliasDecl) {
         if ta->is_associated && ta->requires_clause != &null {
             self.p.put(" ")
             self.p.paint(Color::Keyword, "impl")
@@ -2884,7 +2884,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         return false
     }
 
-    priv fn _d_module(self, md: unsafe *Declarations::ModuleDecl) {
+    priv fn _d_module(self, md: *Declarations::ModuleDecl) {
         if md->is_inline {
             self.p.paint(Color::Keyword, "inline ")
         }
@@ -2895,7 +2895,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Ident, self.tok(md->name))
         }
 
-        var *dc = unsafe (md as *Declarations::ModuleDecl)
+        var *dc = md
         if dc->dc_decls.size() == 0 {
             self.p.paint(Color::Punct, " {}")
             return
@@ -2913,7 +2913,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _d_import(self, im: unsafe *Declarations::ImportDecl) {
+    priv fn _d_import(self, im: *Declarations::ImportDecl) {
         // The injected `import builtin::*` is not in the source. Printing it
         // would make the rendered tree disagree with the file it came from,
         // and a round-tripped print would then carry an import the user never
@@ -2991,7 +2991,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_vis_group(self, vg: unsafe *Declarations::VisibilityGroupDecl) {
+    priv fn _d_vis_group(self, vg: *Declarations::VisibilityGroupDecl) {
         self._vis(vg->group_visibility)
         if vg->members.is_empty() {
             self.p.paint(Color::Punct, "{}")
@@ -3010,7 +3010,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _d_ffi_block(self, fb: unsafe *Declarations::FFIBlockDecl) {
+    priv fn _d_ffi_block(self, fb: *Declarations::FFIBlockDecl) {
         self.p.paint(Color::Keyword, "ffi ")
         self.p.paint(Color::Literal, self.tok(fb->lang_token))
         if fb->body.is_empty() {
@@ -3030,7 +3030,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _d_eval_block(self, eb: unsafe *Declarations::EvalBlockDecl) {
+    priv fn _d_eval_block(self, eb: *Declarations::EvalBlockDecl) {
         // member-position `eval if` / `eval for`. A for loop prints its own
         // `eval`; ConditionalStmt does not carry it yet (StmtParse FIXME).
         if eb->stmt != &null {
@@ -3060,7 +3060,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, " }")
     }
 
-    priv fn _d_test(self, td: unsafe *Declarations::TestDecl) {
+    priv fn _d_test(self, td: *Declarations::TestDecl) {
         self.p.paint(Color::Keyword, "test")
         if td->label != &null {
             self.p.put(" ")
@@ -3075,7 +3075,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _d_macro(self, mc: unsafe *Declarations::MacroDecl) {
+    priv fn _d_macro(self, mc: *Declarations::MacroDecl) {
         self.p.paint(Color::Keyword, "macro ")
         self.p.paint(Color::Ident, self.tok(mc->name))
         self.p.paint(Color::Punct, "!(")
@@ -3094,7 +3094,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ") { ... }")
     }
 
-    priv fn _d_proc_macro(self, pm: unsafe *Declarations::ProcedureMacroDecl) {
+    priv fn _d_proc_macro(self, pm: *Declarations::ProcedureMacroDecl) {
         self.p.paint(Color::Keyword, "macro ")
         self.p.paint(Color::Attr, f"@{self.tok(pm->name)}")
         self._param_list(pm->params)
@@ -3144,7 +3144,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// Emit written visibility, inline on the current decl row, before its
     /// name. `pub `/`prot `/`priv ` only, and no output for unspecified.
-    priv fn _dump_vis(self, decl: unsafe *Decl) {
+    priv fn _dump_vis(self, decl: *Decl) {
         if decl->has_visibility() {
             self.p.put(" ")
             self._vis(decl->visibility as u8)
@@ -3152,36 +3152,36 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// Helper to print ffi linkage modifier next to visibility on debug rows.
-    priv fn _dump_ffi_linkage(self, d: unsafe *Decl) {
+    priv fn _dump_ffi_linkage(self, d: *Decl) {
         var has_ffi  = false
         var lang_tok = Token()
 
         if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *fd = cast<Declarations::FunctionDecl>(d)
+            var *fd = cast<Declarations::FunctionDecl>(d)
             has_ffi  = fd->has_ffi_linkage()
             lang_tok = fd->ffi_lang_token()
         } else if isa<Declarations::ClassDecl>(d) {
-            var unsafe *cd = cast<Declarations::ClassDecl>(d)
+            var *cd = cast<Declarations::ClassDecl>(d)
             has_ffi  = cd->has_ffi_linkage()
             lang_tok = cd->ffi_lang_token()
         } else if isa<Declarations::StructDecl>(d) {
-            var unsafe *sd = cast<Declarations::StructDecl>(d)
+            var *sd = cast<Declarations::StructDecl>(d)
             has_ffi  = sd->has_ffi_linkage()
             lang_tok = sd->ffi_lang_token()
         } else if isa<Declarations::UnionDecl>(d) {
-            var unsafe *ud = cast<Declarations::UnionDecl>(d)
+            var *ud = cast<Declarations::UnionDecl>(d)
             has_ffi  = ud->has_ffi_linkage()
             lang_tok = ud->ffi_lang_token()
         } else if isa<Declarations::TypeAliasDecl>(d) {
-            var unsafe *ta = cast<Declarations::TypeAliasDecl>(d)
+            var *ta = cast<Declarations::TypeAliasDecl>(d)
             has_ffi  = ta->has_ffi_linkage()
             lang_tok = ta->ffi_lang_token()
         } else if isa<Declarations::VariableDecl>(d) {
-            var unsafe *vd = cast<Declarations::VariableDecl>(d)
+            var *vd = cast<Declarations::VariableDecl>(d)
             has_ffi  = vd->has_ffi_linkage()
             lang_tok = vd->ffi_lang_token()
         } else if isa<Declarations::ImportDecl>(d) {
-            var unsafe *id = cast<Declarations::ImportDecl>(d)
+            var *id = cast<Declarations::ImportDecl>(d)
             has_ffi  = id->has_ffi_linkage()
             lang_tok = id->ffi_lang_token()
         }
@@ -3201,7 +3201,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Returns nothing; caller has already opened enter() for this decl.
     /// `attrs_are_last` is true when the decl has NO structural children, so
     /// the final attribute row gets the "`-" corner.
-    priv fn _dump_annotations(self, decl: unsafe *Decl, attrs_are_last: bool) {
+    priv fn _dump_annotations(self, decl: *Decl, attrs_are_last: bool) {
         var n = decl->annotations.size()
         for var i: usize = 0; i < n; ++i {
             var unsafe *entry = decl->annotations.get(i)
@@ -3297,7 +3297,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /// True if this decl has any annotation to render as a child row.
-    priv fn _has_annotations(self, decl: unsafe *Decl) -> bool {
+    priv fn _has_annotations(self, decl: *Decl) -> bool {
         return decl->annotations.size() > 0
     }
 
@@ -3337,7 +3337,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     /* OVERRIDE */
-    fn dispatch_decl(self, d: unsafe *Decl) -> unsafe *Decl {
+    fn dispatch_decl(self, d: *Decl?) -> *Decl? {
         var is_last = self._pending_last
         self.dump_decl_row(d, is_last)
         return d
@@ -3348,7 +3348,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// subclass of AstDumper would still intercept. is_last is threaded via
     /// _pending_last because the dispatch signature cannot carry it.
 
-    priv fn _child_decl(self, d: unsafe *Decl, is_last: bool) {
+    priv fn _child_decl(self, d: *Decl, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_decl(d)
     }
@@ -4340,8 +4340,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// `VariantInitExpr Enum::Variant fields=N`, then the fields in
     /// declaration order.
     priv fn _dx_variant_init(self, e: *Expressions::VariantInitExpr, is_last: bool) {
-        var unsafe *en = cast<Declarations::EnumDecl>(e->en)
-        var unsafe *v  = en->variants[e->variant as usize]
+        var *en = cast<Declarations::EnumDecl>(unwrap!(e->en))
+        var *v  = en->variants[e->variant as usize]
         self._head("VariantInitExpr", is_last)
         self.p.put(" ")
         self.p.paint(
@@ -4539,7 +4539,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                     && !has_captures
                     && !has_body
                 self._child_decl(
-                    unsafe (e->generic_params[i] as unsafe *Decl),
+                    unsafe (e->generic_params[i] as *Decl),
                     last_gen,
                 )
             }
@@ -4548,10 +4548,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if has_params {
             for var i: usize = 0; i < e->params.size(); ++i {
                 var last_param = i == e->params.size() - 1 && !has_captures && !has_body
-                self._child_decl(
-                    unsafe (e->params[i] as unsafe *Decl),
-                    last_param,
-                )
+                self._child_decl(unsafe (e->params[i] as *Decl), last_param)
             }
         }
 
@@ -5239,7 +5236,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     //  projection caches that drop nested types and VisibilityGroupDecl.
     //  Every decl row also renders written visibility + annotation child rows.
 
-    fn dump_decl_row(self, decl: unsafe *Decl, is_last: bool) {
+    fn dump_decl_row(self, decl: *Decl?, is_last: bool) {
         if decl == &null {
             self._head("<null-decl>", is_last)
             self.p.newline()
@@ -5389,7 +5386,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// Decl whose whole content reads fine on one line: tag + visibility +
     /// source form. Attributes (if any) still get their own child rows.
-    priv fn _dd_leaf_src(self, const kind: string, decl: unsafe *Decl, is_last: bool) {
+    priv fn _dd_leaf_src(self, const kind: string, decl: *Decl, is_last: bool) {
         self._head(kind, is_last)
         self._dump_vis(decl)
         self._dump_ffi_linkage(decl)
@@ -5407,17 +5404,17 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Open the decl's child scope and emit annotation rows first. Returns
     /// nothing; caller has already called enter(). Use when a decl has BOTH
     /// annotations and structural children: annotations are never last.
-    priv fn _emit_annotations_if_any(self, decl: unsafe *Decl, has_struct_children: bool) {
+    priv fn _emit_annotations_if_any(self, decl: *Decl, has_struct_children: bool) {
         if self._has_annotations(decl) {
             // attrs are last only when there are no structural children.
             self._dump_annotations(decl, !has_struct_children)
         }
     }
 
-    priv fn _dd_function(self, fd: unsafe *Declarations::FunctionDecl, is_last: bool) {
+    priv fn _dd_function(self, fd: *Declarations::FunctionDecl, is_last: bool) {
         self._head("FunctionDecl", is_last)
-        self._dump_vis(unsafe (fd as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (fd as unsafe *Decl))
+        self._dump_vis(unsafe (fd as *Decl))
+        self._dump_ffi_linkage(unsafe (fd as *Decl))
         self.p.put(" ")
         self._generic_params(fd->generic_params)
         self.p.put(" ")
@@ -5465,7 +5462,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs    = self._has_annotations(unsafe (fd as unsafe *Decl))
+        var has_attrs    = self._has_annotations(unsafe (fd as *Decl))
         var has_generics = !fd->generic_params.is_empty()
         var has_params   = !fd->params.is_empty()
         var has_requires = fd->requires_clause != &null
@@ -5481,7 +5478,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if has_attrs {
             self._dump_annotations(
-                unsafe (fd as unsafe *Decl),
+                unsafe (fd as *Decl),
                 !(has_generics || has_params || has_requires || has_where || has_body),
             )
         }
@@ -5524,10 +5521,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_variable(self, vd: unsafe *Declarations::VariableDecl, is_last: bool) {
+    priv fn _dd_variable(self, vd: *Declarations::VariableDecl, is_last: bool) {
         self._head("VariableDecl", is_last)
-        self._dump_vis(unsafe (vd as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (vd as unsafe *Decl))
+        self._dump_vis(unsafe (vd as *Decl))
+        self._dump_ffi_linkage(unsafe (vd as *Decl))
         self.p.put(" ")
         self.p.paint(
             Color::Keyword,
@@ -5558,7 +5555,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (vd as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (vd as *Decl))
         var has_init  = vd->init != &null
         if !has_attrs && !ty_child && !has_init {
             return
@@ -5567,7 +5564,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         if has_attrs {
             self._dump_annotations(
-                unsafe (vd as unsafe *Decl),
+                unsafe (vd as *Decl),
                 !(ty_child || has_init),
             )
         }
@@ -5583,10 +5580,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_field(self, fd: unsafe *Declarations::FieldDecl, is_last: bool) {
+    priv fn _dd_field(self, fd: *Declarations::FieldDecl, is_last: bool) {
         self._head("FieldDecl", is_last)
-        self._dump_vis(unsafe (fd as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (fd as unsafe *Decl))
+        self._dump_vis(unsafe (fd as *Decl))
+        self._dump_ffi_linkage(unsafe (fd as *Decl))
         self.p.put(" ")
         if fd->is_mutable {
             self.p.paint(Color::Keyword, "mutable ")
@@ -5607,7 +5604,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (fd as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (fd as *Decl))
         var has_init  = fd->init != &null
         if !has_attrs && !ty_child && !has_init {
             return
@@ -5616,7 +5613,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         if has_attrs {
             self._dump_annotations(
-                unsafe (fd as unsafe *Decl),
+                unsafe (fd as *Decl),
                 !(ty_child || has_init),
             )
         }
@@ -5632,15 +5629,15 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_param(self, pd: unsafe *Declarations::ParamDecl, is_last: bool) {
+    priv fn _dd_param(self, pd: *Declarations::ParamDecl, is_last: bool) {
         self._head("ParamDecl", is_last)
-        self._dump_vis(unsafe (pd as unsafe *Decl))
+        self._dump_vis(unsafe (pd as *Decl))
         self.p.put(" ")
-        self.src_decl(unsafe (pd as unsafe *Decl))
+        self.src_decl(unsafe (pd as *Decl))
         self.p.newline()
-        if self._has_annotations(unsafe (pd as unsafe *Decl)) {
+        if self._has_annotations(unsafe (pd as *Decl)) {
             self.p.enter(is_last)
-            self._dump_annotations(unsafe (pd as unsafe *Decl), true)
+            self._dump_annotations(unsafe (pd as *Decl), true)
             self.p.leave()
         }
     }
@@ -5677,21 +5674,21 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// stamped) + nested-type decls from dc_decls (skip VisibilityGroupDecl).
     priv fn _collect_type_members(self,
                                   dc:      *DeclContext,
-                                  fields:  FrozenList<unsafe *Declarations::FieldDecl>,
-                                  methods: FrozenList<unsafe *Declarations::FunctionDecl>,
-                                  out:     unsafe *[unsafe *Decl]) {
+                                  fields:  FrozenList<*Declarations::FieldDecl>,
+                                  methods: FrozenList<*Declarations::FunctionDecl>,
+                                  out:     unsafe *[*Decl]) {
         for var i: usize = 0; i < fields.size(); ++i {
-            out->push(unsafe (fields[i] as unsafe *Decl))
+            out->push(unsafe (fields[i] as *Decl))
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
-            out->push(unsafe (methods[i] as unsafe *Decl))
+            out->push(unsafe (methods[i] as *Decl))
         }
 
         // dc_decls: nested types + VisibilityGroupDecl wrappers. Take the
         // nested types; skip the wrappers (their members are already above).
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *d = *dc->dc_decls.get(i)
+            var *d = *dc->dc_decls.get(i)
             if d == &null {
                 continue
             }
@@ -5708,9 +5705,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// By range.start, stable: members at one position (which only minted
     /// ones share) keep their order.
-    priv fn _sort_by_source(self, @inout xs: [unsafe *Decl]) {
+    priv fn _sort_by_source(self, @inout xs: [*Decl]) {
         xs.sort_by(
-            fn (a: *const unsafe *Decl, b: *const unsafe *Decl) || -> Ordering {
+            fn (a: *const *Decl, b: *const *Decl) || -> Ordering {
                 if (*b)->range.start > (*a)->range.start {
                     return Ordering::Less
                 }
@@ -5726,7 +5723,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// Emit annotation rows for the aggregate, then its members in source
     /// order. `members` is the pre-collected, pre-sorted list.
-    priv fn _dump_members(self, decl: unsafe *Decl, const members: [unsafe *Decl], is_last: bool) {
+    priv fn _dump_members(self, decl: *Decl, const members: [*Decl], is_last: bool) {
         var has_attrs = self._has_annotations(decl)
         var n         = members.size()
         if !has_attrs && n == 0 {
@@ -5745,18 +5742,18 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_struct(self, sd: unsafe *Declarations::StructDecl, is_last: bool) {
+    priv fn _dd_struct(self, sd: *Declarations::StructDecl, is_last: bool) {
         self._head("StructDecl", is_last)
-        self._dump_vis(unsafe (sd as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (sd as unsafe *Decl))
+        self._dump_vis(unsafe (sd as *Decl))
+        self._dump_ffi_linkage(unsafe (sd as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(sd->name))
         self._dd_spec(sd->spec_kind, sd->spec_args) // specialization tag (#68)
         self._inherit_list("impl", sd->implements)
         self.p.newline()
-        var members: [unsafe *Decl]
+        var members: [*Decl]
         self._collect_type_members(
-            unsafe (sd as *Declarations::StructDecl),
+            sd,
             sd->fields,
             sd->methods, // operators and constructors
             unsafe &members,
@@ -5765,43 +5762,38 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._dump_members(sd, members, is_last)
     }
 
-    priv fn _dd_class(self, cd: unsafe *Declarations::ClassDecl, is_last: bool) {
+    priv fn _dd_class(self, cd: *Declarations::ClassDecl, is_last: bool) {
         self._head("ClassDecl", is_last)
         if cd->is_final {
             self._dim("final")
         }
 
-        self._dump_vis(unsafe (cd as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (cd as unsafe *Decl))
+        self._dump_vis(unsafe (cd as *Decl))
+        self._dump_ffi_linkage(unsafe (cd as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(cd->name))
         self._dd_spec(cd->spec_kind, cd->spec_args) // specialization tag (#68)
         self._inherit_list("derives", cd->derives_list)
         self._inherit_list("impl", cd->implements)
         self.p.newline()
-        var members: [unsafe *Decl]
-        self._collect_type_members(
-            unsafe (cd as *Declarations::ClassDecl),
-            cd->fields,
-            cd->methods,
-            unsafe &members,
-        )
+        var members: [*Decl]
+        self._collect_type_members(cd, cd->fields, cd->methods, unsafe &members)
 
         self._dump_members(cd, members, is_last)
     }
 
-    priv fn _dd_interface(self, id: unsafe *Declarations::InterfaceDecl, is_last: bool) {
+    priv fn _dd_interface(self, id: *Declarations::InterfaceDecl, is_last: bool) {
         self._head("InterfaceDecl", is_last)
-        self._dump_vis(unsafe (id as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (id as unsafe *Decl))
+        self._dump_vis(unsafe (id as *Decl))
+        self._dump_ffi_linkage(unsafe (id as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(id->name))
         self._derives_clause(id)
         self.p.newline()
-        var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
-        var members:      [unsafe *Decl]
+        var empty_fields: FrozenList<*Declarations::FieldDecl>
+        var members:      [*Decl]
         self._collect_type_members(
-            unsafe (id as *Declarations::InterfaceDecl),
+            id,
             empty_fields,
             id->methods,
             unsafe &members,
@@ -5810,19 +5802,19 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._dump_members(id, members, is_last)
     }
 
-    priv fn _dd_extension(self, ed: unsafe *Declarations::ExtensionDecl, is_last: bool) {
+    priv fn _dd_extension(self, ed: *Declarations::ExtensionDecl, is_last: bool) {
         self._head("ExtensionDecl", is_last)
-        self._dump_vis(unsafe (ed as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (ed as unsafe *Decl))
+        self._dump_vis(unsafe (ed as *Decl))
+        self._dump_ffi_linkage(unsafe (ed as *Decl))
         self.p.put(" ")
         self.src_type(ed->target)
         self._dd_spec(ed->spec_kind, ed->spec_args) // specialization tag (#68); pattern lives in `target`.
         self._inherit_list("impl", ed->implements)
         self.p.newline()
-        var empty_fields: FrozenList<unsafe *Declarations::FieldDecl>
-        var members:      [unsafe *Decl]
+        var empty_fields: FrozenList<*Declarations::FieldDecl>
+        var members:      [*Decl]
         self._collect_type_members(
-            unsafe (ed as *Declarations::ExtensionDecl),
+            ed,
             empty_fields,
             ed->methods,
             unsafe &members,
@@ -5831,18 +5823,18 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._dump_members(ed, members, is_last)
     }
 
-    priv fn _dd_union(self, ud: unsafe *Declarations::UnionDecl, is_last: bool) {
+    priv fn _dd_union(self, ud: *Declarations::UnionDecl, is_last: bool) {
         self._head("UnionDecl", is_last)
-        self._dump_vis(unsafe (ud as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (ud as unsafe *Decl))
+        self._dump_vis(unsafe (ud as *Decl))
+        self._dump_ffi_linkage(unsafe (ud as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(ud->name))
         self._dd_spec(ud->spec_kind, ud->spec_args) // specialization tag (#68)
         self._inherit_list("impl", ud->implements)
         self.p.newline()
-        var members: [unsafe *Decl]
+        var members: [*Decl]
         self._collect_type_members(
-            unsafe (ud as *Declarations::UnionDecl),
+            ud,
             ud->fields,
             ud->methods, // operators and constructors
             unsafe &members,
@@ -5855,10 +5847,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// dc_decls; the enum body has no nested-type parsing at all). Walk
     /// variants directly. No source-order merge is needed: variants is already
     /// in declaration order.
-    priv fn _dd_enum(self, en: unsafe *Declarations::EnumDecl, is_last: bool) {
+    priv fn _dd_enum(self, en: *Declarations::EnumDecl, is_last: bool) {
         self._head("EnumDecl", is_last)
-        self._dump_vis(unsafe (en as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (en as unsafe *Decl))
+        self._dump_vis(unsafe (en as *Decl))
+        self._dump_ffi_linkage(unsafe (en as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(en->name))
         if en->underlying != &null {
@@ -5868,7 +5860,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (en as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (en as *Decl))
         var n         = en->variants.size()
         if !has_attrs && n == 0 {
             return
@@ -5876,7 +5868,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (en as unsafe *Decl), n == 0)
+            self._dump_annotations(unsafe (en as *Decl), n == 0)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -5889,14 +5881,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Module: every member is in dc_decls (no projection caches, no group
     /// wrappers). Walk dc_decls directly, in source order as the parser
     /// appended it.
-    priv fn _dd_module(self, md: unsafe *Declarations::ModuleDecl, is_last: bool) {
+    priv fn _dd_module(self, md: *Declarations::ModuleDecl, is_last: bool) {
         self._head("ModuleDecl", is_last)
         if md->is_inline {
             self._dim("inline")
         }
 
-        self._dump_vis(unsafe (md as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (md as unsafe *Decl))
+        self._dump_vis(unsafe (md as *Decl))
+        self._dump_ffi_linkage(unsafe (md as *Decl))
         if !md->is_anonymous {
             self.p.put(" ")
             self.p.paint(Color::Ident, self.tok(md->name))
@@ -5904,8 +5896,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var *dc       = unsafe (md as *Declarations::ModuleDecl)
-        var has_attrs = self._has_annotations(unsafe (md as unsafe *Decl))
+        var *dc       = md
+        var has_attrs = self._has_annotations(unsafe (md as *Decl))
         var n         = dc->dc_decls.size()
         if !has_attrs && n == 0 {
             return
@@ -5913,7 +5905,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (md as unsafe *Decl), n == 0)
+            self._dump_annotations(unsafe (md as *Decl), n == 0)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -5923,10 +5915,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_enum_variant(self, v: unsafe *Declarations::EnumVariantDecl, is_last: bool) {
+    priv fn _dd_enum_variant(self, v: *Declarations::EnumVariantDecl, is_last: bool) {
         self._head("EnumVariantDecl", is_last)
-        self._dump_vis(unsafe (v as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (v as unsafe *Decl))
+        self._dump_vis(unsafe (v as *Decl))
+        self._dump_ffi_linkage(unsafe (v as *Decl))
         self.p.put(" ")
         self.p.paint(Color::Ident, self.tok(v->name))
         if v->is_pack_expansion {
@@ -5935,7 +5927,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (v as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (v as *Decl))
         var has_disc  = v->discriminant != &null
         var npayload  = v->payload.size()
         if !has_attrs && !has_disc && npayload == 0 {
@@ -5945,7 +5937,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         if has_attrs {
             var attrs_last = !has_disc && npayload == 0
-            self._dump_annotations(unsafe (v as unsafe *Decl), attrs_last)
+            self._dump_annotations(unsafe (v as *Decl), attrs_last)
         }
 
         if has_disc {
@@ -5959,7 +5951,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         for var i: usize = 0; i < npayload; ++i {
             self._child_decl(
-                unsafe ((*v->payload.get(i)) as unsafe *Decl),
+                unsafe ((*v->payload.get(i)) as *Decl),
                 i == npayload - 1,
             )
         }
@@ -5967,28 +5959,28 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_type_alias(self, ta: unsafe *Declarations::TypeAliasDecl, is_last: bool) {
+    priv fn _dd_type_alias(self, ta: *Declarations::TypeAliasDecl, is_last: bool) {
         self._head("TypeAliasDecl", is_last)
-        self._dump_vis(unsafe (ta as unsafe *Decl))
-        self._dump_ffi_linkage(unsafe (ta as unsafe *Decl))
+        self._dump_vis(unsafe (ta as *Decl))
+        self._dump_ffi_linkage(unsafe (ta as *Decl))
         self.p.put(" ")
         self.p.paint(Color::TypeName, self.tok(ta->name))
         self._alias_rest(ta)
         self.p.newline()
-        if self._has_annotations(unsafe (ta as unsafe *Decl)) {
+        if self._has_annotations(unsafe (ta as *Decl)) {
             self.p.enter(is_last)
-            self._dump_annotations(unsafe (ta as unsafe *Decl), true)
+            self._dump_annotations(unsafe (ta as *Decl), true)
             self.p.leave()
         }
     }
 
-    priv fn _dd_vis_group(self, vg: unsafe *Declarations::VisibilityGroupDecl, is_last: bool) {
+    priv fn _dd_vis_group(self, vg: *Declarations::VisibilityGroupDecl, is_last: bool) {
         self._head("VisibilityGroupDecl", is_last)
         self.p.put(" ")
         self._vis(vg->group_visibility)
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (vg as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (vg as *Decl))
         var n         = vg->members.size()
         if !has_attrs && n == 0 {
             return
@@ -5996,7 +5988,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (vg as unsafe *Decl), n == 0)
+            self._dump_annotations(unsafe (vg as *Decl), n == 0)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -6006,21 +5998,21 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_ffi_block(self, fb: unsafe *Declarations::FFIBlockDecl, is_last: bool) {
+    priv fn _dd_ffi_block(self, fb: *Declarations::FFIBlockDecl, is_last: bool) {
         self._head("FFIBlockDecl", is_last)
         self.p.put(" ")
         self.p.paint(Color::Literal, self.tok(fb->lang_token))
         self.p.newline()
 
         var n         = fb->body.size()
-        var has_attrs = self._has_annotations(unsafe (fb as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (fb as *Decl))
         if !has_attrs && n == 0 {
             return
         }
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (fb as unsafe *Decl), n == 0)
+            self._dump_annotations(unsafe (fb as *Decl), n == 0)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -6030,10 +6022,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_eval_block(self, eb: unsafe *Declarations::EvalBlockDecl, is_last: bool) {
+    priv fn _dd_eval_block(self, eb: *Declarations::EvalBlockDecl, is_last: bool) {
         self._head("EvalBlockDecl", is_last)
         self.p.newline()
-        var has_attrs = self._has_annotations(unsafe (eb as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (eb as *Decl))
         var n         = eb->body.size()
         var has_stmt  = eb->stmt != &null
         if !has_attrs && n == 0 && !has_stmt {
@@ -6042,10 +6034,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(
-                unsafe (eb as unsafe *Decl),
-                n == 0 && !has_stmt,
-            )
+            self._dump_annotations(unsafe (eb as *Decl), n == 0 && !has_stmt)
         }
 
         for var i: usize = 0; i < n; ++i {
@@ -6059,9 +6048,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_test(self, td: unsafe *Declarations::TestDecl, is_last: bool) {
+    priv fn _dd_test(self, td: *Declarations::TestDecl, is_last: bool) {
         self._head("TestDecl", is_last)
-        self._dump_vis(unsafe (td as unsafe *Decl))
+        self._dump_vis(unsafe (td as *Decl))
         if td->label != &null {
             self.p.put(" ")
             self.src_expr(td->label)
@@ -6069,7 +6058,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (td as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (td as *Decl))
         var has_body  = td->body != &null
         if !has_attrs && !has_body {
             return
@@ -6077,7 +6066,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (td as unsafe *Decl), !has_body)
+            self._dump_annotations(unsafe (td as *Decl), !has_body)
         }
 
         if has_body {
@@ -6087,15 +6076,15 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.leave()
     }
 
-    priv fn _dd_proc_macro(self, pm: unsafe *Declarations::ProcedureMacroDecl, is_last: bool) {
+    priv fn _dd_proc_macro(self, pm: *Declarations::ProcedureMacroDecl, is_last: bool) {
         self._head("ProcedureMacroDecl", is_last)
-        self._dump_vis(unsafe (pm as unsafe *Decl))
+        self._dump_vis(unsafe (pm as *Decl))
         self.p.put(" ")
         self.p.paint(Color::Attr, f"@{self.tok(pm->name)}")
         self._param_list(pm->params)
         self.p.newline()
 
-        var has_attrs = self._has_annotations(unsafe (pm as unsafe *Decl))
+        var has_attrs = self._has_annotations(unsafe (pm as *Decl))
         var has_body  = pm->body != &null
         if !has_attrs && !has_body {
             return
@@ -6103,7 +6092,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self.p.enter(is_last)
         if has_attrs {
-            self._dump_annotations(unsafe (pm as unsafe *Decl), !has_body)
+            self._dump_annotations(unsafe (pm as *Decl), !has_body)
         }
 
         if has_body {
@@ -6139,7 +6128,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_stmt(stmt)
     }
 
-    fn dump_decl(self, decl: unsafe *Decl, is_last: bool) {
+    fn dump_decl(self, decl: *Decl, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_decl(decl)
     }

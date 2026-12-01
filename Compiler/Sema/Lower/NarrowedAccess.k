@@ -87,8 +87,8 @@ import Sema::SemaContext::{
 pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
     pub var  sc:    *SemaContext
     priv var synth: LowerSynth
-    priv var _ref:  unsafe *FunctionDecl = &null ///< AdtRole::ValueRef:  `T& __value()`.
-    priv var _cref: unsafe *FunctionDecl = &null ///< AdtRole::ValueCref: `const T& __value() const`.
+    priv var _ref:  *FunctionDecl? = null ///< AdtRole::ValueRef:  `T& __value()`.
+    priv var _cref: *FunctionDecl? = null ///< AdtRole::ValueCref: `const T& __value() const`.
 
     fn NarrowedAccessLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -243,7 +243,7 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
     /// accessor on a const nullable, so the C++ overload and the decl the
     /// call names agree.
     priv fn _value_of(self, recv: *Expr, t: unsafe *Type, r: SourceRange) -> *Expr {
-        var unsafe *m = self._ref
+        var *m? = self._ref
         if canon_has_const(recv->type_) || canon_has_const(t) {
             m = self._cref
         }

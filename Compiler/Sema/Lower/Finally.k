@@ -160,11 +160,11 @@ import Token::TokenKind::TokenKind
 pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
     pub var  sc:         *SemaContext
     priv var synth:      LowerSynth
-    pub var  decls:      [unsafe *Decl] ///< captured bindings, the enclosing `self` among them.
-    pub var  fields:     [unsafe *FieldDecl] ///< parallel: the guard field holding its address.
+    pub var  decls:      [*Decl] ///< captured bindings, the enclosing `self` among them.
+    pub var  fields:     [*FieldDecl] ///< parallel: the guard field holding its address.
     pub var  pointees:   [unsafe *Type] ///< parallel: the field's pointee, cv kept.
-    pub var  guard_self: unsafe *ParamDecl   = &null
-    pub var  guard_ty:   unsafe *Type        = &null
+    pub var  guard_self: *ParamDecl?    = null
+    pub var  guard_ty:   unsafe *Type   = &null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -179,7 +179,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
     }
 
     fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
-        var unsafe *d = n->resolved_decl
+        var *d? = n->resolved_decl
         if d == &null {
             return n
         }
@@ -192,17 +192,17 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
             var *s = NamedIdentExpr::create(
                 self.ctx,
                 n->range,
-                self.guard_self->name,
+                unwrap!(self.guard_self)->name,
             )
 
             s->resolved_decl  = self.guard_self
             s->type_          = self.guard_ty
             s->value_category = Expr::ValueCategory::LValue
-            var unsafe *fld = self.fields[i]
+            var *fld = self.fields[i]
             var *ptr = self.synth.field_of(
                 n->range,
                 s,
-                unsafe (fld as unsafe *Decl),
+                unsafe (fld as *Decl),
                 fld->type_,
             )
 
@@ -226,8 +226,8 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
 /// One enclosing body: a function (`closure` null) or a closure
 /// (`fn_decl` null).
 pub struct FinallyFrame {
-    var fn_decl: unsafe *FunctionDecl = &null
-    var closure: *ClosureExpr?        = null
+    var fn_decl: *FunctionDecl? = null
+    var closure: *ClosureExpr?  = null
 }
 
 pub class FinallyLowering derives ASTWriter<FinallyLowering> {
@@ -264,7 +264,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// # scope tracking
 
-    fn transform_function_decl(self, n: unsafe *FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var fr = FinallyFrame{}
         fr.fn_decl = n
         self._frames.push(fr)
@@ -284,7 +284,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     }
 
     /// The innermost enclosing function: the guard record's home.
-    priv fn _home_fn(self) -> unsafe *FunctionDecl {
+    priv fn _home_fn(self) -> *FunctionDecl? {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
@@ -297,7 +297,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     }
 
     /// `p` is a parameter of a closure between the home function and here.
-    priv fn _closure_param(self, p: unsafe *ParamDecl) -> bool {
+    priv fn _closure_param(self, p: *ParamDecl) -> bool {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
@@ -319,7 +319,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// Inside a closure that holds `d` by pointer (or sees it as one), the
     /// name is that pointer: the type the body's first use `at_use` was
     /// typed with. Null where `d` is the binding itself.
-    priv fn _closure_view(self, d: unsafe *Decl, at_use: *NamedIdentExpr?) -> unsafe *Type {
+    priv fn _closure_view(self, d: *Decl, at_use: *NamedIdentExpr?) -> unsafe *Type {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
@@ -366,7 +366,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
             return out
         }
 
-        var unsafe *f = self._home_fn()
+        var *f? = self._home_fn()
         if f == &null {
             kairo::std::ice_fail(
                 "FinallyLowering: `finally` outside a function body; the parser admits it in statement position only",
@@ -379,8 +379,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         // The record, homed in the function: EmitPlan skips it and Speller
         // names it by leaf off this scope (Speller::in_function_scope).
-        var *fdc = unsafe (f as *FunctionDecl)
-        var unsafe *rec = StructDecl::create(
+        var *fdc? = f
+        var *rec = StructDecl::create(
             self.ctx,
             at,
             self.synth.ident(at, LowerTargets::finally_record(k)),
@@ -388,15 +388,15 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         )
 
         rec->mark_definition() // synthesized whole (decl_only_forward)
-        self._home(unsafe (rec as unsafe *Decl), fdc)
+        self._home(unsafe (rec as *Decl), fdc)
         // Implicit: a record the user writes in a body is hoisted to
         // namespace scope (Speller::is_hoisted_local); this one captures
         // the body's locals by address and stays in it.
         rec->is_implicit = true
-        var *rdc                    = unsafe (rec as *StructDecl)
+        var *rdc                    = rec
         var no_args: [unsafe *Type]
         var unsafe *rec_ty = self.sc->types->record(
-            unsafe (rec as unsafe *Decl),
+            unsafe (rec as *Decl),
             unsafe &no_args,
         )
 
@@ -410,14 +410,14 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         var scan = FreeVarScan()
         scan.run(n->body)
         var rw         = CaptureRewrite(self.sc)
-        var fields     = self.list_builder<unsafe *FieldDecl>()
+        var fields     = self.list_builder<*FieldDecl>()
         var inits      = self.list_builder<InitField>()
         var nf:    u32 = 0
         for var i: usize = 0; i < scan.free.size(); ++i {
-            var unsafe *d                    = scan.free[i]
-            var        pointee: unsafe *Type = &null
-            var        value:   *Expr?       = null
-            var        name                  = ""
+            var *d                    = scan.free[i]
+            var pointee: unsafe *Type = &null
+            var value:   *Expr?       = null
+            var name                  = ""
             var unsafe *view = self._closure_view(d, scan.free_at[i])
             if view != &null {
                 // Held by pointer in an enclosing closure: the guard points
@@ -426,7 +426,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                 value   = self._addr(d, decl_name_tok(d), at, pointee)
                 name    = self.tu.decl_name(d)
             } else if isa<ParamDecl>(d) {
-                var unsafe *p = cast<ParamDecl>(d)
+                var *p = cast<ParamDecl>(d)
                 if !self._param_of(f, p) && !self._closure_param(p) {
                     kairo::std::ice_fail(
                         "FinallyLowering: a parameter of another function is free in a finally body; FreeVarScan missed a declaration",
@@ -445,7 +445,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                     name    = self.tu.decl_name(d)
                 }
             } else {
-                var unsafe *v = cast<VariableDecl>(d)
+                var *v = cast<VariableDecl>(d)
                 if !self._automatic(v) { // a static or a global: the local class names it.
                     continue
                 }
@@ -455,7 +455,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                 name    = self.tu.decl_name(d)
             }
 
-            var unsafe *fld = FieldDecl::create(
+            var *fld = FieldDecl::create(
                 self.ctx,
                 d->range,
                 self.synth.ident(d->range, name),
@@ -464,14 +464,14 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                 nf,
             )
 
-            self._home(unsafe (fld as unsafe *Decl), rdc)
+            self._home(unsafe (fld as *Decl), rdc)
             fields.push(fld)
             nf += 1
             var init = InitField{}
             init.name       = self.synth.ident(at, name)
             init.value      = value
             init.range      = at
-            init.field_decl = unsafe (fld as unsafe *Decl)
+            init.field_decl = fld
             inits.push(init)
             rw.decls.push(d)
             rw.fields.push(fld)
@@ -483,25 +483,22 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         no_impl.freeze_into(&rec->implements)
 
         // `fn op finally(self) { body }`, the body rewritten over its own `self`.
-        var unsafe *selfp = ParamDecl::create_self(
+        var *selfp = ParamDecl::create_self(
             self.ctx,
             at,
             self.synth.ident(at, "self"),
         )
 
         selfp->type_ = rec_ty
-        var unsafe *dtor = FunctionDecl::create(self.ctx, at, Token(), rdc)
-        self._home(unsafe (dtor as unsafe *Decl), rdc)
-        self._home(
-            unsafe (selfp as unsafe *Decl),
-            unsafe (dtor as *FunctionDecl),
-        )
+        var *dtor = FunctionDecl::create(self.ctx, at, Token(), rdc)
+        self._home(unsafe (dtor as *Decl), rdc)
+        self._home(unsafe (selfp as *Decl), dtor)
 
         dtor->is_operator = true
         var toks = self.list_builder<Token>()
         toks.push(self.synth.punct(at, TokenKind::KwFinally))
         toks.freeze_into(&dtor->op_token)
-        var ps = self.list_builder<unsafe *ParamDecl>()
+        var ps = self.list_builder<*ParamDecl>()
         ps.push(selfp)
         ps.freeze_into(&dtor->params)
         rw.guard_self   = selfp
@@ -511,7 +508,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
             unwrap!(rw.transform_stmt_scalar(n->body)),
         )
 
-        var ms = self.list_builder<unsafe *FunctionDecl>()
+        var ms = self.list_builder<*FunctionDecl>()
         ms.push(dtor)
         ms.freeze_into(&rec->methods)
 
@@ -522,7 +519,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         inits.freeze_into(&init->fields)
         init->type_          = rec_ty
         init->value_category = Expr::ValueCategory::RValue
-        var unsafe *g = VariableDecl::create(
+        var *g = VariableDecl::create(
             self.ctx,
             at,
             self.synth.ident(at, LowerTargets::finally_local(k)),
@@ -531,24 +528,24 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         g->type_ = rec_ty
         g->init  = init
-        self._home(unsafe (g as unsafe *Decl), fdc)
+        self._home(unsafe (g as *Decl), fdc)
 
         var stmts: [*Stmt]
-        stmts.push(DeclStmt::create(self.ctx, at, unsafe (rec as unsafe *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, at, unsafe (rec as *Decl)))
 
-        stmts.push(DeclStmt::create(self.ctx, at, unsafe (g as unsafe *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, at, unsafe (g as *Decl)))
 
         return stmts
     }
 
     /// # helpers
 
-    priv fn _home(self, d: unsafe *Decl, dc: *DeclContext) {
+    priv fn _home(self, d: *Decl, dc: *DeclContext) {
         d->semantic_dc = dc
         d->lexical_dc  = dc
     }
 
-    priv fn _param_of(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> bool {
+    priv fn _param_of(self, f: *FunctionDecl, p: *ParamDecl) -> bool {
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] == p {
                 return true
@@ -561,7 +558,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// An automatic local: not static, and declared in no namespace scope
     /// (EmitIR::_is_local's test). A file-scope variable has a TU or module
     /// home; a body local has none, or a function/block one.
-    priv fn _automatic(self, v: unsafe *VariableDecl) -> bool {
+    priv fn _automatic(self, v: *VariableDecl) -> bool {
         if v->is_static() {
             return false
         }
@@ -593,7 +590,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         return c
     }
 
-    priv fn _self_pointee(self, f: unsafe *FunctionDecl, p: unsafe *ParamDecl) -> unsafe *Type {
+    priv fn _self_pointee(self, f: *FunctionDecl, p: *ParamDecl) -> unsafe *Type {
         if p->type_ == &null || p->type_->canonical == &null {
             kairo::std::ice_fail(
                 "FinallyLowering: untyped `self`; TypeResolution synthesizes it",
@@ -611,9 +608,9 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// `self` read as the pointer it is in C++ (ExtensionLowering::_self_ptr):
     /// EmitIR spells a pointer-typed `self` as `this`, or as the receiver
     /// parameter inside an extension member.
-    priv fn _self_ptr(self, p: unsafe *ParamDecl, at: SourceRange, pointee: unsafe *Type) -> *Expr {
+    priv fn _self_ptr(self, p: *ParamDecl, at: SourceRange, pointee: unsafe *Type) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, p->name)
-        use->resolved_decl  = unsafe (p as unsafe *Decl)
+        use->resolved_decl  = p
         use->type_          = self.sc->types->pointer(pointee)
         use->value_category = Expr::ValueCategory::RValue
         return use
@@ -621,11 +618,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// `&x`, typed `*T` with the variable's cv. Not LowerSynth::addr_of,
     /// which drops cv: a `const T&` parameter's address is a `const T*`.
-    priv fn _addr(self,
-                  d:       unsafe *Decl,
-                  name:    Token,
-                  at:      SourceRange,
-                  pointee: unsafe *Type) -> *Expr {
+    priv fn _addr(self, d: *Decl, name: Token, at: SourceRange, pointee: unsafe *Type) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, name)
         use->resolved_decl  = d
         use->type_          = pointee

@@ -75,6 +75,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -151,10 +152,10 @@ pub class <T: type> PatternTyping {
             && p->kind != PatternKind::BindingPattern
             && p->kind != PatternKind::AlternationPattern
             && p->kind != PatternKind::RecoveryPattern {
-            var cg = self.dyn()->tu.checked_head(st)
+            var cg: *Decl? = self.dyn()->tu.checked_head(st)
             if cg != &null {
                 var pname = self.dyn()->tu.head_spelling(st)
-                var what = if (isa<TypeAliasDecl>(cg)) => ("an associated type")
+                var what = if (isa_and_present<TypeAliasDecl>(cg)) => ("an associated type")
                            else => "a generic parameter"
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC257E,
@@ -164,7 +165,7 @@ pub class <T: type> PatternTyping {
 
                 b.first(p->range)
                 b.note(
-                    cg->range.start,
+                    unwrap!(cg)->range.start,
                     f"'{pname}' is {what}: no bound gives it variants, fields or values a pattern could test",
                 )
 
@@ -331,10 +332,10 @@ pub class <T: type> PatternTyping {
             )
 
             b.first(p->range)
-            var unsafe *rd = self.dyn()->tu.record_decl(u)
+            var rd: *Decl? = self.dyn()->tu.record_decl(u)
             if rd != &null {
                 b.note(
-                    rd->range.start,
+                    unwrap!(rd)->range.start,
                     f"'{nm}' declares no 'op =='; declare one, or match the variant with a pattern ('.Variant(...)')",
                 )
             }
@@ -359,7 +360,7 @@ pub class <T: type> PatternTyping {
     /// # binders
 
     priv fn _type_binder(self, b: unsafe *BindingPattern, st: unsafe *Type) {
-        var unsafe *vd = dyn_cast<VariableDecl>(b->decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
         if vd == &null {
             return
         }
@@ -585,9 +586,12 @@ pub class <T: type> PatternTyping {
             // Unresolved, the match had no decision tree and reached EmitIR
             // as an ICE.
             if st != &null && !is_dotted && !has_parens && subs.size() == 0 {
-                var unsafe *vd = dyn_cast<VariableDecl>(self._head_decl(head))
+                var *vd? = dyn_cast_if_present<VariableDecl>(
+                    self._head_decl(head),
+                )
+
                 if vd != &null && (vd->is_const() || vd->is_eval()) {
-                    p->resolved_decl = unsafe (vd as unsafe *Decl)
+                    p->resolved_decl = vd
                     return
                 }
             }
@@ -595,11 +599,16 @@ pub class <T: type> PatternTyping {
             self._type_subs_unknown(subs)
             // A variadic enum's constructors are per instance: which tag a
             // pattern tests is unknown in a generic body (M2).
-            var unsafe *den = if (st != &null) => (self._enum_of(st)) else => &null
-            var unsafe *pv = if (den != &null && den->is_adt) => (adt_pack_variant(
-                                 den,
-                             ))
-                             else => &null
+            var *den? = if (st != &null) => (self._enum_of(st)) else => &null
+            var pv: *Decl? = null
+            var pack: *EnumVariantDecl? = if (den != &null && den->is_adt) => (adt_pack_variant(
+                                              den,
+                                          ))
+                                          else => null
+            if pack != null {
+                pv = unwrap!(pack)
+            }
+
             var hits = false
             if pv != &null {
                 if is_dotted {
@@ -615,7 +624,7 @@ pub class <T: type> PatternTyping {
                 self.dyn()->sc->diag->report(
                     DiagID::SC116E,
                     p->range.start,
-                    f"matching pack-expanded variant '{self.dyn()->tu.decl_name((unsafe (pv as unsafe *Decl)))}' at a type that depends on a generic parameter is not supported yet",
+                    f"matching pack-expanded variant '{self.dyn()->tu.decl_name((pv))}' at a type that depends on a generic parameter is not supported yet",
                 ).first(p->range)->emit()
                 p->poison()
             }
@@ -623,12 +632,12 @@ pub class <T: type> PatternTyping {
             return
         }
 
-        var rd:   unsafe *Decl = &null
-        var owner              = ""
+        var rd:   *Decl? = null
+        var owner        = ""
 
         if is_dotted {
-            var        nm: string = self.dyn()->sc->ctx->get_spelling(dotted)
-            var unsafe *en        = self._enum_of(st)
+            var nm:  string = self.dyn()->sc->ctx->get_spelling(dotted)
+            var *en?        = self._enum_of(st)
             if en == &null {
                 self.dyn()->sc->diag->report(
                     DiagID::SC123E,
@@ -641,9 +650,9 @@ pub class <T: type> PatternTyping {
             }
 
             for var i: usize = 0; i < en->variants.size(); ++i {
-                var unsafe *v = en->variants[i]
+                var *v = en->variants[i]
                 if v != &null && self.dyn()->tu.decl_name(v) == nm {
-                    rd = unsafe (v as unsafe *Decl)
+                    rd = v
                     break
                 }
             }
@@ -680,9 +689,12 @@ pub class <T: type> PatternTyping {
                 var sd = self.dyn()->tu.record_decl(st)
                 var hp = if (hd != &null) => (self.dyn()->tu.pattern_of(hd)) else => &null
                 var sp = if (sd != &null) => (self.dyn()->tu.pattern_of(sd)) else => &null
-                if hp == &null || (!isa<StructDecl>(hp)) && !isa<ClassDecl>(hp) {
+                if hp == &null
+                    || (!isa_and_present<StructDecl>(hp)) && !isa_and_present<ClassDecl>(hp) {
                     var what = if (hp != &null
-                                   && isa<EnumDecl>(hp)) => ("an enum; name one of its variants")
+                                   && isa_and_present<EnumDecl>(
+                                       hp,
+                                   )) => ("an enum; name one of its variants")
                                else => "not a struct or class"
                     self.dyn()->sc->diag->report(
                         DiagID::SC123E,
@@ -708,12 +720,12 @@ pub class <T: type> PatternTyping {
                 rd    = hp
                 owner = self.dyn()->tu.decl_name(hp)
             } else {
-                var unsafe *d  = self._head_decl(head)
-                var        nm  = self._head_spelling(head)
-                var unsafe *v  = dyn_cast<EnumVariantDecl>(d)
-                var unsafe *vd = dyn_cast<VariableDecl>(d)
+                var *d?  = self._head_decl(head)
+                var nm   = self._head_spelling(head)
+                var *v?  = dyn_cast_if_present<EnumVariantDecl>(d)
+                var *vd? = dyn_cast_if_present<VariableDecl>(d)
                 if v != &null {
-                    var unsafe *en = self._enum_of(st)
+                    var *en? = self._enum_of(st)
                     if en == &null || ps.variant_index(en, v) < 0 {
                         self.dyn()->sc->diag->report(
                             DiagID::SC123E,
@@ -725,7 +737,7 @@ pub class <T: type> PatternTyping {
                         return
                     }
 
-                    rd    = unsafe (v as unsafe *Decl)
+                    rd    = v
                     owner = nm.copy()
                 } else if vd != &null && (vd->is_const() || vd->is_eval()) {
                     if has_parens || subs.size() > 0 {
@@ -767,14 +779,14 @@ pub class <T: type> PatternTyping {
     /// Names first, then positions; see the file header.
     priv fn _map_payload(self,
                          p:           unsafe *AstPattern,
-                         rd:          unsafe *Decl,
+                         rd:          *Decl?,
                          const owner: string,
                          has_parens:  bool,
                          subs:        FrozenList<unsafe *AstPattern>,
                          st:          unsafe *Type,
                          ps:          unsafe *PatternSpace) {
-        var        fields: [unsafe *FieldDecl] = ps->fields_of_resolved(rd)
-        var unsafe *v                          = dyn_cast<EnumVariantDecl>(rd)
+        var fields: [*FieldDecl] = ps->fields_of_resolved(rd)
+        var *v?                  = dyn_cast_if_present<EnumVariantDecl>(rd)
         if v != &null && fields.size() == 0 && subs.size() > 0 {
             self.dyn()->sc->diag->report(
                 DiagID::SC124E,
@@ -858,12 +870,12 @@ pub class <T: type> PatternTyping {
                 idx = (i as i32)
             }
 
-            var unsafe *fd = fields[idx as usize]
+            var *fd = fields[idx as usize]
             if used[idx as usize] != 0 {
                 self.dyn()->sc->diag->report(
                     DiagID::SC124E,
                     sp->range.start,
-                    f"field '{self.dyn()->tu.decl_name((unsafe (fd as unsafe *Decl)))}' of '{owner}' is matched twice",
+                    f"field '{self.dyn()->tu.decl_name((unsafe (fd as *Decl)))}' of '{owner}' is matched twice",
                 ).first(sp->range)->note(
                     sp->range.start,
                     "a binder takes the field of its own name; any other subpattern takes the field at its position",
@@ -874,7 +886,7 @@ pub class <T: type> PatternTyping {
             }
 
             used[idx as usize] = 1
-            sp->field_decl     = unsafe (fd as unsafe *Decl)
+            sp->field_decl     = fd
 
             var ft: unsafe *Type = &null
             if pick >= 0 {
@@ -895,7 +907,7 @@ pub class <T: type> PatternTyping {
     /// the only one; -1 after reporting why there is none.
     priv fn _pat_pick_element(self,
                               p:           unsafe *AstPattern,
-                              v:           unsafe *EnumVariantDecl,
+                              v:           *EnumVariantDecl,
                               const owner: string,
                               subs:        FrozenList<unsafe *AstPattern>,
                               st:          unsafe *Type,
@@ -935,8 +947,8 @@ pub class <T: type> PatternTyping {
                 continue
             }
 
-            var want = self.dyn()->sc->ctx->get_spelling(bp->name)
-            var fd: unsafe *FieldDecl = &null
+            var want             = self.dyn()->sc->ctx->get_spelling(bp->name)
+            var fd:  *FieldDecl? = null
             for var k: usize = 0; k < v->payload.size(); ++k {
                 if self.dyn()->tu.decl_name(v->payload[k]) == want {
                     fd = v->payload[k]
@@ -1033,7 +1045,7 @@ pub class <T: type> PatternTyping {
     /// variant): a match on it is typed, checked and compiled at the
     /// definition, and C++ picks the layout (EnumLayoutQuery's Opaque).
     fn dependent_adt(self, st: unsafe *Type) -> bool {
-        var unsafe *en = self._enum_of(st)
+        var *en? = self._enum_of(st)
         if en == &null || !en->is_adt || en->is_imported() {
             return false
         }
@@ -1041,18 +1053,18 @@ pub class <T: type> PatternTyping {
         return adt_pack_variant(en) == &null
     }
 
-    fn _enum_of(self, st: unsafe *Type) -> unsafe *EnumDecl {
+    fn _enum_of(self, st: unsafe *Type) -> *EnumDecl? {
         var rd = self.dyn()->tu.record_decl(st)
         if rd == &null {
             return &null
         }
 
-        return dyn_cast<EnumDecl>(self.dyn()->tu.pattern_of(rd))
+        return dyn_cast_if_present<EnumDecl>(self.dyn()->tu.pattern_of(rd))
     }
 
     /// The declaration a typed head names: an ident's binding, or a path's
     /// last step. ControlTyping classifies an initializer's head with it.
-    fn _head_decl(self, e: *Expr?) -> unsafe *Decl {
+    fn _head_decl(self, e: *Expr?) -> *Decl? {
         if e == &null {
             return &null
         }

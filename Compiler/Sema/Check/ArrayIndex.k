@@ -95,12 +95,12 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// The binders of the bounded range loops seen so far, with the bound
     /// each stays below (`hi`, or `hi + 1` for `..=`), parallel. A binder
     /// is used only inside its own loop's body, so nothing is removed.
-    priv var _loop_binder: [unsafe *Decl]
+    priv var _loop_binder: [*Decl]
     priv var _loop_hi:     [u64]
     /// `p + k` on a local `p` (SC363E), judged once the pass has seen every
     /// write: the locals assigned, stepped or taken `&` of (_ptr_written).
     priv var _ptr_site:    [*BinaryOperatorExpr]
-    priv var _ptr_written: [unsafe *Decl]
+    priv var _ptr_written: [*Decl]
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -164,13 +164,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The local variable `e` names, when it is one this check can follow:
     /// not a global or static, with an initializer.
-    priv fn _local_pointer(self, e: *Expr) -> unsafe *VariableDecl {
+    priv fn _local_pointer(self, e: *Expr) -> *VariableDecl? {
         var *x? = dyn_cast_if_present<NamedIdentExpr>(self._tu.strip_parens(e))
         if x == &null {
             return &null
         }
 
-        var unsafe *v = dyn_cast<VariableDecl>(x->resolved_decl)
+        var *v? = dyn_cast_if_present<VariableDecl>(x->resolved_decl)
         if v == &null || v->init == &null || is_global_storage(v) {
             return &null
         }
@@ -229,13 +229,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         var        *origin?     = p
         var unsafe *a           = self._array_element(p, unsafe &at)
         if a == &null && through_local {
-            var unsafe *v = self._local_pointer(p)
+            var *v? = self._local_pointer(p)
             if v == &null {
                 return
             }
 
             for var i: usize = 0; i < self._ptr_written.size(); ++i {
-                if self._ptr_written[i] == unsafe (v as unsafe *Decl) {
+                if self._ptr_written[i] == v {
                     return
                 }
             }
@@ -305,7 +305,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         )
 
         if x != &null && x->resolved_decl != &null && self._safe_pointer(place) {
-            self._ptr_written.push(x->resolved_decl)
+            self._ptr_written.push(unwrap!(x->resolved_decl))
         }
     }
 
@@ -332,7 +332,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        var unsafe *vd = n->bindings.get(0)->decl
+        var *vd? = n->bindings.get(0)->decl
         var *r? = dyn_cast_if_present<RangeExpr>(
             self._tu.strip_parens(n->iterable),
         )
@@ -352,13 +352,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var scan = BinderWriteScan()
-        scan.binders.push(unsafe (vd as unsafe *Decl))
+        scan.binders.push(unsafe (vd as *Decl))
         scan.dyn()->dispatch_stmt(n->body)
         if scan.sites.size() > 0 {
             return true
         }
 
-        self._loop_binder.push(unsafe (vd as unsafe *Decl))
+        self._loop_binder.push(unsafe (vd as *Decl))
         self._loop_hi.push(if (r->is_inclusive) => (hi.mag + 1) else => hi.mag)
 
         return true

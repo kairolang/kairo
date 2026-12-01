@@ -54,6 +54,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -183,7 +184,7 @@ extend IndexWalker {
     /// FunctionDecl::transfer), then its visibility keyword. Nothing for a
     /// declaration imported from C++ or made by the compiler: neither wrote
     /// a Kairo head, and the visibility an importer stamps is not one.
-    fn head_(self, d: unsafe *Decl) -> string {
+    fn head_(self, d: *Decl?) -> string {
         var s: string = ""
         if (d == &null) || d->is_implicit || decl_is_ffi(d) {
             return s
@@ -243,7 +244,7 @@ extend IndexWalker {
     /// clause is cut: it is the rule, not what the type is. "" when the
     /// text is not there to read (a declaration a macro made, one without
     /// a body), and the caller writes the keyword and the name.
-    fn type_head_text_(self, d: unsafe *Decl, const kw: string) -> string {
+    fn type_head_text_(self, d: *Decl?, const kw: string) -> string {
         var none: string = ""
         if (d == &null) || (!d->range.start.is_valid()) {
             return none
@@ -348,7 +349,7 @@ extend IndexWalker {
     /// they are written in one place: `static`/`virtual`/`override`,
     /// `final`, `inline`, `eval`, `const` before `fn`; `unsafe`, `async`,
     /// `volatile` and the `panic` specifier after the parameters.
-    fn signature_(self, d: unsafe *Decl, full: bool = false) -> string {
+    fn signature_(self, d: *Decl?, full: bool = false) -> string {
         if d == &null {
             return ""
         }
@@ -366,8 +367,8 @@ extend IndexWalker {
         var name = sema_dump_decl_name(ctx, d)
 
         if isa<Declarations::FunctionDecl>(d) {
-            var unsafe *f        = cast<Declarations::FunctionDecl>(d)
-            var        s: string = head.copy()
+            var *f        = cast<Declarations::FunctionDecl>(d)
+            var s: string = head.copy()
             if full && (!d->is_implicit) && (!decl_is_ffi(d)) {
                 if f->abi == Declarations::AbiKind::Static {
                     s += "static "
@@ -402,13 +403,13 @@ extend IndexWalker {
             s += "("
             var ffi_fn = decl_is_ffi(d)
             for var i: usize = 0; i < f->params.size(); ++i {
-                var unsafe *p = f->params[i]
+                var *p = f->params[i]
                 if i > 0 {
                     s += ", "
                 }
 
                 if full {
-                    s += self.head_(unsafe (p as unsafe *Decl))
+                    s += self.head_(unsafe (p as *Decl))
                 }
 
                 // Only a mode the source wrote: ClassLifecycle makes a
@@ -531,7 +532,7 @@ extend IndexWalker {
         }
 
         if isa<Declarations::VariableDecl>(d) {
-            var unsafe *v = cast<Declarations::VariableDecl>(d)
+            var *v = cast<Declarations::VariableDecl>(d)
             var s: string = head + self.storage_kw_(
                 v->storage,
                 v->is_thread,
@@ -550,8 +551,8 @@ extend IndexWalker {
         }
 
         if isa<Declarations::ParamDecl>(d) {
-            var unsafe *p        = cast<Declarations::ParamDecl>(d)
-            var        s: string = "(parameter) " + head
+            var *p        = cast<Declarations::ParamDecl>(d)
+            var s: string = "(parameter) " + head
             if p->is_self {
                 return s + "self"
             }
@@ -571,7 +572,7 @@ extend IndexWalker {
         }
 
         if isa<Declarations::FieldDecl>(d) {
-            var unsafe *f = cast<Declarations::FieldDecl>(d)
+            var *f = cast<Declarations::FieldDecl>(d)
             var s: string = head + self.storage_kw_(
                 f->storage,
                 f->is_thread,
@@ -612,7 +613,7 @@ extend IndexWalker {
             var s: string = "(variant) " + head
             if (d->semantic_dc != &null)
                 && (unwrap!(d->semantic_dc)->dc_owner != &null)
-                && isa<Declarations::EnumDecl>(unwrap!(d->semantic_dc)->dc_owner) {
+                && isa_and_present<Declarations::EnumDecl>(unwrap!(d->semantic_dc)->dc_owner) {
                 s += sema_dump_decl_name(ctx, unwrap!(d->semantic_dc)->dc_owner)
                 s += path_separator()
             }
@@ -627,7 +628,7 @@ extend IndexWalker {
         // `as` gives); a plain enum without `derives` is u32 by the rule in
         // enums-plain.
         if isa<Declarations::EnumDecl>(d) {
-            var unsafe *e = cast<Declarations::EnumDecl>(d)
+            var *e = cast<Declarations::EnumDecl>(d)
             // The hover's form: the head as written (generic parameters,
             // `derives`), and the default underlying type where none is.
             if full && (!d->is_implicit) && (!decl_is_ffi(d)) {
@@ -713,7 +714,7 @@ extend IndexWalker {
     /// The lines above a name are exactly what a reader calls its
     /// documentation. A C or C++ declaration is read from where clang says
     /// it begins (a `template <...>` line, the return type before the name).
-    fn doc_(self, d: unsafe *Decl) -> string {
+    fn doc_(self, d: *Decl) -> string {
         var at = decl_name_tok(d).range.start
         if (decl_is_ffi(d) || (!at.is_valid())) && d->range.start.is_valid() {
             at = d->range.start
@@ -737,24 +738,22 @@ extend IndexWalker {
     /// them is one line and editors cut it short). A class, struct or union
     /// lists its fields and methods, then the methods `extend` blocks add.
     /// Empty for anything that is not a type.
-    fn members_(self, d: unsafe *Decl) -> string {
+    fn members_(self, d: *Decl) -> string {
         var lines: [string]
         if isa<Declarations::InterfaceDecl>(d) {
-            var unsafe *it = cast<Declarations::InterfaceDecl>(d)
+            var *it = cast<Declarations::InterfaceDecl>(d)
             // The plain signatures, for the duplicate test: an inherited
             // requirement is the declaration alone (inherited_methods_).
             var own: [string]
             for var i: usize = 0; i < it->methods.size(); ++i {
                 lines.push(
                     "    " + self.signature_(
-                        unsafe (it->methods[i] as unsafe *Decl),
+                        unsafe (it->methods[i] as *Decl),
                         true,
                     ),
                 )
 
-                own.push(
-                    self.signature_(unsafe (it->methods[i] as unsafe *Decl)),
-                )
+                own.push(self.signature_(unsafe (it->methods[i] as *Decl)))
             }
 
             var inherited: [string]
@@ -775,30 +774,30 @@ extend IndexWalker {
         } else if isa<Declarations::ClassDecl>(d)
             || isa<Declarations::StructDecl>(d)
             || isa<Declarations::UnionDecl>(d) {
-            var fields: [unsafe *Decl]
-            var meths:  [unsafe *Decl]
+            var fields: [*Decl]
+            var meths:  [*Decl]
             if isa<Declarations::ClassDecl>(d) {
-                var unsafe *c = cast<Declarations::ClassDecl>(d)
+                var *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as unsafe *Decl))
+                    fields.push(unsafe (c->fields[i] as *Decl))
                 }
             } else if isa<Declarations::StructDecl>(d) {
-                var unsafe *c = cast<Declarations::StructDecl>(d)
+                var *c = cast<Declarations::StructDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as unsafe *Decl))
+                    fields.push(unsafe (c->fields[i] as *Decl))
                 }
             } else {
-                var unsafe *c = cast<Declarations::UnionDecl>(d)
+                var *c = cast<Declarations::UnionDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as unsafe *Decl))
+                    fields.push(unsafe (c->fields[i] as *Decl))
                 }
             }
 
             self.methods_of_(d, &meths)
             if isa<Declarations::UnionDecl>(d) {
-                var unsafe *c = cast<Declarations::UnionDecl>(d)
+                var *c = cast<Declarations::UnionDecl>(d)
                 for var i: usize = 0; i < c->methods.size(); ++i {
-                    meths.push(unsafe (c->methods[i] as unsafe *Decl))
+                    meths.push(unsafe (c->methods[i] as *Decl))
                 }
             }
 
@@ -825,12 +824,12 @@ extend IndexWalker {
 
                 var *decls = &unwrap!(octx->tu)->dc_decls
                 for var k: usize = 0; k < decls->size(); ++k {
-                    var unsafe *e = *decls->get(k)
+                    var *e = *decls->get(k)
                     if (e == &null) || (!isa<Declarations::ExtensionDecl>(e)) {
                         continue
                     }
 
-                    var unsafe *ext = cast<Declarations::ExtensionDecl>(e)
+                    var *ext = cast<Declarations::ExtensionDecl>(e)
                     if self.decl_of_type_(ext->target) != d {
                         continue
                     }
@@ -838,7 +837,7 @@ extend IndexWalker {
                     for var m: usize = 0; (m < ext->methods.size()) && (lines.size() < 60); ++m {
                         lines.push(
                             "    " + self.signature_(
-                                unsafe (ext->methods[m] as unsafe *Decl),
+                                unsafe (ext->methods[m] as *Decl),
                                 true,
                             ) + "  // extend",
                         )
@@ -846,17 +845,18 @@ extend IndexWalker {
                 }
             }
         } else if isa<Declarations::EnumDecl>(d) {
-            var unsafe *e    = cast<Declarations::EnumDecl>(d)
-            var        *ctx? = NameLookup::ctx_of(d)
+            var *e    = cast<Declarations::EnumDecl>(d)
+            var *ctx? = NameLookup::ctx_of(d)
             if ctx == &null {
                 ctx = self.ast_()
             }
 
             for var i: usize = 0; (i < e->variants.size()) && (lines.size() < 60); ++i {
                 lines.push(
-                    "    " + self.head_(
-                        unsafe (e->variants[i] as unsafe *Decl),
-                    ) + self.variant_line_(e->variants[i], ctx),
+                    "    " + self.head_(unsafe (e->variants[i] as *Decl)) + self.variant_line_(
+                        e->variants[i],
+                        ctx,
+                    ),
                 )
             }
         } else {
@@ -880,17 +880,17 @@ extend IndexWalker {
     /// One variant as it reads in its enum: `Name { a: T, b: U }` for a
     /// payload, `Name = 3` for a plain variant whose value Sema computed
     /// (implicit values too: the reader wants the number, not the rule).
-    fn variant_line_(self, v: unsafe *Declarations::EnumVariantDecl, ctx: *ASTContext) -> string {
-        var s: string = sema_dump_decl_name(ctx, unsafe (v as unsafe *Decl))
+    fn variant_line_(self, v: *Declarations::EnumVariantDecl, ctx: *ASTContext) -> string {
+        var s: string = sema_dump_decl_name(ctx, unsafe (v as *Decl))
         if v->payload.size() > 0 {
             s += " { "
             for var k: usize = 0; k < v->payload.size(); ++k {
-                var unsafe *f = v->payload[k]
+                var *f = v->payload[k]
                 if k > 0 {
                     s += ", "
                 }
 
-                s += sema_dump_decl_name(ctx, unsafe (f as unsafe *Decl))
+                s += sema_dump_decl_name(ctx, unsafe (f as *Decl))
                 var t = self.type_str_(f->type_, ctx)
                 if !t.is_empty() {
                     s += ": "
@@ -937,7 +937,7 @@ extend IndexWalker {
     /// one's, hover_typed_). Anything else is nothing rather than a guess. An
     /// ADT has its layout only once EnumLayoutLowering has built it, so
     /// this runs from fill_layouts_, after the TU's lowerings and mono.
-    fn layout_(self, d: unsafe *Decl) -> string {
+    fn layout_(self, d: *Decl?) -> string {
         if (self.sc == &null) || (d == &null) {
             return ""
         }
@@ -992,10 +992,12 @@ extend IndexWalker {
         var unsafe *c         = canon_unqual(t)
         if (c != &null)
             && isa<RecordType>(c)
-            && isa<Declarations::UnionDecl>(cast<RecordType>(c)->decl)
+            && isa_and_present<Declarations::UnionDecl>(
+                cast<RecordType>(c)->decl,
+            )
             && (!decl_is_imported(cast<RecordType>(c)->decl)) {
             if !self.union_layout_(
-                cast<Declarations::UnionDecl>(cast<RecordType>(c)->decl),
+                cast<Declarations::UnionDecl>(unwrap!(cast<RecordType>(c)->decl)),
                 &size,
                 &align,
             ) {
@@ -1030,7 +1032,7 @@ extend IndexWalker {
     /// (an instance of generic `d`, or the target of alias `d`): `d`'s
     /// hover with `t`'s layout line, naming `t`. u32::MAX when `t` is
     /// `d`'s own type or no concrete record, so the use keeps `d`'s hover.
-    fn hover_typed_(self, d: unsafe *Decl, t_in: unsafe *Type) -> u32 {
+    fn hover_typed_(self, d: *Decl?, t_in: unsafe *Type) -> u32 {
         if (d == &null) || (t_in == &null) || (t_in->canonical == &null) {
             return u32::MAX
         }
@@ -1043,7 +1045,7 @@ extend IndexWalker {
             return u32::MAX
         }
 
-        var unsafe *rd = cast<RecordType>(c)->decl
+        var *rd? = cast<RecordType>(c)->decl
         if (rd == &null) || (rd == d) {
             return u32::MAX
         }
@@ -1092,8 +1094,8 @@ extend IndexWalker {
     /// union, the record Kairo's is written as). The one layout rule this
     /// file keeps, and only over members size_of answers; a generic union,
     /// or a layout attribute on the union or a member, is not answered.
-    fn union_layout_(self, u: unsafe *Declarations::UnionDecl, size: *u64, align: *u64) -> bool {
-        var unsafe *d = unsafe (u as unsafe *Decl)
+    fn union_layout_(self, u: *Declarations::UnionDecl, size: *u64, align: *u64) -> bool {
+        var *d = unsafe (u as *Decl)
         if (u->generic_params.size() > 0) || d->has_attribute() {
             return false
         }
@@ -1104,12 +1106,12 @@ extend IndexWalker {
         var al:  u64 = 1
         var any      = false
         for var i: usize = 0; i < u->fields.size(); ++i {
-            var unsafe *f = u->fields[i]
+            var *f = u->fields[i]
             if (f == &null) || f->is_static() {
                 continue
             }
 
-            if unsafe (f as unsafe *Decl)->has_attribute() {
+            if unsafe (f as *Decl)->has_attribute() {
                 return false
             }
 
@@ -1168,7 +1170,7 @@ extend IndexWalker {
     }
 
     /// Index of `d`'s hover text in `hovers`, building it on first use.
-    fn hover_(self, d: unsafe *Decl) -> u32 {
+    fn hover_(self, d: *Decl) -> u32 {
         var key = (d as usize) as u64
         var hit = self.hover_of_.get(key)
         if hit != null {
@@ -1187,9 +1189,9 @@ extend IndexWalker {
         // Where it lives, when that is a type or a module: `Foo::bar` reads
         // differently from a free `bar`.
         if (d->semantic_dc != &null) && (unwrap!(d->semantic_dc)->dc_owner != &null) {
-            var unsafe *owner = unwrap!(d->semantic_dc)->dc_owner
-            var        on     = sema_dump_decl_name(self.ast_(), owner)
-            if (!on.is_empty()) && (!isa<Declarations::FunctionDecl>(owner)) {
+            var *owner? = unwrap!(d->semantic_dc)->dc_owner
+            var on      = sema_dump_decl_name(self.ast_(), owner)
+            if (!on.is_empty()) && (!isa_and_present<Declarations::FunctionDecl>(owner)) {
                 md += "\n\nin `"
                 md += on
                 md += "`"

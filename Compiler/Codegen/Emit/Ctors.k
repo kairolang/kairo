@@ -41,6 +41,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -77,7 +78,7 @@ extend EmitIR {
     /// field's mem-initializer (or at the top of its body when there is
     /// none), and builds each field from its slot. S_pre so sees the bases
     /// built, and a base's field is read and written in place there.
-    prot fn _split_ctor(self, m: unsafe *FunctionDecl, owner: unsafe *Decl) {
+    prot fn _split_ctor(self, m: *FunctionDecl, owner: *Decl?) {
         var *b? = m->body_block
         if !m->ci_cut || b == &null || b->body.size() != 2 {
             self._ice(
@@ -100,7 +101,7 @@ extend EmitIR {
         var pre_blk:  *CompoundStmt = unwrap!(pre)
         var post_blk: *CompoundStmt = unwrap!(post)
 
-        var at   = Speller::at(unsafe (m as unsafe *Decl))
+        var at   = Speller::at(unsafe (m as *Decl))
         var wrap = self._open_ns(owner, at)
         var oh   = self._spell.owner_template_head(owner)
         var q    = self._spell.owner_qual(owner)
@@ -124,11 +125,11 @@ extend EmitIR {
 
         // Before anything below: _slot_name and _slot_type read the slots
         // through _ci_fn, and the slot record is the first thing they spell.
-        var unsafe *saved_fn  = self._cur_fn
-        var unsafe *saved_ext = self._cur_ext
-        var unsafe *saved_ci  = self._ci_fn
-        var unsafe *saved_own = self._ci_owner
-        var        saved_pre  = self._ci_pre
+        var *saved_fn?  = self._cur_fn
+        var *saved_ext? = self._cur_ext
+        var *saved_ci?  = self._ci_fn
+        var *saved_own? = self._ci_owner
+        var saved_pre   = self._ci_pre
         self._cur_fn   = m
         self._cur_ext  = &null
         self._ci_fn    = m
@@ -191,7 +192,7 @@ extend EmitIR {
         var pre_run = false
         var first   = !self._mem_inits(m, owner, unsafe &pre_blk->body, false)
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
-            var unsafe *f = dyn_cast<FieldDecl>(m->ci_slots[i])
+            var *f? = dyn_cast<FieldDecl>(m->ci_slots[i])
             if f == &null || !m->ci_dense[i] {
                 continue
             }
@@ -203,11 +204,11 @@ extend EmitIR {
             if ext == usize::MAX {
                 var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
                 pre_run = true
-                h += self._spell.leaf(unsafe (f as unsafe *Decl)) + "(" + src + slot + ")"
+                h += self._spell.leaf(unsafe (f as *Decl)) + "(" + src + slot + ")"
             } else {
                 // A member array cannot be initialized from an array, only
                 // from its elements, each moved out of the slot's.
-                h += self._spell.leaf(unsafe (f as unsafe *Decl)) + "{"
+                h += self._spell.leaf(unsafe (f as *Decl)) + "{"
                 for var k: usize = 0; k < ext; ++k {
                     if k > 0 {
                         h += ", "
@@ -234,7 +235,7 @@ extend EmitIR {
         // A `var` field S_pre assigned on some paths only kept its default;
         // the slot's value replaces it where there is one.
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
-            var unsafe *f = dyn_cast<FieldDecl>(m->ci_slots[i])
+            var *f? = dyn_cast<FieldDecl>(m->ci_slots[i])
             if f == &null || m->ci_dense[i] {
                 continue
             }
@@ -243,7 +244,7 @@ extend EmitIR {
             self._cg->sink->spell(
                 post_blk->range,
                 "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
-                    unsafe (f as unsafe *Decl),
+                    unsafe (f as *Decl),
                 ) + " = " + sa + "." + nm + "." + LowerTargets::ctor_slot_take() + "(); }",
             )
         }
@@ -292,7 +293,7 @@ extend EmitIR {
 
     /// Index of `d` in the live split constructor's slots, or usize(-1). A
     /// field counts only when `fields`: after S_pre the object exists.
-    prot fn _slot_of(self, d: unsafe *Decl, fields: bool) -> usize {
+    prot fn _slot_of(self, d: *Decl?, fields: bool) -> usize {
         if self._ci_fn == &null || d == &null {
             return usize::MAX
         }
@@ -314,12 +315,12 @@ extend EmitIR {
     /// A field's slot is named as the field; a carried local's by its
     /// position too (LowerTargets::ctor_local_slot).
     prot fn _slot_name(self, i: usize) -> string {
-        var unsafe *d = self._ci_fn->ci_slots[i]
+        var *d = unwrap!(self._ci_fn)->ci_slots[i]
         if isa<FieldDecl>(d) {
             return self._spell.leaf(d)
         }
 
-        var unsafe *v = cast<VariableDecl>(d)
+        var *v = cast<VariableDecl>(d)
         return LowerTargets::ctor_local_slot(
             i,
             self._spell.tok_name(v->name, self._owning_fid()),
@@ -330,7 +331,7 @@ extend EmitIR {
     /// `decltype(Q::f)`: its declared type is written in the base's terms
     /// (a generic base's `T`), and C++ reads it through the derived class.
     priv fn _slot_type(self, i: usize, const q: string) -> string {
-        var unsafe *d = self._ci_fn->ci_slots[i]
+        var *d = unwrap!(self._ci_fn)->ci_slots[i]
         if isa<FieldDecl>(d) {
             if self._inherited_field(cast<FieldDecl>(d)) {
                 return "decltype(" + q + "::" + self._spell.leaf(d) + ")"
@@ -344,7 +345,7 @@ extend EmitIR {
 
     /// `f`, a field in a slot of the live split constructor, is not one of
     /// its record's own: it is a base's.
-    prot fn _inherited_field(self, f: unsafe *FieldDecl) -> bool {
+    prot fn _inherited_field(self, f: *FieldDecl?) -> bool {
         var own = decl_fields(self._ci_owner)
         for var i: usize = 0; i < own.size(); ++i {
             if own[i] == f {
@@ -358,7 +359,10 @@ extend EmitIR {
     /// The chain step names a field of a base of the record whose split
     /// constructor is being emitted.
     prot fn _base_field_step(self, st: unsafe *ChainExpr::Step) -> bool {
-        var unsafe *f = if (st != &null) => (dyn_cast<FieldDecl>(st->resolved_decl)) else => &null
+        var *f? = if (st != &null) => (dyn_cast_if_present<FieldDecl>(
+                      st->resolved_decl,
+                  ))
+                  else => &null
         return f != &null && self._ci_owner != &null && self._inherited_field(f)
     }
 
@@ -391,7 +395,7 @@ extend EmitIR {
 
     /// `var n = e` in S_pre, for a local S_post reads: its slot, built.
     /// `var n: T` alone is `T{}`, the default every local gets (_var_init).
-    prot fn _slot_local_init(self, v: unsafe *VariableDecl) {
+    prot fn _slot_local_init(self, v: *VariableDecl) {
         var si = self._slot_of(v, false)
         self._cg->sink->spell(
             v->name.range,
@@ -413,13 +417,13 @@ extend EmitIR {
     }
 
     /// The field `e` names when it is exactly `self.f`, else null.
-    prot fn _self_field(self, e: *Expr) -> unsafe *FieldDecl {
+    prot fn _self_field(self, e: *Expr) -> *FieldDecl? {
         var *c? = dyn_cast<ChainExpr>(e)
         if c == &null || c->steps.size() != 1 || !self._base_is_self(unwrap!(c->base)) {
             return &null
         }
 
-        var unsafe *d = c->steps.get(0)->resolved_decl
+        var *d? = c->steps.get(0)->resolved_decl
         if d == &null || !isa<FieldDecl>(d) {
             return &null
         }
@@ -429,10 +433,10 @@ extend EmitIR {
 
     /// `, __kairo_lref<P> p` per parameter but `self`: the same text
     /// InterfaceEmitter::_lref_params declares, spelled for a definition.
-    priv fn _lref_params(self, m: unsafe *FunctionDecl) -> string {
+    priv fn _lref_params(self, m: *FunctionDecl) -> string {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
@@ -445,7 +449,7 @@ extend EmitIR {
             ) + "> "
             s += self._spell.tok_name(
                 p->name,
-                Speller::fid_of(unsafe (m as unsafe *Decl)),
+                Speller::fid_of(unsafe (m as *Decl)),
             )
         }
 
@@ -454,17 +458,17 @@ extend EmitIR {
 
     /// `, p` per parameter but `self`: the public constructor's own, passed
     /// on as lvalues.
-    priv fn _param_names(self, m: unsafe *FunctionDecl) -> string {
+    priv fn _param_names(self, m: *FunctionDecl) -> string {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
-            var unsafe *p = m->params[i]
+            var *p = m->params[i]
             if p == &null || p->is_self {
                 continue
             }
 
             s += ", " + self._spell.tok_name(
                 p->name,
-                Speller::fid_of(unsafe (m as unsafe *Decl)),
+                Speller::fid_of(unsafe (m as *Decl)),
             )
         }
 
@@ -475,7 +479,7 @@ extend EmitIR {
     /// base (`Animal::Animal(self, 4);`) or null. BaseInitCheck admits
     /// such a call only as one of a constructor's leading statements, so
     /// the shape alone identifies it here.
-    priv fn _base_init_ctor(self, s: *Stmt) -> unsafe *FunctionDecl {
+    priv fn _base_init_ctor(self, s: *Stmt) -> *FunctionDecl? {
         var *es? = dyn_cast<ExpressionStmt>(s)
         if es == &null || es->expr == &null {
             return &null
@@ -496,7 +500,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *f = dyn_cast<FunctionDecl>(last->resolved_decl)
+        var *f? = dyn_cast_if_present<FunctionDecl>(last->resolved_decl)
         if !self._is_ctor(f) {
             return &null
         }
@@ -521,8 +525,8 @@ extend EmitIR {
     /// what makes a virtual base's initializer in an intermediate class
     /// ignored (classes-inheritance.md, Diamond and virtual inheritance).
     prot fn _mem_inits(self,
-                       m:     unsafe *FunctionDecl,
-                       owner: unsafe *Decl,
+                       m:     *FunctionDecl,
+                       owner: *Decl?,
                        stmts: unsafe *FrozenList<*Stmt>,
                        colon: bool) -> bool {
         var k = self._lead_base_inits(*stmts)
@@ -530,18 +534,18 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *saved_fn  = self._cur_fn
-        var unsafe *saved_ext = self._cur_ext
+        var *saved_fn?  = self._cur_fn
+        var *saved_ext? = self._cur_ext
         self._cur_fn  = m
         self._cur_ext = &null
         for var i: usize = 0; i < k; ++i {
-            var unsafe *f = self._base_init_ctor((*stmts)[i])
-            var *n = cast<CallExpr>(cast<ExpressionStmt>((*stmts)[i])->expr)
+            var *f? = self._base_init_ctor((*stmts)[i])
+            var *n  = cast<CallExpr>(cast<ExpressionStmt>((*stmts)[i])->expr)
 
             var lead = if (i > 0) => (", ") else => (if (colon) => (" : ") else => ": ")
             self._cg->sink->spell(
                 n->range,
-                lead + self._base_init_type(owner, f, n->range) + "(",
+                lead + self._base_init_type(owner, unwrap!(f), n->range) + "(",
             )
 
             self._args(n, f, false, n->instance, true)
@@ -557,12 +561,12 @@ extend EmitIR {
     /// or has as a base: what `Box<i32>::get(obj)` names, which the bare
     /// callee spells as the template. Null when neither (clang then
     /// reports the template, as before).
-    prot fn _qualifying_instance(self, obj: *Expr?, f: unsafe *FunctionDecl) -> unsafe *Type {
+    prot fn _qualifying_instance(self, obj: *Expr?, f: *FunctionDecl) -> unsafe *Type {
         if obj == &null || obj->type_ == &null {
             return &null
         }
 
-        var unsafe *want = Speller::rep(
+        var *want? = Speller::rep(
             decl_pattern(Speller::rep((unwrap!(f->semantic_dc))->dc_owner)),
         )
 
@@ -575,7 +579,7 @@ extend EmitIR {
             return r
         }
 
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         return self._base_edge_to(
             Speller::rep(decl_pattern(Speller::rep(r->decl))),
             want,
@@ -587,16 +591,13 @@ extend EmitIR {
     /// The base `f` constructs, spelled as `owner`'s base list names it
     /// (`GB<int>`, not the template); a virtual base further up is found
     /// through the bases in between.
-    priv fn _base_init_type(self,
-                            owner: unsafe *Decl,
-                            f:     unsafe *FunctionDecl,
-                            at:    SourceRange) -> string {
+    priv fn _base_init_type(self, owner: *Decl?, f: *FunctionDecl, at: SourceRange) -> string {
         var *dc? = f->semantic_dc
-        var unsafe *want = Speller::rep(
+        var *want? = Speller::rep(
             decl_pattern(Speller::rep(unwrap!(dc)->dc_owner)),
         )
 
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         var unsafe *t = self._base_edge_to(
             Speller::rep(owner),
             want,
@@ -615,9 +616,9 @@ extend EmitIR {
     }
 
     priv fn _base_edge_to(self,
-                          d:     unsafe *Decl,
-                          want:  unsafe *Decl,
-                          seen:  unsafe *[unsafe *Decl],
+                          d:     *Decl?,
+                          want:  *Decl?,
+                          seen:  unsafe *[*Decl],
                           depth: u32) -> unsafe *Type {
         if d == &null || depth > 64 || !isa<ClassDecl>(d) {
             return &null
@@ -630,7 +631,7 @@ extend EmitIR {
         }
 
         seen->push(d)
-        var unsafe *cd = cast<ClassDecl>(d)
+        var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var unsafe *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {

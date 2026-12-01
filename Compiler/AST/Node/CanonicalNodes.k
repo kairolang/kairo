@@ -1412,7 +1412,7 @@ pub class BuiltinType derives Type {
     /// (the Byte lang item), `f256` and `f512` (F256, F512); EmitPlan
     /// admits it wherever the builtin appears, so the spelling always has a
     /// declaration behind it.
-    pub var lang_decl: unsafe *Decl = &null
+    pub var lang_decl: *Decl? = null
 
     /* OVERRIDE */
     static fn classof(ptr: *const Type) -> bool {
@@ -1463,7 +1463,7 @@ pub class BuiltinType derives Type {
 ///  entities while two spellings of Vec<i32> are one.
 ///
 pub class RecordType derives Type {
-    pub var decl: unsafe *Decl             = &null ///< canonical Class/Struct/Union/Interface/EnumDecl.
+    pub var decl: *Decl?                   = null ///< canonical Class/Struct/Union/Interface/EnumDecl.
     pub var args: FrozenList<unsafe *Type> ///< canonical generic args; empty if non-generic.
     /// The enclosing record AS SEEN through an instance, for a record
     /// nested in a generic one and named through it (`L<i32>::P`: outer is
@@ -1521,7 +1521,7 @@ pub enum BoundsState derives u8 {
 pub class AssocType derives Type {
     pub var base:  unsafe *Type = &null
     pub var iface: unsafe *Type = &null
-    pub var assoc: unsafe *Decl = &null
+    pub var assoc: *Decl?       = null
     /// A GENERIC associated type's arguments (`T::Map<K>` of `type <K>
     /// Map`), in its own parameter order; empty for every other. Part of
     /// the identity, as a record's arguments are.

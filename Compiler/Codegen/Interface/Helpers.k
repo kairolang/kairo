@@ -29,6 +29,7 @@ import AST::Node::CanonicalNodes::{
     builtin_info,
 }
 import AST::Node::Casting::dyn_cast
+import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations
 import Codegen::Interface::Enums
 import Codegen::Interface::InterfaceEmitter::{
@@ -52,7 +53,7 @@ extend InterfaceEmitter {
     ///   `__kairo_type_id<E>`    the id, read off the specialization;
     ///   `__kairo_unit`, `__kairo_nv<T>`   T, or an empty struct for void;
     ///   `__kairo_max_align<P...>(f)`      max(f, alignof(P)...).
-    priv fn _panic_helpers(self, en: unsafe *Declarations::EnumDecl) {
+    priv fn _panic_helpers(self, en: *Declarations::EnumDecl?) {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
         var at = self._tu_at()
         var ti = LowerTargets::type_id_trait()
@@ -90,7 +91,7 @@ extend InterfaceEmitter {
 
         self._cg->sink->brk()
         self._raw_slot_helpers(self._plan->mode() == PlanMode::Header)
-        self._fwd_helpers(en)
+        self._fwd_helpers(unwrap!(en))
         self._pset_helpers()
     }
 
@@ -494,7 +495,7 @@ extend InterfaceEmitter {
     /// element R does not hold is never the tag here, so it gets no case.
     /// Generic over the record (`P<T, E...>`), so no name of the lang item
     /// is spelled; its members are, read off `en`.
-    priv fn _fwd_helpers(self, en: unsafe *Declarations::EnumDecl) {
+    priv fn _fwd_helpers(self, en: *Declarations::EnumDecl) {
         var at  = self._tu_at()
         var u   = builtin_info(BuiltinKind::U32)->cxx.copy()
         var nx  = self._adt_noexcept()
@@ -510,17 +511,17 @@ extend InterfaceEmitter {
         var get = LowerTargets::adt_pack_get()
         if en->adt_site_field == &null {
             self._ice(
-                self._at(unsafe (en as unsafe *Decl)),
+                self._at(unsafe (en as *Decl)),
                 "InterfaceEmitter: the Panic lang item without its site slot; EnumLayoutLowering::_knobs sets it",
             )
         }
 
         var site = self._spell->leaf(en->adt_site_field)
-        var ok:     unsafe *Declarations::EnumVariantDecl = &null
-        var err:    unsafe *Declarations::EnumVariantDecl = &null
-        var errpos: usize                                 = 0
+        var ok:     *Declarations::EnumVariantDecl? = null
+        var err:    *Declarations::EnumVariantDecl? = null
+        var errpos: usize                           = 0
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v->is_pack_expansion {
                 err    = v
                 errpos = i
@@ -531,17 +532,17 @@ extend InterfaceEmitter {
 
         if ok == &null || err == &null || ok->adt_member == &null || err->adt_member == &null {
             self._ice(
-                self._at(unsafe (en as unsafe *Decl)),
+                self._at(unsafe (en as *Decl)),
                 "InterfaceEmitter: the Panic lang item without its Ok and pack Err variants; lang_item.k pins the shape",
             )
         }
 
         var okn  = self._spell->leaf(ok)
-        var okm  = self._spell->leaf(ok->adt_member)
-        var okf  = self._spell->leaf(unsafe (ok->payload[0] as unsafe *Decl))
+        var okm  = self._spell->leaf(unwrap!(ok)->adt_member)
+        var okf  = self._spell->leaf(unsafe (unwrap!(ok)->payload[0] as *Decl))
         var okt  = LowerTargets::adt_payload_type(okn)
-        var erm  = self._spell->leaf(err->adt_member)
-        var erf  = self._spell->leaf(unsafe (err->payload[0] as unsafe *Decl))
+        var erm  = self._spell->leaf(unwrap!(err)->adt_member)
+        var erf  = self._spell->leaf(unsafe (unwrap!(err)->payload[0] as *Decl))
         var ert  = LowerTargets::adt_payload_type(self._spell->leaf(err))
         var npos = "static_cast<" + u + ">(-1)"
         var tp   = "template <class, class...> class P"
@@ -643,23 +644,23 @@ extend InterfaceEmitter {
     /// into every TU that includes it); one id at two places is printed
     /// whole, ` | `-separated. what() is built ONCE, when the exception is
     /// constructed, into a reference-counted buffer the copies share.
-    priv fn _panic_api(self, en: unsafe *Declarations::EnumDecl, header: bool) {
+    priv fn _panic_api(self, en: *Declarations::EnumDecl, header: bool) {
         var at = self._tu_at()
         var u = builtin_info(BuiltinKind::U32)->cxx.copy()
         var sz = "decltype(sizeof(0))"
         var st = "::" + LowerTargets::panic_site_type()
-        var pn = self._spell->qual_name(en)
-        var pt = pn + "<T, E...>"
+        var pn  = self._spell->qual_name(en)
+        var pt  = pn + "<T, E...>"
         var tag = LowerTargets::adt_tag_field()
-        var tt = LowerTargets::adt_tag_type()
+        var tt  = LowerTargets::adt_tag_type()
         var get = LowerTargets::adt_pack_get()
         var px = "::" + LowerTargets::panic_elem_index()
         var tid = "::" + LowerTargets::type_id()
-        var npos                                       = "static_cast<" + u + ">(-1)"
-        var ok:  unsafe *Declarations::EnumVariantDecl = &null
-        var err: unsafe *Declarations::EnumVariantDecl = &null
+        var npos                                 = "static_cast<" + u + ">(-1)"
+        var ok:  *Declarations::EnumVariantDecl? = null
+        var err: *Declarations::EnumVariantDecl? = null
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v->is_pack_expansion {
                 err = v
             } else if ok == &null {
@@ -680,12 +681,12 @@ extend InterfaceEmitter {
 
         var site = self._spell->leaf(en->adt_site_field)
         var okn  = self._spell->leaf(ok)
-        var okv = self._spell->leaf(ok->adt_member) + "." + self._spell->leaf(
-            unsafe (ok->payload[0] as unsafe *Decl),
+        var okv = self._spell->leaf(unwrap!(ok)->adt_member) + "." + self._spell->leaf(
+            unsafe (unwrap!(ok)->payload[0] as *Decl),
         )
 
-        var erm = self._spell->leaf(err->adt_member)
-        var erf = self._spell->leaf(unsafe (err->payload[0] as unsafe *Decl))
+        var erm = self._spell->leaf(unwrap!(err)->adt_member)
+        var erf = self._spell->leaf(unsafe (unwrap!(err)->payload[0] as *Decl))
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
@@ -955,14 +956,14 @@ extend InterfaceEmitter {
     /// (what() falls back to the type name).
     priv fn _scope_panic_msg(self, sc: unsafe *ExtScope) {
         for var i: usize = 0; i < sc->members.size(); ++i {
-            var unsafe *m = sc->members[i]
+            var *m = sc->members[i]
             if !m->is_operator
                 || m->op_token.size() != 1
                 || m->op_token[0].kind != TokenKind::KwPanic {
                 continue
             }
 
-            if self._spell->template_head(unsafe (m as unsafe *Decl)).size() != 0 {
+            if self._spell->template_head(unsafe (m as *Decl)).size() != 0 {
                 continue
             }
 
@@ -980,7 +981,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var at = self._at(unsafe (m as unsafe *Decl))
+            var at = self._at(unsafe (m as *Decl))
             var pm = LowerTargets::panic_msg_trait()
             // A template, so its body (which returns a `string`) is compiled
             // where it is used: the string may still be incomplete here.
@@ -997,7 +998,7 @@ extend InterfaceEmitter {
 
     /// The Panic lang item, when a plan entry defines it here: an ADT with
     /// a lang item's layout knobs (as _needs_pack_union asks).
-    priv fn _panic_enum_defined(self) -> unsafe *Declarations::EnumDecl {
+    priv fn _panic_enum_defined(self) -> *Declarations::EnumDecl? {
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
@@ -1012,7 +1013,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var unsafe *en = dyn_cast<Declarations::EnumDecl>(e->decl)
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
             if en != &null
                 && en->is_adt
                 && (en->adt_explicit_tags || en->adt_void_unit || en->adt_payload_offset != &null) {
@@ -1096,7 +1097,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var unsafe *en = dyn_cast<Declarations::EnumDecl>(e->decl)
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
             if en == &null {
                 continue
             }
@@ -1126,7 +1127,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var unsafe *en = dyn_cast<Declarations::EnumDecl>(e->decl)
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->decl)
             if en != &null && en->is_adt && DeclFacts::adt_pack_variant(en) != &null {
                 return true
             }
@@ -1143,7 +1144,7 @@ extend InterfaceEmitter {
             return ""
         }
 
-        var unsafe *sd = gs->well_known()->get(WellKnownType::String)
+        var *sd? = gs->well_known()->get(WellKnownType::String)
         if sd == &null {
             return ""
         }
@@ -1155,7 +1156,7 @@ extend InterfaceEmitter {
             }
 
             for var k: usize = 0; k < x->members.size(); ++k {
-                if DeclFacts::decl_name(unsafe (x->members[k] as unsafe *Decl)) == name {
+                if DeclFacts::decl_name(unsafe (x->members[k] as *Decl)) == name {
                     return "::" + self._spell->ns_join(x->ns) + "::" + x->name
                 }
             }

@@ -82,6 +82,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -124,9 +125,9 @@ pub struct PointerShape {
 /// cannot be built. `reserve` is null when the record has none, and is then
 /// left out.
 pub struct LiteralBuild {
-    var ctor:    unsafe *Decl = &null
-    var reserve: unsafe *Decl = &null
-    var add:     unsafe *Decl = &null
+    var ctor:    *Decl? = null
+    var reserve: *Decl? = null
+    var add:     *Decl? = null
 }
 
 /// Every leaf of requires clause `e`, in clause order: the operands of
@@ -330,13 +331,13 @@ pub class TypeUtil {
     /// over a mutable object that read through `op in (const self)` would
     /// take `op in (self)` with a `*x` binder, so that form decides.
     fn pointer_binder_refused(self, n: *Statements::RangedForStmt, i: usize) -> bool {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(n->iter_op)
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(n->iter_op)
         if f == &null || n->iter_elem == &null {
             return false
         }
 
         if f->is_const() && !self.const_iterable(n) {
-            var unsafe *g = self.iteration_form(unwrap!(n->iterable)->type_, false)
+            var *g? = self.iteration_form(unwrap!(n->iterable)->type_, false)
             if g == &null {
                 return true
             }
@@ -366,7 +367,7 @@ pub class TypeUtil {
         var unsafe *pt = n->iter_elem
         if n->iter_yield == IterYield::Tuple {
             var forms = self.fn_iter_yield_elems(
-                dyn_cast<Declarations::FunctionDecl>(
+                dyn_cast_if_present<Declarations::FunctionDecl>(
                     self.pattern_of(n->iter_op),
                 ),
             )
@@ -392,7 +393,7 @@ pub class TypeUtil {
     /// resolved to: the iterable is const, or its type declares no
     /// `op in (self)`.
     fn const_form_kept(self, n: *Statements::RangedForStmt) -> bool {
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(n->iter_op)
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(n->iter_op)
         if f == &null || !f->is_const() {
             return false
         }
@@ -423,7 +424,7 @@ pub class TypeUtil {
     /// not return a `Yield<T>`. A tuple with a pointer element is Tuple
     /// (fn_iter_yield_elems has each element's rule); a tuple of values
     /// is Value.
-    fn fn_iter_yield(self, f: unsafe *Declarations::FunctionDecl) -> IterYield {
+    fn fn_iter_yield(self, f: *Declarations::FunctionDecl?) -> IterYield {
         var unsafe *y = self._fn_yielded(f)
         if y == &null {
             return IterYield::Free
@@ -446,7 +447,7 @@ pub class TypeUtil {
     /// The rule of each element of the tuple `f` declares it yields, in
     /// element order, read off the declaration as fn_iter_yield; empty
     /// when `f` does not yield a tuple.
-    fn fn_iter_yield_elems(self, f: unsafe *Declarations::FunctionDecl) -> [IterYield] {
+    fn fn_iter_yield_elems(self, f: *Declarations::FunctionDecl?) -> [IterYield] {
         var        out: [IterYield]
         var unsafe *y               = self._fn_yielded(f)
         if y == &null || !self.is_tuple(y) {
@@ -464,10 +465,8 @@ pub class TypeUtil {
     /// The iteration form (`op in (self)` with `want_const` false,
     /// `op in (const self)` with it true) the record `t` declares, read
     /// off its pattern; null when it declares none.
-    fn iteration_form(self,
-                      t:          unsafe *Type,
-                      want_const: bool) -> unsafe *Declarations::FunctionDecl {
-        var unsafe *rd = self.record_decl(self.strip_nullable(self.as_value(t)))
+    fn iteration_form(self, t: unsafe *Type, want_const: bool) -> *Declarations::FunctionDecl? {
+        var *rd? = self.record_decl(self.strip_nullable(self.as_value(t)))
         if rd == &null {
             return &null
         }
@@ -489,7 +488,10 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(cell->get(i))
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                cell->get(i),
+            )
+
             if f != &null && f->is_const() == want_const && OperatorFacts::is_iteration(f) {
                 return f
             }
@@ -499,12 +501,12 @@ pub class TypeUtil {
     }
 
     /// The `T` of the `Yield<T>` `f` is written to return, or null.
-    fn fn_yielded(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *Type {
+    fn fn_yielded(self, f: *Declarations::FunctionDecl) -> unsafe *Type {
         return self._fn_yielded(f)
     }
 
     /// The `T` of the `Yield<T>` `f` is written to return, or null.
-    priv fn _fn_yielded(self, f: unsafe *Declarations::FunctionDecl) -> unsafe *Type {
+    priv fn _fn_yielded(self, f: *Declarations::FunctionDecl?) -> unsafe *Type {
         if f == &null || f->return_type == &null || f->return_type->canonical == &null {
             return &null
         }
@@ -622,19 +624,22 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *f = dyn_cast<Declarations::FunctionDecl>(st->resolved_decl)
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            st->resolved_decl,
+        )
+
         if f == &null || !f->is_method() || f->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *home = (unwrap!(f->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null
             || !isa<Declarations::InterfaceDecl>(home)
             || self.sc->well_known == &null {
             return &null
         }
 
-        var unsafe *ld = self.sc->well_known->get(WellKnownType::Copyable)
+        var *ld? = self.sc->well_known->get(WellKnownType::Copyable)
         if ld == &null || NameLookup::representative(home) != NameLookup::representative(ld) {
             return &null
         }
@@ -661,7 +666,7 @@ pub class TypeUtil {
         return x
     }
 
-    pub fn record_decl(self, t: unsafe *Type) -> unsafe *Decl {
+    pub fn record_decl(self, t: unsafe *Type) -> *Decl? {
         var unsafe *u = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return &null
@@ -691,7 +696,7 @@ pub class TypeUtil {
     /// bound_ifaces' half from the bound table: what `g`'s own
     /// declaration promised.
     priv fn _declared_ifaces(self, g: unsafe *Types::GenericParamType, @inout out: [unsafe *Type]) {
-        var it = self.sc->bounds.find(g->owner as usize as u64)
+        var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return
         }
@@ -704,7 +709,7 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 id->resolved_decl,
             )
 
@@ -738,7 +743,7 @@ pub class TypeUtil {
         }
 
         var unsafe *g = cast<Types::GenericParamType>(c)
-        var        it = self.sc->bounds.find(g->owner as usize as u64)
+        var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return out
         }
@@ -751,7 +756,7 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 id->resolved_decl,
             )
 
@@ -787,10 +792,10 @@ pub class TypeUtil {
     /// body, as `<T impl I>` does; C++ drops the member from an instance
     /// that does not meet its clause (Speller::member_requires), so the
     /// body is never instantiated where they do not hold.
-    fn body_clauses(self, f: unsafe *Declarations::FunctionDecl) -> [*ConstraintExpr] {
-        var        out: [*ConstraintExpr]
-        var unsafe *d                     = unsafe (f as unsafe *Decl)
-        var        n:   u32               = 0
+    fn body_clauses(self, f: *Declarations::FunctionDecl) -> [*ConstraintExpr] {
+        var out: [*ConstraintExpr]
+        var d:   *Decl?            = f
+        var n:   u32               = 0
         while d != &null && n < 64 {
             n += 1
             self._clause_extras(d, &out)
@@ -807,7 +812,7 @@ pub class TypeUtil {
     /// Make `f`'s body_clauses the ones in force (SemaContext::clause_bounds)
     /// and return those they replace, for leave_body. A body typed on demand
     /// in the middle of another one sees its own clauses only.
-    fn enter_body(self, f: unsafe *Declarations::FunctionDecl) -> [*ConstraintExpr] {
+    fn enter_body(self, f: *Declarations::FunctionDecl) -> [*ConstraintExpr] {
         var saved = self.sc->clause_bounds.copy()
         self.sc->clause_bounds = self.body_clauses(f)
         return saved
@@ -857,7 +862,7 @@ pub class TypeUtil {
         var *e?  = self.strip_parens(k->lhs)
         var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
         if id != &null {
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 id->resolved_decl,
             )
 
@@ -887,7 +892,7 @@ pub class TypeUtil {
 
     /// The `impl` conjuncts of declaration `d`'s clause that body_clauses
     /// keeps (see there).
-    priv fn _clause_extras(self, d: unsafe *Decl, @inout out: [*ConstraintExpr]) {
+    priv fn _clause_extras(self, d: *Decl, @inout out: [*ConstraintExpr]) {
         var cs: [*ConstraintExpr]
         self.impl_conjuncts(decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -896,7 +901,7 @@ pub class TypeUtil {
             )
 
             if id != &null {
-                var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+                var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                     id->resolved_decl,
                 )
 
@@ -979,7 +984,7 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *gp = dyn_cast<Declarations::GenericParamDecl>(
+            var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
                 id->resolved_decl,
             )
 
@@ -993,10 +998,10 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *b = canon_unqual(k->rhs->canonical)
-            var unsafe *d = self.record_decl(b)
+            var unsafe *b  = canon_unqual(k->rhs->canonical)
+            var        *d? = self.record_decl(b)
             if d != &null
-                && isa<Declarations::ClassDecl>(
+                && isa_and_present<Declarations::ClassDecl>(
                     NameLookup::representative(self.pattern_of(d)),
                 ) {
                 out.push(b)
@@ -1021,8 +1026,8 @@ pub class TypeUtil {
             return out
         }
 
-        var        args = self.record_args(of)
-        var unsafe *od  = self.record_decl(of)
+        var args = self.record_args(of)
+        var *od? = self.record_decl(of)
         // A partial's parameters are not the primary's: its edge reads the
         // bound, never an argument by position.
         var own = od != &null
@@ -1053,11 +1058,9 @@ pub class TypeUtil {
 
     /// param_edge_bases for a walk that holds declarations: `holder` is
     /// the class whose edge `e` is, an instance of it, or null.
-    fn param_edge_decls(self,
-                        holder: unsafe *Decl,
-                        e:      unsafe *Declarations::InheritEdge) -> [unsafe *Decl] {
-        var        out: [unsafe *Decl]
-        var unsafe *g                  = self.param_edge(e)
+    fn param_edge_decls(self, holder: *Decl?, e: unsafe *Declarations::InheritEdge) -> [*Decl] {
+        var        out: [*Decl]
+        var unsafe *g           = self.param_edge(e)
         if g == &null {
             return out
         }
@@ -1075,7 +1078,7 @@ pub class TypeUtil {
             )
 
         if inst && self.sc->instances != &null {
-            var *ie? = self.sc->instances->entry_of(holder)
+            var *ie? = self.sc->instances->entry_of(unwrap!(holder))
             if ie != &null && idx < ie->args.size() {
                 a = canon_unqual(ie->args[idx])
             }
@@ -1090,7 +1093,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < bases.size(); ++i {
-            var unsafe *d = self.record_decl(bases[i])
+            var *d? = self.record_decl(bases[i])
             if d != &null {
                 out.push(d)
             }
@@ -1112,7 +1115,7 @@ pub class TypeUtil {
     /// grants: an operator, a conversion, an interpolation or a pattern its
     /// bounds do not declare is an error at the definition
     /// (opaque_param_ops.k).
-    fn checked_param(self, t: unsafe *Type) -> unsafe *Declarations::GenericParamDecl {
+    fn checked_param(self, t: unsafe *Type) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, false)
     }
 
@@ -1122,13 +1125,13 @@ pub class TypeUtil {
     /// beside the interfaces', so a base that declares the operator binds
     /// it, and an operator no bound declares is the bound error at the
     /// definition rather than a deferral to clang.
-    fn op_checked_param(self, t: unsafe *Type) -> unsafe *Declarations::GenericParamDecl {
+    fn op_checked_param(self, t: unsafe *Type) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, true)
     }
 
     priv fn _checked_param(self,
                            t:          unsafe *Type,
-                           with_bases: bool) -> unsafe *Declarations::GenericParamDecl {
+                           with_bases: bool) -> *Declarations::GenericParamDecl? {
         var unsafe *c = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return &null
@@ -1144,7 +1147,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *gp = gps[g->param_index as usize]
+        var *gp = gps[g->param_index as usize]
         if gp == &null || gp->kind_bound == Declarations::GenericParamKindBound::Duck {
             return &null
         }
@@ -1153,7 +1156,7 @@ pub class TypeUtil {
             return gp
         }
 
-        var it = self.sc->bounds.find(g->owner as usize as u64)
+        var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return gp
         }
@@ -1177,13 +1180,13 @@ pub class TypeUtil {
     /// forms). Null for anything else. Operators, conversions, formatting,
     /// null tests and patterns ask this, so `a == b` on `a: T::Item` is its
     /// bounds' `op ==` or an error, exactly as on a `T`.
-    fn checked_head(self, t: unsafe *Type) -> unsafe *Decl {
+    fn checked_head(self, t: unsafe *Type) -> *Decl? {
         var unsafe *c = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc
         }
 
-        return unsafe (self.checked_param(t) as unsafe *Decl)
+        return self.checked_param(t)
     }
 
     /// checked_head for an OPERATOR: op_checked_param's regime (a
@@ -1192,13 +1195,13 @@ pub class TypeUtil {
     /// as checked_head has it. ONE rule for every dependent head: its
     /// operators are its interface bounds' requirements, then its bases'
     /// members, or the bound error at the definition.
-    fn op_checked_head(self, t: unsafe *Type) -> unsafe *Decl {
+    fn op_checked_head(self, t: unsafe *Type) -> *Decl? {
         var unsafe *c = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc
         }
 
-        return unsafe (self.op_checked_param(t) as unsafe *Decl)
+        return self.op_checked_param(t)
     }
 
     /// How a diagnostic names checked head `t`: `T`, or `T::Item`.
@@ -1208,9 +1211,9 @@ pub class TypeUtil {
             return self.str(c)
         }
 
-        var unsafe *gp = self.op_checked_param(t)
+        var *gp? = self.op_checked_param(t)
         if gp != &null {
-            return self.decl_name(unsafe (gp as unsafe *Decl))
+            return self.decl_name(unsafe (gp as *Decl))
         }
 
         return self.str(t)
@@ -1226,18 +1229,18 @@ pub class TypeUtil {
     /// record of a non-generic declaring interface; null for one inherited
     /// from a GENERIC interface, whose arguments as seen from `through`
     /// are not computed (SC116E at the use).
-    fn assoc_iface(self, through: unsafe *Type, td: unsafe *Decl) -> unsafe *Type {
+    fn assoc_iface(self, through: unsafe *Type, td: *Decl?) -> unsafe *Type {
         if through == &null || td == &null || td->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *home = (unwrap!(td->semantic_dc))->owner_decl()
+        var *home? = (unwrap!(td->semantic_dc))->owner_decl()
         if home == &null || !isa<Declarations::InterfaceDecl>(home) {
             return &null
         }
 
         home = NameLookup::representative(home)
-        var unsafe *td0 = self.record_decl(canon_unqual(through))
+        var *td0? = self.record_decl(canon_unqual(through))
         if td0 != &null && NameLookup::representative(self.pattern_of(td0)) == home {
             return canon_unqual(through)
         }
@@ -1265,9 +1268,7 @@ pub class TypeUtil {
     /// in clause order. A generic one's clause also holds its parameters'
     /// (`type <K impl Hash> Map`, hoisted as `K impl Hash`), which
     /// bound K, not the type.
-    fn assoc_own_bounds(self,
-                        ta:         unsafe *Declarations::TypeAliasDecl,
-                        @inout out: [*ConstraintExpr]) {
+    fn assoc_own_bounds(self, ta: *Declarations::TypeAliasDecl, @inout out: [*ConstraintExpr]) {
         var cs: [*ConstraintExpr]
         self.impl_conjuncts(ta->requires_clause, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -1279,7 +1280,7 @@ pub class TypeUtil {
 
     /// The `impl` bounds of generic associated type `ta`'s parameter `k`.
     fn assoc_param_bounds(self,
-                          ta:         unsafe *Declarations::TypeAliasDecl,
+                          ta:         *Declarations::TypeAliasDecl,
                           k:          usize,
                           @inout out: [*ConstraintExpr]) {
         var cs: [*ConstraintExpr]
@@ -1294,7 +1295,7 @@ pub class TypeUtil {
     /// Which of `ta`'s own generic parameters conjunct `c` constrains, or
     /// usize(-1) for one about `ta` itself.
     priv fn _assoc_param_index(self,
-                               ta: unsafe *Declarations::TypeAliasDecl,
+                               ta: *Declarations::TypeAliasDecl,
                                c:  *ConstraintExpr) -> usize {
         var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
         if id == &null || id->resolved_decl == &null {
@@ -1335,7 +1336,7 @@ pub class TypeUtil {
         return &null
     }
 
-    fn is_type_decl(self, d: unsafe *Decl) -> bool {
+    fn is_type_decl(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -1359,7 +1360,7 @@ pub class TypeUtil {
         }
     }
 
-    fn is_record_decl(self, d: unsafe *Decl) -> bool {
+    fn is_record_decl(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -1383,23 +1384,22 @@ pub class TypeUtil {
 
     /// # decl helpers
 
-    fn generic_params_of(self,
-                         d: unsafe *Decl) -> FrozenList<unsafe *Declarations::GenericParamDecl> {
+    fn generic_params_of(self, d: *Decl?) -> FrozenList<*Declarations::GenericParamDecl> {
         return decl_generic_params(d)
     }
 
     /// The pattern a record decl is an instance of, or the decl itself.
-    pub fn pattern_of(self, d: unsafe *Decl) -> unsafe *Decl {
+    pub fn pattern_of(self, d: *Decl?) -> *Decl? {
         return decl_pattern(d)
     }
 
     /// `d` is declared in the TU being checked.
-    fn in_this_tu(self, d: unsafe *Decl) -> bool {
+    fn in_this_tu(self, d: *Decl) -> bool {
         return NameLookup::ctx_of(d) == self.sc->ctx
     }
 
     /// Spelled with the decl's OWN context (hard invariant #2).
-    pub fn decl_name(self, d: unsafe *Decl) -> string {
+    pub fn decl_name(self, d: *Decl?) -> string {
         if d == &null {
             return "<null>"
         }
@@ -1478,8 +1478,8 @@ pub class TypeUtil {
     }
 
     /// Spelling of a param name in the param's own interner.
-    fn param_name(self, p: unsafe *Declarations::ParamDecl) -> string {
-        var *ctx? = NameLookup::ctx_of(unsafe (p as unsafe *Decl))
+    fn param_name(self, p: *Declarations::ParamDecl) -> string {
+        var *ctx? = NameLookup::ctx_of(unsafe (p as *Decl))
         if ctx == &null {
             ctx = self.sc->ctx
         }
@@ -1487,7 +1487,7 @@ pub class TypeUtil {
         return ctx->get_spelling(p->name)
     }
 
-    pub fn fid_of(self, d: unsafe *Decl) -> u32 {
+    pub fn fid_of(self, d: *Decl?) -> u32 {
         var *c? = NameLookup::ctx_of(d)
         if c == &null {
             return self.sc->ctx->fid
@@ -1496,7 +1496,7 @@ pub class TypeUtil {
         return c->fid
     }
 
-    fn is_foreign(self, d: unsafe *Decl) -> bool {
+    fn is_foreign(self, d: *Decl) -> bool {
         var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
     }
@@ -1515,14 +1515,12 @@ pub class TypeUtil {
     /// by name and arity: overload resolution on the receiver is not this
     /// question's, and two same-named, same-arity methods in one chain are
     /// an override in practice (C++ would make a differing one a hide).
-    fn first_pure_left(self,
-                       d:  unsafe *Decl,
-                       of: unsafe *Type = &null) -> unsafe *Declarations::FunctionDecl {
+    fn first_pure_left(self, d: *Decl?, of: unsafe *Type = &null) -> *Declarations::FunctionDecl? {
         if d == &null {
             return &null
         }
 
-        var chain:  [unsafe *Decl]
+        var chain:  [*Decl]
         var depths: [u32]
         self._chain_walk(
             NameLookup::representative(d),
@@ -1533,13 +1531,13 @@ pub class TypeUtil {
         )
 
         for var i: usize = 0; i < chain.size(); ++i {
-            var unsafe *cd = dyn_cast<Declarations::ClassDecl>(chain[i])
+            var *cd? = dyn_cast<Declarations::ClassDecl>(chain[i])
             if cd == &null {
                 continue
             }
 
             for var j: usize = 0; j < cd->methods.size(); ++j {
-                var unsafe *p = cd->methods[j]
+                var *p = cd->methods[j]
                 if p == &null || p->body_kind != Declarations::FnBodyKind::Virtual {
                     continue
                 }
@@ -1554,23 +1552,23 @@ pub class TypeUtil {
     }
 
     priv fn _overridden_below(self,
-                              p:            unsafe *Declarations::FunctionDecl,
-                              const chain:  [unsafe *Decl],
+                              p:            *Declarations::FunctionDecl,
+                              const chain:  [*Decl],
                               const depths: [u32],
                               depth:        u32) -> bool {
-        var pname = self.decl_name(unsafe (p as unsafe *Decl))
+        var pname = self.decl_name(unsafe (p as *Decl))
         for var i: usize = 0; i < chain.size(); ++i {
             if (depths)[i] >= depth {
                 continue
             }
 
-            var unsafe *cd = dyn_cast<Declarations::ClassDecl>((chain)[i])
+            var *cd? = dyn_cast<Declarations::ClassDecl>((chain)[i])
             if cd == &null {
                 continue
             }
 
             for var j: usize = 0; j < cd->methods.size(); ++j {
-                var unsafe *m = cd->methods[j]
+                var *m = cd->methods[j]
                 if m == &null || m->body_kind == Declarations::FnBodyKind::Virtual {
                     continue
                 }
@@ -1579,7 +1577,7 @@ pub class TypeUtil {
                     continue
                 }
 
-                if self.decl_name(unsafe (m as unsafe *Decl)) == pname {
+                if self.decl_name(unsafe (m as *Decl)) == pname {
                     return true
                 }
             }
@@ -1589,8 +1587,8 @@ pub class TypeUtil {
     }
 
     priv fn _chain_walk(self,
-                        d:      unsafe *Decl,
-                        out:    unsafe *[unsafe *Decl],
+                        d:      *Decl?,
+                        out:    unsafe *[*Decl],
                         depths: unsafe *[u32],
                         depth:  u32,
                         of:     unsafe *Type = &null) {
@@ -1604,9 +1602,9 @@ pub class TypeUtil {
             }
         }
 
-        out->push(d)
+        out->push(unwrap!(d))
         depths->push(depth)
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(d)
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
         if cd == &null {
             return
         }
@@ -1617,7 +1615,7 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *bd = self.record_decl(e->base->canonical)
+            var *bd? = self.record_decl(e->base->canonical)
             if bd != &null {
                 self._chain_walk(
                     NameLookup::representative(bd),
@@ -1635,7 +1633,7 @@ pub class TypeUtil {
             // abstract bound does not make every instance abstract.
             var pbs = self.param_edge_bases(of, e, true)
             for var k: usize = 0; k < pbs.size(); ++k {
-                var unsafe *pd = self.record_decl(pbs[k])
+                var *pd? = self.record_decl(pbs[k])
                 if pd != &null {
                     self._chain_walk(
                         NameLookup::representative(pd),
@@ -1649,27 +1647,27 @@ pub class TypeUtil {
         }
 
         // an instance's methods and bases are its pattern's.
-        var unsafe *pat = self.pattern_of(d)
-        if pat != d {
+        var *pat? = self.pattern_of(d)
+        if pat != null && pat != d {
             self._chain_walk(pat, out, depths, depth, of)
         }
     }
 
     /// Any virtual/override/pure method here or in a base: a vtable exists.
-    fn is_polymorphic(self, d: unsafe *Decl) -> bool {
+    fn is_polymorphic(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
 
-        var seen: [unsafe *Decl]
+        var seen: [*Decl]
         return self._poly_walk(NameLookup::representative(d), unsafe &seen, 0)
     }
 
     priv fn _poly_walk(self,
-                       d:     unsafe *Decl,
-                       seen:  unsafe *[unsafe *Decl],
+                       d:     *Decl?,
+                       seen:  unsafe *[*Decl],
                        depth: u32,
-                       inst:  unsafe *Decl = &null) -> bool {
+                       inst:  *Decl? = null) -> bool {
         if depth > 64 {
             return false
         }
@@ -1680,14 +1678,14 @@ pub class TypeUtil {
             }
         }
 
-        seen->push(d)
-        var unsafe *cd = dyn_cast<Declarations::ClassDecl>(d)
+        seen->push(unwrap!(d))
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
         if cd == &null {
             return false
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            var unsafe *m = cd->methods[i]
+            var *m = cd->methods[i]
             if m == &null {
                 continue
             }
@@ -1708,7 +1706,7 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *bd = self.record_decl(e->base->canonical)
+            var *bd? = self.record_decl(e->base->canonical)
             if bd != &null && self._poly_walk(NameLookup::representative(bd), seen, depth + 1) {
                 return true
             }
@@ -1726,7 +1724,7 @@ pub class TypeUtil {
             }
         }
 
-        var unsafe *pat = self.pattern_of(d)
+        var *pat? = self.pattern_of(d)
         if pat != d {
             return self._poly_walk(pat, seen, depth + 1, d)
         }
@@ -1813,12 +1811,12 @@ pub class TypeUtil {
 
     /// Is `t` the vector/set/map/string lang record, or its structural form.
     fn is_lang(self, t: unsafe *Type, k: WellKnownType) -> bool {
-        var unsafe *d = self.sc->well_known->get(k)
+        var *d? = self.sc->well_known->get(k)
         if d == &null {
             return false
         }
 
-        var unsafe *rd = self.record_decl(t)
+        var *rd? = self.record_decl(t)
         if rd == &null {
             return false
         }
@@ -1929,12 +1927,12 @@ pub class TypeUtil {
     /// `tuple_arity`, by identity: a user's own `Tuple2` is not one.
 
     /// The tuple record decl `d` is (its pattern has an arity), else false.
-    pub fn is_tuple_decl(self, d: unsafe *Decl) -> bool {
+    pub fn is_tuple_decl(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
 
-        var unsafe *s = dyn_cast<Declarations::StructDecl>(
+        var *s? = dyn_cast_if_present<Declarations::StructDecl>(
             self.pattern_of(NameLookup::representative(d)),
         )
 
@@ -1943,12 +1941,12 @@ pub class TypeUtil {
 
     /// The arity of a tuple canonical, 0 for anything else.
     pub fn tuple_arity(self, t: unsafe *Type) -> usize {
-        var unsafe *d = self.record_decl(t)
+        var *d? = self.record_decl(t)
         if d == &null {
             return 0
         }
 
-        var unsafe *s = dyn_cast<Declarations::StructDecl>(
+        var *s? = dyn_cast_if_present<Declarations::StructDecl>(
             self.pattern_of(NameLookup::representative(d)),
         )
 
@@ -1979,13 +1977,13 @@ pub class TypeUtil {
 
     /// Field `i` of a tuple canonical, read off the PATTERN (an instance
     /// shell has no fields until M2); null when out of range.
-    fn tuple_field(self, t: unsafe *Type, i: usize) -> unsafe *Declarations::FieldDecl {
-        var unsafe *d = self.record_decl(t)
+    fn tuple_field(self, t: unsafe *Type, i: usize) -> *Declarations::FieldDecl? {
+        var *d? = self.record_decl(t)
         if d == &null {
             return &null
         }
 
-        var unsafe *s = dyn_cast<Declarations::StructDecl>(
+        var *s? = dyn_cast_if_present<Declarations::StructDecl>(
             self.pattern_of(NameLookup::representative(d)),
         )
 
@@ -2041,26 +2039,24 @@ pub class TypeUtil {
     /// of one, or an imported C++ default, or null. Defaults accumulate
     /// across a chain and RedeclMerge admits one per index, so no single link
     /// is authoritative and every reader asks here.
-    fn param_default(self,
-                     f: unsafe *Declarations::FunctionDecl,
-                     i: usize) -> unsafe *Declarations::ParamDecl {
+    fn param_default(self, f: *Declarations::FunctionDecl?, i: usize) -> *Declarations::ParamDecl? {
         if f == &null {
             return &null
         }
 
-        var links: [unsafe *Decl]
+        var links: [*Decl]
         NameLookup::collect_chain(f, &links)
         if links.size() == 0 {
             links.push(f)
         }
 
         for var k: usize = 0; k < links.size(); ++k {
-            var unsafe *g = dyn_cast<Declarations::FunctionDecl>(links[k])
+            var *g? = dyn_cast<Declarations::FunctionDecl>(links[k])
             if g == &null || i >= g->params.size() {
                 continue
             }
 
-            var unsafe *p = g->params[i]
+            var *p = g->params[i]
             if p == &null {
                 continue
             }
@@ -2081,7 +2077,7 @@ pub class TypeUtil {
     /// The declared `type_` stays the element: overload resolution ranks
     /// each pack argument against it, and CallLowering builds the slice from
     /// it.
-    fn param_value_type(self, p: unsafe *Declarations::ParamDecl) -> unsafe *Type {
+    fn param_value_type(self, p: *Declarations::ParamDecl?) -> unsafe *Type {
         if p == &null || p->type_ == &null || p->type_->canonical == &null {
             return &null
         }
@@ -2100,9 +2096,7 @@ pub class TypeUtil {
     }
 
     /// `p`'s index in `f->params`, `self` included; usize(-1) if absent.
-    fn param_index(self,
-                   f: unsafe *Declarations::FunctionDecl,
-                   p: unsafe *Declarations::ParamDecl) -> usize {
+    fn param_index(self, f: *Declarations::FunctionDecl, p: *Declarations::ParamDecl) -> usize {
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] == p {
                 return i
@@ -2116,14 +2110,14 @@ pub class TypeUtil {
     /// and for `from_slice` the single one is a Slice. Found through the lang
     /// item, never by name. LiteralTyping binds literals through it and
     /// CallLowering binds a pack's slice through it: one lookup, one answer.
-    fn lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> unsafe *Decl {
-        var unsafe *d = self.sc->well_known->get(k)
+    fn lang_ctor(self, k: WellKnownType, nparams: usize, from_slice: bool) -> *Decl? {
+        var *d? = self.sc->well_known->get(k)
         if d == &null {
             return &null
         }
 
-        var unsafe *body = self.pattern_of(NameLookup::representative(d))
-        var        *dc?  = NameLookup::context_of(body)
+        var *body? = self.pattern_of(NameLookup::representative(d))
+        var *dc?   = NameLookup::context_of(body)
         if dc == &null {
             return &null
         }
@@ -2134,7 +2128,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < cell.cell->size(); ++i {
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
                 cell.cell->get(i),
             )
 
@@ -2142,10 +2136,10 @@ pub class TypeUtil {
                 continue
             }
 
-            var n:    usize                           = 0
-            var only: unsafe *Declarations::ParamDecl = &null
+            var n:    usize                     = 0
+            var only: *Declarations::ParamDecl? = null
             for var p: usize = 0; p < f->params.size(); ++p {
-                var unsafe *pd = f->params[p]
+                var *pd = f->params[p]
                 if pd == &null || pd->is_self {
                     continue
                 }
@@ -2175,14 +2169,14 @@ pub class TypeUtil {
     /// members: MoveCheck asks whether the build exists, ListLiteralLowering
     /// mints the calls.
     fn literal_build(self, k: WellKnownType) -> LiteralBuild {
-        var        out = LiteralBuild{}
-        var unsafe *d  = self.sc->well_known->get(k)
+        var out = LiteralBuild{}
+        var *d? = self.sc->well_known->get(k)
         if d == &null {
             return out
         }
 
-        var        map   = k == WellKnownType::HashMap
-        var unsafe *body = self.pattern_of(NameLookup::representative(d))
+        var map    = k == WellKnownType::HashMap
+        var *body? = self.pattern_of(NameLookup::representative(d))
         out.ctor = self.lang_ctor(k, 0, false)
         if out.ctor == &null {
             return out
@@ -2201,13 +2195,10 @@ pub class TypeUtil {
     /// The public method `name` of record `rd` with `nparams` parameters
     /// after `self`, each taken by value: not `const`, which borrows the
     /// argument and leaves the callee to copy it, and not `@inout`.
-    priv fn _by_value_method(self,
-                             rd:         unsafe *Decl,
-                             const name: string,
-                             nparams:    usize) -> unsafe *Decl {
+    priv fn _by_value_method(self, rd: *Decl?, const name: string, nparams: usize) -> *Decl? {
         var ms = decl_methods(rd)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m == &null || m->is_operator || !m->is_method() || m->is_const() {
                 continue
             }
@@ -2215,14 +2206,14 @@ pub class TypeUtil {
             if m->visibility == VisibilityKind::Private
                 || m->visibility == VisibilityKind::Protected
                 || m->generic_params.size() != 0
-                || self.decl_name(unsafe (m as unsafe *Decl)) != name {
+                || self.decl_name(unsafe (m as *Decl)) != name {
                 continue
             }
 
             var n: usize = 0
             var ok       = true
             for var p: usize = 0; p < m->params.size(); ++p {
-                var unsafe *pd = m->params[p]
+                var *pd = m->params[p]
                 if pd == &null || pd->is_self {
                     continue
                 }
@@ -2234,7 +2225,7 @@ pub class TypeUtil {
             }
 
             if ok && n == nparams {
-                return unsafe (m as unsafe *Decl)
+                return m
             }
         }
 
@@ -2247,7 +2238,7 @@ pub class TypeUtil {
     /// container is transferred out of the literal. A `const` local cannot be
     /// written, a `static` one is initialized once, and a namespace-scope
     /// variable has no statement to fill it in.
-    fn literal_fills(self, vd: unsafe *Declarations::VariableDecl, lit: *Expr?) -> bool {
+    fn literal_fills(self, vd: *Declarations::VariableDecl?, lit: *Expr?) -> bool {
         if vd == &null
             || lit == &null
             || vd->init == &null
@@ -2280,27 +2271,20 @@ pub class TypeUtil {
     /// declares most of a record's API that way). The first method of that
     /// name when `method`, else the first declaration. Null when neither
     /// scope has it: the caller owns the diagnostic.
-    fn lang_member(self,
-                   k:          WellKnownType,
-                   const name: string,
-                   method:     bool = false) -> unsafe *Decl {
-        var unsafe *d = self.sc->well_known->get(k)
+    fn lang_member(self, k: WellKnownType, const name: string, method: bool = false) -> *Decl? {
+        var *d? = self.sc->well_known->get(k)
         if d == &null {
             return &null
         }
 
-        var unsafe *body = self.pattern_of(NameLookup::representative(d))
-        var unsafe *own = self._member_in(
-            NameLookup::context_of(body),
-            name,
-            method,
-        )
+        var *body? = self.pattern_of(NameLookup::representative(d))
+        var *own?  = self._member_in(NameLookup::context_of(body), name, method)
 
         if own != &null {
             return own
         }
 
-        var *home? = body->semantic_dc
+        var *home? = unwrap!(body)->semantic_dc
         if home == &null {
             return &null
         }
@@ -2308,7 +2292,7 @@ pub class TypeUtil {
         self._ext_hit = &null
         var *np = &name
         for var i: usize = 0; i < home->dc_decls.size() && self._ext_hit == &null; ++i {
-            var unsafe *top = *home->dc_decls.get(i)
+            var *top = *home->dc_decls.get(i)
             if top == &null {
                 continue
             }
@@ -2316,7 +2300,7 @@ pub class TypeUtil {
             // The closure captures by value: a pointer, so `name` is not copied.
             for_each_unwrapped_decl(
                 top,
-                fn (x: unsafe *Decl) { self._ext_probe(x, body, *np, method) },
+                fn (x: *Decl) { self._ext_probe(x, body, *np, method) },
             )
         }
 
@@ -2330,14 +2314,14 @@ pub class TypeUtil {
     /// of. `[const X;]` is the `Slice<const T>` specialization, and C++
     /// resolves a member of it there. Null when `t` is no record or
     /// declares none.
-    fn own_member(self, t: unsafe *Type, const name: string) -> unsafe *Decl {
+    fn own_member(self, t: unsafe *Type, const name: string) -> *Decl? {
         var unsafe *rt = dyn_cast<RecordType>(canon_unqual(t))
         if rt == &null || rt->decl == &null {
             return &null
         }
 
         var binds: [unsafe *Type]
-        var unsafe *body = self.sc->record_partial(t, unsafe &binds)
+        var *body?                = self.sc->record_partial(t, unsafe &binds)
         if body == &null {
             body = self.pattern_of(NameLookup::representative(rt->decl))
         }
@@ -2350,20 +2334,16 @@ pub class TypeUtil {
     }
 
     /// lang_member's answer from an `extend` block, written by _ext_probe.
-    priv var _ext_hit: unsafe *Decl = &null
+    priv var _ext_hit: *Decl? = null
 
     /// `x` is an `extend` block of record pattern `body` that declares
     /// `name`: record the member, unless an earlier block already has.
-    priv fn _ext_probe(self,
-                       x:          unsafe *Decl,
-                       body:       unsafe *Decl,
-                       const name: string,
-                       method:     bool) {
+    priv fn _ext_probe(self, x: *Decl, body: *Decl?, const name: string, method: bool) {
         if self._ext_hit != &null || !isa<Declarations::ExtensionDecl>(x) {
             return
         }
 
-        var unsafe *e = cast<Declarations::ExtensionDecl>(x)
+        var *e = cast<Declarations::ExtensionDecl>(x)
         if e->target == &null || e->target->canonical == &null {
             return
         }
@@ -2383,7 +2363,7 @@ pub class TypeUtil {
         self._ext_hit = self._member_in(NameLookup::context_of(x), name, method)
     }
 
-    priv fn _member_in(self, dc: *DeclContext?, const name: string, method: bool) -> unsafe *Decl {
+    priv fn _member_in(self, dc: *DeclContext?, const name: string, method: bool) -> *Decl? {
         if dc == &null {
             return &null
         }
@@ -2399,7 +2379,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < cell.cell->size(); ++i {
-            var unsafe *f = dyn_cast<Declarations::FunctionDecl>(
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
                 cell.cell->get(i),
             )
 
@@ -2497,7 +2477,7 @@ pub class TypeUtil {
             }
         }
 
-        var unsafe *rd = self.default_record(u)
+        var *rd? = self.default_record(u)
         if rd == &null || self.declares_ctor(rd) {
             return false
         }
@@ -2533,13 +2513,13 @@ pub class TypeUtil {
             return ""
         }
 
-        var unsafe *en = self.payload_enum(t)
+        var *en? = self.payload_enum(t)
         if en != &null {
             var en_nm = self.sc->ctx->get_spelling(en->name)
             return f"'{en_nm}' is an enum with payloads, so no variant is its default"
         }
 
-        var unsafe *rd = self.default_record(t)
+        var *rd? = self.default_record(t)
         if rd == &null {
             return ""
         }
@@ -2549,7 +2529,7 @@ pub class TypeUtil {
             return f"'{nm}' is only forward-declared, so there is nothing to build"
         }
 
-        var unsafe *dc = self.default_ctor_of(rd)
+        var *dc? = self.default_ctor_of(rd)
         if dc == &null && !self.declares_ctor(rd) {
             return self._why_no_implicit(rd, depth)
         }
@@ -2575,7 +2555,7 @@ pub class TypeUtil {
     /// it exists; otherwise why not, naming the first base or field that
     /// stops it. A dependent field (`var v: T`) answers empty, as every
     /// dependent type does: the instance decides.
-    priv fn _why_no_implicit(self, rd: unsafe *Decl, depth: u32) -> string {
+    priv fn _why_no_implicit(self, rd: *Decl, depth: u32) -> string {
         var nm = self.decl_name(rd)
         if isa<Declarations::ClassDecl>(rd) {
             var *bases = &cast<Declarations::ClassDecl>(rd)->derives_list
@@ -2598,7 +2578,7 @@ pub class TypeUtil {
 
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
-            var unsafe *f = fs[i]
+            var *f = fs[i]
             if f == &null || f->is_anonymous_union {
                 continue
             }
@@ -2641,11 +2621,11 @@ pub class TypeUtil {
     /// Any of them suppresses the implicit default constructor, as a
     /// user-declared constructor of any kind does in C++, which is what
     /// the emitted class has to agree with.
-    fn declares_ctor(self, d: unsafe *Decl) -> bool {
+    fn declares_ctor(self, d: *Decl) -> bool {
         var nm = self.decl_name(d)
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m == &null || m->is_operator || m->adt_role != Declarations::AdtRole::None {
                 continue
             }
@@ -2659,8 +2639,8 @@ pub class TypeUtil {
     }
 
     /// The Kairo enum with payloads `t` names (its pattern), else null.
-    fn payload_enum(self, t: unsafe *Type) -> unsafe *Declarations::EnumDecl {
-        var unsafe *rd = self.record_decl(t)
+    fn payload_enum(self, t: unsafe *Type) -> *Declarations::EnumDecl? {
+        var *rd? = self.record_decl(t)
         if rd == &null {
             return &null
         }
@@ -2673,15 +2653,15 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *en = cast<Declarations::EnumDecl>(rd)
+        var *en = cast<Declarations::EnumDecl>(rd)
         return if (en->is_adt) => (en) else => &null
     }
 
     /// A Kairo class or struct, pattern side, as the default-value question
     /// sees it. Null for an imported C++ record (clang decides), an enum, a
     /// dependent type.
-    fn default_record(self, t: unsafe *Type) -> unsafe *Decl {
-        var unsafe *rd = self.record_decl(t)
+    fn default_record(self, t: unsafe *Type) -> *Decl? {
+        var *rd? = self.record_decl(t)
         if rd == &null {
             return &null
         }
@@ -2704,11 +2684,11 @@ pub class TypeUtil {
     /// The constructor of class or struct `d` callable with no arguments:
     /// not an operator, not a transfer (`@copy`/`@move` build from another
     /// value, not from none), every parameter but `self` defaulted.
-    fn default_ctor_of(self, d: unsafe *Decl) -> unsafe *Declarations::FunctionDecl {
+    fn default_ctor_of(self, d: *Decl) -> *Declarations::FunctionDecl? {
         var nm = self.decl_name(d)
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m = ms[i]
             if m == &null || m->is_operator || m->adt_role != Declarations::AdtRole::None {
                 continue
             }
@@ -2719,7 +2699,7 @@ pub class TypeUtil {
 
             var ok = true
             for var j: usize = 0; j < m->params.size(); ++j {
-                var unsafe *p = m->params[j]
+                var *p = m->params[j]
                 if p->is_self {
                     continue
                 }
@@ -2746,7 +2726,7 @@ pub class TypeUtil {
     /// consteval definition waits on a single thunk, Compiler/Spec/Eval.md#eval-bindings), and one
     /// that copies an array (SC083E, reject_array_copy; the typer has
     /// already said so).
-    fn array_field_list(self, f: unsafe *Declarations::FieldDecl) -> *ListLiteralExpr? {
+    fn array_field_list(self, f: *Declarations::FieldDecl?) -> *ListLiteralExpr? {
         if f == &null || f->init == &null || f->is_eval() || f->type_ == &null {
             return &null
         }
@@ -3211,9 +3191,9 @@ pub class TypeUtil {
                 var unsafe *g  = cast<Types::GenericParamType>(t)
                 var        gps = self.generic_params_of(g->owner)
                 if g->owner != &null && (g->param_index as usize) < gps.size() {
-                    var unsafe *gp = gps[g->param_index as usize]
+                    var *gp = gps[g->param_index as usize]
                     if gp != &null {
-                        return self.decl_name(unsafe (gp as unsafe *Decl))
+                        return self.decl_name(unsafe (gp as *Decl))
                     }
                 }
 

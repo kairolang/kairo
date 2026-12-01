@@ -93,7 +93,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
     }
 
     fn traverse_extension_decl(self,
-                               n: unsafe *Declarations::ExtensionDecl) -> unsafe *Declarations::ExtensionDecl {
+                               n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
         if n->gate == &null {
             return RecursiveASTVisitor<ConditionalExtensionCheck>::traverse_extension_decl(
                 self,
@@ -115,7 +115,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
         if e != &null && !self.sc->implicit_convs.empty() {
             var it = self.sc->implicit_convs.find(e as usize as u64)
             if it != self.sc->implicit_convs.end() {
-                self._use(unsafe (it->second as unsafe *Decl), e->range)
+                self._use(unsafe (it->second as *Decl), e->range)
             }
         }
 
@@ -161,13 +161,13 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
 
     /// `d` is named at `at`: report it when it is a member of a
     /// conditional block of this file that the position is not inside.
-    priv fn _use(self, d: unsafe *Decl, at: SourceRange) {
-        var unsafe *x = decl_extension_of(d)
+    priv fn _use(self, d: *Decl?, at: SourceRange) {
+        var *x? = decl_extension_of(d)
         if x == &null || x->gate == &null || x->gate->local {
             return
         }
 
-        if NameLookup::tu_of(unsafe (x as *Declarations::ExtensionDecl)) != self.sc->tu {
+        if NameLookup::tu_of(x) != self.sc->tu {
             return
         }
 

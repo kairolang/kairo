@@ -54,6 +54,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -117,7 +118,7 @@ import Token::TokenText::TokenText
 
 /// A method dispatched through a vtable: `virtual`, `override`, or a C++
 /// virtual function (DeclImport sets the same AbiKind).
-pub fn is_virtual_fn_(f: unsafe *Declarations::FunctionDecl) -> bool {
+pub fn is_virtual_fn_(f: *Declarations::FunctionDecl?) -> bool {
     return (f != &null)
         && ((f->abi == Declarations::AbiKind::Virtual)
             || (f->abi == Declarations::AbiKind::Override))
@@ -136,8 +137,8 @@ extend IndexWalker {
     /// AccessCheck leaves to clang: never a `private:` one (Kairo code is no
     /// member or friend of a C++ class), a `protected:` one only inside a
     /// Kairo class that derives its class.
-    fn member_fits_(self, d: unsafe *Decl) -> bool {
-        var owner: unsafe *Decl = &null
+    fn member_fits_(self, d: *Decl) -> bool {
+        var owner: *Decl? = null
         if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() {
             owner = unwrap!(d->semantic_dc)->dc_owner
         }
@@ -216,19 +217,19 @@ extend IndexWalker {
     }
 
     /// Whether class `c` derives, at any depth, the record `base`.
-    fn derives_decl_(self, c: unsafe *Decl, base: unsafe *Decl, depth: u32) -> bool {
+    fn derives_decl_(self, c: *Decl?, base: *Decl?, depth: u32) -> bool {
         if (c == &null) || (base == &null) || (depth > 8) || (!isa<Declarations::ClassDecl>(c)) {
             return false
         }
 
-        var unsafe *k = cast<Declarations::ClassDecl>(c)
+        var *k = cast<Declarations::ClassDecl>(c)
         for var i: usize = 0; i < k->derives_list.size(); ++i {
             var unsafe *bt = self.inst_type_(k->derives_list[i].base, 0)
             if bt == &null {
                 continue
             }
 
-            var unsafe *bd = cast<RecordType>(bt)->decl
+            var *bd? = cast<RecordType>(bt)->decl
             if (bd == base)
                 || (decl_pattern(bd) == base)
                 || self.derives_decl_(bd, base, depth + 1) {
@@ -239,7 +240,7 @@ extend IndexWalker {
         return false
     }
 
-    fn item_(self, d: unsafe *Decl, sort: u32) {
+    fn item_(self, d: *Decl?, sort: u32) {
         if (d == &null) || d->is_implicit {
             return
         }
@@ -331,7 +332,7 @@ extend IndexWalker {
     /// `const` / `var` is a statement of the program's item list (a
     /// DeclStmt), so both are read. One list for a completion's items and
     /// for the file's declaration table (Tables.k).
-    fn tu_decls_(self, tu: *TranslationUnit, out: *[unsafe *Decl]) {
+    fn tu_decls_(self, tu: *TranslationUnit, out: *[*Decl]) {
         var *dc = unsafe (tu as *DeclContext)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             out->push(*dc->dc_decls.get(i))
@@ -361,7 +362,7 @@ extend IndexWalker {
             return
         }
 
-        var all: [unsafe *Decl]
+        var all: [*Decl]
         self.tu_decls_(tu, &all)
         for var i: usize = 0; i < all.size(); ++i {
             self.item_(all[i], sort)
@@ -370,33 +371,33 @@ extend IndexWalker {
 
     /// The scope a declaration opens, or null: a type's members, a module's
     /// contents.
-    fn context_of_decl_(self, d: unsafe *Decl) -> *DeclContext? {
+    fn context_of_decl_(self, d: *Decl?) -> *DeclContext? {
         if d == &null {
             return &null
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            return unsafe (cast<Declarations::ClassDecl>(d) as *Declarations::ClassDecl)
+            return cast<Declarations::ClassDecl>(d)
         }
 
         if isa<Declarations::StructDecl>(d) {
-            return unsafe (cast<Declarations::StructDecl>(d) as *Declarations::StructDecl)
+            return cast<Declarations::StructDecl>(d)
         }
 
         if isa<Declarations::EnumDecl>(d) {
-            return unsafe (cast<Declarations::EnumDecl>(d) as *Declarations::EnumDecl)
+            return cast<Declarations::EnumDecl>(d)
         }
 
         if isa<Declarations::UnionDecl>(d) {
-            return unsafe (cast<Declarations::UnionDecl>(d) as *Declarations::UnionDecl)
+            return cast<Declarations::UnionDecl>(d)
         }
 
         if isa<Declarations::InterfaceDecl>(d) {
-            return unsafe (cast<Declarations::InterfaceDecl>(d) as *Declarations::InterfaceDecl)
+            return cast<Declarations::InterfaceDecl>(d)
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            return unsafe (cast<Declarations::ModuleDecl>(d) as *Declarations::ModuleDecl)
+            return cast<Declarations::ModuleDecl>(d)
         }
 
         return &null
@@ -433,7 +434,7 @@ extend IndexWalker {
             return
         }
 
-        var unsafe *d = cast<RecordType>(t)->decl
+        var *d? = cast<RecordType>(t)->decl
         self.items_of_record_(d, t, depth)
     }
 
@@ -478,17 +479,17 @@ extend IndexWalker {
     /// Whether `extend` block `e` has bounds: a `requires` clause, inline
     /// bounds of its parameters included (`__builtin_is_declared` is no part
     /// of it: DeclaredQueryFolding moves it to the block's gate).
-    fn ext_bounded_(self, e: unsafe *Declarations::ExtensionDecl) -> bool {
+    fn ext_bounded_(self, e: *Declarations::ExtensionDecl?) -> bool {
         return (e != &null)
             && (e->methods.size() > 0)
-            && (decl_requires_clause(unsafe (e as unsafe *Decl)) != &null)
+            && (decl_requires_clause(unsafe (e as *Decl)) != &null)
     }
 
     /// Whether the bounds of `extend` block `e` fail for a receiver of
     /// record type `inst`: the compiler's own test of an extension member's
     /// candidacy (Check/Conformance.k, extension_bounds_fail), asked of
     /// the block's first member, since its bounds are every member's.
-    fn ext_bounds_fail_(self, e: unsafe *Declarations::ExtensionDecl, inst: unsafe *Type) -> bool {
+    fn ext_bounds_fail_(self, e: *Declarations::ExtensionDecl, inst: unsafe *Type) -> bool {
         if (inst == &null) || (!self.ext_bounded_(e)) {
             return false
         }
@@ -521,15 +522,15 @@ extend IndexWalker {
     fn bounded_verdicts_(self,
                          ml:    *MemberLookup?,
                          inst:  unsafe *Type,
-                         out:   *[unsafe *Declarations::ExtensionDecl],
+                         out:   *[*Declarations::ExtensionDecl],
                          holds: *[bool]) {
         if (inst == &null) || (ml == null) {
             return
         }
 
-        var unsafe *d = cast<RecordType>(inst)->decl
+        var *d? = cast<RecordType>(inst)->decl
         for var pass: usize = 0; pass < 2; ++pass {
-            var unsafe *key = d
+            var *key? = d
             if pass == 1 {
                 key = decl_pattern(d)
                 if (key == &null) || (key == d) {
@@ -543,7 +544,7 @@ extend IndexWalker {
             }
 
             for var i: usize = 0; i < exts->size(); ++i {
-                var unsafe *e = (*exts)[i]
+                var *e = (*exts)[i]
                 if self.ext_bounded_(e) {
                     out->push(e)
                     holds->push(!self.ext_bounds_fail_(e, inst))
@@ -556,45 +557,45 @@ extend IndexWalker {
     /// order it is offered: what `.` and `::` can name before its bases and
     /// its extensions. The one list for a completion's items and for the
     /// file's declaration table (Tables.k), so the two cannot differ.
-    fn own_members_(self, d: unsafe *Decl, out: *[unsafe *Decl]) {
+    fn own_members_(self, d: *Decl, out: *[*Decl]) {
         // A type keeps its members in typed lists; its DeclContext holds
         // what is nested in it. Both are what `.` and `::` can name.
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as unsafe *Decl))
+                out->push(unsafe (c->fields[i] as *Decl))
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         } else if isa<Declarations::StructDecl>(d) {
-            var unsafe *c = cast<Declarations::StructDecl>(d)
+            var *c = cast<Declarations::StructDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as unsafe *Decl))
+                out->push(unsafe (c->fields[i] as *Decl))
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         } else if isa<Declarations::UnionDecl>(d) {
-            var unsafe *c = cast<Declarations::UnionDecl>(d)
+            var *c = cast<Declarations::UnionDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as unsafe *Decl))
+                out->push(unsafe (c->fields[i] as *Decl))
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         } else if isa<Declarations::EnumDecl>(d) {
-            var unsafe *c = cast<Declarations::EnumDecl>(d)
+            var *c = cast<Declarations::EnumDecl>(d)
             for var i: usize = 0; i < c->variants.size(); ++i {
-                out->push(unsafe (c->variants[i] as unsafe *Decl))
+                out->push(unsafe (c->variants[i] as *Decl))
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
-            var unsafe *c = cast<Declarations::InterfaceDecl>(d)
+            var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as unsafe *Decl))
+                out->push(unsafe (c->methods[i] as *Decl))
             }
         }
 
@@ -611,7 +612,7 @@ extend IndexWalker {
     /// a conditional block's gate included). For a value of record type
     /// `inst` (null: the type named, or the enclosing one) a block whose
     /// bounds fail for it is left out (ext_bounds_fail_).
-    fn items_of_extensions_(self, d: unsafe *Decl, inst: unsafe *Type, depth: u32) {
+    fn items_of_extensions_(self, d: *Decl, inst: unsafe *Type, depth: u32) {
         if self.ml_ == null {
             return
         }
@@ -619,12 +620,14 @@ extend IndexWalker {
         var ml: *MemberLookup = self.ml_
         for var pass: usize = 0; pass < 2; ++pass {
             // An instance's extensions are its pattern's.
-            var unsafe *key = d
+            var *key = d
             if pass == 1 {
-                key = decl_pattern(d)
-                if (key == &null) || (key == d) {
+                var *pat? = decl_pattern(d)
+                if (pat == &null) || (pat == d) {
                     break
                 }
+
+                key = unwrap!(pat)
             }
 
             var unsafe *exts = ml->extensions_of_decl(key)
@@ -633,19 +636,19 @@ extend IndexWalker {
             }
 
             for var i: usize = 0; i < exts->size(); ++i {
-                var unsafe *e = (*exts)[i]
+                var *e = (*exts)[i]
                 if self.ext_bounds_fail_(e, inst) {
                     continue
                 }
 
                 for var m: usize = 0; m < e->methods.size(); ++m {
-                    self.item_(unsafe (e->methods[m] as unsafe *Decl), depth)
+                    self.item_(unsafe (e->methods[m] as *Decl), depth)
                 }
             }
         }
     }
 
-    fn items_of_record_(self, d: unsafe *Decl, inst: unsafe *Type, depth: u32) {
+    fn items_of_record_(self, d: *Decl?, inst: unsafe *Type, depth: u32) {
         if (d == &null) || (depth > 8) {
             return
         }
@@ -656,12 +659,12 @@ extend IndexWalker {
             var *mctx? = NameLookup::ctx_of(d)
             if (mctx != &null)
                 && (mctx->tu != &null)
-                && (unsafe (unwrap!(mctx->tu)->module_self as unsafe *Decl) == d) {
+                && (unsafe (unwrap!(mctx->tu)->module_self as *Decl?) == d) {
                 self.items_of_tu_(mctx->tu, depth)
             }
         }
 
-        var own: [unsafe *Decl]
+        var own: [*Decl]
         self.own_members_(d, &own)
         // An instance of a generic type holds the members a use has asked
         // of it so far; its pattern declares them all, under the same
@@ -669,7 +672,7 @@ extend IndexWalker {
         // were missing but for the few the file had already called.) Both
         // are listed, the instance's first: an imported C++ template's
         // instance is filled by clang, and its pattern may hold less.
-        var unsafe *pat = decl_pattern(d)
+        var *pat? = decl_pattern(d)
         if (pat != &null) && (pat != d) {
             self.own_members_(pat, &own)
         }
@@ -683,7 +686,7 @@ extend IndexWalker {
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            var unsafe *c = cast<Declarations::ClassDecl>(d)
+            var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 self.items_of_type_(c->derives_list[i].base, depth + 1)
             }
@@ -691,7 +694,7 @@ extend IndexWalker {
     }
 
     /// The cursor is after `recv.` / `recv->` / `recv::` (`colons`).
-    fn complete_member_(self, recv_type: unsafe *Type, recv_decl: unsafe *Decl, colons: bool) {
+    fn complete_member_(self, recv_type: unsafe *Type, recv_decl: *Decl?, colons: bool) {
         self.completed = true
         var ac = AccessCheck(unwrap!(self.sc))
         var ml = MemberLookup(unwrap!(self.sc))
@@ -710,7 +713,7 @@ extend IndexWalker {
     /// class deriving it, or a class of the graph's Kairo files derives it.
     /// A C++ class derived only by another C++ class is not found by the
     /// last test.
-    fn poly_decl_(self, d: unsafe *Decl) -> bool {
+    fn poly_decl_(self, d: *Decl?) -> bool {
         if (d == &null) || isa<Declarations::ModuleDecl>(d) {
             return false
         }
@@ -720,9 +723,9 @@ extend IndexWalker {
             return true
         }
 
-        var own: [unsafe *Decl]
+        var own: [*Decl]
         self.own_members_(d, &own)
-        var unsafe *pat = decl_pattern(d)
+        var *pat? = decl_pattern(d)
         if (pat != &null) && (pat != d) {
             self.own_members_(pat, &own)
         }
@@ -767,23 +770,23 @@ extend IndexWalker {
 
     /// Whether a class declared in `dc` (in its modules and types too)
     /// derives record `base` directly.
-    fn derived_in_(self, dc: *DeclContext?, base: unsafe *Decl, depth: u32) -> bool {
+    fn derived_in_(self, dc: *DeclContext?, base: *Decl, depth: u32) -> bool {
         if (dc == &null) || (depth > 6) {
             return false
         }
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var unsafe *k = *dc->dc_decls.get(i)
+            var *k = *dc->dc_decls.get(i)
             if k == &null {
                 continue
             }
 
             if isa<Declarations::ClassDecl>(k) {
-                var unsafe *c = cast<Declarations::ClassDecl>(k)
+                var *c = cast<Declarations::ClassDecl>(k)
                 for var b: usize = 0; b < c->derives_list.size(); ++b {
                     var unsafe *bt = self.inst_type_(c->derives_list[b].base, 0)
                     if bt != &null {
-                        var unsafe *bd = cast<RecordType>(bt)->decl
+                        var *bd? = cast<RecordType>(bt)->decl
                         if (bd == base) || (decl_pattern(bd) == base) {
                             return true
                         }
@@ -805,7 +808,7 @@ extend IndexWalker {
     /// one ModuleDecl per header, linked in one redeclaration ring), with
     /// what an inline namespace among its members declares (libc++'s
     /// `std::__1`), as name lookup reaches both.
-    fn items_of_namespace_(self, m: unsafe *Declarations::ModuleDecl, depth: u32) {
+    fn items_of_namespace_(self, m: *Declarations::ModuleDecl?, depth: u32) {
         if (m == &null) || (depth > 4) {
             return
         }
@@ -813,10 +816,15 @@ extend IndexWalker {
         var unsafe *head = m->first_decl()
         var unsafe *cur  = head
         while cur != &null {
-            self.items_of_record_(unsafe (cur as unsafe *Decl), &null, 0)
+            self.items_of_record_(
+                unsafe (cur as *Declarations::ModuleDecl),
+                &null,
+                0,
+            )
+
             var *dc = unsafe (cur as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var unsafe *k = *dc->dc_decls.get(i)
+                var *k = *dc->dc_decls.get(i)
                 if (k != &null)
                     && isa<Declarations::ModuleDecl>(k)
                     && cast<Declarations::ModuleDecl>(k)->is_inline {
@@ -880,9 +888,9 @@ extend IndexWalker {
         var unsafe *exts = ml.extensions_of_type(unwrap!(self.sc)->types->builtin(b))
         if exts != &null {
             for var i: usize = 0; i < exts->size(); ++i {
-                var unsafe *e = (*exts)[i]
+                var *e = (*exts)[i]
                 for var m: usize = 0; m < e->methods.size(); ++m {
-                    self.item_(unsafe (e->methods[m] as unsafe *Decl), 0)
+                    self.item_(unsafe (e->methods[m] as *Decl), 0)
                 }
             }
         }
@@ -891,7 +899,7 @@ extend IndexWalker {
         self.ml_ = null
     }
 
-    fn members_of_receiver_(self, recv_type: unsafe *Type, recv_decl: unsafe *Decl, colons: bool) {
+    fn members_of_receiver_(self, recv_type: unsafe *Type, recv_decl: *Decl?, colons: bool) {
         // A name that IS a scope (a module, a type named for a static or a
         // variant) offers what it declares, after `::` only: `.` cannot
         // follow a type or a module (R027E). A value offers its type's
@@ -916,9 +924,9 @@ extend IndexWalker {
                 return
             }
 
-            if isa<Declarations::ModuleDecl>(recv_decl) {
+            if isa_and_present<Declarations::ModuleDecl>(recv_decl) {
                 self.items_of_namespace_(
-                    cast<Declarations::ModuleDecl>(recv_decl),
+                    cast<Declarations::ModuleDecl>(unwrap!(recv_decl)),
                     0,
                 )
 
@@ -1017,7 +1025,7 @@ extend IndexWalker {
         }
 
         for var i: usize = 0; i < self.globals_.size(); ++i {
-            var unsafe *g = self.globals_[i]
+            var *g = self.globals_[i]
             if (g->semantic_dc == &null) || (!unwrap!(g->semantic_dc)->is_type_scope()) {
                 self.item_(g, 2)
             }

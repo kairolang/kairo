@@ -39,7 +39,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::ConstraintExpr
@@ -67,8 +69,8 @@ extend EmitPlan {
     /// by-value records its forwarders' signatures name (an inline definition
     /// lays them out); a concept conjoins its bases' concepts, so their
     /// primaries come first.
-    fn _witness_primary(self, iface_in: unsafe *Decl) -> usize {
-        var unsafe *iface = Speller::rep(
+    fn _witness_primary(self, iface_in: *Decl?) -> usize {
+        var *iface? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(iface_in)),
         )
 
@@ -87,11 +89,11 @@ extend EmitPlan {
         // Every requirement it derives is its own member (InterfaceComposition),
         // and its concept conjoins no base's: no base primary is needed first.
         var ms = EmitWitness(self._cg, unsafe &self._spell).members(
-            cast<Declarations::InterfaceDecl>(iface),
+            cast<Declarations::InterfaceDecl>(unwrap!(iface)),
         )
 
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
@@ -145,7 +147,7 @@ extend EmitPlan {
             self._admit_type(row->conformer, PlanNeed::Complete)
         }
 
-        var unsafe *iface = Speller::rep(row->iface_decl)
+        var *iface? = Speller::rep(row->iface_decl)
         self._witness_primary(iface)
         var ew = EmitWitness(self._cg, unsafe &self._spell)
         // A generic declared row's partial specialization is this row's witness
@@ -186,7 +188,7 @@ extend EmitPlan {
         fresh.iface = iface
         fresh.row   = row
         fresh.key   = key.copy()
-        fresh.after.push(iface)
+        fresh.after.push(unwrap!(iface))
         self._witnesses.push(fresh)
         var k = self._witnesses.size() - 1
 
@@ -195,12 +197,10 @@ extend EmitPlan {
             // A partial specialization names the conformer's template, which
             // _witness_dep leaves alone as dependent: the primary must be
             // declared, and is defined first, as a full specialization's is.
-            var unsafe *cd = self.layout_decl(
-                cast<RecordType>(row->conformer)->decl,
-            )
+            var *cd? = self.layout_decl(cast<RecordType>(row->conformer)->decl)
 
             if cd != &null && !DeclFacts::decl_is_imported(cd) {
-                var unsafe *o = self._outermost_type(cd)
+                var *o = self._outermost_type(cd)
                 self._admit(o, PlanNeed::Complete)
                 var have = false
                 for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
@@ -215,9 +215,9 @@ extend EmitPlan {
             }
         }
 
-        var ms = ew.members(cast<Declarations::InterfaceDecl>(iface))
+        var ms = ew.members(cast<Declarations::InterfaceDecl>(unwrap!(iface)))
         for var i: usize = 0; i < ms.size(); ++i {
-            var unsafe *m = ms[i]
+            var *m? = ms[i]
             if m == &null || m->is_poisoned() {
                 continue
             }
@@ -226,7 +226,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < row->witnesses.size(); ++i {
-            var unsafe *w = row->witnesses[i]
+            var *w? = row->witnesses[i]
             if w == &null {
                 continue
             }
@@ -255,13 +255,13 @@ extend EmitPlan {
             // records are complete first.
             if DeclFacts::decl_is_requirement(w) {
                 if i < ms.size() && ms[i] != &null {
-                    self._native_witness_params(k, ms[i])
+                    self._native_witness_params(k, unwrap!(ms[i]))
                 }
 
                 continue
             }
 
-            var unsafe *x = DeclFacts::decl_extension_of(w)
+            var *x? = DeclFacts::decl_extension_of(w)
             if x != &null {
                 self._witness_scope(k, x)
                 continue
@@ -280,8 +280,8 @@ extend EmitPlan {
     /// the map. A record that conforms structurally has no recorded row, and a
     /// nested one cannot be declared ahead of the records that hold the map;
     /// both are left to C++'s own error, as a C++ type without a hash is.
-    fn _std_hash(self, prim: unsafe *Decl, e: *InstanceEntry) {
-        if e->args.size() != 1 || isa<Declarations::FunctionDecl>(prim) {
+    fn _std_hash(self, prim: *Decl?, e: *InstanceEntry) {
+        if e->args.size() != 1 || isa_and_present<Declarations::FunctionDecl>(prim) {
             return
         }
 
@@ -303,13 +303,13 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *kd = Speller::rep(cast<RecordType>(kc)->decl)
+        var *kd? = Speller::rep(cast<RecordType>(kc)->decl)
         if kd == &null || DeclFacts::decl_is_imported(kd) {
             return
         }
 
-        var unsafe *pd = Speller::rep(DeclFacts::decl_pattern(kd))
-        if self._outermost_type(pd) != pd {
+        var *pd? = Speller::rep(DeclFacts::decl_pattern(kd))
+        if self._outermost_type(unwrap!(pd)) != pd {
             return
         }
 
@@ -318,7 +318,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *hd = gs->well_known()->get(WellKnownType::Hash)
+        var *hd? = gs->well_known()->get(WellKnownType::Hash)
         if hd == &null {
             return
         }
@@ -357,13 +357,13 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *iface = Speller::rep(row->iface_decl)
-        var        fresh  = WitnessPiece()
+        var *iface? = Speller::rep(row->iface_decl)
+        var fresh   = WitnessPiece()
         fresh.iface    = iface
         fresh.row      = row
         fresh.key      = key.copy()
         fresh.std_hash = true
-        fresh.after.push(iface)
+        fresh.after.push(unwrap!(iface))
         self._witnesses.push(fresh)
         self._witness_dep(self._witnesses.size() - 1, row->conformer)
     }
@@ -374,7 +374,7 @@ extend EmitPlan {
     /// finds the specialization in the header that defines X, though no Kairo
     /// instance ever paired them (§7b.6). A header leaves out a row whose X or
     /// I it does not carry: the host cannot name either.
-    fn _witness_declared(self, d: unsafe *Decl) {
+    fn _witness_declared(self, d: *Decl) {
         var rows: [unsafe *ConformanceRow]
         self._cg->instances->declared_rows(d, unsafe &rows)
         for var i: usize = 0; i < rows.size(); ++i {
@@ -402,7 +402,7 @@ extend EmitPlan {
     /// its own TU, a header has the primaries too (base/alloc.hh's
     /// AllocatorScope<A impl ScopedFullAllocator> named a witness no header
     /// declared).
-    fn _witness_bounds(self, f: unsafe *Decl) {
+    fn _witness_bounds(self, f: *Decl?) {
         if f == &null {
             return
         }
@@ -418,8 +418,8 @@ extend EmitPlan {
             return
         }
 
-        var        cs: [*ConstraintExpr]
-        var unsafe *x                    = DeclFacts::decl_extension_of(f)
+        var cs: [*ConstraintExpr]
+        var *x?                   = DeclFacts::decl_extension_of(f)
         if x != &null {
             Speller::impl_bounds(DeclFacts::decl_requires_clause(x), unsafe &cs)
         }
@@ -433,8 +433,8 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *d = cast<RecordType>(canon_unqual(c->rhs->canonical))->decl
-            if isa<Declarations::InterfaceDecl>(
+            var *d? = cast<RecordType>(canon_unqual(c->rhs->canonical))->decl
+            if isa_and_present<Declarations::InterfaceDecl>(
                 Speller::rep(DeclFacts::decl_pattern(Speller::rep(d))),
             ) {
                 self._admit(d, PlanNeed::Complete)
@@ -443,14 +443,14 @@ extend EmitPlan {
     }
 
     /// Requirement `f`'s by-value records, as a forwarder's are.
-    priv fn _witness_sig(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _witness_sig(self, k: usize, f: *Declarations::FunctionDecl) {
         self._witness_dep(k, f->return_type)
         if f->panic_result != &null {
             self._witness_dep(k, f->panic_result)
         }
 
         for var j: usize = 0; j < f->params.size(); ++j {
-            var unsafe *p = f->params[j]
+            var *p = f->params[j]
             if p == &null || p->is_self {
                 continue
             }
@@ -469,9 +469,9 @@ extend EmitPlan {
     /// The by-reference parameters of requirement `f`, which a native
     /// witness's inline body calls members of: Complete dependencies of
     /// witness `k` (_witness_sig declares them only).
-    priv fn _native_witness_params(self, k: usize, f: unsafe *Declarations::FunctionDecl) {
+    priv fn _native_witness_params(self, k: usize, f: *Declarations::FunctionDecl) {
         for var j: usize = 0; j < f->params.size(); ++j {
-            var unsafe *p = f->params[j]
+            var *p = f->params[j]
             if p != &null && !p->is_self && p->mode != ParamMode::Value {
                 self._witness_dep(k, p->type_)
             }
@@ -499,7 +499,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *d = self.layout_decl(cast<RecordType>(c)->decl)
+        var *d? = self.layout_decl(cast<RecordType>(c)->decl)
         if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
             return
         }
@@ -516,7 +516,7 @@ extend EmitPlan {
             // of their own. Nothing waits on a specialization, so the edge
             // closes no cycle. The primary stays a template over Self: only
             // the panic record is needed ahead of it.
-            var unsafe *en = dyn_cast<Declarations::EnumDecl>(
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
                 Speller::rep(cast<RecordType>(c)->decl),
             )
 
@@ -525,8 +525,8 @@ extend EmitPlan {
             }
 
             self._admit(d, PlanNeed::Complete)
-            var unsafe *po  = self._outermost_type(d)
-            var        seen = false
+            var *po  = self._outermost_type(d)
+            var seen = false
             for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
                 if self._witnesses[k].deps[i] == po {
                     seen = true
@@ -546,7 +546,7 @@ extend EmitPlan {
         }
 
         self._admit_type(t, PlanNeed::Complete)
-        var unsafe *o = self._outermost_type(d)
+        var *o = self._outermost_type(d)
         for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
             if self._witnesses[k].deps[i] == o {
                 return
@@ -556,7 +556,7 @@ extend EmitPlan {
         self._witnesses[k].deps.push(o)
     }
 
-    priv fn _witness_scope(self, k: usize, x: unsafe *Declarations::ExtensionDecl) {
+    priv fn _witness_scope(self, k: usize, x: *Declarations::ExtensionDecl) {
         var s = self._scope_for(x, true)
         for var i: usize = 0; i < self._witnesses[k].scopes.size(); ++i {
             if self._witnesses[k].scopes[i] == s {

@@ -193,7 +193,7 @@ fn io_chain_type(ar: *ASTArchive, n: unsafe *Types::ChainType) {
         ar->en<Types::ChainType::SegmentKind>(&s->seg_kind)
         eval if defined!(DEBUG) {
             ar->sema_null<Type>(s->resolved_type, "ChainSegment::resolved_type")
-            ar->sema_null<Decl>(s->resolved_decl, "ChainSegment::resolved_decl")
+            ar->sema_none<Decl>(s->resolved_decl, "ChainSegment::resolved_decl")
         }
     }
 }
@@ -340,7 +340,7 @@ fn io_type_expr(ar: *ASTArchive, n: unsafe *Types::TypeExpr) {
         ar->sema_zero(n->vmag, "TypeExpr::vmag")
         ar->sema_is(n->vop == Types::ValueOp::Literal, "TypeExpr::vop")
         ar->sema_is(n->vtok == TokenKind::TkUnknown, "TypeExpr::vtok")
-        ar->sema_null<Decl>(n->vdecl, "TypeExpr::vdecl")
+        ar->sema_none<Decl>(n->vdecl, "TypeExpr::vdecl")
         ar->sema_null<Type>(n->vty, "TypeExpr::vty")
         ar->sema_zero(n->vops.size() as u64, "TypeExpr::vops")
         ar->sema_is(n->vbytes == &null, "TypeExpr::vbytes")

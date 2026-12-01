@@ -717,7 +717,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        if dyn_cast<EnumDecl>(
+        if dyn_cast_if_present<EnumDecl>(
             self.dyn()->tu.pattern_of(cast<RecordType>(u)->decl),
         ) == &null {
             return &null
@@ -1189,7 +1189,7 @@ pub class <T: type> ControlTyping {
         var modes:  [ParamMode]
         var ok                     = true
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = n->params[i]
+            var *p = n->params[i]
             if p == &null {
                 continue
             }
@@ -1307,12 +1307,12 @@ pub class <T: type> ControlTyping {
         var scan = FreeVarScan()
         scan.run_closure(n)
         for var i: usize = 0; i < scan.free.size(); ++i {
-            var unsafe *d = scan.free[i]
+            var *d = scan.free[i]
             if isa<ParamDecl>(d) {
                 return false
             }
 
-            var unsafe *v = dyn_cast<VariableDecl>(d)
+            var *v? = dyn_cast<VariableDecl>(d)
             if v == &null || v->is_static() {
                 continue
             }
@@ -1360,12 +1360,12 @@ pub class <T: type> ControlTyping {
                 return &null
             }
 
-            var v = dyn_cast<EnumVariantDecl>(
+            var v: *EnumVariantDecl? = dyn_cast_if_present<EnumVariantDecl>(
                 self.dyn()->_head_decl(n->type_expr),
             )
 
             if v != &null {
-                return self._type_variant_head(n, v)
+                return self._type_variant_head(unsafe (n as *Expressions::NamedInitializerExpr), unwrap!(v))
             }
 
             self.dyn()->fail(
@@ -1427,7 +1427,7 @@ pub class <T: type> ControlTyping {
             return self._assoc_init(n, rec, fields)
         }
 
-        var d = self.dyn()->tu.record_decl(rec)
+        var d: *Decl? = self.dyn()->tu.record_decl(rec)
         if d == &null && rec->is_dependent() {
             for var i: usize = 0; i < fields.size(); ++i {
                 self.dyn()->type_of(fields.get(i)->value, &null)
@@ -1447,7 +1447,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        if !rec->is_dependent() && self.dyn()->reject_abstract(n, d, rec) {
+        if !rec->is_dependent() && self.dyn()->reject_abstract(n, unwrap!(d), rec) {
             for var i: usize = 0; i < fields.size(); ++i {
                 self.dyn()->type_of(fields.get(i)->value, &null)
             }
@@ -1474,9 +1474,9 @@ pub class <T: type> ControlTyping {
                 spelled,
             )
 
-            var fd: unsafe *FieldDecl = &null
+            var fd: *FieldDecl? = null
             if cell.found() {
-                fd = dyn_cast<FieldDecl>(cell.first())
+                fd = dyn_cast_if_present<FieldDecl>(cell.first())
             }
 
             if fd == &null {
@@ -1558,9 +1558,9 @@ pub class <T: type> ControlTyping {
 
             b.first(n->range)
             b.note(
-                a->assoc->range.start,
+                unwrap!(a->assoc)->range.start,
                 f"'{an}' is declared here; build it through a constructor bound ('type {an} impl ...')",
-            )->child_first(a->assoc->range)
+            )->child_first(unwrap!(a->assoc)->range)
             b.emit()
             self.dyn()->poison_only(n)
             return &null
@@ -1575,9 +1575,9 @@ pub class <T: type> ControlTyping {
 
             b.first(n->range)
             b.note(
-                a->assoc->range.start,
+                unwrap!(a->assoc)->range.start,
                 f"'{an}' is declared here; bound it with an interface that declares a constructor requirement",
-            )->child_first(a->assoc->range)
+            )->child_first(unwrap!(a->assoc)->range)
             b.emit()
             self.dyn()->poison_only(n)
             return &null
@@ -1611,27 +1611,24 @@ pub class <T: type> ControlTyping {
     /// is: only one without a payload may be written without braces. A plain
     /// enum's stays the value it names; so does a head (type_head), and a
     /// variant read inside its enum's discriminants, where it is an integer.
-    fn type_variant_value(self,
-                          at: *Expr,
-                          v:  unsafe *EnumVariantDecl,
-                          t:  unsafe *Type) -> unsafe *Type {
+    fn type_variant_value(self, at: *Expr, v: *EnumVariantDecl, t: unsafe *Type) -> unsafe *Type {
         if t == &null || at == self.dyn()->variant_head || self.dyn()->discr_enum != &null {
             return t
         }
 
-        var en = self.dyn()->_enum_of(t)
-        if en == &null || !en->is_adt {
+        var en: *EnumDecl? = self.dyn()->_enum_of(t)
+        if en == &null || !unwrap!(en)->is_adt {
             return t
         }
 
-        var idx = self._variant_index(en, self.dyn()->tu.decl_name(v))
+        var idx = self._variant_index(unwrap!(en), self.dyn()->tu.decl_name(v))
         if idx < 0 {
             return t
         }
 
         return self._check_variant(
             at,
-            en,
+            unwrap!(en),
             idx as usize,
             t,
             false,
@@ -1667,15 +1664,15 @@ pub class <T: type> ControlTyping {
     priv fn _type_variant_head(self,
                                n: *Expressions::NamedInitializerExpr,
                                v: *EnumVariantDecl) -> unsafe *Type {
-        var unsafe *rec                  = unwrap!(n->type_expr)->type_
-        var        en:  unsafe *EnumDecl = &null
+        var unsafe *rec            = unwrap!(n->type_expr)->type_
+        var        en:  *EnumDecl? = null
         if rec != &null {
             en = self.dyn()->_enum_of(rec)
         }
 
         var idx: i32 = -1
         if en != &null {
-            idx = self._variant_index(en, self.dyn()->tu.decl_name(v))
+            idx = self._variant_index(unwrap!(en), self.dyn()->tu.decl_name(v))
         }
 
         if idx < 0 {
@@ -1686,7 +1683,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        return self._check_variant(n, en, idx as usize, rec, true, n->fields)
+        return self._check_variant(n, unwrap!(en), idx as usize, rec, true, n->fields)
     }
 
     /// `.Rect { .. }` / `.Empty`. The expected type names the enum, as the
@@ -1716,7 +1713,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var en = self.dyn()->_enum_of(st)
+        var en: *EnumDecl? = self.dyn()->_enum_of(st)
         if en == &null {
             self._type_fields_unknown(n->fields)
             if st->is_dependent() && self.dyn()->tu.record_decl(st) == &null {
@@ -1733,7 +1730,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var idx = self._variant_index(en, nm)
+        var idx = self._variant_index(unwrap!(en), nm)
         if idx < 0 {
             self._type_fields_unknown(n->fields)
             self.dyn()->fail(
@@ -1747,7 +1744,7 @@ pub class <T: type> ControlTyping {
 
         return self._check_variant(
             n,
-            en,
+            unwrap!(en),
             idx as usize,
             st,
             n->has_braces,
@@ -1770,13 +1767,13 @@ pub class <T: type> ControlTyping {
     /// a variant without a payload and none on one with a payload are SC131E.
     priv fn _check_variant(self,
                            n:      *Expr,
-                           en:     unsafe *EnumDecl,
+                           en:     *EnumDecl,
                            idx:    usize,
                            rec:    unsafe *Type,
                            braces: bool,
                            fields: FrozenList<Expressions::InitField>) -> unsafe *Type {
-        var unsafe *v         = en->variants[idx]
-        var        nm: string = f"{self.dyn()->tu.decl_name(en)}::{self.dyn()->tu.decl_name(v)}"
+        var *v         = en->variants[idx]
+        var nm: string = f"{self.dyn()->tu.decl_name(en)}::{self.dyn()->tu.decl_name(v)}"
 
         var np = v->payload.size()
 
@@ -1904,7 +1901,7 @@ pub class <T: type> ControlTyping {
 
             given[uk] = f
 
-            var unsafe *fd = v->payload[uk]
+            var *fd = v->payload[uk]
             // A field naming the pack is typed on its own; its type picks the
             // element, against which it is checked below.
             if v->is_pack_expansion && ve.is_pack_field(fd) {
@@ -1950,8 +1947,8 @@ pub class <T: type> ControlTyping {
                 continue
             }
 
-            var unsafe *fd   = v->payload[k]
-            var        fname = self.dyn()->tu.decl_name(fd)
+            var *fd   = v->payload[k]
+            var fname = self.dyn()->tu.decl_name(fd)
             self.dyn()->sc->diag->report(
                 DiagID::SC131E,
                 n->range.start,
@@ -1993,7 +1990,7 @@ pub class <T: type> ControlTyping {
         // Only now, every field matched exactly once: a failed construction
         // carries no fact for a later pass to build from.
         for var k: usize = 0; k < np; ++k {
-            given[k]->field_decl = unsafe (v->payload[k] as unsafe *Decl)
+            given[k]->field_decl = v->payload[k]
         }
 
         self._set_variant_decl(n, v)
@@ -2011,7 +2008,7 @@ pub class <T: type> ControlTyping {
     /// is then checked against the element picked.
     priv fn _init_pick_element(self,
                                n:        *Expr,
-                               v:        unsafe *EnumVariantDecl,
+                               v:        *EnumVariantDecl,
                                rec:      unsafe *Type,
                                const nm: string,
                                given:    [const unsafe *Expressions::InitField;],
@@ -2106,7 +2103,7 @@ pub class <T: type> ControlTyping {
 
     /// The one writer of `variant_decl`, on whichever node the construction
     /// was written as.
-    priv fn _set_variant_decl(self, n: *Expr, v: unsafe *Decl) {
+    priv fn _set_variant_decl(self, n: *Expr, v: *Decl) {
         if isa<Expressions::NamedInitializerExpr>(n) {
             cast<Expressions::NamedInitializerExpr>(n)->variant_decl = v
             return
@@ -2130,7 +2127,7 @@ pub class <T: type> ControlTyping {
     /// The position of the variant named `name` in `en`, or -1.
     priv fn _variant_index(self, en: *EnumDecl, const name: string) -> i32 {
         for var i: usize = 0; i < en->variants.size(); ++i {
-            var unsafe *v = en->variants[i]
+            var *v = en->variants[i]
             if v != &null && self.dyn()->tu.decl_name(v) == name {
                 return i as i32
             }

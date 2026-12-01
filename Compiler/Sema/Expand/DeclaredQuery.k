@@ -76,6 +76,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations
@@ -225,8 +226,8 @@ pub class DeclaredQuery {
     fn resolve(self,
                from:       *DeclContext?,
                const segs: [string],
-               dropped:    unsafe *[unsafe *Decl],
-               out:        unsafe *[unsafe *Decl]) -> bool {
+               dropped:    unsafe *[*Decl],
+               out:        unsafe *[*Decl]) -> bool {
         self.pending = false
         out->clear()
         if from == &null || segs.size() == 0 {
@@ -244,7 +245,7 @@ pub class DeclaredQuery {
         // so an import that comes to supply the name re-checks this file.
         var imm = unwrap!(home->ctx->get_imm_table())->intern_ident_copy(segs[0])
 
-        var cur: [unsafe *Decl]
+        var cur: [*Decl]
         var r = self.sc->lookup.unqualified(from, DeclName::ident(imm))
         if !r.found() || !self._live(r.cell, dropped, unsafe &cur) {
             return false
@@ -256,11 +257,11 @@ pub class DeclaredQuery {
     /// resolve() from step `at` on, `cur` being what the steps before it
     /// named.
     fn resolve_from(self,
-                    cur:        unsafe *[unsafe *Decl],
+                    cur:        unsafe *[*Decl],
                     const segs: [string],
                     at:         usize,
-                    dropped:    unsafe *[unsafe *Decl],
-                    out:        unsafe *[unsafe *Decl]) -> bool {
+                    dropped:    unsafe *[*Decl],
+                    out:        unsafe *[*Decl]) -> bool {
         var now = cur->copy()
         for var i = at; i < segs.size(); ++i {
             var scopes: [*DeclContext]
@@ -283,8 +284,8 @@ pub class DeclaredQuery {
                 }
             }
 
-            var next:   [unsafe *Decl]
-            var waiting                = false
+            var next:   [*Decl]
+            var waiting         = false
             for var k: usize = 0; k < scopes.size(); ++k {
                 var unsafe *cell = self._in(scopes[k], segs[i])
                 if cell == &null || cell->size() == 0 {
@@ -306,7 +307,7 @@ pub class DeclaredQuery {
         }
 
         // The last step: a record nobody defined does not count.
-        var kept: [unsafe *Decl]
+        var kept: [*Decl]
         for var k: usize = 0; k < now.size(); ++k {
             if DeclaredQuery::usable(now[k]) {
                 kept.push(now[k])
@@ -330,14 +331,14 @@ pub class DeclaredQuery {
     /// template); an alias this file has not resolved yet counts. For a
     /// header's record the fact is the build's: the declaration is one per
     /// entity, defined when any header of the build defines it.
-    static fn usable(d: unsafe *Decl) -> bool {
+    static fn usable(d: *Decl?) -> bool {
         if d == &null {
             return false
         }
 
-        var unsafe *r = d
+        var *r? = d
         if isa<Declarations::TypeAliasDecl>(d) {
-            var unsafe *al = cast<Declarations::TypeAliasDecl>(d)
+            var *al = cast<Declarations::TypeAliasDecl>(d)
             if al->aliased == &null || al->aliased->canonical == &null {
                 return true
             }
@@ -350,7 +351,7 @@ pub class DeclaredQuery {
             r = cast<RecordType>(c)->decl
         }
 
-        var unsafe *p = decl_pattern(r)
+        var *p? = decl_pattern(r)
         if p == &null {
             return true
         }
@@ -360,17 +361,17 @@ pub class DeclaredQuery {
         // the import's own fact (FFILinkage::ffi_defined).
         var foreign = decl_is_imported(p)
         if isa<Declarations::ClassDecl>(p) {
-            var unsafe *c = cast<Declarations::ClassDecl>(p)
+            var *c = cast<Declarations::ClassDecl>(p)
             return if (foreign) => (c->ffi_defined) else => c->has_definition()
         }
 
         if isa<Declarations::StructDecl>(p) {
-            var unsafe *st = cast<Declarations::StructDecl>(p)
+            var *st = cast<Declarations::StructDecl>(p)
             return if (foreign) => (st->ffi_defined) else => st->has_definition()
         }
 
         if isa<Declarations::UnionDecl>(p) {
-            var unsafe *u = cast<Declarations::UnionDecl>(p)
+            var *u = cast<Declarations::UnionDecl>(p)
             return if (foreign) => (u->ffi_defined) else => u->has_definition()
         }
 
@@ -408,13 +409,13 @@ pub class DeclaredQuery {
     /// being folded: `pending` is then set, and it waits).
     priv fn _live(self,
                   cell:    unsafe *OverloadCell,
-                  dropped: unsafe *[unsafe *Decl],
-                  out:     unsafe *[unsafe *Decl]) -> bool {
+                  dropped: unsafe *[*Decl],
+                  out:     unsafe *[*Decl]) -> bool {
         var n:      usize = 0
         var waiting       = true
         var first         = out->size()
         for var i: usize = 0; i < cell->size(); ++i {
-            var unsafe *d = cell->get(i)
+            var *d? = cell->get(i)
             if d == &null {
                 continue
             }
@@ -471,7 +472,7 @@ pub class DeclaredQuery {
     /// folds it into the importing file's scope. Header declarations are
     /// one per entity build-wide (ForeignRegistry), so a path that resolves
     /// in two files' scopes resolves to the same declarations here.
-    fn resolve_in_headers(self, const segs: [string], out: unsafe *[unsafe *Decl]) -> bool {
+    fn resolve_in_headers(self, const segs: [string], out: unsafe *[*Decl]) -> bool {
         self.pending = false
         out->clear()
         if segs.size() == 0 || self.sc->g == &null || self.sc->ctx->tcm == &null {
@@ -484,8 +485,8 @@ pub class DeclaredQuery {
         }
 
         var head = if (is_cxx) => (cxx_std_name()) else => segs[0].copy()
-        var heads: [unsafe *Decl]
-        var fids                  = self.sc->g->all_fids()
+        var heads: [*Decl]
+        var fids           = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
             var *ctx? = self.sc->g->get_context(fids[i])
             if ctx == &null || ctx->tu == &null || !unwrap!(ctx->tu)->is_foreign {
@@ -503,7 +504,7 @@ pub class DeclaredQuery {
             }
 
             for var k: usize = 0; k < cell->size(); ++k {
-                var unsafe *d = cell->get(k)
+                var *d? = cell->get(k)
                 if d == &null || (is_cxx && !isa<Declarations::ModuleDecl>(d)) {
                     continue
                 }
@@ -541,7 +542,7 @@ pub class DeclaredQuery {
     /// only presence: the extension's signatures were resolved against
     /// those declarations, and a file whose `Foo` is another entity is not
     /// a file where the extension's `Foo` is declared.
-    fn gate_holds(self, e: unsafe *Declarations::ExtensionDecl) -> bool {
+    fn gate_holds(self, e: *Declarations::ExtensionDecl) -> bool {
         var unsafe *g = e->gate
         if g == &null {
             return true
@@ -557,16 +558,15 @@ pub class DeclaredQuery {
         // Lookup is per file, not per position, so the rest of the file
         // sees the block too; ConditionalExtensionCheck reports a use
         // from outside such a block (SC343E).
-        if !g->local
-            && NameLookup::tu_of(unsafe (e as *Declarations::ExtensionDecl)) == self.sc->tu {
+        if !g->local && NameLookup::tu_of(e) == self.sc->tu {
             return true
         }
 
         var from: usize = 0
         for var i: usize = 0; i < g->paths.size(); ++i {
-            var segs                    = DeclaredQuery::split(g->paths[i])
-            var found:   [unsafe *Decl]
-            var file_dc: *DeclContext?  = self.sc->tu
+            var segs                   = DeclaredQuery::split(g->paths[i])
+            var found:   [*Decl]
+            var file_dc: *DeclContext? = self.sc->tu
             if !self.resolve(file_dc, segs, &null, unsafe &found) {
                 return false
             }
@@ -662,8 +662,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         ASTWriter<DeclaredQueryFolding>::run(self, run_tu)
     }
 
-    fn transform_module_decl(self, n: unsafe *Declarations::ModuleDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::ModuleDecl))
+    fn transform_module_decl(self, n: *Declarations::ModuleDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<DeclaredQueryFolding>::transform_module_decl(
             self,
             n,
@@ -673,15 +673,15 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         return out
     }
 
-    fn transform_class_decl(self, n: unsafe *Declarations::ClassDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::ClassDecl))
+    fn transform_class_decl(self, n: *Declarations::ClassDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<DeclaredQueryFolding>::transform_class_decl(self, n)
         self._dcs.pop()
         return out
     }
 
-    fn transform_struct_decl(self, n: unsafe *Declarations::StructDecl) -> [unsafe *Decl] {
-        self._dcs.push(unsafe (n as *Declarations::StructDecl))
+    fn transform_struct_decl(self, n: *Declarations::StructDecl) -> [*Decl] {
+        self._dcs.push(n)
         var out = ASTWriter<DeclaredQueryFolding>::transform_struct_decl(
             self,
             n,
@@ -691,7 +691,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         return out
     }
 
-    fn transform_function_decl(self, n: unsafe *Declarations::FunctionDecl) -> [unsafe *Decl] {
+    fn transform_function_decl(self, n: *Declarations::FunctionDecl) -> [*Decl] {
         // The call is recognised by its spelling alone, so the spelling
         // cannot be a function of the program's.
         if !n->is_operator && self.ctx->get_spelling(n->name) == declared_query_name() {
@@ -705,7 +705,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             b.emit()
         }
 
-        self._dcs.push(unsafe (n as *Declarations::FunctionDecl))
+        self._dcs.push(n)
         var out = ASTWriter<DeclaredQueryFolding>::transform_function_decl(
             self,
             n,
@@ -734,7 +734,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// A member of a live block is `inline`: its body is compiled by the
     /// translation units that use it, which are files that declare the
     /// paths, and never by this file's own unit, which may not.
-    fn transform_extension_decl(self, n: unsafe *Declarations::ExtensionDecl) -> [unsafe *Decl] {
+    fn transform_extension_decl(self, n: *Declarations::ExtensionDecl) -> [*Decl] {
         var leaves: [*Expr]
         self._conjuncts(n->requires_clause, unsafe &leaves)
         var gates: [*CallExpr]
@@ -759,7 +759,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         if gates.size() == 0 && !bad {
-            self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
+            self._dcs.push(n)
             var out = ASTWriter<DeclaredQueryFolding>::transform_extension_decl(
                 self,
                 n,
@@ -769,7 +769,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return out
         }
 
-        var none: [unsafe *Decl]
+        var none: [*Decl]
         if bad {
             return none
         }
@@ -784,8 +784,8 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         var unsafe *g = self.ctx->alloc_init_cleanup<Declarations::ExtensionGate>()
-        var bound: [[string]]       // paths to bind in the block's scope.
-        var bdecl: [[unsafe *Decl]]
+        var bound: [[string]] // paths to bind in the block's scope.
+        var bdecl: [[*Decl]]
         for var i: usize = 0; i < gates.size(); ++i {
             var segs:     [string]
             var primitive          = false
@@ -797,7 +797,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                 continue
             }
 
-            var found: [unsafe *Decl]
+            var found: [*Decl]
             var here = self._q.resolve(
                 self._dcs[self._dcs.size() - 1],
                 segs,
@@ -839,7 +839,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         if g->paths.size() > 0 {
             n->gate = g
             for var i: usize = 0; i < n->methods.size(); ++i {
-                var unsafe *m = n->methods[i]
+                var *m = n->methods[i]
                 if m != &null {
                     m->modifiers = m->modifiers | Declarations::FnModifier::IsInline
                 }
@@ -859,7 +859,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         }
 
         self._gate_depth += 1
-        self._dcs.push(unsafe (n as *Declarations::ExtensionDecl))
+        self._dcs.push(n)
         self._gate_at = self._dcs.size() - 1
         var out = ASTWriter<DeclaredQueryFolding>::transform_extension_decl(
             self,
@@ -903,10 +903,10 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// spelled in C++ as they always are (ImportResolution::_bind_cxx is
     /// the same shape for a whole file).
     priv fn _bind_paths(self,
-                        n:     unsafe *Declarations::ExtensionDecl,
+                        n:     *Declarations::ExtensionDecl,
                         paths: unsafe *[[string]],
-                        decls: unsafe *[[unsafe *Decl]]) {
-        var        *dc   = unsafe (n as *Declarations::ExtensionDecl)
+                        decls: unsafe *[[*Decl]]) {
+        var        *dc   = n
         var        *old? = dc->dc_symbols
         var unsafe *nt   = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         if old != &null {
@@ -943,9 +943,9 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     priv fn _bind_level(self,
                         tbl:          *SymbolTable,
                         parent:       *DeclContext,
-                        n:            unsafe *Declarations::ExtensionDecl,
+                        n:            *Declarations::ExtensionDecl,
                         paths:        unsafe *[[string]],
-                        decls:        unsafe *[[unsafe *Decl]],
+                        decls:        unsafe *[[*Decl]],
                         depth:        usize,
                         const prefix: string) {
         var done: [string]
@@ -993,7 +993,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             tok.kind  = TokenKind::LitIdentifier
             tok.range = n->range
             tok.imm   = key
-            var unsafe *md = Declarations::ModuleDecl::create(
+            var *md = Declarations::ModuleDecl::create(
                 self.ctx,
                 n->range,
                 tok,
@@ -1003,7 +1003,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             var unsafe *mt = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
             self._bind_level(
                 unsafe (mt as *SymbolTable),
-                unsafe (md as *Declarations::ModuleDecl),
+                md,
                 n,
                 paths,
                 decls,
@@ -1046,7 +1046,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             if primitive {
                 value = true
             } else {
-                var found: [unsafe *Decl]
+                var found: [*Decl]
                 value = self._q.resolve(
                     self._dcs[self._dcs.size() - 1],
                     segs,
@@ -1062,7 +1062,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// `c` asks about a path the enclosing conditional extension's clause
     /// asks about.
     priv fn _in_gate(self, c: *CallExpr) -> bool {
-        var unsafe *x = dyn_cast<Declarations::ExtensionDecl>(
+        var *x? = dyn_cast_if_present<Declarations::ExtensionDecl>(
             self._dcs[self._gate_at]->owner_decl(),
         )
 
