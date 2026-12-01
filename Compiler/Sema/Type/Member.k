@@ -169,11 +169,11 @@ pub enum ChainKind derives u8 {
 /// (`.` on a value) is orthogonal to what the last step names, and a
 /// chain that failed sets neither of the other two.
 pub class ChainInfo {
-    pub var receiver:       unsafe *Type = &null ///< value type before the last step, if any.
-    pub var has_receiver:   bool         = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
-    pub var last_is_type:   bool         = false ///< last step names a type.
+    pub var receiver:       *Type?  = null ///< value type before the last step, if any.
+    pub var has_receiver:   bool    = false ///< last step was reached through `.`/`->`/`?.`/`?->` on a value.
+    pub var last_is_type:   bool    = false ///< last step names a type.
     pub var callable_cands: [*Decl] ///< last step is a method / set / operator.
-    pub var unknown:        bool         = false ///< dependent or foreign; nothing to say.
+    pub var unknown:        bool    = false ///< dependent or foreign; nothing to say.
     /// The receiver OBJECT's value category: what a ref-qualified method's
     /// implicit object parameter binds (`q() &` an lvalue, `q() &&` an
     /// rvalue). `p->m()` and a field of an lvalue are lvalues, a field of
@@ -193,7 +193,7 @@ pub class <T: type> MemberTyping {
 
     /// Step `i` of `n` is `?.` / `?->` on `val`, which is not nullable:
     /// SC001E, with the fix-it that drops the `?`.
-    priv fn _not_nullable_step(self, n: *ChainExpr, i: usize, val: unsafe *Type) {
+    priv fn _not_nullable_step(self, n: *ChainExpr, i: usize, val: *Type) {
         var unsafe *st = n->steps.get(i)
         var sep = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("?->")
                   else => "?."
@@ -238,14 +238,14 @@ pub class <T: type> MemberTyping {
 
     /// `st`'s written generic arguments as canonicals, into `out`; false
     /// when one is unresolved (its own error, or dependent past knowing).
-    priv fn _step_type_args(self, st: unsafe *ChainExpr::Step, @inout out: [unsafe *Type]) -> bool {
+    priv fn _step_type_args(self, st: unsafe *ChainExpr::Step, @inout out: [*Type]) -> bool {
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             var unsafe *g = st->generic_args.get(i)
             if g->ty == &null || g->ty->is_poisoned() || g->ty->canonical == &null {
                 return false
             }
 
-            out.push(g->ty->canonical)
+            out.push(unwrap!(g->ty->canonical))
         }
 
         return true
@@ -255,15 +255,15 @@ pub class <T: type> MemberTyping {
     /// parameter, or an associated type at any depth): the associated type
     /// one of its bounds declares under that name and arity, or null.
     priv fn _assoc_step(self,
-                        head:       unsafe *Type,
+                        head:       *Type,
                         st:         unsafe *ChainExpr::Step,
-                        const name: string) -> unsafe *Type {
-        var unsafe *c = canon_unqual(head)
+                        const name: string) -> *Type? {
+        var *c? = canon_unqual(head)
         if c == &null || (!isa<GenericParamType>(c)) && !isa<AssocType>(c) {
             return &null
         }
 
-        var args: [unsafe *Type]
+        var args: [*Type]
         if !self._step_type_args(st, &args) {
             return &null
         }
@@ -280,14 +280,14 @@ pub class <T: type> MemberTyping {
     priv fn _instance_through(self,
                               st:       unsafe *ChainExpr::Step,
                               cur_kind: ChainKind,
-                              cur_type: unsafe *Type) -> unsafe *Type {
+                              cur_type: *Type?) -> *Type? {
         if cur_kind != ChainKind::Type
             || cur_type == &null
             || st->access_kind != ChainExpr::AccessKind::ColonColon {
             return &null
         }
 
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(cur_type))
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(cur_type))
         if r == &null || r->args.size() == 0 && r->outer == &null {
             return &null
         }
@@ -333,18 +333,18 @@ pub class <T: type> MemberTyping {
         return if (p != &null && unwrap!(p)->is_self) => (p) else => &null
     }
 
-    fn type_chain(self, n: *ChainExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_chain(self, n: *ChainExpr, expected: *Type?) -> *Type? {
         var info = self.dyn()->new_chain_info(n)
         // typed: a generic base's body resolves members by name
         var cands: *[*Decl] = &info->callable_cands
 
         /// ## base
-        var cur:          unsafe *Type      = &null // value type of the current position
+        var cur:          *Type?            = null // value type of the current position
         var cur_kind:     ChainKind         = ChainKind::Value
-        var cur_type:     unsafe *Type      = &null // the type named, while cur_kind is Type
+        var cur_type:     *Type?            = null // the type named, while cur_kind is Type
         var saw_optional                    = false
         var last_variant: *EnumVariantDecl? = null // the chain ends naming this variant
-        var fn_head:      unsafe *Type      = &null // the type a function step is named through
+        var fn_head:      *Type?            = null // the type a function step is named through
 
         if n->base == &null {
             cur_kind = ChainKind::Module
@@ -355,7 +355,7 @@ pub class <T: type> MemberTyping {
             self.dyn()->note_module_expr(unwrap!(n->base))
             cur_kind = ChainKind::Module
         } else {
-            var bt = self.dyn()->type_of(n->base, &null)
+            var bt: *Type? = self.dyn()->type_of(n->base, &null)
             if unwrap!(n->base)->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
@@ -368,7 +368,7 @@ pub class <T: type> MemberTyping {
                 self.dyn()->flow.consumed(n->base)
             }
 
-            var denoted = self.dyn()->denoted_type(n->base)
+            var denoted: *Type? = self.dyn()->denoted_type(n->base)
             if denoted != &null {
                 cur_kind = ChainKind::Type
                 cur_type = denoted
@@ -471,14 +471,14 @@ pub class <T: type> MemberTyping {
                     // an associated type, at any depth, as `T::Item::Inner`)
                     // names an associated type of its bounds, as in type
                     // position, so it is that type, not unknown.
-                    var unsafe *head0 = canon_unqual(cur_type)
+                    var head0: *Type? = canon_unqual(cur_type)
                     var dep_head = head0 != &null
                         && (isa<GenericParamType>(head0) || isa<AssocType>(head0))
                     if dep_head
                         && st->access_kind == ChainExpr::AccessKind::ColonColon
                         && st->name != &null {
-                        var at = self._assoc_step(
-                            head0,
+                        var at: *Type? = self._assoc_step(
+                            unwrap!(head0),
                             st,
                             self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name),
                         )
@@ -489,7 +489,7 @@ pub class <T: type> MemberTyping {
                             // The requirement, as ChainBinding binds `T::Node`:
                             // `T::Item::Made()` is then the associated type's
                             // construction for codegen, as `T::Made()` is.
-                            st->resolved_decl = cast<AssocType>(at)->assoc
+                            st->resolved_decl = cast_present<AssocType>(at)->assoc
                             if is_last {
                                 info->receiver     = at
                                 info->has_receiver = false
@@ -558,12 +558,12 @@ pub class <T: type> MemberTyping {
             // separators on a value: `?.`/`?->` peel the nullable, `->` the pointer.
             // A C++ reference is transparent to every separator, so it goes
             // first, the same helper ChainBinding binds with.
-            var unsafe *val = cur
+            var val: *Type? = cur
             // The receiver OBJECT's cv, read before peel_ref strips it:
             // `s.data()` on a const `s` must rank `data() const` alone.
             var recv_q: u8 = 0
             if cur_kind == ChainKind::Value {
-                recv_q = self.dyn()->ml.object_quals(val)
+                recv_q = self.dyn()->ml.object_quals(unwrap!(val))
                 // An `if` of lvalues is one C++ lvalue, const when an arm
                 // is (CallTyping::if_of_lvalues), and a method called on it
                 // is picked by that const. The chain's category is not
@@ -576,7 +576,7 @@ pub class <T: type> MemberTyping {
                 val = self.dyn()->ml.peel_ref(val)
                 if st->access_kind == ChainExpr::AccessKind::QuestionDot
                     || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
-                    var inner = self.dyn()->tu.nullable_inner(val)
+                    var inner: *Type? = self.dyn()->tu.nullable_inner(val)
                     if inner != &null {
                         val          = inner
                         saw_optional = true
@@ -593,7 +593,7 @@ pub class <T: type> MemberTyping {
 
                 if st->access_kind == ChainExpr::AccessKind::Arrow
                     || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
-                    var p = self.dyn()->tu.pointee(val)
+                    var p: *Type? = self.dyn()->tu.pointee(val)
                     // A record with `op ->` reads the member through it, as
                     // ChainBinding bound it (Substitution::arrow_target).
                     // The object's cv goes with it: a const object takes
@@ -606,8 +606,8 @@ pub class <T: type> MemberTyping {
                     }
 
                     if p != &null {
-                        val    = p
-                        recv_q = self.dyn()->ml.object_quals(p)
+                        val = p
+                        recv_q = self.dyn()->ml.object_quals(unwrap!(p))
                     }
                 }
 
@@ -640,7 +640,7 @@ pub class <T: type> MemberTyping {
                 // the receiver on it and strips it for everything else. A
                 // `::` call off a type has that type as its receiver, so a
                 // static on `Vec<i64>::` seeds the extension's parameters.
-                var unsafe *recv_ty = if (cur_kind == ChainKind::Type) => (cur_type) else => val
+                var *recv_ty? = if (cur_kind == ChainKind::Type) => (cur_type) else => val
                 info->receiver = if (recv_ty != &null) => (self.dyn()->sc->types->qualified(
                                      recv_ty,
                                      recv_q,
@@ -703,8 +703,7 @@ pub class <T: type> MemberTyping {
 
             /// ### operator step: `x.op+` / `Foo::op[]`
             if st->is_operator() {
-                var owner_ty: unsafe *Type = if (cur_kind == ChainKind::Type) => (cur_type)
-                                             else => val
+                var owner_ty: *Type? = if (cur_kind == ChainKind::Type) => (cur_type) else => val
                 if owner_ty == &null {
                     info->unknown = true
                     self.dyn()->mark_unknown(n)
@@ -785,8 +784,8 @@ pub class <T: type> MemberTyping {
 
             match d->kind {
                 case DeclKind::FieldDecl {
-                    var        *f  = cast<FieldDecl>(d)
-                    var unsafe *ft = if (f->type_ != &null) => (f->type_->canonical) else => &null
+                    var *f = cast<FieldDecl>(d)
+                    var *ft? = if (f->type_ != &null) => (unwrap!(f->type_)->canonical) else => &null
                     if ft == &null {
                         info->unknown = true
                         self.dyn()->mark_unknown(n)
@@ -799,7 +798,7 @@ pub class <T: type> MemberTyping {
                     // which is the right answer. Do not "fix" this into
                     // resolving the base record: the field is not seen
                     // through Base's generic args, it is seen through T's.
-                    var unsafe *seen = if (cur_kind == ChainKind::Value) => (val) else => cur_type
+                    var *seen? = if (cur_kind == ChainKind::Value) => (val) else => cur_type
                     n->value_category = MemberTyping::_field_category(
                         cur_kind,
                         st,
@@ -906,12 +905,13 @@ pub class <T: type> MemberTyping {
                     // `T::Node` that ChainBinding bound through T's bound to
                     // the requirement itself: the associated type of T.
                     if isa<TypeAliasDecl>(d) && cast<TypeAliasDecl>(d)->is_associated {
-                        var at: unsafe *Type = &null
+                        var at: *Type? = null
                         if cur_kind == ChainKind::Type && cur_type != &null {
-                            var unsafe *ct0 = canon_unqual(cur_type)
-                            if isa<GenericParamType>(ct0) || isa<AssocType>(ct0) {
+                            var ct0: *Type? = canon_unqual(cur_type)
+                            if isa_and_present<GenericParamType>(ct0)
+                                || isa_and_present<AssocType>(ct0) {
                                 at = self._assoc_step(
-                                    ct0,
+                                    unwrap!(ct0),
                                     st,
                                     self.dyn()->tu.decl_name(d),
                                 )
@@ -923,14 +923,18 @@ pub class <T: type> MemberTyping {
                                         ),
                                     ),
                                 ) {
-                                var ai = self.dyn()->tu.assoc_iface(ct0, d)
-                                var sargs: [unsafe *Type]
+                                var ai: *Type? = self.dyn()->tu.assoc_iface(
+                                    ct0,
+                                    d,
+                                )
+
+                                var sargs: [*Type]
                                 if ai != &null && self._step_type_args(st, &sargs) {
                                     at = Substitution(self.dyn()->sc).assoc_type(
                                         ct0,
-                                        ai,
+                                        unwrap!(ai),
                                         unwrap!(d),
-                                        &sargs,
+                                        unsafe &sargs,
                                     )
                                 }
                             }
@@ -953,8 +957,7 @@ pub class <T: type> MemberTyping {
                     }
 
                     if self.dyn()->tu.is_type_decl(d) {
-                        var unsafe *outer_t = if (cur_kind == ChainKind::Type) => (cur_type)
-                                              else => &null
+                        var *outer_t? = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
                         cur_type = self.dyn()->type_from_type_decl(
                             d,
                             st->generic_args,
@@ -971,10 +974,12 @@ pub class <T: type> MemberTyping {
                         // (GH#91), as in type position (TypeResolve).
                         if outer_t != &null
                             && (cur_type->in_generic_owner() || cur_type->is_dependent())
-                            && isa<RecordType>(canon_unqual(outer_t)) {
+                            && isa_and_present<RecordType>(
+                                canon_unqual(outer_t),
+                            ) {
                             var sd = Deduction(self.dyn()->sc, &null)
                             sd.bind_from_record(canon_unqual(outer_t))
-                            var unsafe *sub = sd.substitute(cur_type)
+                            var *sub? = sd.substitute(cur_type)
                             if sub != &null {
                                 cur_type = sub
                             }
@@ -1051,7 +1056,7 @@ pub class <T: type> MemberTyping {
 
                     // `ns::pick<i32>`: one instance, as the bare name.
                     if f != &null && !f->is_method() && n->steps.size() > 0 {
-                        var gt = self.dyn()->generic_fn_value_type(
+                        var gt: *Type? = self.dyn()->generic_fn_value_type(
                             f,
                             &n->steps.get(n->steps.size() - 1)->generic_args,
                         )
@@ -1095,11 +1100,11 @@ pub class <T: type> MemberTyping {
     /// lookup on `recv` (the receiver, or an array's slice view) found.
     priv fn _type_subscript_op(self,
                                n:           *SubscriptExpr,
-                               bt:          *Type,
-                               recv:        *Type,
-                               obj:         *Type,
+                               bt:          *Type?,
+                               recv:        *Type?,
+                               obj:         *Type?,
                                cands:       unsafe *[*Decl],
-                               const label: string = "op []") -> unsafe *Type {
+                               const label: string = "op []") -> *Type? {
         if cands->size() == 0 {
             self.dyn()->type_of(n->index, &null)
             self.dyn()->fail(
@@ -1141,12 +1146,12 @@ pub class <T: type> MemberTyping {
         // construction; assigned from r anyway so the two never drift.
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
-        r.ded.bind_from_record(unsafe (recv as unsafe *Type))
+        r.ded.bind_from_record(recv)
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         // Already through the receiver's generic args: bind_from_record
         // seeded r.ded, and call_result_type substitutes a dependent
         // result through it.
-        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         // call_result_type registers a generic winner's instance, so
         // EmitIR spells its arguments rather than leaving them to
         // C++ deduction (resolve_user_op's order).
@@ -1174,7 +1179,7 @@ pub class <T: type> MemberTyping {
             // copy. A dependent or unresolved result keeps the lvalue
             // reading: whether it is a reference is the instance's to say.
             n->value_category = Expr::ValueCategory::LValue
-            var unsafe *rc = canon_unqual(rt)
+            var rc: *Type? = canon_unqual(rt)
             if rc != &null
                 && (!rc->is_dependent())
                 && (!isa<CXXLValueRefType>(rc))
@@ -1193,7 +1198,7 @@ pub class <T: type> MemberTyping {
         var *fd = cast<FunctionDecl>(unwrap!(r.decl))
         if OperatorFacts::is_place(fd) {
             n->value_category = Expr::ValueCategory::LValue
-            var place = self.dyn()->tu.pointee(rt)
+            var place: *Type? = self.dyn()->tu.pointee(rt)
             if place == &null {
                 kairo::std::ice_fail(
                     "MemberTyping: place `op []` without a pointee; OperatorFacts::is_place disagrees",
@@ -1214,14 +1219,14 @@ pub class <T: type> MemberTyping {
     /// pick again from the real object, CL001E on every write). Today the
     /// object's constness is the whole decision; whatever else chooses the
     /// form of a subscript belongs here too.
-    priv fn _subscript_receiver(self, recv: unsafe *Type, obj_q: u8) -> unsafe *Type {
+    priv fn _subscript_receiver(self, recv: *Type, obj_q: u8) -> *Type? {
         return self._with_object_const(recv, obj_q)
     }
 
     /// `t`, the type of a field or tuple element, as read from an object
     /// whose cv is `obj_q`: const when the object is. A member of
     /// reference type names another object, whose const is its own.
-    priv fn _member_of_object(self, t: unsafe *Type, obj_q: u8) -> unsafe *Type {
+    priv fn _member_of_object(self, t: *Type?, obj_q: u8) -> *Type? {
         if t == &null || isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
             return t
         }
@@ -1231,7 +1236,7 @@ pub class <T: type> MemberTyping {
 
     /// `t`, const when the object's quals `obj_q` are: an element of a
     /// const container, or the receiver that container is.
-    priv fn _with_object_const(self, t: unsafe *Type, obj_q: u8) -> unsafe *Type {
+    priv fn _with_object_const(self, t: *Type?, obj_q: u8) -> *Type? {
         if t == &null || (obj_q & QUAL_CONST) == 0 {
             return t
         }
@@ -1315,14 +1320,14 @@ pub class <T: type> MemberTyping {
     /// left side of (STORE), or null.
     priv fn _type_split_subscript(self,
                                   n:     *SubscriptExpr,
-                                  bt:    *Type,
+                                  bt:    *Type?,
                                   recv:  *Type,
                                   obj:   *Type,
                                   gets:  unsafe *[*Decl],
                                   sets:  unsafe *[*Decl],
-                                  value: *Expr?) -> unsafe *Type {
+                                  value: *Expr?) -> *Type? {
         var ctx        = n->place_ctx
-        var recv_const = canon_has_const(unsafe (obj as unsafe *Type))
+        var recv_const = canon_has_const(obj)
         // A setter that failed its own signature rules is left with the
         // place forms: it is no candidate for a store.
         var places:  [*Decl]
@@ -1354,7 +1359,7 @@ pub class <T: type> MemberTyping {
                 var sargs: [ArgInfo]
                 sargs.push(self.dyn()->arg_info(n->index))
                 sargs.push(self.dyn()->arg_info(value))
-                var unsafe *so = unsafe (obj as unsafe *Type)
+                var *so = obj
                 // The place forms may take the nullable as it is: a proven
                 // place is read for the setters, an unproven one is left to
                 // the form that resolves.
@@ -1399,7 +1404,7 @@ pub class <T: type> MemberTyping {
         if place && ctx != SUB_WRITE {
             var probe: [ArgInfo]
             probe.push(self.dyn()->arg_info(n->index))
-            var unsafe *ro = unsafe (obj as unsafe *Type)
+            var *ro = obj
             self.dyn()->narrow_args(
                 unsafe &places,
                 &probe,
@@ -1464,7 +1469,7 @@ pub class <T: type> MemberTyping {
                                   recv:    *Type,
                                   obj:     *Type,
                                   setters: *[*Decl],
-                                  args:    *[ArgInfo]) -> unsafe *Type {
+                                  args:    *[ArgInfo]) -> *Type? {
         if !self.dyn()->narrow_args(setters, args, true, obj) {
             self.dyn()->poison_only(n)
             return &null
@@ -1491,7 +1496,7 @@ pub class <T: type> MemberTyping {
 
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
-        r.ded.bind_from_record(unsafe (recv as unsafe *Type))
+        r.ded.bind_from_record(recv)
         self.dyn()->finish_call_args(unwrap!(r.decl), args, &r)
         // Registers a generic winner's instance, as _type_subscript_op does.
         self.dyn()->call_result_type(unwrap!(r.decl), &r)
@@ -1522,7 +1527,7 @@ pub class <T: type> MemberTyping {
     /// member written through, an assignment whose result is read) on a
     /// type whose `op []=` is only the setter form. The setter stores a
     /// whole value; it hands out nothing to update in place.
-    priv fn _missing_place_form(self, n: *SubscriptExpr, bt: *Type, setters: *[*Decl]) {
+    priv fn _missing_place_form(self, n: *SubscriptExpr, bt: *Type?, setters: *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC355E,
@@ -1566,7 +1571,7 @@ pub class <T: type> MemberTyping {
     /// SC279E: a read of a split subscript whose type declares only the
     /// place form. No fallback: `op []=` may do what a read must
     /// not (insert a key, mark its owner changed).
-    priv fn _missing_read_form(self, n: *SubscriptExpr, bt: *Type, sets: unsafe *[*Decl]) {
+    priv fn _missing_read_form(self, n: *SubscriptExpr, bt: *Type?, sets: unsafe *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC279E,
@@ -1785,7 +1790,7 @@ pub class <T: type> MemberTyping {
         }
 
         s->place_ctx = SUB_READ
-        var unsafe *bt = s->base->type_
+        var bt: *Type? = s->base->type_
         if bt == &null {
             return
         }
@@ -1795,14 +1800,14 @@ pub class <T: type> MemberTyping {
         }
 
         while true {
-            var u = canon_unqual(bt)
-            if isa<CXXLValueRefType>(u) {
-                bt = cast<CXXLValueRefType>(u)->referee
+            var u: *Type? = canon_unqual(bt)
+            if isa_and_present<CXXLValueRefType>(u) {
+                bt = cast<CXXLValueRefType>(unwrap!(u))->referee
                 continue
             }
 
-            if isa<CXXRValueRefType>(u) {
-                bt = cast<CXXRValueRefType>(u)->referee
+            if isa_and_present<CXXRValueRefType>(u) {
+                bt = cast<CXXRValueRefType>(unwrap!(u))->referee
                 continue
             }
 
@@ -1811,7 +1816,7 @@ pub class <T: type> MemberTyping {
 
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
-        var unsafe *recv = self.dyn()->tu.strip_nullable(bt)
+        var recv: *Type? = self.dyn()->tu.strip_nullable(bt)
         var is_range = s->index != &null
             && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(s->index))
         var array_range = is_range && self.dyn()->tu.element_of(bt) != &null
@@ -1825,7 +1830,7 @@ pub class <T: type> MemberTyping {
 
         var gets:  [*Decl]
         var sets:  [*Decl]
-        var bound: [unsafe *Type] = self.dyn()->bound_scopes(recv)
+        var bound: [*Type] = self.dyn()->bound_scopes(recv)
 
         if bound.size() > 0 {
             for var i: usize = 0; i < bound.size(); ++i {
@@ -1855,13 +1860,13 @@ pub class <T: type> MemberTyping {
         }
 
         if gets.size() == 0 {
-            self._missing_read_form(s, unsafe (bt as *Type), unsafe &sets)
+            self._missing_read_form(s, unwrap!(bt), unsafe &sets)
 
             return
         }
 
-        var obj = if (array_range) => (recv) else => self._subscript_receiver(recv, obj_q)
-        var t = self._type_subscript_op(s, bt, recv, obj, &gets, "op []")
+        var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(unwrap!(recv), obj_q)
+        var *t? = self._type_subscript_op(s, unwrap!(bt), recv, obj, unsafe &gets, "op []")
         if t == &null {
             if !s->is_poisoned() {
                 self.dyn()->poison_only(s)
@@ -1873,7 +1878,7 @@ pub class <T: type> MemberTyping {
         s->type_ = t
     }
 
-    fn type_subscript(self, n: *SubscriptExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_subscript(self, n: *SubscriptExpr, expected: *Type?) -> *Type? {
         // The right side of the `=` statement this subscript is the whole
         // left side of (OperatorTyping::type_assign). Taken before the base
         // and the index are typed: a statement nested in them has its own.
@@ -1893,7 +1898,7 @@ pub class <T: type> MemberTyping {
             ri->as_index = true
         }
 
-        var bt = self.dyn()->type_of(n->base, &null)
+        var bt: *Type? = self.dyn()->type_of(n->base, &null)
         // An unknown base (`self.dyn()->xs[i]`, a field of a duck parameter)
         // still has an index to type: left alone, a call inside it
         // (`xs[xs.size() - 1]`) reaches codegen untyped and ICEs "unbound
@@ -1923,14 +1928,14 @@ pub class <T: type> MemberTyping {
         // table for a reference type: unstripped, every chained subscript
         // into an imported container was SC103E "has no subscript operator".
         while true {
-            var u = canon_unqual(bt)
-            if isa<CXXLValueRefType>(u) {
-                bt = cast<CXXLValueRefType>(u)->referee
+            var u: *Type? = canon_unqual(bt)
+            if isa_and_present<CXXLValueRefType>(u) {
+                bt = cast_present<CXXLValueRefType>(u)->referee
                 continue
             }
 
-            if isa<CXXRValueRefType>(u) {
-                bt = cast<CXXRValueRefType>(u)->referee
+            if isa_and_present<CXXRValueRefType>(u) {
+                bt = cast_present<CXXRValueRefType>(u)->referee
                 continue
             }
 
@@ -1944,15 +1949,15 @@ pub class <T: type> MemberTyping {
 
         var is_range = n->index != &null
             && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
-        var usize_t = self.dyn()->tu.builtin(BuiltinKind::USize)
+        var usize_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::USize)
 
         // `a[i..j]` on an array is the slice's: the array is viewed as
         // `[T;]` (the conversion an argument would take) and Slice's range
         // `op []` does the rest. OperatorLowering wraps the base in the view.
-        var recv        = self.dyn()->tu.strip_nullable(bt)
+        var recv: *Type? = self.dyn()->tu.strip_nullable(bt)
         var array_range = is_range && self.dyn()->tu.element_of(bt) != &null
         if array_range {
-            var view = self.dyn()->tu.array_view(n->base->type_)
+            var view: *Type? = self.dyn()->tu.array_view(n->base->type_)
             if view == &null {
                 self.dyn()->missing_lang_item(
                     n,
@@ -1994,7 +1999,7 @@ pub class <T: type> MemberTyping {
                 // interface's witness (Compiler/Spec/Witnesses.md#call-sites), or a `derives`
                 // bound's base's own `op []`, an ordinary member. `op []=`
                 // the same way.
-                var bound: [unsafe *Type] = self.dyn()->bound_scopes(recv)
+                var bound: [*Type] = self.dyn()->bound_scopes(recv)
 
                 if bound.size() > 0 {
                     for var i: usize = 0; i < bound.size(); ++i {
@@ -2008,21 +2013,27 @@ pub class <T: type> MemberTyping {
 
                 // An array's slice view is a fresh value; the view's own
                 // element type already carries the array's const.
-                var obj = if (array_range) => (recv) else => self._subscript_receiver(recv, obj_q)
+                var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(unwrap!(recv), obj_q)
                 if sets.size() > 0 {
                     return self._type_split_subscript(
                         n,
                         bt,
-                        recv,
-                        obj,
-                        &cands,
-                        &sets,
+                        unwrap!(recv),
+                        unwrap!(obj),
+                        unsafe &cands,
+                        unsafe &sets,
                         store_value,
                     )
                 }
 
                 if cands.size() > 0 || !has_shape || array_range {
-                    return self._type_subscript_op(n, bt, recv, obj, &cands)
+                    return self._type_subscript_op(
+                        n,
+                        bt,
+                        recv,
+                        obj,
+                        unsafe &cands,
+                    )
                 }
             }
         }
@@ -2039,8 +2050,8 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var kt: unsafe *Type = &null
-        var vt: unsafe *Type = &null
+        var kt: *Type? = null
+        var vt: *Type? = null
         if self.dyn()->tu.map_key_value(bt, &kt, &vt) {
             self.dyn()->type_of(n->index, kt)
             if !self.dyn()->check_convertible(n->index, kt) {
@@ -2052,7 +2063,7 @@ pub class <T: type> MemberTyping {
             return self._with_object_const(vt, obj_q)
         }
 
-        var elem = self.dyn()->tu.container_elem(bt)
+        var elem: *Type? = self.dyn()->tu.container_elem(bt)
         // A pointer's const is the pointer's, not its pointee's: `p[i]`
         // through a `const p: *T` is a mutable `T`.
         var through_ptr = false
@@ -2087,7 +2098,7 @@ pub class <T: type> MemberTyping {
         // A nullable place proven non-null here indexes as its value
         // (Compiler/Spec/Nullables.md#narrowed-reads); one not proven stays
         // the nullable, which is no integer.
-        var it = self.dyn()->value_if_proven(
+        var it: *Type? = self.dyn()->value_if_proven(
             n->index,
             self.dyn()->type_of(n->index, usize_t),
         )

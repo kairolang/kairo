@@ -1898,7 +1898,7 @@ pub class DeclImport {
         var bases: [Declarations::InheritEdge]
         for b in def->bases() {
             var e = Declarations::InheritEdge{}
-            e.base       = ti->_import(b.getType())
+            e.base       = unwrap!(ti->_import(b.getType()))
             e.is_virtual = b.isVirtual()
             e.visibility = (self._vis_of_access(b.getAccessSpecifier()) as u8)
             e.range      = self.range_of(def)
@@ -2127,10 +2127,10 @@ pub class DeclImport {
             return
         }
 
-        var *rep?                = NameLookup::representative(prim)
-        var args: [unsafe *Type]
-        var ok                   = true
-        var list                 = sp->getTemplateArgs().asArray()
+        var *rep?         = NameLookup::representative(prim)
+        var args: [*Type]
+        var ok            = true
+        var list          = sp->getTemplateArgs().asArray()
         for var i: usize = 0; i < list.size(); ++i {
             // A variadic primary's arguments arrive as one Pack: flattened,
             // as the registry keys an instance (`tuple<i32, f32>` is [i32,
@@ -2146,7 +2146,7 @@ pub class DeclImport {
                         break
                     }
 
-                    args.push(ti->_import(pk[j].getAsType()))
+                    args.push(unwrap!(ti->_import(pk[j].getAsType())))
                 }
 
                 if !ok {
@@ -2161,7 +2161,7 @@ pub class DeclImport {
                 break
             }
 
-            args.push(ti->_import(list[i].getAsType()))
+            args.push(unwrap!(ti->_import(list[i].getAsType())))
         }
 
         if !ok { // non-type args: no registry shape.
@@ -2205,7 +2205,7 @@ pub class DeclImport {
                       kd:          *Decl,
                       k:           Declarations::SpecKind,
                       prim:        *Decl?,
-                      @inout args: [unsafe *Type],
+                      @inout args: [*Type],
                       ctx:         *ASTContext) {
         decl_set_spec_kind(kd, k)
         decl_set_instantiated_from(kd, prim)

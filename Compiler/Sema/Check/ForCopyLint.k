@@ -387,7 +387,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             return
         }
 
-        var unsafe *c = canon_unqual(v->type_->canonical)
+        var *c? = canon_unqual(unwrap!(v->type_)->canonical)
         if c == &null || c->is_dependent() {
             return
         }
@@ -398,8 +398,8 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             return
         }
 
-        var unsafe *base  = c
-        var unsafe *inner = self._tu.nullable_inner(c)
+        var *base?  = c
+        var *inner? = self._tu.nullable_inner(c)
         if inner != &null {
             base = canon_unqual(inner)
         }

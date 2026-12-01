@@ -136,8 +136,8 @@ pub struct Domain {
     pub var arity:   u32        = 0                   ///< Record.
     /// ClosedEnum: its constructors at this type, in EXPANDED index order
     /// (adt_variant_at): the variants, a pack-expanded one once per element.
-    pub var nctors: u32          = 0
-    pub var ty:     unsafe *Type = &null ///< ClosedEnum: the column's type, which a pack's elements are read off.
+    pub var nctors: u32    = 0
+    pub var ty:     *Type? = null ///< ClosedEnum: the column's type, which a pack's elements are read off.
 }
 
 /// What a pattern's head tests. `Wild` matches every value of the column.
@@ -201,13 +201,13 @@ pub class PatternSpace {
     /// # domains
 
     /// The domain of a column whose values have type `t`.
-    pub fn domain_of(self, t: unsafe *Type) -> Domain {
+    pub fn domain_of(self, t: *Type?) -> Domain {
         if t == &null {
             return Domain{}
         }
 
         // Keyed by the canonical: every head's `type_` is its own node.
-        var unsafe *u = canon_unqual(self.tu.as_value(t))
+        var *u? = canon_unqual(self.tu.as_value(t))
         if u == &null {
             return Domain{}
         }
@@ -223,7 +223,7 @@ pub class PatternSpace {
         return d
     }
 
-    priv fn _domain_of(self, u: unsafe *Type) -> Domain {
+    priv fn _domain_of(self, u: *Type) -> Domain {
         var d = Domain{}
         // A bounds-checked parameter (Compiler/Spec/Generics.md#decisions) has values no pattern
         // can name: only a wildcard or a binder covers it.
@@ -914,7 +914,7 @@ pub class PatternSpace {
                             continue
                         }
 
-                        var unsafe *et = ve.field_at(
+                        var *et? = ve.field_at(
                             d.ty,
                             unwrap!(vv)->payload[j],
                             k as usize,

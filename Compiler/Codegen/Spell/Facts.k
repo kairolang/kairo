@@ -57,6 +57,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
@@ -174,12 +175,12 @@ extend Speller {
     /// rightly accepts the inferred local, since its author never wrote the
     /// name, so a spelling of it would make clang refuse what Kairo accepted
     /// (I003E). Kairo records never qualify: their access is a friend away.
-    fn names_hidden_member(self, t: unsafe *Type) -> bool {
+    fn names_hidden_member(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return false
         }
@@ -200,8 +201,8 @@ extend Speller {
             return false
         }
 
-        var unsafe *r  = cast<RecordType>(c)
-        var        *d? = r->decl
+        var *r  = cast<RecordType>(c)
+        var *d? = r->decl
         if d != &null && DeclFacts::decl_is_imported(d) {
             var cands = llvm::SmallVector<*Decl?, 4>()
             cands.push_back(d)
@@ -240,15 +241,15 @@ extend Speller {
     /// `t` canonical and unqualified, through a C++ reference to its
     /// referee: an imported `operator[]` returning `int&` is an int to the
     /// arithmetic on it.
-    static fn strip_ref(t: unsafe *Type) -> unsafe *Type {
+    static fn strip_ref(t: *Type?) -> *Type? {
         if t == &null || t->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
-        var unsafe *r = DeclFacts::peel_ref(c)
+        var *c? = canon_unqual(t->canonical)
+        var *r? = DeclFacts::peel_ref(c)
         if r != c {
-            c = canon_unqual(r->canonical)
+            c = canon_unqual(unwrap!(r)->canonical)
         }
 
         return c
@@ -256,8 +257,8 @@ extend Speller {
 
     /// Bits of integer `t` (through a reference); the target's for
     /// usize / isize.
-    static fn int_width(t: unsafe *Type) -> u32 {
-        var unsafe *c = Speller::strip_ref(t)
+    static fn int_width(t: *Type?) -> u32 {
+        var *c? = Speller::strip_ref(t)
         if c == &null {
             return 0
         }
@@ -268,7 +269,7 @@ extend Speller {
     /// The unsigned type EmitIR does integer `t`'s arithmetic in (the wrap
     /// forms): never narrower than `unsigned int`, or `unsigned short *
     /// unsigned short` promotes to int and overflows there.
-    fn wrap_carrier(self, t: unsafe *Type) -> string {
+    fn wrap_carrier(self, t: *Type?) -> string {
         var w = Speller::int_width(t)
         if w <= (32 as u32) {
             return builtin_info(BuiltinKind::U32)->cxx.copy()
@@ -296,7 +297,7 @@ extend Speller {
     /// width (wrap_carrier's thresholds), so
     /// the count mask `R - 1` is what the carrier's own shift instruction
     /// already applies on every target that masks (x86, AArch64, RISC-V).
-    static fn reg_width(t: unsafe *Type) -> u32 {
+    static fn reg_width(t: *Type?) -> u32 {
         var w = Speller::int_width(t)
         if w <= (32 as u32) {
             return 32
@@ -316,7 +317,7 @@ extend Speller {
     /// R_T, the signed integer of width reg_width(`t`): a signed `>>`
     /// sign-extends its left operand to it, so a narrow `i8 >> 9` fills
     /// with the sign rather than shifting zeros in from bit 8.
-    fn reg_signed(self, t: unsafe *Type) -> string {
+    fn reg_signed(self, t: *Type?) -> string {
         var r = Speller::reg_width(t)
         if r == (32 as u32) {
             return "int"
@@ -381,17 +382,17 @@ extend Speller {
             n += 1
         }
 
-        if n != 1 || unwrap!(other)->type_ == &null || unwrap!(other)->type_->canonical == &null {
+        if n != 1 || unwrap!(other)->type_ == &null || unwrap!(unwrap!(other)->type_)->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(unwrap!(other)->type_->canonical)
-        if !isa<RecordType>(c) {
+        var *c? = canon_unqual(unwrap!(unwrap!(other)->type_)->canonical)
+        if !isa_and_present<RecordType>(c) {
             return false
         }
 
         return Speller::rep(
-            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
+            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(unwrap!(c))->decl)),
         ) == Speller::rep(DeclFacts::decl_pattern(Speller::rep(owner)))
     }
 
@@ -770,17 +771,17 @@ extend Speller {
     /// already aliases everything, and a record, a pointer or a type that
     /// depends on a parameter keeps plain `T*` (a dependent one would stop
     /// C++ deducing T from the argument).
-    static fn may_alias_pointee(p: unsafe *PointerType) -> unsafe *Type {
+    static fn may_alias_pointee(p: *PointerType?) -> *Type? {
         if p == &null || !p->is_unsafe || p->pointee == &null {
             return &null
         }
 
-        var unsafe *pt = p->pointee->canonical
+        var *pt? = p->pointee->canonical
         if pt == &null {
             return &null
         }
 
-        var unsafe *b = dyn_cast<BuiltinType>(canon_unqual(pt))
+        var *b? = dyn_cast_if_present<BuiltinType>(canon_unqual(pt))
         if b == &null {
             return &null
         }
@@ -794,7 +795,7 @@ extend Speller {
             return &null
         }
 
-        return unsafe (b as unsafe *Type)
+        return b
     }
 
     /// The C++ attributes of `@hot_path` / `@cold_path` / `@pure` / `const fn`
@@ -906,12 +907,12 @@ extend Speller {
             return false
         }
 
-        if v->type_ == &null || v->type_->canonical == &null || v->init == &null {
+        if v->type_ == &null || unwrap!(v->type_)->canonical == &null || v->init == &null {
             return false
         }
 
-        var unsafe *t  = canon_unqual(v->type_->canonical)
-        var        *e? = v->init
+        var *t? = canon_unqual(unwrap!(v->type_)->canonical)
+        var *e? = v->init
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
@@ -920,11 +921,11 @@ extend Speller {
             return false
         }
 
-        if isa<PointerType>(t) {
+        if isa_and_present<PointerType>(t) {
             return isa<NullLiteralExpr>(e) && cast<NullLiteralExpr>(e)->is_ref
         }
 
-        if !isa<BuiltinType>(t) {
+        if !isa_and_present<BuiltinType>(t) {
             return false
         }
 
@@ -1033,8 +1034,8 @@ extend Speller {
     }
 
     fn global_var(self, v: *Declarations::VariableDecl) -> string {
-        var        nm = self.leaf(unsafe (v as *Decl))
-        var unsafe *c = if (v->type_ != &null) => (v->type_->canonical) else => &null
+        var nm  = self.leaf(unsafe (v as *Decl))
+        var *c? = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
         var already = c != &null
             && c->kind == TypeKind::QualifiedType
             && (cast<QualifiedType>(c)->quals & QUAL_CONST) != 0

@@ -244,10 +244,10 @@ pub struct PassCand {
 /// watches: `levels` is how many of its pointee levels, from the first,
 /// every use seen so far leaves unwritten.
 pub struct PointeeCand {
-    pub var decl:    *Decl?       = null
-    pub var written: unsafe *Type = &null ///< its written type, a pointer node.
-    pub var depth:   u32          = 0     ///< pointer levels of its type.
-    pub var levels:  u32          = 0
+    pub var decl:    *Decl? = null
+    pub var written: *Type? = null ///< its written type, a pointer node.
+    pub var depth:   u32    = 0    ///< pointer levels of its type.
+    pub var levels:  u32    = 0
 }
 
 /// Where an expression sits relative to a PointeeCand `ref`: `k` derefs
@@ -274,10 +274,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// The references an approving node has claimed: one approval each.
     priv var _approved: llvm::DenseSet<u64>
     /// Return types of the functions being walked, innermost last.
-    priv var _ret:       [unsafe *Type]
-    priv var _closures:  usize          = 0
-    priv var _library:   bool           = false
-    pub var  n_inferred: usize          = 0
+    priv var _ret:       [*Type?]
+    priv var _closures:  usize    = 0
+    priv var _library:   bool     = false
+    pub var  n_inferred: usize    = 0
 
     /// -Wconst-self, in a TU that is not library code.
     priv var _lint: bool = false
@@ -780,8 +780,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             if isa<ExtensionDecl>(o) {
-                var unsafe *t = cast<ExtensionDecl>(o)->target
-                if t != &null && t->canonical != &null && t->canonical->is_dependent() {
+                var *t? = cast<ExtensionDecl>(o)->target
+                if t != &null && t->canonical != &null && unwrap!(t->canonical)->is_dependent() {
                     return true
                 }
             }
@@ -853,11 +853,11 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        if p->type_ == &null || p->type_->canonical == &null {
+        if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(p->type_->canonical)
+        var *c? = canon_unqual(unwrap!(p->type_)->canonical)
         if c == &null
             || c->kind != TypeKind::RecordType
             || c->is_dependent()
@@ -954,11 +954,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     return &null
                 }
 
-                var unsafe *bt = if (se->base != &null
-                                     && se->base->type_ != &null) => (canon_unqual(
-                                     se->base->type_,
-                                 ))
-                                 else => &null
+                var *bt? = if (se->base != &null && se->base->type_ != &null) => (canon_unqual(
+                               se->base->type_,
+                           ))
+                           else => &null
                 if bt == &null {
                     return &null
                 }
@@ -997,11 +996,11 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return &null
         }
 
-        var unsafe *prev = unwrap!(ce->base)->type_
+        var *prev? = unwrap!(ce->base)->type_
         for var i: usize = 0; i < nsteps; ++i {
             var unsafe *st = ce->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::Arrow {
-                var unsafe *pt = if (prev != &null) => (canon_unqual(prev)) else => &null
+                var *pt? = if (prev != &null) => (canon_unqual(prev)) else => &null
                 if pt == &null || pt->kind != TypeKind::PointerType {
                     return &null
                 }
@@ -1062,12 +1061,12 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `t` is a C++ reference type (`T&` / `T&&`).
-    priv fn _is_ref(self, t: unsafe *Type) -> bool {
+    priv fn _is_ref(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1105,8 +1104,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *c = canon_unqual(
-            if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_,
+        var *c? = canon_unqual(
+            if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_,
         )
 
         if c == &null {
@@ -1118,7 +1117,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         if isa<CXXLValueRefType>(c) {
-            var unsafe *ref = cast<CXXLValueRefType>(c)->referee
+            var *ref = cast<CXXLValueRefType>(c)->referee
             return ref != &null
                 && canon_has_const(
                     if (ref->canonical != &null) => (ref->canonical) else => ref,
@@ -1211,12 +1210,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         // Through a `fn` value: the type's parameters.
         if n->callee != &null && n->callee->type_ != &null {
-            var unsafe *t = canon_unqual(
-                self._tu.strip_nullable(n->callee->type_),
-            )
+            var *t? = canon_unqual(self._tu.strip_nullable(n->callee->type_))
 
             if t != &null && isa<FunctionPointerType>(t) {
-                var unsafe *fp = cast<FunctionPointerType>(t)
+                var *fp = cast<FunctionPointerType>(t)
                 for var i: usize = 0; i < n->args.size(); ++i {
                     if i >= fp->params.size() || i >= fp->modes.size() {
                         break
@@ -1375,12 +1372,12 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `t` is a pointer to const (`*const T`).
-    priv fn _ptr_to_const(self, t: unsafe *Type) -> bool {
+    priv fn _ptr_to_const(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1473,7 +1470,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         if self._pl.size() > 0 && self._closures > 0 {
             self._pl_read(n->value, unwrap!(n->value)->type_)
         } else if self._pl.size() > 0 && self._ret.size() > 0 {
-            var unsafe *rt = self._ret[self._ret.size() - 1]
+            var *rt? = self._ret[self._ret.size() - 1]
             if self._is_ref(rt) {
                 self._pl_write(n->value, false)
             } else {
@@ -1532,18 +1529,18 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `t` is a pointer (C++ references looked through).
-    priv fn _pl_is_pointer(self, t: unsafe *Type) -> bool {
-        var unsafe *c = self._pl_value(t)
+    priv fn _pl_is_pointer(self, t: *Type?) -> bool {
+        var *c? = self._pl_value(t)
         return c != &null && c->kind == TypeKind::PointerType
     }
 
     /// `t`'s canonical, unqualified, with a C++ reference looked through.
-    priv fn _pl_value(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _pl_value(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1559,8 +1556,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// How many leading pointee levels of `t` are const: `*const *T` is 1,
     /// `*const *const T` 2. Not a pointer: every level (a value converted
     /// to it, such as a `bool`, carries no way to write).
-    priv fn _pl_const_prefix(self, t: unsafe *Type) -> u32 {
-        var unsafe *c = self._pl_value(t)
+    priv fn _pl_const_prefix(self, t: *Type) -> u32 {
+        var *c? = self._pl_value(t)
         if c == &null {
             return 0
         }
@@ -1571,7 +1568,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         var n: u32 = 0
         while c != &null && c->kind == TypeKind::PointerType {
-            var unsafe *pe = cast<PointerType>(c)->pointee
+            var *pe = cast<PointerType>(c)->pointee
             if !canon_has_const(pe) {
                 return n
             }
@@ -1586,21 +1583,21 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// Watch `d`, a parameter or local whose written type `w` is a pointer
     /// with a pointee level that is not const. A type behind an alias, a
     /// dependent one or one with no source has nowhere for the fix-it.
-    priv fn _pl_add(self, d: *Decl, w: unsafe *Type) {
+    priv fn _pl_add(self, d: *Decl, w: *Type?) {
         if w == &null || w->canonical == &null || !w->range.is_valid() {
             return
         }
 
-        if !isa<PointerType>(w) || w->canonical->is_dependent() {
+        if !isa<PointerType>(w) || unwrap!(w->canonical)->is_dependent() {
             return
         }
 
-        var unsafe *c    = canon_unqual(w->canonical)
-        var        depth = 0 as u32
-        var        open  = false
+        var *c?   = canon_unqual(w->canonical)
+        var depth = 0 as u32
+        var open  = false
         while c != &null && c->kind == TypeKind::PointerType {
             depth += 1
-            var unsafe *pe = cast<PointerType>(c)->pointee
+            var *pe = cast<PointerType>(c)->pointee
             if !canon_has_const(pe) {
                 open = true
             }
@@ -1697,10 +1694,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 return none
             }
 
-            var unsafe *bt = if (se->base != &null) => (self._pl_value(
-                                 se->base->type_,
-                             ))
-                             else => &null
+            var *bt? = if (se->base != &null) => (self._pl_value(se->base->type_)) else => &null
             if bt == &null {
                 return none
             }
@@ -1814,7 +1808,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
     /// `e`'s value is read, and when it is a pointer it is copied into a
     /// place of type `dest` (null: compared or tested, never kept).
-    priv fn _pl_read(self, e: *Expr?, dest: unsafe *Type) {
+    priv fn _pl_read(self, e: *Expr?, dest: *Type?) {
         var r = self._pl_path(e)
         if r.ref == &null {
             return
@@ -1942,7 +1936,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     }
                 } else if p->mode == ParamMode::Inout {
                     self._pl_write(a, false)
-                } else if p->type_ != &null && self._pl_mutable_ref(p->type_) {
+                } else if p->type_ != &null && self._pl_mutable_ref(unwrap!(p->type_)) {
                     self._pl_write(a, false)
                 } else {
                     self._pl_read(a, p->type_)
@@ -1953,15 +1947,14 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         // Through a `fn` value: the type's parameters.
-        var unsafe *t = if (n->callee != &null && n->callee->type_ != &null) => (canon_unqual(
-                            self._tu.strip_nullable(n->callee->type_),
-                        ))
-                        else => &null
-        var unsafe *fp = if (t != &null
-                             && isa<FunctionPointerType>(t)) => (cast<FunctionPointerType>(
-                             t,
-                         ))
-                         else => &null
+        var *t? = if (n->callee != &null && n->callee->type_ != &null) => (canon_unqual(
+                      self._tu.strip_nullable(n->callee->type_),
+                  ))
+                  else => &null
+        var *fp? = if (t != &null && isa<FunctionPointerType>(t)) => (cast<FunctionPointerType>(
+                       t,
+                   ) as *FunctionPointerType?)
+                   else => &null
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if fp == &null || i >= fp->params.size() || i >= fp->modes.size() {
@@ -1978,8 +1971,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     }
 
     /// `t` is a C++ `T&` or `T&&` to a non-const `T`.
-    priv fn _pl_mutable_ref(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(
+    priv fn _pl_mutable_ref(self, t: *Type) -> bool {
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1999,16 +1992,16 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// level is suggested only with every level above it: `**T` to
     /// `**const T` is no implicit conversion, so callers would break.
     priv fn _pl_decide(self, k: usize) {
-        var        c                   = self._pl[k]
-        var        upto                = if (c.levels < c.depth) => (c.levels) else => c.depth
-        var unsafe *node               = c.written
-        var        at:   [SourceRange]
+        var c                    = self._pl[k]
+        var upto                 = if (c.levels < c.depth) => (c.levels) else => c.depth
+        var *node?               = c.written
+        var at:    [SourceRange]
         for var lv: u32 = 1; lv <= upto; ++lv {
             if node == &null || !isa<PointerType>(node) {
                 return
             }
 
-            var unsafe *pe = cast<PointerType>(node)->pointee
+            var *pe = cast<PointerType>(node)->pointee
             if pe == &null || !pe->range.is_valid() {
                 return
             }
@@ -2027,10 +2020,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         // The type as the fix-it leaves it: `*const *const T`.
-        var        want = ""
-        var unsafe *t   = canon_unqual(c.written->canonical)
+        var want = ""
+        var *t?  = canon_unqual(unwrap!(c.written)->canonical)
         for var lv: u32 = 1; lv <= c.depth; ++lv {
-            var unsafe *pt = cast<PointerType>(t)
+            var *pt = cast<PointerType>(unwrap!(t))
             want += if (pt->is_unsafe) => ("unsafe *") else => "*"
             if lv <= upto || canon_has_const(pt->pointee) {
                 want += "const "
@@ -2046,11 +2039,11 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         var what = if (isa_and_present<ParamDecl>(d)) => ("parameter") else => "variable"
         var b = self.sc->diag->report(
             DiagID::SC360W,
-            c.written->range.start,
+            unwrap!(c.written)->range.start,
             f"{what} '{nm}' is never written through; declare it '{want}'",
         )
 
-        b.first(c.written->range)
+        b.first(unwrap!(c.written)->range)
         for var i: usize = 0; i < at.size(); ++i {
             b.insert(at[i].start, "const ", "point to const")
         }

@@ -205,7 +205,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         // exhaustive exactly when an unguarded binder or wildcard ends it.
         // So is a generic ADT's at dependent arguments, whose variants are
         // known (PatternSpace::domain_of); anything else dependent is not.
-        if canon_unqual(scrutinee->type_)->is_dependent()
+        if unwrap!(canon_unqual(scrutinee->type_))->is_dependent()
             && self._ps.domain_of(scrutinee->type_).kind == DomainKind::Unknown {
             return v
         }

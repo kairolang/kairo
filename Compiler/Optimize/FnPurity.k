@@ -793,8 +793,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if v->type_ == &null
-            || v->type_->canonical == &null
-            || self._tu.kind_of(v->type_->canonical) == BuiltinKind::COUNT {
+            || unwrap!(v->type_)->canonical == &null
+            || self._tu.kind_of(unwrap!(v->type_)->canonical) == BuiltinKind::COUNT {
             self._traps = true
         }
     }
@@ -804,7 +804,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// function is speculatable only when `b` is a literal other than zero
     /// or the operands are floats.
     priv fn _divides(self, lhs: *Expr, rhs: *Expr) {
-        var unsafe *t = self._expr_type(lhs)
+        var *t? = self._expr_type(lhs)
         if t != &null && self._tu.is_float(t) {
             return
         }
@@ -822,7 +822,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// A number, a `bool` or a `char`: a value that holds no pointer.
-    priv fn _plain(self, t: unsafe *Type) -> bool {
+    priv fn _plain(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
@@ -962,8 +962,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
-        var unsafe *rt = if last == 0 => self._expr_type(c->base)
-                         else => c->steps.get(last - 1)->resolved_type
+        var *rt? = if last == 0 => self._expr_type(c->base)
+                   else => c->steps.get(last - 1)->resolved_type
         if !self._plain(rt) && !self._chain_path(c, last) {
             self._traps = true
         }
@@ -1105,8 +1105,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if isa<ExtensionDecl>(o) {
-                var unsafe *t = cast<ExtensionDecl>(o)->target
-                if t != &null && t->canonical != &null && t->canonical->is_dependent() {
+                var *t? = cast<ExtensionDecl>(o)->target
+                if t != &null && t->canonical != &null && unwrap!(t->canonical)->is_dependent() {
                     return true
                 }
             }
@@ -1142,7 +1142,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// (-Wignored-attributes), so the promise would be checked and then
     /// thrown away. An expression body with no written type has its type.
     priv fn _returns_nothing(self, f: *FunctionDecl) -> bool {
-        var unsafe *rt = f->return_type
+        var *rt? = f->return_type
         if rt == &null && f->body_expr != &null {
             rt = self._expr_type(f->body_expr)
         }
@@ -1211,7 +1211,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             )
         }
 
-        var unsafe *rt = f->return_type
+        var *rt? = f->return_type
         if rt != &null && self._owns(rt) {
             var at = if (rt->range.is_valid()) => (rt->range) else => f->name.range
             self._report(
@@ -1257,7 +1257,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 continue
             }
 
-            var unsafe *c = p->type_->canonical
+            var *c? = unwrap!(p->type_)->canonical
             if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
                 continue
             }
@@ -1387,7 +1387,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
             self._reads(v)
 
-            if v->type_ != &null && canon_has_volatile(v->type_->canonical) {
+            if v->type_ != &null && canon_has_volatile(unwrap!(v->type_)->canonical) {
                 self._report(
                     n->range,
                     "read the volatile '" + self._tu.decl_name(v) + "'",
@@ -1867,7 +1867,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// picks is overload resolution against the constant, so each must be
     /// one this function may call.
     priv fn _pattern_eq(self, p: unsafe *AstPattern) {
-        var unsafe *u = self._tu.as_value(p->type_)
+        var *u? = self._tu.as_value(p->type_)
         if u == &null || !isa<RecordType>(u) {
             return
         }
@@ -1902,7 +1902,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *t = n->type_
+        var *t? = n->type_
         if t == &null && n->init != &null {
             t = self._expr_type(n->init)
         }
@@ -1922,7 +1922,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// # queries
 
-    priv fn _expr_type(self, e: *Expr?) -> unsafe *Type {
+    priv fn _expr_type(self, e: *Expr?) -> *Type? {
         var *x? = self._tu.strip_parens(e)
         if x == &null {
             return &null
@@ -1949,7 +1949,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             && !AttrFacts::type_is_relocatable(p->type_)
             && (type_may_be_destructive(p->type_) && value_param_rule(self._f, p) == 1
                 || lifecycle_of(self.sc)->facts_of_type(
-                    p->type_->canonical,
+                    unwrap!(p->type_)->canonical,
                 ).destructive == LifecycleTri::Yes) {
             return true
         }
@@ -1962,7 +1962,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var unsafe *c = p->type_->canonical
+        var *c? = unwrap!(p->type_)->canonical
         if c == &null {
             return true
         }
@@ -1973,12 +1973,12 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A value of `t` is more than its bytes: its copy or its destructor
     /// runs code (a string, a vector, a record holding one, a type that
     /// depends on a generic parameter and so may be either).
-    priv fn _owns(self, t: unsafe *Type) -> bool {
+    priv fn _owns(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             return false
         }
@@ -2000,7 +2000,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// `e` makes a new value: one that owns memory breaks both promises.
     priv fn _made(self, e: *Expr, at: SourceRange) {
-        var unsafe *t = e->type_
+        var *t? = e->type_
         if t == &null || !self._owns(t) {
             return
         }

@@ -397,9 +397,9 @@ pub enum ComposeState derives u8 {
 
 /// Inheritance edge: base type + how its members are re-exposed + virtual.
 pub struct InheritEdge {
-    pub var base:       unsafe *Type ///< the base/interface type reference.
-    pub var visibility: u8           ///< 0 None / pub / prot / priv (matches VisibilityKind).
-    pub var is_virtual: bool         ///< `derives virtual A`.
+    pub var base:       *Type       ///< the base/interface type reference.
+    pub var visibility: u8          ///< 0 None / pub / prot / priv (matches VisibilityKind).
+    pub var is_virtual: bool        ///< `derives virtual A`.
     pub var range:      SourceRange
 }
 
@@ -447,8 +447,8 @@ pub class GenericParamDecl derives Decl {
     pub var derives_bounds:   FrozenList<InheritEdge> ///< `derives` base bounds (nominal, vtable).
     pub var is_pack:          bool                    = false ///< `...T` variadic pack.
     pub var is_const_param:   bool                    = false ///< `const N: T` value parameter.
-    pub var value_type:       unsafe *Type            = &null ///< type of a const value param; null for type params.
-    pub var default_type:     unsafe *Type            = &null ///< `<T = i32>` default; null if none.
+    pub var value_type:       *Type?                  = null ///< type of a const value param; null for type params.
+    pub var default_type:     *Type?                  = null ///< `<T = i32>` default; null if none.
     /// Imported only: C++ declares a default, which default_type may not
     /// hold (`enable_if_t<...> = 0` depends on the other parameters). A
     /// function template's parameter like that is C++'s to fill, so
@@ -500,13 +500,13 @@ pub class GenericParamDecl derives Decl {
 ///
 pub class ParamDecl derives Decl {
     pub var name:        Token ///< parameter name.
-    pub var type_:       unsafe *Type ///< declared type (never inferred for params).
-    pub var default_val: *Expr?       = null ///< default value expr; null if none.
-    pub var is_self:     bool         = false ///< true for the `self` parameter.
-    pub var is_const:    bool         = false ///< true for a `const` parameter; on `const self` it also marks the method FnModifier::IsConst.
-    pub var index:       u32          = 0 ///< position in the parameter list.
-    pub var unname:      bool         = false ///< true for the `unnamed` parameter.
-    pub var has_default: bool         = false ///< imported C++ param with a default arg; no Kairo expr to carry.
+    pub var type_:       *Type? ///< declared type (never inferred for params).
+    pub var default_val: *Expr? = null ///< default value expr; null if none.
+    pub var is_self:     bool   = false ///< true for the `self` parameter.
+    pub var is_const:    bool   = false ///< true for a `const` parameter; on `const self` it also marks the method FnModifier::IsConst.
+    pub var index:       u32    = 0 ///< position in the parameter list.
+    pub var unname:      bool   = false ///< true for the `unnamed` parameter.
+    pub var has_default: bool   = false ///< imported C++ param with a default arg; no Kairo expr to carry.
     /// Imported C++ param whose C integer type maps to the same Kairo integer
     /// as another C type but is not the one the target spells that width
     /// with (`long` on LLP64 is i32, as `int` is). TypeImport::is_int_alias
@@ -546,7 +546,7 @@ pub class ParamDecl derives Decl {
     /// the canonical `type_` names. Stamped by CallLowering when it visits
     /// the function (or first lowers a call to it); read by Speller and
     /// EmitIR. Null for a pack over a dependent element (not lowered yet).
-    pub var pack_type: unsafe *Type = &null
+    pub var pack_type: *Type? = null
 
     /// Passing mode. Legal only here (and on a fn-pointer type's parameter
     /// positions); the parser rejects it everywhere else. See AST/ParamMode.k.
@@ -578,7 +578,7 @@ pub class ParamDecl derives Decl {
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
                          name:   Token,
-                         type_:  unsafe *Type,
+                         type_:  *Type?,
                          index:  u32,
                          unname: bool = false) -> *ParamDecl {
         var unsafe *node = ctx->alloc<ParamDecl>()
@@ -676,7 +676,7 @@ pub class FunctionDecl
     /// reading `name`.
     pub var name:        Token
     pub var params:      FrozenList<*ParamDecl>
-    pub var return_type: unsafe *Type           = &null ///< null => void (or inferred for expr body).
+    pub var return_type: *Type?                 = null ///< null => void (or inferred for expr body).
     pub var abi:         AbiKind                = AbiKind::None
     pub var modifiers:   FnModifier             = FnModifier::None
     /// The declared set of `panic(E1, E2)` (Compiler/Spec/Panic.md#declared-sets), as written: one
@@ -685,7 +685,7 @@ pub class FunctionDecl
     /// panic; `panic()` is a parse error and parses as bare `panic`, so a
     /// non-empty list is exactly "the set was declared". Nothing checks it
     /// yet; it is recorded for them.
-    pub var panic_set: FrozenList<unsafe *Type>
+    pub var panic_set: FrozenList<*Type>
     /// The `panic` specifier as written, its set's `)` included; invalid
     /// when there is none. `params_end` is the parameter list's `)`. Both
     /// are the parser's, for fix-its: one removes the specifier, the other
@@ -700,29 +700,29 @@ pub class FunctionDecl
     /// the function's TU stopped before typing finished (a call to it then
     /// reports nothing). One writer: EffectPropagation, onto every link of
     /// the redeclaration chain, as no_unwind is.
-    pub var panic_eff:   FrozenList<unsafe *Type>
-    pub var panic_state: PanicSetState            = PanicSetState::None
+    pub var panic_eff:   FrozenList<*Type>
+    pub var panic_state: PanicSetState     = PanicSetState::None
     /// What C++ sees the function return when it panics: `Panic<T, E...>`
     /// over `panic_eff` (Compiler/Spec/Panic.md#paniclowering), formed by PanicLowering in the
     /// function's own TU, on every link of the chain. `return_type` stays T:
     /// an importer's typing reads it after this TU lowered, and a call's
     /// value is T. Null for a function that does not panic. Codegen spells
     /// the signature from this when it is set (Speller::return_spelling).
-    pub var panic_result: unsafe *Type = &null
+    pub var panic_result: *Type? = null
     /// The panic result types PanicLowering formed for this function's body
     /// that are still DEPENDENT (a generic body, Compiler/Spec/Panic.md#generic-bodies): its result,
     /// each `try`'s slot, each held call's result, each bare binder. Each
     /// instance needs them formed at its arguments (InstanceEntry::
     /// panic_types) so their elements get their type ids in C++. Written in
     /// the function's own TU; empty everywhere else.
-    pub var panic_deps: FrozenList<unsafe *Type>
+    pub var panic_deps: FrozenList<*Type>
     /// A generic body's `try`s whose typed arms could name ONE type at an
     /// instance (`catch e: T` beside `catch e: A`): each such `try`'s arm
     /// types, then a null, flat; `panic_arm_at` the arms' ranges, parallel
     /// (an invalid range at each null). PanicEffectChecking records them at
     /// the definition; the instance check (§3.1's duplicate arm) reads
     /// them once the body is lowered.
-    pub var panic_arms:   FrozenList<unsafe *Type>
+    pub var panic_arms:   FrozenList<*Type?>
     pub var panic_arm_at: FrozenList<SourceRange>
     /// A generic body's transfers whose binding is read again after them
     /// (MoveCheck, a demoted pending move): `move_reuse_site[i]` (a
@@ -749,11 +749,11 @@ pub class FunctionDecl
     /// stamped Assumed by the first call that consults it.
     pub var move_out:       FrozenList<MoveOut>
     pub var move_out_path:  FrozenList<*Decl?>
-    pub var move_out_panic: FrozenList<unsafe *Type>
-    pub var move_out_state: MoveOutState             = MoveOutState::None
-    pub var body_kind:      FnBodyKind               = FnBodyKind::None
-    pub var body_block:     *CompoundStmt?           = null ///< when body_kind == Block.
-    pub var body_expr:      *Expr?                   = null ///< when body_kind == Expr.
+    pub var move_out_panic: FrozenList<*Type>
+    pub var move_out_state: MoveOutState        = MoveOutState::None
+    pub var body_kind:      FnBodyKind          = FnBodyKind::None
+    pub var body_block:     *CompoundStmt?      = null               ///< when body_kind == Block.
+    pub var body_expr:      *Expr?              = null               ///< when body_kind == Expr.
     /// --check-past-syntax-errors only (Driver/CompilerRecovery.k): the
     /// block body had syntax errors and was dropped before Sema, so the
     /// function is its signature alone. Nothing may be inferred from the
@@ -1115,7 +1115,7 @@ pub class FunctionDecl
 pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     pub var name:      Token
     pub var storage:   StorageClass = StorageClass::Var
-    pub var type_:     unsafe *Type = &null ///< null => inferred from init.
+    pub var type_:     *Type?       = null ///< null => inferred from init.
     pub var init:      *Expr?       = null ///< initializer; null for `var x: T` default-init.
     pub var is_thread: bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
     /// The value clang computed for an imported `constexpr` integer or
@@ -1343,7 +1343,7 @@ pub enum FieldFold derives u8 {
 pub class FieldDecl derives Decl {
     pub var name:          Token
     pub var storage:       StorageClass = StorageClass::Var
-    pub var type_:         unsafe *Type = &null ///< field type; null only in recovery.
+    pub var type_:         *Type?       = null ///< field type; null only in recovery.
     pub var init:          *Expr?       = null ///< at-decl default; null if none, or once FieldInitLowering has consumed it.
     pub var is_mutable:    bool         = false ///< `mutable var` escapes const-self.
     pub var is_thread:     bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
@@ -1385,7 +1385,7 @@ pub class FieldDecl derives Decl {
                          range:   SourceRange,
                          name:    Token,
                          storage: StorageClass,
-                         type_:   unsafe *Type,
+                         type_:   *Type?,
                          index:   u32) -> *FieldDecl {
         var unsafe *node = ctx->alloc<FieldDecl>()
         node->kind  = DeclKind::FieldDecl
@@ -1670,10 +1670,10 @@ pub class ClassDecl
 /// the interface normalized into a plain list, as if written out by hand.
 pub struct Requirement {
     pub var decl:       *Decl ///< the ORIGINAL member: a FunctionDecl, or an associated TypeAliasDecl.
-    pub var source:     unsafe *Type ///< the canonical interface instance it came through (`Y<i32>`); its own interface's for an own member.
+    pub var source:     *Type ///< the canonical interface instance it came through (`Y<i32>`); its own interface's for an own member.
     pub var leaf:       u32 ///< the derives_list index it came through (provenance); u32(-1) for an own member.
     pub var bounds:     *Expr? ///< an associated type's bounds after `+` / `&` merged them (requires-style `&&`); else its own clause.
-    pub var default_ty: unsafe *Type ///< an associated type's kept default, or null.
+    pub var default_ty: *Type? ///< an associated type's kept default, or null.
 }
 
 pub class InterfaceDecl
@@ -1802,7 +1802,7 @@ pub class ExtensionDecl
   derives Decl,
           DeclContext,
           TemplateParams<ExtensionDecl> {
-    pub var target:     unsafe *Type              ///< the type being extended.
+    pub var target:     *Type?                    ///< the type being extended.
     pub var methods:    FrozenList<*FunctionDecl>
     pub var implements: FrozenList<InheritEdge>   ///< `extend X impl Y`.
     /// Non-null on an extension that exists only in the files where the
@@ -1811,7 +1811,7 @@ pub class ExtensionDecl
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
-                         target: unsafe *Type,
+                         target: *Type,
                          parent: *DeclContext?) -> *ExtensionDecl {
         var unsafe *node = ctx->alloc<ExtensionDecl>()
         node->kind   = DeclKind::ExtensionDecl
@@ -1968,7 +1968,7 @@ pub class EnumDecl
           TemplateParams<EnumDecl>,
           FFILinkage<EnumDecl> {
     pub var name:       Token
-    pub var underlying: unsafe *Type                 = &null ///< `derives u8` etc; null if defaulted.
+    pub var underlying: *Type?                       = null ///< `derives u8` etc; null if defaulted.
     pub var variants:   FrozenList<*EnumVariantDecl>
     pub var is_adt:     bool                         = false ///< any variant carries a payload.
     /// `@open` (LangAttrs::open_enum): this plain enum may hold any value of
@@ -2182,7 +2182,7 @@ pub class UnionDecl
 ///
 pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<TypeAliasDecl> {
     pub var name:    Token
-    pub var aliased: unsafe *Type ///< the right-hand-side type; an associated type's DEFAULT, or null.
+    pub var aliased: *Type? ///< the right-hand-side type; an associated type's DEFAULT, or null.
     /// An interface's associated type (`type N`, `type N impl X`, `type N =
     /// D`; interfaces.md "Associated Types"). Its bounds are its
     /// requires_clause, `N impl X && N impl Y`, as any requires clause is.
@@ -2196,7 +2196,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
-                         aliased: unsafe *Type) -> *TypeAliasDecl {
+                         aliased: *Type?) -> *TypeAliasDecl {
         var unsafe *node = ctx->alloc<TypeAliasDecl>()
         node->kind  = DeclKind::TypeAliasDecl
         node->range = range

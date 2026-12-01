@@ -181,11 +181,11 @@ pub fn join_local_dtor(a: LocalDtor, b: LocalDtor) -> LocalDtor {
 /// Whether `v`'s destructor is non-trivial: Yes / No / Unknown (a type
 /// that depends on a generic parameter, or none known yet).
 pub fn local_has_dtor(sc: *SemaContext, v: *VariableDecl) -> LifecycleTri {
-    if v->type_ == &null || v->type_->canonical == &null || v->type_->canonical->is_dependent() {
+    if v->type_ == &null || unwrap!(v->type_)->canonical == &null || unwrap!(unwrap!(v->type_)->canonical)->is_dependent() {
         return LifecycleTri::Unknown
     }
 
-    var f = lifecycle_of(sc)->facts_of_type(v->type_->canonical)
+    var f = lifecycle_of(sc)->facts_of_type(unwrap!(v->type_)->canonical)
     if f.trivial_dtor == LifecycleTri::Yes {
         return LifecycleTri::No
     }
@@ -202,8 +202,8 @@ pub fn local_has_dtor(sc: *SemaContext, v: *VariableDecl) -> LifecycleTri {
 /// on a generic parameter, or none known yet). The one predicate every
 /// provider of a disarmed move asks: skipping the destructor of a
 /// moved-from object of any other type leaks what its move left behind.
-pub fn destructive_type(sc: *SemaContext, t: unsafe *Type) -> LifecycleTri {
-    if t == &null || t->canonical == &null || t->canonical->is_dependent() {
+pub fn destructive_type(sc: *SemaContext, t: *Type?) -> LifecycleTri {
+    if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
         return LifecycleTri::Unknown
     }
 
@@ -223,11 +223,11 @@ pub fn union_storage_refusal(v: *VariableDecl) -> string {
         return "it is an 'eval' constant"
     }
 
-    if v->type_ == &null || v->type_->canonical == &null {
+    if v->type_ == &null || unwrap!(v->type_)->canonical == &null {
         return "its type is not known"
     }
 
-    var unsafe *c = canon_unqual(v->type_->canonical)
+    var *c? = canon_unqual(unwrap!(v->type_)->canonical)
     if c == &null || c->kind == TypeKind::FixedArrayType {
         return "it is a fixed-size array"
     }
@@ -241,12 +241,12 @@ pub fn union_storage_refusal(v: *VariableDecl) -> string {
 /// (Speller::names_hidden_member), which no union member can be; this is
 /// that test without the access check, so it refuses at least every type
 /// EmitIR would.
-pub fn names_cxx_member_type(t: unsafe *Type) -> bool {
+pub fn names_cxx_member_type(t: *Type?) -> bool {
     if t == &null || t->canonical == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(t->canonical)
+    var *c? = canon_unqual(t->canonical)
     if c == &null {
         return false
     }
@@ -263,7 +263,7 @@ pub fn names_cxx_member_type(t: unsafe *Type) -> bool {
         return names_cxx_member_type(cast<CXXRValueRefType>(c)->referee)
     }
 
-    var unsafe *r = dyn_cast<RecordType>(c)
+    var *r? = dyn_cast<RecordType>(c)
     if r == &null {
         return false
     }
@@ -348,12 +348,12 @@ pub fn disarm_storage_refusal(v: *VariableDecl) -> string {
 /// no destructor (destructive_type), and every transfer of it must be a
 /// move (a type that copies has its moves decided later, per use), and it
 /// must be a record, not an array, tuple, nullable or enum.
-pub fn part_moved_refusal(sc: *SemaContext, t: unsafe *Type) -> string {
-    if t == &null || t->canonical == &null || t->canonical->is_dependent() {
+pub fn part_moved_refusal(sc: *SemaContext, t: *Type?) -> string {
+    if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
         return "its type is not known"
     }
 
-    var unsafe *r = dyn_cast<RecordType>(canon_unqual(t->canonical))
+    var *r? = dyn_cast_if_present<RecordType>(canon_unqual(t->canonical))
     if r == &null
         || r->decl == &null
         || !(isa_and_present<ClassDecl>(r->decl) || isa_and_present<StructDecl>(r->decl)) {
@@ -381,12 +381,12 @@ pub fn part_moved_refusal(sc: *SemaContext, t: unsafe *Type) -> string {
 /// allows only to the functions the record befriends; a free function of
 /// the record's own file and namespace is one (EmitPlan::file_friends),
 /// and anything else is refused.
-pub fn part_record_refusal(sc: *SemaContext, t: unsafe *Type, f: *FunctionDecl?) -> string {
-    if t == &null || t->canonical == &null || t->canonical->is_dependent() {
+pub fn part_record_refusal(sc: *SemaContext, t: *Type?, f: *FunctionDecl?) -> string {
+    if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
         return "its type is not known"
     }
 
-    var unsafe *r = dyn_cast<RecordType>(canon_unqual(t->canonical))
+    var *r? = dyn_cast_if_present<RecordType>(canon_unqual(t->canonical))
     if r == &null || r->decl == &null || !isa_and_present<ClassDecl>(r->decl) {
         return "it is not a class"
     }

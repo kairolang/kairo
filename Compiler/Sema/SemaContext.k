@@ -427,7 +427,7 @@ pub class SemaContext {
     /// (`a == b`, `v in a`), keyed by the operand expression, with the view
     /// type (TypeUtil::array_view). ImplicitConvLowering writes the view
     /// around each; counted in conversion_hops.
-    pub var array_view_operands: llvm::DenseMap<u64, unsafe *Type>
+    pub var array_view_operands: llvm::DenseMap<u64, *Type>
     /// The implicit_conv_targets entries that are an operator's left
     /// operand converted to the type that declares the operator. Such a
     /// conversion is written out even when it is a member's `op as`.
@@ -436,7 +436,7 @@ pub class SemaContext {
     /// The type each implicit_convs entry converts to, cv and reference
     /// dropped, under the same key. The expression's own type is the
     /// source, and a generic operator's written result is not the target.
-    pub var implicit_conv_targets: llvm::DenseMap<u64, unsafe *Type>
+    pub var implicit_conv_targets: llvm::DenseMap<u64, *Type>
     /// The registered instance of a generic extension's operator among the
     /// implicit_conv_targets entries, under the same key.
     pub var implicit_conv_instances: llvm::DenseMap<u64, *InstanceEntry>
@@ -536,7 +536,7 @@ pub class SemaContext {
     /// extension extends. Conversion reads both sides of a conversion with
     /// `replaced` rewritten to `kept`, so the two are one type in the body.
     /// One writer: the typer, around a function's body (TyperFrame).
-    pub var same_types: [unsafe *Type]
+    pub var same_types: [*Type]
 
     /// The `impl` conjuncts the body being walked may rely on that the
     /// bound table does not hold for it (TypeUtil::body_clauses): a
@@ -590,7 +590,7 @@ pub class SemaContext {
     /// variable's whole declared type is resolved by StmtTyping::
     /// resolve_typeof_type, and one left without a canonical after typing
     /// is reported by ExprTyper instead of reaching codegen.
-    pub var typeof_types: [unsafe *Type]
+    pub var typeof_types: [*Type]
 
     /// Each `<T: type>` parameter a member step went through, with the first
     /// such step's range, in the order ChainBinding met them. One writer,
@@ -1006,7 +1006,7 @@ pub class SemaContext {
     }
 
     /// Shorthand for the single most-requested canonical.
-    pub fn builtin(self, b: BuiltinKind) -> unsafe *Type {
+    pub fn builtin(self, b: BuiltinKind) -> *Type? {
         if self.types == &null {
             return &null
         }
@@ -1021,7 +1021,7 @@ pub class SemaContext {
     /// use keeps the primary (a pattern, deferred to M2). TypeResolve and
     /// TypeUtil both build through here, so `[i32;]` written, `[i32;]` taken
     /// by a literal, and `Slice<i32>` spelled out are one identity.
-    fn lang_record(self, k: WellKnownType, args: *[unsafe *Type]) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: *[*Type]) -> *Type? {
         if self.well_known == &null || self.types == &null {
             return &null
         }
@@ -1031,10 +1031,10 @@ pub class SemaContext {
             return &null
         }
 
-        var *rep?                   = NameLookup::representative(d)
-        var gps                     = decl_generic_params(rep)
-        var trimmed: [unsafe *Type]
-        var dep                     = false
+        var *rep?            = NameLookup::representative(d)
+        var gps              = decl_generic_params(rep)
+        var trimmed: [*Type]
+        var dep              = false
         // A trailing type pack takes every argument from its position on
         // (an instance carries its pack flat, InstanceEntry::args): trimming
         // to the parameter count would drop all but the pack's first.
@@ -1044,7 +1044,7 @@ pub class SemaContext {
         }
 
         for var i: usize = 0; i < take && i < args->size(); ++i {
-            var unsafe *a = (*args)[i]
+            var *a = (*args)[i]
             if a == &null {
                 return &null
             }
@@ -1153,7 +1153,7 @@ pub class SemaContext {
     /// substitution produces are one identity with one registry entry
     /// (home TU, explicit instantiation). Null when the pattern is (see
     /// tuple_pattern) or an element is.
-    fn tuple_record(self, args: unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn tuple_record(self, args: unsafe *[*Type]) -> *Type? {
         if args == &null || self.types == &null {
             return &null
         }
@@ -1163,10 +1163,10 @@ pub class SemaContext {
             return &null
         }
 
-        var trimmed: [unsafe *Type]
-        var dep                     = false
+        var trimmed: [*Type]
+        var dep              = false
         for var i: usize = 0; i < args->size(); ++i {
-            var unsafe *a = (*args)[i]
+            var *a = (*args)[i]
             if a == &null {
                 return &null
             }
@@ -1230,14 +1230,14 @@ pub class SemaContext {
     /// for a non-record. A DEPENDENT use of a primary (`Store<*P>`: an
     /// extension's receiver, a partial's own Self) has no instance to carry
     /// a selection, so it is matched here, its parameters opaque.
-    fn record_body(self, t: unsafe *Type) -> *Decl? {
-        var unsafe *u = canon_unqual(t)
+    fn record_body(self, t: *Type?) -> *Decl? {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return &null
         }
 
-        var unsafe *r  = cast<RecordType>(u)
-        var        *d? = r->decl
+        var *r  = cast<RecordType>(u)
+        var *d? = r->decl
         if d == &null {
             return &null
         }
@@ -1246,22 +1246,22 @@ pub class SemaContext {
             return self.body_of(d)
         }
 
-        var binds: [unsafe *Type]
-        var *sel?                 = self.record_partial(t, unsafe &binds)
+        var binds: [*Type?]
+        var *sel?           = self.record_partial(t, unsafe &binds)
         return if (sel != &null) => (sel) else => d
     }
 
     /// The partial `rec`'s members come from, with its parameters'
     /// bindings in `out`; null when they come from the primary or an
     /// explicit spec (whose parameters, if any, bind positionally).
-    fn record_partial(self, rec: unsafe *Type, out: unsafe *[unsafe *Type]) -> *Decl? {
-        var unsafe *u = canon_unqual(rec)
+    fn record_partial(self, rec: *Type?, out: unsafe *[*Type?]) -> *Decl? {
+        var *u? = canon_unqual(rec)
         if u == &null || !isa<RecordType>(u) || self.instances == &null {
             return &null
         }
 
-        var unsafe *r  = cast<RecordType>(u)
-        var        *d? = r->decl
+        var *r  = cast<RecordType>(u)
+        var *d? = r->decl
         if d == &null {
             return &null
         }
@@ -1276,7 +1276,7 @@ pub class SemaContext {
             return &null
         }
 
-        var args: [unsafe *Type]
+        var args: [*Type]
         for var i: usize = 0; i < r->args.size(); ++i {
             args.push(r->args[i])
         }

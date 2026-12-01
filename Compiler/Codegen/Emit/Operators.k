@@ -93,12 +93,12 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if c == &null || !isa<GenericParamType>(c) {
             return false
         }
 
-        var unsafe *g = cast<GenericParamType>(c)
+        var *g = cast<GenericParamType>(c)
         if g->owner == &null {
             return false
         }
@@ -182,7 +182,7 @@ extend EmitIR {
             return false
         }
 
-        return e->type_->is_dependent() || e->type_->is_instantiation_dependent()
+        return unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent()
     }
 
     prot fn _record_operand(self, e: *Expr?) -> bool {
@@ -190,7 +190,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if c == &null || c->kind != TypeKind::RecordType {
             return false
         }
@@ -206,12 +206,12 @@ extend EmitIR {
 
     /// `t` is a generic parameter (or a witness's member type) of the body:
     /// its arithmetic is decided per instance.
-    priv fn _dependent_arith(self, t: unsafe *Type) -> bool {
+    priv fn _dependent_arith(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         return c != &null
             && (c->kind == TypeKind::GenericParamType || c->kind == TypeKind::AssocType)
     }
@@ -683,7 +683,7 @@ extend EmitIR {
     /// pair of operands is C++'s own promotion, the same one.
     priv fn _operand(self, e: *Expr, other: *Expr?) {
         if other != &null && self._f8(e->type_) && !self._f8(other->type_) {
-            var unsafe *o = Speller::strip_ref(other->type_)
+            var *o? = Speller::strip_ref(other->type_)
             if o != &null
                 && isa<BuiltinType>(o)
                 && builtin_info(cast<BuiltinType>(o)->builtin)->is_float() {
@@ -695,8 +695,8 @@ extend EmitIR {
         self.emit(e)
     }
 
-    priv fn _f8(self, t: unsafe *Type) -> bool {
-        var unsafe *c = Speller::strip_ref(t)
+    priv fn _f8(self, t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
@@ -750,7 +750,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *t = e->type_
+        var *t? = e->type_
         return t == &null || t->is_dependent() || t->is_instantiation_dependent()
     }
 
@@ -831,7 +831,7 @@ extend EmitIR {
                 // base's `T`); the target's own type is the one to convert to.
                 // Its slot is spelled `decltype(Q::f)`, so its value goes as
                 // it is (_slot_value spells the slot's type).
-                var unsafe *vt = f->type_
+                var *vt? = f->type_
                 if n->lhs->type_ != &null && self._inherited_field(f) {
                     vt = n->lhs->type_
                     self._value(n->rhs, vt)
@@ -881,9 +881,11 @@ extend EmitIR {
         // whose `operator[]` returns `T&`) the value written is a T: a
         // converted right side is cast to the referee, never to the
         // reference, which a temporary cannot bind.
-        var unsafe *want = n->lhs->type_
-        if want != &null && want->canonical != &null && isa<CXXLValueRefType>(want->canonical) {
-            want = cast<CXXLValueRefType>(want->canonical)->referee
+        var *want? = n->lhs->type_
+        if want != &null
+            && want->canonical != &null
+            && isa_and_present<CXXLValueRefType>(want->canonical) {
+            want = cast<CXXLValueRefType>(unwrap!(want->canonical))->referee
         }
 
         // `p += n` on a pointer: n is the integer offset C++ scales by
@@ -892,7 +894,7 @@ extend EmitIR {
         if n->op_token.kind != TokenKind::OpEqual
             && want != &null
             && want->canonical != &null
-            && isa<PointerType>(canon_unqual(want->canonical)) {
+            && isa_and_present<PointerType>(canon_unqual(want->canonical)) {
             self._cg->out()->spell(n->range, "(")
             self.emit(n->lhs)
             self._cg->out()->create(n->op_token)

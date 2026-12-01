@@ -43,6 +43,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::PointerType
@@ -126,17 +127,17 @@ extend InterfaceEmitter {
 
     /// The payload struct an ADT union member `m` holds, or null.
     prot fn _member_payload(self, m: *Declarations::FieldDecl?) -> *Declarations::StructDecl? {
-        if m == &null || m->type_ == &null || m->type_->canonical == &null {
+        if m == &null || m->type_ == &null || unwrap!(m->type_)->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(m->type_->canonical)
-        if !isa<RecordType>(c) {
+        var *c? = canon_unqual(unwrap!(m->type_)->canonical)
+        if !isa_and_present<RecordType>(c) {
             return &null
         }
 
         return dyn_cast_if_present<Declarations::StructDecl>(
-            cast<RecordType>(c)->decl,
+            cast<RecordType>(unwrap!(c))->decl,
         )
     }
 
@@ -639,8 +640,8 @@ extend InterfaceEmitter {
 
     /// The payload struct variant `v`'s union member is typed as.
     prot fn _payload_struct_of(self, v: *Declarations::EnumVariantDecl) -> *Decl {
-        var unsafe *t              = unwrap!(v->adt_member)->type_
-        var        c: unsafe *Type = &null
+        var *t?        = unwrap!(v->adt_member)->type_
+        var c:  *Type? = null
         if t != &null && t->canonical != &null {
             c = canon_unqual(t->canonical)
         }
@@ -652,7 +653,7 @@ extend InterfaceEmitter {
             )
         }
 
-        return unwrap!(cast<RecordType>(c)->decl)
+        return unwrap!(cast<RecordType>(unwrap!(c))->decl)
     }
 
     /// The Null lang item's surface over the niche-filled record: null is
@@ -867,8 +868,8 @@ extend InterfaceEmitter {
 
     /// The payload struct holding `v`, by leaf, read off its union member.
     priv fn _payload_leaf(self, v: *Declarations::EnumVariantDecl) -> string {
-        var unsafe *t              = unwrap!(v->adt_member)->type_
-        var        c: unsafe *Type = &null
+        var *t?        = unwrap!(v->adt_member)->type_
+        var c:  *Type? = null
         if t != &null && t->canonical != &null {
             c = canon_unqual(t->canonical)
         }
@@ -880,7 +881,7 @@ extend InterfaceEmitter {
             )
         }
 
-        return self._spell->leaf(cast<RecordType>(c)->decl)
+        return self._spell->leaf(cast<RecordType>(unwrap!(c))->decl)
     }
 
     /// One role function of an ADT's record as C++ text. None has a Kairo
@@ -1193,12 +1194,12 @@ extend InterfaceEmitter {
 
     /// A field type whose move is its copy: a builtin or a pointer, passed
     /// on bare. Anything else is moved out of its parameter.
-    prot fn _scalar(self, t: unsafe *Type) -> bool {
+    prot fn _scalar(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         return c != &null && (isa<BuiltinType>(c) || isa<PointerType>(c))
     }
 

@@ -189,9 +189,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             )
         }
 
-        var unsafe *str_t                  = self.tu.string_type()
-        var        no_args: [unsafe *Type]
-        var unsafe *buf_t = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
+        var *str_t?          = self.tu.string_type()
+        var no_args: [*Type]
+        var *buf_t? = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
 
         if str_t == &null || buf_t == &null {
             kairo::std::ice_fail(
@@ -199,7 +199,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             )
         }
 
-        var unsafe *usize_t = self.sc->builtin(BuiltinKind::USize)
+        var *usize_t? = self.sc->builtin(BuiltinKind::USize)
 
         var stmts                  = self.list_builder<*Stmt>()
         var args:  [*Expr] // per hole: what the put reads.
@@ -561,7 +561,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// A byte literal as a `*const u8` argument: the C++ literal is
     /// `const char*`, the parameter is `const unsigned char*`.
     priv fn _bytes_arg(self, at: SourceRange, bytes: *[u8]) -> *Expr {
-        var unsafe *pu8 = self.sc->types->pointer(
+        var *pu8? = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
                 QUAL_CONST,
@@ -744,7 +744,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// The pointee's spelling for `{p}`, the value's for the address form.
     priv fn _ptr_name(self, h: unsafe *FormatHole, e: *Expr) -> string {
-        var unsafe *v = self.tu.as_value(e->type_)
+        var *v? = self.tu.as_value(e->type_)
         if h->by_addr {
             return self.tu.str(v)
         }

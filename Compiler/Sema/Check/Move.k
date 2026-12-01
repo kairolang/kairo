@@ -1042,8 +1042,8 @@ pub class TryFrame {
     pub var panics: [MoveState]
     /// Parallel to `panics`: the type of the panic that brought each state,
     /// null when it is not known statically.
-    pub var panic_ty:    [unsafe *Type]
-    pub var block_depth: usize          = 0 ///< _blocks.size() when the `try` was entered.
+    pub var panic_ty:    [*Type?]
+    pub var block_depth: usize    = 0 ///< _blocks.size() when the `try` was entered.
     /// A bare `catch` arm catches whatever reaches it: no panic passes the
     /// `try` to an enclosing one or out of the body.
     pub var catch_all: bool = false
@@ -1052,9 +1052,9 @@ pub class TryFrame {
     /// C++ type), or only one of its filter's type (`arm_ty`, a set of one,
     /// as PanicWalk keeps an arm's type).
     pub var arm_any: [u8]
-    pub var arm_ty:  [[unsafe *Type]]
+    pub var arm_ty:  [[*Type]]
     /// The typed arms' types: a panic of one of them stops here.
-    pub var types: [unsafe *Type]
+    pub var types: [*Type]
     /// A C++ exception arm: a C++ call in the body can leave every block
     /// inside it at a point the walk does not see.
     pub var cxx_arm: bool = false
@@ -1083,7 +1083,7 @@ pub struct CallMarks {
     pub var when:  [u8]
     /// Parallel: the panic types on which a part with MOVE_ON_PANIC is
     /// moved-from (MoveOut::pcount); empty for a panic of any type.
-    pub var ptys: [[unsafe *Type]]
+    pub var ptys: [[*Type]]
 }
 
 extend CallMarks {
@@ -1260,7 +1260,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _out_when: [u8]
     /// Parallel to `_out`: the types of the panics it was moved-from at,
     /// and whether one of them was not known statically (MoveOut::pcount).
-    priv var _out_pty:  [[unsafe *Type]]
+    priv var _out_pty:  [[*Type]]
     priv var _out_pany: [u8]
     /// The bindings of bare catch arms met: `panic e` of one rethrows a
     /// panic whose type is not known statically.
@@ -1755,7 +1755,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// _exit, by a panic of type `ty` when `kind` has MOVE_ON_PANIC
     /// (null: a type not known statically).
-    priv fn _exit_by(self, kind: u8, ty: unsafe *Type) {
+    priv fn _exit_by(self, kind: u8, ty: *Type?) {
         if self._st.dead {
             return
         }
@@ -1781,7 +1781,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._out.push(self._st.moved[i].copy())
                 self._out_hits.push(1)
                 self._out_when.push(kind)
-                self._out_pty.push(Vector<unsafe *Type>())
+                self._out_pty.push(Vector<*Type>())
                 self._out_pany.push(0)
             } else {
                 self._out_hits[at] += 1
@@ -1980,9 +1980,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var        *x? = self._tu.strip_parens(v)
-        var unsafe *rt = self._canon(unwrap!(self._fn)->return_type)
-        var unsafe *vt = self._canon(unwrap!(x)->type_)
+        var *x?  = self._tu.strip_parens(v)
+        var *rt? = self._canon(unwrap!(self._fn)->return_type)
+        var *vt? = self._canon(unwrap!(x)->type_)
         return rt != &null && vt != &null && canon_unqual(rt) == canon_unqual(vt)
     }
 
@@ -2065,8 +2065,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return MOVE_ON_RETURN
         }
 
-        var unsafe *rt = self._canon(self._fn->return_type)
-        var        *x? = self._tu.strip_parens(v)
+        var *rt? = self._canon(self._fn->return_type)
+        var *x?  = self._tu.strip_parens(v)
         if rt == &null {
             return MOVE_ON_OTHER
         }
@@ -2086,7 +2086,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                        else => (MOVE_ON_NULL)
             }
 
-            var unsafe *vt = if (x != &null) => (self._canon(x->type_)) else => &null
+            var *vt? = if (x != &null) => (self._canon(x->type_)) else => &null
             if vt != &null && self._tu.nullable_inner(self._tu.as_value(vt)) == &null {
                 return MOVE_ON_NON_NULL
             }
@@ -2098,7 +2098,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// `t`'s canonical type, or `t` when it has none.
-    priv fn _canon(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _canon(self, t: *Type?) -> *Type? {
         if t != &null && t->canonical != &null {
             return t->canonical
         }
@@ -2162,7 +2162,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv fn _record_out(self, n: *FunctionDecl) {
         var outs: [MoveOut]
         var path: [*Decl?]
-        var ptys: [unsafe *Type]
+        var ptys: [*Type]
         for var i: usize = 0; i < self._out.size(); ++i {
             var idx = usize::MAX
             for var q: usize = 0; q < n->params.size(); ++q {
@@ -2287,12 +2287,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             var by_ref = p->mode == ParamMode::Inout || self._lref_param(p)
-            var ct: unsafe *Type = &null
+            var ct: *Type? = null
             if p->type_ != &null {
-                ct = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
+                ct = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
             }
 
-            var unsafe *pt = if (ct != &null) => (self._tu.pointee(ct)) else => &null
+            var *pt? = if (ct != &null) => (self._tu.pointee(ct)) else => &null
             if !by_ref && (pt == &null || canon_has_const(pt)) {
                 continue
             }
@@ -2323,7 +2323,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 pl.through()
             }
 
-            var unsafe *vt = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
+            var *vt? = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
             if !self._may_be_moved(vt) {
                 continue
             }
@@ -2368,12 +2368,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             var by_ref = p->mode == ParamMode::Inout || self._lref_param(p)
-            var ct: unsafe *Type = &null
+            var ct: *Type? = null
             if p->type_ != &null {
-                ct = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
+                ct = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
             }
 
-            var unsafe *pt = if (ct != &null) => (self._tu.pointee(ct)) else => &null
+            var *pt? = if (ct != &null) => (self._tu.pointee(ct)) else => &null
             if !by_ref && pt == &null {
                 continue
             }
@@ -2409,7 +2409,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 pl.through()
             }
 
-            var unsafe *vt = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
+            var *vt? = if (by_ref || addr) => (unwrap!(x)->type_) else => pt
             if !self._may_be_moved(vt) {
                 continue
             }
@@ -2558,13 +2558,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// A value of type `t` can be left moved-from: only a MOVE type can,
     /// since taking a COPY value out of its storage copies it.
-    priv fn _may_be_moved(self, t: unsafe *Type) -> bool {
+    priv fn _may_be_moved(self, t: *Type?) -> bool {
         return t != &null && moves_on_pass(self.sc, t)
     }
 
     /// The type of the object `obj.m(...)` / `p->m(...)` runs on; null when
     /// the callee is not such a chain.
-    priv fn _receiver_type(self, callee: *Expr) -> unsafe *Type {
+    priv fn _receiver_type(self, callee: *Expr) -> *Type? {
         var *c? = self._tu.strip_parens(callee)
         if c == &null || !isa<ChainExpr>(c) {
             return &null
@@ -2575,7 +2575,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return &null
         }
 
-        var unsafe *t = unwrap!(ce->base)->type_
+        var *t? = unwrap!(ce->base)->type_
         if ce->steps.size() >= 2 {
             t = ce->steps.get(ce->steps.size() - 2)->resolved_type
         }
@@ -2730,8 +2730,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     }
                 }
 
-                var tys: [unsafe *Type]
-                var pe                  = (mo.pfirst as usize) + (mo.pcount as usize)
+                var tys: [*Type]
+                var pe           = (mo.pfirst as usize) + (mo.pcount as usize)
                 for var s = mo.pfirst as usize; s < pe && s < def->move_out_panic.size(); ++s {
                     tys.push(def->move_out_panic[s])
                 }
@@ -2783,7 +2783,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// past them out of the body when the body may panic. The current path
     /// itself goes on unchanged.
     priv fn _panic_path(self, const cm: CallMarks) {
-        self._panic_path_of(cm, false, Vector<unsafe *Type>())
+        self._panic_path_of(cm, false, Vector<*Type>())
     }
 
     /// _panic_path for a call that panics only with the types of `set`
@@ -2793,7 +2793,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// typed catch arm receives only those; with the set not known, once
     /// more for a panic of any other type, marked with the parts moved on a
     /// panic of any type.
-    priv fn _panic_path_of(self, const cm: CallMarks, known: bool, const set: [unsafe *Type]) {
+    priv fn _panic_path_of(self, const cm: CallMarks, known: bool, const set: [*Type]) {
         if self._st.dead {
             return
         }
@@ -2802,7 +2802,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var tys: [unsafe *Type]
+        var tys: [*Type]
         if known {
             for var i: usize = 0; i < set.size(); ++i {
                 pset_add(unsafe &self._tu, unsafe &tys, set[i])
@@ -2822,7 +2822,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved = self._st.copy()
         for var i: usize = 0; i < tys.size(); ++i {
             self._st = saved.copy()
-            var ty: unsafe *Type = tys[i]
+            var ty: *Type? = tys[i]
             if panic_dep(ty) {
                 ty = &null
             }
@@ -2843,14 +2843,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The parts of `cm` moved-from by a panic of type `ty`: those a
     /// panic of any type moves, and, when `ty` is known, those its type
     /// moves.
-    priv fn _panic_marks(self, const cm: CallMarks, ty: unsafe *Type) -> CallMarks {
+    priv fn _panic_marks(self, const cm: CallMarks, ty: *Type?) -> CallMarks {
         var out = CallMarks{}
         for var i: usize = 0; i < cm.parts.size(); ++i {
             if (cm.when[i] & MOVE_ON_PANIC) == 0 {
                 continue
             }
 
-            var tys = if (i < cm.ptys.size()) => (cm.ptys[i].copy()) else => Vector<unsafe *Type>()
+            var tys = if (i < cm.ptys.size()) => (cm.ptys[i].copy()) else => Vector<*Type>()
             if !tys.is_empty() && (ty == &null || !pset_has(unsafe &tys, ty)) {
                 continue
             }
@@ -2865,7 +2865,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The type a `panic` of `p` raises, or null when it is not known
     /// statically: a type parameter, or a rethrow of what a bare arm caught.
-    priv fn _panic_type(self, p: *Expr?) -> unsafe *Type {
+    priv fn _panic_type(self, p: *Expr?) -> *Type? {
         if p == &null || p->is_poisoned() || p->type_ == &null {
             return &null
         }
@@ -2878,7 +2878,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         }
 
-        var unsafe *t = canon_unqual(p->type_)
+        var *t? = canon_unqual(p->type_)
         if t == &null || panic_dep(t) || self._tu.is_never(t) {
             return &null
         }
@@ -2888,9 +2888,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// One arm of a `try`, by its filter (null for a bare arm) and its
     /// binding, onto `fr` (TryFrame::arm_any, arm_ty, types).
-    priv fn _arm_of(self, @inout fr: TryFrame, filter: unsafe *Type, bind: *Decl?) {
-        var one: [unsafe *Type]
-        var c:   unsafe *Type   = &null
+    priv fn _arm_of(self, @inout fr: TryFrame, filter: *Type?, bind: *Decl?) {
+        var one: [*Type]
+        var c:   *Type?  = null
         if filter != &null {
             c = filter->canonical
         }
@@ -2919,7 +2919,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// blocks it leaves run over it, each enclosing `try` it reaches takes
     /// the state for its catch arms, up to one with a bare arm or an arm of
     /// exactly `ty`, and one that passes them all leaves the body (_exit).
-    priv fn _leave_by_panic(self, ty: unsafe *Type) {
+    priv fn _leave_by_panic(self, ty: *Type?) {
         if self._st.dead {
             return
         }
@@ -2966,7 +2966,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A call to `f`, or through a value of type `fp`, can leave by a
     /// panic: either is marked `panic`. A call whose callee is neither is
     /// taken to.
-    priv fn _may_panic(self, f: *FunctionDecl?, fp: unsafe *FunctionPointerType) -> bool {
+    priv fn _may_panic(self, f: *FunctionDecl?, fp: *FunctionPointerType?) -> bool {
         if f != &null {
             return f->is_panic()
         }
@@ -3161,7 +3161,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            var unsafe *t = if (unwrap!(b->decl)->type_->canonical != &null) => (unwrap!(b->decl)->type_->canonical)
+            var *t? = if (unwrap!(unwrap!(b->decl)->type_)->canonical != &null) => (unwrap!(unwrap!(b->decl)->type_)->canonical)
                             else => unwrap!(b->decl)->type_
             var tf         = LifecycleFacts()
             var rd: *Decl? = null
@@ -3253,7 +3253,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return out
         }
 
-        var unsafe *t = if (vd->type_->canonical != &null) => (vd->type_->canonical)
+        var *t? = if (unwrap!(vd->type_)->canonical != &null) => (unwrap!(vd->type_)->canonical)
                         else => vd->type_
         var        tf            = LifecycleFacts()
         var        rd:    *Decl? = null
@@ -3305,15 +3305,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return &null
         }
 
-        var unsafe *t = canon_unqual(self._tu.as_value(self._canon(x->type_)))
+        var *t? = canon_unqual(self._tu.as_value(self._canon(x->type_)))
         if t == &null || (!self._tu.is_bool(t) && self._tu.nullable_inner(t) == &null) {
             return &null
         }
 
         if n->type_ != &null {
-            var unsafe *dt = canon_unqual(
-                self._tu.as_value(self._canon(n->type_)),
-            )
+            var *dt? = canon_unqual(self._tu.as_value(self._canon(n->type_)))
 
             if dt != t {
                 return &null
@@ -3330,9 +3328,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var l = CondLink()
         l.site = n->range
         if n->type_ != &null {
-            var unsafe *t = canon_unqual(
-                self._tu.as_value(self._canon(n->type_)),
-            )
+            var *t? = canon_unqual(self._tu.as_value(self._canon(n->type_)))
 
             l.nul = t != &null && self._tu.nullable_inner(t) != &null
         }
@@ -4454,10 +4450,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var any = arm >= met.arm_any.size() || met.arm_any[arm] != 0
-        var tys = if (arm < met.arm_ty.size()) => (met.arm_ty[arm].copy())
-                  else => Vector<unsafe *Type>()
+        var tys = if (arm < met.arm_ty.size()) => (met.arm_ty[arm].copy()) else => Vector<*Type>()
         for var i: usize = 0; i < met.panics.size(); ++i {
-            var ty: unsafe *Type = &null
+            var ty: *Type? = null
             if i < met.panic_ty.size() {
                 ty = met.panic_ty[i]
             }
@@ -4581,11 +4576,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             f = cast<FunctionDecl>(unwrap!(n->ctor_decl))
         }
 
-        var fp: unsafe *FunctionPointerType = &null
+        var fp: *FunctionPointerType? = null
         if f == &null && n->callee != &null && n->callee->type_ != &null {
-            var unsafe *t = canon_unqual(
-                self._tu.strip_nullable(n->callee->type_),
-            )
+            var *t? = canon_unqual(self._tu.strip_nullable(n->callee->type_))
 
             if t != &null && isa<FunctionPointerType>(t) {
                 fp = cast<FunctionPointerType>(t)
@@ -4788,8 +4781,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         if panics {
             // Only a declared set is read: an inferred one is solved after
             // this pass, at the panic-set barrier.
-            var set:  [unsafe *Type]
-            var known                = false
+            var set:  [*Type]
+            var known         = false
             if f != &null {
                 var *h? = panic_home(f)
                 if f->where_lead == &null && h != &null && h->has_panic_set() {
@@ -5201,7 +5194,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // argument is borrowed, not moved, and stays live. So is one of a
         // dependent type, which a MOVE instance must be free to read again.
         if !rref && p != &null && p->is_const && !p->is_pack {
-            var unsafe *at = canon_unqual(e->type_)
+            var *at? = canon_unqual(e->type_)
             if moves_on_pass(self.sc, e->type_)
                 || at != &null && (at->is_dependent() || at->is_instantiation_dependent()) {
                 return
@@ -5244,7 +5237,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// arguments and its receiver's, so a transfer into `v: T` of
     /// `Vector<C>::push` is one into a `C`. `p`'s written type when it
     /// names no parameter, or when one it names is not bound here.
-    priv fn _pass_dest(self, p: *ParamDecl) -> unsafe *Type {
+    priv fn _pass_dest(self, p: *ParamDecl) -> *Type? {
         if p->type_ == &null || self._pass_call == &null || self._pass_fn == &null {
             return p->type_
         }
@@ -5253,13 +5246,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return p->type_
         }
 
-        var        *n?   = self._pass_call
-        var        *f?   = self._pass_fn
-        var unsafe *recv = panic_call_receiver(unsafe &self._tu, n, f)
-        var        d     = Deduction(self.sc, &null)
+        var *n?    = self._pass_call
+        var *f?    = self._pass_fn
+        var *recv? = panic_call_receiver(unsafe &self._tu, n, f)
+        var d      = Deduction(self.sc, &null)
         // An extension's own parameters are the receiver's arguments its
         // target names; a constructor's record is the type it builds.
-        var unsafe *rr = dyn_cast<RecordType>(canon_unqual(recv))
+        var *rr? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
         if rr != &null {
             d.bind_extension_of(unsafe (f as *Decl), rr)
         }
@@ -5272,8 +5265,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return p->type_
         }
 
-        var unsafe *t = d.substitute(
-            if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_,
+        var *t? = d.substitute(
+            if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_,
         )
 
         return if (t != &null) => (t) else => p->type_
@@ -5294,7 +5287,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // The type it builds is its first type argument: the instance's,
         // or as written where the call names a generic parameter.
-        var built: unsafe *Type = &null
+        var built: *Type? = null
         if n->instance != &null && unwrap!(n->instance)->args.size() > 0 {
             built = unwrap!(n->instance)->args[0]
         } else if n->dep_args.size() > 0 {
@@ -5404,8 +5397,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 return
             }
 
-            var unsafe *c   = self._tu.as_value(v->type_)
-            var        *rd? = self._tu.record_decl(c)
+            var *c?  = self._tu.as_value(v->type_)
+            var *rd? = self._tu.record_decl(c)
             if rd != &null && !self._tu.is_tuple(c) {
                 if self._dropped_copy_place(v, c, rd, "out of the function") {
                     return
@@ -5423,12 +5416,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// No return type at all, or `void` / `!` (ExprBodyDesugar::_is_void).
-    priv fn _is_void(self, t: unsafe *Type) -> bool {
+    priv fn _is_void(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
@@ -5502,8 +5495,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *t = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
-        return isa<CXXLValueRefType>(canon_unqual(t))
+        var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
+        return isa_and_present<CXXLValueRefType>(canon_unqual(t))
     }
 
     /// `p` is a C++ `T&&` parameter (a forwarding reference included).
@@ -5512,8 +5505,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *t = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
-        return isa<CXXRValueRefType>(canon_unqual(t))
+        var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
+        return isa_and_present<CXXRValueRefType>(canon_unqual(t))
     }
 
     /// `p` is a C++ forwarding reference (`S&&` on an unqualified template
@@ -5523,18 +5516,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *s  = peel_ref(canon_unqual(self._canon(p->type_)))
-        var unsafe *rt = canon_unqual(self._canon(f->return_type))
-        var unsafe *r  = peel_ref(rt)
+        var *s?  = peel_ref(canon_unqual(self._canon(p->type_)))
+        var *rt? = canon_unqual(self._canon(f->return_type))
+        var *r?  = peel_ref(rt)
         if r == rt
             || canon_quals(s) != 0
-            || !isa<GenericParamType>(canon_unqual(s))
-            || !isa<GenericParamType>(canon_unqual(r)) {
+            || !isa_and_present<GenericParamType>(canon_unqual(s))
+            || !isa_and_present<GenericParamType>(canon_unqual(r)) {
             return false
         }
 
-        var unsafe *a = cast<GenericParamType>(canon_unqual(s))
-        var unsafe *b = cast<GenericParamType>(canon_unqual(r))
+        var *a = cast<GenericParamType>(unwrap!(canon_unqual(s)))
+        var *b = cast<GenericParamType>(unwrap!(canon_unqual(r)))
         return a == b || a->owner == b->owner && a->param_index == b->param_index
     }
 
@@ -5563,8 +5556,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self.n_moves += 1
 
         if e->type_ != &null {
-            var unsafe *c   = canon_unqual(e->type_)
-            var        *rd? = self._tu.record_decl(c)
+            var *c?  = canon_unqual(e->type_)
+            var *rd? = self._tu.record_decl(c)
             if rd != &null {
                 // A tuple's facts are its elements' folded (ClassLifecycle::
                 // facts_of_type); its pattern's hang on the parameters.
@@ -5639,7 +5632,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// to, when the caller knows it: only a transfer into the same type is
     /// a real one (MoveKind::Transfer); a converting constructor or `op =`
     /// may take the source by reference.
-    priv fn _transfer(self, e: *Expr?, const how: string, dest: unsafe *Type = &null) {
+    priv fn _transfer(self, e: *Expr?, const how: string, dest: *Type? = null) {
         self._transfer_checked(e, how, true, MoveKind::Transfer, dest)
     }
 
@@ -5650,7 +5643,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                               const how: string,
                               copies:    bool,
                               kind:      MoveKind     = MoveKind::Transfer,
-                              dest:      unsafe *Type = &null) {
+                              dest:      *Type? = null) {
         if e == &null || e->is_poisoned() {
             return
         }
@@ -5901,8 +5894,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // An imported `T&` return types as the reference (the referee is
         // the object copied).
-        var unsafe *c   = self._tu.as_value(e->type_)
-        var        *rd? = self._tu.record_decl(c)
+        var *c?  = self._tu.as_value(e->type_)
+        var *rd? = self._tu.record_decl(c)
         if rd == &null || self._tu.is_tuple(c) {
             return false
         }
@@ -5985,8 +5978,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var        *x? = self._tu.strip_parens(e)
-        var unsafe *c  = self._tu.as_value(e->type_)
+        var *x? = self._tu.strip_parens(e)
+        var *c? = self._tu.as_value(e->type_)
         if x == &null || c == &null || c->is_dependent() || self._tu.is_tuple(c) {
             return false
         }
@@ -6113,11 +6106,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// such a record has no move to fall back on either. An assignment is
     /// reported too: the derived `op =` is constrained the same way, and no
     /// other check sees it.
-    priv fn _dropped_copy_place(self,
-                                e:         *Expr,
-                                c:         unsafe *Type,
-                                rd:        *Decl,
-                                const how: string) -> bool {
+    priv fn _dropped_copy_place(self, e: *Expr, c: *Type?, rd: *Decl, const how: string) -> bool {
         if decl_is_imported(rd) || !self._has_constrained_copy(rd) {
             return false
         }
@@ -6160,11 +6149,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// definitely cannot be copied; null otherwise, an Unknown included. A
     /// tuple's are its elements' (`tf` holds them).
     priv fn _uncopyable_facts(self,
-                              t:  unsafe *Type,
+                              t:  *Type?,
                               tf: unsafe *LifecycleFacts,
                               rd: *(*Decl?)) -> unsafe *LifecycleFacts {
-        var unsafe *c  = self._tu.as_value(t)
-        var        *r? = self._tu.record_decl(c)
+        var *c? = self._tu.as_value(t)
+        var *r? = self._tu.record_decl(c)
         if c == &null || r == &null || c->is_dependent() {
             return &null
         }
@@ -6249,7 +6238,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// `t` is a C++ `T&`, as written or canonical.
-    priv fn _is_lref(self, t: unsafe *Type) -> bool {
+    priv fn _is_lref(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
@@ -6258,7 +6247,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return true
         }
 
-        return t->canonical != &null && isa<CXXLValueRefType>(canon_unqual(t->canonical))
+        return t->canonical != &null
+            && isa_and_present<CXXLValueRefType>(canon_unqual(t->canonical))
     }
 
     /// `yield e` of a const lvalue: the generator copies it to a frame local
@@ -6424,7 +6414,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var k = n->iter_kind
-        var unsafe *t = if (bd->type_->canonical != &null) => (bd->type_->canonical)
+        var *t? = if (unwrap!(bd->type_)->canonical != &null) => (unwrap!(bd->type_)->canonical)
                         else => bd->type_
         var        tf            = LifecycleFacts()
         var        rd:    *Decl? = null
@@ -6611,9 +6601,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var unsafe *inner = self._tu.nullable_inner(
-            self._tu.as_value(bo->lhs->type_),
-        )
+        var *inner? = self._tu.nullable_inner(self._tu.as_value(bo->lhs->type_))
 
         if inner == &null || inner->is_dependent() {
             return
@@ -6681,10 +6669,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                                  bo:        *Expressions::BinaryOperatorExpr,
                                  const why: string,
                                  read:      *Expr?) {
-        var *x? = self._tu.strip_parens(bo->lhs)
-        var unsafe *inner = self._tu.nullable_inner(
-            self._tu.as_value(bo->lhs->type_),
-        )
+        var *x?     = self._tu.strip_parens(bo->lhs)
+        var *inner? = self._tu.nullable_inner(self._tu.as_value(bo->lhs->type_))
 
         var nm = self._spelled(unwrap!(x))
         var b = self.sc->diag->report(
@@ -6718,9 +6704,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var unsafe *t     = self._tu.as_value(y->type_)
-        var unsafe *inner = self._tu.nullable_inner(t)
-        var unsafe *pay   = if (inner != &null) => (inner) else => t
+        var *t?     = self._tu.as_value(y->type_)
+        var *inner? = self._tu.nullable_inner(t)
+        var *pay?   = if (inner != &null) => (inner) else => t
         if pay == &null || pay->is_dependent() {
             return
         }
@@ -6770,7 +6756,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// On `b`, the fix-it that copies the payload `inner` of the nullable
     /// place `e` (`e?.copy()`, a `T?` again) when `inner` copies itself.
-    priv fn _payload_copy_fix(self, b: *DiagBuilder, e: *Expr, inner: unsafe *Type) {
+    priv fn _payload_copy_fix(self, b: *DiagBuilder, e: *Expr, inner: *Type?) {
         if ConformanceChecking(self.sc).copy_method(inner) == &null {
             return
         }
@@ -6807,7 +6793,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// On `b`, reported at `at`: why `t` cannot be copied, the read that
     /// follows the copy (`read`, or null) and where `t` is declared.
-    priv fn _payload_copy_notes(self, b: *DiagBuilder, at: *Expr, t: unsafe *Type, read: *Expr?) {
+    priv fn _payload_copy_notes(self, b: *DiagBuilder, at: *Expr, t: *Type?, read: *Expr?) {
         var        tf            = LifecycleFacts()
         var        rd:    *Decl? = null
         var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
@@ -6958,8 +6944,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     fn traverse_map_literal_expr(self,
                                  n: *Expressions::MapLiteralExpr) -> *Expressions::MapLiteralExpr {
-        var kt: unsafe *Type = &null
-        var vt: unsafe *Type = &null
+        var kt: *Type? = null
+        var vt: *Type? = null
         var moved = n->entries.size() > 0
             && n->type_ != &null
             && self._tu.map_key_value(n->type_, unsafe &kt, unsafe &vt)
@@ -7006,8 +6992,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                            e:          *Expr,
                            k:          WellKnownType,
                            const what: string,
-                           a:          unsafe *Type,
-                           b:          unsafe *Type) -> bool {
+                           a:          *Type?,
+                           b:          *Type?) -> bool {
         if e->is_poisoned() {
             return false
         }
@@ -7062,7 +7048,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Why a value of type `t` cannot be copied, or "" when it can (an
     /// Unknown included): the record's own facts, or a declared `@copy`
     /// whose `requires` the instance does not meet (_dropped_copy_place).
-    priv fn _why_no_copy(self, t: unsafe *Type) -> string {
+    priv fn _why_no_copy(self, t: *Type?) -> string {
         var        tf            = LifecycleFacts()
         var        rd:    *Decl? = null
         var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
@@ -7070,7 +7056,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return facts->why_not_copyable.copy()
         }
 
-        var unsafe *c = self._tu.as_value(t)
+        var *c? = self._tu.as_value(t)
         if c == &null
             || rd == &null
             || c->is_dependent()
@@ -7146,7 +7132,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     /// The copy-out build of a vector, set or map literal: SC182E when
     /// `elem` cannot be copied (true), else the deprecated-copy warning.
-    priv fn _literal_elems(self, e: *Expr, elem: unsafe *Type, const what: string) -> bool {
+    priv fn _literal_elems(self, e: *Expr, elem: *Type?, const what: string) -> bool {
         if elem == &null || e->is_poisoned() {
             return false
         }
@@ -7282,7 +7268,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if c == &null || !c->is_dependent() && !c->is_instantiation_dependent() {
             return
         }
@@ -7363,20 +7349,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `t` names a type pack as one element (`T` of `for a in args`), as
     /// opposed to a record over the pack (`Outcome<i32, E...>`), whose
     /// pack argument is its expansion and is spelled whole.
-    priv fn _names_pack_element(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    priv fn _names_pack_element(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
         if c == &null || !c->contains_unexpanded_pack() {
             return false
         }
 
-        var unsafe *r = dyn_cast<RecordType>(c)
+        var *r? = dyn_cast<RecordType>(c)
         if r == &null {
             return true
         }
 
         for var i: usize = 0; i < r->args.size(); ++i {
-            var unsafe *a = canon_unqual(r->args[i])
-            var unsafe *g = dyn_cast<GenericParamType>(a)
+            var *a? = canon_unqual(r->args[i])
+            var *g? = dyn_cast_if_present<GenericParamType>(a)
             if g != &null && g->is_pack {
                 continue
             }
@@ -7574,7 +7560,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                   e:         *Expr,
                   const how: string,
                   kind:      MoveKind     = MoveKind::Transfer,
-                  dest:      unsafe *Type = &null) {
+                  dest:      *Type? = null) {
         var pl = self._place(e)
         if pl.d == &null || !pl.whole {
             return
@@ -7637,7 +7623,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// part_moved_refusal, and the walk places it on every path it stands
     /// on, outside a `finally { }` body and an unevaluated operand, in a
     /// function's own body. On a live path the part joins the must-set.
-    priv fn _part_site(self, const pl: MovePlace, e: *Expr, dest: unsafe *Type) {
+    priv fn _part_site(self, const pl: MovePlace, e: *Expr, dest: *Type?) {
         if !self._ends.is_pcand(pl.d) {
             return
         }
@@ -7681,7 +7667,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *rec = unwrap!(c->base)->type_
+        var *rec? = unwrap!(c->base)->type_
         for var i: usize = 0; i < c->steps.size(); ++i {
             var unsafe *st  = c->steps.get(i)
             var        *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
@@ -7848,8 +7834,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return MovePlace()
         }
 
-        var unsafe *cur       = unwrap!(c->base)->type_
-        var        i:   usize = 0
+        var *cur?       = unwrap!(c->base)->type_
+        var i:    usize = 0
         while i < c->steps.size() {
             var unsafe *st   = c->steps.get(i)
             var        arrow = st->access_kind == ChainExpr::AccessKind::Arrow
@@ -7942,16 +7928,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// `a` and `b` are one type, cv aside; false when either is unknown.
-    priv fn _same_type(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+    priv fn _same_type(self, a: *Type?, b: *Type?) -> bool {
         if a == &null || b == &null {
             return false
         }
 
-        var unsafe *ca = canon_unqual(
+        var *ca? = canon_unqual(
             if (a->canonical != &null) => (a->canonical) else => a,
         )
 
-        var unsafe *cb = canon_unqual(
+        var *cb? = canon_unqual(
             if (b->canonical != &null) => (b->canonical) else => b,
         )
 
@@ -7961,7 +7947,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// A `catch` arm of a C++ exception: PanicEffectChecking marks it
     /// (`is_cxx`) only after this pass, so the filter is read the way it
     /// reads it there, a record imported from C++.
-    priv fn _cxx_arm(self, marked: bool, filter: unsafe *Type) -> bool {
+    priv fn _cxx_arm(self, marked: bool, filter: *Type?) -> bool {
         if marked {
             return true
         }
@@ -8141,7 +8127,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // instance runs nothing (no SC305W: the body is checked once).
         if has == LifecycleTri::Unknown
             && unwrap!(v)->type_ != &null
-            && (unwrap!(v)->type_->canonical == &null || unwrap!(v)->type_->canonical->is_dependent()) {
+            && (unwrap!(unwrap!(v)->type_)->canonical == &null || unwrap!(unwrap!(unwrap!(v)->type_)->canonical)->is_dependent()) {
             has = LifecycleTri::Yes
         }
 
@@ -8273,24 +8259,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// here. `src` is the copied expression when `.copy()` after it is the
     /// rewrite, else null. Nothing inside the constructor itself is
     /// reported.
-    priv fn _deprecated_copy(self,
-                             at:        SourceRange,
-                             t:         unsafe *Type,
-                             const why: string,
-                             src:       *Expr?) {
+    priv fn _deprecated_copy(self, at: SourceRange, t: *Type?, const why: string, src: *Expr?) {
         if t == &null || !at.is_valid() {
             return
         }
 
-        var unsafe *c = self._tu.as_value(t)
+        var *c? = self._tu.as_value(t)
         if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
             return
         }
 
-        var unsafe *cu = canon_unqual(c)
-        if cu->kind != TypeKind::RecordType
-            && cu->kind != TypeKind::NullableType
-            && cu->kind != TypeKind::FixedArrayType {
+        var *cu? = canon_unqual(c)
+        if unwrap!(cu)->kind != TypeKind::RecordType
+            && unwrap!(cu)->kind != TypeKind::NullableType
+            && unwrap!(cu)->kind != TypeKind::FixedArrayType {
             return
         }
 
@@ -8419,7 +8401,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *c = self._tu.as_value(e->type_)
+        var *c? = self._tu.as_value(e->type_)
         if c == &null || c->is_dependent() {
             return false
         }

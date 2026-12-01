@@ -392,7 +392,10 @@ pub class SeqPlan {
                 return self.reads_state(c->base)
             } case ExprKind::SubscriptExpr {
                 var *s = cast<Expressions::SubscriptExpr>(e)
-                if s->base->type_ == &null || !isa<FixedArrayType>(canon_unqual(s->base->type_)) {
+                if s->base->type_ == &null
+                    || !isa_and_present<FixedArrayType>(
+                        canon_unqual(s->base->type_),
+                    ) {
                     return true
                 }
 
@@ -451,7 +454,8 @@ pub class SeqPlan {
                 return true
             }
 
-            if s->base->type_ != &null && isa<FixedArrayType>(canon_unqual(s->base->type_)) {
+            if s->base->type_ != &null
+                && isa_and_present<FixedArrayType>(canon_unqual(s->base->type_)) {
                 return self.place_moves(s->base)
             }
 
@@ -473,7 +477,7 @@ pub class SeqPlan {
             return true
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         return c == &null
             || isa<PointerType>(c)
             || isa<CXXLValueRefType>(c)
@@ -641,12 +645,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return e
         }
 
-        if e->type_->is_dependent() || e->type_->is_instantiation_dependent() {
+        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
             return e
         }
 
-        var unsafe *t  = canon_unqual(e->type_)
-        var        *vd = self.synth.local(e->range, "arm", t, &null)
+        var *t? = canon_unqual(e->type_)
+        var *vd = self.synth.local(e->range, "arm", t, &null)
         if record {
             vd->dtor_mode    = LocalDtor::Flagged
             vd->starts_empty = true
@@ -1248,7 +1252,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         ops.push(n->index)
         var places: [u8]
         places.push(
-            (n->base->type_ != &null && isa<FixedArrayType>(canon_unqual(n->base->type_))) as u8,
+            (n->base->type_ != &null
+                && isa_and_present<FixedArrayType>(canon_unqual(n->base->type_))) as u8,
         )
 
         places.push(0)
@@ -1337,7 +1342,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         return c != &null && isa<CXXLValueRefType>(c)
     }
 
@@ -1396,11 +1401,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // bound by value, the argument is a copy the callee writes to.
             var lr = p->is_inout()
             if p->type_ != &null {
-                var unsafe *t = if (p->type_->canonical != &null) => (p->type_->canonical)
+                var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical)
                                 else => p->type_
-                lr = lr || isa<CXXLValueRefType>(canon_unqual(t))
+                lr = lr || isa_and_present<CXXLValueRefType>(canon_unqual(t))
                 if borrows {
-                    lr = lr || isa<CXXRValueRefType>(canon_unqual(t))
+                    lr = lr || isa_and_present<CXXRValueRefType>(canon_unqual(t))
                 }
             }
 
@@ -1497,8 +1502,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             && e->is_lvalue()
             && !self._materialized(e)
             && e->type_ != &null
-            && (e->type_->is_dependent() || e->type_->is_instantiation_dependent())
-            && !isa<CXXRValueRefType>(e->type_)
+            && (unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent())
+            && !isa_and_present<CXXRValueRefType>(e->type_)
             && !self._bitfield(e) {
             var *sv = self.synth.local(e->range, "ord", e->type_, e)
             sv->snap_inst = true
@@ -1520,8 +1525,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             && e->is_lvalue()
             && !self._materialized(e)
             && e->type_ != &null
-            && !e->type_->is_dependent()
-            && !e->type_->is_instantiation_dependent()
+            && !unwrap!(e->type_)->is_dependent()
+            && !unwrap!(e->type_)->is_instantiation_dependent()
             && (moves_on_pass(self.sc, e->type_) || cannot_copy(self.sc, e->type_))
         if (place || borrow)
             && e->is_lvalue()
@@ -1543,15 +1548,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // A value that is no builtin, pointer or record (an enum, an ADT's
         // tag, whose type may only be spelled through a generic pattern), or
         // of a dependent type: copied as `auto`, the type C++ deduces.
-        var        pv  = e->type_ != &null && !self._materialized(e)
-        var unsafe *pc = if (pv) => (canon_unqual(e->type_)) else => &null
+        var pv   = e->type_ != &null && !self._materialized(e)
+        var *pc? = if (pv) => (canon_unqual(e->type_)) else => &null
         var record = pc != &null
             && pc->kind == TypeKind::RecordType
             && !isa_and_present<EnumDecl>(cast<RecordType>(pc)->decl)
         var scalar = pc != &null && (isa<BuiltinType>(pc) || isa<PointerType>(pc))
         if pv
             && !record
-            && (!scalar || e->type_->is_dependent() || e->type_->is_instantiation_dependent()) {
+            && (!scalar || unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent()) {
             var *dv = self.synth.local(e->range, "ord", e->type_, e)
             dv->auto_copy = true
             stmts->push(
@@ -1567,7 +1572,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // An xvalue (`cxx::std::move(x)`, an imported `T&&` return) is copied into an
             // `auto` local, a named lvalue: handed on bare it would COPY again, which a
             // move-only type (`unique_ptr`) forbids. It is passed on as the `T&&` it was.
-            if consumed && isa<CXXRValueRefType>(e->type_) {
+            if consumed && isa_and_present<CXXRValueRefType>(e->type_) {
                 return self.synth.cast_to(
                     e->range,
                     du,
@@ -1580,10 +1585,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // moved on, as a record is (_moved). A `fn` value holding a
             // closure with a MOVE capture traps when copied. A payload-free
             // enum is an `enum class`, read as it is.
-            var unsafe *fp = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
+            var *fp? = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
             if consumed
                 && (fp != &null && !fp->is_raw || self.synth.is_class_value(pc))
-                && !isa<CXXLValueRefType>(e->type_) {
+                && !isa_and_present<CXXLValueRefType>(e->type_) {
                 return self.synth.rref(e->range, du, e->type_)
             }
 
@@ -1810,12 +1815,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if c == &null {
             return false
         }
 
-        var unsafe *b = dyn_cast<BuiltinType>(c)
+        var *b? = dyn_cast<BuiltinType>(c)
         return (b != &null && b->lang_decl == &null) || isa<PointerType>(c)
     }
 
@@ -1824,11 +1829,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        if e->type_->is_dependent() || e->type_->is_instantiation_dependent() {
+        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
             return false
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if c == &null || c->kind != TypeKind::RecordType {
             return false
         }
@@ -1881,7 +1886,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// node itself ends the block; used as a value or a place, the block
     /// yields its address and is dereferenced, so it stays an lvalue.
     priv fn _close_lvalue(self, n: *Expr, stmts: *ListBuilder<*Stmt>, as_stmt: bool) -> *Expr {
-        var unsafe *vt = canon_unqual(n->type_)
+        var *vt? = canon_unqual(n->type_)
         if as_stmt && self.tu.record_decl(vt) == &null && (vt == &null || !vt->is_dependent()) {
             stmts->push(ExpressionStmt::create(self.ctx, n->range, n))
             return self.synth.stmt_expr(n, &*stmts, n->type_)
@@ -1908,7 +1913,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             )
         }
 
-        var unsafe *pt = self.sc->types->pointer(n->type_)
+        var *pt? = self.sc->types->pointer(n->type_)
         var *addr = Expressions::UnaryOperatorExpr::create(
             self.ctx,
             n->range,
@@ -2010,17 +2015,17 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        var unsafe *t = n->type_
+        var *t? = n->type_
         return t == &null || t->is_dependent() || t->is_instantiation_dependent()
     }
 
     /// `t` is a generic parameter or a witness's member type.
-    static fn dependent_type(t: unsafe *Type) -> bool {
+    static fn dependent_type(t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         return c != &null
             && (c->kind == TypeKind::GenericParamType || c->kind == TypeKind::AssocType)
     }
@@ -2031,7 +2036,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return true
         }
 
-        var unsafe *t = n->type_
+        var *t? = n->type_
         return t != &null && (isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t))
     }
 
@@ -2116,8 +2121,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return a
         }
 
-        var unsafe *t  = e->type_
-        var        *vd = self.synth.local(e->range, "ord", t, e)
+        var *t? = e->type_
+        var *vd = self.synth.local(e->range, "ord", t, e)
         self.synth.mark_extended(e) // a slice literal's backing lives in this block.
         stmts.push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
 
@@ -2127,7 +2132,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// A record local bound for one payload field is moved into it: nothing
     /// else reads it. A reference-typed local already names its referent.
     priv fn _moved(self, use: *Expr) -> *Expr {
-        var unsafe *t = use->type_
+        var *t? = use->type_
         if t == &null || isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
             return use
         }

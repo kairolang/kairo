@@ -980,7 +980,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         // set with, so it gets no note.
         if owner != &null && isa<Declarations::ExtensionDecl>(owner) {
             var *ed = cast<Declarations::ExtensionDecl>(owner)
-            var at  = if (ed->target != &null) => (ed->target->range) else => owner->range
+            var at  = if (ed->target != &null) => (unwrap!(ed->target)->range) else => owner->range
             var ps  = self._param_list(owner)
             b.note(
                 DiagCode(DiagID::SC132N),
@@ -1479,7 +1479,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             var is_size = isa_and_present<SizeOfExpr>(e)
-            var unsafe *ta = if (is_size) => (cast<SizeOfExpr>(unwrap!(e))->type_arg)
+            var *ta = if (is_size) => (cast<SizeOfExpr>(unwrap!(e))->type_arg)
                              else => cast<AlignOfExpr>(unwrap!(e))->type_arg
             return self._layout_fact(e, ta, is_size)
         }
@@ -1702,14 +1702,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// types whose layout is target arithmetic (EnumLayoutQuery::size_of).
     /// Any other layout is C++'s to choose, so a declaration-scope
     /// condition cannot read it.
-    priv fn _layout_fact(self, e: *Expr, ta: unsafe *Type, is_size: bool) -> FoldVal {
+    priv fn _layout_fact(self, e: *Expr, ta: *Type?, is_size: bool) -> FoldVal {
         var kw = if (is_size) => ("sizeof") else => "alignof"
         if ta == &null || ta->canonical == &null {
             return self._no(e, f"the type of this '{kw}' is not resolved")
         }
 
-        var unsafe *c = ta->canonical
-        if c->is_dependent() || c->is_instantiation_dependent() {
+        var *c? = ta->canonical
+        if unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent() {
             return self._dependent_fact(e)
         }
 
@@ -1736,14 +1736,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// `is_trivially_copyable!` / `is_trivially_destructible!` of a concrete
     /// type: ClassLifecycle's facts, which C++'s builtins agree with.
     priv fn _trait_fact(self, n: *TypeTraitExpr) -> FoldVal {
-        var        *e  = n
-        var unsafe *ta = n->type_arg
+        var *e  = n
+        var *ta = n->type_arg
         if ta == &null || ta->canonical == &null {
             return self._no(e, "the type of this fact is not resolved")
         }
 
-        var unsafe *c = ta->canonical
-        if c->is_dependent() || c->is_instantiation_dependent() {
+        var *c? = ta->canonical
+        if unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent() {
             return self._dependent_fact(e)
         }
 
@@ -1796,12 +1796,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// does. A pointer stops the walk: what it points at is no part of the
     /// fact. Very deep by-value nesting is cut off and reads as held, which
     /// only costs a wait (and a report if nothing else ever folds).
-    priv fn _held_by_pending(self, t: unsafe *Type, depth: u32) -> *Decl? {
+    priv fn _held_by_pending(self, t: *Type?, depth: u32) -> *Decl? {
         if t == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         if c == &null {
             return &null
         }
@@ -1873,7 +1873,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var *h? = self._held_by_pending(fd->type_->canonical, depth + 1)
+                var *h? = self._held_by_pending(unwrap!(fd->type_)->canonical, depth + 1)
 
                 if h != &null {
                     return h
@@ -1896,7 +1896,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     }
 
                     var *h? = self._held_by_pending(
-                        pf->type_->canonical,
+                        unwrap!(pf->type_)->canonical,
                         depth + 1,
                     )
 

@@ -462,7 +462,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var r = self.dyn()->transform_type(orig)
+            var r: *Type? = self.dyn()->transform_type(orig)
             if !changed {
                 if r != &null && r == orig {
                     continue
@@ -475,7 +475,7 @@ pub class <D: type> ASTWriter {
             }
 
             if r != &null {
-                buf.push(r)
+                buf.push(unwrap!(r))
             }
         }
 
@@ -664,17 +664,19 @@ pub class <D: type> ASTWriter {
 
     fn transform_inherit_edge(self, e: *Declarations::InheritEdge) {
         if e->base != &null {
-            e->base = self.dyn()->transform_type(e->base)
+            var next_base: *Type? = self.dyn()->transform_type(e->base)
+            e->base = unwrap!(next_base)
         }
     }
 
     fn transform_generic_arg(self, a: *Types::ChainType::GenericArg) {
         if a->ty != &null {
-            a->ty = self.dyn()->transform_type(a->ty)
+            var next_ty: *Type? = self.dyn()->transform_type(a->ty)
+            a->ty = unwrap!(next_ty)
         }
     }
 
-    fn transform_type(self, t: unsafe *Type) -> unsafe *Type {
+    fn transform_type(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -773,13 +775,16 @@ pub class <D: type> ASTWriter {
     /// # transform bodies (default: recurse children, return node)
 
     fn transform_map_type(self, n: *Types::MapType) -> *Type {
-        n->key   = self.dyn()->transform_type(n->key)
-        n->value = self.dyn()->transform_type(n->value)
+        var next_key: *Type? = self.dyn()->transform_type(n->key)
+        n->key   = unwrap!(next_key)
+        var next_value: *Type? = self.dyn()->transform_type(n->value)
+        n->value = unwrap!(next_value)
         return n
     }
 
     fn transform_set_type(self, n: *Types::SetType) -> *Type {
-        n->element = self.dyn()->transform_type(n->element)
+        var next_element: *Type? = self.dyn()->transform_type(n->element)
+        n->element = unwrap!(next_element)
         return n
     }
 
@@ -824,12 +829,14 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_vector_type(self, n: *Types::VectorType) -> *Type {
-        n->element = self.dyn()->transform_type(n->element)
+        var next_element: *Type? = self.dyn()->transform_type(n->element)
+        n->element = unwrap!(next_element)
         return n
     }
 
     fn transform_pointer_type(self, n: *Types::PointerType) -> *Type {
-        n->pointee = self.dyn()->transform_type(n->pointee)
+        var next_pointee: *Type? = self.dyn()->transform_type(n->pointee)
+        n->pointee = unwrap!(next_pointee)
         return n
     }
 
@@ -846,7 +853,8 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_nullable_type(self, n: *Types::NullableType) -> *Type {
-        n->inner = self.dyn()->transform_type(n->inner)
+        var next_inner: *Type? = self.dyn()->transform_type(n->inner)
+        n->inner = unwrap!(next_inner)
         return n
     }
 
@@ -855,7 +863,8 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_fixed_array_type(self, n: *Types::FixedArrayType) -> *Type {
-        n->element = self.dyn()->transform_type(n->element)
+        var next_element: *Type? = self.dyn()->transform_type(n->element)
+        n->element = unwrap!(next_element)
         if n->size_expr != &null {
             n->size_expr = self.dyn()->transform_expr(n->size_expr)
         }
@@ -872,17 +881,20 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_pack_expansion_type(self, n: *Types::PackExpansionType) -> *Type {
-        n->pattern = self.dyn()->transform_type(n->pattern)
+        var next_pattern: *Type? = self.dyn()->transform_type(n->pattern)
+        n->pattern = unwrap!(next_pattern)
         return n
     }
 
     fn transform_cxxl_value_ref_type(self, n: *Types::CXXLValueRefType) -> *Type {
-        n->referee = self.dyn()->transform_type(n->referee)
+        var next_referee: *Type? = self.dyn()->transform_type(n->referee)
+        n->referee = unwrap!(next_referee)
         return n
     }
 
     fn transform_cxxr_value_ref_type(self, n: *Types::CXXRValueRefType) -> *Type {
-        n->referee = self.dyn()->transform_type(n->referee)
+        var next_referee: *Type? = self.dyn()->transform_type(n->referee)
+        n->referee = unwrap!(next_referee)
         return n
     }
 
@@ -892,7 +904,7 @@ pub class <D: type> ASTWriter {
     /// shift every later mode onto the wrong parameter.
     fn transform_function_pointer_type(self, n: *Types::FunctionPointerType) -> *Type {
         // Scratch, copied by from_list (see rebuild_stmt_list).
-        var ps = ArenaList<unsafe *Type>()
+        var ps = ArenaList<*Type>()
         var ms = ArenaList<ParamMode>()
         for var i: usize = 0; i < n->params.size(); i++ {
             var m = if (i < n->modes.size()) => (n->modes[i]) else => ParamMode::Value
@@ -902,9 +914,9 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            var r = self.dyn()->transform_type(n->params[i])
+            var r: *Type? = self.dyn()->transform_type(n->params[i])
             if r != &null {
-                ps.push(r)
+                ps.push(unwrap!(r))
                 ms.push(m)
             }
         }
@@ -926,7 +938,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_subst_generic_param_type(self, n: *Types::SubstGenericParamType) -> *Type {
-        n->replacement = self.dyn()->transform_type(n->replacement)
+        var next_replacement: *Type? = self.dyn()->transform_type(
+            n->replacement,
+        )
+
+        n->replacement = unwrap!(next_replacement)
         return n
     }
 
@@ -1488,7 +1504,8 @@ pub class <D: type> ASTWriter {
 
     fn transform_type_trait_expr(self, n: *Expressions::TypeTraitExpr) -> *Expr {
         if n->type_arg != &null {
-            n->type_arg = self.dyn()->transform_type(n->type_arg)
+            var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
+            n->type_arg = unwrap!(next_type_arg)
         }
 
         return n
@@ -1561,7 +1578,8 @@ pub class <D: type> ASTWriter {
         }
 
         if n->rhs != &null {
-            n->rhs = self.dyn()->transform_type(n->rhs)
+            var next_rhs: *Type? = self.dyn()->transform_type(n->rhs)
+            n->rhs = unwrap!(next_rhs)
         }
 
         return n
@@ -1573,7 +1591,8 @@ pub class <D: type> ASTWriter {
         // *Type and moves it to n->type_arg, then nulls n->operand. Both slots
         // live on THIS node, so the *Expr return contract is preserved.
         if n->type_arg != &null {
-            n->type_arg = self.dyn()->transform_type(n->type_arg)
+            var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
+            n->type_arg = unwrap!(next_type_arg)
         }
 
         return n
@@ -1581,7 +1600,8 @@ pub class <D: type> ASTWriter {
 
     fn transform_align_of_expr(self, n: *Expressions::AlignOfExpr) -> *Expr {
         if n->type_arg != &null {
-            n->type_arg = self.dyn()->transform_type(n->type_arg)
+            var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
+            n->type_arg = unwrap!(next_type_arg)
         }
 
         return n
@@ -1658,7 +1678,8 @@ pub class <D: type> ASTWriter {
         }
 
         if n->target != &null {
-            n->target = self.dyn()->transform_type(n->target)
+            var next_target: *Type? = self.dyn()->transform_type(n->target)
+            n->target = unwrap!(next_target)
         }
 
         return n
@@ -1671,11 +1692,19 @@ pub class <D: type> ASTWriter {
         }
 
         if n->source_type != &null {
-            n->source_type = self.dyn()->transform_type(n->source_type)
+            var next_source_type: *Type? = self.dyn()->transform_type(
+                n->source_type,
+            )
+
+            n->source_type = unwrap!(next_source_type)
         }
 
         if n->target_type != &null {
-            n->target_type = self.dyn()->transform_type(n->target_type)
+            var next_target_type: *Type? = self.dyn()->transform_type(
+                n->target_type,
+            )
+
+            n->target_type = unwrap!(next_target_type)
         }
 
         return n
@@ -2402,7 +2431,8 @@ pub class <D: type> ASTWriter {
         }
 
         if n->target != &null {
-            n->target = self.dyn()->transform_type(n->target)
+            var next_target: *Type? = self.dyn()->transform_type(n->target)
+            n->target = unwrap!(next_target)
         }
 
         for var i: usize = 0; i < n->implements.size(); i++ {

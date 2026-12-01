@@ -200,12 +200,12 @@ pub class PanicTypeIds derives PackSetOrder {
     /// builtins that are one C++ type (`usize` and `u64` on Linux). C++ sees
     /// one pack either way; this keeps Kairo's two orders of it one type, by
     /// the builtin's kind. 0 for anything else, which never ties.
-    fn tie(self, t: unsafe *Type) -> u32 {
+    fn tie(self, t: *Type?) -> u32 {
         if t == &null || t->canonical == &null {
             return 0
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null || !isa<BuiltinType>(c) {
             return 0
         }
@@ -257,12 +257,12 @@ pub class PanicTypeIds derives PackSetOrder {
     /// state, and takes no lock (record() and the registry call it while
     /// forming a type). "" when `t` has no id: dependent, a reference, an
     /// interface, unresolved.
-    pub fn spelling(self, t: unsafe *Type) -> string {
+    pub fn spelling(self, t: *Type?) -> string {
         if t == &null || t->canonical == &null {
             return ""
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return ""
         }
@@ -273,7 +273,7 @@ pub class PanicTypeIds derives PackSetOrder {
 
         match c->kind {
             case TypeKind::BuiltinType {
-                var unsafe *b = cast<BuiltinType>(c)
+                var *b = cast<BuiltinType>(c)
                 if b->builtin == BuiltinKind::Never {
                     return ""
                 }
@@ -315,7 +315,7 @@ pub class PanicTypeIds derives PackSetOrder {
 
                 return q + "<" + inner + ">"
             } case TypeKind::FixedArrayType {
-                var unsafe *a = cast<FixedArrayType>(c)
+                var *a = cast<FixedArrayType>(c)
                 if a->is_incomplete || a->extent_param != &null {
                     return ""
                 }
@@ -327,7 +327,7 @@ pub class PanicTypeIds derives PackSetOrder {
 
                 return e + f"[{a->size_bits}]"
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(c)
+                var *f = cast<FunctionPointerType>(c)
                 var r = if (f->return_type == &null) => ("void")
                         else => self.spelling(f->return_type)
                 if r.size() == 0 {
@@ -352,8 +352,8 @@ pub class PanicTypeIds derives PackSetOrder {
 
                 return s + ")>"
             } case TypeKind::RecordType {
-                var unsafe *r  = cast<RecordType>(c)
-                var        *d? = r->decl
+                var *r  = cast<RecordType>(c)
+                var *d? = r->decl
                 if d == &null || isa<InterfaceDecl>(d) {
                     return ""
                 }
@@ -400,7 +400,7 @@ pub class PanicTypeIds derives PackSetOrder {
     }
 
     /// `t`'s panic type id, or 0 when it has none (spelling).
-    fn type_id(self, t: unsafe *Type) -> u32 {
+    fn type_id(self, t: *Type) -> u32 {
         var s = self.spelling(t)
         if s.size() == 0 {
             return 0
@@ -411,7 +411,7 @@ pub class PanicTypeIds derives PackSetOrder {
 
     /// The 64-bit key of `t`'s spelling: the guard of its `__kairo_tid`
     /// specialization (LowerTargets::type_id_guard). 0 when it has no id.
-    fn type_key(self, t: unsafe *Type) -> u64 {
+    fn type_key(self, t: *Type) -> u64 {
         var s = self.spelling(t)
         if s.size() == 0 {
             return 0
@@ -439,7 +439,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// canonical order (Compiler/Spec/Panic.md#canonical-sets). Unchanged when an element has no id
     /// (a dependent instance keeps the order it was written in: its set is
     /// not formed yet) or `d` is anything else.
-    fn order(self, d: *Decl, args: unsafe *[unsafe *Type]) {
+    fn order(self, d: *Decl, args: unsafe *[*Type]) {
         if !self.is_panic(d) {
             return
         }
@@ -449,13 +449,13 @@ pub class PanicTypeIds derives PackSetOrder {
             return
         }
 
-        var els        = llvm::SmallVector<unsafe *Type, 8>()
+        var els        = llvm::SmallVector<*Type, 8>()
         var ids: [u32]
         var kys: [u64]
         var tis: [u32]
         for var i: usize = at; i < args->size(); ++i {
-            var unsafe *e = (*args)[i]
-            var        s  = self.spelling(e)
+            var *e = (*args)[i]
+            var s  = self.spelling(e)
             if s.size() == 0 {
                 return
             }
@@ -526,15 +526,15 @@ pub class PanicSets {
         return self.ids.is_panic(d)
     }
 
-    fn spelling(self, t: unsafe *Type) -> string {
+    fn spelling(self, t: *Type) -> string {
         return self.ids.spelling(t)
     }
 
-    pub fn type_id(self, t: unsafe *Type) -> u32 {
+    pub fn type_id(self, t: *Type) -> u32 {
         return self.ids.type_id(t)
     }
 
-    pub fn type_key(self, t: unsafe *Type) -> u64 {
+    pub fn type_key(self, t: *Type) -> u64 {
         return self.ids.type_key(t)
     }
 
@@ -543,7 +543,7 @@ pub class PanicSets {
     /// `args` (the Panic lang item's) in the canonical order: what every
     /// formation already gets (PanicTypeIds::order); for a caller holding a
     /// list it has not formed into a type yet. Dedup is the type store's.
-    fn canonicalize(self, args: unsafe *[unsafe *Type]) -> bool {
+    fn canonicalize(self, args: unsafe *[*Type]) -> bool {
         var *pe? = self.panic_enum()
         if pe == &null {
             return false
@@ -556,7 +556,7 @@ pub class PanicSets {
     /// The per-set collision error (Compiler/Spec/Panic.md#canonical-sets): two elements of the
     /// canonical `args` with one id. Reported at `at`, naming both types;
     /// true when the set is clean.
-    fn check_collisions(self, at: SourceRange, const args: [unsafe *Type]) -> bool {
+    fn check_collisions(self, at: SourceRange, const args: [*Type]) -> bool {
         var *pe? = self.panic_enum()
         if pe == &null {
             return true
@@ -569,8 +569,8 @@ pub class PanicSets {
 
         var ok = true
         for var i: usize = p; i + 1 < args.size(); ++i {
-            var unsafe *a = (args)[i]
-            var unsafe *b = (args)[i + 1]
+            var *a = (args)[i]
+            var *b = (args)[i + 1]
             if a == b { // one type twice is one element (the store dedups).
                 continue
             }
@@ -628,12 +628,12 @@ pub class PanicSets {
     /// forms a panic result type. Canonical (canonicalize) and checked
     /// (check_collisions, at `at`); null when there is no Panic lang item,
     /// an element is unresolved, or the set collides.
-    fn form(self, at: SourceRange, t: unsafe *Type, elems: unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn form(self, at: SourceRange, t: *Type?, elems: unsafe *[*Type]) -> *Type? {
         if t == &null || self.panic_enum() == &null {
             return &null
         }
 
-        var args: [unsafe *Type]
+        var args: [*Type]
         args.push(t)
         for var i: usize = 0; i < elems->size(); ++i {
             if (*elems)[i] == &null {
@@ -648,14 +648,14 @@ pub class PanicSets {
             return &null
         }
 
-        var unsafe *r = self.sc->lang_record(WellKnownType::Panic, &args)
+        var *r? = self.sc->lang_record(WellKnownType::Panic, &args)
         self.note_formed(at, r)
         return r
     }
 
     /// Record `at` as where `t`'s set was formed, if no TU has yet: the
     /// register-cliff remark's anchor (InstanceEntry::formed_at).
-    fn note_formed(self, at: SourceRange, t: unsafe *Type) {
+    fn note_formed(self, at: SourceRange, t: *Type?) {
         if t == &null || self.sc->instances == &null {
             return
         }

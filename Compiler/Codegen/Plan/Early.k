@@ -373,7 +373,7 @@ extend EmitPlan {
     }
 
     /// The items computed values in `t` name.
-    priv fn _type_items(self, t: unsafe *Type, out: *[*Decl]) {
+    priv fn _type_items(self, t: *Type?, out: *[*Decl]) {
         if t == &null {
             return
         }
@@ -390,12 +390,12 @@ extend EmitPlan {
     /// computed value behind a pointer (`*Widget<Pt(2, 3)>`) is evaluated
     /// where the declaration is written all the same, though its
     /// record is not needed complete: only the items are read from `n`.
-    priv fn _type_items_walk(self, t: unsafe *Type, n: *EarlyNeeds, depth: u32) {
+    priv fn _type_items_walk(self, t: *Type?, n: *EarlyNeeds, depth: u32) {
         if t == &null || depth > (16 as u32) {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -411,7 +411,7 @@ extend EmitPlan {
             } case TypeKind::CXXRValueRefType {
                 self._type_items_walk(cast<CXXRValueRefType>(c)->referee, n, d1)
             } case TypeKind::FunctionPointerType {
-                var unsafe *fp = cast<FunctionPointerType>(c)
+                var *fp = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < fp->params.size(); ++i {
                     self._type_items_walk(*fp->params.get(i), n, d1)
                 }
@@ -419,7 +419,7 @@ extend EmitPlan {
                 self._type_items_walk(fp->return_type, n, d1)
             } case TypeKind::RecordType {
                 n->rec_type(c)
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self._type_items_walk(*r->args.get(i), n, d1)
                 }
@@ -844,12 +844,12 @@ extend EmitPlan {
 
     /// The object of a member step: `t` itself, or what it points at. C++
     /// looks the member up in that class, so it is complete.
-    priv fn _admit_receiver(self, t: unsafe *Type) {
+    priv fn _admit_receiver(self, t: *Type?) {
         if t == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -864,12 +864,12 @@ extend EmitPlan {
 
     /// `t` a pointer to a class with bases: that class complete (see
     /// visit_expr). Anything else is left as its shape admits it.
-    priv fn _admit_derived_pointee(self, t: unsafe *Type) {
+    priv fn _admit_derived_pointee(self, t: *Type?) {
         if t == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -877,7 +877,7 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *p = canon_unqual(cast<PointerType>(c)->pointee)
+        var *p? = canon_unqual(cast<PointerType>(c)->pointee)
         if p == &null || !isa<RecordType>(p) {
             return
         }
@@ -893,12 +893,12 @@ extend EmitPlan {
 
     /// `t` is a tuple by value: the record TupleRecords made for one (a
     /// TupleType too, though none is canonical after T).
-    fn is_tuple_type(self, t: unsafe *Type) -> bool {
+    fn is_tuple_type(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -925,12 +925,12 @@ extend EmitPlan {
     /// Every record `t` reaches through pointers, fields, method results and
     /// generic arguments, each complete (see _admit_instance, O36b). Once per
     /// record per plan: _duck_seen.
-    fn _duck_reach(self, t: unsafe *Type, depth: u32) {
+    fn _duck_reach(self, t: *Type?, depth: u32) {
         if t == &null || depth > 64 {
             return
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -965,8 +965,8 @@ extend EmitPlan {
             }
         }
 
-        var unsafe *r  = cast<RecordType>(c)
-        var        *d? = Speller::rep(r->decl)
+        var *r  = cast<RecordType>(c)
+        var *d? = Speller::rep(r->decl)
         if d == &null {
             return
         }

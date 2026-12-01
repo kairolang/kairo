@@ -42,13 +42,13 @@ import AST::Serialize::NodeCommon::io_annotations
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
 
-fn <T: type> new_type(ar: *ASTArchive) -> unsafe *Type {
-    return unsafe (ar->ctx->alloc<T>() as unsafe *Type)
+fn <T: type> new_type(ar: *ASTArchive) -> *Type {
+    return unsafe (ar->ctx->alloc<T>() as unsafe *Type as *Type)
 }
 
 /// Reads a type's kind and allocates an object of its class, with the
 /// mixin storage every factory sets up (qualifier spans, annotations).
-pub fn type_alloc(ar: *ASTArchive) -> unsafe *Type {
+pub fn type_alloc(ar: *ASTArchive) -> *Type? {
     var kind = TypeKind::RecoveryType
     ar->en<TypeKind>(&kind)
     var cls = kind
@@ -56,7 +56,7 @@ pub fn type_alloc(ar: *ASTArchive) -> unsafe *Type {
         ar->en<TypeKind>(&cls)
     }
 
-    var t: unsafe *Type = &null
+    var t: *Type? = null
     match cls {
         case TypeKind::ChainType {
             t = new_type<Types::ChainType>(ar)
@@ -112,7 +112,7 @@ pub fn type_alloc(ar: *ASTArchive) -> unsafe *Type {
 }
 
 /// The fields of the Type base and its TypeQual mixin.
-fn io_type_base(ar: *ASTArchive, t: unsafe *Type) {
+fn io_type_base(ar: *ASTArchive, t: *Type) {
     if !ar->reading() {
         ar->en<TypeKind>(&t->kind)
         if t->kind == TypeKind::RecoveryType {
@@ -129,7 +129,7 @@ fn io_type_base(ar: *ASTArchive, t: unsafe *Type) {
 
     var has_ext = t->ext != &null
     ar->flag(&has_ext)
-    io_annotations<Type>(ar, t)
+    io_annotations<Type>(ar, unsafe (t as unsafe *Type))
 
     if has_ext {
         if ar->reading() {
@@ -157,7 +157,7 @@ fn io_type_base(ar: *ASTArchive, t: unsafe *Type) {
     eval if defined!(DEBUG) {
         ar->sema_zero(t->size_bits as u64, "Type::size_bits")
         ar->sema_zero(t->align_bits as u64, "Type::align_bits")
-        ar->sema_null<Type>(t->canonical, "Type::canonical")
+        ar->sema_none<Type>(t->canonical, "Type::canonical")
         if t->kind != TypeKind::RecoveryType {
             ar->sema_is(
                 t->recovery_kind == TypeKind::RecoveryType,
@@ -182,7 +182,7 @@ pub fn io_generic_args(ar: *ASTArchive, @inout l: FrozenList<Types::ChainType::G
     }
 }
 
-fn io_chain_type(ar: *ASTArchive, n: unsafe *Types::ChainType) {
+fn io_chain_type(ar: *ASTArchive, n: *Types::ChainType) {
     var count = ar->list<Types::ChainType::ChainSegment>(&n->segments)
     for var i: usize = 0; i < count; ++i {
         var unsafe *s = n->segments.get(i)
@@ -192,35 +192,35 @@ fn io_chain_type(ar: *ASTArchive, n: unsafe *Types::ChainType) {
         ar->en<Types::ChainType::SegmentSeparator>(&s->sep)
         ar->en<Types::ChainType::SegmentKind>(&s->seg_kind)
         eval if defined!(DEBUG) {
-            ar->sema_null<Type>(s->resolved_type, "ChainSegment::resolved_type")
+            ar->sema_none<Type>(s->resolved_type, "ChainSegment::resolved_type")
             ar->sema_none<Decl>(s->resolved_decl, "ChainSegment::resolved_decl")
         }
     }
 }
 
-fn io_generic_param_type(ar: *ASTArchive, n: unsafe *Types::GenericParamType) {
+fn io_generic_param_type(ar: *ASTArchive, n: *Types::GenericParamType) {
     ar->decl<Decl>(&n->owner)
     ar->expr<NamedIdentExpr>(&n->param_name)
     ar->num32(&n->param_index)
     ar->flag(&n->is_pack)
 }
 
-fn io_type_of_type(ar: *ASTArchive, n: unsafe *Types::TypeOfType) {
+fn io_type_of_type(ar: *ASTArchive, n: *Types::TypeOfType) {
     ar->expr<Expr>(&n->expr)
     eval if defined!(DEBUG) {
         ar->sema_is(n->resolved == &null, "TypeOfType::resolved")
     }
 }
 
-fn io_variadic_pack_type(ar: *ASTArchive, n: unsafe *Types::VariadicPackType) {
+fn io_variadic_pack_type(ar: *ASTArchive, n: *Types::VariadicPackType) {
     ar->type_<Types::GenericParamType>(&n->param)
 }
 
-fn io_pack_expansion_type(ar: *ASTArchive, n: unsafe *Types::PackExpansionType) {
+fn io_pack_expansion_type(ar: *ASTArchive, n: *Types::PackExpansionType) {
     ar->type_<Type>(&n->pattern)
 }
 
-fn io_pointer_type(ar: *ASTArchive, n: unsafe *Types::PointerType) {
+fn io_pointer_type(ar: *ASTArchive, n: *Types::PointerType) {
     ar->type_<Type>(&n->pointee)
     ar->flag(&n->is_unsafe)
     eval if defined!(DEBUG) {
@@ -228,41 +228,41 @@ fn io_pointer_type(ar: *ASTArchive, n: unsafe *Types::PointerType) {
     }
 }
 
-fn io_nullable_type(ar: *ASTArchive, n: unsafe *Types::NullableType) {
+fn io_nullable_type(ar: *ASTArchive, n: *Types::NullableType) {
     ar->type_<Type>(&n->inner)
     eval if defined!(DEBUG) {
-        ar->sema_null<Type>(n->lowered, "NullableType::lowered")
+        ar->sema_none<Type>(n->lowered, "NullableType::lowered")
         ar->sema_is(n->seen_rank == u64::MAX, "NullableType::seen_rank")
     }
 }
 
-fn io_tuple_type(ar: *ASTArchive, n: unsafe *Types::TupleType) {
+fn io_tuple_type(ar: *ASTArchive, n: *Types::TupleType) {
     ar->type_list<Type>(&n->elements)
 }
 
-fn io_fixed_array_type(ar: *ASTArchive, n: unsafe *Types::FixedArrayType) {
+fn io_fixed_array_type(ar: *ASTArchive, n: *Types::FixedArrayType) {
     ar->type_<Type>(&n->element)
     ar->expr<Expr>(&n->size_expr)
     ar->flag(&n->is_incomplete)
     eval if defined!(DEBUG) {
-        ar->sema_null<Type>(n->extent_param, "FixedArrayType::extent_param")
+        ar->sema_none<Type>(n->extent_param, "FixedArrayType::extent_param")
     }
 }
 
-fn io_vector_type(ar: *ASTArchive, n: unsafe *Types::VectorType) {
+fn io_vector_type(ar: *ASTArchive, n: *Types::VectorType) {
     ar->type_<Type>(&n->element)
 }
 
-fn io_map_type(ar: *ASTArchive, n: unsafe *Types::MapType) {
+fn io_map_type(ar: *ASTArchive, n: *Types::MapType) {
     ar->type_<Type>(&n->key)
     ar->type_<Type>(&n->value)
 }
 
-fn io_set_type(ar: *ASTArchive, n: unsafe *Types::SetType) {
+fn io_set_type(ar: *ASTArchive, n: *Types::SetType) {
     ar->type_<Type>(&n->element)
 }
 
-fn io_function_pointer_type(ar: *ASTArchive, n: unsafe *Types::FunctionPointerType) {
+fn io_function_pointer_type(ar: *ASTArchive, n: *Types::FunctionPointerType) {
     ar->type_list<Type>(&n->params)
     ar->type_<Type>(&n->return_type)
     ar->flag(&n->is_unprototyped)
@@ -277,23 +277,23 @@ fn io_function_pointer_type(ar: *ASTArchive, n: unsafe *Types::FunctionPointerTy
     ar->type_list<Type>(&n->panic_set)
     eval if defined!(DEBUG) {
         ar->sema_false(n->canon_panics, "FunctionPointerType::canon_panics")
-        ar->sema_null<Type>(
+        ar->sema_none<Type>(
             n->panic_result,
             "FunctionPointerType::panic_result",
         )
     }
 }
 
-fn io_inferred_type(ar: *ASTArchive, n: unsafe *Types::InferredType) {
+fn io_inferred_type(ar: *ASTArchive, n: *Types::InferredType) {
     ar->num32(&n->infer_id)
 }
 
-fn io_cxx_lvalue_ref_type(ar: *ASTArchive, n: unsafe *Types::CXXLValueRefType) {
+fn io_cxx_lvalue_ref_type(ar: *ASTArchive, n: *Types::CXXLValueRefType) {
     ar->type_<Type>(&n->referee)
     ar->flag(&n->ffi_spelled)
 }
 
-fn io_cxx_rvalue_ref_type(ar: *ASTArchive, n: unsafe *Types::CXXRValueRefType) {
+fn io_cxx_rvalue_ref_type(ar: *ASTArchive, n: *Types::CXXRValueRefType) {
     ar->type_<Type>(&n->referee)
     ar->flag(&n->ffi_spelled)
 }
@@ -301,7 +301,7 @@ fn io_cxx_rvalue_ref_type(ar: *ASTArchive, n: unsafe *Types::CXXRValueRefType) {
 /// `name` is a hash of the spelling (not an imm index: OpaqueFFIType says
 /// why), so it is a plain number; the spelling's bytes are copied into the
 /// tree's arena, NUL-terminated as text() expects.
-fn io_opaque_ffi_type(ar: *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
+fn io_opaque_ffi_type(ar: *ASTArchive, n: *Types::OpaqueFFIType) {
     ar->num32(&n->name)
     var sp: string
     if !ar->reading() && n->sp != &null {
@@ -332,11 +332,11 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
     eval if defined!(DEBUG) {
         // set only on the canonical store's opaques, which a parsed tree
         // never holds
-        ar->sema_null<Type>(n->alias, "OpaqueFFIType::alias")
+        ar->sema_none<Type>(n->alias, "OpaqueFFIType::alias")
     }
 }
 
-fn io_type_expr(ar: *ASTArchive, n: unsafe *Types::TypeExpr) {
+fn io_type_expr(ar: *ASTArchive, n: *Types::TypeExpr) {
     ar->expr<Expr>(&n->expr)
     eval if defined!(DEBUG) {
         // The value form is the canonical store's; a written `[T; N]` or
@@ -347,14 +347,14 @@ fn io_type_expr(ar: *ASTArchive, n: unsafe *Types::TypeExpr) {
         ar->sema_is(n->vop == Types::ValueOp::Literal, "TypeExpr::vop")
         ar->sema_is(n->vtok == TokenKind::TkUnknown, "TypeExpr::vtok")
         ar->sema_none<Decl>(n->vdecl, "TypeExpr::vdecl")
-        ar->sema_null<Type>(n->vty, "TypeExpr::vty")
+        ar->sema_none<Type>(n->vty, "TypeExpr::vty")
         ar->sema_zero(n->vops.size() as u64, "TypeExpr::vops")
         ar->sema_is(n->vbytes == &null, "TypeExpr::vbytes")
     }
 }
 
 /// Writes or reads one type node: the family header, then its class.
-pub fn type_io(ar: *ASTArchive, t: unsafe *Type) {
+pub fn type_io(ar: *ASTArchive, t: *Type) {
     io_type_base(ar, t)
 
     var cls = t->kind
@@ -364,61 +364,97 @@ pub fn type_io(ar: *ASTArchive, t: unsafe *Type) {
 
     match cls {
         case TypeKind::ChainType {
-            io_chain_type(ar, unsafe (t as unsafe *Types::ChainType))
+            io_chain_type(
+                ar,
+                unsafe (t as unsafe *Types::ChainType as *Types::ChainType),
+            )
         } case TypeKind::GenericParamType {
             io_generic_param_type(
                 ar,
-                unsafe (t as unsafe *Types::GenericParamType),
+                unsafe (t as unsafe *Types::GenericParamType as *Types::GenericParamType),
             )
         } case TypeKind::TypeOfType {
-            io_type_of_type(ar, unsafe (t as unsafe *Types::TypeOfType))
+            io_type_of_type(
+                ar,
+                unsafe (t as unsafe *Types::TypeOfType as *Types::TypeOfType),
+            )
         } case TypeKind::VariadicPackType {
             io_variadic_pack_type(
                 ar,
-                unsafe (t as unsafe *Types::VariadicPackType),
+                unsafe (t as unsafe *Types::VariadicPackType as *Types::VariadicPackType),
             )
         } case TypeKind::PackExpansionType {
             io_pack_expansion_type(
                 ar,
-                unsafe (t as unsafe *Types::PackExpansionType),
+                unsafe (t as unsafe *Types::PackExpansionType as *Types::PackExpansionType),
             )
         } case TypeKind::PointerType {
-            io_pointer_type(ar, unsafe (t as unsafe *Types::PointerType))
+            io_pointer_type(
+                ar,
+                unsafe (t as unsafe *Types::PointerType as *Types::PointerType),
+            )
         } case TypeKind::NullableType {
-            io_nullable_type(ar, unsafe (t as unsafe *Types::NullableType))
+            io_nullable_type(
+                ar,
+                unsafe (t as unsafe *Types::NullableType as *Types::NullableType),
+            )
         } case TypeKind::TupleType {
-            io_tuple_type(ar, unsafe (t as unsafe *Types::TupleType))
+            io_tuple_type(
+                ar,
+                unsafe (t as unsafe *Types::TupleType as *Types::TupleType),
+            )
         } case TypeKind::FixedArrayType {
-            io_fixed_array_type(ar, unsafe (t as unsafe *Types::FixedArrayType))
+            io_fixed_array_type(
+                ar,
+                unsafe (t as unsafe *Types::FixedArrayType as *Types::FixedArrayType),
+            )
         } case TypeKind::VectorType {
-            io_vector_type(ar, unsafe (t as unsafe *Types::VectorType))
+            io_vector_type(
+                ar,
+                unsafe (t as unsafe *Types::VectorType as *Types::VectorType),
+            )
         } case TypeKind::MapType {
-            io_map_type(ar, unsafe (t as unsafe *Types::MapType))
+            io_map_type(
+                ar,
+                unsafe (t as unsafe *Types::MapType as *Types::MapType),
+            )
         } case TypeKind::SetType {
-            io_set_type(ar, unsafe (t as unsafe *Types::SetType))
+            io_set_type(
+                ar,
+                unsafe (t as unsafe *Types::SetType as *Types::SetType),
+            )
         } case TypeKind::SelfType {
             // no fields of its own
         } case TypeKind::FunctionPointerType {
             io_function_pointer_type(
                 ar,
-                unsafe (t as unsafe *Types::FunctionPointerType),
+                unsafe (t as unsafe *Types::FunctionPointerType as *Types::FunctionPointerType),
             )
         } case TypeKind::InferredType {
-            io_inferred_type(ar, unsafe (t as unsafe *Types::InferredType))
+            io_inferred_type(
+                ar,
+                unsafe (t as unsafe *Types::InferredType as *Types::InferredType),
+            )
         } case TypeKind::CXXLValueRefType {
             io_cxx_lvalue_ref_type(
                 ar,
-                unsafe (t as unsafe *Types::CXXLValueRefType),
+                unsafe (t as unsafe *Types::CXXLValueRefType as *Types::CXXLValueRefType),
             )
         } case TypeKind::CXXRValueRefType {
             io_cxx_rvalue_ref_type(
                 ar,
-                unsafe (t as unsafe *Types::CXXRValueRefType),
+                unsafe (t as unsafe *Types::CXXRValueRefType as *Types::CXXRValueRefType),
             )
         } case TypeKind::OpaqueFFIType {
-            io_opaque_ffi_type(ar, unsafe (t as unsafe *Types::OpaqueFFIType))
+            io_opaque_ffi_type(
+                ar,
+                unsafe (t as unsafe *Types::OpaqueFFIType as *Types::OpaqueFFIType),
+            )
         } case TypeKind::TypeExpr {
-            io_type_expr(ar, unsafe (t as unsafe *Types::TypeExpr))
+            io_type_expr(
+                ar,
+                unsafe (t as unsafe *Types::TypeExpr as *Types::TypeExpr),
+            )
         } default {
             ar->fail("a canonical type is reachable from a parsed tree")
         }

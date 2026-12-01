@@ -359,8 +359,8 @@ pub class BuiltinImport {
             slots.clear()
         }
 
-        var rt: unsafe *Type = &null
-        var rq               = fpt->getReturnType()
+        var rt: *Type? = null
+        var rq         = fpt->getReturnType()
         if !rq->isVoidType() {
             rt = self._slot_type(&ti, rq, slots, 0)
             if rt == &null {
@@ -369,10 +369,10 @@ pub class BuiltinImport {
             }
         }
 
-        var ptys: [unsafe *Type]
+        var ptys: [*Type]
         for var i: usize = 0; i < np; ++i {
-            var        pq  = fpt->getParamType(i as u32)
-            var unsafe *pt = self._slot_type(&ti, pq, slots, i + 1)
+            var pq   = fpt->getParamType(i as u32)
+            var *pt? = self._slot_type(&ti, pq, slots, i + 1)
             if pt == &null {
                 out.why = f"parameter {i + 1} of '{name}' has type '{ti.spelling(pq)}', which Kairo cannot express"
                 return out
@@ -404,7 +404,7 @@ pub class BuiltinImport {
                        ti:          *TypeImport,
                        qt:          clang::QualType,
                        const slots: [u8],
-                       i:           usize) -> unsafe *Type {
+                       i:           usize) -> *Type? {
         if i < slots.size() {
             if slots[i] == 1 {
                 return self._store->builtin(BuiltinKind::USize)
@@ -422,8 +422,8 @@ pub class BuiltinImport {
                   id:         u32,
                   const name: string,
                   fpt:        unsafe *const clang::FunctionProtoType,
-                  rt:         unsafe *Type,
-                  const ptys: [unsafe *Type],
+                  rt:         *Type?,
+                  const ptys: [*Type],
                   ti:         *TypeImport,
                   mask:       u32,
                   noreturn:   bool,

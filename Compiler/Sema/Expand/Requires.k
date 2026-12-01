@@ -235,10 +235,7 @@ pub class RequiresDesugar {
 
     /// Build `<param> impl/derives <base>` as a ConstraintExpr, reusing the
     /// param's own name token for the LHS so ranges point at real source.
-    priv fn _make_constraint(self,
-                             gp:   *GenericParamDecl,
-                             base: unsafe *Type,
-                             opr:  TokenKind) -> *Expr {
+    priv fn _make_constraint(self, gp: *GenericParamDecl, base: *Type, opr: TokenKind) -> *Expr {
         var *lhs = NamedIdentExpr::create(self.ctx, gp->name.range, gp->name)
 
         var op_tok = Token(gp->name.range, opr)

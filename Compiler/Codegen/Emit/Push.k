@@ -339,12 +339,12 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *rt = f->return_type
+        var *rt? = f->return_type
         if rt == &null || rt->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(rt->canonical)
+        var *c? = canon_unqual(rt->canonical)
         return c != &null && (isa<BuiltinType>(c) || isa<PointerType>(c))
     }
 
@@ -355,8 +355,8 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *rt = f->return_type
-        return rt->canonical != &null && !self.tu_is_void(rt->canonical)
+        var *rt? = f->return_type
+        return unwrap!(rt)->canonical != &null && !self.tu_is_void(unwrap!(rt)->canonical)
     }
 
     /// The loop `w` over generator local `vd`, in push form (file header).
@@ -364,8 +364,8 @@ extend EmitIR {
         var at = w->range
         var *s = self._cg->out()
         var *c = cast<CallExpr>(unwrap!(self._strip(vd->init)))
-        var unsafe *yt = dyn_cast<RecordType>(
-            canon_unqual(vd->type_->canonical),
+        var *yt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(unwrap!(vd->type_)->canonical),
         )
 
         if yt == &null || yt->args.size() == 0 {
@@ -375,7 +375,7 @@ extend EmitIR {
             )
         }
 
-        var et   = self._spell._type(yt->args[0])
+        var et   = self._spell._type(unwrap!(yt)->args[0])
         var k    = self._pf_seq
         var pb   = LowerTargets::gen_body(k)
         var cur  = LowerTargets::gen_cur(k)

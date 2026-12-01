@@ -36,6 +36,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Program::TopLevelKind
@@ -244,7 +245,7 @@ extend EmitPlan {
     /// members appended per use, TU A's struct would have the three it calls
     /// and TU B's the five it calls, two definitions of one class.
     fn _scope_for(self, x: *Declarations::ExtensionDecl?, reach: bool) -> usize {
-        if x == &null || x->target == &null || x->target->canonical == &null {
+        if x == &null || x->target == &null || unwrap!(x->target)->canonical == &null {
             kairo::std::ice_fail(
                 "EmitPlan: extension with an unresolved target reached codegen",
             )
@@ -277,10 +278,10 @@ extend EmitPlan {
         var fresh = ExtScope()
         fresh.ns   = ns
         fresh.name = name.copy()
-        var unsafe *c = canon_unqual(x->target->canonical)
-        if isa<RecordType>(c) {
-            fresh.target = self.layout_decl(cast<RecordType>(c)->decl)
-            fresh.key    = self._scope_key(cast<RecordType>(c)->decl)
+        var *c? = canon_unqual(unwrap!(x->target)->canonical)
+        if isa_and_present<RecordType>(c) {
+            fresh.target = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
+            fresh.key    = self._scope_key(cast<RecordType>(unwrap!(c))->decl)
         } else {
             fresh.target_ty = c
         }
@@ -401,7 +402,7 @@ extend EmitPlan {
         }
 
         var *x? = dyn_cast<Declarations::ExtensionDecl>(cand)
-        if x == &null || x->target == &null || x->target->canonical == &null {
+        if x == &null || x->target == &null || unwrap!(x->target)->canonical == &null {
             return
         }
 
@@ -451,10 +452,10 @@ extend EmitPlan {
     /// `x`'s target is scope `k`'s: the same layout decl for a record, the
     /// same canonical type for a builtin. Namespace is the caller's to compare.
     priv fn _same_scope(self, k: usize, x: *Declarations::ExtensionDecl) -> bool {
-        var unsafe *c = canon_unqual(x->target->canonical)
-        var        *s = &self._scopes[k]
-        if isa<RecordType>(c) {
-            return s->target != &null && self._scope_key(cast<RecordType>(c)->decl) == s->key
+        var *c? = canon_unqual(unwrap!(x->target)->canonical)
+        var *s  = &self._scopes[k]
+        if isa_and_present<RecordType>(c) {
+            return s->target != &null && self._scope_key(cast<RecordType>(unwrap!(c))->decl) == s->key
         }
 
         return s->target == &null && s->target_ty == c
@@ -462,22 +463,22 @@ extend EmitPlan {
 
     /// A by-value record `t` is a Complete dependency of scope `k`, recorded
     /// as the tier-1 entry that defines it (an outermost type, a primary).
-    priv fn _scope_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _scope_dep(self, k: usize, t: *Type?) {
         if t == &null || t->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
-        if isa<NullableType>(c) {
-            self._scope_dep(k, self._nullable_record(c))
+        var *c? = canon_unqual(t->canonical)
+        if isa_and_present<NullableType>(c) {
+            self._scope_dep(k, self._nullable_record(unwrap!(c)))
             return
         }
 
-        if !isa<RecordType>(c) {
+        if !isa_and_present<RecordType>(c) {
             return
         }
 
-        var *d? = self.layout_decl(cast<RecordType>(c)->decl)
+        var *d? = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
         if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
             return
         }
@@ -488,8 +489,8 @@ extend EmitPlan {
 
     /// The record a canonical `T?` is to C++ (NullableType::lowered). None means
     /// NullableTypeLowering never saw it: the same ICE Speller raises.
-    fn _nullable_record(self, c: unsafe *Type) -> unsafe *Type {
-        var unsafe *lw = cast<NullableType>(c)->lowered
+    fn _nullable_record(self, c: *Type) -> *Type? {
+        var *lw? = cast<NullableType>(c)->lowered
         if lw == &null {
             self._ice(
                 c->range,
@@ -504,12 +505,12 @@ extend EmitPlan {
     /// references, arrays, as a generic argument, makes its outermost owner a
     /// Complete dep of scope `k`: a member type is named only through a
     /// complete enclosing class.
-    priv fn _scope_sig_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _scope_sig_dep(self, k: usize, t: *Type?) {
         if t == &null {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -528,19 +529,19 @@ extend EmitPlan {
             } case TypeKind::FixedArrayType {
                 self._scope_sig_dep(k, cast<FixedArrayType>(c)->element)
             } case TypeKind::TupleType {
-                var unsafe *tp = cast<TupleType>(c)
+                var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
                     self._scope_sig_dep(k, *tp->elements.get(i))
                 }
             } case TypeKind::FunctionPointerType {
-                var unsafe *fp = cast<FunctionPointerType>(c)
+                var *fp = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < fp->params.size(); ++i {
                     self._scope_sig_dep(k, *fp->params.get(i))
                 }
 
                 self._scope_sig_dep(k, fp->return_type)
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self._scope_sig_dep(k, *r->args.get(i))
                 }

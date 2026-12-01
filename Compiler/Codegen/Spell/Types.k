@@ -88,7 +88,7 @@ extend Speller {
     /// template's arguments, which a nested decl's canonical does not carry.
     /// It is the decl being emitted, never ambient state, so the text stays a
     /// function of that decl (InterfaceEmitter's ODR argument).
-    fn _type(self, t: unsafe *Type, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
+    fn _type(self, t: *Type?, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
         return self.decl(t, "", subst, scope)
     }
 
@@ -99,12 +99,12 @@ extend Speller {
     /// string goes through here: an extension's receiver, a
     /// witness's Self, a generic parameter an instance binds to an array.
     fn type_specifier(self,
-                      t:     unsafe *Type,
+                      t:     *Type?,
                       subst: *InstanceEntry? = null,
                       scope: *Decl? = null) -> string {
-        var        s  = self._type(t, subst, scope)
-        var unsafe *c = if (t != &null && t->canonical != &null) => (t->canonical) else => t
-        if c != &null && isa<FixedArrayType>(canon_unqual(c)) {
+        var s   = self._type(t, subst, scope)
+        var *c? = if (t != &null && t->canonical != &null) => (t->canonical) else => t
+        if c != &null && isa_and_present<FixedArrayType>(canon_unqual(c)) {
             return "__typeof__(" + s + ")"
         }
 
@@ -116,12 +116,12 @@ extend Speller {
     /// (`traits<T>::size_type`) as `typename T::Guard`, or "" for any other
     /// type: a type unresolved for any other reason is still a Sema gate
     /// failure, and must keep ICEing.
-    fn dependent_member(self, t: unsafe *Type) -> string {
+    fn dependent_member(self, t: *Type?) -> string {
         if t == &null || t->kind != TypeKind::ChainType {
             return ""
         }
 
-        var unsafe *ch = cast<ChainType>(t)
+        var *ch = cast<ChainType>(t)
         if ch->segments.size() < 2 {
             return ""
         }
@@ -129,8 +129,8 @@ extend Speller {
         var unsafe *s0 = ch->segments.get(0)
         var        out = ""
         if s0->resolved_type != &null
-            && s0->resolved_type->canonical != &null
-            && isa<GenericParamType>(s0->resolved_type->canonical) {
+            && unwrap!(s0->resolved_type)->canonical != &null
+            && isa_and_present<GenericParamType>(unwrap!(s0->resolved_type)->canonical) {
             out = "typename " + self._type(s0->resolved_type)
         } else if s0->resolved_decl != &null
             && isa_and_present<Declarations::GenericParamDecl>(
@@ -143,8 +143,8 @@ extend Speller {
             ).get_text()
         } else if s0->generic_args.size() > 0
             && s0->resolved_type != &null
-            && s0->resolved_type->canonical != &null
-            && s0->resolved_type->canonical->is_dependent() {
+            && unwrap!(s0->resolved_type)->canonical != &null
+            && unwrap!(unwrap!(s0->resolved_type)->canonical)->is_dependent() {
             // `traits<T>::size_type`: a member of a template-id whose
             // arguments name a generic parameter, as dependent as `T::X`.
             out = "typename " + self._type(s0->resolved_type)
@@ -152,12 +152,12 @@ extend Speller {
             var args = ""
             var dep  = false
             for var i: usize = 0; i < s0->generic_args.size(); ++i {
-                var unsafe *a = s0->generic_args.get(i)->ty
+                var *a = s0->generic_args.get(i)->ty
                 if a == &null || a->canonical == &null {
                     return ""
                 }
 
-                dep = dep || a->canonical->is_dependent()
+                dep = dep || unwrap!(a->canonical)->is_dependent()
                 if i > 0 {
                     args += ", "
                 }
@@ -192,7 +192,7 @@ extend Speller {
     /// `type name` with the declarator folded in: `int x`, `int (*f)(int)`.
     /// Empty `name` gives the abstract form. `scope` as for _type.
     fn decl(self,
-            t_in:       unsafe *Type,
+            t_in:       *Type?,
             const name: string,
             subst:      *InstanceEntry? = null,
             scope:      *Decl? = null) -> string {
@@ -200,7 +200,7 @@ extend Speller {
             return self._join("void", name)
         }
 
-        var unsafe *t = t_in->canonical
+        var *t? = t_in->canonical
         if t == &null {
             // `T::Guard` under a duck `<T: type>`: no canonical until an
             // instance names T, so C++ resolves it (`typename T::Guard`).
@@ -215,10 +215,10 @@ extend Speller {
             )
         }
 
-        match t->kind {
+        match unwrap!(t)->kind {
             case TypeKind::QualifiedType {
-                var unsafe *q  = cast<QualifiedType>(t)
-                var        pfx = ""
+                var *q  = cast<QualifiedType>(unwrap!(t))
+                var pfx = ""
                 if (q->quals & QUAL_CONST) != 0 {
                     pfx += "const "
                 }
@@ -234,7 +234,7 @@ extend Speller {
                 // Same for an opaque: its text is a whole C++ type, and a
                 // prefix on `int ::S::*` qualifies the int, not the member
                 // pointer.
-                var unsafe *ic = q->inner->canonical
+                var *ic? = unwrap!(q->inner)->canonical
                 if ic != &null
                     && (ic->kind == TypeKind::PointerType || ic->kind == TypeKind::OpaqueFFIType) {
                     var after = ""
@@ -285,7 +285,7 @@ extend Speller {
 
                 return pfx + self.decl(q->inner, name, subst, scope)
             } case TypeKind::BuiltinType {
-                var unsafe *b = cast<BuiltinType>(t)
+                var *b = cast<BuiltinType>(unwrap!(t))
                 if b->builtin == BuiltinKind::Never {
                     return self._join("void", name)
                 }
@@ -305,20 +305,20 @@ extend Speller {
                 }
 
                 return self._join(
-                    self._record(cast<RecordType>(t), subst, scope),
+                    self._record(cast<RecordType>(unwrap!(t)), subst, scope),
                     name,
                 )
             } case TypeKind::PointerType {
                 // An `unsafe *T` to an arithmetic T reads and writes as
                 // may_alias (LowerTargets::may_alias): type punning through
                 // raw pointers is defined, so TBAA must not reorder it.
-                var unsafe *ma = Speller::may_alias_pointee(
-                    cast<PointerType>(t),
+                var *ma? = Speller::may_alias_pointee(
+                    cast<PointerType>(unwrap!(t)),
                 )
 
                 if ma != &null && self._cg != &null && self._cg->may_alias {
-                    var        pq  = ""
-                    var unsafe *pt = cast<PointerType>(t)->pointee->canonical
+                    var pq   = ""
+                    var *pt? = cast<PointerType>(unwrap!(t))->pointee->canonical
                     if pt != &null && isa<QualifiedType>(pt) {
                         var qs = cast<QualifiedType>(pt)->quals
                         if (qs & QUAL_CONST) != 0 {
@@ -342,28 +342,28 @@ extend Speller {
                 }
 
                 return self.decl(
-                    cast<PointerType>(t)->pointee,
+                    cast<PointerType>(unwrap!(t))->pointee,
                     "*" + name,
                     subst,
                     scope,
                 )
             } case TypeKind::CXXLValueRefType {
                 return self.decl(
-                    cast<CXXLValueRefType>(t)->referee,
+                    cast<CXXLValueRefType>(unwrap!(t))->referee,
                     "&" + name,
                     subst,
                     scope,
                 )
             } case TypeKind::CXXRValueRefType {
                 return self.decl(
-                    cast<CXXRValueRefType>(t)->referee,
+                    cast<CXXRValueRefType>(unwrap!(t))->referee,
                     "&&" + name,
                     subst,
                     scope,
                 )
             } case TypeKind::FixedArrayType {
-                var unsafe *a  = cast<FixedArrayType>(t)
-                var        ext = ""
+                var *a  = cast<FixedArrayType>(unwrap!(t))
+                var ext = ""
                 if !a->is_incomplete {
                     ext = f"{a->size_bits}"
                 }
@@ -391,7 +391,7 @@ extend Speller {
             // function and back to one (for a C callee) on its own. Only a C
             // no-prototype pointer stays raw: no Kairo value has that type.
             case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(t)
+                var *f = cast<FunctionPointerType>(unwrap!(t))
                 if f->is_unprototyped {
                     return self.decl(
                         f->return_type,
@@ -433,7 +433,7 @@ extend Speller {
                 )
             } case TypeKind::GenericParamType {
                 return self._join(
-                    self._gparam(cast<GenericParamType>(t), subst),
+                    self._gparam(cast<GenericParamType>(unwrap!(t)), subst),
                     name,
                 )
             }
@@ -447,14 +447,14 @@ extend Speller {
             // a qualified name that is not dependent.
             case TypeKind::AssocType {
                 return self._join(
-                    self.assoc_spelling(cast<AssocType>(t), subst, scope),
+                    self.assoc_spelling(cast<AssocType>(unwrap!(t)), subst, scope),
                     name,
                 )
             }
 
             // A generic VALUE argument (`4` of `Buf<4>`): the integer.
             case TypeKind::TypeExpr {
-                var unsafe *v = cast<TypeExpr>(t)
+                var *v = cast<TypeExpr>(unwrap!(t))
                 if !v->is_value {
                     self._ice(
                         t_in->range,
@@ -466,14 +466,14 @@ extend Speller {
 
                 return self._join(self.value(v, subst, scope), name)
             } case TypeKind::OpaqueFFIType {
-                var unsafe *o = cast<OpaqueFFIType>(t)
+                var *o = cast<OpaqueFFIType>(unwrap!(t))
                 return self._join(o->text(), name)
             }
 
             // `T?` is spelled as the record NullableTypeLowering gave it; with
             // none, that pass never saw this canonical.
             case TypeKind::NullableType {
-                var unsafe *lw = cast<NullableType>(t)->lowered
+                var *lw? = cast<NullableType>(unwrap!(t))->lowered
                 if lw == &null {
                     self._ice(
                         t_in->range,
@@ -494,7 +494,7 @@ extend Speller {
             } default {
                 self._ice(
                     t_in->range,
-                    f"CXXSpell: {to_string(t->kind)} is not a canonical kind",
+                    f"CXXSpell: {to_string(unwrap!(t)->kind)} is not a canonical kind",
                 )
 
                 return ""
@@ -509,10 +509,7 @@ extend Speller {
     /// operator application is parenthesized, so the text means the same as
     /// an array bound and as a template argument, where a bare `>>` would
     /// close the list.
-    fn value(self,
-             v:     unsafe *TypeExpr,
-             subst: *InstanceEntry? = null,
-             scope: *Decl? = null) -> string {
+    fn value(self, v: *TypeExpr, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
         if v->is_exact() {
             return if (v->vneg) => (f"-{v->vmag}") else => f"{v->vmag}"
         }
@@ -637,7 +634,7 @@ extend Speller {
     /// `R(A...)`, the function type a `fn(A) -> R` value wraps: each
     /// parameter in its mode's abstract spelling, `!` as `void`.
     fn fn_signature(self,
-                    f:     unsafe *FunctionPointerType,
+                    f:     *FunctionPointerType,
                     subst: *InstanceEntry? = null,
                     scope: *Decl? = null) -> string {
         var ps = ""
@@ -659,11 +656,11 @@ extend Speller {
         }
 
         // A panicking `fn` type's value returns its panic result (§4.1).
-        var unsafe *canon = if (f->canonical != &null
-                                && isa<FunctionPointerType>(
+        var *canon = if (f->canonical != &null
+                                && isa_and_present<FunctionPointerType>(
                                     canon_unqual(f->canonical),
                                 )) => (cast<FunctionPointerType>(
-                                canon_unqual(f->canonical),
+                                unwrap!(canon_unqual(f->canonical)),
                             ))
                             else => f
         if canon->panic_result != &null {
@@ -687,15 +684,15 @@ extend Speller {
         // A type pack is `T...` (the C++ parameter pack); under an instance it
         // is that instance's elements, one parameter each.
         if DeclFacts::param_is_type_pack(p) {
-            var unsafe *g = DeclFacts::param_type_pack_param(p)
-            var        cq = if (p->is_const) => ("const ") else => ""
+            var *g? = DeclFacts::param_type_pack_param(p)
+            var cq  = if (p->is_const) => ("const ") else => ""
             // A by-value (or `@move`) pack is `T&&... xs`: each layer
             // binds its caller's object instead of copying it, and an
             // expansion forwards it on (EmitIR::_pack_expansion). The
             // instance's elements are value types, so under one each is
             // `E&&` and the caller hands it an rvalue (EmitIR::_args).
             var rr = if (Speller::forwarding_pack(p)) => ("&&") else => ""
-            var els: [unsafe *Type]
+            var els: [*Type]
             if self.subst_pack(g, subst, &els) {
                 var ps = ""
                 for var i: usize = 0; i < els.size(); ++i {
@@ -703,8 +700,8 @@ extend Speller {
                         ps += ", "
                     }
 
-                    var unsafe *e = canon_unqual(els[i])
-                    var        er = rr.copy()
+                    var *e? = canon_unqual(els[i])
+                    var er  = rr.copy()
                     if e != &null && (isa<CXXLValueRefType>(e) || isa<CXXRValueRefType>(e)) {
                         er = ""
                     }
@@ -715,7 +712,7 @@ extend Speller {
                 return ps
             }
 
-            return cq + self._gparam(g, &null, rr)
+            return cq + self._gparam(unwrap!(g), &null, rr)
         }
 
         if p->is_pack {
@@ -754,12 +751,12 @@ extend Speller {
     /// decides, which is `T&&` at a destructive instance and `T` at every
     /// other). The one predicate of every spelling of a parameter and of
     /// every argument passed to one.
-    static fn value_param_form(t: unsafe *Type) -> u8 {
+    static fn value_param_form(t: *Type?) -> u8 {
         if t == &null || t->canonical == &null {
             return 0
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return 0
         }
@@ -775,7 +772,7 @@ extend Speller {
             return if (DeclFacts::type_may_be_destructive(t)) => (2) else => 0
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(c)
+        var *rt? = dyn_cast<RecordType>(c)
         if rt == &null || rt->decl == &null {
             return 0
         }
@@ -826,12 +823,12 @@ extend Speller {
             return false
         }
 
-        if p->type_ == &null || p->type_->canonical == &null {
+        if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return false
         }
 
-        var unsafe *c = p->type_->canonical
-        return c->kind == TypeKind::RecordType && !c->is_dependent()
+        var *c? = unwrap!(p->type_)->canonical
+        return unwrap!(c)->kind == TypeKind::RecordType && !unwrap!(c)->is_dependent()
     }
 
     /// `type name` for a parameter, name folded into the declarator for
@@ -848,8 +845,8 @@ extend Speller {
                   subst:      *InstanceEntry? = null,
                   scope:      *Decl? = null,
                   of:         *Declarations::FunctionDecl? = null) -> string {
-        var unsafe *c = if (p->type_ != &null) => (p->type_->canonical) else => &null
-        if !p->is_pack && c != &null && canon_unqual(c)->kind == TypeKind::FixedArrayType {
+        var *c? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        if !p->is_pack && c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
             if p->mode == ParamMode::Value && !p->is_const {
                 self._ice(
                     p->range,
@@ -895,7 +892,7 @@ extend Speller {
     /// `U (*&f)(T)`, which decl() brackets as it does any `*`/`&` declarator.
     /// A `fn` type's parameter `t` in mode `mode`, declared as `name`
     /// (a wrapper lambda's parameter, EmitIR::_fn_effect_value).
-    fn param_named(self, t: unsafe *Type, mode: ParamMode, const name: string) -> string {
+    fn param_named(self, t: *Type, mode: ParamMode, const name: string) -> string {
         return self._param_type(t, mode, false, name, &null, &null, false, 1)
     }
 
@@ -932,7 +929,7 @@ extend Speller {
     /// the `T&&` of a type that names no parameter only); a `fn` type's and
     /// a closure's take both.
     priv fn _param_type(self,
-                        t:          unsafe *Type,
+                        t:          *Type?,
                         mode:       ParamMode,
                         is_const:   bool,
                         const name: string,
@@ -943,7 +940,7 @@ extend Speller {
         // `[T; N]` is never passed by value: a Value-mode array is a
         // `const` parameter's reference, in a `fn` type as in param_decl.
         if mode == ParamMode::Value && t != &null && t->canonical != &null {
-            var unsafe *ac = canon_unqual(t->canonical)
+            var *ac? = canon_unqual(t->canonical)
             if ac != &null && ac->kind == TypeKind::FixedArrayType {
                 return self._const_array_ref(ac, name, subst, scope)
             }
@@ -980,7 +977,7 @@ extend Speller {
             // `T const&` for a bare type parameter (it may be a record: a
             // `const k: K` lookup in a `{K: V}` must not copy a string key
             // per call), `const T&` for a record, `const T` otherwise.
-            var unsafe *c = t->canonical
+            var *c? = unwrap!(t)->canonical
             // East const for the parameter: an instance's explicit
             // instantiation spells T as text (`int *`), and `const int *&`
             // would be a reference to a pointer to const, not `T const&`.
@@ -1045,7 +1042,7 @@ extend Speller {
     /// make the pointee const, which `const p: *T` leaves writable. Empty
     /// `name` is the abstract form (`T *const`).
     fn const_decl(self,
-                  t:          unsafe *Type,
+                  t:          *Type?,
                   const name: string,
                   subst:      *InstanceEntry? = null,
                   scope:      *Decl? = null) -> string {
@@ -1064,12 +1061,12 @@ extend Speller {
     /// `t` is a pointer, safe or unsafe, or an array of them (at any
     /// rank): a `const` on such a binding goes in the declarator, after the
     /// `*`.
-    static fn is_pointer(t: unsafe *Type) -> bool {
+    static fn is_pointer(t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         while c != &null && c->kind == TypeKind::FixedArrayType {
             c = canon_unqual(cast<FixedArrayType>(c)->element)
         }
@@ -1081,7 +1078,7 @@ extend Speller {
     /// (&a)[N]`, or `T *const (&a)[N]` for an array of pointers, whose
     /// pointees stay writable.
     priv fn _const_array_ref(self,
-                             a:          unsafe *Type,
+                             a:          *Type?,
                              const name: string,
                              subst:      *InstanceEntry?,
                              scope:      *Decl?) -> string {
@@ -1096,17 +1093,17 @@ extend Speller {
     /// (and that tests match); bare `&` for the abstract form.
     /// `t` is a type parameter that `subst` binds to a const type, so a
     /// `const` written on it in the pattern is already in its spelling.
-    priv fn _subst_is_const(self, t: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    priv fn _subst_is_const(self, t: *Type?, subst: *InstanceEntry?) -> bool {
         if t == &null || subst == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *g = dyn_cast<GenericParamType>(t->canonical)
+        var *g? = dyn_cast_if_present<GenericParamType>(t->canonical)
         if g == &null || g->is_pack {
             return false
         }
 
-        var unsafe *b = self.subst_for(g, subst)
+        var *b? = self.subst_for(g, subst)
         return b != &null && b->canonical != &null && canon_has_const(b->canonical)
     }
 
@@ -1161,7 +1158,7 @@ extend Speller {
     }
 
     fn args_str(self,
-                const args: [unsafe *Type],
+                const args: [*Type],
                 subst:      *InstanceEntry? = null,
                 scope:      *Decl? = null) -> string {
         var s = "<"
@@ -1195,9 +1192,9 @@ extend Speller {
     /// and to `args`. Q's top-level cv is dropped: it qualifies the object,
     /// not the scope a member is named from.
     fn dependent_member_type(self,
-                             record:     unsafe *Type,
+                             record:     *Type?,
                              const leaf: string,
-                             args:       unsafe *[unsafe *Type] = &null,
+                             args:       unsafe *[*Type] = &null,
                              subst:      *InstanceEntry? = null,
                              scope:      *Decl? = null) -> string {
         if record == &null || record->canonical == &null {
@@ -1206,15 +1203,15 @@ extend Speller {
             )
         }
 
-        var unsafe *q    = canon_unqual(record->canonical)
-        var        targs = ""
+        var *q?   = canon_unqual(record->canonical)
+        var targs = ""
         if args != &null && args->size() > 0 {
             targs = self.args_str(*args, subst, scope)
         }
 
         return Speller::_member_type(
             self._type(q, subst, scope),
-            q->is_dependent(),
+            unwrap!(q)->is_dependent(),
             leaf,
             targs,
         )
@@ -1223,12 +1220,12 @@ extend Speller {
     /// `t` names an associated type anywhere inside it (`Self::Node`,
     /// `[Self::Node]`): a witness member whose signature does is served by
     /// the specializations alone (EmitWitness).
-    static fn mentions_assoc(t: unsafe *Type) -> bool {
+    static fn mentions_assoc(t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -1253,7 +1250,7 @@ extend Speller {
                     cast<CXXRValueRefType>(c)->referee,
                 )
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     if Speller::mentions_assoc(*r->args.get(i)) {
                         return true
@@ -1262,7 +1259,7 @@ extend Speller {
 
                 return false
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(c)
+                var *f = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < f->params.size(); ++i {
                     if Speller::mentions_assoc(*f->params.get(i)) {
                         return true
@@ -1279,12 +1276,12 @@ extend Speller {
     /// `t` names an interface record anywhere inside it: the `Self` of a
     /// requirement's signature (`-> Self?` is `Null<Self>`). Only a witness
     /// spells it, with the conforming type in its place.
-    static fn mentions_iface_self(t: unsafe *Type) -> bool {
+    static fn mentions_iface_self(t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -1315,7 +1312,7 @@ extend Speller {
                     cast<CXXRValueRefType>(c)->referee,
                 )
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 if r->decl != &null && isa_and_present<Declarations::InterfaceDecl>(r->decl) {
                     return true
                 }
@@ -1328,7 +1325,7 @@ extend Speller {
 
                 return false
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(c)
+                var *f = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < f->params.size(); ++i {
                     if Speller::mentions_iface_self(*f->params.get(i)) {
                         return true
@@ -1388,9 +1385,9 @@ extend Speller {
     /// keeps packs flat, so the pack is the tail). False when `subst` does
     /// not bind `g`.
     fn subst_pack(self,
-                  g:          unsafe *GenericParamType,
+                  g:          *GenericParamType?,
                   subst:      *InstanceEntry?,
-                  @inout out: [unsafe *Type]) -> bool {
+                  @inout out: [*Type]) -> bool {
         if g == &null || g->owner == &null || subst == &null || !g->is_pack {
             return false
         }
@@ -1418,7 +1415,7 @@ extend Speller {
         return false
     }
 
-    fn subst_for(self, g: unsafe *GenericParamType, subst: *InstanceEntry?) -> unsafe *Type {
+    fn subst_for(self, g: *GenericParamType?, subst: *InstanceEntry?) -> *Type? {
         if g == &null || g->owner == &null || subst == &null {
             return &null
         }

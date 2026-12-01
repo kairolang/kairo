@@ -47,6 +47,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AdtCtorForm,
@@ -99,7 +100,7 @@ extend EmitIR {
             )
         }
 
-        var unsafe *c = canon_unqual(n->type_)
+        var *c? = canon_unqual(n->type_)
         if c == &null || c->kind != TypeKind::PointerType {
             self._ice(
                 n->range,
@@ -259,7 +260,7 @@ extend EmitIR {
         // cast spelling `0xFF as byte` gets, or clang rejects the init.
         var is_byte = false
         if n->type_ != &null {
-            var unsafe *bc = canon_unqual(n->type_)
+            var *bc? = canon_unqual(n->type_)
             if bc != &null && isa<BuiltinType>(bc) {
                 is_byte = cast<BuiltinType>(bc)->builtin == BuiltinKind::Byte
             }
@@ -319,7 +320,7 @@ extend EmitIR {
     /// in the unsigned 128-bit type, whose wrap the cast turns back into the
     /// signed value. Negating the magnitude in the target type instead is
     /// the signed overflow clang reported for the i128 minimum.
-    prot fn _int_text(self, ty: unsafe *Type, hi: u64, lo: u64, neg: bool) -> string {
+    prot fn _int_text(self, ty: *Type?, hi: u64, lo: u64, neg: bool) -> string {
         var one: u64 = 1
         var top      = one << 63
         var v        = ""
@@ -328,7 +329,7 @@ extend EmitIR {
         // would zero-extend into it, so the magnitude is cast first and negated
         // in the target, which cannot overflow (the magnitude is under 2^128).
         if neg && ty != &null && (hi != 0 || lo >> 63 != 0) {
-            var unsafe *c = canon_unqual(ty)
+            var *c? = canon_unqual(ty)
             if c != &null && isa<BuiltinType>(c) {
                 var *info = cast<BuiltinType>(c)->info()
                 if info->is_integer() && info->is_signed() && info->bits > 128 {
@@ -388,7 +389,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *c = canon_unqual(lit->type_)
+        var *c? = canon_unqual(lit->type_)
         if c == &null || !isa<BuiltinType>(c) {
             return &null
         }
@@ -422,7 +423,7 @@ extend EmitIR {
         var t = n->token
         // A primitive's limit (`f32::MAX`, `f64::NAN`): no digits behind it.
         if n->limit != (0 as u8) {
-            var unsafe *c0 = canon_unqual(n->type_)
+            var *c0? = canon_unqual(n->type_)
             if c0 == &null || !isa<BuiltinType>(c0) {
                 self._ice(
                     t.range,
@@ -431,7 +432,7 @@ extend EmitIR {
             }
 
             var text = PrimitiveLimits::float_cxx(
-                cast<BuiltinType>(c0)->builtin,
+                cast<BuiltinType>(unwrap!(c0))->builtin,
                 n->limit as PrimLimit,
             )
 
@@ -474,8 +475,8 @@ extend EmitIR {
             return
         }
 
-        var        k  = BuiltinKind::COUNT
-        var unsafe *c = canon_unqual(n->type_)
+        var k   = BuiltinKind::COUNT
+        var *c? = canon_unqual(n->type_)
         if c != &null && isa<BuiltinType>(c) {
             k = cast<BuiltinType>(c)->builtin
         }
@@ -571,7 +572,7 @@ extend EmitIR {
     /// digits go to the class's parser, `F256::lit_("<digits>", n)`, which
     /// rounds them once from the decimal (or hex) text, exactly as clang
     /// rounds a `1.5Q`. A call at run time, not a constant.
-    priv fn _wide_float_lit(self, at: SourceRange, ty: unsafe *Type, digits: *string) {
+    priv fn _wide_float_lit(self, at: SourceRange, ty: *Type?, digits: *string) {
         var text = self._spell._type(ty) + "::lit_(\"" + *digits + "\", "
         text += f"{digits->size()})"
         self._cg->out()->spell(at, text)
@@ -581,7 +582,7 @@ extend EmitIR {
     /// encoding rounded once from the digits at compile time
     /// (f8_literal_bits, APFloat). A double literal, which the class
     /// converts from, would round twice: to f64, then to the format.
-    priv fn _f8_lit(self, at: SourceRange, ty: unsafe *Type, digits: *string, e5m2: bool) {
+    priv fn _f8_lit(self, at: SourceRange, ty: *Type?, digits: *string, e5m2: bool) {
         var b: i32 = 0
         unsafe {
             b = f8_literal_bits(
@@ -616,7 +617,7 @@ extend EmitIR {
             )
         }
 
-        var unsafe *c = canon_unqual(n->type_)
+        var *c? = canon_unqual(n->type_)
         if c == &null || c->kind != TypeKind::FixedArrayType {
             self._ice(
                 n->range,
@@ -624,8 +625,8 @@ extend EmitIR {
             )
         }
 
-        var unsafe *at   = cast<FixedArrayType>(c)
-        var unsafe *elem = at->element
+        var *at   = cast<FixedArrayType>(unwrap!(c))
+        var *elem = at->element
 
         if bare {
             self._cg->out()->spell(n->range, "{")
@@ -679,19 +680,19 @@ extend EmitIR {
             )
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         // `T::Node { }`: ControlTyping admits it with no fields only, through
         // a constructor bound; C++ value-initializes the witness's member type.
-        if c->kind == TypeKind::AssocType {
+        if unwrap!(c)->kind == TypeKind::AssocType {
             self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{}")
             return
         }
 
-        if c->kind != TypeKind::RecordType {
+        if unwrap!(c)->kind != TypeKind::RecordType {
             self._ice(e->range, "EmitIR: initializer of a non-record type")
         }
 
-        var *rd?     = Speller::rep(cast<RecordType>(c)->decl)
+        var *rd?     = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
         var *layout? = self._layout_of(rd)
         if self._has_user_ctor(layout) {
             self._ice(
@@ -726,9 +727,9 @@ extend EmitIR {
                 // An array member takes bare braces, as a declarator does
                 // (_var_decl): C++ cannot initialize one from the
                 // `__kairo_array<T, N>{...}` prvalue _value would spell.
-                var fc: unsafe *Type = &null
-                if fd->type_ != &null && fd->type_->canonical != &null {
-                    fc = canon_unqual(fd->type_->canonical)
+                var fc: *Type? = null
+                if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
+                    fc = canon_unqual(unwrap!(fd->type_)->canonical)
                 }
 
                 var *il? = dyn_cast_if_present<InitListExpr>(f->value)
@@ -796,12 +797,12 @@ extend EmitIR {
                 // for a `u8`), and then calls it. EnumLayoutLowering writes
                 // that conversion where the field's type is a parameter's;
                 // here the field's own type is spelled.
-                var unsafe *ft = v->payload[i]->type_
+                var *ft? = v->payload[i]->type_
                 if n->fields.size() == 1
                     && ft != &null
                     && ft->canonical != &null
                     && !ft->is_dependent()
-                    && isa<BuiltinType>(canon_unqual(ft->canonical)) {
+                    && isa_and_present<BuiltinType>(canon_unqual(ft->canonical)) {
                     self._cast_to(ft, n->fields[i], "static_cast")
                 } else {
                     self._value(n->fields[i], ft)
@@ -830,7 +831,7 @@ extend EmitIR {
             }
 
             var el = self._spell._type(n->pack_elem)
-            if n->type_->is_dependent() || n->type_->is_instantiation_dependent() {
+            if unwrap!(n->type_)->is_dependent() || unwrap!(n->type_)->is_instantiation_dependent() {
                 // An error built at a dependent panic result (a generic body,
                 // Compiler/Spec/Panic.md#generic-bodies): its place in the set is the one C++ ordered
                 // at the instance, `__kairo_pidx<E>`, never Sema's.
@@ -864,13 +865,13 @@ extend EmitIR {
             var *fd = v->payload[i]
             var *f  = n->fields[i]
             // An array member takes bare braces, as in _init.
-            var fc: unsafe *Type = &null
-            if fd->type_ != &null && fd->type_->canonical != &null {
-                fc = canon_unqual(fd->type_->canonical)
+            var fc: *Type? = null
+            if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
+                fc = canon_unqual(unwrap!(fd->type_)->canonical)
             }
 
-            var        *il? = dyn_cast<InitListExpr>(f)
-            var unsafe *pg  = dyn_cast<GenericParamType>(fc)
+            var *il? = dyn_cast<InitListExpr>(f)
+            var *pg? = dyn_cast_if_present<GenericParamType>(fc)
             if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
                 self._init_list(il, true)
             } else if n->pack_index >= 0 && pg != &null && pg->is_pack {

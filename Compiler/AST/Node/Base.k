@@ -59,7 +59,7 @@ pub class Expr derives Annotation<Expr> {
     }
 
     pub var value_category: Self::ValueCategory          = Self::ValueCategory::Unknown
-    pub var type_:          unsafe *Type                 = &null
+    pub var type_:          *Type?                       = null
     pub var expr_flags:     FlagSet<Self::ExprFlags, u8>
     pub var poisoned:       bool                         = false
 
@@ -71,11 +71,11 @@ pub class Expr derives Annotation<Expr> {
         return self.poisoned
     }
 
-    fn get_type(self) -> unsafe *Type {
+    fn get_type(self) -> *Type? {
         return self.type_
     }
 
-    fn set_type(self, t: unsafe *Type) {
+    fn set_type(self, t: *Type) {
         self.type_ = t
     }
 
@@ -301,7 +301,7 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
     /// syntax node's `flags` say what was WRITTEN; the canonical says what
     /// it MEANS. Uniquing and instantiation caches key on the canonical, so
     /// `W<const i32>` and `W<i32>` are two instances, as in C++.
-    pub var canonical:     unsafe *Type                 = &null // for types that are qualified by another type, e.g. associated types like T::Item or pointer types like *T
+    pub var canonical:     *Type?                       = null // for types that are qualified by another type, e.g. associated types like T::Item or pointer types like *T
     pub var kind:          TypeKind                     = TypeKind::RecoveryType
     pub var range:         SourceRange                  = SourceRange::invalid()
     pub var recovery_kind: TypeKind                     = TypeKind::RecoveryType
@@ -351,7 +351,7 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
         return self.kind
     }
 
-    fn get_canonical_type(self) -> unsafe *Type {
+    fn get_canonical_type(self) -> *Type? {
         return self.canonical
     }
 
@@ -391,7 +391,7 @@ pub class AstPattern derives Annotation<AstPattern> {
 
     /// The type this pattern matches. Written by pattern checking (the vars
     /// a pattern binds take their types from here); null until then.
-    pub var type_: unsafe *Type = &null
+    pub var type_: *Type? = null
 
     /// What a constructor-shaped pattern names: the EnumVariantDecl, the
     /// StructDecl / ClassDecl of a struct pattern, or the const / eval
@@ -420,11 +420,11 @@ pub class AstPattern derives Annotation<AstPattern> {
         return self.poisoned
     }
 
-    fn get_type(self) -> unsafe *Type {
+    fn get_type(self) -> *Type? {
         return self.type_
     }
 
-    fn set_type(self, t: unsafe *Type) {
+    fn set_type(self, t: *Type) {
         self.type_ = t
     }
 

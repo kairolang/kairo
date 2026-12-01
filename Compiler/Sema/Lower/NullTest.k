@@ -144,9 +144,9 @@ pub class NullTestLowering derives ASTWriter<NullTestLowering> {
             return n
         }
 
-        var        *operand? = self.dyn()->transform_expr(t.operand)
-        var unsafe *_bool    = self.sc->builtin(BuiltinKind::Bool)
-        var        args      = self.list_builder<*Expr>()
+        var *operand? = self.dyn()->transform_expr(t.operand)
+        var *_bool?   = self.sc->builtin(BuiltinKind::Bool)
+        var args      = self.list_builder<*Expr>()
         var *call = self.synth.member_call(
             n->range,
             unwrap!(operand),

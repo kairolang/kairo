@@ -145,7 +145,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             return out
         }
 
-        var unsafe *t = canon_unqual(n->type_)
+        var *t? = canon_unqual(n->type_)
         if !self.tu.is_tuple(t) {
             kairo::std::ice_fail(
                 "TupleLowering: a tuple literal whose type is not a Tuple record; TypeResolve canonicalizes every tuple to one",
@@ -182,8 +182,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             // check_convertible) is written as the conversion: a braced
             // initializer refuses a narrowing one (`int` into `double`). A
             // record element's conversion (`op as`) is OperatorLowering's.
-            var unsafe *et              = self.tu.tuple_elems(t)[i]
-            var        ev: unsafe *Type = &null
+            var *et        = self.tu.tuple_elems(t)[i]
+            var ev: *Type? = null
             if e->type_ != &null {
                 ev = canon_unqual(self.tu.as_value(e->type_))
             }
@@ -272,7 +272,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             return out
         }
 
-        var unsafe *t = canon_unqual(self.tu.as_value(n->value->type_))
+        var *t? = canon_unqual(self.tu.as_value(n->value->type_))
         if !self.tu.is_tuple(t) {
             kairo::std::ice_fail(
                 "TupleLowering: destructuring a value that is not a Tuple record; StmtTyping::_bind_list gate failure",
@@ -292,14 +292,14 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
         // of its own constness (a `*x` binder takes a field's address, and
         // `*i32` cannot point into a `const`); a prvalue is bound by value
         // and moved out of below.
-        var        by_ref = n->value->is_lvalue()
-        var unsafe *lt    = t
+        var by_ref = n->value->is_lvalue()
+        var *lt?   = t
         if by_ref {
-            var unsafe *rt = if (canon_has_const(n->value->type_)) => (self.sc->types->qualified(
-                                 t,
-                                 QUAL_CONST,
-                             ))
-                             else => t
+            var *rt? = if (canon_has_const(n->value->type_)) => (self.sc->types->qualified(
+                           t,
+                           QUAL_CONST,
+                       ))
+                       else => t
             lt = self.sc->types->cxx_lref(rt)
         }
 
@@ -361,7 +361,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
     /// An element of a by-value local nothing else reads: moved into its
     /// binder. A record only; a scalar or pointer copies as cheaply.
     priv fn _moved(self, place: *Expr) -> *Expr {
-        var unsafe *c = canon_unqual(place->type_)
+        var *c? = canon_unqual(place->type_)
         if !self.synth.is_class_value(c) {
             return place
         }

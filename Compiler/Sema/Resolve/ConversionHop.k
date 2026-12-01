@@ -72,14 +72,14 @@ pub class ConversionHop {
     /// The conversion to apply and its result for this receiver; null when
     /// none is a candidate the receiver may use, or when two are (`other`).
     pub var conv:   *FunctionDecl? = null
-    pub var target: unsafe *Type   = &null
+    pub var target: *Type?         = null
     /// The two conversions of an ambiguity, with their results.
     pub var other:        *FunctionDecl? = null
-    pub var other_target: unsafe *Type   = &null
+    pub var other_target: *Type?         = null
     /// A `self` conversion whose result has the member, which the const
     /// receiver asked about cannot use.
     pub var blocked:        *FunctionDecl? = null
-    pub var blocked_target: unsafe *Type   = &null
+    pub var blocked_target: *Type?         = null
     /// Some conversion's result has the member, whatever the receiver's
     /// constness: the question is worth asking again once it is known.
     pub var any: bool = false
@@ -102,7 +102,7 @@ pub class ConversionHop {
     /// constness of the object the member is read from.
     pub static fn find(sc:         *SemaContext,
                        ml:         *MemberLookup,
-                       ty:         unsafe *Type,
+                       ty:         *Type?,
                        recv_const: bool,
                        name:       DeclName) -> ConversionHop {
         var out = ConversionHop()
@@ -118,16 +118,16 @@ pub class ConversionHop {
         )
 
         var mut_ops:   [*FunctionDecl]
-        var mut_tys:   [unsafe *Type]
+        var mut_tys:   [*Type]
         var const_ops: [*FunctionDecl]
-        var const_tys: [unsafe *Type]
+        var const_tys: [*Type]
         for var i: usize = 0; i < ops.size(); ++i {
             var *f? = dyn_cast<FunctionDecl>(ops[i])
             if f == &null || f->is_poisoned() || !OperatorFacts::is_implicit_conv(f) {
                 continue
             }
 
-            var unsafe *to = ConversionHop::_result(sc, f, ty)
+            var *to? = ConversionHop::_result(sc, f, ty)
             if to == &null || to == ty {
                 continue
             }
@@ -170,7 +170,7 @@ pub class ConversionHop {
     }
 
     /// The first of `ops` is the answer; a second makes it an ambiguity.
-    priv fn _take(self, ops: *[*FunctionDecl], tys: *[unsafe *Type]) {
+    priv fn _take(self, ops: *[*FunctionDecl], tys: *[*Type]) {
         self.conv   = (*ops)[0]
         self.target = (*tys)[0]
         if ops->size() > 1 {
@@ -182,14 +182,14 @@ pub class ConversionHop {
     /// What `f` yields for a source of type `ty`, cv dropped: a member's
     /// result read through the instance's arguments (`-> View<T>` on a
     /// `Buf<i32>` is `View<i32>`). Null when the result is not known here.
-    priv static fn _result(sc: *SemaContext, f: *FunctionDecl, ty: unsafe *Type) -> unsafe *Type {
-        if f->return_type == &null || f->return_type->canonical == &null {
+    priv static fn _result(sc: *SemaContext, f: *FunctionDecl, ty: *Type) -> *Type? {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return &null
         }
 
-        var unsafe *rt = canon_unqual(f->return_type->canonical)
+        var *rt? = canon_unqual(unwrap!(f->return_type)->canonical)
         if decl_extension_of(f) != &null {
-            return if (rt->is_dependent()) => (&null) else => rt
+            return if (unwrap!(rt)->is_dependent()) => (&null) else => rt
         }
 
         var ded = Deduction(sc, &null)

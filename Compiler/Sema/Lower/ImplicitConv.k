@@ -51,6 +51,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
@@ -154,7 +155,10 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         }
 
         if mark->access_kind == ChainExpr::AccessKind::Arrow {
-            var unsafe *pt = dyn_cast<PointerType>(canon_unqual(recv->type_))
+            var *pt? = dyn_cast_if_present<PointerType>(
+                canon_unqual(recv->type_),
+            )
+
             if pt == &null {
                 kairo::std::ice_fail(
                     "ImplicitConvLowering: `->` into a member reached through a conversion on a non-pointer; ChainBinding admits the step for a pointer only",
@@ -164,8 +168,8 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             recv = self.synth.deref(recv->range, recv, pt->pointee)
         }
 
-        var unsafe *to        = mark->hop_type
-        var        c:  *Expr? = null
+        var *to?        = mark->hop_type
+        var c:   *Expr? = null
         if mark->hop_conv == &null {
             // A fixed array's member is its slice view's: the view over the
             // array's own storage, as `var s: [T;] = a` builds it.
@@ -222,13 +226,13 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
 
     /// `[T; N]` `recv` viewed as the slice `view`, a value over its
     /// storage (Conversion::array_views_as); EmitIR spells it.
-    priv fn _array_view(self, recv: *Expr, view: unsafe *Type) -> *Expr {
+    priv fn _array_view(self, recv: *Expr, view: *Type?) -> *Expr {
         var *c = ImplicitBoundaryCastExpr::create(
             self.ctx,
             recv->range,
             recv,
-            recv->type_,
-            view,
+            unwrap!(recv->type_),
+            unwrap!(view),
         )
 
         c->type_          = view
@@ -249,7 +253,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
         // node must not view it again.
         var av = self.sc->array_view_operands.find(key)
         if av != self.sc->array_view_operands.end() {
-            var unsafe *view = av->second
+            var *view = av->second
             self.sc->array_view_operands.erase(key)
             return self._array_view(out, view)
         }
@@ -268,7 +272,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        var unsafe *to = tt->second
+        var *to = tt->second
         var *c = TypeCastExpr::create(
             self.ctx,
             out->range,

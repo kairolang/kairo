@@ -69,7 +69,7 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
 /// range) of a complete `[T; N]`, known or generic extent, whose index no
 /// pass proved in range (SubscriptExpr::in_bounds). EmitPlan reads it to
 /// write the check's helper and EmitIR to spell the check, so the two agree.
-pub fn checked_array_index(n: *SubscriptExpr?) -> unsafe *FixedArrayType {
+pub fn checked_array_index(n: *SubscriptExpr?) -> *FixedArrayType? {
     if n == &null
         || n->in_bounds
         || n->resolved_op != &null
@@ -82,12 +82,12 @@ pub fn checked_array_index(n: *SubscriptExpr?) -> unsafe *FixedArrayType {
         return &null
     }
 
-    var unsafe *bt = n->base->type_->canonical
+    var *bt? = unwrap!(n->base->type_)->canonical
     if bt == &null {
         bt = n->base->type_
     }
 
-    var unsafe *a = dyn_cast<FixedArrayType>(canon_unqual(bt))
+    var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(bt))
     if a == &null || a->is_incomplete {
         return &null
     }

@@ -87,7 +87,7 @@ pub struct Binding {
     pub var is_explicit: bool ///< this element wrote its own var/const.
     pub var is_discard:  bool ///< `_` placeholder; name is null.
     pub var shorthand:   FlagSet<BindingShorthand, u8> ///< *, unsafe *, ? shorthands.
-    pub var type_:       unsafe *Type                  = &null ///< explicit `: T` ascription; null if none.
+    pub var type_:       *Type?                        = null ///< explicit `: T` ascription; null if none.
     pub var range:       SourceRange ///< span of this binding element.
 
     /// The DECLARATION this binder introduces (`for x in xs` declares `x`).
@@ -114,7 +114,7 @@ pub struct Binding {
 ///    `catch { }`                    -> bare catch-all, neither
 ///
 pub struct CatchArm {
-    pub var filter:  unsafe *Type     ///< panic-type filter; null for bare catch-all.
+    pub var filter:  *Type?           ///< panic-type filter; null for bare catch-all.
     pub var binding: *NamedIdentExpr? ///< bound error name; null if unbound.
     pub var body:    *CompoundStmt?
     pub var range:   SourceRange
@@ -1049,7 +1049,7 @@ pub class RangedForStmt derives Stmt {
     pub var ev_incl:   bool
     pub var iter_kind: IterKind        = IterKind::None
     pub var iter_op:   *Decl?          = null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
-    pub var iter_elem: unsafe *Type    = &null ///< the element type, canonical and unqualified.
+    pub var iter_elem: *Type?          = null ///< the element type, canonical and unqualified.
     pub var iter_inst: *InstanceEntry? = null ///< User: a generic `op in`'s instance (an extension's on `[T]`), as CallExpr::instance.
     /// User: the binder rule of the selected `op in`. Pointer and
     /// UnsafePointer leave iter_elem the yielded pointer type; the binders
@@ -1081,8 +1081,8 @@ pub class RangedForStmt derives Stmt {
     /// untyped. `inst_elem` is the other bound's own type when it has one
     /// (not an untyped literal), which the instance bound converts to; null
     /// when the instance bound's type is the loop variable's.
-    pub var inst_range: bool         = false
-    pub var inst_elem:  unsafe *Type = &null
+    pub var inst_range: bool   = false
+    pub var inst_elem:  *Type? = null
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1317,7 +1317,7 @@ pub class TryCatchStmt derives Stmt {
     /// The body's panic set (Compiler/Spec/Panic.md#try-and-arms): everything that reaches this
     /// `try` from its body, canonical. The arms discharge it; PanicLowering
     /// sizes the slot from it. One writer: PanicEffectChecking.
-    pub var reach: FrozenList<unsafe *Type>
+    pub var reach: FrozenList<*Type>
     /// PanicLowering's C++ `try` (Compiler/Spec/Panic.md#c-exception-arms, §4.5a H): every arm is a C++
     /// exception arm, its body the lowered `try` body. EmitIR writes it as
     /// `try { } catch (T& e) { }`; any other TryCatchStmt is PanicLowering's.

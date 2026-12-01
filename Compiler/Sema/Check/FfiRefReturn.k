@@ -72,6 +72,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -110,7 +111,7 @@ import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 
 /// `t` is a reference written `ffi::ref<...>` / `ffi::mref<...>`.
-pub fn is_ffi_ref_spelled(t: unsafe *Type) -> bool {
+pub fn is_ffi_ref_spelled(t: *Type?) -> bool {
     if t == &null {
         return false
     }
@@ -127,13 +128,13 @@ pub fn is_ffi_ref_spelled(t: unsafe *Type) -> bool {
 }
 
 /// `t`'s canonical is a C++ reference (`T&` / `T&&`).
-pub fn is_cxx_ref_canonical(t: unsafe *Type) -> bool {
-    var unsafe *c = canon_unqual(t)
+pub fn is_cxx_ref_canonical(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
     return c != &null && (isa<CXXLValueRefType>(c) || isa<CXXRValueRefType>(c))
 }
 
 /// The written referee of an `ffi::ref` / `ffi::mref` node.
-fn ffi_ref_referee(t: unsafe *Type) -> unsafe *Type {
+fn ffi_ref_referee(t: *Type) -> *Type {
     if isa<CXXLValueRefType>(t) {
         return cast<CXXLValueRefType>(t)->referee
     }
@@ -146,7 +147,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     priv var _tu: TypeUtil
     /// The return types judged as such by visit_function_decl; visit_type
     /// reports every other written `ffi::ref`.
-    priv var _returns: [unsafe *Type]
+    priv var _returns: [*Type]
 
     fn FfiRefReturnCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -165,7 +166,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
     /// # positions
 
-    fn visit_type(self, t: unsafe *Type) -> bool {
+    fn visit_type(self, t: *Type) -> bool {
         if !is_ffi_ref_spelled(t) {
             return true
         }
@@ -197,14 +198,16 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return true
         }
 
-        var unsafe *rt = n->return_type
+        var *rt? = n->return_type
         if !is_ffi_ref_spelled(rt) {
             return true
         }
 
         // Recorded first: a function poisoned by an earlier error still
         // walks its return type, which is not a misplaced one.
-        self._returns.push(rt)
+        var rt_ = unwrap!(rt)
+
+        self._returns.push(rt_)
         if n->is_poisoned() {
             return true
         }
@@ -217,17 +220,17 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         var nm = self._tu.decl_name(unsafe (n as *Decl))
         var b = self.sc->diag->report(
             DiagID::SC293E,
-            rt->range.start,
+            rt_->range.start,
             f"'{nm}' cannot return 'ffi::ref' / 'ffi::mref': {why}",
         )
 
         b.first(
-            rt->range,
+            rt_->range,
             "only a definition of a C++-declared function or an override of a C++ virtual returns a reference",
         )
 
         b.emit()
-        self._degrade(rt)
+        self._degrade(rt_)
         return true
     }
 
@@ -282,17 +285,17 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
     /// Reported: the node reads as its referee from here on.
     /// Through every reference: `ffi::ref<ffi::ref<T>>` reads as `T`.
-    priv fn _degrade(self, t: unsafe *Type) {
-        var unsafe *r = ffi_ref_referee(t)
+    priv fn _degrade(self, t: *Type) {
+        var *r = ffi_ref_referee(t)
         if r == &null || r->canonical == &null {
             return
         }
 
-        var unsafe *c = r->canonical
+        var *c? = r->canonical
         while is_cxx_ref_canonical(c) {
-            var unsafe *u = canon_unqual(c)
-            c = if (isa<CXXLValueRefType>(u)) => (cast<CXXLValueRefType>(u)->referee)
-                else => cast<CXXRValueRefType>(u)->referee
+            var *u? = canon_unqual(c)
+            c = if (isa_and_present<CXXLValueRefType>(u)) => (cast<CXXLValueRefType>(unwrap!(u))->referee)
+                else => cast<CXXRValueRefType>(unwrap!(u))->referee
         }
 
         t->canonical = c
@@ -343,19 +346,19 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// in C++ when the override's record derives from the virtual's (and is
     /// complete, and the base accessible and unambiguous): clang judges that
     /// pair, not this check. Top-level qualifiers are ignored on both sides.
-    priv fn _plain_return_agrees(self, mc: unsafe *Type, bc: unsafe *Type) -> bool {
+    priv fn _plain_return_agrees(self, mc: *Type?, bc: *Type?) -> bool {
         if mc == &null {
             return self._tu.is_void(bc) // no `->`: the override returns void.
         }
 
-        var unsafe *mu = canon_unqual(mc)
-        var unsafe *bu = canon_unqual(bc)
+        var *mu? = canon_unqual(mc)
+        var *bu? = canon_unqual(bc)
         if mu == bu || mu == &null || bu == &null || mu->is_dependent() {
             return true
         }
 
-        var unsafe *mp = self._tu.pointee(mu)
-        var unsafe *bp = self._tu.pointee(bu)
+        var *mp? = self._tu.pointee(mu)
+        var *bp? = self._tu.pointee(bu)
         if mp != &null
             && bp != &null
             && self._tu.record_decl(mp) != &null
@@ -367,18 +370,18 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     }
 
     priv fn _check_override_return(self, m: *FunctionDecl, base: *FunctionDecl) {
-        if base->return_type == &null || base->return_type->canonical == &null {
+        if base->return_type == &null || unwrap!(base->return_type)->canonical == &null {
             return
         }
 
-        var unsafe *bc = base->return_type->canonical
-        if bc->is_dependent() {
+        var *bc? = unwrap!(base->return_type)->canonical
+        if unwrap!(bc)->is_dependent() {
             return // a C++ template base: clang judges each instance.
         }
 
-        var mc: unsafe *Type = &null
+        var mc: *Type? = null
         if m->return_type != &null {
-            mc = m->return_type->canonical
+            mc = unwrap!(m->return_type)->canonical
             if mc == &null {
                 return // diagnosed by T.
             }
@@ -403,11 +406,11 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         var nm   = self._tu.decl_name(unsafe (m as *Decl))
         var want = self._tu.return_fix(m->return_type, bc)
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
-        if m->return_type != &null && m->return_type->range.is_valid() {
-            have = self.sc->ctx->get_spelling(m->return_type->range)
+        if m->return_type != &null && unwrap!(m->return_type)->range.is_valid() {
+            have = self.sc->ctx->get_spelling(unwrap!(m->return_type)->range)
         }
 
-        var at = if (m->return_type != &null) => (m->return_type->range) else => m->name.range
+        var at = if (m->return_type != &null) => (unwrap!(m->return_type)->range) else => m->name.range
         var b = self.sc->diag->report(
             DiagID::SC294E,
             at.start,
@@ -427,7 +430,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         b.emit()
         // Judged here; visit_type must not report it a second time when the
         // method's own traversal reaches it (a poisoned method is skipped).
-        self._returns.push(m->return_type)
+        self._returns.push(unwrap!(m->return_type))
         m->poison()
     }
 
@@ -438,18 +441,18 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     priv fn _return_fixit(self,
                           b:          *DiagBuilder,
                           m:          *FunctionDecl,
-                          bc:         unsafe *Type,
+                          bc:         *Type?,
                           const want: string,
                           const why:  string) {
-        var bvoid = bc == &null || self._tu.is_void(bc)
-        var written = m->return_type != &null && m->return_type->range.is_valid()
+        var bvoid   = bc == &null || self._tu.is_void(bc)
+        var written = m->return_type != &null && unwrap!(m->return_type)->range.is_valid()
         var after = if (m->panic_range.is_valid()) => (m->panic_range) else => m->params_end
         if written && bvoid {
             if after.is_valid() {
                 b->remove(
                     SourceRange::from_bounds(
                         after.end,
-                        m->return_type->range.end,
+                        unwrap!(m->return_type)->range.end,
                     ),
                     f"return nothing, {why}",
                 )
@@ -459,7 +462,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         }
 
         if written {
-            b->fix(m->return_type->range, want, f"return '{want}', {why}")
+            b->fix(unwrap!(m->return_type)->range, want, f"return '{want}', {why}")
             return
         }
 
@@ -489,29 +492,29 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// `-> i32`, `-> D` over `-> B`), a pointer to an unrelated record, a
     /// nullable pointer of a derived record (`*D?` over `*B?`: `Null<D*>`
     /// is not covariant), a value over `void` and the reverse.
-    priv fn _kairo_return_agrees(self, mc: unsafe *Type, bc: unsafe *Type) -> bool {
+    priv fn _kairo_return_agrees(self, mc: *Type?, bc: *Type?) -> bool {
         var mvoid = mc == &null || self._tu.is_void(mc)
         var bvoid = bc == &null || self._tu.is_void(bc)
         if mvoid || bvoid {
             return mvoid == bvoid
         }
 
-        var unsafe *mu = canon_unqual(mc)
-        var unsafe *bu = canon_unqual(bc)
-        if mu == bu || mu->is_dependent() || bu->is_dependent() {
+        var *mu? = canon_unqual(mc)
+        var *bu? = canon_unqual(bc)
+        if mu == bu || unwrap!(mu)->is_dependent() || unwrap!(bu)->is_dependent() {
             return true
         }
 
-        var unsafe *mp = self._tu.pointee(mu)
-        var unsafe *bp = self._tu.pointee(bu)
+        var *mp? = self._tu.pointee(mu)
+        var *bp? = self._tu.pointee(bu)
         if mp == &null || bp == &null {
             return false
         }
 
-        var        mq   = canon_quals(mp)
-        var        bq   = canon_quals(bp)
-        var unsafe *mpu = canon_unqual(mp)
-        var unsafe *bpu = canon_unqual(bp)
+        var mq    = canon_quals(mp)
+        var bq    = canon_quals(bp)
+        var *mpu? = canon_unqual(mp)
+        var *bpu? = canon_unqual(bp)
         if self._tu.record_decl(mpu) == &null || self._tu.record_decl(bpu) == &null {
             return mpu == bpu && mq == bq
         }
@@ -529,17 +532,17 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         // `base` has `m`'s `self` constness: the base walk compares it
         // (overridden_at), since a `const self` beside a plain-`self`
         // virtual is another method (classes-inheritance.mdx).
-        var bc: unsafe *Type = &null
+        var bc: *Type? = null
         if base->return_type != &null {
-            bc = base->return_type->canonical
+            bc = unwrap!(base->return_type)->canonical
             if bc == &null || bc->is_dependent() {
                 return // unresolved (T reported it), or decided per instance.
             }
         }
 
-        var mc: unsafe *Type = &null
+        var mc: *Type? = null
         if m->return_type != &null {
-            mc = m->return_type->canonical
+            mc = unwrap!(m->return_type)->canonical
             if mc == &null || mc->is_dependent() {
                 return
             }
@@ -552,11 +555,11 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         var nm   = self._tu.decl_name(unsafe (m as *Decl))
         var want = if (bc != &null) => (self._tu.return_str(bc)) else => "void"
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
-        if m->return_type != &null && m->return_type->range.is_valid() {
-            have = self.sc->ctx->get_spelling(m->return_type->range)
+        if m->return_type != &null && unwrap!(m->return_type)->range.is_valid() {
+            have = self.sc->ctx->get_spelling(unwrap!(m->return_type)->range)
         }
 
-        var at = if (m->return_type != &null) => (m->return_type->range) else => m->name.range
+        var at = if (m->return_type != &null) => (unwrap!(m->return_type)->range) else => m->name.range
         var b = self.sc->diag->report(
             DiagID::SC297E,
             at.start,
@@ -570,7 +573,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
         self._return_fixit(&b, m, bc, want, "as the overridden method does")
 
-        var bat = if (base->return_type != &null) => (base->return_type->range)
+        var bat = if (base->return_type != &null) => (unwrap!(base->return_type)->range)
                   else => base->name.range
         b.note(
             DiagCode(DiagID::SC297N),
@@ -642,8 +645,8 @@ pub fn ref_return_local_root(e: *Expr?) -> *Decl? {
 
 /// `t` (an expression's type) is a pointer or a reference: what is
 /// reached through it is not part of the object that holds it.
-fn reaches_out(t: unsafe *Type) -> bool {
-    var unsafe *c = canon_unqual(t)
+fn reaches_out(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
     return c != &null
         && (isa<PointerType>(c) || isa<CXXLValueRefType>(c) || isa<CXXRValueRefType>(c))
 }
@@ -680,12 +683,12 @@ fn local_storage(d: *Decl?) -> *Decl? {
 pub fn check_ref_return_value(sc:       *SemaContext,
                               n:        *ReturnStmt?,
                               fd:       *FunctionDecl?,
-                              declared: unsafe *Type) {
+                              declared: *Type?) {
     if n == &null || n->value == &null || fd == &null || (!is_ffi_ref_spelled(fd->return_type)) {
         return
     }
 
-    var unsafe *dc = canon_unqual(declared)
+    var *dc? = canon_unqual(declared)
     if dc == &null || (!is_cxx_ref_canonical(dc)) {
         return // rejected by FfiRefReturnCheck, read as its referee.
     }

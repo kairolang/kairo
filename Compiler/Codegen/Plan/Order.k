@@ -314,7 +314,7 @@ extend EmitPlan {
             var computed = false
             var *ia      = &unwrap!(t3[i].inst)->args
             for var k: usize = 0; k < ia->size(); ++k {
-                var unsafe *v = dyn_cast<TypeExpr>((*ia)[k])
+                var *v? = dyn_cast<TypeExpr>((*ia)[k])
                 if v != &null && v->is_value && !v->is_exact() {
                     computed = true
                     break
@@ -652,32 +652,32 @@ extend EmitPlan {
     /// depth; with `by_template`, when an argument is an instance of
     /// `part`'s template (`Gen<i32>` for a generic row's `Gen<T>`).
     priv fn _type_names_arg(self,
-                            whole:       unsafe *Type,
-                            part:        unsafe *Type,
+                            whole:       *Type?,
+                            part:        *Type?,
                             by_template: bool,
                             depth:       u32) -> bool {
         if whole == &null || part == &null || depth > 32 {
             return false
         }
 
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(whole))
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(whole))
         if r == &null {
             return false
         }
 
-        var unsafe *pr = dyn_cast<RecordType>(canon_unqual(part))
+        var *pr? = dyn_cast_if_present<RecordType>(canon_unqual(part))
         for var i: usize = 0; i < r->args.size(); ++i {
-            var unsafe *a = r->args[i]
+            var *a = r->args[i]
             if a == &null {
                 continue
             }
 
-            var unsafe *c = canon_unqual(a)
+            var *c? = canon_unqual(a)
             if c == part {
                 return true
             }
 
-            var unsafe *ar = dyn_cast<RecordType>(c)
+            var *ar? = dyn_cast_if_present<RecordType>(c)
             if by_template
                 && ar != &null
                 && pr != &null
@@ -789,16 +789,16 @@ extend EmitPlan {
             if gp == &null
                 || !gp->is_const_param
                 || gp->value_type == &null
-                || gp->value_type->canonical == &null {
+                || unwrap!(gp->value_type)->canonical == &null {
                 continue
             }
 
-            var unsafe *c = canon_unqual(gp->value_type->canonical)
-            if !isa<RecordType>(c) {
+            var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
+            if !isa_and_present<RecordType>(c) {
                 continue
             }
 
-            var *key? = Speller::rep(cast<RecordType>(c)->decl)
+            var *key? = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
 
             row.direct.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
         }

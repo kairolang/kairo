@@ -46,6 +46,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::GenericParamDecl
 import AST::Node::Types::{
@@ -178,20 +179,20 @@ pub class GenericArgs {
     priv fn _kind_fits(self,
                        primary: *Decl?,
                        gp:      *GenericParamDecl?,
-                       cty:     unsafe *Type,
+                       cty:     *Type,
                        a:       unsafe *ChainType::GenericArg) -> bool {
         if gp == &null {
             return true
         }
 
-        var unsafe *c       = canon_unqual(cty)
-        var        is_value = false
-        if isa<TypeExpr>(c) {
-            is_value = cast<TypeExpr>(c)->is_value
-        } else if isa<GenericParamType>(c) {
-            var unsafe *g = cast<GenericParamType>(c)
-            var        ps = decl_generic_params(g->owner)
-            var        ix = (g->param_index as usize)
+        var *c?      = canon_unqual(cty)
+        var is_value = false
+        if isa_and_present<TypeExpr>(c) {
+            is_value = cast<TypeExpr>(unwrap!(c))->is_value
+        } else if isa_and_present<GenericParamType>(c) {
+            var *g = cast<GenericParamType>(unwrap!(c))
+            var ps = decl_generic_params(g->owner)
+            var ix = (g->param_index as usize)
             if g->owner != &null && ix < ps.size() && ps[ix] != &null {
                 is_value = ps[ix]->is_const_param
             }
@@ -229,11 +230,11 @@ pub class GenericArgs {
                gps:      FrozenList<*GenericParamDecl>,
                gargs:    FrozenList<ChainType::GenericArg>,
                stand_in: bool,
-               out:      *[unsafe *Type]) -> bool {
-        var total                      = gps.size()
-        var slots:      [unsafe *Type]
+               out:      *[*Type]) -> bool {
+        var total                = gps.size()
+        var slots:      [*Type?]
         var filled:     [u8]
-        var pack_index: usize          = usize::MAX
+        var pack_index: usize    = usize::MAX
         for var i: usize = 0; i < total; ++i {
             slots.push(&null)
             filled.push(0)
@@ -242,7 +243,7 @@ pub class GenericArgs {
             }
         }
 
-        var pack_args: [unsafe *Type]
+        var pack_args: [*Type?]
 
         var pos: usize = 0
         for var i: usize = 0; i < gargs.size(); ++i {
@@ -295,7 +296,7 @@ pub class GenericArgs {
                 target = pos
             }
 
-            var cty: unsafe *Type = &null
+            var cty: *Type? = null
             if a->ty != &null {
                 cty = a->ty->canonical
             }
@@ -320,7 +321,7 @@ pub class GenericArgs {
             }
 
             if a->name != &null {
-                slots[target]  = cty
+                slots[target]  = unwrap!(cty)
                 filled[target] = 1
                 continue
             }
@@ -330,7 +331,7 @@ pub class GenericArgs {
                 continue
             }
 
-            slots[target]  = cty
+            slots[target]  = unwrap!(cty)
             filled[target] = 1
             pos += 1
         }
@@ -350,7 +351,7 @@ pub class GenericArgs {
                         return false
                     }
 
-                    out->push(pack_args[k])
+                    out->push(unwrap!(pack_args[k]))
                 }
 
                 continue
@@ -361,7 +362,7 @@ pub class GenericArgs {
                     return false
                 }
 
-                var unsafe *dc = gp->default_type->canonical
+                var *dc? = unwrap!(gp->default_type)->canonical
                 // A default naming the primary's own params (`class A =
                 // allocator<T>`, `<K, V = K>`) is dependent on THEM. Every
                 // param before this one is already placed, so substitute
@@ -381,7 +382,7 @@ pub class GenericArgs {
                         ded.bind(rep, j as u32, (*out)[j])
                     }
 
-                    var unsafe *sub = ded.substitute(dc)
+                    var *sub? = ded.substitute(dc)
                     if sub != &null && (!foreign || !sub->is_dependent()) {
                         dc = sub
                     } else {
@@ -390,7 +391,7 @@ pub class GenericArgs {
                 }
 
                 if dc == &null {
-                    if gp->default_type->is_poisoned() {
+                    if unwrap!(gp->default_type)->is_poisoned() {
                         return false
                     }
 
@@ -399,7 +400,7 @@ pub class GenericArgs {
                     // param itself, instantiation-dependent.
                     self.inst_dependent = true
                     out->push(
-                        self.sc->types->generic_param(primary, gp->index, false),
+                        unwrap!(self.sc->types->generic_param(primary, gp->index, false)),
                     )
 
                     continue
@@ -413,7 +414,7 @@ pub class GenericArgs {
                 return false
             }
 
-            out->push(slots[i])
+            out->push(unwrap!(slots[i]))
         }
 
         return true
@@ -427,7 +428,7 @@ pub class GenericArgs {
     /// Null when the registry refuses the instance.
     static fn instance(sc:      *SemaContext,
                        primary: *Decl?,
-                       args:    unsafe *[unsafe *Type]) -> *InstanceEntry? {
+                       args:    unsafe *[*Type]) -> *InstanceEntry? {
         return sc->instances->instance_for(
             primary,
             args,

@@ -95,13 +95,13 @@ import Token::TokenText::TokenText
 extend IndexWalker {
     /// The declaration a written type names: a path's last segment, or the
     /// record behind a canonical type.
-    fn decl_of_type_(self, t: unsafe *Type) -> *Decl? {
+    fn decl_of_type_(self, t: *Type?) -> *Decl? {
         if t == &null {
             return &null
         }
 
         if isa<Types::ChainType>(t) {
-            var unsafe *c = cast<Types::ChainType>(t)
+            var *c = cast<Types::ChainType>(t)
             if c->segments.size() > 0 {
                 var unsafe *last = c->segments.get(c->segments.size() - 1)
                 if last->resolved_decl != &null {
@@ -113,7 +113,7 @@ extend IndexWalker {
         return self.type_decl_(t, 0)
     }
 
-    fn base_edge_(self, d: *Decl, base: unsafe *Type, inherited: *[*Decl]) {
+    fn base_edge_(self, d: *Decl, base: *Type, inherited: *[*Decl]) {
         var *bd? = self.decl_of_type_(base)
         if bd == &null {
             return

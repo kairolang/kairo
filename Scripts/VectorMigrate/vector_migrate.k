@@ -138,6 +138,7 @@ import AST::Node::Casting::{
     cast,
     cast_present,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -225,7 +226,7 @@ import std::io
 
 /// The canonical node of `t`: its own, or the one its last segment
 /// resolved to; `t` when it has neither.
-fn canon(t: unsafe *Type) -> unsafe *Type {
+fn canon(t: *Type?) -> *Type? {
     if t == &null {
         return t
     }
@@ -234,9 +235,9 @@ fn canon(t: unsafe *Type) -> unsafe *Type {
         return t->canonical
     }
 
-    var unsafe *ct = dyn_cast<ChainType>(t)
+    var *ct? = dyn_cast_if_present<ChainType>(t)
     if ct != &null && ct->segments.size() > 0 {
-        var unsafe *r = ct->segments.get(ct->segments.size() - 1)->resolved_type
+        var *r? = ct->segments.get(ct->segments.size() - 1)->resolved_type
         if r != &null && r->canonical != &null {
             return r->canonical
         }
@@ -251,31 +252,31 @@ fn canon(t: unsafe *Type) -> unsafe *Type {
 
 /// `t` through qualifiers and C++ references, and through pointers when
 /// `ptrs`.
-fn peel(t: unsafe *Type, ptrs: bool) -> unsafe *Type {
-    var unsafe *x    = canon(t)
-    var        guard = 0
+fn peel(t: *Type?, ptrs: bool) -> *Type? {
+    var *x?   = canon(t)
+    var guard = 0
     while x != &null && guard < 32 {
         ++guard
-        var unsafe *qt = dyn_cast<QualifiedType>(x)
+        var *qt? = dyn_cast_if_present<QualifiedType>(x)
         if qt != &null {
             x = canon(qt->inner)
             continue
         }
 
-        var unsafe *lr = dyn_cast<CXXLValueRefType>(x)
+        var *lr? = dyn_cast_if_present<CXXLValueRefType>(x)
         if lr != &null {
             x = canon(lr->referee)
             continue
         }
 
-        var unsafe *rr = dyn_cast<CXXRValueRefType>(x)
+        var *rr? = dyn_cast_if_present<CXXRValueRefType>(x)
         if rr != &null {
             x = canon(rr->referee)
             continue
         }
 
         if ptrs {
-            var unsafe *pt = dyn_cast<PointerType>(x)
+            var *pt? = dyn_cast_if_present<PointerType>(x)
             if pt != &null {
                 x = canon(pt->pointee)
                 continue
@@ -289,8 +290,8 @@ fn peel(t: unsafe *Type, ptrs: bool) -> unsafe *Type {
 }
 
 /// The record `t` is, or null.
-fn record_of(t: unsafe *Type, ptrs: bool) -> unsafe *RecordType {
-    var unsafe *x = peel(t, ptrs)
+fn record_of(t: *Type?, ptrs: bool) -> *RecordType? {
+    var *x? = peel(t, ptrs)
     if x == &null {
         return &null
     }
@@ -298,7 +299,7 @@ fn record_of(t: unsafe *Type, ptrs: bool) -> unsafe *RecordType {
     return dyn_cast<RecordType>(x)
 }
 
-fn is_std_vector(rt: unsafe *RecordType) -> bool {
+fn is_std_vector(rt: *RecordType?) -> bool {
     return rt != &null
         && rt->decl != &null
         && decl_is_imported(rt->decl)
@@ -307,8 +308,8 @@ fn is_std_vector(rt: unsafe *RecordType) -> bool {
 
 /// The `std::vector` `t` is, by value or (with `ptrs`) behind pointers;
 /// null for any other type.
-fn vector_of(t: unsafe *Type, ptrs: bool) -> unsafe *RecordType {
-    var unsafe *rt = record_of(t, ptrs)
+fn vector_of(t: *Type?, ptrs: bool) -> *RecordType? {
+    var *rt? = record_of(t, ptrs)
     if is_std_vector(rt) {
         return rt
     }
@@ -318,17 +319,17 @@ fn vector_of(t: unsafe *Type, ptrs: bool) -> unsafe *RecordType {
 
 /// True when `t` holds a `std::vector` by value, behind a pointer, or as
 /// an argument of another type.
-fn mentions(t: unsafe *Type, depth: u32) -> bool {
+fn mentions(t: *Type?, depth: u32) -> bool {
     if t == &null || depth > 16 {
         return false
     }
 
-    var unsafe *x = peel(t, true)
+    var *x? = peel(t, true)
     if x == &null {
         return false
     }
 
-    var unsafe *rt = dyn_cast<RecordType>(x)
+    var *rt? = dyn_cast_if_present<RecordType>(x)
     if rt != &null {
         if is_std_vector(rt) {
             return true
@@ -343,12 +344,12 @@ fn mentions(t: unsafe *Type, depth: u32) -> bool {
         return false
     }
 
-    var unsafe *nt = dyn_cast<NullableType>(x)
+    var *nt? = dyn_cast_if_present<NullableType>(x)
     if nt != &null {
         return mentions(nt->inner, depth + 1)
     }
 
-    var unsafe *tt = dyn_cast<TupleType>(x)
+    var *tt? = dyn_cast_if_present<TupleType>(x)
     if tt != &null {
         for var i: usize = 0; i < tt->elements.size(); ++i {
             if mentions(*tt->elements.get(i), depth + 1) {
@@ -359,22 +360,22 @@ fn mentions(t: unsafe *Type, depth: u32) -> bool {
         return false
     }
 
-    var unsafe *fa = dyn_cast<FixedArrayType>(x)
+    var *fa? = dyn_cast_if_present<FixedArrayType>(x)
     if fa != &null {
         return mentions(fa->element, depth + 1)
     }
 
-    var unsafe *vt = dyn_cast<VectorType>(x)
+    var *vt? = dyn_cast_if_present<VectorType>(x)
     if vt != &null {
         return mentions(vt->element, depth + 1)
     }
 
-    var unsafe *st = dyn_cast<SetType>(x)
+    var *st? = dyn_cast_if_present<SetType>(x)
     if st != &null {
         return mentions(st->element, depth + 1)
     }
 
-    var unsafe *mt = dyn_cast<MapType>(x)
+    var *mt? = dyn_cast_if_present<MapType>(x)
     if mt != &null {
         return mentions(mt->key, depth + 1) || mentions(mt->value, depth + 1)
     }
@@ -401,12 +402,12 @@ fn is_range_name(const n: string) -> bool {
         || n == "iterator_range"
 }
 
-fn holds_view(t: unsafe *Type, depth: u32) -> bool {
+fn holds_view(t: *Type?, depth: u32) -> bool {
     if t == &null || depth > 16 {
         return false
     }
 
-    var unsafe *rt = record_of(t, false)
+    var *rt? = record_of(t, false)
     if rt == &null || rt->decl == &null {
         return false
     }
@@ -436,12 +437,12 @@ fn index_class(e: *Expr?) -> string {
         return "u"
     }
 
-    var unsafe *t = peel(e->type_, false)
+    var *t? = peel(e->type_, false)
     if t == &null {
         return "o"
     }
 
-    var unsafe *bt = dyn_cast<BuiltinType>(t)
+    var *bt? = dyn_cast_if_present<BuiltinType>(t)
     if bt == &null {
         return "o"
     }
@@ -469,7 +470,7 @@ fn loc_row(ctx: *ASTContext, loc: SourceLocation) -> string {
 /// True when `d` is C++'s: imported from a header, or a declaration the
 /// front end made for one (an instance of a C++ template), whose range is
 /// in a file that is not Kairo source.
-fn is_foreign(ctx: *ASTContext, d: unsafe *Decl) -> bool {
+fn is_foreign(ctx: *ASTContext, d: *Decl?) -> bool {
     if d == &null {
         return false
     }
@@ -484,7 +485,7 @@ fn is_foreign(ctx: *ASTContext, d: unsafe *Decl) -> bool {
 /// True when `d` is the library's `move` (`std::move(v)`: `v` itself,
 /// handed on), told from a function of that name in the walked tree by
 /// the file that declares it.
-fn is_builtin_move(ctx: *ASTContext, d: unsafe *Decl) -> bool {
+fn is_builtin_move(ctx: *ASTContext, d: *Decl?) -> bool {
     if d == &null || !d->range.is_valid() || decl_name(d) != "move" {
         return false
     }
@@ -494,9 +495,19 @@ fn is_builtin_move(ctx: *ASTContext, d: unsafe *Decl) -> bool {
     )
 }
 
+/// The address of `d` as a key word; 0 for null, as the raw pointer's word was.
+fn decl_word(d: *Decl?) -> u64 {
+    if d? {
+        var p: *Decl = d
+        return unsafe (p as unsafe *Decl) as usize as u64
+    }
+
+    return 0
+}
+
 /// The key a declaration is known by in every run: its file and the byte
 /// offset it starts at. "" for a declaration with no source range.
-fn key_of(ctx: *ASTContext, d: unsafe *Decl) -> string {
+fn key_of(ctx: *ASTContext, d: *Decl?) -> string {
     if d == &null || !d->range.is_valid() {
         return ""
     }
@@ -621,7 +632,7 @@ fn is_null_literal(e: *Expr?) -> bool {
 /// `Base::m(self, a)`: a method called with its receiver written as the
 /// first argument (an explicit base call), so argument i is parameter i,
 /// and `self` goes by reference, not by value.
-fn explicit_self(c: *CallExpr, fd: unsafe *FunctionDecl) -> bool {
+fn explicit_self(c: *CallExpr, fd: *FunctionDecl) -> bool {
     if c->args.size() == 0
         || c->args.size() != fd->params.size()
         || !(*fd->params.get(0))->is_self {
@@ -638,7 +649,7 @@ fn explicit_self(c: *CallExpr, fd: unsafe *FunctionDecl) -> bool {
         return false
     }
 
-    var unsafe *pd = dyn_cast<ParamDecl>(ni->resolved_decl)
+    var *pd? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
     return pd != &null && pd->is_self
 }
 
@@ -810,12 +821,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// The file's `ffi` imports: where one can be added, and their headers.
     pub fn scan_imports(self, tu: *TranslationUnit) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe *d = *tu->imports.at(i)
+            var *d = *tu->imports.at(i)
             if d == &null || !isa<ImportDecl>(d) {
                 continue
             }
 
-            var unsafe *im = cast<ImportDecl>(d)
+            var *im = cast<ImportDecl>(d)
             if !im->header.range.is_valid()
                 || !im->range.is_valid()
                 || !self.here(im->range.start) {
@@ -882,8 +893,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             ++guard
             var *ni? = dyn_cast<NamedIdentExpr>(x)
             if ni != &null {
-                return ni->resolved_decl != &null
-                    && (ni->resolved_decl as usize as u64) in self.const_refs
+                return ni->resolved_decl != &null && decl_word(ni->resolved_decl) in self.const_refs
             }
 
             var *sub? = dyn_cast<SubscriptExpr>(x)
@@ -901,7 +911,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 var unsafe *st = ch->steps.get(i)
                 if st->resolved_decl == &null
-                    || !isa<FieldDecl>(st->resolved_decl)
+                    || !isa_and_present<FieldDecl>(st->resolved_decl)
                     || (i > 0 && st->access_kind != ChainExpr::AccessKind::Dot) {
                     return false
                 }
@@ -914,7 +924,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     /// A read of the local or parameter `d` at `at`, through `field`.
-    priv fn note_read(self, d: unsafe *Decl, at: SourceLocation, const field: string) {
+    priv fn note_read(self, d: *Decl, at: SourceLocation, const field: string) {
         if !self.here(at) {
             return
         }
@@ -979,7 +989,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         self.rows.push(row)
     }
 
-    priv fn ask_fn(self, d: unsafe *Decl, at: SourceLocation, const why: string) {
+    priv fn ask_fn(self, d: *Decl?, at: SourceLocation, const why: string) {
         var k = key_of(self.wctx, d)
         if k.size() == 0 || is_foreign(self.wctx, d) {
             return
@@ -1059,7 +1069,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 var unsafe *st = ch->steps.get(i)
                 if st->access_kind != ChainExpr::AccessKind::Dot
                     || st->resolved_decl == &null
-                    || !isa<FieldDecl>(st->resolved_decl) {
+                    || !isa_and_present<FieldDecl>(st->resolved_decl) {
                     return origin(O_NONE, "")
                 }
             }
@@ -1087,7 +1097,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// A Kairo record is built in an arena (`family`: plain, cleanup), in
     /// place (`placed`) or by value (`value`).
-    priv fn made_row(self, rt: unsafe *RecordType, const family: string, at: SourceLocation) {
+    priv fn made_row(self, rt: *RecordType?, const family: string, at: SourceLocation) {
         if rt == &null || rt->decl == &null || decl_is_imported(rt->decl) {
             return
         }
@@ -1112,10 +1122,10 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// True when the record `elem` is declared inside a class that also
     /// holds the declaration `field`, directly or through a nested record.
-    priv fn nested_beside(self, elem: unsafe *Decl, field: unsafe *Decl) -> bool {
-        var        around: {u64}
-        var unsafe *x            = field
-        var        guard         = 0
+    priv fn nested_beside(self, elem: *Decl?, field: *Decl) -> bool {
+        var around: {u64}
+        var *x            = field
+        var guard         = 0
         while x != &null && guard < 16 {
             var *dc? = x->lexical_dc
             if dc == &null {
@@ -1123,13 +1133,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             ++guard
-            x = dc->owner_decl()
+            x = unwrap!(dc->owner_decl())
             if x != &null {
                 around.insert(x as usize as u64)
             }
         }
 
-        x     = elem
+        x     = unwrap!(elem)
         guard = 0
         while x != &null && guard < 16 {
             var *dc? = x->lexical_dc
@@ -1138,7 +1148,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             ++guard
-            x = dc->owner_decl()
+            x = unwrap!(dc->owner_decl())
             if x != &null
                 && (isa<ClassDecl>(x) || isa<StructDecl>(x))
                 && (x as usize as u64) in around {
@@ -1216,7 +1226,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // what grows through it is the element, not the vector it is in.
         var own: string = ""
         if n->type_ != &null && mentions(n->type_, 0) {
-            own = key_of(self.wctx, unsafe (n as unsafe *Decl))
+            own = key_of(self.wctx, unsafe (n as *Decl))
         }
 
         self.rows.push(
@@ -1229,7 +1239,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// Kairo vector moves out of a local, a by-value parameter and their
     /// fields; a move out of `self` or through a pointer leaves an object
     /// other code still reads moved-from.
-    priv fn unmovable(self, root: unsafe *Decl, x: *Expr?) -> string {
+    priv fn unmovable(self, root: *Decl?, x: *Expr?) -> string {
         if x == &null || !self.here(x->range.start) {
             return "a move inside a macro expansion"
         }
@@ -1255,7 +1265,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return "the moved value is const"
         }
 
-        var unsafe *pd = dyn_cast<ParamDecl>(root)
+        var *pd? = dyn_cast<ParamDecl>(root)
         if pd != &null {
             if pd->is_self {
                 return "it moves out of a member of self: C++ leaves the member empty and usable, a Kairo vector stays moved-from until it is assigned again"
@@ -1270,7 +1280,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return ""
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(root)
+        var *vd? = dyn_cast<VariableDecl>(root)
         if vd != &null {
             if vd->is_static() || vd->pointer_depth > 0 || vd->is_const() {
                 return "the moved value is a global, const, or reached through a pointer"
@@ -1290,8 +1300,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         m.key  = key.copy()
         m.call = c
         m.arg  = a
-        var *x?                = strip_wrap(a)
-        var root: unsafe *Decl = &null
+        var *x?          = strip_wrap(a)
+        var root: *Decl? = null
         if x != &null {
             var *ni? = dyn_cast<NamedIdentExpr>(x)
             if ni != &null {
@@ -1308,7 +1318,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                     && sn != &null
                     && st->access_kind == ChainExpr::AccessKind::Dot
                     && st->resolved_decl != &null
-                    && isa<FieldDecl>(st->resolved_decl) {
+                    && isa_and_present<FieldDecl>(st->resolved_decl) {
                     root    = cast<NamedIdentExpr>(bx)->resolved_decl
                     m.field = sn->ctx->get_spelling(sn->name)
                 }
@@ -1421,23 +1431,23 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// ## Origins
 
-    priv fn decl_origin(self, d: unsafe *Decl) -> Origin {
+    priv fn decl_origin(self, d: *Decl?) -> Origin {
         if d == &null {
             return origin(O_UNKNOWN, "")
         }
 
-        var        t:  unsafe *Type = &null
-        var unsafe *vd              = dyn_cast<VariableDecl>(d)
+        var t:   *Type? = &null
+        var *vd?        = dyn_cast<VariableDecl>(d)
         if vd != &null {
             t = vd->type_
         }
 
-        var unsafe *pd = dyn_cast<ParamDecl>(d)
+        var *pd? = dyn_cast<ParamDecl>(d)
         if pd != &null {
             t = pd->type_
         }
 
-        var unsafe *fd = dyn_cast<FieldDecl>(d)
+        var *fd? = dyn_cast<FieldDecl>(d)
         if fd != &null {
             t = fd->type_
         }
@@ -1477,7 +1487,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 continue
             }
 
-            var unsafe *d = st->resolved_decl
+            var *d? = st->resolved_decl
             if d == &null {
                 // A tuple element or an operator step: still inside the
                 // value the path has reached.
@@ -1523,7 +1533,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// The receiver type of a member call `a.f(..)` / `a->f(..)`, or null
     /// when `ch` is not one.
-    priv fn receiver_type(self, ch: *ChainExpr) -> unsafe *Type {
+    priv fn receiver_type(self, ch: *ChainExpr) -> *Type? {
         var n = ch->steps.size()
         if n == 0 {
             return &null
@@ -1573,12 +1583,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return origin(O_UNKNOWN, "")
         }
 
-        var unsafe *d = self.callee_of(c)
+        var *d? = self.callee_of(c)
         if d == &null {
             return origin(O_UNKNOWN, "")
         }
 
-        var unsafe *fd = dyn_cast<FunctionDecl>(d)
+        var *fd? = dyn_cast<FunctionDecl>(d)
         if fd == &null {
             return origin(O_UNKNOWN, "")
         }
@@ -1609,7 +1619,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// The declaration `c` calls: a construction's constructor, or what
     /// its callee names.
-    priv fn callee_of(self, c: *CallExpr) -> unsafe *Decl {
+    priv fn callee_of(self, c: *CallExpr) -> *Decl? {
         if c->ctor_decl != &null {
             return c->ctor_decl
         }
@@ -1670,12 +1680,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// Records each place `t`, a written type, spells the vector, for the
     /// node `key`. `inside` names the generic type the spelling is an
     /// argument of, when it is one: a vector there is not converted.
-    priv fn scan_type(self, t: unsafe *Type, const key: string, const inside: string) {
+    priv fn scan_type(self, t: *Type?, const key: string, const inside: string) {
         if t == &null || !t->range.is_valid() {
             return
         }
 
-        var unsafe *ct = dyn_cast<ChainType>(t)
+        var *ct? = dyn_cast_if_present<ChainType>(t)
         if ct != &null {
             var n = ct->segments.size()
             if n == 0 {
@@ -1725,7 +1735,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
             // An alias of a vector type converts with the alias.
             var found = false
-            if last->resolved_decl != &null && isa<TypeAliasDecl>(last->resolved_decl) {
+            if last->resolved_decl != &null && isa_and_present<TypeAliasDecl>(last->resolved_decl) {
                 found = true
                 if is_foreign(self.wctx, last->resolved_decl) {
                     self.pin(
@@ -1767,38 +1777,38 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return
         }
 
-        var unsafe *pt = dyn_cast<PointerType>(t)
+        var *pt? = dyn_cast_if_present<PointerType>(t)
         if pt != &null {
             self.scan_type(pt->pointee, key, inside)
             return
         }
 
-        var unsafe *nt = dyn_cast<NullableType>(t)
+        var *nt? = dyn_cast_if_present<NullableType>(t)
         if nt != &null {
             self.scan_type(nt->inner, key, inside)
             return
         }
 
-        var unsafe *vt = dyn_cast<VectorType>(t)
+        var *vt? = dyn_cast_if_present<VectorType>(t)
         if vt != &null {
             self.scan_type(vt->element, key, inside)
             return
         }
 
-        var unsafe *st = dyn_cast<SetType>(t)
+        var *st? = dyn_cast_if_present<SetType>(t)
         if st != &null {
             self.scan_type(st->element, key, inside)
             return
         }
 
-        var unsafe *mt = dyn_cast<MapType>(t)
+        var *mt? = dyn_cast_if_present<MapType>(t)
         if mt != &null {
             self.scan_type(mt->key, key, inside)
             self.scan_type(mt->value, key, inside)
             return
         }
 
-        var unsafe *tt = dyn_cast<TupleType>(t)
+        var *tt? = dyn_cast_if_present<TupleType>(t)
         if tt != &null {
             for var i: usize = 0; i < tt->elements.size(); ++i {
                 self.scan_type(*tt->elements.get(i), key, inside)
@@ -1807,19 +1817,19 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return
         }
 
-        var unsafe *fa = dyn_cast<FixedArrayType>(t)
+        var *fa? = dyn_cast_if_present<FixedArrayType>(t)
         if fa != &null {
             self.scan_type(fa->element, key, inside)
             return
         }
 
-        var unsafe *lr = dyn_cast<CXXLValueRefType>(t)
+        var *lr? = dyn_cast_if_present<CXXLValueRefType>(t)
         if lr != &null {
             self.scan_type(lr->referee, key, inside)
             return
         }
 
-        var unsafe *rr = dyn_cast<CXXRValueRefType>(t)
+        var *rr? = dyn_cast_if_present<CXXRValueRefType>(t)
         if rr != &null {
             self.scan_type(rr->referee, key, inside)
             return
@@ -1840,8 +1850,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// or a C++ type that holds one by value. A Kairo vector moves its
     /// elements when it grows; a `std::vector` of such an element is sized
     /// once and never grows.
-    priv fn fixed_element(self, t: unsafe *Type, depth: u32) -> bool {
-        var unsafe *rt = record_of(t, false)
+    priv fn fixed_element(self, t: *Type?, depth: u32) -> bool {
+        var *rt? = record_of(t, false)
         if rt == &null || rt->decl == &null || depth > 8 {
             return false
         }
@@ -1879,11 +1889,11 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                  const name: string,
                  const mode: string,
                  at:         SourceLocation,
-                 t:          unsafe *Type) {
+                 t:          *Type?) {
         var written        = t != &null && t->range.is_valid()
         var text:   string = ""
         if written {
-            text = one_line(self.wctx->sm->get_text(t->range))
+            text = one_line(self.wctx->sm->get_text(unwrap!(t)->range))
         }
 
         var flags: string = ""
@@ -1891,7 +1901,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             flags += "ptr,"
         }
 
-        var unsafe *rt = vector_of(t, true)
+        var *rt? = vector_of(t, true)
         if rt != &null && rt->args.size() > 0 && holds_view(*rt->args.get(0), 0) {
             flags += "view,"
         }
@@ -1900,7 +1910,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             flags += "fixed,"
         }
 
-        var unsafe *p = peel(t, true)
+        var *p? = peel(t, true)
         if p != &null && (p->is_dependent() || p->is_instantiation_dependent()) {
             flags += "dep,"
         } else if rt != &null && rt->args.size() > 0 {
@@ -1926,7 +1936,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         if written {
             self.rows.push(
-                f"T\t{key}\t{self.wctx->sm->get_filename(t->range.start)}\t{off(self.wctx, t->range.start)}\t{off(self.wctx, t->range.end)}",
+                f"T\t{key}\t{self.wctx->sm->get_filename(unwrap!(t)->range.start)}\t{off(self.wctx, unwrap!(t)->range.start)}\t{off(self.wctx, unwrap!(t)->range.end)}",
             )
 
             self.scan_type(t, key, "")
@@ -1935,12 +1945,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// True when `t`, as written, names `std::vector`, resolved or not
     /// (`mentions` reads resolved types only).
-    priv fn spells_vector(self, t: unsafe *Type, depth: u32) -> bool {
+    priv fn spells_vector(self, t: *Type?, depth: u32) -> bool {
         if t == &null || depth > 16 {
             return false
         }
 
-        var unsafe *ct = dyn_cast<ChainType>(t)
+        var *ct? = dyn_cast_if_present<ChainType>(t)
         if ct != &null {
             var n = ct->segments.size()
             if n >= 2 {
@@ -1969,27 +1979,27 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return false
         }
 
-        var unsafe *pt = dyn_cast<PointerType>(t)
+        var *pt? = dyn_cast_if_present<PointerType>(t)
         if pt != &null {
             return self.spells_vector(pt->pointee, depth + 1)
         }
 
-        var unsafe *nt = dyn_cast<NullableType>(t)
+        var *nt? = dyn_cast_if_present<NullableType>(t)
         if nt != &null {
             return self.spells_vector(nt->inner, depth + 1)
         }
 
-        var unsafe *vt = dyn_cast<VectorType>(t)
+        var *vt? = dyn_cast_if_present<VectorType>(t)
         if vt != &null {
             return self.spells_vector(vt->element, depth + 1)
         }
 
-        var unsafe *fa = dyn_cast<FixedArrayType>(t)
+        var *fa? = dyn_cast_if_present<FixedArrayType>(t)
         if fa != &null {
             return self.spells_vector(fa->element, depth + 1)
         }
 
-        var unsafe *lr = dyn_cast<CXXLValueRefType>(t)
+        var *lr? = dyn_cast_if_present<CXXLValueRefType>(t)
         if lr != &null {
             return self.spells_vector(lr->referee, depth + 1)
         }
@@ -2007,7 +2017,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                        const kind: string,
                        const name: string,
                        at:         SourceLocation,
-                       t:          unsafe *Type) {
+                       t:          *Type?) {
         if key.size() == 0
             || t == &null
             || !t->range.is_valid()
@@ -2037,7 +2047,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             && last->generic_args.size() == 1
             && last->generic_args.get(0)->ty != &null
             && last->generic_args.get(0)->ty->range.is_valid() {
-            var unsafe *et = last->generic_args.get(0)->ty
+            var *et = last->generic_args.get(0)->ty
             var row = f"K\t{key}\t{loc_row(self.wctx, c->range.start)}\t{off(self.wctx, ch->range.start)}\t{off(self.wctx, et->range.start)}\t{off(self.wctx, et->range.end)}\t{off(self.wctx, c->range.end)}\t{name_end}\t{c->args.size()}"
             for var i: usize = 0; i < c->args.size(); ++i {
                 var *a = *c->args.get(i)
@@ -2082,7 +2092,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return
         }
 
-        var unsafe *arg = last->generic_args.get(0)->ty
+        var *arg = last->generic_args.get(0)->ty
         self.rows.push(
             f"S\t{key}\tctor\t{self.wctx->sm->get_filename(c->range.start)}\t{off(self.wctx, ch->range.start)}\t{off(self.wctx, arg->range.start)}\t{off(self.wctx, arg->range.end)}\t{off(self.wctx, c->range.end)}\t{name_end}",
         )
@@ -2114,7 +2124,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 return false
             }
 
-            var unsafe *d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            var *d? = ch->steps.get(ch->steps.size() - 1)->resolved_decl
             return d != &null && (isa<FieldDecl>(d) || isa<VariableDecl>(d))
         }
 
@@ -2146,12 +2156,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return false
         }
 
-        var unsafe *pd = dyn_cast<ParamDecl>(ni->resolved_decl)
+        var *pd? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
         if pd != &null {
             return pd->mode != ParamMode::Inout && !pd->is_const
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(ni->resolved_decl)
+        var *vd? = dyn_cast_if_present<VariableDecl>(ni->resolved_decl)
         return vd != &null && !vd->is_static() && vd->pointer_depth == 0 && !vd->is_const()
     }
 
@@ -2167,8 +2177,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return "element"
         }
 
-        var root: unsafe *Decl = &null
-        var *ni?               = dyn_cast<NamedIdentExpr>(x)
+        var root: *Decl? = null
+        var *ni?         = dyn_cast<NamedIdentExpr>(x)
         if ni != &null {
             root = ni->resolved_decl
         }
@@ -2193,7 +2203,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return "other"
         }
 
-        var unsafe *pd = dyn_cast<ParamDecl>(root)
+        var *pd? = dyn_cast<ParamDecl>(root)
         if pd != &null {
             if pd->is_self {
                 return "self"
@@ -2214,7 +2224,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return ""
         }
 
-        var unsafe *vd = dyn_cast<VariableDecl>(root)
+        var *vd? = dyn_cast<VariableDecl>(root)
         if vd != &null {
             if vd->is_static() {
                 return "global"
@@ -2262,12 +2272,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return
         }
 
-        var unsafe *t = peel(x->type_, false)
+        var *t? = peel(x->type_, false)
         if t == &null {
             return
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(t)
+        var *rt? = dyn_cast_if_present<RecordType>(t)
         if rt == &null || rt->decl == &null {
             return
         }
@@ -2305,14 +2315,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
             var row = f"Y\t{key}\t{loc_row(self.wctx, x->range.start)}\t{off(self.wctx, x->range.start)}\t{off(self.wctx, x->range.end)}\t{paren}"
             var *ni? = dyn_cast<NamedIdentExpr>(x)
-            if ni != &null && self.is_local(x) && ni->resolved_decl->range.is_valid() {
+            if ni != &null && self.is_local(x) && unwrap!(ni->resolved_decl)->range.is_valid() {
                 // A plain local: finish() says whether this is its last
                 // read, where a move does what the copy did.
                 var c = CopySite()
-                c.row      = row.copy()
-                c.end      = off(self.wctx, x->range.end)
-                c.root     = ni->resolved_decl as usize as u64
-                c.root_off = off(self.wctx, ni->resolved_decl->range.start)
+                c.row  = row.copy()
+                c.end  = off(self.wctx, x->range.end)
+                c.root = decl_word(ni->resolved_decl)
+                c.root_off = off(self.wctx, unwrap!(ni->resolved_decl)->range.start)
                 self.copies.push(c)
             } else {
                 self.rows.push(row + "\t0")
@@ -2320,7 +2330,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         // The record copied, or the record a copied vector holds.
-        var unsafe *r = rt
+        var *r? = rt
         if is_std_vector(rt) && rt->args.size() > 0 {
             r = record_of(*rt->args.get(0), false)
         }
@@ -2330,15 +2340,15 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             if rk.size() > 0 {
                 var crow = f"C\t{rk}\t{loc_row(self.wctx, x->range.start)}"
                 var *ri? = dyn_cast<NamedIdentExpr>(x)
-                if ri != &null && self.is_local(x) && ri->resolved_decl->range.is_valid() {
+                if ri != &null && self.is_local(x) && unwrap!(ri->resolved_decl)->range.is_valid() {
                     // A plain local: finish() says whether this is its
                     // last read, where a record that cannot be copied is
                     // moved.
                     var c = CopySite()
-                    c.row      = crow.copy()
-                    c.end      = off(self.wctx, x->range.end)
-                    c.root     = ri->resolved_decl as usize as u64
-                    c.root_off = off(self.wctx, ri->resolved_decl->range.start)
+                    c.row  = crow.copy()
+                    c.end  = off(self.wctx, x->range.end)
+                    c.root = decl_word(ri->resolved_decl)
+                    c.root_off = off(self.wctx, unwrap!(ri->resolved_decl)->range.start)
                     self.copies.push(c)
                 } else {
                     self.rows.push(crow + "\t0")
@@ -2349,14 +2359,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// A `C` row for each Kairo record `t` holds by value as an argument
     /// (the `Row` of a `[Row]`, of a `{u32: [Row]}`).
-    priv fn copied_records(self, t: unsafe *Type, at: SourceLocation, depth: u32) {
-        var unsafe *rt = record_of(t, depth == 0)
+    priv fn copied_records(self, t: *Type?, at: SourceLocation, depth: u32) {
+        var *rt? = record_of(t, depth == 0)
         if rt == &null || rt->decl == &null || depth > 8 {
             return
         }
 
         for var i: usize = 0; i < rt->args.size(); ++i {
-            var unsafe *a = record_of(*rt->args.get(i), false)
+            var *a? = record_of(*rt->args.get(i), false)
             if a == &null || a->decl == &null {
                 continue
             }
@@ -2517,7 +2527,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         var *bx? = strip_parens(n->base)
         if bx != &null && isa<NamedIdentExpr>(bx) {
-            var unsafe *bd = cast<NamedIdentExpr>(bx)->resolved_decl
+            var *bd? = cast<NamedIdentExpr>(bx)->resolved_decl
             if bd != &null && (isa<VariableDecl>(bd) || isa<ParamDecl>(bd)) {
                 var field: string = ""
                 if n->steps.size() > 0 {
@@ -2551,7 +2561,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         if n->steps.size() > 0 && !(id_of(n) in self.callees) {
-            var unsafe *d = n->steps.get(n->steps.size() - 1)->resolved_decl
+            var *d? = n->steps.get(n->steps.size() - 1)->resolved_decl
             if d != &null && isa<FunctionDecl>(d) {
                 self.ask_fn(
                     d,
@@ -2566,13 +2576,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if n->resolved_decl != &null
-            && (isa<VariableDecl>(n->resolved_decl) || isa<ParamDecl>(n->resolved_decl))
+            && (isa_and_present<VariableDecl>(n->resolved_decl)
+                || isa_and_present<ParamDecl>(n->resolved_decl))
             && !(id_of(n) in self.based) {
-            self.note_read(n->resolved_decl, n->range.start, "")
+            self.note_read(unwrap!(n->resolved_decl), n->range.start, "")
         }
 
         if n->resolved_decl != &null
-            && isa<FunctionDecl>(n->resolved_decl)
+            && isa_and_present<FunctionDecl>(n->resolved_decl)
             && !(id_of(n) in self.callees) {
             self.ask_fn(
                 n->resolved_decl,
@@ -2596,10 +2607,10 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p->type_ != &null && mentions(p->type_, 0) {
                 self.pin(
-                    key_of(self.wctx, unsafe (p as unsafe *Decl)),
+                    key_of(self.wctx, unsafe (p as *Decl)),
                     "manual",
                     p->range.start,
                     "a closure's parameter: the calls of a closure are not followed",
@@ -2777,8 +2788,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             // A `u32` index is what a C++ `operator[](uint32_t)` takes as it is.
-            var        narrow = 0
-            var unsafe *it    = peel(n->index->type_, false)
+            var narrow = 0
+            var *it?   = peel(n->index->type_, false)
             if it != &null
                 && isa<BuiltinType>(it)
                 && cast<BuiltinType>(it)->builtin == BuiltinKind::U32 {
@@ -2876,12 +2887,12 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // A binder over a vector of vectors is a node of its own, in the
         // iterable's class.
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *vd = n->bindings.get(i)->decl
+            var *vd? = n->bindings.get(i)->decl
             if vd == &null || !mentions(vd->type_, 0) {
                 continue
             }
 
-            var k = key_of(self.wctx, unsafe (vd as unsafe *Decl))
+            var k = key_of(self.wctx, unsafe (vd as *Decl))
             if k.size() == 0 {
                 continue
             }
@@ -2889,7 +2900,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             self.node(
                 k,
                 "local",
-                decl_name(unsafe (vd as unsafe *Decl), self.wctx),
+                decl_name(unsafe (vd as *Decl), self.wctx),
                 "-",
                 vd->range.start,
                 vd->type_,
@@ -2931,7 +2942,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         self.borrows(n)
         if n->pointer_depth > 0 && n->init != &null && self.const_place(n->init) {
             self.const_refs.insert(d as usize as u64)
@@ -2995,7 +3006,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         if n->init != &null {
             var name_end: usize = 0
-            if !n->type_->range.is_valid() && n->pointer_depth == 0 && n->name.range.is_valid() {
+            if (n->type_ == &null || !unwrap!(n->type_)->range.is_valid()) && n->pointer_depth == 0 && n->name.range.is_valid() {
                 name_end = off(self.wctx, n->name.range.end)
             }
 
@@ -3014,9 +3025,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// A class holds each base it derives by value: one that cannot be
     /// copied makes the class uncopyable too.
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        var own = key_of(self.wctx, unsafe (n as unsafe *Decl))
+        var own = key_of(self.wctx, unsafe (n as *Decl))
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *rt = record_of(n->derives_list.get(i)->base, false)
+            var *rt? = record_of(n->derives_list.get(i)->base, false)
             if own.size() == 0 || rt == &null || rt->decl == &null || decl_is_imported(rt->decl) {
                 continue
             }
@@ -3031,15 +3042,15 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
-        var unsafe *d           = unsafe (n as unsafe *Decl)
-        var        own:  string = ""
-        var        *lex?        = n->lexical_dc
+        var *d           = unsafe (n as *Decl)
+        var own:  string = ""
+        var *lex?        = n->lexical_dc
         if lex != &null {
             own = key_of(self.wctx, lex->owner_decl())
         }
 
         // What the owner holds by value: a record, or a vector of one.
-        var unsafe *rt = record_of(n->type_, false)
+        var *rt? = record_of(n->type_, false)
         if rt != &null
             && own.size() > 0
             && rt->decl != &null
@@ -3049,8 +3060,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         if rt != &null && own.size() > 0 {
-            var unsafe *r          = rt
-            var        how: string = ""
+            var *r?         = rt
+            var how: string = ""
             if is_std_vector(rt) && rt->args.size() > 0 {
                 r   = record_of(*rt->args.get(0), false)
                 how = "\telement"
@@ -3090,9 +3101,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // declared. They need the class that encloses the element to be
         // complete, and a class that holds the field is still being
         // declared there. A std::vector's members wait for a use.
-        var unsafe *vr = vector_of(n->type_, true)
+        var *vr? = vector_of(n->type_, true)
         if vr != &null && vr->args.size() > 0 {
-            var unsafe *er = record_of(*vr->args.get(0), true)
+            var *er? = record_of(*vr->args.get(0), true)
             if er != &null
                 && er->decl != &null
                 && !decl_is_imported(er->decl)
@@ -3114,7 +3125,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if n->is_self || n->type_ == &null || !mentions(n->type_, 0) {
             if !n->is_self {
                 self.unresolved(
@@ -3160,7 +3171,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     fn visit_type_alias_decl(self, n: *TypeAliasDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
+        var *d = unsafe (n as *Decl)
         if n->aliased == &null || !mentions(n->aliased, 0) {
             self.unresolved(
                 key_of(self.wctx, d),
@@ -3190,8 +3201,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
     /// A function: its return node, and what each `return` gives it.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        var unsafe *d = unsafe (n as unsafe *Decl)
-        var        k  = key_of(self.wctx, d)
+        var *d = unsafe (n as *Decl)
+        var k  = key_of(self.wctx, d)
         if k.size() == 0 || n->is_implicit {
             return true
         }
@@ -3200,7 +3211,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         var fs = self.span_of(n->range)
         if fs.end != 0 {
             var fkind: string = "fn"
-            if decl_is_ctor(unsafe (n as unsafe *FunctionDecl), self.wctx) {
+            if decl_is_ctor(n, self.wctx) {
                 fkind = "ctor"
             }
 
@@ -3247,14 +3258,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         var vectors = ret.size() > 0
         for var i: usize = 0; i < n->params.size(); ++i {
-            var unsafe *p = *n->params.get(i)
+            var *p = *n->params.get(i)
             if p->is_self || p->type_ == &null || !mentions(p->type_, 0) {
                 continue
             }
 
             vectors = true
             self.rows.push(
-                f"G\t{key_of(self.wctx, unsafe (p as unsafe *Decl))}\t{k}\t{decl_name(d)}",
+                f"G\t{key_of(self.wctx, unsafe (p as *Decl))}\t{k}\t{decl_name(d)}",
             )
         }
 
@@ -3266,7 +3277,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         // `@create T(args)` and every other forwarding construction reach
         // a constructor through a generic function's parameters.
-        if vectors && decl_is_ctor(unsafe (n as unsafe *FunctionDecl), self.wctx) {
+        if vectors && decl_is_ctor(n, self.wctx) {
             self.ask_fn(
                 d,
                 n->range.start,
@@ -3321,7 +3332,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     }
 
     /// The parameter of `fd` the `i`-th argument of `c` is bound to.
-    priv fn param_of(self, c: *CallExpr, fd: unsafe *FunctionDecl, i: usize) -> unsafe *ParamDecl {
+    priv fn param_of(self, c: *CallExpr, fd: *FunctionDecl, i: usize) -> *ParamDecl? {
         if c->arg_map.size() == fd->params.size() {
             for var p: usize = 0; p < c->arg_map.size(); ++p {
                 var a = *c->arg_map.get(p)
@@ -3329,7 +3340,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                     continue
                 }
 
-                var unsafe *pd = *fd->params.get(p)
+                var *pd = *fd->params.get(p)
                 if (a as usize) == i {
                     return pd
                 }
@@ -3423,7 +3434,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         // What the vector holds is a vector: an element stored is a flow
         // into the node, whatever the walk can see of the argument.
-        var unsafe *held = vector_of(self.receiver_type(ch), true)
+        var *held? = vector_of(self.receiver_type(ch), true)
         var nested = held != &null && held->args.size() > 0 && mentions(*held->args.get(0), 0)
         if is_element_store(name) {
             for var i: usize = 0; i < c->args.size(); ++i {
@@ -3455,8 +3466,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // compiles, through the library's deprecated forwarders: a member
         // a conversion missed shows up here.
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *fw = ch->steps.get(ch->steps.size() - 1)->resolved_decl
-            var unsafe *on = record_of(self.receiver_type(ch), true)
+            var *fw? = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            var *on? = record_of(self.receiver_type(ch), true)
             if fw != &null
                 && fw->range.is_valid()
                 && on != &null
@@ -3502,7 +3513,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         if ch != &null && ch->steps.size() > 0 {
             var unsafe *ls   = ch->steps.get(ch->steps.size() - 1)
             var        *lsn? = ls->name
-            var unsafe *on   = record_of(self.receiver_type(ch), true)
+            var        *on?  = record_of(self.receiver_type(ch), true)
 
             // `ctx->alloc<T>()`, `arena.alloc_init<T>(..)`: a T that lives
             // in the arena. The `_cleanup` forms register its destructor;
@@ -3539,15 +3550,15 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                     var unsafe *st = ch->steps.get(i)
                     if st->access_kind != ChainExpr::AccessKind::Dot
                         || st->resolved_decl == &null
-                        || !isa<FieldDecl>(st->resolved_decl) {
+                        || !isa_and_present<FieldDecl>(st->resolved_decl) {
                         plain = false
                     }
                 }
 
-                var        reads = false
-                var unsafe *md   = ls->resolved_decl
+                var reads = false
+                var *md?  = ls->resolved_decl
                 if md != &null && isa<FunctionDecl>(md) {
-                    var unsafe *mf = cast<FunctionDecl>(md)
+                    var *mf = cast<FunctionDecl>(md)
                     reads = mf->params.size() > 0
                         && (*mf->params.get(0))->is_self
                         && (*mf->params.get(0))->is_const
@@ -3560,7 +3571,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         if ch != &null && self.receiver_type(ch) != &null {
-            var unsafe *rt = self.receiver_type(ch)
+            var *rt? = self.receiver_type(ch)
 
             // A member of a Kairo container that holds the vector
             // (`rows.push(v)` on a `[cxx::std::vector<T>]`): what goes in
@@ -3591,8 +3602,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return true
         }
 
-        var unsafe *d                       = self.callee_of(n)
-        var        fd: unsafe *FunctionDecl = &null
+        var *d?                = self.callee_of(n)
+        var fd: *FunctionDecl? = null
         if d != &null {
             fd = dyn_cast<FunctionDecl>(d)
         }
@@ -3634,8 +3645,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
         // What a C++ record construction gives: `llvm::ArrayRef<T>(v)`
         // views `v`.
-        var        views = false
-        var unsafe *made = record_of(n->type_, false)
+        var views  = false
+        var *made? = record_of(n->type_, false)
         if made != &null && made->decl != &null && decl_is_imported(made->decl) {
             views = is_range_name(decl_name(made->decl))
         }
@@ -3647,7 +3658,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 continue
             }
 
-            var pd: unsafe *ParamDecl = &null
+            var pd: *ParamDecl? = null
             if fd != &null {
                 pd = self.param_of(n, fd, i)
             }
@@ -3664,7 +3675,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             if a->type_ == &null || !mentions(a->type_, 0) {
                 if node {
                     self.sink(
-                        key_of(self.wctx, unsafe (pd as unsafe *Decl)),
+                        key_of(self.wctx, unwrap!(pd)),
                         a,
                         takes,
                         f"passed to '{cname}'",
@@ -3695,7 +3706,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
                 var ranged = views
                 if pd != &null {
-                    var unsafe *prt = record_of(pd->type_, true)
+                    var *prt? = record_of(pd->type_, true)
                     if prt != &null && prt->decl != &null && is_range_name(decl_name(prt->decl)) {
                         ranged = true
                     }
@@ -3742,7 +3753,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             self.sink(
-                key_of(self.wctx, unsafe (pd as unsafe *Decl)),
+                key_of(self.wctx, unsafe (pd as *Decl)),
                 a,
                 takes,
                 f"passed to '{cname}'",
@@ -3798,7 +3809,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// A written vector type no node claimed: a cast target, a generic
     /// argument of a call.
     fn visit_chain_type(self, n: *ChainType) -> bool {
-        var unsafe *t = unsafe (n as unsafe *Type)
+        var t: *Type = n
         if !t->range.is_valid() || (t as usize as u64) in self.claimed {
             return true
         }

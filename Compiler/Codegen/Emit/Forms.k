@@ -69,13 +69,13 @@ import Token::TokenKind::TokenKind
 extend EmitIR {
     /// Integer arithmetic on `t` wraps: a builtin integer or `char`,
     /// through a C++ reference (an imported `operator[]`'s `int&`). Not bool.
-    prot fn _wraps(self, t: unsafe *Type) -> bool {
-        var unsafe *c = Speller::strip_ref(t)
+    prot fn _wraps(self, t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
 
-        var unsafe *b = cast<BuiltinType>(c)
+        var *b = cast<BuiltinType>(c)
         if b->builtin == BuiltinKind::Char {
             return true
         }
@@ -85,12 +85,12 @@ extend EmitIR {
 
     /// `t` is an operand type of a `<<` / `>>` wrap form: an integer, or
     /// `byte`, which shifts as an unsigned 8-bit integer.
-    prot fn _wraps_shift(self, t: unsafe *Type) -> bool {
+    prot fn _wraps_shift(self, t: *Type?) -> bool {
         if self._wraps(t) {
             return true
         }
 
-        var unsafe *c = Speller::strip_ref(t)
+        var *c? = Speller::strip_ref(t)
         return c != &null
             && isa<BuiltinType>(c)
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Byte
@@ -100,19 +100,19 @@ extend EmitIR {
     /// integer, `char` or `bool`. A float's is a `std::partial_ordering`,
     /// whose unordered answer (NaN) has no Ordering variant, so it is left
     /// as it was.
-    prot fn _cmp3_scalar(self, t: unsafe *Type) -> bool {
+    prot fn _cmp3_scalar(self, t: *Type?) -> bool {
         if self._wraps(t) {
             return true
         }
 
-        var unsafe *c = Speller::strip_ref(t)
+        var *c? = Speller::strip_ref(t)
         return c != &null
             && isa<BuiltinType>(c)
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Bool
     }
 
-    priv fn _signed_int(self, t: unsafe *Type) -> bool {
-        var unsafe *c = Speller::strip_ref(t)
+    priv fn _signed_int(self, t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
@@ -203,7 +203,7 @@ extend EmitIR {
                            place:       *ChainExpr,
                            k:           TokenKind,
                            v:           fn(),
-                           t:           unsafe *Type,
+                           t:           *Type,
                            postfix_old: bool) {
         if place->steps.size() != 1 {
             self._ice(
@@ -216,13 +216,13 @@ extend EmitIR {
         var *s = self._cg->out()
         var d  = self._bind_depth
         self._bind_depth += 1
-        var        o   = LowerTargets::wrap_tmp("p", d)
-        var        old = LowerTargets::wrap_tmp("o", d)
-        var        *fd = cast<FieldDecl>(unwrap!(place->steps.get(0)->resolved_decl))
-        var unsafe *bt = unwrap!(place->base)->type_
+        var o    = LowerTargets::wrap_tmp("p", d)
+        var old  = LowerTargets::wrap_tmp("o", d)
+        var *fd  = cast<FieldDecl>(unwrap!(place->steps.get(0)->resolved_decl))
+        var *bt? = unwrap!(place->base)->type_
         var arrow = bt != &null
             && bt->canonical != &null
-            && isa<PointerType>(canon_unqual(bt->canonical))
+            && isa_and_present<PointerType>(canon_unqual(bt->canonical))
         var mem = o.copy() + (if (arrow) => ("->") else => ".") + self._spell.leaf(
             fd,
         )
@@ -263,7 +263,7 @@ extend EmitIR {
 
     /// Binary op `k` on integer type `t` has a wrap form (`t` is the
     /// node's type): `+ - * / % << >>`, and `& | ^` narrower than int.
-    prot fn _has_wrap_form(self, k: TokenKind, t: unsafe *Type) -> bool {
+    prot fn _has_wrap_form(self, k: TokenKind, t: *Type?) -> bool {
         if k == TokenKind::OpPlus || k == TokenKind::OpMinus || k == TokenKind::OpStar {
             return true
         }
@@ -347,7 +347,7 @@ extend EmitIR {
     /// The value of op `k` (a wrap-form binary op) on T = `t`, the
     /// operands emitted by `a` and `b`. A division binds its operands
     /// (_div_form); every other form is pure (an operand once).
-    prot fn _op_form(self, at: SourceRange, k: TokenKind, a: fn(), b: fn(), t: unsafe *Type) {
+    prot fn _op_form(self, at: SourceRange, k: TokenKind, a: fn(), b: fn(), t: *Type?) {
         if k == TokenKind::OpSlash || k == TokenKind::OpPercent {
             self._div_form(at, k == TokenKind::OpPercent, a, b, t)
             return
@@ -410,7 +410,7 @@ extend EmitIR {
                         k:      TokenKind,
                         a:      fn(),
                         b:      fn(),
-                        t:      unsafe *Type,
+                        t:      *Type?,
                         proven: bool) {
         var ts    = self._spell._type(Speller::strip_ref(t))
         var u     = self._spell.wrap_carrier(t)
@@ -466,7 +466,7 @@ extend EmitIR {
     /// proven below the width costs its mask on ARM32 only, so the warning
     /// is for an embedded build that wants every such instruction named.
     /// Off unless asked for, and silent on every target that masks free.
-    priv fn _warn_unproven_shift(self, at: SourceRange, t: unsafe *Type) {
+    priv fn _warn_unproven_shift(self, at: SourceRange, t: *Type?) {
         if !self._cg->opts.warn_unproven_shift {
             return
         }
@@ -489,8 +489,8 @@ extend EmitIR {
             return
         }
 
-        var unsafe *ct = Speller::strip_ref(t)
-        var        tn  = self._spell._type(ct)
+        var *ct? = Speller::strip_ref(t)
+        var tn   = self._spell._type(ct)
         if ct != &null && isa<BuiltinType>(ct) {
             tn = builtin_info(cast<BuiltinType>(ct)->builtin)->spelling.copy()
         }
@@ -515,7 +515,7 @@ extend EmitIR {
     /// sequencing too), a zero divisor the runtime's crash, `MIN / -1` the
     /// wrapped `MIN` and `MIN % -1` zero. A constant divisor folds both
     /// checks away.
-    priv fn _div_form(self, at: SourceRange, rem: bool, a: fn(), b: fn(), t: unsafe *Type) {
+    priv fn _div_form(self, at: SourceRange, rem: bool, a: fn(), b: fn(), t: *Type?) {
         var ts = self._spell._type(Speller::strip_ref(t))
         var u  = self._spell.wrap_carrier(t)
         var d  = self._bind_depth
@@ -564,8 +564,8 @@ extend EmitIR {
     /// std/rt/Float8.k) that declare `+ - * /`
     /// only, Kairo deriving `+=` and the rest (operator-overloading.mdx),
     /// so C++ has no `+=` to call.
-    prot fn _wide_float(self, t: unsafe *Type) -> bool {
-        var unsafe *c = Speller::strip_ref(t)
+    prot fn _wide_float(self, t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
@@ -632,10 +632,10 @@ extend EmitIR {
     /// value dropped in statement position and its address taken where the
     /// node is used as a place. The place is evaluated before the value.
     prot fn _compound_form(self, n: *AssignOperatorExpr, k: TokenKind) {
-        var unsafe *t    = n->lhs->type_
-        var        at    = n->range
-        var        *s    = self._cg->out()
-        var        shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
+        var *t?   = n->lhs->type_
+        var at    = n->range
+        var *s    = self._cg->out()
+        var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
         if self._is_local_place(n->lhs) {
             s->spell(at, "(")
             self.emit(n->lhs)
@@ -676,7 +676,7 @@ extend EmitIR {
                         self._value(n->rhs, t)
                     }
                 },
-                t,
+                unwrap!(t),
                 false,
             )
 
@@ -735,9 +735,9 @@ extend EmitIR {
     /// whose value is read keeps the old value in a temporary; any other
     /// place is bound once, as _compound_form binds it.
     prot fn _incdec_form(self, n: *UnaryOperatorExpr) {
-        var unsafe *t = n->operand->type_
-        var        at = n->range
-        var        *s = self._cg->out()
+        var *t? = n->operand->type_
+        var at  = n->range
+        var *s  = self._cg->out()
         var k = if (n->op_token.kind == TokenKind::OpPlusPlus) => (TokenKind::OpPlus)
                 else => TokenKind::OpMinus
         var ts   = self._spell._type(Speller::strip_ref(t))
@@ -767,7 +767,7 @@ extend EmitIR {
                 bf,
                 k,
                 fn () { s->spell(at, "1") },
-                t,
+                unwrap!(t),
                 n->is_postfix(),
             )
 

@@ -39,6 +39,7 @@ import AST::LangItems::{
 import AST::Node::Base::{
     Expr,
     Stmt,
+    Type,
 }
 import AST::Node::Casting::{
     cast,
@@ -535,7 +536,7 @@ pub class <T: type> ExprParse {
                 var c_op = self.dyn()->current()
                 self.dyn()->advance(T::SkipNL::After) // consume `impl` / `derives`
 
-                var rty = self.dyn()->parse_bound_type()
+                var rty: *Type? = self.dyn()->parse_bound_type()
                 if rty == &null || is_recovery(rty) {
                     self.dyn()->diag->report(
                         DiagID::S052E,
@@ -549,7 +550,7 @@ pub class <T: type> ExprParse {
                     self.dyn()->ctx,
                     lhs->range | self.dyn()->prev().range,
                     lhs,
-                    rty,
+                    unwrap!(rty),
                     c_op,
                 ))
 
@@ -1386,7 +1387,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpLSquare) {
             var lsq = self.dyn()->current_range()
             self.dyn()->advance(T::SkipNL::After)
-            var ty = self.dyn()->parse_type()
+            var ty: *Type? = self.dyn()->parse_type()
             if ty == &null {
                 self.dyn()->diag->report(
                     DiagID::S053E,
@@ -1440,7 +1441,7 @@ pub class <T: type> ExprParse {
             var sz = Expressions::SizeOfExpr::create(
                 self.dyn()->ctx,
                 ty->range,
-                ty,
+                unwrap!(ty),
             )
 
             return Expressions::CxxNewExpr::create_array(
@@ -1899,7 +1900,7 @@ pub class <T: type> ExprParse {
             self.dyn()->advance(T::SkipNL::After)
         }
 
-        var ty = self.dyn()->parse_type()
+        var ty: *Type? = self.dyn()->parse_type()
         if ty == &null {
             self.dyn()->diag->report(
                 DiagID::S053E,
@@ -1933,10 +1934,10 @@ pub class <T: type> ExprParse {
 
         var full = kw_range | self.dyn()->prev().range
         if is_align {
-            return Expressions::AlignOfExpr::create(self.dyn()->ctx, full, ty)
+            return Expressions::AlignOfExpr::create(self.dyn()->ctx, full, unwrap!(ty))
         }
 
-        return Expressions::SizeOfExpr::create(self.dyn()->ctx, full, ty)
+        return Expressions::SizeOfExpr::create(self.dyn()->ctx, full, unwrap!(ty))
     }
 
     /// The operand of `typeof` with no parentheses: one prefix-level
@@ -2129,7 +2130,7 @@ pub class <T: type> ExprParse {
         }
 
         self.dyn()->advance(T::SkipNL::After) // consume `(`
-        var ty = self.dyn()->parse_type()
+        var ty: *Type? = self.dyn()->parse_type()
         if ty == &null {
             self.dyn()->diag->report(
                 DiagID::S053E,
@@ -2153,7 +2154,7 @@ pub class <T: type> ExprParse {
             self.dyn()->ctx,
             kw_range | self.dyn()->prev().range,
             fact,
-            ty,
+            unwrap!(ty),
         ))
     }
 
@@ -3173,7 +3174,7 @@ pub class <T: type> ExprParse {
 
     //  Type cast
 
-    /// speculatively parses `as Type` / `as unsafe *Type`.
+    /// speculatively parses `as Type` / `as *Type`.
     ///
     /// handles the cast-vs-context-binding ambiguity. On a clean type
     /// parse with no trailing `{`, commits and returns the cast. On
@@ -3208,7 +3209,7 @@ pub class <T: type> ExprParse {
             self.dyn()->advance()
         }
 
-        var target = self.dyn()->parse_type()
+        var target: *Type? = self.dyn()->parse_type()
         if target == &null || is_recovery(target) {
             return &null // guard dtor pops suppress + rolls cursor back to `as`
         }
@@ -4045,8 +4046,8 @@ pub class <T: type> ExprParse {
     /// (NamedIdentExpr::container_head). No list, map or set literal
     /// is followed by `::`, so the literal forms keep their parse.
     priv fn _parse_container_type_head(self) -> *Expr? {
-        var        open = self.dyn()->current()
-        var unsafe *ty  = self.dyn()->parse_type()
+        var open        = self.dyn()->current()
+        var ty:  *Type? = self.dyn()->parse_type()
         if ty == &null {
             return &null
         }
@@ -6133,7 +6134,7 @@ pub class <T: type> ExprParse {
             // optional `: Type` filter (only meaningful with a binding)
             if self.dyn()->check(TokenKind::OpColon) {
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
-                var filter = self.dyn()->parse_type()
+                var filter: *Type? = self.dyn()->parse_type()
                 if filter == &null || is_recovery(filter) {
                     self.dyn()->diag->report(
                         DiagID::S053E,

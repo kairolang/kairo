@@ -102,18 +102,16 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 pub class DeducedBinding {
-    pub var owner: *Decl?       = null
-    pub var index: u32          = 0
-    pub var ty:    unsafe *Type = &null
+    pub var owner: *Decl? = null
+    pub var index: u32    = 0
+    pub var ty:    *Type? = null
     fn DeducedBinding(self) { }
 }
 
 /// `t` with every type `same` equates read as one type: `same` is
 /// pairs (kept, replaced) as SemaContext::same_types holds them, and null
 /// names that list itself. `t` when nothing applies.
-pub fn unified_through(sc:   *SemaContext?,
-                       t:    unsafe *Type,
-                       same: unsafe *[unsafe *Type]) -> unsafe *Type {
+pub fn unified_through(sc: *SemaContext?, t: *Type?, same: unsafe *[*Type]) -> *Type? {
     if t == &null || sc == &null || !t->is_dependent() {
         return t
     }
@@ -126,10 +124,10 @@ pub fn unified_through(sc:   *SemaContext?,
     var s = Substitution(sc)
     s.keep_unbound = true
     s.same         = facts
-    var unsafe *cur = t
+    var *cur? = t
     // A later equality may name what an earlier one kept.
     for var round = 0; round < 4; ++round {
-        var unsafe *next = s.substitute(cur)
+        var *next? = s.substitute(cur)
         if next == &null || next == cur {
             break
         }
@@ -158,7 +156,7 @@ pub class Substitution {
     /// Pairs (kept, replaced) of canonical unqualified types: substitute()
     /// answers `kept` for `replaced`, wherever it stands in a type. Null
     /// for every use but Conversion::unified.
-    pub var same: unsafe *[unsafe *Type] = &null
+    pub var same: unsafe *[*Type] = &null
 
     fn Substitution(self) { }
 
@@ -169,7 +167,7 @@ pub class Substitution {
         self.tu = TypeUtil(sc)
     }
 
-    fn lookup(self, owner: *Decl?, index: u32) -> unsafe *Type {
+    fn lookup(self, owner: *Decl?, index: u32) -> *Type? {
         for var i: usize = 0; i < self.bindings.size(); ++i {
             var *b = &self.bindings[i]
             if b->owner == owner && b->index == index {
@@ -185,11 +183,11 @@ pub class Substitution {
     /// the arguments before it already substituted, are all concrete: that
     /// default over them (`allocator<i32>` for `vector<i32, _Allocator>`).
     /// Null otherwise, and the argument is substituted as any other.
-    priv fn _cxx_default_arg(self,
-                             r:      unsafe *RecordType,
-                             placed: *[unsafe *Type],
-                             i:      usize) -> unsafe *Type {
-        var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(r->args[i]))
+    priv fn _cxx_default_arg(self, r: *RecordType, placed: *[*Type], i: usize) -> *Type? {
+        var *g? = dyn_cast_if_present<GenericParamType>(
+            canon_unqual(r->args[i]),
+        )
+
         if g == &null || g->is_pack || g->owner == &null {
             return &null
         }
@@ -209,14 +207,14 @@ pub class Substitution {
             return &null
         }
 
-        var unsafe *dc = gps[i]->default_type->canonical
+        var *dc? = unwrap!(gps[i]->default_type)->canonical
         if dc == &null {
             return &null
         }
 
         var sub = Substitution(self.sc)
         for var j: usize = 0; j < i; ++j {
-            var unsafe *a = (*placed)[j]
+            var *a = (*placed)[j]
             if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
@@ -224,7 +222,7 @@ pub class Substitution {
             sub.bind(primary, j as u32, a)
         }
 
-        var unsafe *out = sub.substitute(dc)
+        var *out? = sub.substitute(dc)
         if out == &null || out->is_dependent() || out->is_instantiation_dependent() {
             return &null
         }
@@ -233,12 +231,12 @@ pub class Substitution {
     }
 
     /// False on a conflicting rebind.
-    fn bind(self, owner: *Decl?, index: u32, ty: unsafe *Type) -> bool {
+    fn bind(self, owner: *Decl?, index: u32, ty: *Type?) -> bool {
         if ty == &null {
             return false
         }
 
-        var unsafe *prev = self.lookup(owner, index)
+        var *prev? = self.lookup(owner, index)
         if prev != &null {
             // an opaque deduced once through a typedef and once from
             // clang's canonical type is one binding, not a conflict
@@ -304,8 +302,8 @@ pub class Substitution {
                     return false
                 }
 
-                var unsafe *va = a->value_type->canonical
-                var unsafe *vb = b->value_type->canonical
+                var *va? = unwrap!(a->value_type)->canonical
+                var *vb? = unwrap!(b->value_type)->canonical
                 if va == &null || vb == &null || canon_unqual(va) != canon_unqual(vb) {
                     return false
                 }
@@ -363,8 +361,8 @@ pub class Substitution {
                     return false
                 }
 
-                var unsafe *va = a->value_type->canonical
-                var unsafe *vb = b->value_type->canonical
+                var *va? = unwrap!(a->value_type)->canonical
+                var *vb? = unwrap!(b->value_type)->canonical
                 if va == &null || vb == &null || canon_unqual(va) != canon_unqual(vb) {
                     return false
                 }
@@ -408,7 +406,7 @@ pub class Substitution {
     }
 
     /// One more element of the open pack (owner, index).
-    fn push_pack(self, owner: *Decl?, index: u32, ty: unsafe *Type) {
+    fn push_pack(self, owner: *Decl?, index: u32, ty: *Type?) {
         if ty == &null {
             return
         }
@@ -423,7 +421,7 @@ pub class Substitution {
 
     /// The elements of pack (owner, index), appended to `out` in order;
     /// false when the pack was never opened.
-    fn pack_elems(self, owner: *Decl?, index: u32, out: *[unsafe *Type]) -> bool {
+    fn pack_elems(self, owner: *Decl?, index: u32, out: *[*Type]) -> bool {
         if !self.pack_open(owner, index) {
             return false
         }
@@ -431,7 +429,7 @@ pub class Substitution {
         for var i: usize = 0; i < self.packs.size(); ++i {
             var *b = &self.packs[i]
             if b->owner == owner && b->index == index && b->ty != &null {
-                out->push(b->ty)
+                out->push(unwrap!(b->ty))
             }
         }
 
@@ -448,13 +446,13 @@ pub class Substitution {
     /// pattern, so a base's never collide with the record's own; the same
     /// template reached twice at different arguments keeps the first (C++
     /// finds such a member ambiguous anyway).
-    fn bind_from_record(self, rec: unsafe *Type) {
+    fn bind_from_record(self, rec: *Type?) {
         self.bind_own(rec)
         self._bind_bases(rec, 0)
     }
 
     /// `rec`'s own parameters only (bind_from_record without the bases).
-    fn bind_own(self, rec: unsafe *Type) {
+    fn bind_own(self, rec: *Type?) {
         var *d? = self.tu.record_decl(rec)
         if d == &null {
             return
@@ -483,8 +481,8 @@ pub class Substitution {
         // A member of a partial specialization is typed over the PARTIAL's
         // parameters, which the args above do not bind: `Store<*i32>` is
         // T := *i32 for the primary but P := i32 for `<P> Store<*P>`.
-        var pargs: [unsafe *Type]
-        var *part?                = self.sc->record_partial(rec, unsafe &pargs)
+        var pargs: [*Type?]
+        var *part?          = self.sc->record_partial(rec, unsafe &pargs)
         if part != &null {
             for var i: usize = 0; i < pargs.size(); ++i {
                 self.bind(part, i as u32, pargs[i])
@@ -493,7 +491,7 @@ pub class Substitution {
 
         // `L<i32>::P`: P's own members are typed over L's parameters, which
         // the enclosing instance binds (GH#91).
-        var unsafe *ru = dyn_cast<RecordType>(canon_unqual(rec))
+        var *ru? = dyn_cast_if_present<RecordType>(canon_unqual(rec))
         if ru != &null && ru->outer != &null {
             self.bind_from_record(ru->outer)
         }
@@ -509,7 +507,7 @@ pub class Substitution {
     pub fn bind_params(self,
                        owner:      *Decl,
                        gps:        FrozenList<*GenericParamDecl>,
-                       const args: [unsafe *Type]) -> bool {
+                       const args: [*Type]) -> bool {
         var at: usize = 0
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
@@ -540,12 +538,12 @@ pub class Substitution {
 
     /// Every generic base of record `rec`, read through `rec`'s arguments
     /// hop by hop (derives_from's walk), binds its pattern's parameters.
-    priv fn _bind_bases(self, rec: unsafe *Type, depth: u32) {
+    priv fn _bind_bases(self, rec: *Type?, depth: u32) {
         if depth > 32 {
             return
         }
 
-        var unsafe *r = canon_unqual(rec)
+        var *r? = canon_unqual(rec)
         if r == &null || !isa<RecordType>(r) {
             return
         }
@@ -557,7 +555,7 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var unsafe *c = self.base_through(r, bases.get(i))
+            var *c? = self.base_through(r, bases.get(i))
             if c == &null {
                 continue
             }
@@ -575,7 +573,7 @@ pub class Substitution {
     /// `t` with every bound generic param replaced. Null when a param is
     /// still unbound or a component is not canonical. A concrete record
     /// result goes through the registry so `Foo<i32>` is the instance decl.
-    fn substitute(self, t: unsafe *Type) -> unsafe *Type {
+    fn substitute(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -597,15 +595,15 @@ pub class Substitution {
 
         match t->kind {
             case TypeKind::GenericParamType {
-                var unsafe *g = cast<GenericParamType>(t)
-                var unsafe *b = self.lookup(g->owner, g->param_index)
+                var *g  = cast<GenericParamType>(t)
+                var *b? = self.lookup(g->owner, g->param_index)
                 if b == &null && self.keep_unbound {
                     return t
                 }
 
                 return b // null = unbound, stays dependent for the caller to notice.
             } case TypeKind::PointerType {
-                var unsafe *p = self.substitute(cast<PointerType>(t)->pointee)
+                var *p? = self.substitute(cast<PointerType>(t)->pointee)
                 if p == &null {
                     return &null
                 }
@@ -621,9 +619,7 @@ pub class Substitution {
                 // with no diagnostic, and a `var x = std::max(a, b)` reached
                 // codegen with no type (I011W, then an EmitIR gate ICE on
                 // the first member access through it).
-                var unsafe *r = self.substitute(
-                    cast<CXXLValueRefType>(t)->referee,
-                )
+                var *r? = self.substitute(cast<CXXLValueRefType>(t)->referee)
 
                 if r == &null {
                     return &null
@@ -631,9 +627,7 @@ pub class Substitution {
 
                 return self.sc->types->cxx_lref(r)
             } case TypeKind::CXXRValueRefType {
-                var unsafe *r = self.substitute(
-                    cast<CXXRValueRefType>(t)->referee,
-                )
+                var *r? = self.substitute(cast<CXXRValueRefType>(t)->referee)
 
                 if r == &null {
                     return &null
@@ -641,14 +635,14 @@ pub class Substitution {
 
                 return self.sc->types->cxx_rref(r)
             } case TypeKind::NullableType {
-                var unsafe *i = self.substitute(cast<NullableType>(t)->inner)
+                var *i? = self.substitute(cast<NullableType>(t)->inner)
                 if i == &null {
                     return &null
                 }
 
                 return self.sc->types->nullable(i)
             } case TypeKind::VectorType {
-                var unsafe *e = self.substitute(cast<VectorType>(t)->element)
+                var *e? = self.substitute(cast<VectorType>(t)->element)
                 if e == &null {
                     return &null
                 }
@@ -657,23 +651,23 @@ pub class Substitution {
                 // which reads here as no-match, exactly like any other.
                 return self.tu.vector_of(e)
             } case TypeKind::SetType {
-                var unsafe *e = self.substitute(cast<SetType>(t)->element)
+                var *e? = self.substitute(cast<SetType>(t)->element)
                 if e == &null {
                     return &null
                 }
 
                 return self.tu.set_of(e)
             } case TypeKind::MapType {
-                var unsafe *k = self.substitute(cast<MapType>(t)->key)
-                var unsafe *v = self.substitute(cast<MapType>(t)->value)
+                var *k? = self.substitute(cast<MapType>(t)->key)
+                var *v? = self.substitute(cast<MapType>(t)->value)
                 if k == &null || v == &null {
                     return &null
                 }
 
                 return self.tu.map_of(k, v)
             } case TypeKind::FixedArrayType {
-                var unsafe *a = cast<FixedArrayType>(t)
-                var unsafe *e = self.substitute(a->element)
+                var *a  = cast<FixedArrayType>(t)
+                var *e? = self.substitute(a->element)
                 if e == &null {
                     return &null
                 }
@@ -681,12 +675,12 @@ pub class Substitution {
                 // `[T; N]` for a value parameter N: its value is the extent
                 // (Compiler/Spec/Eval.md#generic-value-parameters); still a parameter, still dependent.
                 if a->extent_param != &null {
-                    var unsafe *x = self.substitute(a->extent_param)
+                    var *x? = self.substitute(a->extent_param)
                     if x == &null {
                         return &null
                     }
 
-                    var unsafe *v = dyn_cast<TypeExpr>(x)
+                    var *v? = dyn_cast<TypeExpr>(x)
                     if v != &null && v->is_exact() && !v->vneg {
                         return self.sc->types->array(e, v->vmag)
                     }
@@ -706,11 +700,11 @@ pub class Substitution {
 
                 return self.sc->types->array(e, a->size_bits as u64)
             } case TypeKind::FunctionPointerType {
-                var unsafe *f                 = cast<FunctionPointerType>(t)
-                var        ps: [unsafe *Type]
-                var        ms: [ParamMode]
+                var *f              = cast<FunctionPointerType>(t)
+                var ps: [*Type]
+                var ms: [ParamMode]
                 for var i: usize = 0; i < f->params.size(); ++i {
-                    var unsafe *p = self.substitute(f->params[i])
+                    var *p? = self.substitute(f->params[i])
                     if p == &null {
                         return &null
                     }
@@ -719,7 +713,7 @@ pub class Substitution {
                     ms.push(f->modes[i]) // modes survive substitution unchanged.
                 }
 
-                var r: unsafe *Type = &null
+                var r: *Type? = null
                 if f->return_type != &null {
                     r = self.substitute(f->return_type)
                     if r == &null {
@@ -730,7 +724,7 @@ pub class Substitution {
                 // The effect survives substitution; a `fn` type whose set
                 // names a generic parameter is gated (PanicEffectChecking),
                 // so its set is concrete.
-                var pset: [unsafe *Type]
+                var pset: [*Type]
                 for var i: usize = 0; i < f->panic_set.size(); ++i {
                     pset.push(f->panic_set[i])
                 }
@@ -745,16 +739,16 @@ pub class Substitution {
                     f->call_conv,
                 )
             } case TypeKind::QualifiedType {
-                var unsafe *q = cast<QualifiedType>(t)
-                var unsafe *i = self.substitute(q->inner)
+                var *q  = cast<QualifiedType>(t)
+                var *i? = self.substitute(q->inner)
                 if i == &null {
                     return &null
                 }
 
                 return self.sc->types->qualified(i, q->quals)
             } case TypeKind::RecordType {
-                var unsafe *r     = cast<RecordType>(t)
-                var unsafe *outer = r->outer
+                var *r      = cast<RecordType>(t)
+                var *outer? = r->outer
                 if outer != &null {
                     if outer->is_dependent() || outer->in_generic_owner() {
                         outer = self.substitute(outer)
@@ -766,15 +760,15 @@ pub class Substitution {
                     outer = self._owner_through(r->decl) // null: the owners' parameters are not bound here.
                 }
 
-                var args: [unsafe *Type]
-                var dep                  = false
+                var args: [*Type]
+                var dep           = false
                 for var i: usize = 0; i < r->args.size(); ++i {
                     // A C++ default its primary's own param stands in for
                     // (GenericArgs: `vector<T>`'s `allocator<T>` while T is
                     // a generic's parameter) is the default again once the
                     // arguments before it are concrete, so the instance is
                     // the one the same type written out names.
-                    var unsafe *fill = self._cxx_default_arg(r, &args, i)
+                    var *fill? = self._cxx_default_arg(r, &args, i)
                     if fill != &null {
                         args.push(fill)
                         continue
@@ -782,9 +776,9 @@ pub class Substitution {
 
                     // `R<i32, E...>`: a pack argument is its expansion, so a
                     // bound pack splices its elements in, none included.
-                    var unsafe *pg = dyn_cast<GenericParamType>(r->args[i])
+                    var *pg? = dyn_cast<GenericParamType>(r->args[i])
                     if pg != &null && pg->is_pack {
-                        var els: [unsafe *Type]
+                        var els: [*Type]
                         if !self.pack_elems(pg->owner, pg->param_index, &els) {
                             return &null
                         }
@@ -800,7 +794,7 @@ pub class Substitution {
                         continue
                     }
 
-                    var unsafe *a = self.substitute(r->args[i])
+                    var *a? = self.substitute(r->args[i])
                     if a == &null {
                         return &null
                     }
@@ -855,14 +849,14 @@ pub class Substitution {
                 // A computed value (Compiler/Spec/Eval.md#value-nodes): its operands substituted,
                 // then folded when they all became values (`N + 1` under
                 // N := 3 is 4), so an instance's extent is the number.
-                var unsafe *v = cast<TypeExpr>(t)
+                var *v = cast<TypeExpr>(t)
                 if !v->is_value || v->is_exact() || v->vop == ValueOp::Str { // a string is a leaf.
                     return t
                 }
 
-                var ops: [unsafe *Type]
+                var ops: [*Type]
                 for var i: usize = 0; i < v->vops.size(); ++i {
-                    var unsafe *o = self.substitute(v->vops[i])
+                    var *o? = self.substitute(v->vops[i])
                     if o == &null {
                         return &null
                     }
@@ -882,9 +876,9 @@ pub class Substitution {
                 // `T::Node` under T := C is C's Node: the instance fact,
                 // computed from the conformer's declared alias (Compiler/Spec/Generics.md#decisions),
                 // never by looking at a body.
-                var unsafe *a = cast<AssocType>(t)
-                var unsafe *b = a->base
-                if b->is_dependent() {
+                var *a  = cast<AssocType>(t)
+                var *b? = a->base
+                if unwrap!(b)->is_dependent() {
                     b = self.substitute(b)
                 }
 
@@ -892,8 +886,8 @@ pub class Substitution {
                     return &null
                 }
 
-                var unsafe *i = a->iface
-                if i->is_dependent() {
+                var *i? = a->iface
+                if unwrap!(i)->is_dependent() {
                     i = self.substitute(i)
                 }
 
@@ -903,10 +897,10 @@ pub class Substitution {
 
                 // A generic associated type's arguments substitute as a
                 // record's do (`T::Map<K>` under K := i32).
-                var args: [unsafe *Type]
-                var same                 = b == a->base && i == a->iface
+                var args: [*Type]
+                var same          = b == a->base && i == a->iface
                 for var k: usize = 0; k < a->args.size(); ++k {
-                    var unsafe *x = self.substitute(a->args[k])
+                    var *x? = self.substitute(a->args[k])
                     if x == &null {
                         return &null
                     }
@@ -935,27 +929,27 @@ pub class Substitution {
     /// nested recurses). Null when nothing changes, i.e. the owners'
     /// parameters are not bound here: `d` then stays the current
     /// instantiation's.
-    priv fn _owner_through(self, d: *Decl?) -> unsafe *Type {
+    priv fn _owner_through(self, d: *Decl?) -> *Type? {
         var *o? = decl_type_owner(NameLookup::representative(d))
         if o == &null {
             return &null
         }
 
         o = NameLookup::representative(o)
-        var gps                 = decl_generic_params(o)
-        var own: [unsafe *Type]
+        var gps          = decl_generic_params(o)
+        var own: [*Type]
         for var i: usize = 0; i < gps.size(); ++i {
             if gps[i] == &null {
                 return &null
             }
 
             own.push(
-                self.sc->types->generic_param(o, i as u32, gps[i]->is_pack),
+                unwrap!(self.sc->types->generic_param(o, i as u32, gps[i]->is_pack)),
             )
         }
 
-        var unsafe *ot = self.sc->types->record(o, unsafe &own)
-        var unsafe *s  = self.substitute(ot)
+        var *ot? = self.sc->types->record(o, unsafe &own)
+        var *s?  = self.substitute(ot)
         if s == &null || s == ot {
             return &null
         }
@@ -968,11 +962,7 @@ pub class Substitution {
     /// (TypeResolve::_self_record), so a member read through its receiver
     /// needs it; a caller comparing already-substituted signatures does not
     /// ask, because there the spelling is an instance like any other.
-    fn replace_self(self,
-                    t:     unsafe *Type,
-                    iface: *Decl?,
-                    with:  unsafe *Type,
-                    own:   bool = false) -> unsafe *Type {
+    fn replace_self(self, t: *Type?, iface: *Decl?, with: *Type?, own: bool = false) -> *Type? {
         if t == &null || iface == &null || with == &null {
             return t
         }
@@ -980,7 +970,7 @@ pub class Substitution {
         var *rep? = NameLookup::representative(iface)
         match t->kind {
             case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(t)
+                var *r = cast<RecordType>(t)
                 if NameLookup::representative(self.tu.pattern_of(r->decl)) == rep {
                     if r->args.size() == 0 {
                         return with
@@ -991,21 +981,16 @@ pub class Substitution {
                     }
                 }
 
-                var args:   [unsafe *Type]
-                var changed                = false
+                var args:   [*Type]
+                var changed         = false
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    var unsafe *a = self.replace_self(
-                        r->args[i],
-                        iface,
-                        with,
-                        own,
-                    )
+                    var *a? = self.replace_self(r->args[i], iface, with, own)
 
                     if a != r->args[i] {
                         changed = true
                     }
 
-                    args.push(a)
+                    args.push(unwrap!(a))
                 }
 
                 if !changed {
@@ -1040,56 +1025,51 @@ pub class Substitution {
                 var *inst? = if (e != &null) => (e->decl) else => primary
                 return self.sc->types->record(inst, unsafe &args)
             } case TypeKind::PointerType {
-                var unsafe *p = cast<PointerType>(t)
-                var unsafe *i = self.replace_self(p->pointee, iface, with, own)
+                var *p  = cast<PointerType>(t)
+                var *i? = self.replace_self(p->pointee, iface, with, own)
                 return if (i == p->pointee) => (t) else => self.sc->types->pointer(i, p->is_unsafe)
             } case TypeKind::NullableType {
-                var unsafe *nt = cast<NullableType>(t)
-                var unsafe *i  = self.replace_self(nt->inner, iface, with, own)
+                var *nt = cast<NullableType>(t)
+                var *i? = self.replace_self(nt->inner, iface, with, own)
                 return if (i == nt->inner) => (t) else => self.sc->types->nullable(i)
             } case TypeKind::VectorType {
-                var unsafe *vt = cast<VectorType>(t)
-                var unsafe *i = self.replace_self(vt->element, iface, with, own)
+                var *vt = cast<VectorType>(t)
+                var *i? = self.replace_self(vt->element, iface, with, own)
                 return if (i == vt->element) => (t) else => self.tu.vector_of(i)
             } case TypeKind::SetType {
-                var unsafe *st = cast<SetType>(t)
-                var unsafe *i = self.replace_self(st->element, iface, with, own)
+                var *st = cast<SetType>(t)
+                var *i? = self.replace_self(st->element, iface, with, own)
                 return if (i == st->element) => (t) else => self.tu.set_of(i)
             } case TypeKind::MapType {
-                var unsafe *mt = cast<MapType>(t)
-                var unsafe *k  = self.replace_self(mt->key, iface, with, own)
-                var unsafe *v  = self.replace_self(mt->value, iface, with, own)
+                var *mt = cast<MapType>(t)
+                var *k? = self.replace_self(mt->key, iface, with, own)
+                var *v? = self.replace_self(mt->value, iface, with, own)
                 if k == mt->key && v == mt->value {
                     return t
                 }
 
                 return self.tu.map_of(k, v)
             } case TypeKind::QualifiedType {
-                var unsafe *q = cast<QualifiedType>(t)
-                var unsafe *i = self.replace_self(q->inner, iface, with, own)
+                var *q  = cast<QualifiedType>(t)
+                var *i? = self.replace_self(q->inner, iface, with, own)
                 return if (i == q->inner) => (t) else => self.sc->types->qualified(i, q->quals)
             } case TypeKind::FunctionPointerType {
-                var unsafe *f                     = cast<FunctionPointerType>(t)
-                var        ps:     [unsafe *Type]
-                var        ms:     [ParamMode]
-                var        changed                = false
+                var *f                  = cast<FunctionPointerType>(t)
+                var ps:     [*Type]
+                var ms:     [ParamMode]
+                var changed             = false
                 for var i: usize = 0; i < f->params.size(); ++i {
-                    var unsafe *p = self.replace_self(
-                        f->params[i],
-                        iface,
-                        with,
-                        own,
-                    )
+                    var *p? = self.replace_self(f->params[i], iface, with, own)
 
                     if p != f->params[i] {
                         changed = true
                     }
 
-                    ps.push(p)
+                    ps.push(unwrap!(p))
                     ms.push(f->modes[i])
                 }
 
-                var r: unsafe *Type = &null
+                var r: *Type? = null
                 if f->return_type != &null {
                     r = self.replace_self(f->return_type, iface, with, own)
                     if r != f->return_type {
@@ -1097,7 +1077,7 @@ pub class Substitution {
                     }
                 }
 
-                var pset: [unsafe *Type]
+                var pset: [*Type]
                 for var i: usize = 0; i < f->panic_set.size(); ++i {
                     pset.push(f->panic_set[i])
                 }
@@ -1118,30 +1098,25 @@ pub class Substitution {
                 // it is a conformer the type is that conformer's alias. A
                 // conformer that supplies none leaves the requirement's
                 // spelling: its conformance is what fails, and reports.
-                var unsafe *a = cast<AssocType>(t)
-                var unsafe *b = self.replace_self(a->base, iface, with, own)
-                var args: [unsafe *Type]
-                var same                 = b == a->base
+                var *a            = cast<AssocType>(t)
+                var *b?           = self.replace_self(a->base, iface, with, own)
+                var args: [*Type]
+                var same          = b == a->base
                 for var k: usize = 0; k < a->args.size(); ++k {
-                    var unsafe *x = self.replace_self(
-                        a->args[k],
-                        iface,
-                        with,
-                        own,
-                    )
+                    var *x? = self.replace_self(a->args[k], iface, with, own)
 
                     if x != a->args[k] {
                         same = false
                     }
 
-                    args.push(x)
+                    args.push(unwrap!(x))
                 }
 
                 if same {
                     return t
                 }
 
-                var unsafe *w = self.assoc_witness(
+                var *w? = self.assoc_witness(
                     b,
                     a->iface,
                     a->assoc,
@@ -1157,14 +1132,17 @@ pub class Substitution {
 
     /// `r`'s arguments are exactly `rep`'s own parameters, in order: the
     /// type `rep`'s body denotes itself by, not an instance of it.
-    fn own_args(self, r: unsafe *RecordType, rep: *Decl?) -> bool {
+    fn own_args(self, r: *RecordType, rep: *Decl?) -> bool {
         var gps = decl_generic_params(rep)
         if gps.size() != r->args.size() {
             return false
         }
 
         for var i: usize = 0; i < r->args.size(); ++i {
-            var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(r->args[i]))
+            var *g? = dyn_cast_if_present<GenericParamType>(
+                canon_unqual(r->args[i]),
+            )
+
             if g == &null || g->param_index != (i as u32) {
                 return false
             }
@@ -1194,11 +1172,11 @@ pub class Substitution {
     /// `-> i64`), a call result through a bound, and an instance's
     /// `T::Node := S` all come out of this function, so they cannot drift.
     fn assoc_witness(self,
-                     x_in:  unsafe *Type,
-                     iface: unsafe *Type,
+                     x_in:  *Type?,
+                     iface: *Type?,
                      assoc: *Decl?,
-                     args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
-        var unsafe *x = canon_unqual(x_in)
+                     args:  unsafe *[*Type] = &null) -> *Type? {
+        var *x? = canon_unqual(x_in)
         if x == &null || iface == &null || assoc == &null {
             return &null
         }
@@ -1252,12 +1230,12 @@ pub class Substitution {
                 continue
             }
 
-            if ta->aliased == &null || ta->aliased->canonical == &null {
+            if ta->aliased == &null || unwrap!(ta->aliased)->canonical == &null {
                 continue
             }
 
-            var unsafe *c = ta->aliased->canonical
-            if c->is_dependent() {
+            var *c? = unwrap!(ta->aliased)->canonical
+            if unwrap!(c)->is_dependent() {
                 // `class <T> Box impl Graph { type Node = T }` reached as
                 // Box<i32>: the alias through the instance's arguments, and
                 // a generic one's own parameters through `args`.
@@ -1274,7 +1252,7 @@ pub class Substitution {
                 }
 
                 s.keep_unbound = nargs < arity
-                var unsafe *r = s.substitute(c)
+                var *r? = s.substitute(c)
                 if r != &null {
                     c = r
                 }
@@ -1307,14 +1285,14 @@ pub class Substitution {
         // }`); InterfaceComposition kept it on D's composed requirement.
         // Its `Self::...` are D's Self (or any interface between D and G).
         var homes: [*Decl]
-        var d:     unsafe *Type = self._derived_default(x, req, &ml, &homes)
+        var d:     *Type?  = self._derived_default(x, req, &ml, &homes)
 
         if d == &null {
-            if td->aliased == &null || td->aliased->canonical == &null {
+            if td->aliased == &null || unwrap!(td->aliased)->canonical == &null {
                 return &null
             }
 
-            d = td->aliased->canonical
+            d = unwrap!(unwrap!(td->aliased)->canonical)
         }
 
         if !d->is_dependent() {
@@ -1326,10 +1304,10 @@ pub class Substitution {
         // `I<V>` over its own parameters, which the substitution below
         // would turn into an instance that no longer reads as Self.
         for var i: usize = 0; i < homes.size(); ++i {
-            d = s.replace_self(d, homes[i], x, true)
+            d = unwrap!(s.replace_self(d, homes[i], x, true))
         }
 
-        d = s.replace_self(d, home, x, true)
+        d = unwrap!(s.replace_self(d, home, x, true))
         if d->is_dependent() {
             var *idecl? = self.tu.record_decl(iface)
             if idecl != &null && NameLookup::representative(self.tu.pattern_of(idecl)) == home {
@@ -1341,7 +1319,7 @@ pub class Substitution {
             }
 
             s.keep_unbound = nargs < arity
-            var unsafe *r = s.substitute(d)
+            var *r? = s.substitute(d)
             if r != &null {
                 d = r
             }
@@ -1354,7 +1332,7 @@ pub class Substitution {
     /// type Item = I::Item }`) is written over the extension's parameters,
     /// not the record's: each one the extension's target names as a bare
     /// argument (`D<I>`) is `x`'s argument in that position.
-    priv fn _bind_extension_args(self, ta: *TypeAliasDecl, x: unsafe *RecordType) {
+    priv fn _bind_extension_args(self, ta: *TypeAliasDecl, x: *RecordType) {
         self.bind_extension_of(unsafe (ta as *Decl), x)
     }
 
@@ -1362,7 +1340,7 @@ pub class Substitution {
     /// (`extend <T> Bag<T> { fn push(self, v: T) }`), each one the
     /// extension's target names as a bare argument bound to `x`'s argument
     /// in that position. Nothing when `d` is not an extension's member.
-    fn bind_extension_of(self, d: *Decl?, x: unsafe *RecordType) {
+    fn bind_extension_of(self, d: *Decl?, x: *RecordType?) {
         if d == &null || x == &null {
             return
         }
@@ -1373,12 +1351,12 @@ pub class Substitution {
         }
 
         var *ext? = dyn_cast_if_present<ExtensionDecl>(lex->dc_owner)
-        if ext == &null || ext->target == &null || ext->target->canonical == &null {
+        if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return
         }
 
-        var unsafe *tgt = dyn_cast<RecordType>(
-            canon_unqual(ext->target->canonical),
+        var *tgt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(unwrap!(ext->target)->canonical),
         )
 
         if tgt == &null {
@@ -1386,7 +1364,7 @@ pub class Substitution {
         }
 
         for var i: usize = 0; i < tgt->args.size() && i < x->args.size(); ++i {
-            var unsafe *g = dyn_cast<GenericParamType>(
+            var *g? = dyn_cast_if_present<GenericParamType>(
                 canon_unqual(tgt->args[i]),
             )
 
@@ -1403,11 +1381,11 @@ pub class Substitution {
     /// resolved. Every AssocType goes through here (T, substitution, the
     /// typers), so codegen can rely on the cache for one Sema reached.
     fn assoc_type(self,
-                  base:  unsafe *Type,
-                  iface: unsafe *Type,
+                  base:  *Type?,
+                  iface: *Type,
                   req:   *Decl?,
-                  args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
-        var unsafe *t = self.sc->types->assoc(
+                  args:  unsafe *[*Type] = &null) -> *Type? {
+        var *t? = self.sc->types->assoc(
             base,
             iface,
             NameLookup::representative(req),
@@ -1430,8 +1408,8 @@ pub class Substitution {
     /// `T`, `T::Item`, `T::Map<K>`, `T::Item::Inner`: member lookup,
     /// statics, nested associated types, constructors, operators and the
     /// witness a call or a spelling goes through all read this.
-    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
-        var unsafe *c = canon_unqual(t)
+    fn bound_ifaces(self, t: *Type) -> [*Type] {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<AssocType>(c) {
             return self.tu.bound_ifaces(t)
         }
@@ -1445,8 +1423,8 @@ pub class Substitution {
     }
 
     /// bound_ifaces of associated type `a` from its declaration alone.
-    priv fn _declared_assoc_ifaces(self, a: unsafe *AssocType) -> [unsafe *Type] {
-        var out: [unsafe *Type]
+    priv fn _declared_assoc_ifaces(self, a: *AssocType) -> [*Type] {
+        var out: [*Type]
         if a->bounds_state == (BoundsState::Done as u8) {
             // Published by set_assoc_bounds after a release fence; the
             // canonical node is build-wide and other TUs' Semas fill it
@@ -1475,7 +1453,7 @@ pub class Substitution {
         }
 
         self.sc->assoc_busy.insert(key)
-        var args: [unsafe *Type]
+        var args: [*Type]
         for var i: usize = 0; i < a->args.size(); ++i {
             args.push(a->args[i])
         }
@@ -1506,7 +1484,7 @@ pub class Substitution {
     /// (ChainBinding's ParamBounds). A base's operator is an ordinary
     /// member; an interface's a requirement, called through the witness.
     /// Empty when `t` has neither.
-    fn bound_scopes(self, t: unsafe *Type) -> [unsafe *Type] {
+    fn bound_scopes(self, t: *Type) -> [*Type] {
         var out = self.bound_ifaces(t)
         var bs  = self.tu.bound_bases(t)
         for var i: usize = 0; i < bs.size(); ++i {
@@ -1528,11 +1506,11 @@ pub class Substitution {
     /// not resolved yet.
     fn clause_bounds(self,
                      ta:    *TypeAliasDecl,
-                     base:  unsafe *Type,
-                     iface: unsafe *Type,
-                     args:  unsafe *[unsafe *Type],
-                     ready: unsafe *bool) -> [unsafe *Type] {
-        var out: [unsafe *Type]
+                     base:  *Type?,
+                     iface: *Type?,
+                     args:  unsafe *[*Type],
+                     ready: unsafe *bool) -> [*Type] {
+        var out: [*Type]
         var cs:  [*ConstraintExpr]
         self.tu.assoc_own_bounds(ta, &cs)
         if cs.size() == 0 {
@@ -1562,8 +1540,8 @@ pub class Substitution {
                 continue
             }
 
-            var unsafe *r = canon_unqual(k->rhs->canonical)
-            if r->is_dependent() && home != &null {
+            var *r? = canon_unqual(k->rhs->canonical)
+            if unwrap!(r)->is_dependent() && home != &null {
                 var s = Substitution(self.sc)
                 s.keep_unbound = true
                 r = canon_unqual(s.replace_self(r, home, base, true))
@@ -1577,13 +1555,13 @@ pub class Substitution {
                     s.bind(tr, j as u32, (*args)[j])
                 }
 
-                var unsafe *r2 = s.substitute(r)
+                var *r2? = s.substitute(r)
                 if r2 != &null {
                     r = canon_unqual(r2)
                 }
             }
 
-            out.push(r)
+            out.push(unwrap!(r))
         }
 
         return out
@@ -1592,27 +1570,27 @@ pub class Substitution {
     /// Bind every generic parameter `t` mentions to itself: a dependent
     /// receiver (`T`, `T::Item`) stands for itself in a callee's signature,
     /// which this call's deduction never binds.
-    fn bind_identity(self, t: unsafe *Type) {
-        var unsafe *c = canon_unqual(t)
+    fn bind_identity(self, t: *Type?) {
+        var *c? = canon_unqual(t)
         if c == &null {
             return
         }
 
         match c->kind {
             case TypeKind::GenericParamType {
-                var unsafe *g = cast<GenericParamType>(c)
+                var *g = cast<GenericParamType>(c)
                 if !g->is_pack && self.lookup(g->owner, g->param_index) == &null {
                     self.bind(g->owner, g->param_index, c)
                 }
             } case TypeKind::AssocType {
-                var unsafe *a = cast<AssocType>(c)
+                var *a = cast<AssocType>(c)
                 self.bind_identity(a->base)
                 self.bind_identity(a->iface)
                 for var i: usize = 0; i < a->args.size(); ++i {
                     self.bind_identity(a->args[i])
                 }
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     self.bind_identity(r->args[i])
                 }
@@ -1635,10 +1613,7 @@ pub class Substitution {
     /// arity, gives; or null. Expression position's twin of
     /// TypeResolve::_assoc_through, which also reports the ambiguity of two
     /// bounds declaring it; this reads the same composed requirement lists.
-    fn assoc_named(self,
-                   t:          unsafe *Type,
-                   const name: string,
-                   args:       unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn assoc_named(self, t: *Type, const name: string, args: unsafe *[*Type]) -> *Type? {
         var bs           = self.bound_ifaces(t)
         var nargs: usize = 0
         if args != &null {
@@ -1670,7 +1645,7 @@ pub class Substitution {
                     continue
                 }
 
-                var unsafe *ai = self.declaring_iface_of(bs[i], r)
+                var *ai? = self.declaring_iface_of(bs[i], r)
                 if ai == &null {
                     return &null
                 }
@@ -1687,8 +1662,8 @@ pub class Substitution {
     /// bound itself or a non-generic declarer directly; one inherited from
     /// a generic interface through the requirement's source, read at the
     /// bound's arguments (`IntSource` -> `Source<i32>`).
-    fn declaring_iface_of(self, bound: unsafe *Type, r: unsafe *Requirement) -> unsafe *Type {
-        var unsafe *ai = self.tu.assoc_iface(bound, r->decl)
+    fn declaring_iface_of(self, bound: *Type, r: unsafe *Requirement) -> *Type? {
+        var *ai? = self.tu.assoc_iface(bound, r->decl)
         if ai != &null {
             return ai
         }
@@ -1697,11 +1672,11 @@ pub class Substitution {
             return &null
         }
 
-        var unsafe *src = canon_unqual(r->source->canonical)
-        if src->is_dependent() {
+        var *src? = canon_unqual(r->source->canonical)
+        if unwrap!(src)->is_dependent() {
             var s = Substitution(self.sc)
             s.bind_own(bound)
-            var unsafe *sb = s.substitute(src)
+            var *sb? = s.substitute(src)
             if sb == &null {
                 return &null
             }
@@ -1715,7 +1690,7 @@ pub class Substitution {
     /// Some bound of dependent head `t` declares a constructor requirement
     /// taking `arity` arguments: what lets a generic body build a value of
     /// it (`T()`, `T::Node{}`; interfaces.md, Generic Bodies).
-    fn bounds_construct(self, t: unsafe *Type, arity: usize) -> bool {
+    fn bounds_construct(self, t: *Type, arity: usize) -> bool {
         var bs = self.bound_ifaces(t)
         for var i: usize = 0; i < bs.size(); ++i {
             var *d? = self.tu.record_decl(bs[i])
@@ -1779,12 +1754,12 @@ pub class Substitution {
     /// (interfaces.md, "Associated types and inheritance"), so neither does,
     /// and the conformance fails with derived_defaults' reason.
     priv fn _derived_default(self,
-                             x:     unsafe *Type,
+                             x:     *Type,
                              req:   *Decl?,
                              ml:    *MemberLookup,
-                             homes: *[*Decl]) -> unsafe *Type {
-        var tys:   [unsafe *Type]
-        var nodes: [unsafe *Type]
+                             homes: *[*Decl]) -> *Type? {
+        var tys:   [*Type]
+        var nodes: [*Type]
         var ins:   [*Decl]
         self.derived_defaults(x, req, ml, &tys, &nodes, &ins)
         if tys.size() != 1 {
@@ -1802,14 +1777,14 @@ pub class Substitution {
     /// the same type over their own parameters (`A<i32>`'s `U`, `B<i32>`'s
     /// `V`) agree and `A<i32>`, `B<i64>` do not.
     fn derived_defaults(self,
-                        x:            unsafe *Type,
+                        x:            *Type,
                         req:          *Decl?,
                         ml:           *MemberLookup,
-                        @inout tys:   [unsafe *Type],
-                        @inout nodes: [unsafe *Type],
+                        @inout tys:   [*Type],
+                        @inout nodes: [*Type],
                         @inout ins:   [*Decl]) {
-        var ifaces: [unsafe *Type]
-        var *xd?                   = self.tu.record_decl(x)
+        var ifaces: [*Type]
+        var *xd?            = self.tu.record_decl(x)
         if xd != &null {
             var *pat? = NameLookup::representative(self.tu.pattern_of(xd))
             self._impl_list_into(pat, &ifaces)
@@ -1846,7 +1821,7 @@ pub class Substitution {
                     continue
                 }
 
-                if r->default_ty == &null || r->default_ty->canonical == &null {
+                if r->default_ty == &null || unwrap!(r->default_ty)->canonical == &null {
                     continue
                 }
 
@@ -1854,8 +1829,8 @@ pub class Substitution {
                     continue
                 }
 
-                var unsafe *c = canon_unqual(r->default_ty->canonical)
-                if c->is_dependent() {
+                var *c? = canon_unqual(unwrap!(r->default_ty)->canonical)
+                if unwrap!(c)->is_dependent() {
                     c = self._read_derived_default(x, c, id, ifaces[i])
                 }
 
@@ -1870,8 +1845,8 @@ pub class Substitution {
                     continue
                 }
 
-                tys.push(c)
-                nodes.push(r->default_ty)
+                tys.push(unwrap!(c))
+                nodes.push(unwrap!(r->default_ty))
                 ins.push(id)
             }
         }
@@ -1886,54 +1861,50 @@ pub class Substitution {
     /// as assoc_witness does: a generic interface's Self is `I<U>` over its
     /// own parameters, which the substitution would turn into an instance
     /// that no longer reads as Self.
-    priv fn _read_derived_default(self,
-                                  x:    unsafe *Type,
-                                  c:    unsafe *Type,
-                                  id:   *Decl,
-                                  edge: unsafe *Type) -> unsafe *Type {
+    priv fn _read_derived_default(self, x: *Type, c: *Type?, id: *Decl, edge: *Type) -> *Type? {
         var homes: [*Decl]
         self._iface_closure(id, &homes, 0)
-        var        s  = Substitution(self.sc)
-        var unsafe *d = c
+        var s   = Substitution(self.sc)
+        var *d? = c
         for var i: usize = 0; i < homes.size(); ++i {
-            d = s.replace_self(d, homes[i], x, true)
+            d = unwrap!(s.replace_self(d, homes[i], x, true))
         }
 
-        if !d->is_dependent() {
+        if !unwrap!(d)->is_dependent() {
             return canon_unqual(d)
         }
 
-        var unsafe *e = edge
+        var *e = edge
         if e->is_dependent() && isa<RecordType>(x) {
             var sx = Substitution(self.sc)
             sx.bind_own(x)
             sx.keep_unbound = true
-            var unsafe *se = sx.substitute(e)
+            var *se? = sx.substitute(e)
             if se != &null {
-                e = canon_unqual(se)
+                e = unwrap!(canon_unqual(se))
             }
         }
 
         var sb = Substitution(self.sc)
         sb.bind_from_record(e)
         sb.keep_unbound = true // a generic associated type's own parameters: the caller's.
-        var unsafe *r = sb.substitute(d)
+        var *r? = sb.substitute(d)
         return if (r != &null) => (canon_unqual(r)) else => canon_unqual(d)
     }
 
-    priv fn _impl_list_into(self, d: *Decl?, out: *[unsafe *Type]) {
+    priv fn _impl_list_into(self, d: *Decl?, out: *[*Type]) {
         var edges = decl_implements(d)
         self._edges_into(&edges, &*out)
     }
 
-    priv fn _edges_into(self, edges: *FrozenList<InheritEdge>, @inout out: [unsafe *Type]) {
+    priv fn _edges_into(self, edges: *FrozenList<InheritEdge>, @inout out: [*Type]) {
         for var i: usize = 0; i < edges->size(); ++i {
             var unsafe *e = edges->get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
 
-            out.push(canon_unqual(e->base->canonical))
+            out.push(unwrap!(canon_unqual(e->base->canonical)))
         }
     }
 
@@ -1973,7 +1944,7 @@ pub class Substitution {
     /// `x` declares that it conforms to `iface` (or to an interface
     /// deriving it): `impl` on its declaration, or an `extend x impl`. A
     /// conformance only found structurally at a use is not one.
-    fn conforms_explicitly(self, x: unsafe *Type, iface: unsafe *Type, ml: *MemberLookup) -> bool {
+    fn conforms_explicitly(self, x: *Type, iface: *Type, ml: *MemberLookup) -> bool {
         var *idecl? = self.tu.record_decl(iface)
         if idecl == &null {
             return false
@@ -2014,18 +1985,18 @@ pub class Substitution {
     /// Record `x`'s own declaration (or its body's) lists `impl iface`, or
     /// an interface deriving it: every instance conforms, whatever its
     /// arguments.
-    fn record_declares(self, x: unsafe *Type, iface: unsafe *Type) -> bool {
+    fn record_declares(self, x: *Type?, iface: *Type?) -> bool {
         var *want? = self._iface_want(iface)
         return want != &null && self._record_declares(x, want)
     }
 
     /// Extension `ext` lists `impl iface`, or an interface deriving it.
-    fn extension_declares(self, ext: *ExtensionDecl?, iface: unsafe *Type) -> bool {
+    fn extension_declares(self, ext: *ExtensionDecl?, iface: *Type?) -> bool {
         var *want? = self._iface_want(iface)
         return want != &null && ext != &null && self._edges_reach(&ext->implements, want)
     }
 
-    priv fn _iface_want(self, iface: unsafe *Type) -> *Decl? {
+    priv fn _iface_want(self, iface: *Type?) -> *Decl? {
         var *idecl? = self.tu.record_decl(iface)
         if idecl == &null {
             return &null
@@ -2034,7 +2005,7 @@ pub class Substitution {
         return NameLookup::representative(self.tu.pattern_of(idecl))
     }
 
-    priv fn _record_declares(self, x: unsafe *Type, want: *Decl?) -> bool {
+    priv fn _record_declares(self, x: *Type?, want: *Decl?) -> bool {
         var *xd? = self.tu.record_decl(x)
         if xd == &null {
             return false
@@ -2072,7 +2043,7 @@ pub class Substitution {
     }
 
     /// Interface type `t` is `want` or derives it.
-    priv fn _iface_reaches(self, t: unsafe *Type, want: *Decl?, depth: u32) -> bool {
+    priv fn _iface_reaches(self, t: *Type?, want: *Decl?, depth: u32) -> bool {
         if depth > 32 {
             return false
         }
@@ -2114,7 +2085,7 @@ pub class Substitution {
 
     /// Member type `mt` as seen through receiver `recv` (`Foo<i32>`'s
     /// field `var x: T` reads as i32). Non-dependent members pass through.
-    fn member_through(self, recv: unsafe *Type, mt: unsafe *Type) -> unsafe *Type {
+    fn member_through(self, recv: *Type?, mt: *Type?) -> *Type? {
         if mt == &null {
             return &null
         }
@@ -2124,7 +2095,7 @@ pub class Substitution {
         }
 
         self.bind_from_record(recv)
-        var unsafe *s = self.substitute(mt)
+        var *s? = self.substitute(mt)
         return if (s != &null) => (s) else => mt
     }
 
@@ -2141,15 +2112,15 @@ pub class Substitution {
     /// The pointee keeps its cv: a const iterator's `op ->` returns a
     /// pointer to const, and the member is then read from a const object.
     /// Callers peel it once they have read it.
-    fn arrow_target(self, ty: unsafe *Type, ml: *MemberLookup) -> unsafe *Type {
-        var unsafe *cur = ty
+    fn arrow_target(self, ty: *Type?, ml: *MemberLookup) -> *Type? {
+        var *cur? = ty
         for var hop: u32 = 0; hop < 8; ++hop {
             if cur == &null {
                 return &null
             }
 
-            var        want_const = (ml->object_quals(cur) & QUAL_CONST) != 0
-            var unsafe *rec       = canon_unqual(ml->peel_ref(cur))
+            var want_const = (ml->object_quals(cur) & QUAL_CONST) != 0
+            var *rec?      = canon_unqual(ml->peel_ref(cur))
             if rec == &null || !isa<RecordType>(rec) {
                 return &null
             }
@@ -2164,7 +2135,7 @@ pub class Substitution {
             var pick: *FunctionDecl? = null
             for var i: usize = 0; i < cands.size(); ++i {
                 var *f? = dyn_cast<FunctionDecl>(cands[i])
-                if f == &null || f->return_type == &null || f->return_type->canonical == &null {
+                if f == &null || f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
                     continue
                 }
 
@@ -2182,16 +2153,16 @@ pub class Substitution {
                 return &null
             }
 
-            var unsafe *rt = self.member_through(
+            var *rt? = self.member_through(
                 rec,
-                pick->return_type->canonical,
+                unwrap!(pick->return_type)->canonical,
             )
 
             if rt == &null {
                 return &null
             }
 
-            var unsafe *pv = canon_unqual(ml->peel_ref(rt))
+            var *pv? = canon_unqual(ml->peel_ref(rt))
             if pv != &null && isa<PointerType>(pv) {
                 return cast<PointerType>(pv)->pointee
             }
@@ -2211,26 +2182,26 @@ pub class Substitution {
     /// `Source<f64>`. Walked on decls, both would read as "Source", and the
     /// instance's own shell has no bases at all (never filled), so the
     /// upcast would be rejected outright.
-    fn derives_from(self, derived: unsafe *Type, base: unsafe *Type) -> bool {
-        var unsafe *d = canon_unqual(derived)
-        var unsafe *b = canon_unqual(base)
+    fn derives_from(self, derived: *Type?, base: *Type?) -> bool {
+        var *d? = canon_unqual(derived)
+        var *b? = canon_unqual(base)
         if d == &null || b == &null || (!isa<RecordType>(d)) || !isa<RecordType>(b) {
             return false
         }
 
-        var seen: [unsafe *Type]
+        var seen: [*Type]
         return self._derives_walk(d, b, &seen, 0)
     }
 
     /// One record: same entity and, for a pattern used dependently, the same
     /// arguments. An instance decl already IS its arguments.
-    priv fn _same_record(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+    priv fn _same_record(self, a: *Type, b: *Type) -> bool {
         if a == b {
             return true
         }
 
-        var unsafe *ra = cast<RecordType>(a)
-        var unsafe *rb = cast<RecordType>(b)
+        var *ra = cast<RecordType>(a)
+        var *rb = cast<RecordType>(b)
         if NameLookup::representative(ra->decl) != NameLookup::representative(
             rb->decl,
         ) {
@@ -2250,11 +2221,7 @@ pub class Substitution {
         return true
     }
 
-    priv fn _derives_walk(self,
-                          d:     unsafe *Type,
-                          b:     unsafe *Type,
-                          seen:  *[unsafe *Type],
-                          depth: u32) -> bool {
+    priv fn _derives_walk(self, d: *Type, b: *Type, seen: *[*Type], depth: u32) -> bool {
         if self._same_record(d, b) {
             return true
         }
@@ -2279,7 +2246,7 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var unsafe *c = self.base_through(d, bases.get(i))
+            var *c? = self.base_through(d, bases.get(i))
             if c == &null {
                 continue
             }
@@ -2297,17 +2264,17 @@ pub class Substitution {
     /// nearest first. For deduction from a derived argument
     /// ([temp.deduct.call]/4.3): `getline(basic_istream<C, T>&, ...)` with
     /// an ifstream finds `basic_istream<char, char_traits<char>>` here.
-    fn base_records(self, d: unsafe *Type, @inout out: [unsafe *Type]) {
-        var unsafe *start = canon_unqual(d)
+    fn base_records(self, d: *Type, @inout out: [*Type]) {
+        var *start? = canon_unqual(d)
         if start == &null || !isa<RecordType>(start) {
             return
         }
 
-        var work = llvm::SmallVector<unsafe *Type, 2>()
+        var work = llvm::SmallVector<*Type, 2>()
         work.push_back(start)
         var at: usize = 0
         while at < work.size() && work.size() < 256 {
-            var unsafe *cur = work[at]
+            var *cur = work[at]
             at += 1
             var *body? = self.sc->record_body(cur)
             if body == &null {
@@ -2316,7 +2283,7 @@ pub class Substitution {
 
             var bases = self._bases_of(NameLookup::representative(body))
             for var i: usize = 0; i < bases.size(); ++i {
-                var unsafe *c = self.base_through(cur, bases.get(i))
+                var *c? = self.base_through(cur, bases.get(i))
                 if c == &null {
                     continue
                 }
@@ -2347,12 +2314,12 @@ pub class Substitution {
     /// A parameter nothing binds (a nested record's enclosing one) leaves
     /// the base as written, which still names the right entity. Null when
     /// the edge is unresolved or names no record.
-    pub fn base_through(self, of: unsafe *Type, e: unsafe *InheritEdge) -> unsafe *Type {
+    pub fn base_through(self, of: *Type?, e: unsafe *InheritEdge) -> *Type? {
         if e == &null || e->base == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(e->base->canonical)
+        var *c? = canon_unqual(e->base->canonical)
         // A base that is `of`'s own type parameter: its argument, or the
         // class its bound names while the argument is itself a parameter.
         // The first of several bound classes; a walk that needs them all
@@ -2369,8 +2336,8 @@ pub class Substitution {
         if c->is_dependent() {
             var s = Substitution(self.sc)
             s.bind_own(of)
-            var unsafe *sub = s.substitute(c)
-            if sub != &null && isa<RecordType>(canon_unqual(sub)) {
+            var *sub? = s.substitute(c)
+            if sub != &null && isa_and_present<RecordType>(canon_unqual(sub)) {
                 c = canon_unqual(sub)
             }
         }

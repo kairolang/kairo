@@ -311,7 +311,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var unsafe *t = v->type_->canonical
+        var *t? = unwrap!(v->type_)->canonical
         if t == &null {
             return
         }
@@ -362,7 +362,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// (InterfaceEmitter::_static_def): the same default a `var x: T` gets,
     /// so the same rule. An instance's statics are its pattern's.
     priv fn _check_static_default(self, f: *FieldDecl) {
-        if f->type_ == &null || f->type_->canonical == &null {
+        if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return
         }
 
@@ -372,7 +372,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var why = self._why_no_default(f->type_->canonical)
+        var why = self._why_no_default(unwrap!(f->type_)->canonical)
         if why.size() == 0 {
             return
         }
@@ -392,12 +392,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// Empty when `t` has a default value; otherwise the reason, phrased
     /// to follow "and" in _check_default_init's message. TypeUtil owns the
     /// answer: CtorInitCheck asks the same question of a field.
-    priv fn _why_no_default(self, t: unsafe *Type) -> string {
+    priv fn _why_no_default(self, t: *Type?) -> string {
         return self._tu.why_no_default(t)
     }
 
     /// A Kairo class or struct, pattern side (TypeUtil::default_record).
-    priv fn _user_record(self, t: unsafe *Type) -> *Decl? {
+    priv fn _user_record(self, t: *Type?) -> *Decl? {
         return self._tu.default_record(t)
     }
 

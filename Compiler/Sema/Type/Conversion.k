@@ -69,6 +69,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions
@@ -486,7 +487,7 @@ pub class Conversion {
     /// `size_t`/`ptrdiff_t` already arrive as usize/isize (the importer
     /// reads the typedef off the sugar); a bare `unsigned long` stays u64 by
     /// design and is judged as one.
-    fn abi_widen(self, from: unsafe *Type, to: unsafe *Type) -> ImplicitRank {
+    fn abi_widen(self, from: *Type?, to: *Type?) -> ImplicitRank {
         if from == &null || to == &null {
             return ImplicitRank::None
         }
@@ -537,7 +538,7 @@ pub class Conversion {
             return builtin_info(b)->bits
         }
 
-        var pb = self.tu.builtin(BuiltinKind::USize)->size_bits
+        var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
         return if (pb != 0 && pb < 32) => (pb) else => 32
     }
 
@@ -551,12 +552,12 @@ pub class Conversion {
     /// The tuple type `to` names, for a tuple literal of `arity` elements
     /// to convert into: its value, nullable stripped, canonical. Null for
     /// anything else.
-    fn tuple_literal_target(self, to: unsafe *Type, arity: usize) -> unsafe *Type {
+    fn tuple_literal_target(self, to: *Type?, arity: usize) -> *Type? {
         if to == &null {
             return &null
         }
 
-        var unsafe *tt = canon_unqual(
+        var *tt? = canon_unqual(
             self.tu.strip_nullable(canon_unqual(self.tu.as_value(to))),
         )
 
@@ -570,7 +571,7 @@ pub class Conversion {
     /// `e` is a tuple literal whose every element converts implicitly to
     /// the element of `to` at the same place (a nested literal by the same
     /// rule). Silent: nothing is diagnosed or rewritten.
-    fn tuple_literal_fits(self, e: *Expr?, to: unsafe *Type) -> bool {
+    fn tuple_literal_fits(self, e: *Expr?, to: *Type?) -> bool {
         var *lit? = dyn_cast_if_present<Expressions::TupleLiteralExpr>(
             self.tu.strip_parens(e),
         )
@@ -579,7 +580,7 @@ pub class Conversion {
             return false
         }
 
-        var unsafe *tt = self.tuple_literal_target(to, lit->elements.size())
+        var *tt? = self.tuple_literal_target(to, lit->elements.size())
         if tt == &null {
             return false
         }
@@ -601,21 +602,21 @@ pub class Conversion {
     }
 
     /// Rank of `from` -> `to` as an implicit conversion. Both canonical.
-    fn implicit(self, from: unsafe *Type, to: unsafe *Type) -> ImplicitRank {
+    fn implicit(self, from: *Type?, to: *Type?) -> ImplicitRank {
         return self._seq(self.unified(from), self.unified(to), true)
     }
 
     /// `t` as the declaration being typed reads it: every type its
     /// `requires __builtin_is_same<A, B>()` clauses equate is one type
     /// (SemaContext::same_types). `t` itself outside such a declaration.
-    fn unified(self, t: unsafe *Type) -> unsafe *Type {
+    fn unified(self, t: *Type?) -> *Type? {
         return unified_through(self.sc, t, &null)
     }
 
     /// Whether `t` is a type parameter, or an associated type of one
     /// (`T`, `T::Item`): a type the body knows only by its bounds.
-    fn is_rigid(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    fn is_rigid(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
         while c != &null && isa<AssocType>(c) {
             c = canon_unqual(cast<AssocType>(c)->base)
         }
@@ -627,7 +628,7 @@ pub class Conversion {
     /// SemaContext::same_types holds them: from `f`'s own `requires`,
     /// its record's, its extension's, and the extended record's read at
     /// the extension's target.
-    fn same_type_facts(self, f: *FunctionDecl?, out: unsafe *[unsafe *Type]) {
+    fn same_type_facts(self, f: *FunctionDecl?, out: unsafe *[*Type]) {
         if f == &null {
             return
         }
@@ -636,9 +637,9 @@ pub class Conversion {
         var *ext? = decl_extension_of(f)
         if ext != &null {
             self._same_from(decl_requires_clause(ext), &null, out)
-            if ext->target != &null && ext->target->canonical != &null {
-                var unsafe *tc  = canon_unqual(ext->target->canonical)
-                var        *rd? = self.tu.record_decl(tc)
+            if ext->target != &null && unwrap!(ext->target)->canonical != &null {
+                var *tc? = canon_unqual(unwrap!(ext->target)->canonical)
+                var *rd? = self.tu.record_decl(tc)
                 if rd != &null {
                     var s = Substitution(self.sc)
                     s.keep_unbound = true
@@ -669,7 +670,7 @@ pub class Conversion {
     /// through `s` when it is given. The side that is replaced is a type
     /// the body knows only by its bounds; an equality of two types that
     /// are neither is no fact a body can use and is left out.
-    priv fn _same_from(self, req: *Expr?, s: unsafe *Substitution, out: unsafe *[unsafe *Type]) {
+    priv fn _same_from(self, req: *Expr?, s: unsafe *Substitution, out: unsafe *[*Type]) {
         var *e? = self.tu.strip_parens(req)
         if e == &null {
             return
@@ -705,8 +706,8 @@ pub class Conversion {
 
         // Each side as the equalities found so far read it, so a chain
         // (`A` is `B`, `B` is `i32`) ends at one type.
-        var unsafe *l = self._same_side(ni->generic_args.get(0)->ty, s)
-        var unsafe *r = self._same_side(ni->generic_args.get(1)->ty, s)
+        var *l? = self._same_side(ni->generic_args.get(0)->ty, s)
+        var *r? = self._same_side(ni->generic_args.get(1)->ty, s)
         if !out->is_empty() {
             l = canon_unqual(unified_through(self.sc, l, out))
             r = canon_unqual(unified_through(self.sc, r, out))
@@ -717,8 +718,8 @@ pub class Conversion {
         }
 
         // A concrete side is the one kept.
-        var unsafe *kept = l
-        var unsafe *gone = r
+        var *kept? = l
+        var *gone? = r
         if !self.is_rigid(r) || (self.is_rigid(l) && !r->is_dependent()) {
             kept = r
             gone = l
@@ -738,12 +739,12 @@ pub class Conversion {
         out->push(gone)
     }
 
-    priv fn _same_side(self, t: unsafe *Type, s: unsafe *Substitution) -> unsafe *Type {
+    priv fn _same_side(self, t: *Type?, s: unsafe *Substitution) -> *Type? {
         if t == &null || t->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if s != &null && c != &null {
             c = canon_unqual(s->substitute(c))
         }
@@ -755,14 +756,14 @@ pub class Conversion {
     /// the language's own lattice only. What a JOIN asks: an if/match arm
     /// or a binary operand must not be converted by a user function nobody
     /// wrote a target for.
-    fn implicit_builtin(self, from: unsafe *Type, to: unsafe *Type) -> ImplicitRank {
+    fn implicit_builtin(self, from: *Type?, to: *Type?) -> ImplicitRank {
         return self._seq(self.unified(from), self.unified(to), false)
     }
 
     /// `user`: the view and `@implicit` rungs are open. At most ONE of
     /// them applies per sequence: the nullable rung below recurses with it
     /// closed, so `T -> U?` never hides a user conversion under the wrap.
-    priv fn _seq(self, from: unsafe *Type, to: unsafe *Type, user: bool) -> ImplicitRank {
+    priv fn _seq(self, from: *Type?, to: *Type?, user: bool) -> ImplicitRank {
         if from == &null || to == &null {
             return ImplicitRank::None
         }
@@ -795,8 +796,8 @@ pub class Conversion {
         // Top-level cv is not part of a VALUE: the read strips it and
         // copy-initialization ignores it on the target. `const i32 -> i32`
         // and `i32 -> const i32` are both the identity.
-        var unsafe *fu = canon_unqual(from)
-        var unsafe *tq = canon_unqual(to)
+        var *fu? = canon_unqual(from)
+        var *tq? = canon_unqual(to)
         if self.tu.same_unqual(fu, tq) {
             return ImplicitRank::Exact
         }
@@ -814,9 +815,9 @@ pub class Conversion {
         }
 
         // T -> T?  (and *D -> *B?, i32 -> i64?, both via the inner)
-        var unsafe *to_inner = self.tu.nullable_inner(tq)
+        var *to_inner? = self.tu.nullable_inner(tq)
         if to_inner != &null {
-            var unsafe *from_inner = self.tu.nullable_inner(fu)
+            var *from_inner? = self.tu.nullable_inner(fu)
             // One level per conversion (Compiler/Spec/Nullables.md#nested-nullables): a value becomes
             // present in ONE `?`. `T -> (T?)?` would be two wraps, which no
             // single constructor of Null<Null<T>> is: C++ refuses
@@ -851,8 +852,8 @@ pub class Conversion {
 
         // Pointers: qualification ([conv.qual]) and derived-to-base, same
         // safety on both sides.
-        var unsafe *fp = self.tu.pointee(fu)
-        var unsafe *tp = self.tu.pointee(tq)
+        var *fp? = self.tu.pointee(fu)
+        var *tp? = self.tu.pointee(tq)
         if fp != &null && tp != &null {
             if self.tu.is_unsafe_ptr(fu) != self.tu.is_unsafe_ptr(tq) {
                 return ImplicitRank::None
@@ -902,9 +903,9 @@ pub class Conversion {
         // value never narrows to raw, since it may hold a capturing closure
         // that has no function pointer to give (ExprTyper::check_convertible
         // says so, SC001E).
-        if isa<FunctionPointerType>(fu) && isa<FunctionPointerType>(tq) {
-            var unsafe *ff = cast<FunctionPointerType>(fu)
-            var unsafe *tf = cast<FunctionPointerType>(tq)
+        if isa_and_present<FunctionPointerType>(fu) && isa_and_present<FunctionPointerType>(tq) {
+            var *ff = cast<FunctionPointerType>(unwrap!(fu))
+            var *tf = cast<FunctionPointerType>(unwrap!(tq))
             if tf->is_raw && !ff->is_raw {
                 return ImplicitRank::None
             }
@@ -948,9 +949,7 @@ pub class Conversion {
     /// `a` and `b` are one signature (parameters, modes, result) and `a`'s
     /// panic effect is within `b`'s: `a` does not panic, or both do and
     /// `a`'s set is a subset of `b`'s.
-    priv fn _fn_effect_widens(self,
-                              a: unsafe *FunctionPointerType,
-                              b: unsafe *FunctionPointerType) -> bool {
+    priv fn _fn_effect_widens(self, a: *FunctionPointerType, b: *FunctionPointerType) -> bool {
         if a->return_type != b->return_type || a->params.size() != b->params.size() {
             return false
         }
@@ -999,8 +998,8 @@ pub class Conversion {
     /// A slice or a vector of T seen as the slice `to` of `const T`: the
     /// qualifier is only added, never lost (`[const T;] -> [T;]` is no
     /// conversion), and the element is otherwise the same type.
-    fn views_as_const_slice(self, from: unsafe *Type, to: unsafe *Type) -> bool {
-        var unsafe *fu = canon_unqual(from)
+    fn views_as_const_slice(self, from: *Type?, to: *Type?) -> bool {
+        var *fu? = canon_unqual(from)
         if fu == &null
             || !self.tu.is_slice(to)
             || !(self.tu.is_slice(fu) || self.tu.is_vector_like(fu)) {
@@ -1028,8 +1027,8 @@ pub class Conversion {
     /// array views only as `[const T;]`: the view must not launder the
     /// qualifier away. Type-level only: a `const` BINDING's constness is not
     /// in its type, and clang rejects the `const T*` -> `T*` that leaks.
-    fn array_views_as(self, from: unsafe *Type, to: unsafe *Type) -> bool {
-        var unsafe *elem = self.tu.element_of(from)
+    fn array_views_as(self, from: *Type, to: *Type?) -> bool {
+        var *elem? = self.tu.element_of(from)
         if elem == &null || !self.tu.is_slice(to) {
             return false
         }
@@ -1039,7 +1038,7 @@ pub class Conversion {
             return false
         }
 
-        var unsafe *want = args[0]
+        var *want = args[0]
         if canon_unqual(want) != canon_unqual(elem) {
             return false
         }
@@ -1059,7 +1058,7 @@ pub class Conversion {
     /// A member and an extension, or two extensions, that both declare the
     /// conversion are still one answer here (a rank is asked many times per
     /// call); implicit_ops lists them for the site that accepts one.
-    fn implicit_op(self, from: unsafe *Type, to: unsafe *Type) -> *FunctionDecl? {
+    fn implicit_op(self, from: *Type, to: *Type?) -> *FunctionDecl? {
         var all: [*FunctionDecl]
         self.implicit_ops(from, to, &all, true)
         return if (all.size() > 0) => (all[0]) else => &null
@@ -1068,13 +1067,9 @@ pub class Conversion {
     /// Every `@implicit op as` that takes `from` to exactly `to`, in
     /// lookup order: the type's own members, then the extensions this TU
     /// sees, then the bases'. `first` stops at one.
-    fn implicit_ops(self,
-                    from:  unsafe *Type,
-                    to:    unsafe *Type,
-                    out:   *[*FunctionDecl],
-                    first: bool = false) {
-        var unsafe *fu = canon_unqual(from)
-        var unsafe *tq = canon_unqual(to)
+    fn implicit_ops(self, from: *Type, to: *Type?, out: *[*FunctionDecl], first: bool = false) {
+        var *fu? = canon_unqual(from)
+        var *tq? = canon_unqual(to)
         if fu == &null || tq == &null {
             return
         }
@@ -1113,13 +1108,13 @@ pub class Conversion {
     /// `[i32]` yields `Box<i32>`). An extension is asked whether it applies
     /// to `fu` at all first: its members are indexed by the target's
     /// primary, so `extend Wrap<i32>` is a candidate on every `Wrap<X>`.
-    fn conversion_yields(self, f: *FunctionDecl?, fu: unsafe *Type, tq: unsafe *Type) -> bool {
-        if f == &null || f->return_type == &null || f->return_type->canonical == &null {
+    fn conversion_yields(self, f: *FunctionDecl?, fu: *Type, tq: *Type) -> bool {
+        if f == &null || f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return false
         }
 
-        var unsafe *rt   = canon_unqual(f->return_type->canonical)
-        var        *ext? = decl_extension_of(f)
+        var *rt?  = canon_unqual(unwrap!(f->return_type)->canonical)
+        var *ext? = decl_extension_of(f)
         if ext == &null {
             if !isa<RecordType>(fu) {
                 return rt == tq
@@ -1133,12 +1128,12 @@ pub class Conversion {
             return self._same_through(rt, tq, pat, &args)
         }
 
-        var binds: [unsafe *Type]
+        var binds: [*Type?]
         if !self.extension_binds(f, fu, unsafe &binds) {
             return false
         }
 
-        if !rt->is_dependent() {
+        if !unwrap!(rt)->is_dependent() {
             return rt == tq
         }
 
@@ -1149,12 +1144,9 @@ pub class Conversion {
     /// of the extension `f` is declared in, one per parameter, into
     /// `binds`. False when the extension does not apply to `fu`, or when
     /// its target leaves a parameter unfixed.
-    fn extension_binds(self,
-                       f:     *FunctionDecl,
-                       fu:    unsafe *Type,
-                       binds: unsafe *[unsafe *Type]) -> bool {
+    fn extension_binds(self, f: *FunctionDecl, fu: *Type, binds: unsafe *[*Type?]) -> bool {
         var *ext? = decl_extension_of(f)
-        if ext == &null || ext->target == &null || ext->target->canonical == &null {
+        if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return false
         }
 
@@ -1167,7 +1159,7 @@ pub class Conversion {
         binds->clear()
         binds->resize(ext->generic_params.size(), &null)
         if !self._bind_through(
-            canon_unqual(ext->target->canonical),
+            canon_unqual(unwrap!(ext->target)->canonical),
             fu,
             ext,
             binds,
@@ -1189,10 +1181,10 @@ pub class Conversion {
     /// slot per parameter of `owner`, null until met): a parameter binds on
     /// its first sight and must read the same type at every later one.
     priv fn _bind_through(self,
-                          pattern:  unsafe *Type,
-                          concrete: unsafe *Type,
+                          pattern:  *Type?,
+                          concrete: *Type?,
                           owner:    *Decl,
-                          binds:    unsafe *[unsafe *Type]) -> bool {
+                          binds:    unsafe *[*Type?]) -> bool {
         if pattern == &null || concrete == &null {
             return false
         }
@@ -1206,7 +1198,7 @@ pub class Conversion {
         }
 
         if isa<GenericParamType>(pattern) {
-            var unsafe *g = cast<GenericParamType>(pattern)
+            var *g = cast<GenericParamType>(pattern)
             if g->owner != owner || (g->param_index as usize) >= binds->size() {
                 return false
             }
@@ -1291,7 +1283,10 @@ pub class Conversion {
                 // It matches whatever the concrete instance has there:
                 // Sema cannot form the instance the default gives, and C++
                 // checks the call it is handed against the target.
-                var unsafe *pg = dyn_cast<GenericParamType>(canon_unqual(pa[i]))
+                var *pg? = dyn_cast_if_present<GenericParamType>(
+                    canon_unqual(pa[i]),
+                )
+
                 if pg != &null && pg->owner != owner && decl_is_imported(pd) {
                     continue
                 }
@@ -1315,11 +1310,11 @@ pub class Conversion {
     /// `any_explicit` admits an `explicit` one too: what `as` reaches, for a
     /// diagnostic that suggests the cast.
     fn cxx_conversion_op(self,
-                         from:         unsafe *Type,
-                         to:           unsafe *Type,
+                         from:         *Type?,
+                         to:           *Type,
                          any_explicit: bool = false) -> *FunctionDecl? {
-        var unsafe *fu = canon_unqual(from)
-        var unsafe *tq = canon_unqual(to)
+        var *fu? = canon_unqual(from)
+        var *tq? = canon_unqual(to)
         if fu == &null || tq == &null || (!isa<RecordType>(fu)) {
             return &null
         }
@@ -1340,7 +1335,7 @@ pub class Conversion {
                 continue
             }
 
-            if f->return_type == &null || f->return_type->canonical == &null {
+            if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
                 continue
             }
 
@@ -1348,11 +1343,11 @@ pub class Conversion {
                 continue
             }
 
-            var unsafe *rt = canon_unqual(f->return_type->canonical)
-            if isa<CXXLValueRefType>(rt) {
-                rt = canon_unqual(cast<CXXLValueRefType>(rt)->referee)
-            } else if isa<CXXRValueRefType>(rt) {
-                rt = canon_unqual(cast<CXXRValueRefType>(rt)->referee)
+            var *rt? = canon_unqual(unwrap!(f->return_type)->canonical)
+            if isa_and_present<CXXLValueRefType>(rt) {
+                rt = canon_unqual(cast<CXXLValueRefType>(unwrap!(rt))->referee)
+            } else if isa_and_present<CXXRValueRefType>(rt) {
+                rt = canon_unqual(cast<CXXRValueRefType>(unwrap!(rt))->referee)
             }
 
             if rt == tq {
@@ -1369,10 +1364,10 @@ pub class Conversion {
     /// match rather than Deduction::substitute, which lives above this file
     /// (it holds a Conversion) and would build types only to compare them.
     priv fn _same_through(self,
-                          pattern:  unsafe *Type,
-                          concrete: unsafe *Type,
+                          pattern:  *Type?,
+                          concrete: *Type?,
                           owner:    *Decl?,
-                          args:     *FrozenList<unsafe *Type>) -> bool {
+                          args:     *FrozenList<*Type>) -> bool {
         if pattern == &null || concrete == &null {
             return false
         }
@@ -1386,7 +1381,7 @@ pub class Conversion {
         }
 
         if isa<GenericParamType>(pattern) {
-            var unsafe *g = cast<GenericParamType>(pattern)
+            var *g = cast<GenericParamType>(pattern)
             if g->owner != owner || (g->param_index as usize) >= args->size() {
                 return false
             }
@@ -1472,7 +1467,7 @@ pub class Conversion {
     }
 
     /// `to`'s pointee carries every qualifier `from`'s does.
-    priv fn _quals_kept(self, fp: unsafe *Type, tp: unsafe *Type) -> bool {
+    priv fn _quals_kept(self, fp: *Type, tp: *Type) -> bool {
         var fq = canon_quals(fp)
         var tq = canon_quals(tp)
         return (fq & ~tq) == 0
@@ -1491,13 +1486,13 @@ pub class Conversion {
     /// differ only in pointee qualifiers, and every difference is an addition
     /// the rule allows. The pointers' own top-level cv is ignored: copying
     /// a `const` pointer out is a value copy, not a qualifier lost.
-    fn qualification(self, from: unsafe *Type, to: unsafe *Type) -> bool {
+    fn qualification(self, from: *Type, to: *Type) -> bool {
         return self._qual_conv(canon_unqual(from), canon_unqual(to), true)
     }
 
-    priv fn _qual_conv(self, from: unsafe *Type, to: unsafe *Type, const_above: bool) -> bool {
-        var unsafe *fp = self.tu.pointee(from)
-        var unsafe *tp = self.tu.pointee(to)
+    priv fn _qual_conv(self, from: *Type?, to: *Type?, const_above: bool) -> bool {
+        var *fp? = self.tu.pointee(from)
+        var *tp? = self.tu.pointee(to)
         if fp == &null || tp == &null {
             return false
         }
@@ -1514,8 +1509,8 @@ pub class Conversion {
             return false
         }
 
-        var unsafe *fpu = canon_unqual(fp)
-        var unsafe *tpu = canon_unqual(tp)
+        var *fpu? = canon_unqual(fp)
+        var *tpu? = canon_unqual(tp)
         if self.tu.same_unqual(fpu, tpu) {
             return true
         }
@@ -1545,8 +1540,8 @@ pub class Conversion {
     /// `&&` lower makes a `(const T&, T&&)` overload pair resolve to the
     /// const& one for every argument (a copy where C++ would move, but
     /// never an ambiguity).
-    priv fn _bind_ref(self, from: unsafe *Type, to: unsafe *Type) -> ImplicitRank {
-        var unsafe *src = from
+    priv fn _bind_ref(self, from: *Type, to: *Type) -> ImplicitRank {
+        var *src = from
         if isa<CXXLValueRefType>(from) {
             src = cast<CXXLValueRefType>(from)->referee
         } else if isa<CXXRValueRefType>(from) {
@@ -1554,15 +1549,15 @@ pub class Conversion {
         }
 
         var sq = canon_quals(src)
-        src = canon_unqual(src)
+        src = unwrap!(canon_unqual(src))
 
         if isa<CXXRValueRefType>(to) {
-            var unsafe *rr = cast<CXXRValueRefType>(to)->referee
+            var *rr = cast<CXXRValueRefType>(to)->referee
             if (sq & ~canon_quals(rr)) != 0 {
                 return ImplicitRank::None
             }
 
-            var unsafe *rru = canon_unqual(rr)
+            var *rru? = canon_unqual(rr)
             if self.tu.same_unqual(src, rru) || self.implicit(src, rru) != ImplicitRank::None {
                 return ImplicitRank::Converted
             }
@@ -1570,14 +1565,14 @@ pub class Conversion {
             return ImplicitRank::None
         }
 
-        var unsafe *referee = cast<CXXLValueRefType>(to)->referee
+        var *referee = cast<CXXLValueRefType>(to)->referee
         // A plain `T&` (or `volatile T&`) from a more-qualified lvalue: the
         // binding would drop a qualifier.
         if (sq & ~canon_quals(referee)) != 0 {
             return ImplicitRank::None
         }
 
-        var unsafe *ru = canon_unqual(referee)
+        var *ru? = canon_unqual(referee)
         if self.tu.same_unqual(src, ru) {
             return ImplicitRank::Exact
         }
@@ -1614,7 +1609,7 @@ pub class Conversion {
     /// initializers, the post-selection re-check) keeps the category-blind
     /// _bind_ref, which accepts everything this accepts.
     fn ref_binding(self,
-                   to:         unsafe *Type,
+                   to:         *Type?,
                    cat:        Expr::ValueCategory,
                    from_const: bool,
                    rel:        RefRel) -> ImplicitRank {
@@ -1626,7 +1621,7 @@ pub class Conversion {
         var lvalue = cat == Expr::ValueCategory::LValue
         var exact  = rel == RefRel::Same
 
-        if isa<CXXRValueRefType>(to) {
+        if isa_and_present<CXXRValueRefType>(to) {
             if rel == RefRel::Converts { // a temporary is an rvalue.
                 return ImplicitRank::Converted
             }
@@ -1638,11 +1633,11 @@ pub class Conversion {
             return if (exact) => (ImplicitRank::Exact) else => ImplicitRank::Converted
         }
 
-        if !isa<CXXLValueRefType>(to) {
+        if !isa_and_present<CXXLValueRefType>(to) {
             return ImplicitRank::None
         }
 
-        if canon_has_const(cast<CXXLValueRefType>(to)->referee) {
+        if canon_has_const(cast<CXXLValueRefType>(unwrap!(to))->referee) {
             return if (exact) => (ImplicitRank::Exact) else => ImplicitRank::Converted
         }
 
@@ -1657,13 +1652,13 @@ pub class Conversion {
     /// `src` (a value type) against `referee`, cv of both ignored: the
     /// relation is between the objects, and whether the binding may drop a
     /// qualifier is ref_binding's question (its `from_const`).
-    fn ref_rel(self, src: unsafe *Type, referee: unsafe *Type) -> RefRel {
+    fn ref_rel(self, src: *Type?, referee: *Type?) -> RefRel {
         if src == &null || referee == &null {
             return RefRel::None
         }
 
-        var unsafe *su = canon_unqual(src)
-        var unsafe *ru = canon_unqual(referee)
+        var *su? = canon_unqual(src)
+        var *ru? = canon_unqual(referee)
         if self.tu.same_unqual(su, ru) {
             return RefRel::Same
         }
@@ -1684,8 +1679,8 @@ pub class Conversion {
     /// implicit() for an ARGUMENT whose category is known: a reference
     /// parameter goes through ref_binding, anything else is unchanged.
     fn implicit_arg(self,
-                    from:       unsafe *Type,
-                    to:         unsafe *Type,
+                    from:       *Type?,
+                    to:         *Type?,
                     cat:        Expr::ValueCategory,
                     from_const: bool) -> ImplicitRank {
         if from == &null || to == &null {
@@ -1701,7 +1696,7 @@ pub class Conversion {
         // A reference-typed argument's value is its referee, and a const
         // one (by its own top-level cv or its referee's) is const
         // whatever its arm said.
-        var unsafe *src = from
+        var *src? = from
         if isa<CXXLValueRefType>(from) {
             src = cast<CXXLValueRefType>(from)->referee
         } else if isa<CXXRValueRefType>(from) {
@@ -1709,19 +1704,19 @@ pub class Conversion {
         }
 
         var c = from_const || canon_has_const(src)
-        var unsafe *referee = if (to_l) => (cast<CXXLValueRefType>(to)->referee)
-                              else => cast<CXXRValueRefType>(to)->referee
+        var *referee = if (to_l) => (cast<CXXLValueRefType>(to)->referee)
+                       else => cast<CXXRValueRefType>(to)->referee
         return self.ref_binding(to, cat, c, self.ref_rel(src, referee))
     }
 
-    fn convertible(self, from: unsafe *Type, to: unsafe *Type) -> bool {
+    fn convertible(self, from: *Type, to: *Type?) -> bool {
         return self.implicit(from, to) != ImplicitRank::None
     }
 
     /// Branch join for if/match/try: the type both sides convert to, or null.
     /// The join is a prvalue, so it carries no top-level cv: `const i32` and
     /// `i32` join to `i32`.
-    fn join(self, a: unsafe *Type, b: unsafe *Type) -> unsafe *Type {
+    fn join(self, a: *Type?, b: *Type?) -> *Type? {
         if a == &null {
             return canon_unqual(b)
         }
@@ -1730,8 +1725,8 @@ pub class Conversion {
             return canon_unqual(a)
         }
 
-        var unsafe *au = canon_unqual(a)
-        var unsafe *bu = canon_unqual(b)
+        var *au? = canon_unqual(a)
+        var *bu? = canon_unqual(b)
         if au == bu || canon_unqual(self.unified(au)) == canon_unqual(self.unified(bu)) {
             return au
         }

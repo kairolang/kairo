@@ -140,8 +140,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
             return out
         }
 
-        var unsafe *t = n->type_
-        var        *e = n
+        var *t? = n->type_
+        var *e  = n
         e->type_         = n->narrowed_from
         n->narrowed_from = &null
         return self._value_of(e, t, e->range)
@@ -159,8 +159,8 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
             return out
         }
 
-        var unsafe *t = n->type_
-        var        *e = n
+        var *t? = n->type_
+        var *e  = n
         e->type_         = n->narrowed_from
         n->narrowed_from = &null
         // Parenthesized whatever the emitter does: `*x.__value()` would be
@@ -197,7 +197,7 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
         }
 
         var unsafe *mark = n->steps.get(k)
-        var unsafe *t    = mark->resolved_type                          // the T the read was typed.
+        var        *t?   = mark->resolved_type                          // the T the read was typed.
         var        r     = SourceRange(n->range.start, mark->range.end)
 
         var *pre   = ChainExpr::create(self.ctx, r, n->base)
@@ -242,7 +242,7 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
     /// `recv.__value()`, typed `t` as the lvalue it is. The `const`
     /// accessor on a const nullable, so the C++ overload and the decl the
     /// call names agree.
-    priv fn _value_of(self, recv: *Expr, t: unsafe *Type, r: SourceRange) -> *Expr {
+    priv fn _value_of(self, recv: *Expr, t: *Type?, r: SourceRange) -> *Expr {
         var *m? = self._ref
         if canon_has_const(recv->type_) || canon_has_const(t) {
             m = self._cref

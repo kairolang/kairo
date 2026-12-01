@@ -325,12 +325,12 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     /// the base too), so only a base that declares constructors, and so
     /// visibly has none to default to, is reported at the class. A base
     /// that is only forward-declared is the by-value check's error.
-    priv fn _needs_init(self, t: unsafe *Type, implicit: bool) -> string {
+    priv fn _needs_init(self, t: *Type?, implicit: bool) -> string {
         if t == &null || t->canonical == &null {
             return ""
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null || c->is_dependent() {
             return ""
         }
@@ -384,7 +384,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     }
 
     /// The base's own name, the constructor's spelling after `::`.
-    priv fn _leaf(self, t: unsafe *Type) -> string {
+    priv fn _leaf(self, t: *Type) -> string {
         var *rd? = self._tu.record_decl(canon_unqual(t->canonical))
         if rd == &null {
             return "?"
@@ -394,7 +394,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     }
 
     /// Constructor `f` has a leading base initializer for base `t`.
-    priv fn _inits(self, f: *FunctionDecl, t: unsafe *Type) -> bool {
+    priv fn _inits(self, f: *FunctionDecl, t: *Type) -> bool {
         if f->body_kind != FnBodyKind::Block || f->body_block == &null {
             return false
         }
@@ -415,7 +415,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         return false
     }
 
-    priv fn _base_rep(self, t: unsafe *Type) -> *Decl? {
+    priv fn _base_rep(self, t: *Type?) -> *Decl? {
         if t == &null || t->canonical == &null {
             return &null
         }

@@ -49,6 +49,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     FunctionDecl,
@@ -109,13 +110,13 @@ pub class Deduction derives Substitution {
     /// rejects a receiver it does not match (false). No receiver binds
     /// nothing: `Vec::m(v)` deduces from its `self` argument like any other
     /// parameter.
-    fn bind_from_extension(self, f: *FunctionDecl?, receiver: unsafe *Type) -> bool {
+    fn bind_from_extension(self, f: *FunctionDecl?, receiver: *Type?) -> bool {
         var *ext? = decl_extension_of(f)
         if ext == &null || self.tu.generic_params_of(unsafe (ext as *Decl)).size() == 0 {
             return true
         }
 
-        if receiver == &null || ext->target == &null || ext->target->canonical == &null {
+        if receiver == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return true
         }
 
@@ -124,8 +125,8 @@ pub class Deduction derives Substitution {
         // gives it T := const U. The body is checked once, so an extension
         // whose target the receiver's shape does not meet is no candidate
         // there, whatever U is bound to in an instance.
-        var unsafe *r = canon_unqual(receiver)
-        if self.unify(canon_unqual(ext->target->canonical), r, false) == ImplicitRank::None {
+        var *r? = canon_unqual(receiver)
+        if self.unify(canon_unqual(unwrap!(ext->target)->canonical), r, false) == ImplicitRank::None {
             return false
         }
 
@@ -150,7 +151,7 @@ pub class Deduction derives Substitution {
                 continue
             }
 
-            if gp->default_type == &null || gp->default_type->canonical == &null {
+            if gp->default_type == &null || unwrap!(gp->default_type)->canonical == &null {
                 continue
             }
 
@@ -158,7 +159,7 @@ pub class Deduction derives Substitution {
                 continue
             }
 
-            var unsafe *d = self.substitute(gp->default_type->canonical)
+            var *d? = self.substitute(unwrap!(gp->default_type)->canonical)
             if d == &null || d->is_dependent() {
                 continue
             }
@@ -199,7 +200,7 @@ pub class Deduction derives Substitution {
 
     /// ### Returns
     /// the rank of the match, None on failure.
-    fn unify(self, param: unsafe *Type, arg: unsafe *Type, top: bool) -> ImplicitRank {
+    fn unify(self, param: *Type?, arg: *Type?, top: bool) -> ImplicitRank {
         if param == &null || arg == &null {
             return ImplicitRank::None
         }
@@ -228,8 +229,8 @@ pub class Deduction derives Substitution {
             }
         }
 
-        if isa<GenericParamType>(param) {
-            var unsafe *g = cast<GenericParamType>(param)
+        if isa_and_present<GenericParamType>(param) {
+            var *g = cast<GenericParamType>(unwrap!(param))
             if g->owner == &null {
                 return ImplicitRank::None
             }
@@ -238,7 +239,7 @@ pub class Deduction derives Substitution {
                    else => ImplicitRank::None
         }
 
-        if !param->is_dependent() {
+        if !unwrap!(param)->is_dependent() {
             // Concrete parameter: the ordinary relation.
             if param == arg {
                 return ImplicitRank::Exact
@@ -254,15 +255,15 @@ pub class Deduction derives Substitution {
         // P = cv T': A must carry every qualifier P does, and T' deduces
         // from A minus them. `const T&` against `const int` is T := int;
         // `const T*` against `const volatile int*` is T := volatile int.
-        if isa<QualifiedType>(param) {
-            var pq = cast<QualifiedType>(param)->quals
+        if isa_and_present<QualifiedType>(param) {
+            var pq = cast<QualifiedType>(unwrap!(param))->quals
             var aq = canon_quals(arg)
             if (aq & pq) != pq {
                 return ImplicitRank::None
             }
 
-            var unsafe *rest = self.sc->types->qualified(canon_unqual(arg), (aq & ~pq))
-            return self.unify(cast<QualifiedType>(param)->inner, rest, false)
+            var *rest? = self.sc->types->qualified(canon_unqual(arg), (aq & ~pq))
+            return self.unify(cast<QualifiedType>(unwrap!(param))->inner, rest, false)
         }
 
         // A dependent C++ reference parameter (only imported signatures have
@@ -274,25 +275,25 @@ pub class Deduction derives Substitution {
         // is known here. A caller that knows the argument's reads the
         // referee's own match from rref_rank. Concrete refs never reach
         // here; the branch above sends them through Conversion.
-        if isa<CXXLValueRefType>(param) || isa<CXXRValueRefType>(param) {
-            var unsafe *a = arg
-            if isa<CXXLValueRefType>(a) {
-                a = cast<CXXLValueRefType>(a)->referee
+        if isa_and_present<CXXLValueRefType>(param) || isa_and_present<CXXRValueRefType>(param) {
+            var *a? = arg
+            if isa_and_present<CXXLValueRefType>(a) {
+                a = cast<CXXLValueRefType>(unwrap!(a))->referee
             }
 
-            if isa<CXXRValueRefType>(a) {
-                a = cast<CXXRValueRefType>(a)->referee
+            if isa_and_present<CXXRValueRefType>(a) {
+                a = cast<CXXRValueRefType>(unwrap!(a))->referee
             }
 
-            if isa<CXXLValueRefType>(param) {
+            if isa_and_present<CXXLValueRefType>(param) {
                 return self._unify_referee(
-                    cast<CXXLValueRefType>(param)->referee,
+                    cast<CXXLValueRefType>(unwrap!(param))->referee,
                     a,
                 )
             }
 
             var rr = self._unify_referee(
-                cast<CXXRValueRefType>(param)->referee,
+                cast<CXXRValueRefType>(unwrap!(param))->referee,
                 a,
             )
 
@@ -304,7 +305,7 @@ pub class Deduction derives Substitution {
         // A computed value argument (`Buf<N + 1>`, Compiler/Spec/Eval.md#value-nodes) is a
         // non-deduced context: it binds nothing; the substituted type is
         // compared after deduction.
-        if isa<TypeExpr>(param) && cast<TypeExpr>(param)->is_value {
+        if isa_and_present<TypeExpr>(param) && cast<TypeExpr>(unwrap!(param))->is_value {
             return ImplicitRank::Exact
         }
 
@@ -314,13 +315,13 @@ pub class Deduction derives Substitution {
         // the receiver, a parameter by an earlier argument) it is that type
         // and has to match; until then the argument is checked against the
         // substituted parameter after deduction.
-        if isa<AssocType>(param) && !isa<AssocType>(arg) {
-            var unsafe *sub = self.substitute(param)
+        if isa_and_present<AssocType>(param) && !isa_and_present<AssocType>(arg) {
+            var *sub? = self.substitute(param)
             if sub == &null || sub->is_dependent() {
                 return ImplicitRank::Exact
             }
 
-            var unsafe *sc = canon_unqual(
+            var *sc? = canon_unqual(
                 if (sub->canonical != &null) => (sub->canonical) else => sub,
             )
 
@@ -336,13 +337,13 @@ pub class Deduction derives Substitution {
         }
 
         // Dependent composite: same shape, recurse exact.
-        if param->kind != arg->kind {
+        if unwrap!(param)->kind != unwrap!(arg)->kind {
             // *Derived -> *Base<T>: allow the top-level pointer case through
             // the base's own record when the shapes are both pointers.
             return ImplicitRank::None
         }
 
-        match param->kind {
+        match unwrap!(param)->kind {
             case TypeKind::PointerType {
                 if self.tu.is_unsafe_ptr(param) != self.tu.is_unsafe_ptr(arg) {
                     return ImplicitRank::None
@@ -353,12 +354,12 @@ pub class Deduction derives Substitution {
                 // as the concrete `*i64 -> *const i64` already converts. Only
                 // here: deeper levels must match, or `**const T` would accept
                 // a `**T` C++ refuses.
-                var unsafe *ppe = cast<PointerType>(param)->pointee
-                var unsafe *ape = cast<PointerType>(arg)->pointee
+                var *ppe = cast<PointerType>(unwrap!(param))->pointee
+                var *ape = cast<PointerType>(unwrap!(arg))->pointee
                 if top && isa<QualifiedType>(ppe) {
                     var pq = cast<QualifiedType>(ppe)->quals
                     var aq = canon_quals(ape)
-                    var unsafe *rest = self.sc->types->qualified(canon_unqual(ape), (aq & ~pq))
+                    var *rest? = self.sc->types->qualified(canon_unqual(ape), (aq & ~pq))
                     var r = self._inner(
                         self.unify(cast<QualifiedType>(ppe)->inner, rest, false),
                     )
@@ -374,30 +375,30 @@ pub class Deduction derives Substitution {
             } case TypeKind::NullableType {
                 return self._inner(
                     self.unify(
-                        cast<NullableType>(param)->inner,
-                        cast<NullableType>(arg)->inner,
+                        cast<NullableType>(unwrap!(param))->inner,
+                        cast<NullableType>(unwrap!(arg))->inner,
                         false,
                     ),
                 )
             } case TypeKind::VectorType {
                 return self._inner(
                     self.unify(
-                        cast<VectorType>(param)->element,
-                        cast<VectorType>(arg)->element,
+                        cast<VectorType>(unwrap!(param))->element,
+                        cast<VectorType>(unwrap!(arg))->element,
                         false,
                     ),
                 )
             } case TypeKind::SetType {
                 return self._inner(
                     self.unify(
-                        cast<SetType>(param)->element,
-                        cast<SetType>(arg)->element,
+                        cast<SetType>(unwrap!(param))->element,
+                        cast<SetType>(unwrap!(arg))->element,
                         false,
                     ),
                 )
             } case TypeKind::FixedArrayType {
-                var unsafe *pa = cast<FixedArrayType>(param)
-                var unsafe *aa = cast<FixedArrayType>(arg)
+                var *pa = cast<FixedArrayType>(unwrap!(param))
+                var *aa = cast<FixedArrayType>(unwrap!(arg))
                 // `[T; N]` against `[i32; 3]` deduces the value parameter
                 // N := 3 (Compiler/Spec/Eval.md#generic-value-parameters).
                 if pa->extent_param != &null && aa->extent_param == &null {
@@ -405,18 +406,21 @@ pub class Deduction derives Substitution {
                     // context, as in C++: it binds nothing here; N comes
                     // from another argument, and the substituted parameter
                     // type is checked against this one after (Compiler/Spec/Eval.md#value-nodes).
-                    if isa<TypeExpr>(pa->extent_param) {
+                    if isa_and_present<TypeExpr>(pa->extent_param) {
                         return self._inner(
                             self.unify(pa->element, aa->element, false),
                         )
                     }
 
-                    var unsafe *g = dyn_cast<GenericParamType>(pa->extent_param)
+                    var *g? = dyn_cast_if_present<GenericParamType>(
+                        pa->extent_param,
+                    )
+
                     if g == &null || g->owner == &null {
                         return ImplicitRank::None
                     }
 
-                    var unsafe *v = self.sc->types->value_arg(
+                    var *v = self.sc->types->value_arg(
                         false,
                         aa->size_bits as u64,
                     )
@@ -436,16 +440,16 @@ pub class Deduction derives Substitution {
 
                 return self._inner(self.unify(pa->element, aa->element, false))
             } case TypeKind::MapType {
-                var unsafe *pm = cast<MapType>(param)
-                var unsafe *am = cast<MapType>(arg)
+                var *pm = cast<MapType>(unwrap!(param))
+                var *am = cast<MapType>(unwrap!(arg))
                 if self.unify(pm->key, am->key, false) == ImplicitRank::None {
                     return ImplicitRank::None
                 }
 
                 return self._inner(self.unify(pm->value, am->value, false))
             } case TypeKind::FunctionPointerType {
-                var unsafe *pf = cast<FunctionPointerType>(param)
-                var unsafe *af = cast<FunctionPointerType>(arg)
+                var *pf = cast<FunctionPointerType>(unwrap!(param))
+                var *af = cast<FunctionPointerType>(unwrap!(arg))
                 if pf->params.size() != af->params.size() {
                     return ImplicitRank::None
                 }
@@ -477,8 +481,8 @@ pub class Deduction derives Substitution {
                     self.unify(pf->return_type, af->return_type, false),
                 )
             } case TypeKind::RecordType {
-                var unsafe *pr = cast<RecordType>(param)
-                var unsafe *ar = cast<RecordType>(arg)
+                var *pr = cast<RecordType>(unwrap!(param))
+                var *ar = cast<RecordType>(unwrap!(arg))
                 // `Foo<T>` against `Foo<i32>`: the arg's decl is an instance of
                 // the param's pattern (or the pattern itself for a dependent arg).
                 var *ppat? = NameLookup::representative(
@@ -509,7 +513,7 @@ pub class Deduction derives Substitution {
                     // `Outcome<i32, E...>` against `Outcome<i32, f64, bool>`:
                     // a trailing pack takes every argument from here on, and
                     // one already deduced must be those exactly.
-                    var unsafe *pg = dyn_cast<GenericParamType>(pr->args[i])
+                    var *pg? = dyn_cast<GenericParamType>(pr->args[i])
                     if pg != &null
                         && pg->is_pack
                         && i + 1 == pr->args.size()
@@ -518,7 +522,7 @@ pub class Deduction derives Substitution {
                             return ImplicitRank::None
                         }
 
-                        var have: [unsafe *Type]
+                        var have: [*Type]
                         if self.pack_elems(pg->owner, pg->param_index, &have) {
                             if have.size() != ar->args.size() - i {
                                 return ImplicitRank::None
@@ -564,8 +568,8 @@ pub class Deduction derives Substitution {
                 // one head, so its arguments unify as a record's do (K :=
                 // i32). The head and the interface are matched, not deduced
                 // from: both are the caller's own already.
-                var unsafe *pa = cast<AssocType>(param)
-                var unsafe *aa = cast<AssocType>(arg)
+                var *pa = cast<AssocType>(unwrap!(param))
+                var *aa = cast<AssocType>(unwrap!(arg))
                 if NameLookup::representative(pa->assoc) != NameLookup::representative(
                     aa->assoc,
                 ) {
@@ -603,13 +607,13 @@ pub class Deduction derives Substitution {
     /// is T := const i32, the only way it binds. The referee's own cv is
     /// matched off first, and binding may ADD it: `const T&` against a
     /// `const i32` or an `i32` is T := i32 either way.
-    priv fn _unify_referee(self, referee: unsafe *Type, a: unsafe *Type) -> ImplicitRank {
+    priv fn _unify_referee(self, referee: *Type?, a: *Type?) -> ImplicitRank {
         if referee == &null || a == &null {
             return ImplicitRank::None
         }
 
-        var unsafe *p    = referee
-        var unsafe *rest = a
+        var *p?    = referee
+        var *rest? = a
         if isa<QualifiedType>(referee) {
             var pq = cast<QualifiedType>(referee)->quals
             var aq = canon_quals(a)
@@ -633,9 +637,9 @@ pub class Deduction derives Substitution {
     /// record, every stream argument was SC063E. The first base that unifies
     /// wins, and the binding ranks as a conversion (derived-to-base).
     /// `mark`: the bindings to roll back to before each attempt.
-    priv fn _unify_from_base(self, p: unsafe *Type, a: unsafe *Type, mark: usize) -> ImplicitRank {
-        var unsafe *pc = canon_unqual(p)
-        var unsafe *ac = canon_unqual(a)
+    priv fn _unify_from_base(self, p: *Type?, a: *Type?, mark: usize) -> ImplicitRank {
+        var *pc? = canon_unqual(p)
+        var *ac? = canon_unqual(a)
         if pc == &null || ac == &null || (!isa<RecordType>(pc)) || !isa<RecordType>(ac) {
             return ImplicitRank::None
         }
@@ -644,10 +648,10 @@ pub class Deduction derives Substitution {
             self.tu.pattern_of(cast<RecordType>(pc)->decl),
         )
 
-        var bases: [unsafe *Type]
+        var bases: [*Type]
         self.base_records(ac, &bases)
         for var i: usize = 0; i < bases.size(); ++i {
-            var unsafe *b = cast<RecordType>(bases[i])
+            var *b = cast<RecordType>(bases[i])
             if NameLookup::representative(self.tu.pattern_of(b->decl)) != ppat {
                 continue
             }
@@ -698,10 +702,7 @@ pub class Deduction derives Substitution {
     ///
     /// A no-op unless `f` is declared in an interface: `Self` in a class body
     /// already means that class, and the receiver IS that class.
-    fn through_receiver(self,
-                        f:        *FunctionDecl?,
-                        receiver: unsafe *Type,
-                        t:        unsafe *Type) -> unsafe *Type {
+    fn through_receiver(self, f: *FunctionDecl?, receiver: *Type?, t: *Type?) -> *Type? {
         if t == &null || receiver == &null || f == &null {
             return t
         }
@@ -727,13 +728,13 @@ pub class Deduction derives Substitution {
     /// `get`. The composed list says which instance a requirement came
     /// through (Requirement::source), over q's interface's parameters. Null
     /// when `f` is no requirement of q's interface.
-    fn declaring_instance(self, f: *FunctionDecl?, q: unsafe *Type) -> unsafe *Type {
+    fn declaring_instance(self, f: *FunctionDecl?, q: *Type?) -> *Type? {
         if f == &null || q == &null || f->semantic_dc == &null {
             return &null
         }
 
-        var unsafe *qr  = canon_unqual(q)
-        var        *qd? = self.tu.record_decl(qr)
+        var *qr? = canon_unqual(q)
+        var *qd? = self.tu.record_decl(qr)
         if qd == &null {
             return &null
         }
@@ -761,17 +762,17 @@ pub class Deduction derives Substitution {
                 continue
             }
 
-            var unsafe *src = canon_unqual(
+            var *src? = canon_unqual(
                 if (r->source->canonical != &null) => (r->source->canonical) else => r->source,
             )
 
-            if !src->is_dependent() {
+            if !unwrap!(src)->is_dependent() {
                 return src
             }
 
             var d = Deduction(self.sc, self.conv)
             d.bind_from_record(qr)
-            var unsafe *s = d.substitute(src)
+            var *s? = d.substitute(src)
             return if (s != &null) => (canon_unqual(s)) else => &null
         }
 

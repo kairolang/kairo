@@ -1575,7 +1575,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// Types are counted during the same walk and reported in the summary +
     /// the types section below. `canonical` is TypeResolution's output slot,
     /// so until T lands every non-dependent type reads as uncanonicalized.
-    fn visit_type(self, n: unsafe *Type) -> bool {
+    fn visit_type(self, n: *Type) -> bool {
         if n == &null {
             return true
         }
@@ -2199,7 +2199,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return true
     }
 
-    priv fn _is_inferred_slot(self, t: unsafe *Type) -> bool {
+    priv fn _is_inferred_slot(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }

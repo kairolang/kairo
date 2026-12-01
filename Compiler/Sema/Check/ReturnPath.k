@@ -158,7 +158,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             unwrap!(n->body_block),
             n->return_type,
             false,
-            n->return_type->range,
+            unwrap!(n->return_type)->range,
             n,
         )
 
@@ -197,7 +197,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             unwrap!(n->body_block),
             n->return_type,
             false,
-            n->return_type->range,
+            unwrap!(n->return_type)->range,
             &null,
         )
 
@@ -254,17 +254,17 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
     /// `f` is the function, or null for a closure; it names the subject.
     priv fn _check(self,
                    body:     *CompoundStmt,
-                   ret:      unsafe *Type,
+                   ret:      *Type?,
                    noreturn: bool,
                    decl_at:  SourceRange,
                    f:        *FunctionDecl?) {
         var never = noreturn
         if !never {
-            var unsafe *rc = ret->canonical
+            var *rc? = unwrap!(ret)->canonical
             // Unresolved return type: T already reported it. A DEPENDENT one
             // with no canonical (`Foo<T>::Inner`) is still a value type,
             // never void and never `!`, so falling off its end is reported.
-            if rc == &null && (ret->is_poisoned() || !ret->is_dependent()) {
+            if rc == &null && (unwrap!(ret)->is_poisoned() || !unwrap!(ret)->is_dependent()) {
                 return
             }
 
@@ -329,7 +329,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
         }
 
         // A dependent type with no canonical has no spelling of its own.
-        var ty = if (ret->canonical != &null) => (f"'{self._tu.str(ret->canonical)}'")
+        var ty = if (unwrap!(ret)->canonical != &null) => (f"'{self._tu.str(unwrap!(ret)->canonical)}'")
                  else => "a value"
         var b = self.sc->diag->report(
             DiagID::SC104E,

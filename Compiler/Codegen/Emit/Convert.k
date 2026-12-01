@@ -88,7 +88,7 @@ extend EmitIR {
     /// Emit `e` where a value of `want` is required: the exactness cast
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
-    prot fn _value(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry? = null) {
+    prot fn _value(self, e: *Expr?, want: *Type?, subst: *InstanceEntry? = null) {
         if self._array_view(e, want, subst) || self._const_slice_view(e, want, subst) {
             return
         }
@@ -110,7 +110,7 @@ extend EmitIR {
                 return
             }
 
-            self._cast_to(want, unwrap!(e), "static_cast", subst)
+            self._cast_to(unwrap!(want), unwrap!(e), "static_cast", subst)
             return
         }
 
@@ -129,19 +129,19 @@ extend EmitIR {
     ///
     /// A nested `T??` is left alone: which level a null belongs to is not
     /// this conversion's to decide. True when it emitted.
-    priv fn _nullable_convert(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    priv fn _nullable_convert(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
 
-        var unsafe *wn = canon_unqual(want->canonical)
-        var unsafe *hn = canon_unqual(e->type_)
+        var *wn? = canon_unqual(want->canonical)
+        var *hn? = canon_unqual(e->type_)
         if wn == &null || hn == &null || (!isa<NullableType>(wn)) || (!isa<NullableType>(hn)) {
             return false
         }
 
-        var unsafe *wt = self._nullable_inner(wn)
-        var unsafe *ht = self._nullable_inner(hn)
+        var *wt? = self._nullable_inner(wn)
+        var *ht? = self._nullable_inner(hn)
         if wt == &null || ht == &null || wt == ht {
             return false
         }
@@ -169,22 +169,22 @@ extend EmitIR {
     /// parameter that IS one of `subst`'s generic parameters is read as the
     /// instance's argument for it; any other dependent parameter is left to
     /// the instantiation.
-    prot fn _needs_cast(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    prot fn _needs_cast(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null {
             return false
         }
 
-        var unsafe *have = e->type_
-        var unsafe *w    = want->canonical
+        var *have? = e->type_
+        var *w?    = want->canonical
         if have == &null || w == &null {
             return false
         }
 
         if subst != &null
             && canon_unqual(w) != &null
-            && canon_unqual(w)->kind == TypeKind::GenericParamType {
-            var unsafe *s = self._spell.subst_for(
-                cast<GenericParamType>(canon_unqual(w)),
+            && unwrap!(canon_unqual(w))->kind == TypeKind::GenericParamType {
+            var *s? = self._spell.subst_for(
+                cast<GenericParamType>(unwrap!(canon_unqual(w))),
                 subst,
             )
 
@@ -202,7 +202,7 @@ extend EmitIR {
         }
 
         // A reference bound to its own referee (`const T& x = path`): no conversion.
-        var unsafe *wu = canon_unqual(w)
+        var *wu? = canon_unqual(w)
         if wu != &null && isa<CXXLValueRefType>(wu) {
             if canon_unqual(have) == canon_unqual(
                 cast<CXXLValueRefType>(wu)->referee,
@@ -225,7 +225,7 @@ extend EmitIR {
 
         // A record by value is copy-constructed; `static_cast<Rec>(x)` is a
         // temporary and changes value category. Records go as they are.
-        if canon_unqual(w)->kind == TypeKind::RecordType {
+        if unwrap!(canon_unqual(w))->kind == TypeKind::RecordType {
             return false
         }
 
@@ -241,8 +241,8 @@ extend EmitIR {
         // instance over the body's parameters (`unordered_map<K, V>::reserve`)
         // takes a member type of the C++ template (`size_type`) that only
         // the template's own parameters spell (`unordered_map<_Key, ...>`).
-        if canon_unqual(w)->kind == TypeKind::OpaqueFFIType {
-            var unsafe *hu = canon_unqual(have)
+        if unwrap!(canon_unqual(w))->kind == TypeKind::OpaqueFFIType {
+            var *hu? = canon_unqual(have)
             if hu != &null
                 && (hu->kind == TypeKind::RecordType
                     || hu->kind == TypeKind::PointerType
@@ -270,18 +270,18 @@ extend EmitIR {
     /// null: a parameter lambda (one with no capture-default, so it is valid
     /// in a global's initializer too) tests it once and wraps only the
     /// value, `__kairo_h.__value()`.
-    priv fn _fn_effect_value(self, e: *Expr?, want: unsafe *Type) -> bool {
+    priv fn _fn_effect_value(self, e: *Expr?, want: *Type?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
 
-        var unsafe *wt = self._nullable_inner(canon_unqual(want->canonical))
-        var unsafe *ht = self._nullable_inner(canon_unqual(e->type_))
-        var unsafe *w = dyn_cast<FunctionPointerType>(
+        var *wt? = self._nullable_inner(canon_unqual(want->canonical))
+        var *ht? = self._nullable_inner(canon_unqual(e->type_))
+        var *w? = dyn_cast_if_present<FunctionPointerType>(
             if (wt != &null) => (wt) else => canon_unqual(want->canonical),
         )
 
-        var unsafe *h = dyn_cast<FunctionPointerType>(
+        var *h? = dyn_cast_if_present<FunctionPointerType>(
             if (ht != &null) => (ht) else => canon_unqual(e->type_),
         )
 
@@ -348,7 +348,7 @@ extend EmitIR {
     /// cross-TU rule). The one cost is the argument's copy into the adapter,
     /// which a by-value call through a `fn` value always made. True when it
     /// emitted.
-    priv fn _fn_ref_adapter(self, e: *Expr?, want: unsafe *Type) -> bool {
+    priv fn _fn_ref_adapter(self, e: *Expr?, want: *Type?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -371,9 +371,12 @@ extend EmitIR {
             targs = self._spell.args_str(self._written_targs(unwrap!(x)))
         }
 
-        var unsafe *h  = dyn_cast<FunctionPointerType>(canon_unqual(e->type_))
-        var unsafe *wt = self._nullable_inner(canon_unqual(want->canonical))
-        var unsafe *w = dyn_cast<FunctionPointerType>(
+        var *h? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
+        var *wt? = self._nullable_inner(canon_unqual(want->canonical))
+        var *w? = dyn_cast_if_present<FunctionPointerType>(
             if (wt != &null) => (wt) else => canon_unqual(want->canonical),
         )
 
@@ -414,17 +417,16 @@ extend EmitIR {
         // The target is the parameter's type as the callee writes it when
         // that names the callee's own type parameters: the value's own
         // type is then the one this scope can spell.
-        var unsafe *wc = canon_unqual(want->canonical)
+        var *wc? = canon_unqual(want->canonical)
         if wc != &null && (wc->is_dependent() || wc->is_instantiation_dependent()) {
             w    = h
             want = e->type_
         }
 
-        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        var unsafe *ret_t = if (h->panic_result != &null) => (h->panic_result)
-                            else => h->return_type
-        var ps = ""
-        var fa = ""
+        var nx      = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var *ret_t? = if (h->panic_result != &null) => (h->panic_result) else => h->return_type
+        var ps      = ""
+        var fa      = ""
         for var i: usize = 0; i < h->params.size(); ++i {
             var an = LowerTargets::panic_wrap_arg(i)
             if i > 0 {
@@ -490,7 +492,7 @@ extend EmitIR {
     /// not convert either). Every other route to a `fn` value keeps its
     /// spelling and makes a value that says no, which is always a correct
     /// answer. True when it emitted.
-    priv fn _fn_spec_value(self, e: *Expr?, want: unsafe *Type) -> bool {
+    priv fn _fn_spec_value(self, e: *Expr?, want: *Type?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
@@ -505,33 +507,36 @@ extend EmitIR {
             return false
         }
 
-        if e->type_->is_dependent() || e->type_->is_instantiation_dependent() {
+        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
             return false
         }
 
         // The name's own type is the raw function's; the value wanted holds it.
-        var unsafe *h = dyn_cast<FunctionPointerType>(canon_unqual(e->type_))
+        var *h? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
         if h == &null || h->panic_result != &null || h->call_conv != 0 || h->is_unprototyped {
             return false
         }
 
-        var unsafe *rb = self._builtin_of(h->return_type)
+        var *rb? = self._builtin_of(h->return_type)
         if rb == &null || rb->builtin != BuiltinKind::Bool {
             return false
         }
 
-        var unsafe *wc = canon_unqual(want->canonical)
-        var unsafe *wt = self._nullable_inner(wc)
+        var *wc? = canon_unqual(want->canonical)
+        var *wt? = self._nullable_inner(wc)
         if wt != &null {
             wc = wt
         }
 
-        var unsafe *w = dyn_cast<FunctionPointerType>(wc)
+        var *w? = dyn_cast_if_present<FunctionPointerType>(wc)
         if w == &null || w->is_raw {
             return false
         }
 
-        var open = wc->is_dependent() || wc->is_instantiation_dependent()
+        var open = unwrap!(wc)->is_dependent() || unwrap!(wc)->is_instantiation_dependent()
         if !open && !self._fn_same_shape(h, w) {
             return false
         }
@@ -554,9 +559,7 @@ extend EmitIR {
 
     /// `h` and `w` take the same parameters the same way and return the
     /// same type, with no panic set: they differ at most in being raw.
-    priv fn _fn_same_shape(self,
-                           h: unsafe *FunctionPointerType,
-                           w: unsafe *FunctionPointerType) -> bool {
+    priv fn _fn_same_shape(self, h: *FunctionPointerType, w: *FunctionPointerType) -> bool {
         if h->params.size() != w->params.size()
             || h->modes.size() != w->modes.size()
             || w->panic_result != &null
@@ -585,7 +588,7 @@ extend EmitIR {
             return h->return_type == w->return_type
         }
 
-        return h->return_type->canonical == w->return_type->canonical
+        return unwrap!(h->return_type)->canonical == unwrap!(w->return_type)->canonical
     }
 
     /// The generic free function or static member `e` names as a value
@@ -731,18 +734,18 @@ extend EmitIR {
     }
 
     /// `t`'s inner canonical when `t` is a `T?`, else null.
-    priv fn _nullable_inner(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _nullable_inner(self, t: *Type?) -> *Type? {
         if t == &null || !isa<NullableType>(t) {
             return &null
         }
 
-        var unsafe *inn = cast<NullableType>(t)->inner
+        var *inn = cast<NullableType>(t)->inner
         if inn == &null {
             return &null
         }
 
         if inn->canonical != &null {
-            inn = inn->canonical
+            inn = unwrap!(inn->canonical)
         }
 
         return canon_unqual(inn)
@@ -752,8 +755,8 @@ extend EmitIR {
     /// `e`, or, when `src` is not empty, that C++ text in its place.
     priv fn _fn_effect_wrap(self,
                             e:         *Expr?,
-                            w:         unsafe *FunctionPointerType,
-                            h:         unsafe *FunctionPointerType,
+                            w:         *FunctionPointerType,
+                            h:         *FunctionPointerType,
                             const src: string) {
         var rw = self._spell._type(w->panic_result)
         var ps = ""
@@ -804,13 +807,13 @@ extend EmitIR {
     /// generic callee (`[const T;]` of an `extend <T> Slice<T>` member) is
     /// spelled through the call's instance `subst` (_slice_in): C++ deduces
     /// no template argument through the conversion. True when it emitted.
-    prot fn _array_view(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    prot fn _array_view(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
 
-        var unsafe *have = canon_unqual(e->type_)
-        var unsafe *w    = canon_unqual(want->canonical)
+        var *have? = canon_unqual(e->type_)
+        var *w?    = canon_unqual(want->canonical)
         if have == &null || w == &null {
             return false
         }
@@ -826,7 +829,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *fa = cast<FixedArrayType>(have)
+        var *fa = cast<FixedArrayType>(have)
         var ext = if (fa->extent_param != &null) => (self._spell._type(
                       fa->extent_param,
                   ))
@@ -839,9 +842,9 @@ extend EmitIR {
 
     /// `w` is a Slice instance over a callee's parameters, spelled through
     /// the call's instance `subst`.
-    priv fn _slice_in(self, w: unsafe *Type, subst: *InstanceEntry?) -> bool {
-        var unsafe *rt = dyn_cast<RecordType>(w)
-        var        *gs = unwrap!(self._cg->tu)->global_scope
+    priv fn _slice_in(self, w: *Type, subst: *InstanceEntry?) -> bool {
+        var *rt? = dyn_cast<RecordType>(w)
+        var *gs  = unwrap!(self._cg->tu)->global_scope
         if subst == &null || rt == &null || gs == &null {
             return false
         }
@@ -859,13 +862,13 @@ extend EmitIR {
     /// through the call's instance `subst`, as _array_view does: C++
     /// deduces no template argument through the conversion. True when it
     /// emitted.
-    priv fn _const_slice_view(self, e: *Expr?, want: unsafe *Type, subst: *InstanceEntry?) -> bool {
+    priv fn _const_slice_view(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
         }
 
-        var unsafe *have = dyn_cast<RecordType>(canon_unqual(e->type_))
-        var unsafe *w    = dyn_cast<RecordType>(canon_unqual(want->canonical))
+        var *have? = dyn_cast_if_present<RecordType>(canon_unqual(e->type_))
+        var *w? = dyn_cast_if_present<RecordType>(canon_unqual(want->canonical))
         if have == &null || w == &null || have == w || have->is_dependent() {
             return false
         }
@@ -926,18 +929,14 @@ extend EmitIR {
         return true
     }
 
-    prot fn _cast_to(self,
-                     t:          unsafe *Type,
-                     e:          *Expr,
-                     const kind: string,
-                     subst:      *InstanceEntry? = null) {
+    prot fn _cast_to(self, t: *Type, e: *Expr, const kind: string, subst: *InstanceEntry? = null) {
         // A target that names a C++ class's private/protected member type
         // (the iterator `find()` returns, compared through a free
         // `operator==`) cannot be spelled: clang refuses the name. Its cast
         // only restates a conversion C++ makes itself, except a lowering's
         // move, said here with a clang builtin and no name (no <utility> needed).
         if kind == "static_cast" && self._spell.names_hidden_member(t) {
-            var unsafe *tc = canon_unqual(t->canonical)
+            var *tc? = canon_unqual(t->canonical)
             if tc != &null && isa<CXXRValueRefType>(tc) && e->is_lvalue() {
                 self._cg->out()->spell(
                     e->range,
@@ -962,17 +961,17 @@ extend EmitIR {
         self._cg->out()->spell(e->range, ")")
     }
 
-    priv fn _type_is_builtin_int(self, t: unsafe *Type) -> bool {
+    priv fn _type_is_builtin_int(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
 
-        var unsafe *u = canon_unqual(c)
+        var *u? = canon_unqual(c)
         if u == &null || !isa<BuiltinType>(u) {
             return false
         }
@@ -1035,7 +1034,7 @@ extend EmitIR {
         if n->hand != &null
             && n->target != &null
             && n->target->canonical != &null
-            && !isa<CXXRValueRefType>(n->target->canonical) {
+            && !isa_and_present<CXXRValueRefType>(n->target->canonical) {
             self.emit(n->operand)
             return
         }
@@ -1044,7 +1043,7 @@ extend EmitIR {
         // no reference types), always a record, always static_cast.
         if n->target != &null
             && n->target->canonical != &null
-            && isa<CXXRValueRefType>(n->target->canonical) {
+            && isa_and_present<CXXRValueRefType>(n->target->canonical) {
             if n->instance_move {
                 self._cg->out()->spell(
                     n->range,
@@ -1073,16 +1072,16 @@ extend EmitIR {
             && n->target != &null
             && n->target->canonical != &null
             && n->operand->type_ != &null
-            && isa<FunctionPointerType>(canon_unqual(n->operand->type_)) {
-            var unsafe *tfn = self._nullable_inner(
-                canon_unqual(n->target->canonical),
-            )
+            && isa_and_present<FunctionPointerType>(
+                canon_unqual(n->operand->type_),
+            ) {
+            var *tfn? = self._nullable_inner(canon_unqual(n->target->canonical))
 
             if tfn == &null {
                 tfn = canon_unqual(n->target->canonical)
             }
 
-            if isa<FunctionPointerType>(tfn) {
+            if isa_and_present<FunctionPointerType>(tfn) {
                 self._value(n->operand, n->target)
                 return
             }
@@ -1144,8 +1143,8 @@ extend EmitIR {
         // instance that retypes `const u8 *` as `const char *`. A C-style cast
         // picks the right one per instance.
         var dep_opnd = n->operand->type_ == &null
-            || n->operand->type_->is_dependent()
-            || n->operand->type_->is_instantiation_dependent()
+            || unwrap!(n->operand->type_)->is_dependent()
+            || unwrap!(n->operand->type_)->is_instantiation_dependent()
         if kind == "static_cast"
             && !n->base_adjust
             && dep_opnd
@@ -1246,7 +1245,7 @@ extend EmitIR {
         // into it is a C++ error. A closed enum's check has already
         // wrapped the operand (OperatorLowering), so it still runs first.
         if kind == "static_cast" && n->target != &null && n->target->canonical != &null {
-            var unsafe *inner = self._nullable_inner(
+            var *inner? = self._nullable_inner(
                 canon_unqual(n->target->canonical),
             )
 
@@ -1313,9 +1312,9 @@ extend EmitIR {
         }
 
         // `x as i32?` clamps to the inner type, then converts.
-        var unsafe *src   = self._builtin_of(n->operand->type_)
-        var unsafe *dst   = self._builtin_of(n->target)
-        var unsafe *inner = n->target
+        var *src?   = self._builtin_of(n->operand->type_)
+        var *dst?   = self._builtin_of(n->target)
+        var *inner? = n->target
         if dst == &null && n->target != &null && n->target->canonical != &null {
             inner = self._nullable_inner(canon_unqual(n->target->canonical))
             dst   = self._builtin_of(inner)
@@ -1439,8 +1438,8 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *dst   = self._builtin_of(n->target)
-        var unsafe *inner = n->target
+        var *dst?   = self._builtin_of(n->target)
+        var *inner? = n->target
         if dst == &null && n->target != &null && n->target->canonical != &null {
             inner = self._nullable_inner(canon_unqual(n->target->canonical))
             dst   = self._builtin_of(inner)
@@ -1450,8 +1449,8 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *st  = n->operand->type_
-        var unsafe *src = self._builtin_of(st)
+        var *st?  = n->operand->type_
+        var *src? = self._builtin_of(st)
         if src == &null || !src->info()->is_integer() || src->size_bits < 32 {
             return false
         }
@@ -1550,13 +1549,13 @@ extend EmitIR {
     }
 
     /// The builtin `t` is, through sugar and cv, or null.
-    priv fn _builtin_of(self, t: unsafe *Type) -> unsafe *BuiltinType {
+    priv fn _builtin_of(self, t: *Type?) -> *BuiltinType? {
         if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
             return &null
         }
 
-        var unsafe *c = if (t->canonical != &null) => (t->canonical) else => t
-        var unsafe *u = canon_unqual(c)
+        var *c? = if (t->canonical != &null) => (t->canonical) else => t
+        var *u? = canon_unqual(c)
         if u == &null || !isa<BuiltinType>(u) {
             return &null
         }
@@ -1565,12 +1564,12 @@ extend EmitIR {
     }
 
     /// `t` is a plain (non-ADT) enum, Kairo's or a C/C++ one.
-    priv fn _is_plain_enum(self, t: unsafe *Type) -> bool {
+    priv fn _is_plain_enum(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1593,12 +1592,12 @@ extend EmitIR {
     /// `N()` is Null's null (AdtRole::NullDefault). With the pointer
     /// niche (G2b) this becomes the dynamic_cast alone.
     priv fn _checked_downcast(self, n: *TypeCastExpr) {
-        var unsafe *tc = n->target->canonical
-        var unsafe *nt = if (tc != &null
+        var *tc? = n->target->canonical
+        var *nt? = if (tc != &null
                              && canon_unqual(tc) != &null
-                             && isa<NullableType>(canon_unqual(tc))) => (cast<NullableType>(
-                             canon_unqual(tc),
-                         ))
+                             && isa_and_present<NullableType>(canon_unqual(tc))) => (cast<NullableType>(
+                             unwrap!(canon_unqual(tc)),
+                         ) as *NullableType?)
                          else => &null
         if nt == &null {
             self._ice(
@@ -1626,17 +1625,17 @@ extend EmitIR {
     /// level of `dst` lacks. Walks while both sides are pointers, so
     /// `*const u8 -> *void` is a drop at the first level although the
     /// pointees differ, and an integer source never is.
-    priv fn _drops_quals(self, src: unsafe *Type, dst: unsafe *Type) -> bool {
+    priv fn _drops_quals(self, src: *Type?, dst: *Type?) -> bool {
         if src == &null || dst == &null {
             return false
         }
 
-        var unsafe *s       = if (src->canonical != &null) => (src->canonical) else => src
-        var unsafe *d       = if (dst->canonical != &null) => (dst->canonical) else => dst
-        var        lvl: i32 = 0
+        var *s?      = if (src->canonical != &null) => (src->canonical) else => src
+        var *d?      = if (dst->canonical != &null) => (dst->canonical) else => dst
+        var lvl: i32 = 0
         while true {
-            var unsafe *su = canon_unqual(s)
-            var unsafe *du = canon_unqual(d)
+            var *su? = canon_unqual(s)
+            var *du? = canon_unqual(d)
             if su == &null || du == &null {
                 return false
             }
@@ -1664,12 +1663,12 @@ extend EmitIR {
 
     /// True when `t` is a pointer whose pointee is a non-void builtin
     /// scalar (`*const u8`, `*c_char`).
-    priv fn _scalar_pointee(self, t: unsafe *Type) -> bool {
+    priv fn _scalar_pointee(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1677,7 +1676,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *p = canon_unqual(cast<PointerType>(c)->pointee)
+        var *p? = canon_unqual(cast<PointerType>(c)->pointee)
         if p != &null && p->kind == TypeKind::OpaqueFFIType { // a C++ vector type (`__m128i`)
             return true
         }
@@ -1689,12 +1688,12 @@ extend EmitIR {
         return cast<BuiltinType>(p)->builtin != BuiltinKind::Void
     }
 
-    priv fn _record_pointee(self, t: unsafe *Type) -> bool {
+    priv fn _record_pointee(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1702,7 +1701,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *p = canon_unqual(cast<PointerType>(c)->pointee)
+        var *p? = canon_unqual(cast<PointerType>(c)->pointee)
         return p != &null && p->kind == TypeKind::RecordType
     }
 }

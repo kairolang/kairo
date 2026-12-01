@@ -234,13 +234,13 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
         self.hit = gp
     }
 
-    fn visit_type(self, t: unsafe *Type) -> bool {
+    fn visit_type(self, t: *Type) -> bool {
         if t == &null || self.hit != &null {
             return true
         }
 
-        var unsafe *c = if (t->canonical != &null) => (t->canonical) else => t
-        var unsafe *g = dyn_cast<GenericParamType>(c)
+        var *c? = if (t->canonical != &null) => (t->canonical) else => t
+        var *g? = dyn_cast_if_present<GenericParamType>(c)
         if g == &null || g->owner == &null {
             return true
         }
@@ -297,7 +297,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         // IterLowering counts an array by its extent, which for `[T; N]` over
         // a generic value parameter is the parameter (Compiler/Spec/Eval.md#generic-value-parameters).
-        var unsafe *at = canon_unqual(unwrap!(n->iterable)->type_)
+        var *at? = canon_unqual(unwrap!(n->iterable)->type_)
         if at != &null
             && isa<FixedArrayType>(at)
             && cast<FixedArrayType>(at)->extent_param != &null {
@@ -372,7 +372,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var rt: unsafe *Type = &null
+        var rt: *Type? = null
         if ch->steps.size() == 1 {
             if ch->base != &null {
                 rt = unwrap!(ch->base)->type_
@@ -395,11 +395,11 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             rt = canon_unqual(rt)
         }
 
-        if !isa<RecordType>(rt) {
+        if !isa_and_present<RecordType>(rt) {
             return true
         }
 
-        var *rd? = cast<RecordType>(rt)->decl
+        var *rd? = cast<RecordType>(unwrap!(rt))->decl
         if rd != &null && isa_and_present<InterfaceDecl>(NameLookup::representative(rd)) {
             self._gate(
                 st->range,
@@ -501,7 +501,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// (`T...`, `Box<T...>`) is expanded; no pass maps a pattern over the
     /// elements.
     fn visit_pack_expansion_type(self, n: *PackExpansionType) -> bool {
-        var unsafe *c = dyn_cast<ChainType>(n->pattern)
+        var *c? = dyn_cast<ChainType>(n->pattern)
         if c != &null && !c->is_simple() {
             self._gate(n->range, "a pack expansion over a pattern")
         }
@@ -599,18 +599,18 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *fd = v->payload[j]
-                if fd == &null || fd->type_ == &null || fd->type_->canonical == &null {
+                if fd == &null || fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                     continue
                 }
 
-                var pf = lc->facts_of_type(fd->type_->canonical)
+                var pf = lc->facts_of_type(unwrap!(fd->type_)->canonical)
                 if !lifecycle_open(unsafe &pf) {
                     continue
                 }
 
                 var fname = self.sc->ctx->get_spelling(fd->name)
                 var vname = self.sc->ctx->get_spelling(v->name)
-                var tn    = tu.str(fd->type_->canonical)
+                var tn    = tu.str(unwrap!(fd->type_)->canonical)
                 b.note(
                     DiagCode(DiagID::SC116N),
                     fd->range.start,
@@ -644,7 +644,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         // by leaf (FieldInitLowering, Arrays), nested lists included; one
         // that copies an array is the typer's SC083E. What stays is an eval
         // array field: its constexpr definition follows one consteval thunk.
-        var unsafe *c = canon_unqual(n->type_->canonical)
+        var *c? = canon_unqual(unwrap!(n->type_)->canonical)
         if c == &null || c->kind != TypeKind::FixedArrayType {
             return true
         }
@@ -737,7 +737,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Reports `t` when it names an interface as a value type. `d` is the
     /// declaration `t` is written on, or null for an expression's type
     /// argument.
-    priv fn _no_interface_type(self, d: *Decl?, t: unsafe *Type) {
+    priv fn _no_interface_type(self, d: *Decl?, t: *Type?) {
         if t == &null || t->is_poisoned() || t->canonical == &null || !t->range.is_valid() {
             return
         }
@@ -782,13 +782,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     /// The interface `c` names as a value type, looking through pointers
     /// (`via_ptr` set), nullables, arrays and generic arguments.
-    priv fn _interface_in(self, c0: unsafe *Type, depth: u32, via_ptr: *bool) -> *InterfaceDecl? {
-        var unsafe *c = canon_unqual(c0)
+    priv fn _interface_in(self, c0: *Type?, depth: u32, via_ptr: *bool) -> *InterfaceDecl? {
+        var *c? = canon_unqual(c0)
         if c == &null || depth > 16 {
             return &null
         }
 
-        var unsafe *p = dyn_cast<PointerType>(c)
+        var *p? = dyn_cast<PointerType>(c)
         if p != &null {
             var *r? = self._interface_in(p->pointee, depth + 1, via_ptr)
             if r != &null {
@@ -798,17 +798,17 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return r
         }
 
-        var unsafe *n = dyn_cast<NullableType>(c)
+        var *n? = dyn_cast<NullableType>(c)
         if n != &null {
             return self._interface_in(n->inner, depth + 1, via_ptr)
         }
 
-        var unsafe *a = dyn_cast<FixedArrayType>(c)
+        var *a? = dyn_cast<FixedArrayType>(c)
         if a != &null {
             return self._interface_in(a->element, depth + 1, via_ptr)
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(c)
+        var *rt? = dyn_cast<RecordType>(c)
         if rt == &null || rt->decl == &null {
             return &null
         }

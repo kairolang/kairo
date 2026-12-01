@@ -111,9 +111,9 @@ import Token::TokenKind::TokenKind
 /// The pointer levels of a canonical type (TypeUtil::pointer_shape): how
 /// many, whether the outermost is `unsafe`, and what is under the last.
 pub struct PointerShape {
-    var depth:        u32          = 0
-    var outer_unsafe: bool         = false
-    var leaf:         unsafe *Type = &null
+    var depth:        u32    = 0
+    var outer_unsafe: bool   = false
+    var leaf:         *Type? = null
 }
 
 /// The members a vector, set or map literal is built through when its
@@ -181,13 +181,13 @@ pub class TypeUtil {
 
     /// # builtins
 
-    fn builtin(self, b: BuiltinKind) -> unsafe *Type {
+    fn builtin(self, b: BuiltinKind) -> *Type? {
         return self.sc->builtin(b)
     }
 
     /// COUNT when `t` is not a builtin.
-    pub fn kind_of(self, t: unsafe *Type) -> BuiltinKind {
-        var unsafe *u = canon_unqual(t)
+    pub fn kind_of(self, t: *Type?) -> BuiltinKind {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<BuiltinType>(u) {
             return BuiltinKind::COUNT
         }
@@ -195,23 +195,23 @@ pub class TypeUtil {
         return cast<BuiltinType>(u)->builtin
     }
 
-    fn is_builtin(self, t: unsafe *Type, b: BuiltinKind) -> bool {
+    fn is_builtin(self, t: *Type?, b: BuiltinKind) -> bool {
         return self.kind_of(t) == b
     }
 
-    pub fn is_void(self, t: unsafe *Type) -> bool {
+    pub fn is_void(self, t: *Type?) -> bool {
         return self.is_builtin(t, BuiltinKind::Void)
     }
 
-    fn is_bool(self, t: unsafe *Type) -> bool {
+    fn is_bool(self, t: *Type?) -> bool {
         return self.is_builtin(t, BuiltinKind::Bool)
     }
 
-    fn is_never(self, t: unsafe *Type) -> bool {
+    fn is_never(self, t: *Type?) -> bool {
         return self.is_builtin(t, BuiltinKind::Never)
     }
 
-    fn is_integer(self, t: unsafe *Type) -> bool {
+    fn is_integer(self, t: *Type?) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false
@@ -220,7 +220,7 @@ pub class TypeUtil {
         return builtin_info(k)->is_integer()
     }
 
-    pub fn is_float(self, t: unsafe *Type) -> bool {
+    pub fn is_float(self, t: *Type?) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false
@@ -229,11 +229,11 @@ pub class TypeUtil {
         return builtin_info(k)->is_float()
     }
 
-    fn is_numeric(self, t: unsafe *Type) -> bool {
+    fn is_numeric(self, t: *Type) -> bool {
         return self.is_integer(t) || self.is_float(t)
     }
 
-    fn is_signed_int(self, t: unsafe *Type) -> bool {
+    fn is_signed_int(self, t: *Type?) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false
@@ -243,7 +243,7 @@ pub class TypeUtil {
     }
 
     /// Width of an integer builtin, target width for usize/isize, 0 otherwise.
-    fn int_bits(self, t: unsafe *Type) -> usize {
+    fn int_bits(self, t: *Type) -> usize {
         if !self.is_integer(t) {
             return 0
         }
@@ -256,8 +256,8 @@ pub class TypeUtil {
     /// Cv is not shape. Every query here answers for the unqualified type; a
     /// caller that wants the qualifier asks quals().
 
-    pub fn pointee(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *u = canon_unqual(t)
+    pub fn pointee(self, t: *Type?) -> *Type? {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<Types::PointerType>(u) {
             return &null
         }
@@ -267,19 +267,19 @@ pub class TypeUtil {
 
     /// C++'s `std::nullptr_t`, the type of an imported `nullptr` and so of
     /// `&null` passed to C++ (one node in the store, however it is reached).
-    fn nullptr_t_type(self) -> unsafe *Type {
+    fn nullptr_t_type(self) -> *Type {
         return self.sc->types->nullptr_t()
     }
 
-    fn is_nullptr_t(self, t: unsafe *Type) -> bool {
-        var unsafe *u = canon_unqual(t)
+    fn is_nullptr_t(self, t: *Type?) -> bool {
+        var *u? = canon_unqual(t)
         return u != &null && isa<Types::OpaqueFFIType>(u) && u == self.nullptr_t_type()
     }
 
     /// Two unqualified canonicals are one type: the same node, or two
     /// opaques for one C++ type (`::MP` and `int ::S::*`,
     /// CanonicalTypeStore::unaliased).
-    fn same_unqual(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+    fn same_unqual(self, a: *Type?, b: *Type?) -> bool {
         if a == b {
             return true
         }
@@ -295,8 +295,8 @@ pub class TypeUtil {
     }
 
     /// Requires PointerType::is_unsafe on canonical nodes (see spec).
-    pub fn is_unsafe_ptr(self, t: unsafe *Type) -> bool {
-        var unsafe *u = canon_unqual(t)
+    pub fn is_unsafe_ptr(self, t: *Type?) -> bool {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<Types::PointerType>(u) {
             return false
         }
@@ -307,7 +307,7 @@ pub class TypeUtil {
     /// The binder rule of what a generator yields (`y`, the `T` of
     /// `Yield<T>`): Pointer for `*T`, UnsafePointer for `unsafe *T`, Value
     /// for anything else (a nullable pointer `*T?` included).
-    fn iter_yield_of(self, y: unsafe *Type) -> IterYield {
+    fn iter_yield_of(self, y: *Type) -> IterYield {
         if self.pointee(y) == &null {
             return IterYield::Value
         }
@@ -322,7 +322,7 @@ pub class TypeUtil {
     /// the address of the generator's own slot. `elem` is the loop's
     /// element, the yielded pointer type. A plain `x` there is the pointer
     /// value itself.
-    fn for_binds_yielded_pointer(self, n: *Statements::RangedForStmt?, elem: unsafe *Type) -> bool {
+    fn for_binds_yielded_pointer(self, n: *Statements::RangedForStmt?, elem: *Type?) -> bool {
         if n == &null
             || n->iter_kind != Statements::IterKind::User
             || n->iter_op != &null
@@ -361,7 +361,7 @@ pub class TypeUtil {
                 return true
             }
 
-            var unsafe *y = self.fn_yielded(g)
+            var *y? = self.fn_yielded(g)
             if y == &null {
                 return true
             }
@@ -383,7 +383,7 @@ pub class TypeUtil {
             return canon_has_const(self.pointee(y))
         }
 
-        var unsafe *pt = n->iter_elem
+        var *pt? = n->iter_elem
         if n->iter_yield == IterYield::Tuple {
             var forms = self.fn_iter_yield_elems(
                 dyn_cast_if_present<Declarations::FunctionDecl>(
@@ -427,11 +427,11 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *o = unwrap!(n->iterable)->type_
-        if isa<Types::CXXLValueRefType>(o) {
-            o = cast<Types::CXXLValueRefType>(o)->referee
-        } else if isa<Types::CXXRValueRefType>(o) {
-            o = cast<Types::CXXRValueRefType>(o)->referee
+        var *o? = unwrap!(n->iterable)->type_
+        if isa_and_present<Types::CXXLValueRefType>(o) {
+            o = cast<Types::CXXLValueRefType>(unwrap!(o))->referee
+        } else if isa_and_present<Types::CXXRValueRefType>(o) {
+            o = cast<Types::CXXRValueRefType>(unwrap!(o))->referee
         }
 
         return self.has_const(o)
@@ -444,7 +444,7 @@ pub class TypeUtil {
     /// (fn_iter_yield_elems has each element's rule); a tuple of values
     /// is Value.
     fn fn_iter_yield(self, f: *Declarations::FunctionDecl?) -> IterYield {
-        var unsafe *y = self._fn_yielded(f)
+        var *y? = self._fn_yielded(f)
         if y == &null {
             return IterYield::Free
         }
@@ -467,8 +467,8 @@ pub class TypeUtil {
     /// element order, read off the declaration as fn_iter_yield; empty
     /// when `f` does not yield a tuple.
     fn fn_iter_yield_elems(self, f: *Declarations::FunctionDecl?) -> [IterYield] {
-        var        out: [IterYield]
-        var unsafe *y               = self._fn_yielded(f)
+        var out: [IterYield]
+        var *y?              = self._fn_yielded(f)
         if y == &null || !self.is_tuple(y) {
             return out
         }
@@ -484,7 +484,7 @@ pub class TypeUtil {
     /// The iteration form (`op in (self)` with `want_const` false,
     /// `op in (const self)` with it true) the record `t` declares, read
     /// off its pattern; null when it declares none.
-    fn iteration_form(self, t: unsafe *Type, want_const: bool) -> *Declarations::FunctionDecl? {
+    fn iteration_form(self, t: *Type?, want_const: bool) -> *Declarations::FunctionDecl? {
         var *rd? = self.record_decl(self.strip_nullable(self.as_value(t)))
         if rd == &null {
             return &null
@@ -520,17 +520,17 @@ pub class TypeUtil {
     }
 
     /// The `T` of the `Yield<T>` `f` is written to return, or null.
-    fn fn_yielded(self, f: *Declarations::FunctionDecl) -> unsafe *Type {
+    fn fn_yielded(self, f: *Declarations::FunctionDecl) -> *Type? {
         return self._fn_yielded(f)
     }
 
     /// The `T` of the `Yield<T>` `f` is written to return, or null.
-    priv fn _fn_yielded(self, f: *Declarations::FunctionDecl?) -> unsafe *Type {
-        if f == &null || f->return_type == &null || f->return_type->canonical == &null {
+    priv fn _fn_yielded(self, f: *Declarations::FunctionDecl?) -> *Type? {
+        if f == &null || f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return &null
         }
 
-        var unsafe *rt = f->return_type->canonical
+        var *rt? = unwrap!(f->return_type)->canonical
         if !self.is_lang(rt, WellKnownType::Yield) {
             return &null
         }
@@ -543,8 +543,8 @@ pub class TypeUtil {
         return args[0]
     }
 
-    pub fn nullable_inner(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *u = canon_unqual(t)
+    pub fn nullable_inner(self, t: *Type?) -> *Type? {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<Types::NullableType>(u) {
             return &null
         }
@@ -553,8 +553,8 @@ pub class TypeUtil {
     }
 
     /// `T?` -> `T`, `T` -> `T`.
-    pub fn strip_nullable(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *i = self.nullable_inner(t)
+    pub fn strip_nullable(self, t: *Type?) -> *Type? {
+        var *i? = self.nullable_inner(t)
         return if (i != &null) => (i) else => t
     }
 
@@ -562,16 +562,16 @@ pub class TypeUtil {
     /// `unsafe **i32` is {2, true, i32}, a non-pointer {0, false, `t}`. What
     /// a pointer shorthand (`var *y = e`, Compiler/Spec/Nullables.md#declaration-shorthands) states, so its
     /// check and its lint count the same stars.
-    fn pointer_shape(self, t: unsafe *Type) -> PointerShape {
-        var        out = PointerShape{}
-        var unsafe *p  = t
+    fn pointer_shape(self, t: *Type?) -> PointerShape {
+        var out = PointerShape{}
+        var *p? = t
         while p != &null && isa<Types::PointerType>(p) {
             if out.depth == 0 {
                 out.outer_unsafe = cast<Types::PointerType>(p)->is_unsafe
             }
 
             out.depth += 1
-            p = canon_unqual(cast<Types::PointerType>(p)->pointee)
+            p = unwrap!(canon_unqual(cast<Types::PointerType>(p)->pointee))
         }
 
         out.leaf = p
@@ -582,9 +582,9 @@ pub class TypeUtil {
     /// nullable operand holds a pointer, `==` would compare addresses, and
     /// `===` goes one level down. Asked by OperatorTyping, which types the
     /// compare, and CoalesceLowering, which builds it: one rule for both.
-    fn identity_derefs(self, a: unsafe *Type, b: unsafe *Type) -> bool {
-        var unsafe *an = self.nullable_inner(self.as_value(a))
-        var unsafe *bn = self.nullable_inner(self.as_value(b))
+    fn identity_derefs(self, a: *Type, b: *Type) -> bool {
+        var *an? = self.nullable_inner(self.as_value(a))
+        var *bn? = self.nullable_inner(self.as_value(b))
         if an != &null && self.pointee(an) != &null {
             return true
         }
@@ -596,18 +596,18 @@ pub class TypeUtil {
     /// the lvalue-to-rvalue read), and top-level cv is gone. What every
     /// operator classification wants; Conversion::implicit already does the
     /// same on its own path.
-    pub fn as_value(self, t: unsafe *Type) -> unsafe *Type {
+    pub fn as_value(self, t: *Type?) -> *Type? {
         return canon_unqual(peel_ref(t))
     }
 
     /// The object a value of type `t` is: canonical, through a C++
     /// reference, unqualified.
-    priv fn _object_of(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _object_of(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -632,7 +632,7 @@ pub class TypeUtil {
     /// with no call names x's copy constructor, which is no value:
     /// ConformanceChecking reports it (SC001E), so the typer's callable
     /// check leaves it alone.
-    pub fn lang_copy_receiver(self, ch: *ChainExpr?) -> unsafe *Type {
+    pub fn lang_copy_receiver(self, ch: *ChainExpr?) -> *Type? {
         if ch == &null || ch->is_poisoned() || ch->steps.size() == 0 {
             return &null
         }
@@ -663,13 +663,13 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *rt = if (k == 1) => (if (ch->base != &null) => (unwrap!(ch->base)->type_) else => &null)
+        var *rt? = if (k == 1) => (if (ch->base != &null) => (unwrap!(ch->base)->type_) else => &null)
                          else => ch->steps.get(k - 2)->resolved_type
         if rt == &null {
             return &null
         }
 
-        var unsafe *x = self._object_of(rt)
+        var *x? = self._object_of(rt)
         if x != &null && st->access_kind == ChainExpr::AccessKind::Arrow {
             x = self._object_of(self.pointee(x))
         }
@@ -685,8 +685,8 @@ pub class TypeUtil {
         return x
     }
 
-    pub fn record_decl(self, t: unsafe *Type) -> *Decl? {
-        var unsafe *u = canon_unqual(t)
+    pub fn record_decl(self, t: *Type?) -> *Decl? {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
             return &null
         }
@@ -710,9 +710,9 @@ pub class TypeUtil {
     /// parameter half of Substitution::bound_ifaces, which every reader
     /// goes through: an associated type's bounds need its base substituted
     /// in, which this layer cannot do.
-    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
-        var        out: [unsafe *Type]
-        var unsafe *c                  = canon_unqual(t)
+    fn bound_ifaces(self, t: *Type?) -> [*Type] {
+        var out: [*Type]
+        var *c?          = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
@@ -724,7 +724,7 @@ pub class TypeUtil {
 
     /// bound_ifaces' half from the bound table: what `g`'s own
     /// declaration promised.
-    priv fn _declared_ifaces(self, g: unsafe *Types::GenericParamType, @inout out: [unsafe *Type]) {
+    priv fn _declared_ifaces(self, g: *Types::GenericParamType, @inout out: [*Type]) {
         var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return
@@ -756,7 +756,7 @@ pub class TypeUtil {
                 continue
             }
 
-            out.push(canon_unqual(k->rhs->canonical))
+            out.push(unwrap!(canon_unqual(k->rhs->canonical)))
         }
     }
 
@@ -764,14 +764,14 @@ pub class TypeUtil {
     /// (`X derives Mixin<X>`), as canonicals, in clause order; none when
     /// `t` is not a bare parameter. bound_ifaces' twin over the other half
     /// of the bound table: what lets a CRTP base cast itself down to X.
-    fn bound_bases(self, t: unsafe *Type) -> [unsafe *Type] {
-        var        out: [unsafe *Type]
-        var unsafe *c                  = canon_unqual(t)
+    fn bound_bases(self, t: *Type) -> [*Type] {
+        var out: [*Type]
+        var *c?          = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
 
-        var unsafe *g = cast<Types::GenericParamType>(c)
+        var *g = cast<Types::GenericParamType>(c)
         var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return out
@@ -803,7 +803,7 @@ pub class TypeUtil {
                 continue
             }
 
-            out.push(canon_unqual(k->rhs->canonical))
+            out.push(unwrap!(canon_unqual(k->rhs->canonical)))
         }
 
         return out
@@ -854,8 +854,8 @@ pub class TypeUtil {
     /// Append to `out` the interfaces the clauses in force grant the
     /// dependent type `t` (a bare parameter or an associated type), as
     /// canonical instances (`From<U>` keeps its arguments).
-    fn append_clause_ifaces(self, t: unsafe *Type, @inout out: [unsafe *Type]) {
-        var unsafe *c = canon_unqual(t)
+    fn append_clause_ifaces(self, t: *Type, @inout out: [*Type]) {
+        var *c? = canon_unqual(t)
         if c == &null || self.sc->clause_bounds.size() == 0 {
             return
         }
@@ -866,8 +866,8 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *rc = canon_unqual(k->rhs->canonical)
-            var        dup = false
+            var *rc? = canon_unqual(k->rhs->canonical)
+            var dup  = false
             for var j: usize = 0; j < out.size(); ++j {
                 if out[j] == rc {
                     dup = true
@@ -876,18 +876,18 @@ pub class TypeUtil {
             }
 
             if !dup {
-                out.push(rc)
+                out.push(unwrap!(rc))
             }
         }
     }
 
     /// Whether conjunct `k` constrains canonical `c`: the same parameter
     /// (index and declaring owner), or the same associated type.
-    fn clause_names(self, k: *ConstraintExpr, c: unsafe *Type) -> bool {
+    fn clause_names(self, k: *ConstraintExpr, c: *Type) -> bool {
         return self._clause_names(k, canon_unqual(c))
     }
 
-    priv fn _clause_names(self, k: *ConstraintExpr, c: unsafe *Type) -> bool {
+    priv fn _clause_names(self, k: *ConstraintExpr, c: *Type?) -> bool {
         var *e?  = self.strip_parens(k->lhs)
         var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
         if id != &null {
@@ -895,18 +895,18 @@ pub class TypeUtil {
                 id->resolved_decl,
             )
 
-            if gp == &null || gp->owner == &null || !isa<Types::GenericParamType>(c) {
+            if gp == &null || gp->owner == &null || !isa_and_present<Types::GenericParamType>(c) {
                 return false
             }
 
-            var unsafe *g = cast<Types::GenericParamType>(c)
+            var *g = cast<Types::GenericParamType>(unwrap!(c))
             return gp->index == g->param_index
                 && NameLookup::representative(gp->owner) == NameLookup::representative(
                     g->owner,
                 )
         }
 
-        if !isa<AssocType>(c) {
+        if !isa_and_present<AssocType>(c) {
             return false
         }
 
@@ -963,12 +963,12 @@ pub class TypeUtil {
 
     /// The parameter base edge `e` names, or null when `e` names a record
     /// (or nothing). A pack and a value parameter are no base.
-    fn param_edge(self, e: unsafe *Declarations::InheritEdge) -> unsafe *Types::GenericParamType {
+    fn param_edge(self, e: unsafe *Declarations::InheritEdge) -> *Types::GenericParamType? {
         if e == &null || e->base == &null || e->base->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(e->base->canonical)
+        var *c? = canon_unqual(e->base->canonical)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return &null
         }
@@ -983,14 +983,14 @@ pub class TypeUtil {
     /// bound_bases reads: that one holds the declarations of the file being
     /// checked, and a class deriving its parameter is asked about from every
     /// file that uses it.
-    fn bound_classes(self, t: unsafe *Type) -> [unsafe *Type] {
-        var        out: [unsafe *Type]
-        var unsafe *c                  = canon_unqual(t)
+    fn bound_classes(self, t: *Type) -> [*Type] {
+        var out: [*Type]
+        var *c?          = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return out
         }
 
-        var unsafe *g = cast<Types::GenericParamType>(c)
+        var *g = cast<Types::GenericParamType>(c)
         if g->owner == &null {
             return out
         }
@@ -1027,13 +1027,13 @@ pub class TypeUtil {
                 continue
             }
 
-            var unsafe *b  = canon_unqual(k->rhs->canonical)
-            var        *d? = self.record_decl(b)
+            var *b? = canon_unqual(k->rhs->canonical)
+            var *d? = self.record_decl(b)
             if d != &null
                 && isa_and_present<Declarations::ClassDecl>(
                     NameLookup::representative(self.pattern_of(d)),
                 ) {
-                out.push(b)
+                out.push(unwrap!(b))
             }
         }
 
@@ -1046,11 +1046,11 @@ pub class TypeUtil {
     /// or nothing, for a question the bound cannot answer for an instance
     /// (what stays pure virtual).
     fn param_edge_bases(self,
-                        of:            unsafe *Type,
+                        of:            *Type?,
                         e:             unsafe *Declarations::InheritEdge,
-                        argument_only: bool = false) -> [unsafe *Type] {
-        var        out: [unsafe *Type]
-        var unsafe *g                  = self.param_edge(e)
+                        argument_only: bool = false) -> [*Type] {
+        var out: [*Type]
+        var *g?          = self.param_edge(e)
         if g == &null {
             return out
         }
@@ -1065,7 +1065,7 @@ pub class TypeUtil {
             )
 
         if own && (g->param_index as usize) < args.size() && !g->is_pack {
-            var unsafe *a = canon_unqual(args[g->param_index as usize])
+            var *a? = canon_unqual(args[g->param_index as usize])
             if a != &null && isa<RecordType>(a) {
                 out.push(a)
                 return out
@@ -1082,23 +1082,23 @@ pub class TypeUtil {
             return out
         }
 
-        return self.bound_classes(unsafe (g as unsafe *Type))
+        return self.bound_classes(g)
     }
 
     /// param_edge_bases for a walk that holds declarations: `holder` is
     /// the class whose edge `e` is, an instance of it, or null.
     fn param_edge_decls(self, holder: *Decl?, e: unsafe *Declarations::InheritEdge) -> [*Decl] {
-        var        out: [*Decl]
-        var unsafe *g           = self.param_edge(e)
+        var out: [*Decl]
+        var *g?          = self.param_edge(e)
         if g == &null {
             return out
         }
 
         // An implicit instance's arguments are its registry entry's (its
         // own `spec_args` are the written list of an explicit one).
-        var bases: [unsafe *Type]
-        var a:     unsafe *Type   = &null
-        var idx                   = g->param_index as usize
+        var bases: [*Type]
+        var a:     *Type?  = null
+        var idx            = g->param_index as usize
         var inst = holder != &null
             && decl_is_instance(holder)
             && !g->is_pack
@@ -1118,7 +1118,7 @@ pub class TypeUtil {
         } else if a != &null && isa<Types::GenericParamType>(a) {
             bases = self.bound_classes(a)
         } else if a == &null {
-            bases = self.bound_classes(unsafe (g as unsafe *Type))
+            bases = self.bound_classes(g)
         }
 
         for var i: usize = 0; i < bases.size(); ++i {
@@ -1144,7 +1144,7 @@ pub class TypeUtil {
     /// grants: an operator, a conversion, an interpolation or a pattern its
     /// bounds do not declare is an error at the definition
     /// (opaque_param_ops.k).
-    fn checked_param(self, t: unsafe *Type) -> *Declarations::GenericParamDecl? {
+    fn checked_param(self, t: *Type) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, false)
     }
 
@@ -1154,19 +1154,17 @@ pub class TypeUtil {
     /// beside the interfaces', so a base that declares the operator binds
     /// it, and an operator no bound declares is the bound error at the
     /// definition rather than a deferral to clang.
-    fn op_checked_param(self, t: unsafe *Type) -> *Declarations::GenericParamDecl? {
+    fn op_checked_param(self, t: *Type) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, true)
     }
 
-    priv fn _checked_param(self,
-                           t:          unsafe *Type,
-                           with_bases: bool) -> *Declarations::GenericParamDecl? {
-        var unsafe *c = canon_unqual(t)
+    priv fn _checked_param(self, t: *Type, with_bases: bool) -> *Declarations::GenericParamDecl? {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return &null
         }
 
-        var unsafe *g = cast<Types::GenericParamType>(c)
+        var *g = cast<Types::GenericParamType>(c)
         if g->owner == &null {
             return &null
         }
@@ -1209,8 +1207,8 @@ pub class TypeUtil {
     /// forms). Null for anything else. Operators, conversions, formatting,
     /// null tests and patterns ask this, so `a == b` on `a: T::Item` is its
     /// bounds' `op ==` or an error, exactly as on a `T`.
-    fn checked_head(self, t: unsafe *Type) -> *Decl? {
-        var unsafe *c = canon_unqual(t)
+    fn checked_head(self, t: *Type) -> *Decl? {
+        var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc
         }
@@ -1224,8 +1222,8 @@ pub class TypeUtil {
     /// as checked_head has it. ONE rule for every dependent head: its
     /// operators are its interface bounds' requirements, then its bases'
     /// members, or the bound error at the definition.
-    fn op_checked_head(self, t: unsafe *Type) -> *Decl? {
-        var unsafe *c = canon_unqual(t)
+    fn op_checked_head(self, t: *Type) -> *Decl? {
+        var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc
         }
@@ -1234,8 +1232,8 @@ pub class TypeUtil {
     }
 
     /// How a diagnostic names checked head `t`: `T`, or `T::Item`.
-    fn head_spelling(self, t: unsafe *Type) -> string {
-        var unsafe *c = canon_unqual(t)
+    fn head_spelling(self, t: *Type) -> string {
+        var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return self.str(c)
         }
@@ -1258,7 +1256,7 @@ pub class TypeUtil {
     /// record of a non-generic declaring interface; null for one inherited
     /// from a GENERIC interface, whose arguments as seen from `through`
     /// are not computed (SC116E at the use).
-    fn assoc_iface(self, through: unsafe *Type, td: *Decl?) -> unsafe *Type {
+    fn assoc_iface(self, through: *Type?, td: *Decl?) -> *Type? {
         if through == &null || td == &null || td->semantic_dc == &null {
             return &null
         }
@@ -1278,7 +1276,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var none: [unsafe *Type]
+        var none: [*Type]
         return self.sc->types->record(home, unsafe &none)
     }
 
@@ -1340,10 +1338,10 @@ pub class TypeUtil {
         return usize::MAX
     }
 
-    pub fn record_args(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
-        var unsafe *u = canon_unqual(t)
+    pub fn record_args(self, t: *Type?) -> FrozenList<*Type> {
+        var *u? = canon_unqual(t)
         if u == &null || !isa<RecordType>(u) {
-            return create_empty_frozen_list<unsafe *Type>()
+            return create_empty_frozen_list<*Type>()
         }
 
         return cast<RecordType>(u)->args
@@ -1352,8 +1350,8 @@ pub class TypeUtil {
     /// `[T; N]` only: the one container that is still structural. Vector,
     /// HashSet and Slice are lang records; their element comes out of
     /// container_elem, off the record's arguments.
-    fn element_of(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *u = canon_unqual(t)
+    fn element_of(self, t: *Type?) -> *Type? {
+        var *u? = canon_unqual(t)
         if u == &null {
             return &null
         }
@@ -1544,7 +1542,7 @@ pub class TypeUtil {
     /// by name and arity: overload resolution on the receiver is not this
     /// question's, and two same-named, same-arity methods in one chain are
     /// an override in practice (C++ would make a differing one a hide).
-    fn first_pure_left(self, d: *Decl?, of: unsafe *Type = &null) -> *Declarations::FunctionDecl? {
+    fn first_pure_left(self, d: *Decl?, of: *Type? = null) -> *Declarations::FunctionDecl? {
         if d == &null {
             return &null
         }
@@ -1614,7 +1612,7 @@ pub class TypeUtil {
                         out:    *[*Decl],
                         depths: *[u32],
                         depth:  u32,
-                        of:     unsafe *Type = &null) {
+                        of:     *Type? = null) {
         if depth > 64 {
             return
         }
@@ -1758,7 +1756,7 @@ pub class TypeUtil {
     /// written `[T;]` and one a literal takes share an identity AND a registry
     /// entry (without which the instance has no home TU and its bodies are
     /// emitted nowhere).
-    fn lang_record(self, k: WellKnownType, args: *[unsafe *Type]) -> unsafe *Type {
+    fn lang_record(self, k: WellKnownType, args: *[*Type]) -> *Type? {
         return self.sc->lang_record(k, args)
     }
 
@@ -1766,22 +1764,22 @@ pub class TypeUtil {
     /// structural fallback: two spellings of one written type would be two
     /// identities, and null is the poisoned-component answer every caller
     /// already handles.
-    fn vector_of(self, elem: unsafe *Type) -> unsafe *Type {
+    fn vector_of(self, elem: *Type?) -> *Type? {
         if elem == &null {
             return &null
         }
 
-        var a: [unsafe *Type]
+        var a: [*Type]
         a.push(elem)
         return self.lang_record(WellKnownType::Vector, &a)
     }
 
-    fn slice_of(self, elem: unsafe *Type) -> unsafe *Type {
+    fn slice_of(self, elem: *Type?) -> *Type? {
         if elem == &null {
             return &null
         }
 
-        var a: [unsafe *Type]
+        var a: [*Type]
         a.push(elem)
         return self.lang_record(WellKnownType::Slice, &a)
     }
@@ -1789,8 +1787,8 @@ pub class TypeUtil {
     /// The slice an array is viewed as: `[T; N]` -> `[T;]`, and a const
     /// array -> `[const T;]` so the view keeps the qualifier. Null for
     /// anything that is not an array, or with no Slice lang item.
-    fn array_view(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *elem = self.element_of(t)
+    fn array_view(self, t: *Type?) -> *Type? {
+        var *elem? = self.element_of(t)
         if elem == &null {
             return &null
         }
@@ -1802,34 +1800,34 @@ pub class TypeUtil {
         return self.slice_of(elem)
     }
 
-    fn set_of(self, elem: unsafe *Type) -> unsafe *Type {
+    fn set_of(self, elem: *Type?) -> *Type? {
         if elem == &null {
             return &null
         }
 
-        var a: [unsafe *Type]
+        var a: [*Type]
         a.push(elem)
         return self.lang_record(WellKnownType::HashSet, &a)
     }
 
-    fn map_of(self, k: unsafe *Type, v: unsafe *Type) -> unsafe *Type {
+    fn map_of(self, k: *Type?, v: *Type?) -> *Type? {
         if k == &null || v == &null {
             return &null
         }
 
-        var a: [unsafe *Type]
+        var a: [*Type]
         a.push(k)
         a.push(v)
         return self.lang_record(WellKnownType::HashMap, &a)
     }
 
-    fn string_type(self) -> unsafe *Type {
-        var a: [unsafe *Type]
+    fn string_type(self) -> *Type? {
+        var a: [*Type]
         return self.lang_record(WellKnownType::String, &a)
     }
 
     /// Is `t` the vector/set/map/string lang record, or its structural form.
-    fn is_lang(self, t: unsafe *Type, k: WellKnownType) -> bool {
+    fn is_lang(self, t: *Type?, k: WellKnownType) -> bool {
         var *d? = self.sc->well_known->get(k)
         if d == &null {
             return false
@@ -1848,7 +1846,7 @@ pub class TypeUtil {
     /// A spelled-out `-> Yield<T>` is NOT one: it is an ordinary record
     /// return, which the coroutine machinery itself relies on
     /// (`get_return_object` returns a Yield<T> by value).
-    fn is_generator_return(self, t: unsafe *Type) -> bool {
+    fn is_generator_return(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
@@ -1856,23 +1854,23 @@ pub class TypeUtil {
         return t->is_yield()
     }
 
-    fn is_vector_like(self, t: unsafe *Type) -> bool {
+    fn is_vector_like(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::Vector)
     }
 
-    fn is_map_like(self, t: unsafe *Type) -> bool {
+    fn is_map_like(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::HashMap)
     }
 
-    fn is_set_like(self, t: unsafe *Type) -> bool {
+    fn is_set_like(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::HashSet)
     }
 
-    fn is_slice(self, t: unsafe *Type) -> bool {
+    fn is_slice(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::Slice)
     }
 
-    pub fn is_string(self, t: unsafe *Type) -> bool {
+    pub fn is_string(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::String)
     }
 
@@ -1880,12 +1878,12 @@ pub class TypeUtil {
     /// a pointer of either kind to `const c_char` (C's `const
     /// char *`) or `const u8`. Const only: the bytes are a C++ literal in
     /// read-only storage, so a `char *` that may be written is refused.
-    fn is_c_string_param(self, t: unsafe *Type) -> bool {
+    fn is_c_string_param(self, t: *Type?) -> bool {
         // A C++ template member's `const T&` / `T&&` with T = `const char *`
         // (vector<const char*>::push_back) is the same slot: the literal
         // decays to a pointer temporary the reference binds. A non-const
         // lvalue reference cannot bind that temporary, as in C++.
-        var unsafe *u = t
+        var *u? = t
         if u != &null && isa<Types::CXXLValueRefType>(u) {
             u = cast<Types::CXXLValueRefType>(u)->referee
             if !canon_has_const(u) {
@@ -1895,7 +1893,7 @@ pub class TypeUtil {
             u = cast<Types::CXXRValueRefType>(u)->referee
         }
 
-        var unsafe *p = self.pointee(u)
+        var *p? = self.pointee(u)
         if p == &null || !canon_has_const(p) {
             return false
         }
@@ -1924,8 +1922,8 @@ pub class TypeUtil {
 
     /// `unsafe *const c_char`: what a string literal's bytes are at the C++
     /// boundary (`const char[N]`, decayed).
-    pub fn c_string_ptr_type(self) -> unsafe *Type {
-        var unsafe *cc = self.sc->types->qualified(
+    pub fn c_string_ptr_type(self) -> *Type? {
+        var *cc? = self.sc->types->qualified(
             self.builtin(BuiltinKind::CChar),
             QUAL_CONST,
         )
@@ -1959,7 +1957,7 @@ pub class TypeUtil {
     }
 
     /// The arity of a tuple canonical, 0 for anything else.
-    pub fn tuple_arity(self, t: unsafe *Type) -> usize {
+    pub fn tuple_arity(self, t: *Type?) -> usize {
         var *d? = self.record_decl(t)
         if d == &null {
             return 0
@@ -1976,27 +1974,27 @@ pub class TypeUtil {
         return s->tuple_arity as usize
     }
 
-    pub fn is_tuple(self, t: unsafe *Type) -> bool {
+    pub fn is_tuple(self, t: *Type?) -> bool {
         return self.tuple_arity(t) > 0
     }
 
     /// The element types of a tuple canonical: the record's arguments, in
     /// element order (the pattern's field `_i` is typed `Ti`, which is
     /// args[i] in the instance, by construction, no substitution needed).
-    pub fn tuple_elems(self, t: unsafe *Type) -> FrozenList<unsafe *Type> {
+    pub fn tuple_elems(self, t: *Type?) -> FrozenList<*Type> {
         return self.record_args(t)
     }
 
     /// `record(TupleN, elems)`, or null when there is no record for that
     /// arity (no builtin root, or past TUPLE_MAX_ARITY; the caller diagnoses;
     /// TypeParse already rejects it at a written type).
-    fn tuple_of(self, elems: unsafe *[unsafe *Type]) -> unsafe *Type {
+    fn tuple_of(self, elems: unsafe *[*Type]) -> *Type? {
         return self.sc->tuple_record(elems)
     }
 
     /// Field `i` of a tuple canonical, read off the PATTERN (an instance
     /// shell has no fields until M2); null when out of range.
-    fn tuple_field(self, t: unsafe *Type, i: usize) -> *Declarations::FieldDecl? {
+    fn tuple_field(self, t: *Type?, i: usize) -> *Declarations::FieldDecl? {
         var *d? = self.record_decl(t)
         if d == &null {
             return &null
@@ -2014,8 +2012,8 @@ pub class TypeUtil {
     }
 
     /// Element type of a vector/set/array/slice, whichever canonical form.
-    fn container_elem(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *e = self.element_of(t)
+    fn container_elem(self, t: *Type?) -> *Type? {
+        var *e? = self.element_of(t)
         if e != &null {
             return e
         }
@@ -2030,11 +2028,8 @@ pub class TypeUtil {
         return &null
     }
 
-    fn map_key_value(self,
-                     t: unsafe *Type,
-                     k: unsafe *(unsafe *Type),
-                     v: unsafe *(unsafe *Type)) -> bool {
-        var unsafe *u = canon_unqual(t)
+    fn map_key_value(self, t: *Type?, k: unsafe *(*Type?), v: unsafe *(*Type?)) -> bool {
+        var *u? = canon_unqual(t)
         if u == &null {
             return false
         }
@@ -2096,17 +2091,17 @@ pub class TypeUtil {
     /// The declared `type_` stays the element: overload resolution ranks
     /// each pack argument against it, and CallLowering builds the slice from
     /// it.
-    fn param_value_type(self, p: *Declarations::ParamDecl?) -> unsafe *Type {
-        if p == &null || p->type_ == &null || p->type_->canonical == &null {
+    fn param_value_type(self, p: *Declarations::ParamDecl?) -> *Type? {
+        if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return &null
         }
 
-        var unsafe *c = p->type_->canonical
+        var *c? = unwrap!(p->type_)->canonical
         if !p->is_pack {
             return c
         }
 
-        var unsafe *elem = canon_unqual(c)
+        var *elem? = canon_unqual(c)
         if elem == &null || param_is_type_pack(p) {
             return &null
         }
@@ -2172,7 +2167,7 @@ pub class TypeUtil {
             }
 
             if from_slice {
-                if only == &null || only->type_ == &null || !self.is_slice(only->type_->canonical) {
+                if only == &null || only->type_ == &null || !self.is_slice(unwrap!(only->type_)->canonical) {
                     continue
                 }
             }
@@ -2280,7 +2275,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *vt = if (vd->type_->canonical != &null) => (vd->type_->canonical)
+        var *vt? = if (unwrap!(vd->type_)->canonical != &null) => (unwrap!(vd->type_)->canonical)
                          else => vd->type_
         return canon_has_const(vt) == false && canon_unqual(vt) == canon_unqual(lit->type_)
     }
@@ -2333,14 +2328,14 @@ pub class TypeUtil {
     /// of. `[const X;]` is the `Slice<const T>` specialization, and C++
     /// resolves a member of it there. Null when `t` is no record or
     /// declares none.
-    fn own_member(self, t: unsafe *Type, const name: string) -> *Decl? {
-        var unsafe *rt = dyn_cast<RecordType>(canon_unqual(t))
+    fn own_member(self, t: *Type?, const name: string) -> *Decl? {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t))
         if rt == &null || rt->decl == &null {
             return &null
         }
 
-        var binds: [unsafe *Type]
-        var *body?                = self.sc->record_partial(t, unsafe &binds)
+        var binds: [*Type?]
+        var *body?          = self.sc->record_partial(t, unsafe &binds)
         if body == &null {
             body = self.pattern_of(NameLookup::representative(rt->decl))
         }
@@ -2363,12 +2358,12 @@ pub class TypeUtil {
         }
 
         var *e = cast<Declarations::ExtensionDecl>(x)
-        if e->target == &null || e->target->canonical == &null {
+        if e->target == &null || unwrap!(e->target)->canonical == &null {
             return
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(
-            canon_unqual(e->target->canonical),
+        var *rt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(unwrap!(e->target)->canonical),
         )
 
         if rt == &null || rt->decl == &null {
@@ -2412,19 +2407,19 @@ pub class TypeUtil {
 
     /// # qualifiers
 
-    fn quals(self, t: unsafe *Type) -> u8 {
+    fn quals(self, t: *Type) -> u8 {
         return canon_quals(t)
     }
 
-    fn unqual(self, t: unsafe *Type) -> unsafe *Type {
+    fn unqual(self, t: *Type) -> *Type? {
         return canon_unqual(t)
     }
 
-    fn has_const(self, t: unsafe *Type) -> bool {
+    fn has_const(self, t: *Type?) -> bool {
         return canon_has_const(t)
     }
 
-    fn has_volatile(self, t: unsafe *Type) -> bool {
+    fn has_volatile(self, t: *Type) -> bool {
         return canon_has_volatile(t)
     }
 
@@ -2465,7 +2460,7 @@ pub class TypeUtil {
     /// already says has no usable default constructor. One answer for every binding
     /// that has no initializer: a local, a static (InitCheck) and a field a
     /// constructor must build (CtorInitCheck).
-    fn why_no_default(self, t: unsafe *Type) -> string {
+    fn why_no_default(self, t: *Type?) -> string {
         return self._why_no_default(t, 0)
     }
 
@@ -2475,12 +2470,12 @@ pub class TypeUtil {
     /// since its implicit default rests on its fields. why_no_default
     /// answers empty for every such type; an array, a pointer and `T?`
     /// answer the same at every instance and are not included.
-    fn default_is_dependent(self, t: unsafe *Type) -> bool {
+    fn default_is_dependent(self, t: *Type?) -> bool {
         return self._default_is_dependent(t, 0)
     }
 
-    priv fn _default_is_dependent(self, t: unsafe *Type, depth: u32) -> bool {
-        var unsafe *u = canon_unqual(t)
+    priv fn _default_is_dependent(self, t: *Type?, depth: u32) -> bool {
+        var *u? = canon_unqual(t)
         if u == &null || depth > 16 || !u->is_dependent() {
             return false
         }
@@ -2502,7 +2497,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *r = cast<RecordType>(u)
+        var *r = cast<RecordType>(u)
         for var i: usize = 0; i < r->args.size(); ++i {
             if self._default_is_dependent(r->args[i], depth + 1) {
                 return true
@@ -2515,12 +2510,12 @@ pub class TypeUtil {
     /// `depth` bounds the walk into fields: a by-value cycle is
     /// TypeCycleCheck's error, but this question may be asked before it
     /// poisons the cycle, and must not recurse forever meanwhile.
-    priv fn _why_no_default(self, t: unsafe *Type, depth: u32) -> string {
+    priv fn _why_no_default(self, t: *Type?, depth: u32) -> string {
         if depth > 16 {
             return ""
         }
 
-        var unsafe *el = self.element_of(t)
+        var *el? = self.element_of(t)
         if el != &null {
             return self._why_no_default(canon_unqual(el), depth + 1)
         }
@@ -2626,12 +2621,12 @@ pub class TypeUtil {
                 return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
             }
 
-            if f->type_ == &null || f->type_->canonical == &null {
+            if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                 continue
             }
 
             var fw = self._why_no_default(
-                canon_unqual(f->type_->canonical),
+                canon_unqual(unwrap!(f->type_)->canonical),
                 depth + 1,
             )
 
@@ -2666,7 +2661,7 @@ pub class TypeUtil {
     }
 
     /// The Kairo enum with payloads `t` names (its pattern), else null.
-    fn payload_enum(self, t: unsafe *Type) -> *Declarations::EnumDecl? {
+    fn payload_enum(self, t: *Type?) -> *Declarations::EnumDecl? {
         var *rd? = self.record_decl(t)
         if rd == &null {
             return &null
@@ -2687,7 +2682,7 @@ pub class TypeUtil {
     /// A Kairo class or struct, pattern side, as the default-value question
     /// sees it. Null for an imported C++ record (clang decides), an enum, a
     /// dependent type.
-    fn default_record(self, t: unsafe *Type) -> *Decl? {
+    fn default_record(self, t: *Type?) -> *Decl? {
         var *rd? = self.record_decl(t)
         if rd == &null {
             return &null
@@ -2758,7 +2753,7 @@ pub class TypeUtil {
             return &null
         }
 
-        var unsafe *c = canon_unqual(f->type_->canonical)
+        var *c? = canon_unqual(unwrap!(f->type_)->canonical)
         if c == &null || !isa<Types::FixedArrayType>(c) {
             return &null
         }
@@ -2777,8 +2772,8 @@ pub class TypeUtil {
 
     /// Every element of `lit` whose type `at` says is an array is a
     /// list literal of its own, to the innermost level.
-    priv fn _nested_lists(self, lit: *ListLiteralExpr, at: unsafe *Type) -> bool {
-        var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
+    priv fn _nested_lists(self, lit: *ListLiteralExpr, at: *Type) -> bool {
+        var *el? = canon_unqual(cast<Types::FixedArrayType>(at)->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             return true
         }
@@ -2800,20 +2795,17 @@ pub class TypeUtil {
     /// The leaf elements of an array field's list literal (array_field_list
     /// said yes), in row-major order, appended to `out`; the innermost
     /// element type is the return.
-    fn array_field_leaves(self,
-                          lit: *ListLiteralExpr,
-                          at:  unsafe *Type,
-                          out: *[*Expr]) -> unsafe *Type {
-        var unsafe *el = canon_unqual(cast<Types::FixedArrayType>(at)->element)
+    fn array_field_leaves(self, lit: *ListLiteralExpr, at: *Type?, out: *[*Expr]) -> *Type? {
+        var *el? = canon_unqual(cast<Types::FixedArrayType>(unwrap!(at))->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
             for var i: usize = 0; i < lit->elements.size(); ++i {
                 out->push(lit->elements[i])
             }
 
-            return cast<Types::FixedArrayType>(at)->element
+            return cast<Types::FixedArrayType>(unwrap!(at))->element
         }
 
-        var leaf: unsafe *Type = &null
+        var leaf: *Type? = null
         for var i: usize = 0; i < lit->elements.size(); ++i {
             leaf = self.array_field_leaves(
                 cast<ListLiteralExpr>(unwrap!(self.strip_parens(lit->elements[i]))),
@@ -2911,7 +2903,7 @@ pub class TypeUtil {
     /// `ffi::ref<const T>`, `T&&` is `ffi::mref<T>`); anything else as
     /// str() spells it. The fix-its and the hover's `->` read it, so the
     /// spelling they offer is the one the parser takes back.
-    pub fn return_str(self, t: unsafe *Type) -> string {
+    pub fn return_str(self, t: *Type?) -> string {
         if t != &null && isa<Types::CXXLValueRefType>(t) {
             return "ffi::ref<" + self.str(
                 cast<Types::CXXLValueRefType>(t)->referee,
@@ -2933,17 +2925,17 @@ pub class TypeUtil {
     /// (`cxx::std::string` stays that; str() would print the instance as
     /// `basic_string<c_char, ...>`, which does not parse back). Only the
     /// reference kind and the `const` change then.
-    pub fn return_fix(self, written: unsafe *Type, want: unsafe *Type) -> string {
-        var unsafe *core = written
+    pub fn return_fix(self, written: *Type?, want: *Type?) -> string {
+        var *core? = written
         if written != &null && isa<Types::CXXLValueRefType>(written) {
             core = cast<Types::CXXLValueRefType>(written)->referee
         } else if written != &null && isa<Types::CXXRValueRefType>(written) {
             core = cast<Types::CXXRValueRefType>(written)->referee
         }
 
-        var unsafe *wc    = canon_unqual(want)
-        var unsafe *wr    = wc
-        var        wconst = false
+        var *wc?   = canon_unqual(want)
+        var *wr?   = wc
+        var wconst = false
         if wc != &null && isa<Types::CXXLValueRefType>(wc) {
             wr     = cast<Types::CXXLValueRefType>(wc)->referee
             wconst = canon_has_const(wr)
@@ -2976,7 +2968,7 @@ pub class TypeUtil {
         return text
     }
 
-    pub fn str(self, t: unsafe *Type) -> string {
+    pub fn str(self, t: *Type?) -> string {
         if t == &null {
             return "<unknown>"
         }
@@ -3036,8 +3028,8 @@ pub class TypeUtil {
                     return s + ")"
                 }
 
-                var unsafe *r = cast<RecordType>(t)
-                var        s  = self.decl_name(r->decl)
+                var *r = cast<RecordType>(t)
+                var s  = self.decl_name(r->decl)
                 // `L<i32>::P`: named through its enclosing instance.
                 if r->outer != &null {
                     s = self.str(r->outer) + "::" + s
@@ -3058,8 +3050,8 @@ pub class TypeUtil {
 
                 return s
             } case TypeKind::PointerType {
-                var unsafe *p  = cast<Types::PointerType>(t)
-                var        pre = if (p->is_unsafe) => ("unsafe *") else => "*"
+                var *p  = cast<Types::PointerType>(t)
+                var pre = if (p->is_unsafe) => ("unsafe *") else => "*"
                 // `*T?` reads as a nullable pointer, so a pointer TO a
                 // nullable is written the only way that parses back to it.
                 if isa<Types::NullableType>(p->pointee) {
@@ -3072,8 +3064,8 @@ pub class TypeUtil {
             // `T??` is the `??` operator, so a nested nullable is written
             // the only way that parses back to it.
             case TypeKind::NullableType {
-                var unsafe *inner = cast<Types::NullableType>(t)->inner
-                if isa<Types::NullableType>(canon_unqual(inner)) {
+                var *inner = cast<Types::NullableType>(t)->inner
+                if isa_and_present<Types::NullableType>(canon_unqual(inner)) {
                     return "(" + self.str(inner) + ")?"
                 }
 
@@ -3083,10 +3075,10 @@ pub class TypeUtil {
             } case TypeKind::SetType {
                 return "{" + self.str(cast<Types::SetType>(t)->element) + "}"
             } case TypeKind::MapType {
-                var unsafe *m = cast<Types::MapType>(t)
+                var *m = cast<Types::MapType>(t)
                 return "{" + self.str(m->key) + ": " + self.str(m->value) + "}"
             } case TypeKind::FixedArrayType {
-                var unsafe *a = cast<Types::FixedArrayType>(t)
+                var *a = cast<Types::FixedArrayType>(t)
                 if a->is_incomplete {
                     return "[" + self.str(a->element) + ";]"
                 }
@@ -3102,7 +3094,7 @@ pub class TypeUtil {
 
             // A generic VALUE argument (`4` of `Ring<4, i32>`).
             case TypeKind::TypeExpr {
-                var unsafe *v = cast<Types::TypeExpr>(t)
+                var *v = cast<Types::TypeExpr>(t)
                 if !v->is_value {
                     return "<value>"
                 }
@@ -3169,7 +3161,7 @@ pub class TypeUtil {
             // No TupleType arm: a tuple canonical is its record (above);
             // a syntax TupleType falls to the default and prints its canonical.
             case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<Types::FunctionPointerType>(t)
+                var *f = cast<Types::FunctionPointerType>(t)
                 // A convention implies raw, so its type is written without
                 // `unsafe`: `fn (u64) @preserve_most -> u64`.
                 var s = if (f->is_raw && f->call_conv == 0) => ("unsafe fn (") else => "fn ("
@@ -3215,8 +3207,8 @@ pub class TypeUtil {
 
                 return s
             } case TypeKind::GenericParamType {
-                var unsafe *g  = cast<Types::GenericParamType>(t)
-                var        gps = self.generic_params_of(g->owner)
+                var *g  = cast<Types::GenericParamType>(t)
+                var gps = self.generic_params_of(g->owner)
                 if g->owner != &null && (g->param_index as usize) < gps.size() {
                     var *gp = gps[g->param_index as usize]
                     if gp != &null {
@@ -3242,8 +3234,8 @@ pub class TypeUtil {
             // `T::Node`; `Self::Node` while the base is the interface's own
             // Self (it is then the interface record itself).
             case TypeKind::AssocType {
-                var unsafe *a = cast<AssocType>(t)
-                var        nm = self.decl_name(a->assoc)
+                var *a = cast<AssocType>(t)
+                var nm = self.decl_name(a->assoc)
                 if a->args.size() > 0 {
                     nm += "<"
                     for var i: usize = 0; i < a->args.size(); ++i {
@@ -3263,8 +3255,8 @@ pub class TypeUtil {
 
                 return self.str(a->base) + "::" + nm
             } case TypeKind::QualifiedType {
-                var unsafe *q = cast<QualifiedType>(t)
-                var        s  = ""
+                var *q = cast<QualifiedType>(t)
+                var s  = ""
                 if (q->quals & QUAL_CONST) != 0 {
                     s += "const "
                 }

@@ -280,7 +280,7 @@ pub enum AdtShape derives u8 {
 /// twice in one class (a base and a field) is one clang record, as it is
 /// one class in the emitted C++. Never kept past the query.
 pub class TwinMemo {
-    pub var keys: [unsafe *Type]
+    pub var keys: [*Type]
     pub var qs:   [clang::QualType]
     pub var unc:  [u8]
 
@@ -349,7 +349,7 @@ pub class EnumLayoutQuery {
 
     /// The ADT pattern behind the value type `t` (an instance answers its
     /// pattern: an instance shares its pattern's record), or null.
-    fn adt_of(self, t: unsafe *Type) -> *Declarations::EnumDecl? {
+    fn adt_of(self, t: *Type?) -> *Declarations::EnumDecl? {
         if t == &null {
             return &null
         }
@@ -377,27 +377,24 @@ pub class EnumLayoutQuery {
     /// a parameter: the question has no answer before C++ instantiates it.
     fn field_type_at(self,
                      en:         *Declarations::EnumDecl?,
-                     const args: FrozenList<unsafe *Type>,
-                     ft:         unsafe *Type) -> unsafe *Type {
+                     const args: FrozenList<*Type>,
+                     ft:         *Type?) -> *Type? {
         return self._type_at(unsafe (en as *Decl?), args, ft)
     }
 
     /// field_type_at for any generic record `owner`: its parameters read
     /// as `args`, a pointer as itself, a type naming none as itself.
-    priv fn _type_at(self,
-                     owner_d:    *Decl?,
-                     const args: FrozenList<unsafe *Type>,
-                     ft:         unsafe *Type) -> unsafe *Type {
+    priv fn _type_at(self, owner_d: *Decl?, const args: FrozenList<*Type>, ft: *Type?) -> *Type? {
         if ft == &null || ft->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(ft->canonical)
+        var *c? = canon_unqual(ft->canonical)
         if c == &null {
             return &null
         }
 
-        var unsafe *gp = dyn_cast<GenericParamType>(c)
+        var *gp? = dyn_cast<GenericParamType>(c)
         // A pack-expanded variant's field: one type per element, none here.
         if gp != &null && gp->is_pack {
             return &null
@@ -414,7 +411,7 @@ pub class EnumLayoutQuery {
                 return &null
             }
 
-            var unsafe *a = *args.get(gp->param_index as usize)
+            var *a = *args.get(gp->param_index as usize)
             if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
@@ -461,7 +458,7 @@ pub class EnumLayoutQuery {
     /// element's type at `t` (PanicSets). InterfaceEmitter's constructor
     /// and destroy / copy helpers store and read the same values: this is
     /// the one rule, and `t` must be concrete for an element's.
-    fn tag_value(self, t: unsafe *Type, en: *Declarations::EnumDecl, index: u32) -> u64 {
+    fn tag_value(self, t: *Type?, en: *Declarations::EnumDecl, index: u32) -> u64 {
         var *v? = adt_variant_at(en, index as usize)
         if v == &null {
             kairo::std::ice_fail(
@@ -502,7 +499,7 @@ pub class EnumLayoutQuery {
     /// alignment, so the tag word before it never moves it further. The
     /// C++ record states the same as `__kairo_payload_offset`. False when
     /// a payload's alignment is not known here.
-    fn payload_offset(self, t: unsafe *Type, off: *u64) -> bool {
+    fn payload_offset(self, t: *Type, off: *u64) -> bool {
         var sz:  u64 = 0
         var al:  u64 = 0
         var *en?     = self.adt_of(t)
@@ -524,7 +521,7 @@ pub class EnumLayoutQuery {
     /// declaration's. A generic one's is per instance and C++ picks it
     /// (InterfaceEmitter's constrained specialization); this predicts the
     /// pick from the same facts, and says Opaque where it cannot.
-    fn shape_at(self, t: unsafe *Type) -> AdtShape {
+    fn shape_at(self, t: *Type?) -> AdtShape {
         var *en? = self.adt_of(t)
         if en == &null || !en->adt_niche_shape {
             return AdtShape::Tagged
@@ -534,14 +531,14 @@ pub class EnumLayoutQuery {
             return if (en->adt_niche) => (AdtShape::Niche) else => AdtShape::Tagged
         }
 
-        var unsafe *v = self.tu.as_value(t)
+        var *v? = self.tu.as_value(t)
         if v == &null || v->is_dependent() || v->is_instantiation_dependent() {
             return AdtShape::Opaque
         }
 
-        var        args = self.tu.record_args(v)
-        var        *pv  = en->variants[adt_niche_payload_variant(en) as usize]
-        var unsafe *ft  = self.field_type_at(en, args, pv->payload[0]->type_)
+        var args = self.tu.record_args(v)
+        var *pv  = en->variants[adt_niche_payload_variant(en) as usize]
+        var *ft? = self.field_type_at(en, args, pv->payload[0]->type_)
         if ft == &null {
             return AdtShape::Opaque
         }
@@ -560,7 +557,7 @@ pub class EnumLayoutQuery {
     /// patterns as there are dataless variants, and is trivially copied and
     /// destroyed, which keeps every special member trivial. InterfaceEmitter
     /// writes C++'s side of it as the specialization's constraint.
-    fn niche_verdict(self, en: *Declarations::EnumDecl?, ft: unsafe *Type) -> LifecycleTri {
+    fn niche_verdict(self, en: *Declarations::EnumDecl?, ft: *Type?) -> LifecycleTri {
         var n = self.niche_of(ft)
         if n == niche_unknown() {
             return LifecycleTri::Unknown
@@ -591,12 +588,12 @@ pub class EnumLayoutQuery {
     /// spec's struct row) is answered by niche_of_record, which no layout
     /// reads yet: C++ can only build a record holding a pattern by
     /// aggregate initialization, which most Kairo records do not allow.
-    fn niche_of(self, t: unsafe *Type) -> u64 {
+    fn niche_of(self, t: *Type?) -> u64 {
         if t == &null || t->canonical == &null {
             return niche_unknown()
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return niche_unknown()
         }
@@ -609,8 +606,8 @@ pub class EnumLayoutQuery {
                 return niche_unknown()
             }
 
-            var unsafe *inner = cast<NullableType>(c)->inner
-            var        v      = self.niche_verdict(nd, inner)
+            var *inner = cast<NullableType>(c)->inner
+            var v      = self.niche_verdict(nd, inner)
             if v == LifecycleTri::Unknown {
                 return niche_unknown()
             }
@@ -660,8 +657,8 @@ pub class EnumLayoutQuery {
                 case AdtShape::Tagged {
                     return adt_tag_niche_count(en)
                 } case AdtShape::Niche {
-                    var unsafe *inner = self._niche_field_type(c, en)
-                    var        n      = self.niche_of(inner)
+                    var *inner? = self._niche_field_type(c, en)
+                    var n       = self.niche_of(inner)
                     if n == niche_unknown() {
                         return n
                     }
@@ -685,7 +682,7 @@ pub class EnumLayoutQuery {
 
     /// The spec's struct row, answered but read by no layout (niche_of): a
     /// record's first field with a niche, at that field.
-    fn niche_of_record(self, t: unsafe *Type) -> u64 {
+    fn niche_of_record(self, t: *Type?) -> u64 {
         var n = self.niche_of(t)
         if n != 0 {
             return n
@@ -713,7 +710,7 @@ pub class EnumLayoutQuery {
     }
 
     /// A niche-filled ADT type `c`'s one payload field type.
-    priv fn _niche_field_type(self, c: unsafe *Type, en: *Declarations::EnumDecl) -> unsafe *Type {
+    priv fn _niche_field_type(self, c: *Type?, en: *Declarations::EnumDecl) -> *Type? {
         var *pv = en->variants[adt_niche_payload_variant(en) as usize]
         if en->generic_params.size() == 0 {
             return pv->payload[0]->type_
@@ -727,12 +724,12 @@ pub class EnumLayoutQuery {
     /// the structure for what C++ decides by the structure (an ADT is
     /// trivial exactly when its payloads are: its special members are
     /// defaulted then), off ClassLifecycle for a record.
-    fn trivial(self, t: unsafe *Type) -> LifecycleTri {
+    fn trivial(self, t: *Type?) -> LifecycleTri {
         if t == &null || t->canonical == &null {
             return LifecycleTri::Unknown
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return LifecycleTri::Unknown
         }
@@ -772,7 +769,7 @@ pub class EnumLayoutQuery {
                 for var i: usize = 0; i < en->variants.size(); ++i {
                     var *v = en->variants[i]
                     for var j: usize = 0; j < v->payload.size(); ++j {
-                        var unsafe *ft = self.field_type_at(
+                        var *ft? = self.field_type_at(
                             en,
                             args,
                             v->payload[j]->type_,
@@ -809,18 +806,18 @@ pub class EnumLayoutQuery {
     /// enums, and ADTs made of them. False for anything else; nothing then
     /// pins a size. Public for kals, whose hover shows this size (and
     /// nothing where it says false).
-    pub fn size_of(self, t: unsafe *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
+    pub fn size_of(self, t: *Type?, size: unsafe *u64, align: unsafe *u64) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return false
         }
 
         if isa<NullableType>(c) {
-            var unsafe *lw = cast<NullableType>(c)->lowered
+            var *lw? = cast<NullableType>(c)->lowered
             if lw == &null {
                 return false
             }
@@ -844,7 +841,7 @@ pub class EnumLayoutQuery {
 
         if isa<FixedArrayType>(c) {
             // N elements back to back: a C++ array has no padding of its own.
-            var unsafe *fa = cast<FixedArrayType>(c)
+            var *fa = cast<FixedArrayType>(c)
             if fa->is_incomplete || fa->extent_param != &null {
                 return false
             }
@@ -969,9 +966,9 @@ pub class EnumLayoutQuery {
                 var off: u64 = if (prefix) => (ts) else => 0
                 var sal: u64 = if (prefix) => (ta) else => 1
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    var unsafe *ft = v->payload[j]->type_
-                    var unsafe *pg = dyn_cast<GenericParamType>(
-                        canon_unqual(ft->canonical),
+                    var *ft? = v->payload[j]->type_
+                    var *pg? = dyn_cast_if_present<GenericParamType>(
+                        canon_unqual(unwrap!(ft)->canonical),
                     )
 
                     if v->is_pack_expansion && pg != &null && pg->is_pack {
@@ -1233,7 +1230,7 @@ pub class EnumLayoutQuery {
     /// past what that rule covers: a base, a virtual method, an attribute
     /// on the pattern or a field (they may be layout ones), a field type
     /// built from a parameter other than a pointer.
-    priv fn _instance_size(self, c: unsafe *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _instance_size(self, c: *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
         var *d?   = cast<RecordType>(c)->decl
         var *pat? = NameLookup::representative(decl_pattern(d))
         if pat == &null || pat == d || decl_is_imported(pat) || self._any_attr(pat) {
@@ -1282,9 +1279,9 @@ pub class EnumLayoutQuery {
                 continue
             }
 
-            var unsafe *ft     = self._type_at(pat, args, f->type_)
-            var        fs: u64 = 0
-            var        fa: u64 = 0
+            var *ft?     = self._type_at(pat, args, f->type_)
+            var fs:  u64 = 0
+            var fa:  u64 = 0
             if ft == &null || !self.size_of(ft, unsafe &fs, unsafe &fa) {
                 return false
             }
@@ -1356,7 +1353,7 @@ pub class EnumLayoutQuery {
     /// pattern with a layout attribute behind an instance, or a `@packed`
     /// record with a field of record type (clang does not pack a non-POD
     /// class member, which _plain_record_size would).
-    priv fn _needs_twin(self, c: unsafe *Type) -> bool {
+    priv fn _needs_twin(self, c: *Type) -> bool {
         var *d? = cast<RecordType>(c)->decl
         if d == &null || decl_is_imported(d) {
             return false
@@ -1393,7 +1390,7 @@ pub class EnumLayoutQuery {
     /// struct or class _plain_record_size would otherwise answer, packed,
     /// with a record member. Everything else _needs_twin names is refused
     /// by the plain rule already.
-    priv fn _compiler_needs_twin(self, c: unsafe *Type) -> bool {
+    priv fn _compiler_needs_twin(self, c: *Type) -> bool {
         var *d? = NameLookup::representative(cast<RecordType>(c)->decl)
         if d == &null || decl_is_imported(d) || decl_is_instance(d) {
             return false
@@ -1423,11 +1420,11 @@ pub class EnumLayoutQuery {
         var fields = self._twin_fields_of(pat)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_static() || f->type_ == &null || f->type_->canonical == &null {
+            if f == &null || f->is_static() || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                 continue
             }
 
-            var unsafe *ft = canon_unqual(f->type_->canonical)
+            var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
             while ft != &null && isa<FixedArrayType>(ft) {
                 ft = canon_unqual(cast<FixedArrayType>(ft)->element)
             }
@@ -1505,7 +1502,7 @@ pub class EnumLayoutQuery {
 
     /// size_of for a record _needs_twin names: its twin's clang layout, in
     /// the first set that can spell every part of it.
-    priv fn _twin_size(self, c: unsafe *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _twin_size(self, c: *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
         var sets = self._twin_sets(cast<RecordType>(c)->decl)
         for var i: usize = 0; i < sets.size() && i < 3; ++i {
             var unsafe *hs = sets[i]
@@ -1543,7 +1540,7 @@ pub class EnumLayoutQuery {
     /// _twin_record); null on anything else.
     priv fn _twin_type(self,
                        tx:    *TypeExport,
-                       t:     unsafe *Type,
+                       t:     *Type?,
                        memo:  *TwinMemo,
                        depth: u32,
                        unc:   unsafe *bool) -> clang::QualType {
@@ -1552,7 +1549,7 @@ pub class EnumLayoutQuery {
             return clang::QualType()
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1598,7 +1595,7 @@ pub class EnumLayoutQuery {
         }
 
         if isa<FixedArrayType>(c) {
-            var unsafe *fa = cast<FixedArrayType>(c)
+            var *fa = cast<FixedArrayType>(c)
             if fa->is_incomplete || fa->extent_param != &null || fa->size_bits == 0 {
                 return clang::QualType()
             }
@@ -1634,7 +1631,7 @@ pub class EnumLayoutQuery {
     }
 
     /// A non-POD blob of `c`'s size and alignment (an ADT, a `T?`).
-    priv fn _twin_blob(self, tx: *TypeExport, c: unsafe *Type) -> clang::QualType {
+    priv fn _twin_blob(self, tx: *TypeExport, c: *Type) -> clang::QualType {
         var s: u64 = 0
         var a: u64 = 0
         if !self.size_of(c, unsafe &s, unsafe &a) {
@@ -1670,7 +1667,7 @@ pub class EnumLayoutQuery {
     /// record's own size never depends on its own POD bit.
     priv fn _twin_record(self,
                          tx:    *TypeExport,
-                         c:     unsafe *Type,
+                         c:     *Type,
                          memo:  *TwinMemo,
                          depth: u32,
                          unc:   unsafe *bool) -> clang::QualType {
@@ -1717,7 +1714,7 @@ pub class EnumLayoutQuery {
                     return clang::QualType()
                 }
 
-                var unsafe *bt = e->base
+                var *bt? = e->base
                 if inst {
                     bt = self._type_at(pat, args, e->base)
                 }
@@ -1774,7 +1771,7 @@ pub class EnumLayoutQuery {
                     unsafe &fu,
                 )
             } else {
-                var unsafe *t = f->type_
+                var *t? = f->type_
                 if inst {
                     t = self._type_at(pat, args, f->type_)
                 }
@@ -1834,18 +1831,18 @@ pub class EnumLayoutQuery {
     priv fn _twin_anon_union(self,
                              tx:         *TypeExport,
                              pat:        *Decl,
-                             const args: FrozenList<unsafe *Type>,
+                             const args: FrozenList<*Type>,
                              inst:       bool,
                              f:          *Declarations::FieldDecl,
                              memo:       *TwinMemo,
                              depth:      u32,
                              unc:        unsafe *bool) -> clang::QualType {
         *unc = false
-        if f->type_ == &null || f->type_->canonical == &null {
+        if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return clang::QualType()
         }
 
-        var unsafe *uc = canon_unqual(f->type_->canonical)
+        var *uc? = canon_unqual(unwrap!(f->type_)->canonical)
         if uc == &null || !isa<RecordType>(uc) {
             return clang::QualType()
         }
@@ -1866,7 +1863,7 @@ pub class EnumLayoutQuery {
                 continue
             }
 
-            var unsafe *t = m->type_
+            var *t? = m->type_
             if inst {
                 t = self._type_at(pat, args, m->type_)
             }
@@ -1917,7 +1914,7 @@ pub class EnumLayoutQuery {
             return false
         }
 
-        var unsafe *c = if (f->type_->canonical != &null) => (f->type_->canonical) else => f->type_
+        var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
         c = canon_unqual(c)
         while c != &null && isa<FixedArrayType>(c) {
             c = canon_unqual(cast<FixedArrayType>(c)->element)
@@ -2157,7 +2154,7 @@ pub class EnumLayoutQuery {
                 continue
             }
 
-            var unsafe *t = self.sc->types->record(e->decl, unsafe &e->args) // an instance's type names its shell and its arguments.
+            var *t? = self.sc->types->record(e->decl, unsafe &e->args) // an instance's type names its shell and its arguments.
             if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
                 continue
             }
@@ -2196,7 +2193,7 @@ pub class EnumLayoutQuery {
     priv fn _sweep_type_ids(self,
                             e:    *InstanceEntry,
                             en:   *Declarations::EnumDecl,
-                            t:    unsafe *Type,
+                            t:    *Type,
                             size: u64) {
         var p = adt_pack_param(en)
         if p == usize::MAX {
@@ -2240,12 +2237,12 @@ pub class EnumLayoutQuery {
         }
 
         // The payload that pushed it over: the widest.
-        var widest: unsafe *Type = &null
-        var wsz:    u64          = 0
+        var widest: *Type? = null
+        var wsz:    u64    = 0
         for var i: usize = 0; i < e->args.size(); ++i {
-            var        fs: u64 = 0
-            var        fa: u64 = 0
-            var unsafe *a      = e->args[i]
+            var fs: u64 = 0
+            var fa: u64 = 0
+            var *a      = e->args[i]
             if i == 0 && self.tu.is_void(a) {
                 continue
             }
@@ -2333,7 +2330,7 @@ pub class EnumLayoutQuery {
     /// label of tag_word.
     pub fn tag_case(self,
                     at:    SourceRange,
-                    t:     unsafe *Type,
+                    t:     *Type?,
                     en:    *Declarations::EnumDecl,
                     index: u32) -> *Expr {
         return self.synth.int_literal(
@@ -2361,10 +2358,10 @@ pub class EnumLayoutQuery {
             )
         }
 
-        var        p   = adt_niche_payload_variant(en)
-        var        *pv = en->variants[p as usize]
-        var        *f  = pv->payload[0]
-        var unsafe *ft = self._niche_field_type(self.tu.as_value(x->type_), en)
+        var p    = adt_niche_payload_variant(en)
+        var *pv  = en->variants[p as usize]
+        var *f   = pv->payload[0]
+        var *ft? = self._niche_field_type(self.tu.as_value(x->type_), en)
         if ft == &null {
             kairo::std::ice_fail(
                 "EnumLayoutQuery: a niche-filled ADT whose field type has no answer; shape_at said Niche",
@@ -2429,7 +2426,7 @@ pub class EnumLayoutQuery {
                      en:    *Declarations::EnumDecl?,
                      index: u32,
                      field: *Declarations::FieldDecl?,
-                     ty:    unsafe *Type) -> *Expr {
+                     ty:    *Type?) -> *Expr {
         return self.synth.field_of(
             at,
             self.payload_ref(at, x, en, index),
@@ -2485,25 +2482,20 @@ pub class EnumLayoutQuery {
     /// compare: null for a pointer, `N + i` for a plain enum or a tagged
     /// ADT's tag, and a niche-filled ADT's own field at its pattern past
     /// the ones its dataless variants use.
-    priv fn _pattern_test(self,
-                          at:  SourceRange,
-                          e:   *Expr,
-                          ft:  unsafe *Type,
-                          i:   u64,
-                          neg: bool) -> *Expr {
-        var        cmp_op = if (neg) => (TokenKind::OpExclaimEqual) else => TokenKind::OpEqualEqual
-        var unsafe *c     = canon_unqual(ft->canonical)
-        if isa<NullableType>(c) {
+    priv fn _pattern_test(self, at: SourceRange, e: *Expr, ft: *Type, i: u64, neg: bool) -> *Expr {
+        var cmp_op = if (neg) => (TokenKind::OpExclaimEqual) else => TokenKind::OpEqualEqual
+        var *c?    = canon_unqual(ft->canonical)
+        if isa_and_present<NullableType>(c) {
             return self._pattern_test(
                 at,
                 e,
-                cast<NullableType>(c)->lowered,
+                unwrap!(cast<NullableType>(unwrap!(c))->lowered),
                 i,
                 neg,
             )
         }
 
-        if isa<PointerType>(c) || isa<FunctionPointerType>(c) {
+        if isa_and_present<PointerType>(c) || isa_and_present<FunctionPointerType>(c) {
             var *nul = NullLiteralExpr::create(self.sc->ctx, at, true)
             nul->type_          = ft
             nul->value_category = Expr::ValueCategory::RValue
@@ -2511,7 +2503,7 @@ pub class EnumLayoutQuery {
         }
 
         var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
-            self.tu.pattern_of(cast<RecordType>(c)->decl),
+            self.tu.pattern_of(cast<RecordType>(unwrap!(c))->decl),
         )
 
         if en == &null {
@@ -2550,13 +2542,13 @@ pub class EnumLayoutQuery {
             )
         }
 
-        var        p   = adt_niche_payload_variant(en)
-        var        *f  = en->variants[p as usize]->payload[0]
-        var unsafe *it = self._niche_field_type(c, en)
+        var p    = adt_niche_payload_variant(en)
+        var *f   = en->variants[p as usize]->payload[0]
+        var *it? = self._niche_field_type(c, en)
         return self._pattern_test(
             at,
             self.field_ref(at, e, en, p, f, it),
-            it,
+            unwrap!(it),
             adt_niche_dataless(en) + i,
             neg,
         )
@@ -2565,7 +2557,7 @@ pub class EnumLayoutQuery {
     /// # the Panic lang item (Compiler/Spec/Panic.md#layout; PanicLowering)
 
     /// The Panic lang item a result type `t` is an instance of, or null.
-    pub fn panic_adt(self, t: unsafe *Type) -> *Declarations::EnumDecl? {
+    pub fn panic_adt(self, t: *Type?) -> *Declarations::EnumDecl? {
         var *en? = self.adt_of(t)
         if en == &null || !PanicSets(self.sc).is_panic(en) {
             return &null
@@ -2585,7 +2577,7 @@ pub class EnumLayoutQuery {
     /// (§1.3). The set is the FORMED type's, so the index is the one C++
     /// reads (`__kairo_get<K>`). ICE when `e` is not in it: every caller
     /// tests a type the set was checked to hold.
-    fn panic_elem_index(self, t: unsafe *Type, e: unsafe *Type) -> u32 {
+    fn panic_elem_index(self, t: *Type?, e: *Type?) -> u32 {
         var *en? = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2593,10 +2585,10 @@ pub class EnumLayoutQuery {
             )
         }
 
-        var        p     = adt_pack_param(en)
-        var        args  = self.tu.record_args(self.tu.as_value(t))
-        var unsafe *want = canon_unqual(e)
-        var        pos   = adt_variant_pos(en, adt_pack_variant(en))
+        var p      = adt_pack_param(en)
+        var args   = self.tu.record_args(self.tu.as_value(t))
+        var *want? = canon_unqual(e)
+        var pos    = adt_variant_pos(en, adt_pack_variant(en))
         for var i: usize = p; i < args.size(); ++i {
             if canon_unqual(args[i]) == want {
                 return (pos + (i - p)) as u32
@@ -2629,7 +2621,7 @@ pub class EnumLayoutQuery {
 
     /// `x` holds error `e`: the tag compared with e's type id, the one
     /// compare a `catch e: E` is in every set that holds E.
-    pub fn panic_holds(self, at: SourceRange, x: *Expr, e: unsafe *Type) -> *Expr? {
+    pub fn panic_holds(self, at: SourceRange, x: *Expr, e: *Type) -> *Expr? {
         var *en? = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2656,10 +2648,10 @@ pub class EnumLayoutQuery {
     /// `t` names a type parameter among its elements: its canonical order
     /// is C++'s to compute at each instance (Speller spells it through the
     /// sorting alias), so no element index or tag of Sema's applies.
-    priv fn _panic_dependent(self, t: unsafe *Type) -> bool {
+    priv fn _panic_dependent(self, t: *Type?) -> bool {
         var args = self.tu.record_args(self.tu.as_value(t))
         for var i: usize = 1; i < args.size(); ++i {
-            var unsafe *a = args[i]
+            var *a = args[i]
             if a != &null && (a->is_dependent() || a->is_instantiation_dependent()) {
                 return true
             }
@@ -2672,8 +2664,8 @@ pub class EnumLayoutQuery {
                       at: SourceRange,
                       k:  PanicOp,
                       x:  *Expr,
-                      e:  unsafe *Type,
-                      ty: unsafe *Type,
+                      e:  *Type,
+                      ty: *Type?,
                       vc: Expr::ValueCategory) -> *Expr {
         var *n = PanicOpExpr::create(self.sc->ctx, at, k, x, &null)
         n->elem           = canon_unqual(e)
@@ -2683,7 +2675,7 @@ pub class EnumLayoutQuery {
     }
 
     /// The Ok value of `x`, an lvalue of `ty` (the result's T).
-    pub fn panic_value_ref(self, at: SourceRange, x: *Expr, ty: unsafe *Type) -> *Expr {
+    pub fn panic_value_ref(self, at: SourceRange, x: *Expr, ty: *Type?) -> *Expr {
         var *en? = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2704,7 +2696,7 @@ pub class EnumLayoutQuery {
 
     /// Error `e` held by `x`, an lvalue of `e`: the union's element at
     /// e's place in the set.
-    pub fn panic_error_ref(self, at: SourceRange, x: *Expr, e: unsafe *Type) -> *Expr {
+    pub fn panic_error_ref(self, at: SourceRange, x: *Expr, e: *Type) -> *Expr {
         var *en? = self.panic_adt(x->type_)
         if en == &null {
             kairo::std::ice_fail(
@@ -2749,7 +2741,7 @@ pub class EnumLayoutQuery {
 
     /// `Ok { value: v }` as the panic result `t`; `v` null for a `void`
     /// T, whose unit payload is built empty (§1.6).
-    pub fn panic_ok(self, at: SourceRange, t: unsafe *Type, v: *Expr?) -> *Expr {
+    pub fn panic_ok(self, at: SourceRange, t: *Type?, v: *Expr?) -> *Expr {
         var *en? = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2781,12 +2773,7 @@ pub class EnumLayoutQuery {
 
     /// `Err { error: v }` holding error type `e`, as the panic result `t`,
     /// with site id `site` in its word 0 (§1.4; 0 for none).
-    pub fn panic_err(self,
-                     at:   SourceRange,
-                     t:    unsafe *Type,
-                     e:    unsafe *Type,
-                     site: u32,
-                     v:    *Expr) -> *Expr {
+    pub fn panic_err(self, at: SourceRange, t: *Type?, e: *Type?, site: u32, v: *Expr) -> *Expr {
         var *en? = self.panic_adt(t)
         if en == &null {
             kairo::std::ice_fail(
@@ -2941,14 +2928,14 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return out
         }
 
-        if n->type_->is_dependent() || n->type_->is_instantiation_dependent() {
+        if unwrap!(n->type_)->is_dependent() || unwrap!(n->type_)->is_instantiation_dependent() {
             return out
         }
 
         var q    = EnumLayoutQuery(self.sc)
         var args = self.tu.record_args(n->type_)
         for var i: usize = 0; i < v->payload.size(); ++i {
-            var unsafe *ft = q.field_type_at(en, args, v->payload[i]->type_)
+            var *ft? = q.field_type_at(en, args, v->payload[i]->type_)
             if ft == &null || !self._moves(ft) {
                 return out
             }
@@ -2963,19 +2950,19 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         // Written out, the conversion makes the field constructor
         // the exact match.
         for var i: usize = 0; i < v->payload.size() && i < n->fields.size(); ++i {
-            var        *fe = n->fields[i]
-            var unsafe *ft = q.field_type_at(en, args, v->payload[i]->type_)
+            var *fe  = n->fields[i]
+            var *ft? = q.field_type_at(en, args, v->payload[i]->type_)
             if fe == &null || fe->type_ == &null || ft == &null {
                 continue
             }
 
-            var unsafe *fu = canon_unqual(ft)
-            var unsafe *au = canon_unqual(fe->type_)
-            if !isa<BuiltinType>(fu) || !isa<BuiltinType>(au) {
+            var *fu? = canon_unqual(ft)
+            var *au? = canon_unqual(fe->type_)
+            if !isa_and_present<BuiltinType>(fu) || !isa_and_present<BuiltinType>(au) {
                 continue
             }
 
-            if fu != au || self._literal_retyped(fe, cast<BuiltinType>(au)->builtin) {
+            if fu != au || self._literal_retyped(fe, cast<BuiltinType>(unwrap!(au))->builtin) {
                 (*n->fields.get(i)) = self.synth.cast_to(
                     fe->range,
                     fe,
@@ -3173,8 +3160,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// alike), so a T that depends on a generic parameter has none here: the
     /// call is answered before any instantiation, as NicheOf's is.
     priv fn _kairo_trait(self, n: *CallExpr, k: WellKnownType) -> *Expr {
-        var *ie?              = n->instance
-        var t:   unsafe *Type = &null
+        var *ie?        = n->instance
+        var t:   *Type? = null
         if ie != &null && ie->args.size() == 1 {
             t = ie->args[0]
         }
@@ -3219,10 +3206,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         var v = false
         if t != &null {
-            var unsafe *u   = canon_unqual(t)
-            var        *rd? = self.tu.record_decl(u)
+            var *u?  = canon_unqual(t)
+            var *rd? = self.tu.record_decl(u)
             if k == WellKnownType::IsSafePointer {
-                v = isa<PointerType>(u) && !self.tu.is_unsafe_ptr(u)
+                v = isa_and_present<PointerType>(u) && !self.tu.is_unsafe_ptr(u)
             }
 
             if k == WellKnownType::IsUnsafePointer {
@@ -3230,7 +3217,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             }
 
             if k == WellKnownType::IsNullable {
-                v = isa<NullableType>(u)
+                v = isa_and_present<NullableType>(u)
             }
 
             if k == WellKnownType::IsTuple {
@@ -3305,7 +3292,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                     return false
                 }
 
-                if f->type_ == &null || f->type_->canonical == &null {
+                if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                     return false
                 }
             }
@@ -3366,12 +3353,12 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         // generic ADT; an unknown verdict keeps the specialization (shape_at
         // then predicts nothing).
         if shaped && generic {
-            var *gpv = en->variants[adt_niche_payload_variant(en) as usize]
-            var unsafe *gft = gpv->payload[0]->type_
+            var *gpv  = en->variants[adt_niche_payload_variant(en) as usize]
+            var *gft? = gpv->payload[0]->type_
             if gft != &null
                 && gft->canonical != &null
-                && (!gft->canonical->is_dependent())
-                && !gft->canonical->is_instantiation_dependent() {
+                && (!unwrap!(gft->canonical)->is_dependent())
+                && !unwrap!(gft->canonical)->is_instantiation_dependent() {
                 self._prebuild(gft)
                 if EnumLayoutQuery(self.sc).niche_verdict(en, gft) == LifecycleTri::No {
                     shaped = false
@@ -3379,8 +3366,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             }
         }
 
-        var prefix = !generic && !niche && !knobs.any() && self._prefix_ok(en)
-        var unsafe *ttype = self._type_of(tag)
+        var prefix  = !generic && !niche && !knobs.any() && self._prefix_ok(en)
+        var *ttype? = self._type_of(tag)
 
         // A struct and a union member for each variant that has a payload.
         var members = self.list_builder<*Declarations::FieldDecl>()
@@ -3487,7 +3474,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         un->is_anonymous = true
         un->methods = create_empty_frozen_list<*Declarations::FunctionDecl>()
         un->generic_params = create_empty_frozen_list<*Declarations::GenericParamDecl>()
-        un->spec_args = create_empty_frozen_list<unsafe *Type>()
+        un->spec_args = create_empty_frozen_list<*Type>()
         if prefix {
             // The tag-only member, first: reading the tag through it is the
             // common-initial-sequence read every payload struct allows.
@@ -3675,7 +3662,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         )
 
         tag->generic_params = create_empty_frozen_list<*Declarations::GenericParamDecl>()
-        tag->spec_args = create_empty_frozen_list<unsafe *Type>()
+        tag->spec_args = create_empty_frozen_list<*Type>()
         var *tdc = tag
         var vs   = self.list_builder<*Declarations::EnumVariantDecl>()
         // The tag enum is nested in the record, which C++ writes inside
@@ -3785,12 +3772,12 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
             for var j: usize = 0; j < v->payload.size(); ++j {
-                var unsafe *t = v->payload[j]->type_
+                var *t? = v->payload[j]->type_
                 if t == &null || t->canonical == &null {
                     return false
                 }
 
-                var unsafe *c = canon_unqual(t->canonical)
+                var *c? = canon_unqual(t->canonical)
                 if c == &null || canon_quals(t->canonical) != 0 {
                     return false
                 }
@@ -3868,12 +3855,12 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// non-generic enum's verdict reads its field's real shape whatever
     /// order the walk meets the declarations in. By-value ADT cycles are
     /// TypeCycleCheck's to reject, so this terminates.
-    priv fn _prebuild(self, t: unsafe *Type) {
+    priv fn _prebuild(self, t: *Type?) {
         if t == &null || t->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return
         }
@@ -3892,7 +3879,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return
         }
 
-        var unsafe *r = cast<RecordType>(c)
+        var *r = cast<RecordType>(c)
         var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
             NameLookup::representative(self.tu.pattern_of(r->decl)),
         )
@@ -3930,10 +3917,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                        v:       *Declarations::EnumVariantDecl,
                        generic: bool) -> Declarations::AdtCtorForm {
         for var j: usize = 0; j < v->payload.size(); ++j {
-            var unsafe *t = v->payload[j]->type_
+            var *t? = v->payload[j]->type_
             if t == &null
                 || t->canonical == &null
-                || isa<FixedArrayType>(canon_unqual(t->canonical)) {
+                || isa_and_present<FixedArrayType>(canon_unqual(t->canonical)) {
                 return Declarations::AdtCtorForm::Lambda
             }
         }
@@ -3953,12 +3940,12 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
     /// `t` moves as its bytes and is destroyed as nothing, and is no array
     /// (_ctor_form).
-    priv fn _moves(self, t: unsafe *Type) -> bool {
+    priv fn _moves(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        if isa<FixedArrayType>(canon_unqual(t->canonical)) {
+        if isa_and_present<FixedArrayType>(canon_unqual(t->canonical)) {
             return false
         }
 
@@ -3983,7 +3970,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                             v:          *Declarations::EnumVariantDecl,
                             const vn:   string,
                             edc:        *DeclContext,
-                            prefix_tag: unsafe *Type) -> *Declarations::StructDecl {
+                            prefix_tag: *Type?) -> *Declarations::StructDecl {
         var *ps = Declarations::StructDecl::create(
             self.ctx,
             v->range,
@@ -4374,7 +4361,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         f->params   = create_empty_frozen_list<*Declarations::ParamDecl>()
         f->op_token = create_empty_frozen_list<Token>()
         f->generic_params = create_empty_frozen_list<*Declarations::GenericParamDecl>()
-        f->spec_args       = create_empty_frozen_list<unsafe *Type>()
+        f->spec_args       = create_empty_frozen_list<*Type>()
         f->requires_clause = &null
         f->is_implicit     = true
         f->body_kind       = Declarations::FnBodyKind::None
@@ -4416,10 +4403,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         s->methods    = create_empty_frozen_list<*Declarations::FunctionDecl>()
         s->implements = create_empty_frozen_list<Declarations::InheritEdge>()
         s->generic_params = create_empty_frozen_list<*Declarations::GenericParamDecl>()
-        s->spec_args = create_empty_frozen_list<unsafe *Type>()
+        s->spec_args = create_empty_frozen_list<*Type>()
     }
 
-    priv fn _type_of(self, d: *Decl?) -> unsafe *Type {
+    priv fn _type_of(self, d: *Decl?) -> *Type? {
         return self.sc->types->record(d, &null)
     }
 }

@@ -410,8 +410,8 @@ extend EmitIR {
             )
         }
 
-        var unsafe *rhs = canon_unqual(c->rhs->canonical)
-        if !isa<RecordType>(rhs) {
+        var *rhs? = canon_unqual(c->rhs->canonical)
+        if !isa_and_present<RecordType>(rhs) {
             self._ice(
                 e->range,
                 "EmitIR: an 'impl' test against a type that is not an interface",
@@ -419,7 +419,7 @@ extend EmitIR {
         }
 
         var *idecl? = Speller::rep(
-            decl_pattern(Speller::rep(cast<RecordType>(rhs)->decl)),
+            decl_pattern(Speller::rep(cast<RecordType>(unwrap!(rhs))->decl)),
         )
 
         if !isa_and_present<InterfaceDecl>(idecl) {
@@ -469,8 +469,8 @@ extend EmitIR {
         }
 
         if Speller::forwarding_pack(p) && !n->reread {
-            var unsafe *g = cast<GenericParamType>(
-                canon_unqual(unwrap!(p)->type_->canonical),
+            var *g = cast<GenericParamType>(
+                unwrap!(canon_unqual(unwrap!(unwrap!(p)->type_)->canonical)),
             )
 
             self._cg->out()->spell(
@@ -523,9 +523,9 @@ extend EmitIR {
             )
         }
 
-        var fp: unsafe *FunctionPointerType = &null
+        var fp: *FunctionPointerType? = null
         if n->type_ != &null {
-            var unsafe *t = canon_unqual(n->type_)
+            var *t? = canon_unqual(n->type_)
             if t != &null && isa<FunctionPointerType>(t) {
                 fp = cast<FunctionPointerType>(t)
             }
@@ -553,7 +553,7 @@ extend EmitIR {
         }
 
         head += ")"
-        var small = caps.size() > 0 && !fp->is_raw && self._closure_small(n)
+        var small = caps.size() > 0 && !unwrap!(fp)->is_raw && self._closure_small(n)
         if caps.size() > 0 && !small {
             head += " mutable"
         }
@@ -577,11 +577,11 @@ extend EmitIR {
         head += " -> " + ret
 
         var wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
-            fp,
+            unwrap!(fp),
         ) + ">"
         // A raw closure (it captures nothing: ControlTyping::type_closure)
         // is the function pointer `+[]` gives, with no `fn` value around it.
-        if fp->is_raw {
+        if unwrap!(fp)->is_raw {
             if caps.size() > 0 {
                 self._ice(
                     n->range,
@@ -656,7 +656,7 @@ extend EmitIR {
     prot fn _direct_closure(self, n: *VariableDecl) -> bool {
         if n->init == &null
             || n->type_ == &null
-            || n->type_->canonical == &null
+            || unwrap!(n->type_)->canonical == &null
             || self._in_for_init
             || self._cur_fn == &null
             || n->is_thread
@@ -669,8 +669,8 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *ft = canon_unqual(n->type_->canonical)
-        var unsafe *fp = dyn_cast<FunctionPointerType>(ft)
+        var *ft? = canon_unqual(unwrap!(n->type_)->canonical)
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(ft)
         if fp == &null || fp->is_raw || canon_unqual(c->type_) != ft || !self._closure_small(c) {
             return false
         }
@@ -757,12 +757,12 @@ extend EmitIR {
                 return false
             }
 
-            var unsafe *t = self._capture_type(unwrap!(n->held[i].decl))
-            if isa<PointerType>(t) {
+            var *t? = self._capture_type(unwrap!(n->held[i].decl))
+            if isa_and_present<PointerType>(t) {
                 continue
             }
 
-            var unsafe *b = dyn_cast<BuiltinType>(t)
+            var *b? = dyn_cast_if_present<BuiltinType>(t)
             if b == &null {
                 return false
             }
@@ -771,7 +771,7 @@ extend EmitIR {
                 || builtin_info(b->builtin)->is_float()
                 || b->builtin == BuiltinKind::Bool
                 || b->builtin == BuiltinKind::Char
-            if !num || t->size_bits == 0 || t->size_bits > 64 {
+            if !num || unwrap!(t)->size_bits == 0 || unwrap!(t)->size_bits > 64 {
                 return false
             }
         }
@@ -883,9 +883,9 @@ extend EmitIR {
 
     /// The captured binding's own type, top-level cv dropped (a capture's
     /// spelling adds what it needs).
-    priv fn _capture_type(self, d: *Decl) -> unsafe *Type {
-        var t:  unsafe *Type = &null
-        var *p?              = dyn_cast<ParamDecl>(d)
+    priv fn _capture_type(self, d: *Decl) -> *Type? {
+        var t:  *Type? = null
+        var *p?        = dyn_cast<ParamDecl>(d)
         if p != &null {
             t = if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
         } else {
@@ -899,7 +899,7 @@ extend EmitIR {
             )
         }
 
-        return canon_unqual(t->canonical)
+        return canon_unqual(unwrap!(t)->canonical)
     }
 
     /// `@cxx::new T(args)` -> `(new T(<T(args)>))`: C++17 builds the object
@@ -920,8 +920,8 @@ extend EmitIR {
             return
         }
 
-        var unsafe *c = canon_unqual(
-            if (n->type_->canonical != &null) => (n->type_->canonical) else => n->type_,
+        var *c? = canon_unqual(
+            if (unwrap!(n->type_)->canonical != &null) => (unwrap!(n->type_)->canonical) else => n->type_,
         )
 
         if c == &null || c->kind != TypeKind::PointerType {
@@ -930,7 +930,7 @@ extend EmitIR {
 
         s->spell(
             n->range,
-            "(new " + self._spell._type(cast<PointerType>(c)->pointee) + "(",
+            "(new " + self._spell._type(cast<PointerType>(unwrap!(c))->pointee) + "(",
         )
 
         self.emit(unwrap!(n->init))
@@ -954,7 +954,7 @@ extend EmitIR {
         // `a[::__kairo_ix(i, N)]`: the index is evaluated once, after the
         // base, as for the builtin `a[i]`, and the access stays the builtin
         // one (an lvalue of the element, constant-evaluable).
-        var unsafe *fa = checked_array_index(n)
+        var *fa? = checked_array_index(n)
         self.emit(n->base)
         self._cg->out()->spell(n->range, "[")
         if fa != &null {
@@ -1009,8 +1009,8 @@ extend EmitIR {
     /// non-transferable one included, with nothing copied. `[&]` reaches
     /// the arm's locals; at namespace scope nothing needs capturing, and no
     /// capture-default is allowed there.
-    priv fn _if_arm(self, e: *Expr?, t: unsafe *Type) {
-        var arm_never = e != &null && e->type_ != &null && self._is_never_type(e->type_)
+    priv fn _if_arm(self, e: *Expr?, t: *Type?) {
+        var arm_never = e != &null && e->type_ != &null && self._is_never_type(unwrap!(e->type_))
         if !arm_never || t == &null || self.tu_is_void(t) {
             self._value(e, t)
             return
@@ -1032,8 +1032,8 @@ extend EmitIR {
         )
     }
 
-    priv fn _is_never_type(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(
+    priv fn _is_never_type(self, t: *Type) -> bool {
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1153,7 +1153,7 @@ extend EmitIR {
 
     /// # Types
 
-    fn emit(self, t: unsafe *Type) {
+    fn emit(self, t: *Type) {
         if t == &null {
             kairo::std::ice_fail("EmitIR: null type reached codegen")
         }

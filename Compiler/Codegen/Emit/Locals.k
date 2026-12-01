@@ -178,7 +178,7 @@ extend EmitIR {
         var why = ""
         if in_for_init {
             why = "a C-style for's variable"
-        } else if n->type_ == &null || n->type_->canonical == &null {
+        } else if n->type_ == &null || unwrap!(n->type_)->canonical == &null {
             why = "a local with no type"
         } else if self._spell.names_hidden_member(n->type_) {
             why = "a local whose type is a hidden member type"
@@ -283,7 +283,7 @@ extend EmitIR {
     /// would run them, a field with a moved part of its own taken apart
     /// the same way. The object is the hook's `v` (_union_local_decl).
     priv fn _residual(self, n: *VariableDecl) -> string {
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(n->type_->canonical))
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(unwrap!(n->type_)->canonical))
         if r == &null || r->decl == &null || !isa_and_present<ClassDecl>(decl_pattern(r->decl)) {
             self._ice(
                 n->range,
@@ -303,7 +303,7 @@ extend EmitIR {
         }
 
         return self._residual_of(
-            cast<ClassDecl>(unwrap!(decl_pattern(r->decl))),
+            cast<ClassDecl>(unwrap!(decl_pattern(unwrap!(r)->decl))),
             LowerTargets::union_local_obj(),
             n,
             starts,
@@ -732,9 +732,9 @@ extend EmitIR {
             self._cg->out()->kw_const(n->name)
         }
 
-        var c: unsafe *Type = &null
-        if n->type_ != &null && n->type_->canonical != &null {
-            c = canon_unqual(n->type_->canonical)
+        var c: *Type? = null
+        if n->type_ != &null && unwrap!(n->type_)->canonical != &null {
+            c = canon_unqual(unwrap!(n->type_)->canonical)
         }
 
         // A pointer to an array is `T (*name)[N]` (SequenceLowering binds an
@@ -742,7 +742,7 @@ extend EmitIR {
         var ptr_to_array = c != &null
             && c->kind == TypeKind::PointerType
             && canon_unqual(cast<PointerType>(c)->pointee) != &null
-            && canon_unqual(cast<PointerType>(c)->pointee)->kind == TypeKind::FixedArrayType
+            && unwrap!(canon_unqual(cast<PointerType>(c)->pointee))->kind == TypeKind::FixedArrayType
         if c != &null && (c->kind == TypeKind::FixedArrayType || ptr_to_array) {
             // `T name[N]`: the name sits inside the declarator.
             var nm = self._local_name(unsafe (n as *Decl))
@@ -761,8 +761,8 @@ extend EmitIR {
                     f"internal: '{nm}' reached codegen with no inferred type; This is a compiler bug; please report it with the source that triggered it",
                 ).first(n->name.range)->emit()
                 self._cg->out()->kw_auto(n->name)
-            } else if n->type_->range.is_valid() && !self._spell.names_hidden_member(n->type_) {
-                self.emit(n->type_)
+            } else if unwrap!(n->type_)->range.is_valid() && !self._spell.names_hidden_member(n->type_) {
+                self.emit(unwrap!(n->type_))
             } else {
                 // An inferred or written type that names a C++ class's
                 // private/protected member type is spelled `auto` there.
@@ -839,7 +839,7 @@ extend EmitIR {
 
     /// `= init` for a variable whose declarator is already out; `c` is its
     /// unqualified canonical, or null.
-    priv fn _var_init(self, n: *VariableDecl, c: unsafe *Type) {
+    priv fn _var_init(self, n: *VariableDecl, c: *Type?) {
         // `var x: T` is default-constructed (InitCheck proved T has one):
         // `T x{}` value-initializes: a number or pointer to zero, an array
         // element-wise, a record through its default constructor. A bare
@@ -883,10 +883,10 @@ extend EmitIR {
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.
-        var head = if (n->is_eval()) => ("inline constexpr ") else => ""
-        var c: unsafe *Type = &null
-        if n->type_->canonical != &null {
-            c = canon_unqual(n->type_->canonical)
+        var head        = if (n->is_eval()) => ("inline constexpr ") else => ""
+        var c:   *Type? = null
+        if unwrap!(n->type_)->canonical != &null {
+            c = canon_unqual(unwrap!(n->type_)->canonical)
         }
 
         var *saved? = self._cur_global

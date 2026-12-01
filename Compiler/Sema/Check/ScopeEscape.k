@@ -114,9 +114,9 @@ pub enum ScopeGuardKind derives u8 {
 }
 
 pub fn scope_guard_kind(sc: *SemaContext, tu: *TypeUtil, v: *VariableDecl) -> ScopeGuardKind {
-    var t: unsafe *Type = &null
-    if v->type_ != &null && v->type_->canonical != &null {
-        t = v->type_->canonical
+    var t: *Type? = null
+    if v->type_ != &null && unwrap!(v->type_)->canonical != &null {
+        t = unwrap!(v->type_)->canonical
     } else {
         var *vi? = v->init
         if vi != &null {
@@ -124,7 +124,7 @@ pub fn scope_guard_kind(sc: *SemaContext, tu: *TypeUtil, v: *VariableDecl) -> Sc
         }
     }
 
-    var unsafe *u = canon_unqual(t)
+    var *u? = canon_unqual(t)
     if u == &null || !isa<RecordType>(u) {
         return ScopeGuardKind::None
     }

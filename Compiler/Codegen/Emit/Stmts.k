@@ -327,7 +327,7 @@ extend EmitIR {
             } else {
                 self._cg->out()->spell(
                     a->range,
-                    self._spell._type(a->filter->canonical) + "&",
+                    self._spell._type(unwrap!(a->filter)->canonical) + "&",
                 )
             }
 
@@ -372,12 +372,12 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *rt = self._cur_fn->return_type
+        var *rt? = self._cur_fn->return_type
         if rt == &null || rt->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(rt->canonical)
+        var *c? = canon_unqual(rt->canonical)
         return c != &null
             && isa<BuiltinType>(c)
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Void
@@ -396,7 +396,7 @@ extend EmitIR {
         // In a closure: the lambda's own return, to the closure's type.
         if self._closure != &null {
             self._cg->out()->synth(self._return_kw_at(n), clang::tok::kw_return)
-            var unsafe *crt = unwrap!(self._closure)->return_type
+            var *crt? = unwrap!(self._closure)->return_type
             if unwrap!(self._closure)->panic_result != &null {
                 crt = unwrap!(self._closure)->panic_result
             }
@@ -447,7 +447,7 @@ extend EmitIR {
                     LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_init() + "(",
                 )
 
-                var vrt: unsafe *Type = &null
+                var vrt: *Type? = null
                 if self._cur_fn != &null {
                     vrt = self._cur_fn->return_type
                 }
@@ -500,7 +500,7 @@ extend EmitIR {
 
         self._cg->out()->synth(self._return_kw_at(n), clang::tok::kw_return)
         if n->value != &null {
-            var rt: unsafe *Type = &null
+            var rt: *Type? = null
             if self._cur_fn != &null {
                 rt = self._cur_fn->return_type
             }
@@ -518,7 +518,7 @@ extend EmitIR {
                 && (Speller::is_place_operator(self._cur_fn) || self._cur_fn->cxx_ref_return)
                 && rt != &null
                 && rt->canonical != &null {
-                rt = cast<PointerType>(canon_unqual(rt->canonical))->pointee
+                rt = cast<PointerType>(unwrap!(canon_unqual(rt->canonical)))->pointee
             }
 
             self._ret_move = self._returned_name(n->value)
@@ -582,8 +582,8 @@ extend EmitIR {
         // by its type, or by its root: `self.n` in a `const self`
         // generator, `p.n` of a `const p`, whose types say nothing. A
         // move-only one is MoveCheck's SC182E before this.
-        var unsafe *elem = self._yield_elem(unwrap!(self._cur_fn))
-        var unsafe *vt   = n->value->type_
+        var *elem? = self._yield_elem(unwrap!(self._cur_fn))
+        var *vt?   = n->value->type_
         var clv = n->value->value_category == Expr::ValueCategory::LValue
             && vt != &null
             && (canon_has_const(vt)
@@ -653,8 +653,8 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *pt = cast<PointerType>(
-            canon_unqual(unwrap!(f)->return_type->canonical),
+        var *pt = cast<PointerType>(
+            unwrap!(canon_unqual(unwrap!(unwrap!(f)->return_type)->canonical)),
         )
 
         if canon_has_const(pt->pointee) {
@@ -673,17 +673,17 @@ extend EmitIR {
 
     /// `T` of a generator's Yield<T> return canonical, or null (nothing to
     /// cast to; the operand goes bare).
-    prot fn _yield_elem(self, f: *FunctionDecl) -> unsafe *Type {
-        if f->return_type == &null || f->return_type->canonical == &null {
+    prot fn _yield_elem(self, f: *FunctionDecl) -> *Type? {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return &null
         }
 
-        var unsafe *rt = canon_unqual(f->return_type->canonical)
+        var *rt? = canon_unqual(unwrap!(f->return_type)->canonical)
         if rt == &null || !isa<RecordType>(rt) {
             return &null
         }
 
-        var unsafe *r = cast<RecordType>(rt)
+        var *r = cast<RecordType>(rt)
         return if (r->args.size() > 0) => (r->args[0]) else => &null
     }
 

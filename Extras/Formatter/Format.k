@@ -3389,7 +3389,7 @@ pub class Formatter {
 
     /// `var`/`const`/field. Rule 11.2 columns: everything before the name,
     /// `name:` (the `:` glued, 6.7), the type, the initializer.
-    priv fn _var(self, st: u32, en: u32, ty: unsafe *Type, init: *Expr?, e: *Entry?) -> Doc {
+    priv fn _var(self, st: u32, en: u32, ty: *Type?, init: *Expr?, e: *Entry?) -> Doc {
         if self._comment_in(st, en) || ty == &null && init == &null {
             return self._v(st, en)
         }
@@ -3752,12 +3752,12 @@ pub class Formatter {
     /// start of whatever follows: a `)` closing the expression around it, the
     /// next line, an initializer), so it ends at the last token before an
     /// unbalanced closer, or a newline, `=` or `;` outside brackets.
-    priv fn _type_doc(self, t: unsafe *Type) -> Doc {
+    priv fn _type_doc(self, t: *Type) -> Doc {
         return self._v(t->range.start.raw(), self._type_end(t))
     }
 
     /// Where type `t`'s text ends (see _type_doc).
-    priv fn _type_end(self, t: unsafe *Type) -> u32 {
+    priv fn _type_end(self, t: *Type) -> u32 {
         var a          = t->range.start.raw()
         var b          = t->range.end.raw()
         var depth: i32 = 0

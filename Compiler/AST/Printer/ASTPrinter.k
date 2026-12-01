@@ -252,7 +252,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  TYPES  source-faithful
 
-    priv fn _quals(self, ty: unsafe *Type) {
+    priv fn _quals(self, ty: *Type) {
         self._data_quals(ty)
         type TQ = TypeQual<Type>
         var f = ty->flags
@@ -269,7 +269,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _data_quals(self, ty: unsafe *Type) {
+    priv fn _data_quals(self, ty: *Type) {
         type TQ = TypeQual<Type>
         var f = ty->flags
         if f.has(TQ::Flags::IsConst) {
@@ -295,7 +295,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// ` panic` and, when declared, its set `(E1, E2)`: the one spelling
     /// for a function header, a closure and a `fn` type.
-    priv fn _panic_spec(self, set: FrozenList<unsafe *Type>) {
+    priv fn _panic_spec(self, set: FrozenList<*Type>) {
         self.p.paint(Color::Keyword, " panic")
         if set.is_empty() {
             return
@@ -313,7 +313,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ")")
     }
 
-    fn src_type(self, ty: unsafe *Type) {
+    fn src_type(self, ty: *Type?) {
         if ty == &null {
             self.p.paint(Color::Error, "<error>")
             return
@@ -360,7 +360,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if isa<Types::PointerType>(ty) {
             // `*(T?)`: unparenthesized it would read back as `(*T)?`.
-            var unsafe *pte = cast<Types::PointerType>(ty)->pointee
+            var *pte = cast<Types::PointerType>(ty)->pointee
             self._quals(ty)
             self.p.paint(Color::Punct, "*")
             if isa<Types::NullableType>(pte) {
@@ -376,7 +376,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if isa<Types::NullableType>(ty) {
             // `(T?)?`: `T??` would read back as the `??` operator.
-            var unsafe *inner = cast<Types::NullableType>(ty)->inner
+            var *inner = cast<Types::NullableType>(ty)->inner
             self._quals(ty)
             if isa<Types::NullableType>(inner) {
                 self.p.paint(Color::Punct, "(")
@@ -487,7 +487,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Error, "<error>")
     }
 
-    priv fn _t_chain(self, ty: unsafe *Types::ChainType) {
+    priv fn _t_chain(self, ty: *Types::ChainType) {
         self._quals(ty)
         if ty->segments.is_empty() {
             self.p.paint(Color::Error, "<error>")
@@ -510,7 +510,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _t_generic_param(self, ty: unsafe *Types::GenericParamType) {
+    priv fn _t_generic_param(self, ty: *Types::GenericParamType) {
         self._quals(ty)
         if ty->is_pack {
             self.p.paint(Color::Punct, "...")
@@ -524,7 +524,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::TypeName, self.tok(unwrap!(ty->param_name)->name))
     }
 
-    priv fn _t_tuple(self, ty: unsafe *Types::TupleType) {
+    priv fn _t_tuple(self, ty: *Types::TupleType) {
         self._quals(ty)
         self.p.paint(Color::Punct, "(")
         for var i: usize = 0; i < ty->elements.size(); ++i {
@@ -538,7 +538,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, ")")
     }
 
-    priv fn _t_fixed_array(self, ty: unsafe *Types::FixedArrayType) {
+    priv fn _t_fixed_array(self, ty: *Types::FixedArrayType) {
         self._quals(ty)
         self.p.paint(Color::Punct, "[")
         self.src_type(ty->element)
@@ -550,7 +550,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, "]")
     }
 
-    priv fn _t_map(self, ty: unsafe *Types::MapType) {
+    priv fn _t_map(self, ty: *Types::MapType) {
         self._quals(ty)
         self.p.paint(Color::Punct, "{")
         self.src_type(ty->key)
@@ -559,7 +559,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Punct, "}")
     }
 
-    priv fn _t_fn_ptr(self, ty: unsafe *Types::FunctionPointerType) {
+    priv fn _t_fn_ptr(self, ty: *Types::FunctionPointerType) {
         // Effects follow the parameter list, where they are written
         // (`fn(i32) async panic(E) -> T`); printed in front, `fn() panic`
         // read back with no panic qualifier.
@@ -1349,7 +1349,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(operand)
     }
 
-    priv fn _builtin_type(self, const kw: string, t: unsafe *Type) {
+    priv fn _builtin_type(self, const kw: string, t: *Type) {
         self.p.paint(Color::Keyword, kw)
         self.p.paint(Color::Punct, "(")
         self.src_type(t)
@@ -2211,7 +2211,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// Renders the post-name `<...>` specialization argument pattern (#68).
     /// Instantiated nodes carry no source-form args (see _spec_intro), so
     /// they print nothing here either.
-    priv fn _spec_args(self, kind: Declarations::SpecKind, args: FrozenList<unsafe *Type>) {
+    priv fn _spec_args(self, kind: Declarations::SpecKind, args: FrozenList<*Type>) {
         if kind == Declarations::SpecKind::None || kind == Declarations::SpecKind::Instantiated {
             return
         }
@@ -2254,7 +2254,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// (whose pattern lives in `target`, not a post-name list); in both cases
     /// the tag prints just `[spec=<kind>]`, skipping the always-empty `<>`
     /// an args-bearing kind would otherwise show.
-    priv fn _dd_spec(self, kind: Declarations::SpecKind, args: FrozenList<unsafe *Type>) {
+    priv fn _dd_spec(self, kind: Declarations::SpecKind, args: FrozenList<*Type>) {
         if kind == Declarations::SpecKind::None {
             return
         }
@@ -3130,7 +3130,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Dim, s)
     }
 
-    priv fn _inline_type(self, t: unsafe *Type) {
+    priv fn _inline_type(self, t: *Type?) {
         self.p.put(" ")
         self.src_type(t)
     }
@@ -3309,7 +3309,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     //  returns the node unchanged (the dumper never rewrites the tree).
 
     /* OVERRIDE */
-    fn dispatch_type(self, ty: unsafe *Type) -> unsafe *Type {
+    fn dispatch_type(self, ty: *Type?) -> *Type? {
         var is_last = self._pending_last
         self.dump_type_row(ty, is_last)
         return ty
@@ -3363,7 +3363,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.dyn()->dispatch_expr(e)
     }
 
-    priv fn _child_type(self, t: unsafe *Type, is_last: bool) {
+    priv fn _child_type(self, t: *Type?, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_type(t)
     }
@@ -3375,7 +3375,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     //  TYPE dump row
 
-    fn dump_type_row(self, ty: unsafe *Type, is_last: bool) {
+    fn dump_type_row(self, ty: *Type?, is_last: bool) {
         if ty == &null {
             self._head("<null-type>", is_last)
             self.p.paint(Color::Error, " <null>")
@@ -3414,7 +3414,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// only when a type carries a generic argument list (or a TypeExpr value),
     /// keeping leaf types (`i32`, `*u8`) on a single inline row.
 
-    priv fn _chain_generic_arg_count(self, ty: unsafe *Types::ChainType) -> usize {
+    priv fn _chain_generic_arg_count(self, ty: *Types::ChainType) -> usize {
         var n: usize = 0
         for var i: usize = 0; i < ty->segments.size(); ++i {
             n += ty->segments.get(i)->generic_args.size()
@@ -3426,7 +3426,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     /// True when `ty` (or a nested element/pointee/arg) carries generic
     /// arguments or is a value-expression type, i.e. it has children worth
     /// exploding into the tree.
-    priv fn _type_is_expandable(self, ty: unsafe *Type) -> bool {
+    priv fn _type_is_expandable(self, ty: *Type?) -> bool {
         if ty == &null {
             return false
         }
@@ -3496,7 +3496,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Types::TupleType>(ty) {
-            var unsafe *tt = cast<Types::TupleType>(ty)
+            var *tt = cast<Types::TupleType>(ty)
             for var i: usize = 0; i < tt->elements.size(); ++i {
                 if self._type_is_expandable(tt->elements[i]) {
                     return true
@@ -3512,7 +3512,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Types::FunctionPointerType>(ty) {
-            var unsafe *fp = cast<Types::FunctionPointerType>(ty)
+            var *fp = cast<Types::FunctionPointerType>(ty)
             for var i: usize = 0; i < fp->params.size(); ++i {
                 if self._type_is_expandable(fp->params[i]) {
                     return true
@@ -3527,11 +3527,11 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// Emit the structural child rows of an expandable type. Mirrors the set in
     /// `_type_is_expandable`.
-    priv fn _dump_type_children(self, ty: unsafe *Type) {
+    priv fn _dump_type_children(self, ty: *Type) {
         if isa<Types::ChainType>(ty) {
-            var unsafe *ct         = cast<Types::ChainType>(ty)
-            var        total       = self._chain_generic_arg_count(ct)
-            var        seen: usize = 0
+            var *ct         = cast<Types::ChainType>(ty)
+            var total       = self._chain_generic_arg_count(ct)
+            var seen: usize = 0
             for var i: usize = 0; i < ct->segments.size(); ++i {
                 var unsafe *seg = ct->segments.get(i)
                 for var j: usize = 0; j < seg->generic_args.size(); ++j {
@@ -3597,7 +3597,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Types::TupleType>(ty) {
-            var unsafe *tt = cast<Types::TupleType>(ty)
+            var *tt = cast<Types::TupleType>(ty)
             for var i: usize = 0; i < tt->elements.size(); ++i {
                 self._child_type(tt->elements[i], i == tt->elements.size() - 1)
             }
@@ -3606,16 +3606,16 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Types::MapType>(ty) {
-            var unsafe *mt = cast<Types::MapType>(ty)
+            var *mt = cast<Types::MapType>(ty)
             self._child_type(mt->key, false)
             self._child_type(mt->value, true)
             return
         }
 
         if isa<Types::FunctionPointerType>(ty) {
-            var unsafe *fp     = cast<Types::FunctionPointerType>(ty)
-            var        np      = fp->params.size()
-            var        has_ret = fp->return_type != &null
+            var *fp     = cast<Types::FunctionPointerType>(ty)
+            var np      = fp->params.size()
+            var has_ret = fp->return_type != &null
             for var i: usize = 0; i < np; ++i {
                 self._child_type(fp->params[i], i == np - 1 && !has_ret)
             }
@@ -6098,7 +6098,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     //  via self.dyn() so the CRTP contract holds. A top-level node defaults
     //  to is_last = true.
 
-    fn dump_type(self, ty: unsafe *Type, is_last: bool) {
+    fn dump_type(self, ty: *Type, is_last: bool) {
         self._pending_last = is_last
         self.dyn()->dispatch_type(ty)
     }
@@ -6129,7 +6129,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         return self._expr_kind_name_of(e->kind)
     }
 
-    priv fn _type_kind_name(self, ty: unsafe *Type) -> string {
+    priv fn _type_kind_name(self, ty: *Type) -> string {
         return self._type_kind_name_of(ty->kind)
     }
 

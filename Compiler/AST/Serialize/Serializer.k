@@ -133,7 +133,13 @@ fn hook_alloc(ar: *ASTArchive, cat: u8) -> unsafe *void {
     }
 
     if cat == CAT_TYPE {
-        return unsafe (type_alloc(ar) as unsafe *void)
+        var t: *Type? = type_alloc(ar)
+        if t? {
+            var made: *Type = t
+            return unsafe (made as unsafe *void)
+        }
+
+        return &null
     }
 
     if cat == CAT_PATTERN {
@@ -151,7 +157,7 @@ fn hook_io(ar: *ASTArchive, cat: u8, p: unsafe *void) {
     } else if cat == CAT_STMT {
         stmt_io(ar, unsafe (p as unsafe *Stmt as *Stmt))
     } else if cat == CAT_TYPE {
-        type_io(ar, unsafe (p as unsafe *Type))
+        type_io(ar, unsafe (p as unsafe *Type as *Type))
     } else if cat == CAT_PATTERN {
         pattern_io(ar, unsafe (p as unsafe *AstPattern))
     }

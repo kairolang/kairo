@@ -436,9 +436,9 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// A MOVE value captured by copy is moved in (ownership.md): unless the
     /// binding is const, which cannot be moved from (MoveCheck::_const_place).
     priv fn _moves(self, d: *Decl) -> bool {
-        var t:       unsafe *Type = &null
-        var is_const              = false
-        var *p?                   = dyn_cast<ParamDecl>(d)
+        var t:       *Type? = null
+        var is_const        = false
+        var *p?             = dyn_cast<ParamDecl>(d)
         if p != &null {
             t        = if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_
             is_const = p->is_const

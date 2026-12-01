@@ -2406,8 +2406,8 @@ pub class FrontendAction {
             )
 
             for var i: usize = 0; i < exts.size(); ++i {
-                var        *e = cast<Declarations::ExtensionDecl>(exts[i])
-                var unsafe *c = e->target
+                var *e  = cast<Declarations::ExtensionDecl>(exts[i])
+                var *c? = e->target
                 if c != &null && c->canonical != &null {
                     c = c->canonical
                 }
@@ -6507,7 +6507,7 @@ priv fn _import_anchor(imp: *Declarations::ImportDecl) -> string {
 priv fn _sym_spec_suffix(ctx:                  *ASTContext,
                          opts:                 PrintOptions,
                          spec_kind:            Declarations::SpecKind,
-                         const spec_args:      FrozenList<unsafe *Type>,
+                         const spec_args:      FrozenList<*Type>,
                          const generic_params: FrozenList<*Declarations::GenericParamDecl>) -> string {
     // Specialization: render the post-name `<...>` argument pattern.
     if spec_kind == Declarations::SpecKind::Explicit

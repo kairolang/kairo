@@ -106,7 +106,7 @@ import Token::TokenKind::{
 /// type parser would have built it: a ChainType in `ctx`, one segment per
 /// name, each with its generic arguments. Null for any other expression.
 /// It reads no parser state, so code outside the parser can call it.
-pub fn expr_as_type(ctx: *ASTContext, e: *Expr) -> unsafe *Type {
+pub fn expr_as_type(ctx: *ASTContext, e: *Expr) -> *Type? {
     var segs: [ChainType::ChainSegment]
     if isa<NamedIdentExpr>(e) {
         _push_type_segment(
@@ -162,7 +162,7 @@ pub fn expr_as_type(ctx: *ASTContext, e: *Expr) -> unsafe *Type {
         buf[i] = segs[i]
     }
 
-    var ct = ChainType::create(ctx, e->range)
+    var *ct = ChainType::create(ctx, e->range)
     ct->segments.from_raw(buf, segs.size())
     return ct
 }
@@ -1052,7 +1052,7 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// true on clean close, false on recovery.
-    priv fn _parse_spec_args(self, @inout out: llvm::SmallVector<unsafe *Type, 4>) -> bool {
+    priv fn _parse_spec_args(self, @inout out: llvm::SmallVector<*Type, 4>) -> bool {
         if !self.dyn()->check(TokenKind::OpLess) {
             return false
         }
@@ -1075,7 +1075,7 @@ pub class <T: type> DeclParse {
         }
 
         while !self.dyn()->is_eof() {
-            var ty = self.dyn()->parse_type(false, false, true) // gen_arg = true
+            var ty: *Type? = self.dyn()->parse_type(false, false, true) // gen_arg = true
             if ty == &null || is_recovery(ty) {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 if self.dyn()->pay_close() {
@@ -1177,7 +1177,7 @@ pub class <T: type> DeclParse {
     /// - `head_has_params`: true when the decl head bound type parameters
     ///   (`<P> Name<...>`); false for the `<> Name<...>` marker.
     priv fn _classify_spec(self,
-                           @inout spec_args: llvm::SmallVector<unsafe *Type, 4>,
+                           @inout spec_args: llvm::SmallVector<*Type, 4>,
                            head_has_params:  bool) -> Declarations::SpecKind {
         if spec_args.empty() {
             return Declarations::SpecKind::Explicit
@@ -1210,7 +1210,7 @@ pub class <T: type> DeclParse {
     /// error, and widening what lands there would change which
     /// function forms are rejected.
     priv fn _classify_record_spec(self,
-                                  spec_args: *llvm::SmallVector<unsafe *Type, 4>,
+                                  spec_args: *llvm::SmallVector<*Type, 4>,
                                   gparams:   *llvm::SmallVector<*Declarations::GenericParamDecl, 2>) -> Declarations::SpecKind {
         var k = self._classify_spec(&*spec_args, !gparams->empty())
         if k != Declarations::SpecKind::Primary {
@@ -1222,7 +1222,7 @@ pub class <T: type> DeclParse {
         }
 
         for var i: usize = 0; i < ((spec_args->size()) as usize); ++i {
-            var unsafe *ct  = cast<ChainType>((*spec_args)[i])
+            var        *ct  = cast<ChainType>((*spec_args)[i])
             var unsafe *seg = ct->segments.get(0)
             if seg == &null || seg->name == &null {
                 return k
@@ -1245,7 +1245,7 @@ pub class <T: type> DeclParse {
     /// true if `ty` is a single-segment `ChainType` naming a bare
     /// identifier with no generic args of its own (`T`, `i32`, `Foo`).
     /// Structured types (`[T]`, `*T`, `Vec<T>`, `A::B`) return false.
-    priv fn _is_simple_ident_type(self, ty: unsafe *Type) -> bool {
+    priv fn _is_simple_ident_type(self, ty: *Type?) -> bool {
         if ty == &null {
             return false
         }
@@ -1421,7 +1421,7 @@ pub class <T: type> DeclParse {
             }
 
             self.dyn()->advance(T::SkipNL::After) // consume `:`
-            var vty = self.dyn()->parse_type()
+            var vty: *Type? = self.dyn()->parse_type()
             if vty == &null || is_recovery(vty) {
                 return &null
             }
@@ -1553,7 +1553,7 @@ pub class <T: type> DeclParse {
     /// derives`, `fn <T impl`); a recovery node or any other null has
     /// already been reported, so only the silent case speaks here.
     /// Without it a truncated heritage clause was accepted cleanly.
-    priv fn _report_missing_edge_type(self, bty: unsafe *Type, const kw: string) {
+    priv fn _report_missing_edge_type(self, bty: *Type?, const kw: string) {
         if bty != &null || !self.dyn()->is_eof() {
             return
         }
@@ -1582,7 +1582,7 @@ pub class <T: type> DeclParse {
             var edge    = Declarations::InheritEdge{}
             self._parse_edge_head(&edge)
 
-            var bty = self.dyn()->parse_bound_type()
+            var bty: *Type? = self.dyn()->parse_bound_type()
             if bty == &null || is_recovery(bty) {
                 var bkw: string = if (is_derives) => ("derives") else => "impl"
                 self._report_missing_edge_type(bty, bkw)
@@ -1611,7 +1611,7 @@ pub class <T: type> DeclParse {
     priv fn _maybe_parse_generic_default(self, gp: *Declarations::GenericParamDecl) {
         if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var dty = self.dyn()->parse_type()
+            var dty: *Type? = self.dyn()->parse_type()
             if dty != &null && !is_recovery(dty) {
                 gp->default_type = dty
             }
@@ -2067,7 +2067,7 @@ pub class <T: type> DeclParse {
             // Only meaningful when a `<>` introducer preceded the name.
             if (fn_intro != Declarations::SpecKind::None || has_generics)
                 && self.dyn()->check(TokenKind::OpLess) {
-                var sargs: llvm::SmallVector<unsafe *Type, 4>
+                var sargs: llvm::SmallVector<*Type, 4>
                 self._parse_spec_args(&sargs)
                 fd->spec_args.from_buf(
                     sargs.data(),
@@ -2257,7 +2257,7 @@ pub class <T: type> DeclParse {
                 fd->is_noreturn = true
                 self.dyn()->advance() // consume `!`
             } else {
-                var rty = self.dyn()->parse_type()
+                var rty: *Type? = self.dyn()->parse_type()
                 if rty != &null && !is_recovery(rty) {
                     fd->return_type = rty
                 }
@@ -2381,7 +2381,7 @@ pub class <T: type> DeclParse {
     /// S071E: `const x: const T`, a `what` ("parameter",
     /// "binding") already 'const' with a second 'const' on its type
     /// `ty`. The second one is at fault and the fix-it removes it.
-    priv fn _report_second_const(self, ty: unsafe *Type, const what: string) {
+    priv fn _report_second_const(self, ty: *Type, const what: string) {
         var c_range = self.dyn()->top_const_range(ty)
         self.dyn()->diag->report(
             DiagID::S071E,
@@ -2617,7 +2617,7 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            var pty = self.dyn()->parse_type()
+            var pty: *Type? = self.dyn()->parse_type()
             if pty == &null || is_recovery(pty) {
                 self._sync_decl(Self::DeclSyncCtx::Params)
                 if self.dyn()->check(TokenKind::OpComma) {
@@ -3054,7 +3054,7 @@ pub class <T: type> DeclParse {
                 // `panic(E1, E2)`: the declared set (TypeParse::parse_panic_set
                 // has the disambiguation rule).
                 if self.dyn()->check(TokenKind::OpLParen) {
-                    var pset: llvm::SmallVector<unsafe *Type, 4>
+                    var pset: llvm::SmallVector<*Type, 4>
                     self.dyn()->parse_panic_set(&pset)
                     fd->panic_set.from_buf(
                         pset.data(),
@@ -3502,7 +3502,7 @@ pub class <T: type> DeclParse {
         // optional `: type`
         if self.dyn()->check(TokenKind::OpColon) {
             self.dyn()->advance(T::SkipNL::After) // consume `:`
-            var ty = self.dyn()->parse_type()
+            var ty: *Type? = self.dyn()->parse_type()
             if ty != &null && !is_recovery(ty) && vd->pointer_depth > 0 {
                 // `var *y: T`. Same reasoning as `var x?: T` below: the
                 // stars restate what the annotation already says, and if
@@ -3554,7 +3554,7 @@ pub class <T: type> DeclParse {
                 b.emit()
                 vd->nullable_shorthand = false
                 if !already {
-                    ty = NullableType::create(self.dyn()->ctx, ty->range, ty)
+                    ty = NullableType::create(self.dyn()->ctx, ty->range, unwrap!(ty))
                 }
             }
 
@@ -3689,8 +3689,8 @@ pub class <T: type> DeclParse {
             self.dyn()->advance()
         }
 
-        var fty:      unsafe *Type = &null
-        var has_colon              = false
+        var fty:      *Type? = null
+        var has_colon        = false
         if self.dyn()->check(TokenKind::OpColon) {
             has_colon = true
             self.dyn()->advance(T::SkipNL::After) // consume `:`
@@ -3809,7 +3809,7 @@ pub class <T: type> DeclParse {
             var edge    = Declarations::InheritEdge{}
             self._parse_edge_head(&edge)
 
-            var bty = self.dyn()->parse_bound_type()
+            var bty: *Type? = self.dyn()->parse_bound_type()
             if bty == &null || is_recovery(bty) {
                 self._report_missing_edge_type(bty, kw)
                 break
@@ -4000,7 +4000,7 @@ pub class <T: type> DeclParse {
             return false
         }
 
-        var unsafe *t = expr_as_type(self.dyn()->ctx, unwrap!(e))
+        var t: *Type? = expr_as_type(self.dyn()->ctx, unwrap!(e))
         if t == &null {
             self.dyn()->diag->report(
                 DiagID::S083E,
@@ -4013,8 +4013,8 @@ pub class <T: type> DeclParse {
         var edge = Declarations::InheritEdge{}
         edge.visibility = (VisibilityKind::None as u8)
         edge.is_virtual = false
-        edge.base       = t
-        edge.range      = e->range
+        edge.base       = unwrap!(t)
+        edge.range = e->range
         out->push_back(edge)
         return true
     }
@@ -4498,7 +4498,7 @@ pub class <T: type> DeclParse {
     /// instantiations, so no base pointer reaches them.
     struct RecordSlots {
         var generic_params: unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
-        var spec_args:      unsafe *FrozenList<unsafe *Type>                    = &null
+        var spec_args:      unsafe *FrozenList<*Type>                           = &null
         var spec_kind:      unsafe *Declarations::SpecKind                      = &null
         var implements:     unsafe *FrozenList<Declarations::InheritEdge>       = &null
         var requires_clause: unsafe *(*Expr?) = &null
@@ -4678,7 +4678,7 @@ pub class <T: type> DeclParse {
         // A bare `Name<i32>` with neither head is still not a specialization.
         if (intro != Declarations::SpecKind::None || has_generics)
             && self.dyn()->check(TokenKind::OpLess) {
-            var sargs: llvm::SmallVector<unsafe *Type, 4>
+            var sargs: llvm::SmallVector<*Type, 4>
             self._parse_spec_args(&sargs)
             slots.spec_args->from_buf(
                 sargs.data(),
@@ -4937,7 +4937,7 @@ pub class <T: type> DeclParse {
         self._parse_generic_or_spec_intro(&gparams, &ext_intro)
         var has_generics = !gparams.empty()
 
-        var target = self.dyn()->parse_type()
+        var target: *Type? = self.dyn()->parse_type()
         if target == &null || is_recovery(target) {
             self.dyn()->diag->report(
                 DiagID::S053E,
@@ -4955,7 +4955,7 @@ pub class <T: type> DeclParse {
         var ed: *Declarations::ExtensionDecl = Declarations::ExtensionDecl::create(
             self.dyn()->ctx,
             start,
-            target,
+            unwrap!(target),
             self.dyn()->scope.current_dc(),
         )
 
@@ -5082,7 +5082,7 @@ pub class <T: type> DeclParse {
         // `derives <int type>` underlying type (NOT inheritance for enums).
         if self.dyn()->check(TokenKind::KwDerives) {
             self.dyn()->advance(T::SkipNL::After) // consume `derives`
-            var uty = self.dyn()->parse_type()
+            var uty: *Type? = self.dyn()->parse_type()
             if uty != &null && !is_recovery(uty) {
                 en->underlying = uty
             }
@@ -5233,7 +5233,7 @@ pub class <T: type> DeclParse {
                 }
 
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
-                var fty = self.dyn()->parse_type()
+                var fty: *Type? = self.dyn()->parse_type()
                 if fty == &null || is_recovery(fty) {
                     break
                 }
@@ -5371,7 +5371,7 @@ pub class <T: type> DeclParse {
             }
         }
 
-        var aliased: unsafe *Type = &null
+        var aliased: *Type? = null
         if self.dyn()->check(TokenKind::OpEqual) {
             self.dyn()->advance(T::SkipNL::After) // consume `=`
             aliased = self.dyn()->parse_type()
@@ -5431,7 +5431,7 @@ pub class <T: type> DeclParse {
         self.dyn()->advance(T::SkipNL::After) // consume `impl`
         var clause: *Expr? = null
         while true {
-            var ty = self.dyn()->parse_type()
+            var ty: *Type? = self.dyn()->parse_type()
             if ty == &null || is_recovery(ty) {
                 self.dyn()->diag->report(
                     DiagID::S083E,
@@ -5446,7 +5446,7 @@ pub class <T: type> DeclParse {
                 self.dyn()->ctx,
                 name.range | ty->range,
                 lhs,
-                ty,
+                unwrap!(ty),
                 impl_tok,
             )
 
@@ -6584,11 +6584,11 @@ pub class <T: type> DeclParse {
     // Closures
 
     /// Parses a complete closure signature with structured error recovery.
-    pub fn _parse_closure_sig(self) -> (FrozenList<*Declarations::ParamDecl>, FrozenList<*Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, unsafe *Type, bool) {
+    pub fn _parse_closure_sig(self) -> (FrozenList<*Declarations::ParamDecl>, FrozenList<*Declarations::GenericParamDecl>, FrozenList<ClosureExpr::Capture>, Declarations::FnModifier, *Type?, bool) {
         var gparams:            llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         var params:             llvm::SmallVector<*Declarations::ParamDecl, 4>
         var captures:           llvm::SmallVector<ClosureExpr::Capture, 4>
-        var ret_type:           unsafe *Type                                          = &null
+        var ret_type:           *Type?                                                = null
         var explicit_no_capture                                                       = false
         var errs_at_start = self.dyn()->diag->error_count()
 
@@ -6660,7 +6660,7 @@ pub class <T: type> DeclParse {
         // trailing modifiers: panic(set) / volatile / async; the other
         // function modifiers are reported (S047E) and skipped
         var modifiers = Declarations::FnModifier::None
-        self.dyn()->closure_panic_set   = FrozenList<unsafe *Type>::empty()
+        self.dyn()->closure_panic_set   = FrozenList<*Type>::empty()
         self.dyn()->closure_panic_range = SourceRange::invalid()
         while true {
             if self.dyn()->check(TokenKind::KwConst)
@@ -6686,7 +6686,7 @@ pub class <T: type> DeclParse {
                 var pk = self._cur_range()
                 self.dyn()->advance()
                 if self.dyn()->check(TokenKind::OpLParen) {
-                    var pset: llvm::SmallVector<unsafe *Type, 4>
+                    var pset: llvm::SmallVector<*Type, 4>
                     self.dyn()->parse_panic_set(&pset)
                     self.dyn()->closure_panic_set.from_buf(
                         pset.data(),
@@ -6713,7 +6713,7 @@ pub class <T: type> DeclParse {
             if self.dyn()->check(TokenKind::OpExclaim) {
                 self.dyn()->advance() // consume `!`, noreturn closure, sema validates
             } else {
-                var rty = self.dyn()->parse_type()
+                var rty: *Type? = self.dyn()->parse_type()
                 if rty != &null && !is_recovery(rty) {
                     ret_type = rty
                 }

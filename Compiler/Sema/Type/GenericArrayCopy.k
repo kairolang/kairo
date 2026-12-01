@@ -42,7 +42,9 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ParamDecl,
@@ -69,24 +71,21 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
     pub var site:   *Expr? = null
     pub var copied: string = ""
     /// The parameter it copies, and the array the call binds it to.
-    pub var param: unsafe *GenericParamType = &null
-    pub var array: unsafe *Type             = &null
+    pub var param: *GenericParamType? = null
+    pub var array: *Type?             = null
 
     fn GenericArrayCopyScan(self, const bindings: [DeducedBinding]) {
         self._bindings = bindings.copy()
     }
 
     /// `t` is exactly a type parameter bound to a fixed array: recorded.
-    pub fn array_param(self, t: unsafe *Type) -> bool {
+    pub fn array_param(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = if (t->canonical != &null) => (canon_unqual(
-                            t->canonical,
-                        ))
-                        else => canon_unqual(t)
-        var unsafe *g = dyn_cast<GenericParamType>(c)
+        var *c? = if (t->canonical != &null) => (canon_unqual(t->canonical)) else => canon_unqual(t)
+        var *g? = dyn_cast_if_present<GenericParamType>(c)
         if g == &null || g->is_pack {
             return false
         }
@@ -97,7 +96,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
                 continue
             }
 
-            if !isa<FixedArrayType>(canon_unqual(b->ty)) {
+            if !isa_and_present<FixedArrayType>(canon_unqual(b->ty)) {
                 return false
             }
 
@@ -124,7 +123,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
         }
 
         // `var b = a` before the body is typed: its type is the init's.
-        var unsafe *t = if (n->type_ != &null) => (n->type_) else => self._place_type(n->init)
+        var *t? = if (n->type_ != &null) => (n->type_) else => self._place_type(n->init)
         if self.array_param(t) {
             self.site   = n->init
             self.copied = "this initializer copies"
@@ -148,7 +147,7 @@ pub class GenericArrayCopyScan derives RecursiveASTVisitor<GenericArrayCopyScan>
 
     /// The type of the place `e`: its own, or, before the body is typed,
     /// the declared type of the binding it names.
-    priv fn _place_type(self, e: *Expr?) -> unsafe *Type {
+    priv fn _place_type(self, e: *Expr?) -> *Type? {
         var *x? = e
         while x != &null && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner

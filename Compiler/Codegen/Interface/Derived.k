@@ -722,13 +722,13 @@ extend InterfaceEmitter {
 
     /// The type depends on a generic parameter (ClassLifecycle's test for
     /// an open part).
-    priv fn _dependent(self, t: unsafe *Type) -> bool {
+    priv fn _dependent(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
-        return c->is_dependent() || c->is_instantiation_dependent()
+        var *c? = canon_unqual(t->canonical)
+        return unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent()
     }
 
     /// `union { T a; U b; };`: an anonymous union, written where its field

@@ -329,8 +329,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         var via_ptr = st->access_kind == ChainExpr::AccessKind::Arrow
         n->callee = self._head(st, f)
-        var        *obj? = self._split(ch)
-        var unsafe *me   = self._object_type(unwrap!(obj), via_ptr)
+        var *obj? = self._split(ch)
+        var *me?  = self._object_type(unwrap!(obj), via_ptr)
         if me == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: an untyped receiver for a requirement call; ExprTyper gate failure",
@@ -376,7 +376,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return
         }
 
-        var unsafe *me = self._static_self(ch)
+        var *me? = self._static_self(ch)
         if me == &null {
             return
         }
@@ -389,7 +389,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The dependent Self a static requirement is named through as the LAST
     /// step of `ch`: a bounded parameter (`T::make`) or an associated type
     /// (`T::Item::make`); null for any other head.
-    priv fn _static_self(self, ch: *ChainExpr) -> unsafe *Type {
+    priv fn _static_self(self, ch: *ChainExpr) -> *Type? {
         if ch->base == &null {
             return &null
         }
@@ -419,7 +419,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         var unsafe *prev = ch->steps.get(k - 2)
         if prev == &null
             || prev->resolved_type == &null
-            || !isa<AssocType>(canon_unqual(prev->resolved_type)) {
+            || !isa_and_present<AssocType>(canon_unqual(prev->resolved_type)) {
             return &null
         }
 
@@ -447,7 +447,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var unsafe *me = self._static_self(n)
+        var *me? = self._static_self(n)
         if me == &null {
             return n
         }
@@ -472,7 +472,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        var unsafe *me = self._object_type(n->args[0], false)
+        var *me? = self._object_type(n->args[0], false)
         if me == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: an untyped receiver for a qualified requirement call; ExprTyper gate failure",
@@ -541,7 +541,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// parameter, or an associated type (`x.show()` on `x: T::Item` is
     /// `Display_witness<typename Store_witness<T>::Item>`), and its bounds
     /// are Substitution::bound_ifaces', the one list every reader shares.
-    priv fn _declaring_iface(self, me: unsafe *Type, f: *FunctionDecl?) -> unsafe *Type {
+    priv fn _declaring_iface(self, me: *Type, f: *FunctionDecl?) -> *Type? {
         if (!isa<GenericParamType>(me)) && !isa<AssocType>(me) {
             kairo::std::ice_fail(
                 "ExtensionLowering: a requirement call on a receiver that is neither a bounded generic parameter nor an associated type; witness Self must be dependent",
@@ -561,7 +561,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // does not keep yet: those still end here.
         var *req? = self._requirement_of(f)
         if req != &null && req->generic_params.size() == 0 {
-            var none: [unsafe *Type]
+            var none: [*Type]
             return self.sc->types->record(
                 NameLookup::representative(unsafe (req as *Decl)),
                 unsafe &none,
@@ -574,7 +574,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// Interface instance `t`'s composed list contains requirement `f`.
-    priv fn _has_requirement(self, t: unsafe *Type, f: *FunctionDecl?) -> bool {
+    priv fn _has_requirement(self, t: *Type?, f: *FunctionDecl?) -> bool {
         if t == &null || !isa<RecordType>(t) {
             return false
         }
@@ -675,7 +675,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                       ext:     *ExtensionDecl,
                       via_ptr: bool) -> *Expr? {
         var *x? = self.tu.strip_parens(obj)
-        var unsafe *up = self._upcast_to(
+        var *up? = self._upcast_to(
             f,
             ext,
             self._object_type(unwrap!(obj), via_ptr),
@@ -725,28 +725,25 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// The pointer type to cast the receiver to when it is not the target
     /// itself (a member found through a base), or null. A generic
     /// extension's target is matched exactly by X's seed, so it never needs one.
-    priv fn _upcast_to(self,
-                       f:   *FunctionDecl,
-                       ext: *ExtensionDecl,
-                       obj: unsafe *Type) -> unsafe *Type {
+    priv fn _upcast_to(self, f: *FunctionDecl, ext: *ExtensionDecl, obj: *Type?) -> *Type? {
         if decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
             return &null
         }
 
-        if obj == &null || ext->target == &null || ext->target->canonical == &null {
+        if obj == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return &null
         }
 
-        var unsafe *tgt = canon_unqual(ext->target->canonical)
+        var *tgt? = canon_unqual(unwrap!(ext->target)->canonical)
         if obj == tgt {
             return &null
         }
 
-        var unsafe *pointee = if (f->is_const()) => (self.sc->types->qualified(
-                                  tgt,
-                                  QUAL_CONST,
-                              ))
-                              else => tgt
+        var *pointee? = if (f->is_const()) => (self.sc->types->qualified(
+                            tgt,
+                            QUAL_CONST,
+                        ))
+                        else => tgt
         return self.sc->types->pointer(pointee)
     }
 
@@ -867,10 +864,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
     /// `*p`, an lvalue of what `p` points to.
     priv fn _deref(self, p: *Expr) -> *Expr {
-        var unsafe *pt = if (p->type_ != &null) => (self.tu.pointee(
-                             canon_unqual(p->type_),
-                         ))
-                         else => &null
+        var *pt? = if (p->type_ != &null) => (self.tu.pointee(canon_unqual(p->type_))) else => &null
         if pt == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: dereferencing a receiver that is not a pointer",
@@ -891,7 +885,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// The object a C++ reference names; anything else as it is, cv kept.
-    priv fn _object(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _object(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -908,8 +902,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     }
 
     /// The receiver's object type, unqualified, for the upcast test.
-    priv fn _object_type(self, obj: *Expr, via_ptr: bool) -> unsafe *Type {
-        var unsafe *t = self._object(obj->type_)
+    priv fn _object_type(self, obj: *Expr, via_ptr: bool) -> *Type? {
+        var *t? = self._object(obj->type_)
         if t == &null {
             return &null
         }

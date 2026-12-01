@@ -177,7 +177,7 @@ pub class ParentRef {
         return unsafe ((self.ptr as unsafe *Decl) as *Decl)
     }
 
-    fn as_type(self) -> unsafe *Type {
+    fn as_type(self) -> *Type {
         eval if defined!(DEBUG) {
             if !(self.kind == ParentKind::Type) {
                 kairo::std::ice_fail(
@@ -186,7 +186,7 @@ pub class ParentRef {
             }
         }
 
-        return unsafe (self.ptr as unsafe *Type)
+        return unsafe (self.ptr as unsafe *Type as *Type)
     }
 
     fn as_tu(self) -> *TranslationUnit {

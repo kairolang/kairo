@@ -242,8 +242,8 @@ pub class <T: type> OperatorTyping {
     /// proven in [0, W), which the caller records as no_wrap so EmitIR
     /// leaves the mask out: a constant, or `e & K` (0 <= K < W), or
     /// `e % K` (1 <= K <= W, e unsigned). Never reports on a poisoned node.
-    priv fn _shift_count(self, n: *Expr, rhs: *Expr?, lt: unsafe *Type) -> bool {
-        var lv = self.dyn()->tu.as_value(lt)
+    priv fn _shift_count(self, n: *Expr, rhs: *Expr?, lt: *Type) -> bool {
+        var lv: *Type? = self.dyn()->tu.as_value(lt)
         var is_byte = lv != &null && self.dyn()->tu.is_builtin(lv, BuiltinKind::Byte)
         if lv == &null || !(self.dyn()->tu.is_integer(lv) || is_byte) || lv->is_dependent() {
             return false
@@ -314,8 +314,8 @@ pub class <T: type> OperatorTyping {
         }
 
         if mk == TokenKind::OpPercent {
-            var et = self.dyn()->tu.as_value(m->lhs->type_)
-            if et == &null || !self.dyn()->tu.is_integer(et) || self.dyn()->tu.is_signed_int(et) {
+            var et: *Type? = self.dyn()->tu.as_value(m->lhs->type_)
+            if et == &null || !self.dyn()->tu.is_integer(et) || self.dyn()->tu.is_signed_int(unwrap!(et)) {
                 return false
             }
 
@@ -352,7 +352,7 @@ pub class <T: type> OperatorTyping {
 
     /// Dependent in either sense: a type mentioning a generic parameter, and
     /// one whose ARGUMENTS do. Both mean "not knowable until instantiation".
-    priv fn _is_dependent(self, t: unsafe *Type) -> bool {
+    priv fn _is_dependent(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
@@ -368,7 +368,7 @@ pub class <T: type> OperatorTyping {
     /// sends it through the interface's witness (Compiler/Spec/Witnesses.md#call-sites).
     /// MemberTyping's `op []` reads it too, so a subscript and a binary
     /// operator on one T see the same bounds.
-    fn bound_ifaces(self, t: unsafe *Type) -> [unsafe *Type] {
+    fn bound_ifaces(self, t: *Type) -> [*Type] {
         return Substitution(self.dyn()->sc).bound_ifaces(t)
     }
 
@@ -376,11 +376,11 @@ pub class <T: type> OperatorTyping {
     /// then the bases its `derives` bounds name (Substitution::bound_scopes). A
     /// base's operator is an ordinary member, bound and emitted as one; an
     /// interface's is a requirement, called through the witness.
-    fn bound_scopes(self, t: unsafe *Type) -> [unsafe *Type] {
-        return Substitution(self.dyn()->sc).bound_scopes(t)
+    fn bound_scopes(self, t: *Type?) -> [*Type] {
+        return Substitution(self.dyn()->sc).bound_scopes(unwrap!(t))
     }
 
-    priv fn _bounded(self, t: unsafe *Type) -> bool {
+    priv fn _bounded(self, t: *Type?) -> bool {
         return self.bound_scopes(t).size() > 0
     }
 
@@ -413,8 +413,8 @@ pub class <T: type> OperatorTyping {
     priv fn _refuse_checked(self,
                             n:  *BinaryOperatorExpr,
                             k:  TokenKind,
-                            lt: unsafe *Type,
-                            rt: unsafe *Type) -> bool {
+                            lt: *Type,
+                            rt: *Type) -> bool {
         var sym            = self.dyn()->sc->ctx->get_spelling(n->op_token)
         var gl             = self.dyn()->tu.op_checked_head(lt)
         var gr             = self.dyn()->tu.op_checked_head(rt)
@@ -462,7 +462,7 @@ pub class <T: type> OperatorTyping {
     }
 
     /// A class, struct or union. Not an enum: a plain enum compares natively.
-    priv fn _is_plain_record(self, t: unsafe *Type) -> bool {
+    priv fn _is_plain_record(self, t: *Type) -> bool {
         var d = self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(t))
         if d == &null {
             return false
@@ -476,7 +476,7 @@ pub class <T: type> OperatorTyping {
     /// A record imported from a C++ header (not a Kairo one), or an instance
     /// of an imported template: `__wrap_iter<const int*>` is clang's
     /// instantiation, and only its primary carries the import stamp.
-    priv fn _is_imported_record(self, t: unsafe *Type) -> bool {
+    priv fn _is_imported_record(self, t: *Type) -> bool {
         var d = self.dyn()->tu.record_decl(t)
         if d == &null {
             return false
@@ -493,8 +493,8 @@ pub class <T: type> OperatorTyping {
     /// built-in candidates, which compete with every operator ADL finds
     /// in its namespace; a user `operator==` template there that cannot take
     /// the enum is no reason to refuse `e == E::a`.
-    priv fn _is_imported_enum(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    priv fn _is_imported_enum(self, t: *Type) -> bool {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<RecordType>(c) {
             return false
         }
@@ -509,13 +509,13 @@ pub class <T: type> OperatorTyping {
 
     /// §6 unification, or null. Operands are read as values; their
     /// top-level cv is gone by the time they meet.
-    fn unify_operands(self, a_in: unsafe *Type, b_in: unsafe *Type) -> unsafe *Type {
+    fn unify_operands(self, a_in: *Type?, b_in: *Type?) -> *Type? {
         if a_in == &null || b_in == &null {
             return &null
         }
 
-        var a = self.dyn()->tu.as_value(a_in)
-        var b = self.dyn()->tu.as_value(b_in)
+        var a: *Type? = self.dyn()->tu.as_value(a_in)
+        var b: *Type? = self.dyn()->tu.as_value(b_in)
         if a == b {
             return a
         }
@@ -540,8 +540,8 @@ pub class <T: type> OperatorTyping {
     /// The cv of the object `t` denotes: through any C++ reference (a
     /// reference is its referee), not through a pointer. MemberTyping reads a
     /// method call's receiver the same way.
-    priv fn _object_quals(self, t: unsafe *Type) -> u8 {
-        var unsafe *c = t
+    priv fn _object_quals(self, t: *Type?) -> u8 {
+        var *c? = t
         while c != &null {
             if isa<CXXLValueRefType>(c) {
                 c = cast<CXXLValueRefType>(c)->referee
@@ -562,13 +562,16 @@ pub class <T: type> OperatorTyping {
     /// The receiver OverloadResolution ranks `self` / `const self` against:
     /// the operand's value type carrying the object's cv. as_value() strips
     /// both, which is right for the result type and wrong here.
-    priv fn _receiver_of(self, e: *Expr?) -> unsafe *Type {
+    priv fn _receiver_of(self, e: *Expr?) -> *Type? {
         if e == &null || e->type_ == &null {
             return &null
         }
 
         var q = self._object_quals(e->type_)
-        var v = self.dyn()->tu.strip_nullable(self.dyn()->tu.as_value(e->type_))
+        var v: *Type? = self.dyn()->tu.strip_nullable(
+            self.dyn()->tu.as_value(e->type_),
+        )
+
         if v == &null {
             return &null
         }
@@ -614,8 +617,8 @@ pub class <T: type> OperatorTyping {
     /// `op l++` and `op r++` share a cell and differ only there.
     priv fn _gather(self,
                     name:         DeclName,
-                    recv_ty:      unsafe *Type,
-                    other:        unsafe *Type,
+                    recv_ty:      *Type?,
+                    other:        *Type?,
                     want_postfix: i32,
                     cands:        unsafe *[*Decl],
                     frees:        unsafe *[*Decl]) {
@@ -744,10 +747,7 @@ pub class <T: type> OperatorTyping {
     /// `op +=` look like both halves of a pair. Arity and an implicit
     /// conversion per operand decide it; a dependent parameter is the
     /// instantiation's to decide, so it stays.
-    priv fn _filter_free_applies(self,
-                                 @inout v: [*Decl],
-                                 recv_ty:  unsafe *Type,
-                                 other:    unsafe *Type) {
+    priv fn _filter_free_applies(self, @inout v: [*Decl], recv_ty: *Type?, other: *Type?) {
         // C++ looks an operator function up only when an operand has class
         // or enumeration type ([over.match.oper]/1): `p != nullptr` on two
         // pointers is the builtin, whatever ADL through `T*`'s namespace
@@ -772,12 +772,15 @@ pub class <T: type> OperatorTyping {
 
     /// `t`, references and nullability peeled, is a record or an enum: an
     /// operand that lets C++ consider operator functions at all.
-    priv fn _class_or_enum(self, t: unsafe *Type) -> bool {
+    priv fn _class_or_enum(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var v = self.dyn()->tu.strip_nullable(self.dyn()->tu.as_value(t))
+        var v: *Type? = self.dyn()->tu.strip_nullable(
+            self.dyn()->tu.as_value(t),
+        )
+
         if v == &null {
             return false
         }
@@ -789,10 +792,7 @@ pub class <T: type> OperatorTyping {
         return self.dyn()->tu.record_decl(v) != &null
     }
 
-    priv fn _free_may_apply(self,
-                            f:       *FunctionDecl,
-                            recv_ty: unsafe *Type,
-                            other:   unsafe *Type) -> bool {
+    priv fn _free_may_apply(self, f: *FunctionDecl, recv_ty: *Type?, other: *Type?) -> bool {
         if f->is_variadic || f->generic_params.size() > 0 {
             return true
         }
@@ -813,16 +813,16 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
-    priv fn _operand_fits(self, p: *ParamDecl?, t: unsafe *Type) -> bool {
-        if p == &null || p->type_ == &null || p->type_->canonical == &null {
+    priv fn _operand_fits(self, p: *ParamDecl?, t: *Type?) -> bool {
+        if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return true
         }
 
-        if t == &null || p->type_->is_dependent() {
+        if t == &null || unwrap!(p->type_)->is_dependent() {
             return true
         }
 
-        var unsafe *pt = canon_unqual(p->type_->canonical)
+        var *pt? = canon_unqual(unwrap!(p->type_)->canonical)
         return self.dyn()->conv.implicit(
             canon_unqual(self.dyn()->tu.as_value(t)),
             pt,
@@ -887,14 +887,14 @@ pub class <T: type> OperatorTyping {
                        k0:           TokenKind,
                        k1:           TokenKind,
                        recv:         *Expr,
-                       recv_ty:      unsafe *Type,
-                       other:        unsafe *Type,
+                       recv_ty:      *Type?,
+                       other:        *Type?,
                        const args:   [*Expr],
                        want_postfix: i32,
                        const label:  string,
                        found:        *bool,
                        viable_only:  bool = false,
-                       copy_recv:    bool = false) -> unsafe *Type {
+                       copy_recv:    bool = false) -> *Type? {
         *found = false
         if recv_ty == &null {
             return &null
@@ -918,7 +918,7 @@ pub class <T: type> OperatorTyping {
         // to the converted operand.
         // A fixed array declares no operator: its slice view's applies,
         // to the view built over it (Compiler/Spec/MemberLookup.md#fixed-arrays).
-        var view: unsafe *Type = &null
+        var view: *Type? = null
         if cands.size() == 0 && frees.size() == 0 && !copy_recv {
             view = self._operand_array_view(n, k0, recv)
             if view != &null && !self.dyn()->ml.lookup(view, name, unsafe &cands) {
@@ -955,7 +955,7 @@ pub class <T: type> OperatorTyping {
         // `copy_recv`: the operator runs on a COPY of the receiver (a
         // derived `a + b` is `copy a, += b`), a fresh mutable value whatever
         // `a`'s own cv: a `const a: string` still adds.
-        var unsafe *rcv = self._receiver_of(recv)
+        var *rcv? = self._receiver_of(recv)
         if copy_recv && rcv != &null {
             rcv = canon_unqual(rcv)
         }
@@ -1036,11 +1036,11 @@ pub class <T: type> OperatorTyping {
             &r,
         )
 
-        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(unsafe (n as *Expr), r.decl, r.via_free, r.instance)
         if view != &null {
             // The view of the operand, for ImplicitConvLowering to write.
-            self.dyn()->sc->array_view_operands[recv as usize as u64] = view
+            self.dyn()->sc->array_view_operands[recv as usize as u64] = unwrap!(view)
             self.dyn()->sc->conversion_hops += 1
         }
 
@@ -1050,7 +1050,7 @@ pub class <T: type> OperatorTyping {
             var key                  = recv as usize as u64
             var conv: *FunctionDecl? = hop.conv
             self.dyn()->sc->implicit_convs[key]        = unwrap!(conv)
-            self.dyn()->sc->implicit_conv_targets[key] = hop.target
+            self.dyn()->sc->implicit_conv_targets[key] = unwrap!(hop.target)
             self.dyn()->sc->hop_operands.insert(key)
             self.dyn()->sc->conversion_hops += 1
         }
@@ -1062,7 +1062,7 @@ pub class <T: type> OperatorTyping {
     /// when `recv` is a fixed array and the receiver operand of the infix
     /// operator `n`: its left operand, or the right one of `in`. Null for
     /// any other operand or form.
-    priv fn _operand_array_view(self, n: *Expr, k0: TokenKind, recv: *Expr?) -> unsafe *Type {
+    priv fn _operand_array_view(self, n: *Expr, k0: TokenKind, recv: *Expr?) -> *Type? {
         var b: *BinaryOperatorExpr? = dyn_cast<BinaryOperatorExpr>(n)
         if b == &null || recv == &null {
             return &null
@@ -1073,8 +1073,8 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var unsafe *rv  = self._receiver_of(recv)
-        var unsafe *arr = dyn_cast<FixedArrayType>(canon_unqual(rv))
+        var *rv?  = self._receiver_of(recv)
+        var *arr? = dyn_cast_if_present<FixedArrayType>(canon_unqual(rv))
         if arr == &null || arr->is_incomplete || arr->extent_param != &null || arr->is_dependent() {
             return &null
         }
@@ -1101,8 +1101,8 @@ pub class <T: type> OperatorTyping {
             return none
         }
 
-        var unsafe *rv = self._receiver_of(recv)
-        if rv == &null || !isa<RecordType>(canon_unqual(rv)) {
+        var *rv? = self._receiver_of(recv)
+        if rv == &null || !isa_and_present<RecordType>(canon_unqual(rv)) {
             return none
         }
 
@@ -1147,7 +1147,7 @@ pub class <T: type> OperatorTyping {
     /// An ArgInfo for an operand X already typed: never re-shaped as an
     /// untyped literal. `2.0 ^^ 3` with an expected f32 typed the base f32,
     /// and ranking its SHAPE would deduce the lang item's B as f64.
-    priv fn _typed_arg(self, e: *Expr, t: unsafe *Type) -> ArgInfo {
+    priv fn _typed_arg(self, e: *Expr, t: *Type) -> ArgInfo {
         var a = self.dyn()->arg_info(e)
         a.lit       = LitKind::None
         a.ty        = t
@@ -1162,7 +1162,7 @@ pub class <T: type> OperatorTyping {
     /// nothing but the redundant-cast lint: an operand is not a slot that
     /// already takes the source, and there the cast is what picks the width
     /// the operator runs at (`(b as u16) << 8`). See _lint_widening.
-    fn cast_operand_expected(self, e: *Expr, t: unsafe *Type) -> unsafe *Type {
+    fn cast_operand_expected(self, e: *Expr, t: *Type?) -> *Type? {
         if isa_and_present<TypeCastExpr>(self.dyn()->tu.strip_parens(e)) {
             return &null
         }
@@ -1176,7 +1176,7 @@ pub class <T: type> OperatorTyping {
     /// types its left operand first and hands it `expected` unchanged, so the
     /// chain is typed bottom-up here instead, in the order the recursion would
     /// have: each node's own typing then finds its left operand done.
-    priv fn _prewarm_left_spine(self, n: *BinaryOperatorExpr, expected: unsafe *Type) {
+    priv fn _prewarm_left_spine(self, n: *BinaryOperatorExpr, expected: *Type?) {
         var spine: [*Expr]
         var *cur           = n->lhs
         while cur != &null && isa<BinaryOperatorExpr>(cur) && !self.dyn()->is_memoized(cur) {
@@ -1198,7 +1198,7 @@ pub class <T: type> OperatorTyping {
         }
     }
 
-    fn type_binary(self, n: *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_binary(self, n: *BinaryOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
 
         if self._is_arith(k) || self._is_bitwise(k) {
@@ -1219,8 +1219,8 @@ pub class <T: type> OperatorTyping {
             || k == TokenKind::OpExclaimEqual
             || k == TokenKind::KwNotEq {
             if isa<TypeOfExpr>(n->lhs) || isa<TypeOfExpr>(n->rhs) {
-                var lt = self.dyn()->denoted_type(n->lhs)
-                var rt = self.dyn()->denoted_type(n->rhs)
+                var lt: *Type? = self.dyn()->denoted_type(n->lhs)
+                var rt: *Type? = self.dyn()->denoted_type(n->rhs)
                 // Before propagate: a bare primitive operand is left "unknown"
                 // on purpose (N does not bind it), which is not this node's.
                 if lt != &null && rt != &null {
@@ -1245,7 +1245,7 @@ pub class <T: type> OperatorTyping {
             var nr: *NullLiteralExpr? = null_literal_of(n->rhs)
             if nl != &null != (nr != &null) {
                 var done = false
-                var unsafe *t = self._type_null_compare(
+                var *t? = self._type_null_compare(
                     n,
                     unwrap!(if (nl != &null) => (nl) else => nr),
                     if (nl != &null) => (n->rhs) else => n->lhs,
@@ -1297,10 +1297,10 @@ pub class <T: type> OperatorTyping {
         // `[1, 2] == a` is `a == [1, 2]`. Typing order only: the operands
         // stay where they are and are evaluated left to right as written.
         // Both sides context-typed keep their defaults (`1 + 2` is i32).
-        var l_lit              = self.dyn()->is_context_typed(n->lhs)
-        var r_lit              = self.dyn()->is_context_typed(n->rhs)
-        var lt:   unsafe *Type = &null
-        var rt:   unsafe *Type = &null
+        var l_lit        = self.dyn()->is_context_typed(n->lhs)
+        var r_lit        = self.dyn()->is_context_typed(n->rhs)
+        var lt:   *Type? = null
+        var rt:   *Type? = null
         // Where the operands unify, so either one's type is the other's to
         // take. `<=>` is a comparison like the four relationals.
         var numeric_ctx = self._is_arith(k)
@@ -1308,23 +1308,25 @@ pub class <T: type> OperatorTyping {
             || self._is_equality(k)
             || self._is_relational(k)
             || k == TokenKind::OpLessEqualGreater
-        var pass_down: unsafe *Type = if (self._is_arith(k) || self._is_bitwise(k)) => (expected)
-                                      else => &null
+        var pass_down: *Type? = if (self._is_arith(k) || self._is_bitwise(k)) => (expected)
+                                else => &null
         // A shift's result IS its left operand's type, so the left operand
         // takes the expected type (`var m: u8 = 1 << 3` is a u8 shift, as `^^`'s
         // base is); the count stays its own integer.
-        var lhs_down: unsafe *Type = if (self._is_shift(k)) => (expected) else => pass_down
+        var lhs_down: *Type? = if (self._is_shift(k)) => (expected) else => pass_down
 
         // The literal side takes the other side's VALUE type: a C++ element
         // read (`v[0] - 1` with `v[0]: u32&`) is a u32, and handed the
         // reference the literal stayed i32 and the pair did not unify.
         if l_lit && !r_lit {
-            rt = self.dyn()->type_of(
+            var next_rt: *Type? = self.dyn()->type_of(
                 n->rhs,
                 self.cast_operand_expected(n->rhs, pass_down),
             )
 
-            lt = self.dyn()->type_of(
+            rt = next_rt
+
+            var next_lt: *Type? = self.dyn()->type_of(
                 n->lhs,
                 self._context_left_down(
                     k,
@@ -1333,24 +1335,32 @@ pub class <T: type> OperatorTyping {
                     lhs_down,
                 ),
             )
+
+            lt = next_lt
         } else if r_lit && !l_lit {
-            lt = self.dyn()->type_of(
+            var next_lt: *Type? = self.dyn()->type_of(
                 n->lhs,
                 self.cast_operand_expected(n->lhs, lhs_down),
             )
 
-            rt = self.dyn()->type_of(
+            lt = next_lt
+
+            var next_rt: *Type? = self.dyn()->type_of(
                 n->rhs,
                 if (numeric_ctx) => (self._ref_value(lt))
                 else => self._coalesce_down(k, lt, pass_down),
             )
+
+            rt = next_rt
         } else {
-            lt = self.dyn()->type_of(
+            var next_lt: *Type? = self.dyn()->type_of(
                 n->lhs,
                 self.cast_operand_expected(n->lhs, lhs_down),
             )
 
-            rt = self.dyn()->type_of(
+            lt = next_lt
+
+            var next_rt: *Type? = self.dyn()->type_of(
                 n->rhs,
                 self.cast_operand_expected(
                     n->rhs,
@@ -1358,6 +1368,8 @@ pub class <T: type> OperatorTyping {
                     else => self._coalesce_down(k, lt, pass_down),
                 ),
             )
+
+            rt = next_rt
         }
 
         // `1 + P`: a type is no operand; both sides are reported.
@@ -1386,8 +1398,8 @@ pub class <T: type> OperatorTyping {
         // read, so neither narrowing nor the nullness error below applies,
         // as `x.m()` on an `extend T?` method reads none (MemberLookup.md).
         if self._reads_operands(k) && self.dyn()->tu.nullable_inner(lt) != &null {
-            var        claimed = false
-            var unsafe *own    = self._nullable_own_op(n, k, lt, rt, &claimed)
+            var claimed = false
+            var *own?   = self._nullable_own_op(n, k, lt, rt, &claimed)
 
             if claimed {
                 return own
@@ -1446,7 +1458,7 @@ pub class <T: type> OperatorTyping {
         // expand the template like any other body. Anything else defers.
         if k == TokenKind::OpQuestionQuestion
             && (self._is_dependent(lt) || self._is_dependent(rt)) {
-            var di = self.dyn()->tu.nullable_inner(lt)
+            var di: *Type? = self.dyn()->tu.nullable_inner(lt)
             if di != &null && canon_unqual(di) == canon_unqual(rt) {
                 return canon_unqual(rt)
             }
@@ -1466,8 +1478,8 @@ pub class <T: type> OperatorTyping {
         // D0): its `==` is whatever its bounds grant, so `===` takes the
         // ordinary path and asks them, and a T is never a pointer there.
         if k == TokenKind::OpEqualEqualEqual && (self._is_dependent(lt) || self._is_dependent(rt)) {
-            var li = self.dyn()->tu.strip_nullable(lt)
-            var ri = self.dyn()->tu.strip_nullable(rt)
+            var li: *Type? = self.dyn()->tu.strip_nullable(lt)
+            var ri: *Type? = self.dyn()->tu.strip_nullable(rt)
             if self.dyn()->tu.identity_derefs(lt, rt)
                 && self.dyn()->tu.pointee(li) != &null
                 && self.dyn()->tu.pointee(ri) != &null {
@@ -1475,8 +1487,8 @@ pub class <T: type> OperatorTyping {
                 ri = self.dyn()->tu.pointee(ri)
             }
 
-            if self.dyn()->tu.op_checked_head(li) != &null
-                || self.dyn()->tu.op_checked_head(ri) != &null {
+            if self.dyn()->tu.op_checked_head(unwrap!(li)) != &null
+                || self.dyn()->tu.op_checked_head(unwrap!(ri)) != &null {
                 return self._type_identity(n, lt, rt)
             }
 
@@ -1512,8 +1524,8 @@ pub class <T: type> OperatorTyping {
         // by sizeof T itself, so a generic body needs no instantiation to
         // type it. Any other shape falls through untouched.
         if self.dyn()->tu.pointee(lt) != &null && (self._is_arith(k) || self._is_relational(k)) {
-            var        claimed = false
-            var unsafe *pt     = self._type_pointer_op(n, k, lt, rt, &claimed)
+            var claimed = false
+            var *pt?    = self._type_pointer_op(n, k, lt, rt, &claimed)
 
             if claimed {
                 return pt
@@ -1530,7 +1542,7 @@ pub class <T: type> OperatorTyping {
             var in_found         = false
             var in_args: [*Expr]
             in_args.push(n->lhs)
-            var unsafe *in_t = self.resolve_user_op(
+            var *in_t? = self.resolve_user_op(
                 n,
                 TokenKind::KwIn,
                 TokenKind::TkUnknown,
@@ -1608,7 +1620,7 @@ pub class <T: type> OperatorTyping {
                 var dep_found         = false
                 var dep_args: [*Expr]
                 dep_args.push(n->rhs)
-                var unsafe *dep_t = self.resolve_user_op(
+                var *dep_t? = self.resolve_user_op(
                     n,
                     k,
                     TokenKind::TkUnknown,
@@ -1633,7 +1645,7 @@ pub class <T: type> OperatorTyping {
 
         // `??`
         if k == TokenKind::OpQuestionQuestion {
-            var inner = self.dyn()->tu.nullable_inner(lt)
+            var inner: *Type? = self.dyn()->tu.nullable_inner(lt)
             if inner == &null {
                 self.dyn()->warn(
                     n,
@@ -1699,7 +1711,7 @@ pub class <T: type> OperatorTyping {
             // A C++ enum operand: a non-viable ADL operator yields to the
             // built-in comparison below, as C++'s built-in candidates do.
             var cxx_enum = self._is_imported_enum(lt) || self._is_imported_enum(rt)
-            var unsafe *ut = self.resolve_user_op(
+            var *ut? = self.resolve_user_op(
                 n,
                 k,
                 TokenKind::TkUnknown,
@@ -1849,7 +1861,7 @@ pub class <T: type> OperatorTyping {
             // an ADT enum that declares none by its tags.
             if self._is_equality(k) {
                 if self._is_plain_record(lt) || self._is_plain_record(rt) {
-                    var unsafe *rec = if (self._is_plain_record(lt)) => (lt) else => rt
+                    var *rec = if (self._is_plain_record(lt)) => (lt) else => rt
                     self.dyn()->fail(
                         n,
                         DiagID::SC066E,
@@ -1932,7 +1944,7 @@ pub class <T: type> OperatorTyping {
             }
 
             if self.dyn()->tu.is_integer(lt) && self.dyn()->tu.is_integer(rt) {
-                var unsafe *u = self.unify_operands(lt, rt)
+                var *u? = self.unify_operands(lt, rt)
                 if u == &null {
                     self._unify_error(n, lt, rt)
                     return &null
@@ -1961,7 +1973,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            var unsafe *u = self.unify_operands(lt, rt)
+            var *u? = self.unify_operands(lt, rt)
             if u == &null {
                 self._unify_error(n, lt, rt)
                 return &null
@@ -1984,7 +1996,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            var unsafe *u = self.unify_operands(lt, rt)
+            var *u? = self.unify_operands(lt, rt)
             if u == &null {
                 self._unify_error(n, lt, rt)
                 return &null
@@ -1994,14 +2006,18 @@ pub class <T: type> OperatorTyping {
         }
 
         if k == TokenKind::OpLessEqualGreater {
-            var unsafe *u = self.unify_operands(lt, rt)
+            var *u? = self.unify_operands(lt, rt)
             if u == &null {
                 self._unify_error(n, lt, rt)
                 return &null
             }
 
             var a: [*Type]
-            var ord = self.dyn()->tu.lang_record(WellKnownType::Ordering, &a)
+            var ord: *Type? = self.dyn()->tu.lang_record(
+                WellKnownType::Ordering,
+                &a,
+            )
+
             if ord == &null {
                 self.dyn()->missing_lang_item(
                     n,
@@ -2034,8 +2050,8 @@ pub class <T: type> OperatorTyping {
     priv fn _context_left_down(self,
                                k:           TokenKind,
                                numeric_ctx: bool,
-                               rt:          unsafe *Type,
-                               d:           unsafe *Type) -> unsafe *Type {
+                               rt:          *Type?,
+                               d:           *Type?) -> *Type? {
         if numeric_ctx {
             return rt
         }
@@ -2058,7 +2074,7 @@ pub class <T: type> OperatorTyping {
     /// it joins (Compiler/Spec/Nullables.md#coalesce), so `f32? ?? 0.5` is `f32` and `u8? ?? 7`
     /// is `u8`, as `if x? => x else 7` would be. `d` for every other
     /// operator.
-    priv fn _coalesce_down(self, k: TokenKind, lt: unsafe *Type, d: unsafe *Type) -> unsafe *Type {
+    priv fn _coalesce_down(self, k: TokenKind, lt: *Type?, d: *Type?) -> *Type? {
         if k == TokenKind::OpEqualEqualEqual {
             return self._identity_down(lt, d)
         }
@@ -2067,7 +2083,10 @@ pub class <T: type> OperatorTyping {
             return d
         }
 
-        var inner = self.dyn()->tu.nullable_inner(self.dyn()->tu.as_value(lt))
+        var inner: *Type? = self.dyn()->tu.nullable_inner(
+            self.dyn()->tu.as_value(lt),
+        )
+
         if inner == &null || inner->is_dependent() {
             return d
         }
@@ -2079,12 +2098,12 @@ pub class <T: type> OperatorTyping {
     /// other side holds (`u8? === 7` compares two `u8`), the pointee when
     /// that is a nullable pointer (Compiler/Spec/Nullables.md#identity). `d` when `other` is
     /// not nullable.
-    priv fn _identity_down(self, other: unsafe *Type, d: unsafe *Type) -> unsafe *Type {
+    priv fn _identity_down(self, other: *Type?, d: *Type?) -> *Type? {
         if other == &null {
             return d
         }
 
-        var inner = self.dyn()->tu.nullable_inner(
+        var inner: *Type? = self.dyn()->tu.nullable_inner(
             self.dyn()->tu.as_value(other),
         )
 
@@ -2092,7 +2111,7 @@ pub class <T: type> OperatorTyping {
             return d
         }
 
-        var p = self.dyn()->tu.pointee(inner)
+        var p: *Type? = self.dyn()->tu.pointee(inner)
         if p != &null { // a literal is no pointer: the operands do not unify either way.
             return d
         }
@@ -2111,11 +2130,11 @@ pub class <T: type> OperatorTyping {
     priv fn _nullable_own_op(self,
                              n:       *BinaryOperatorExpr,
                              k:       TokenKind,
-                             lt:      unsafe *Type,
-                             rt:      unsafe *Type,
-                             claimed: *bool) -> unsafe *Type {
+                             lt:      *Type,
+                             rt:      *Type,
+                             claimed: *bool) -> *Type? {
         *claimed = false
-        var unsafe *vc = canon_unqual(lt)
+        var *vc? = canon_unqual(lt)
         if vc == &null || (!isa<NullableType>(vc)) || vc->is_dependent() {
             return &null
         }
@@ -2135,9 +2154,9 @@ pub class <T: type> OperatorTyping {
         }
 
         *claimed = true
-        var unsafe *inner          = cast<NullableType>(vc)->inner
-        var        theirs: [*Decl]
-        var        tfrees: [*Decl]
+        var *inner          = cast<NullableType>(vc)->inner
+        var theirs: [*Decl]
+        var tfrees: [*Decl]
         var builtin = inner != &null && self.dyn()->tu.kind_of(inner) != BuiltinKind::COUNT
         // T "has" the operator when it declares it or one type_binary
         // derives it from: `<` from `op <=>`, `+` from `op +=`.
@@ -2183,7 +2202,7 @@ pub class <T: type> OperatorTyping {
 
         var args: [ArgInfo]
         args.push(self.dyn()->arg_info(n->rhs))
-        var unsafe *rcv = self._receiver_of(n->lhs)
+        var *rcv? = self._receiver_of(n->lhs)
         var r: OvlResult = self.dyn()->ovl.resolve(
             &own,
             &args,
@@ -2204,7 +2223,7 @@ pub class <T: type> OperatorTyping {
         }
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
-        var rt_out = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        var rt_out: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(
             unsafe ((n as unsafe *Expr) as *Expr),
             r.decl,
@@ -2227,8 +2246,8 @@ pub class <T: type> OperatorTyping {
         var *x? = dyn_cast_if_present<ExtensionDecl>(unwrap!(d->semantic_dc)->owner_decl())
         return x != &null
             && x->target != &null
-            && x->target->canonical != &null
-            && isa<NullableType>(canon_unqual(x->target->canonical))
+            && unwrap!(x->target)->canonical != &null
+            && isa_and_present<NullableType>(canon_unqual(unwrap!(x->target)->canonical))
     }
 
     /// The operators whose operands are read as values: everything but
@@ -2288,7 +2307,7 @@ pub class <T: type> OperatorTyping {
     /// under a nullable: `Pt?` is no ADT here.
     /// Anything named `op ==` or `op <=>` applies to `t`: the user
     /// operators an ADT's `==` would bind before its tag compare.
-    priv fn _declares_eq(self, t: unsafe *Type) -> bool {
+    priv fn _declares_eq(self, t: *Type) -> bool {
         var c: [*Decl]
         var f: [*Decl]
         self._gather(
@@ -2315,7 +2334,7 @@ pub class <T: type> OperatorTyping {
         return c.size() > 0 || f.size() > 0
     }
 
-    priv fn _adt_of(self, t: unsafe *Type) -> *EnumDecl? {
+    priv fn _adt_of(self, t: *Type) -> *EnumDecl? {
         var d = self.dyn()->tu.record_decl(t)
         if d == &null {
             return &null
@@ -2333,9 +2352,9 @@ pub class <T: type> OperatorTyping {
     /// same kind (safe or raw) and the same pointee. What C++ takes for
     /// `<` and `-` on pointers (the composite pointer type), so `*const T`
     /// orders against `*T`; a safe pointer never meets a raw one silently.
-    priv fn _same_pointer(self, a: unsafe *Type, b: unsafe *Type) -> bool {
-        var pa = self.dyn()->tu.pointee(a)
-        var pb = self.dyn()->tu.pointee(b)
+    priv fn _same_pointer(self, a: *Type, b: *Type) -> bool {
+        var pa: *Type? = self.dyn()->tu.pointee(a)
+        var pb: *Type? = self.dyn()->tu.pointee(b)
         if pa == &null || pb == &null {
             return false
         }
@@ -2363,9 +2382,9 @@ pub class <T: type> OperatorTyping {
     priv fn _type_pointer_op(self,
                              n:       *BinaryOperatorExpr,
                              k:       TokenKind,
-                             lt:      unsafe *Type,
-                             rt:      unsafe *Type,
-                             claimed: *bool) -> unsafe *Type {
+                             lt:      *Type,
+                             rt:      *Type,
+                             claimed: *bool) -> *Type? {
         var plus_minus = k == TokenKind::OpPlus || k == TokenKind::OpMinus
         var r_ptr      = self.dyn()->tu.pointee(rt) != &null
         if plus_minus && self.dyn()->tu.is_integer(rt) {
@@ -2428,7 +2447,7 @@ pub class <T: type> OperatorTyping {
 
     /// Every `op k` found for `lt` and `rt` is a member the record
     /// declares itself: none is free and none is an extension's.
-    priv fn _record_declares_op(self, k: TokenKind, lt: unsafe *Type, rt: unsafe *Type) -> bool {
+    priv fn _record_declares_op(self, k: TokenKind, lt: *Type, rt: *Type) -> bool {
         var cands: [*Decl]
         var frees: [*Decl]
         self._gather(
@@ -2454,8 +2473,8 @@ pub class <T: type> OperatorTyping {
     }
 
     /// `t`, or its referee when it is a C++ reference.
-    priv fn _ref_value(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = canon_unqual(t)
+    priv fn _ref_value(self, t: *Type?) -> *Type? {
+        var *c? = canon_unqual(t)
         if c != &null && (isa<CXXLValueRefType>(c) || isa<CXXRValueRefType>(c)) {
             return self.dyn()->tu.as_value(c)
         }
@@ -2463,7 +2482,7 @@ pub class <T: type> OperatorTyping {
         return t
     }
 
-    priv fn _unify_error(self, n: *Expr, lt: unsafe *Type, rt: unsafe *Type) {
+    priv fn _unify_error(self, n: *Expr, lt: *Type?, rt: *Type?) {
         // Two concrete types that do not unify fail in every instance: in a
         // generic `eval if typeof T == U` branch (typed once, diagnostics
         // dropped) the error still has to surface, or the poisoned node
@@ -2518,12 +2537,9 @@ pub class <T: type> OperatorTyping {
     /// builds the `a == b` of the expansion after typing, and OperatorLowering
     /// can only lower a `==` whose operator typing chose. Nothing after
     /// typing can bind a user `op ==`.
-    priv fn _type_identity(self,
-                           n:  *BinaryOperatorExpr,
-                           lt: unsafe *Type,
-                           rt: unsafe *Type) -> unsafe *Type {
-        var ln = self.dyn()->tu.nullable_inner(lt)
-        var rn = self.dyn()->tu.nullable_inner(rt)
+    priv fn _type_identity(self, n: *BinaryOperatorExpr, lt: *Type, rt: *Type) -> *Type? {
+        var ln: *Type? = self.dyn()->tu.nullable_inner(lt)
+        var rn: *Type? = self.dyn()->tu.nullable_inner(rt)
         if ln == &null && rn == &null {
             self.dyn()->sc->diag->report(
                 DiagID::SC034E,
@@ -2537,17 +2553,17 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var li = self.dyn()->tu.strip_nullable(lt)
-        var ri = self.dyn()->tu.strip_nullable(rt)
+        var li: *Type? = self.dyn()->tu.strip_nullable(lt)
+        var ri: *Type? = self.dyn()->tu.strip_nullable(rt)
         if self.dyn()->tu.identity_derefs(lt, rt) {
-            var lp = self.dyn()->tu.pointee(li)
-            var rp = self.dyn()->tu.pointee(ri)
+            var lp: *Type? = self.dyn()->tu.pointee(li)
+            var rp: *Type? = self.dyn()->tu.pointee(ri)
             if lp == &null || rp == &null {
                 self._identity_not_pointers(n, lt, rt)
                 return &null
             }
 
-            if (self.dyn()->tu.is_unsafe_ptr(li) || self.dyn()->tu.is_unsafe_ptr(ri))
+            if (self.dyn()->tu.is_unsafe_ptr(unwrap!(li)) || self.dyn()->tu.is_unsafe_ptr(unwrap!(ri)))
                 && !self.dyn()->in_unsafe() {
                 self.dyn()->sc->diag->report(
                     DiagID::SC263E,
@@ -2565,7 +2581,7 @@ pub class <T: type> OperatorTyping {
             ri = rp
         }
 
-        if self._identity_eq(n, canon_unqual(li), canon_unqual(ri)) {
+        if self._identity_eq(n, unwrap!(canon_unqual(li)), unwrap!(canon_unqual(ri))) {
             return self.dyn()->tu.builtin(BuiltinKind::Bool)
         }
 
@@ -2574,10 +2590,7 @@ pub class <T: type> OperatorTyping {
 
     /// SC033E for `===` through a nullable pointer whose other side is no
     /// pointer: the pointees are what it compares (Compiler/Spec/Nullables.md#identity).
-    priv fn _identity_not_pointers(self,
-                                   n:  *BinaryOperatorExpr,
-                                   lt: unsafe *Type,
-                                   rt: unsafe *Type) {
+    priv fn _identity_not_pointers(self, n: *BinaryOperatorExpr, lt: *Type, rt: *Type) {
         self.dyn()->fail(
             n,
             DiagID::SC033E,
@@ -2589,7 +2602,7 @@ pub class <T: type> OperatorTyping {
     /// both sides hold a value. The fix-it writes the null test it meant,
     /// `!x?`, when `x` is a name or a field path (anything else would need
     /// parentheses the fix-it cannot judge).
-    priv fn _identity_null(self, n: *BinaryOperatorExpr, null_left: bool) -> unsafe *Type {
+    priv fn _identity_null(self, n: *BinaryOperatorExpr, null_left: bool) -> *Type? {
         var *other = if (null_left) => (n->rhs) else => n->lhs
         if null_literal_of(other) == &null {
             self.dyn()->type_of(other, &null)
@@ -2622,7 +2635,7 @@ pub class <T: type> OperatorTyping {
     /// the same answers `a == b` gets on two values (a user `op ==`, one
     /// derived from `op <=>`, an ADT's tag compare, builtin equality),
     /// recorded on `n`. False after reporting an error.
-    priv fn _identity_eq(self, n: *BinaryOperatorExpr, li: unsafe *Type, ri: unsafe *Type) -> bool {
+    priv fn _identity_eq(self, n: *BinaryOperatorExpr, li: *Type, ri: *Type) -> bool {
         var lb = self.dyn()->tu.kind_of(li) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(ri) != BuiltinKind::COUNT
         if lb && rb {
@@ -2640,7 +2653,7 @@ pub class <T: type> OperatorTyping {
         }
 
         var found = false
-        var unsafe *ut = self._identity_op(
+        var *ut? = self._identity_op(
             n,
             TokenKind::OpEqualEqual,
             li,
@@ -2689,7 +2702,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if self._is_plain_record(li) || self._is_plain_record(ri) {
-            var unsafe *rec = if (self._is_plain_record(li)) => (li) else => ri
+            var *rec = if (self._is_plain_record(li)) => (li) else => ri
             self.dyn()->fail(
                 n,
                 DiagID::SC066E,
@@ -2706,8 +2719,8 @@ pub class <T: type> OperatorTyping {
 
         // A bounds-checked parameter's `==` is only ever its bounds' (D0),
         // and they were asked above: `T === T` unifying is no comparison.
-        var        gq: *Decl? = self.dyn()->tu.op_checked_head(li)
-        var unsafe *gt        = li
+        var gq: *Decl? = self.dyn()->tu.op_checked_head(li)
+        var *gt        = li
         if gq == &null {
             gq = self.dyn()->tu.op_checked_head(ri)
             gt = ri
@@ -2747,10 +2760,10 @@ pub class <T: type> OperatorTyping {
     priv fn _identity_op(self,
                          n:           *BinaryOperatorExpr,
                          k:           TokenKind,
-                         li:          unsafe *Type,
-                         ri:          unsafe *Type,
+                         li:          *Type,
+                         ri:          *Type,
                          const label: string,
-                         found:       *bool) -> unsafe *Type {
+                         found:       *bool) -> *Type? {
         *found = false
         var cands: [*Decl]
         var frees: [*Decl]
@@ -2798,7 +2811,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var rt = self.dyn()->call_result_type(unwrap!(r.decl), &r)
+        var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(n, r.decl, r.via_free, r.instance)
         return rt
     }
@@ -2806,14 +2819,11 @@ pub class <T: type> OperatorTyping {
     /// `x in xs`: containment. The RIGHT operand is the receiver: xs's
     /// `op in (self, x)`, or a free `op in (xs, x)`. The iteration form
     /// `op in (self)` shares the name and drops out on arity.
-    priv fn _type_contains(self,
-                           n:  *BinaryOperatorExpr,
-                           lt: unsafe *Type,
-                           rt: unsafe *Type) -> unsafe *Type {
+    priv fn _type_contains(self, n: *BinaryOperatorExpr, lt: *Type, rt: *Type) -> *Type? {
         var found         = false
         var args: [*Expr]
         args.push(n->lhs)
-        var unsafe *ut = self.resolve_user_op(
+        var *ut? = self.resolve_user_op(
             n,
             TokenKind::KwIn,
             TokenKind::TkUnknown,
@@ -2842,11 +2852,11 @@ pub class <T: type> OperatorTyping {
     /// `b ^^ e`. A record base goes through its `op ^^`; a primitive base is
     /// a call to the `pow` lang item, whose `B` deduces from the base and `E`
     /// from the exponent, so the result IS the base's type.
-    priv fn _type_pow(self, n: *BinaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
-        var lt = self.dyn()->type_of(n->lhs, expected)
-        var rt = self.dyn()->type_of(n->rhs, &null)
-        var tl = self.dyn()->reject_type_value(n->lhs)
-        var tr = self.dyn()->reject_type_value(n->rhs)
+    priv fn _type_pow(self, n: *BinaryOperatorExpr, expected: *Type?) -> *Type? {
+        var lt: *Type? = self.dyn()->type_of(n->lhs, expected)
+        var rt: *Type? = self.dyn()->type_of(n->rhs, &null)
+        var tl         = self.dyn()->reject_type_value(n->lhs)
+        var tr         = self.dyn()->reject_type_value(n->rhs)
         if tl || tr {
             self.dyn()->poison_only(n)
             return &null
@@ -2868,7 +2878,7 @@ pub class <T: type> OperatorTyping {
             var pfound         = false
             var pargs: [*Expr]
             pargs.push(n->rhs)
-            var put = self.resolve_user_op(
+            var *put? = self.resolve_user_op(
                 n,
                 TokenKind::OpCaretCaret,
                 TokenKind::TkUnknown,
@@ -2906,7 +2916,7 @@ pub class <T: type> OperatorTyping {
             var found         = false
             var args: [*Expr]
             args.push(n->rhs)
-            var ut = self.resolve_user_op(
+            var *ut? = self.resolve_user_op(
                 n,
                 TokenKind::OpCaretCaret,
                 TokenKind::TkUnknown,
@@ -2932,7 +2942,7 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        if !self.dyn()->tu.is_numeric(lt) {
+        if !self.dyn()->tu.is_numeric(unwrap!(lt)) {
             self.dyn()->fail(
                 n,
                 DiagID::SC067E,
@@ -2943,7 +2953,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if !self.dyn()->tu.is_integer(rt) {
-            if self.dyn()->tu.is_float(rt) {
+            if self.dyn()->tu.is_float(unwrap!(rt)) {
                 self.dyn()->fail(
                     n,
                     DiagID::SC067E,
@@ -2969,8 +2979,8 @@ pub class <T: type> OperatorTyping {
         var cands: [*Decl]
         cands.push(unwrap!(d))
         var fargs: [ArgInfo]
-        fargs.push(self._typed_arg(n->lhs, lt))
-        fargs.push(self._typed_arg(n->rhs, rt))
+        fargs.push(self._typed_arg(n->lhs, unwrap!(lt)))
+        fargs.push(self._typed_arg(n->rhs, unwrap!(rt)))
         var r: OvlResult = self.dyn()->ovl.resolve(
             &cands,
             &fargs,
@@ -3009,22 +3019,22 @@ pub class <T: type> OperatorTyping {
     /// after it. An lvalue when `x` is a place, so `unwrap!(x).v = 1`
     /// writes `x`'s payload. Not a panic site. A dependent `T?` answers
     /// `T` now; any other dependent operand defers.
-    fn type_unwrap(self, n: *UnwrapExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_unwrap(self, n: *UnwrapExpr, expected: *Type?) -> *Type? {
         if n->operand == &null {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        var want: unsafe *Type = if (expected != &null
-                                     && self.dyn()->tu.nullable_inner(expected) == &null
-                                     && !self.dyn()->tu.is_builtin(
-                                         expected,
-                                         BuiltinKind::Void,
-                                     )) => (self.dyn()->sc->types->nullable(
-                                     canon_unqual(expected),
-                                 ))
-                                 else => &null
-        var ot = self.dyn()->type_of(n->operand, want)
+        var want: *Type? = if (expected != &null
+                               && self.dyn()->tu.nullable_inner(expected) == &null
+                               && !self.dyn()->tu.is_builtin(
+                                   expected,
+                                   BuiltinKind::Void,
+                               )) => (self.dyn()->sc->types->nullable(
+                               canon_unqual(expected),
+                           ))
+                           else => &null
+        var ot: *Type? = self.dyn()->type_of(n->operand, want)
         if self.dyn()->propagate(n, n->operand) {
             return &null
         }
@@ -3034,14 +3044,16 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var inner = self.dyn()->flow.narrowed_type(ot)
+        var inner: *Type? = self.dyn()->flow.narrowed_type(ot)
         if inner == &null {
-            if self._is_dependent(ot) && self.dyn()->tu.checked_head(ot) == &null {
+            if self._is_dependent(ot) && self.dyn()->tu.checked_head(unwrap!(ot)) == &null {
                 self.dyn()->mark_unknown(n)
                 return &null
             }
 
-            self._not_nullable_unwrap(n, self.dyn()->tu.as_value(ot))
+            var ov: *Type? = self.dyn()->tu.as_value(ot)
+
+            self._not_nullable_unwrap(n, unwrap!(ov))
             return &null
         }
 
@@ -3095,7 +3107,7 @@ pub class <T: type> OperatorTyping {
     }
 
     /// `expected` is `*const T` (either kind): `&x[i]` there is a read.
-    priv fn _wants_const_pointer(self, expected: unsafe *Type) -> bool {
+    priv fn _wants_const_pointer(self, expected: *Type?) -> bool {
         if expected == &null {
             return false
         }
@@ -3104,14 +3116,14 @@ pub class <T: type> OperatorTyping {
         return p != &null && self.dyn()->tu.has_const(p)
     }
 
-    fn type_unary(self, n: *UnaryOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_unary(self, n: *UnaryOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
 
         // `-literal` folds the sign into the fit check.
         if n->is_prefix() && k == TokenKind::OpMinus {
             var inner: *Expr? = self.dyn()->tu.strip_parens(n->operand)
             if inner != &null && isa_and_present<IntegerLiteralExpr>(inner) {
-                var t = self.dyn()->type_int_literal(
+                var t: *Type? = self.dyn()->type_int_literal(
                     cast_present<IntegerLiteralExpr>(inner),
                     expected,
                     true,
@@ -3149,7 +3161,7 @@ pub class <T: type> OperatorTyping {
             self.dyn()->mark_subscript_use(n->operand, SUB_SOFT)
         }
 
-        var ot = self.dyn()->type_of(
+        var ot: *Type? = self.dyn()->type_of(
             n->operand,
             self.cast_operand_expected(
                 n->operand,
@@ -3178,11 +3190,11 @@ pub class <T: type> OperatorTyping {
         // `&` keeps the lvalue's cv, though: as_value drops it, and taking the
         // address of a `const i32` must give `*const i32`, not a `*i32` that
         // launders the qualifier away.
-        var place = ot
-        if isa<CXXLValueRefType>(place) {
-            place = cast<CXXLValueRefType>(place)->referee
-        } else if isa<CXXRValueRefType>(place) {
-            place = cast<CXXRValueRefType>(place)->referee
+        var *place? = ot
+        if isa_and_present<CXXLValueRefType>(place) {
+            place = cast_present<CXXLValueRefType>(place)->referee
+        } else if isa_and_present<CXXRValueRefType>(place) {
+            place = cast_present<CXXRValueRefType>(place)->referee
         }
 
         ot = self.dyn()->tu.as_value(ot)
@@ -3213,10 +3225,10 @@ pub class <T: type> OperatorTyping {
             }
 
             place = nt
-            if isa<CXXLValueRefType>(place) {
-                place = cast<CXXLValueRefType>(place)->referee
-            } else if isa<CXXRValueRefType>(place) {
-                place = cast<CXXRValueRefType>(place)->referee
+            if isa_and_present<CXXLValueRefType>(place) {
+                place = cast_present<CXXLValueRefType>(place)->referee
+            } else if isa_and_present<CXXRValueRefType>(place) {
+                place = cast_present<CXXRValueRefType>(place)->referee
             }
 
             ot = self.dyn()->tu.as_value(nt)
@@ -3235,7 +3247,7 @@ pub class <T: type> OperatorTyping {
 
             var found         = false
             var args: [*Expr]
-            var ut = self.resolve_user_op(
+            var *ut? = self.resolve_user_op(
                 n,
                 k,
                 TokenKind::TkUnknown,
@@ -3261,10 +3273,10 @@ pub class <T: type> OperatorTyping {
         // misleading overload failure.
         if k == TokenKind::OpStar
             && self.dyn()->tu.pointee(ot) == &null
-            && self._is_imported_record(ot) {
+            && self._is_imported_record(unwrap!(ot)) {
             var found         = false
             var args: [*Expr]
-            var ut = self.resolve_user_op(
+            var *ut? = self.resolve_user_op(
                 n,
                 k,
                 TokenKind::TkUnknown,
@@ -3296,7 +3308,7 @@ pub class <T: type> OperatorTyping {
             && k != TokenKind::OpEllipsis {
             var sym = self.dyn()->sc->ctx->get_spelling(n->op_token)
             if k == TokenKind::OpExclaim || k == TokenKind::KwNot {
-                return self._unary_bool(n, ot)
+                return self._unary_bool(n, unwrap!(ot))
             }
 
             var pname = self.dyn()->tu.head_spelling(ot)
@@ -3322,11 +3334,11 @@ pub class <T: type> OperatorTyping {
 
         match k {
             case TokenKind::OpExclaim {
-                return self._unary_bool(n, ot)
+                return self._unary_bool(n, unwrap!(ot))
             } case TokenKind::KwNot {
-                return self._unary_bool(n, ot)
+                return self._unary_bool(n, unwrap!(ot))
             } case TokenKind::OpMinus {
-                if self.dyn()->tu.is_float(ot) || self.dyn()->tu.is_signed_int(ot) {
+                if self.dyn()->tu.is_float(unwrap!(ot)) || self.dyn()->tu.is_signed_int(ot) {
                     return canon_unqual(ot)
                 }
 
@@ -3338,7 +3350,7 @@ pub class <T: type> OperatorTyping {
 
                 return &null
             } case TokenKind::OpPlus {
-                if self.dyn()->tu.is_numeric(ot) {
+                if self.dyn()->tu.is_numeric(unwrap!(ot)) {
                     return canon_unqual(ot)
                 }
 
@@ -3350,9 +3362,9 @@ pub class <T: type> OperatorTyping {
 
                 return &null
             } case TokenKind::OpTilde {
-                return self._unary_bits(n, ot)
+                return self._unary_bits(n, unwrap!(ot))
             } case TokenKind::KwCompl {
-                return self._unary_bits(n, ot)
+                return self._unary_bits(n, unwrap!(ot))
             } case TokenKind::OpAmp {
                 if !self.dyn()->is_lvalue(n->operand) {
                     self.dyn()->fail(
@@ -3379,7 +3391,7 @@ pub class <T: type> OperatorTyping {
                 return self.dyn()->sc->types->pointer(place, false)
             } case TokenKind::OpStar {
                 self.dyn()->flow.consumed(n->operand) // `*p` reads or writes where p points; no escape.
-                var p = self.dyn()->tu.pointee(ot)
+                var p: *Type? = self.dyn()->tu.pointee(ot)
                 if p == &null {
                     if self.dyn()->tu.nullable_inner(ot) != &null {
                         self.dyn()->fail(
@@ -3420,16 +3432,16 @@ pub class <T: type> OperatorTyping {
 
                 return p
             } case TokenKind::OpPlusPlus {
-                return self._incdec(n, ot)
+                return self._incdec(n, unwrap!(ot))
             } case TokenKind::OpMinusMinus {
-                return self._incdec(n, ot)
+                return self._incdec(n, unwrap!(ot))
             } case TokenKind::OpEllipsis {
                 // postfix `x...`: a pack expansion in expression position.
                 self.dyn()->mark_unknown(n)
                 return &null
             } case TokenKind::OpQuestion {
                 if n->is_postfix() {
-                    self._not_nullable_test(n, ot)
+                    self._not_nullable_test(n, unwrap!(ot))
                     return &null
                 }
 
@@ -3468,9 +3480,9 @@ pub class <T: type> OperatorTyping {
                                n:     *BinaryOperatorExpr,
                                lit:   *NullLiteralExpr,
                                other: *Expr,
-                               done:  *bool) -> unsafe *Type {
+                               done:  *bool) -> *Type? {
         *done = true
-        var ot = self.dyn()->type_of(other, &null)
+        var ot: *Type? = self.dyn()->type_of(other, &null)
         if self.dyn()->propagate(n, other) {
             return &null
         }
@@ -3479,9 +3491,9 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var ov = self.dyn()->tu.as_value(ot)
+        var ov: *Type? = self.dyn()->tu.as_value(ot)
         if self.dyn()->tu.nullable_inner(ov) != &null {
-            var lt = self.dyn()->type_of(lit, canon_unqual(ov))
+            var lt: *Type? = self.dyn()->type_of(lit, canon_unqual(ov))
             if self.dyn()->propagate(n, lit) || lt == &null {
                 return &null
             }
@@ -3492,7 +3504,7 @@ pub class <T: type> OperatorTyping {
         // A bounds-checked parameter is never null whatever it is
         // instantiated with (D0: the body sees a T, and only a `T?` can be
         // null), so it gets the non-nullable error below.
-        if self._is_dependent(ov) && self.dyn()->tu.checked_head(ov) == &null {
+        if self._is_dependent(ov) && self.dyn()->tu.checked_head(unwrap!(ov)) == &null {
             self.dyn()->mark_unknown(n)
             return &null
         }
@@ -3513,7 +3525,7 @@ pub class <T: type> OperatorTyping {
         // A raw pointer CAN be null, but its null is the pointer `&null`
         // (nullables.md, Pointers and nullability), and that comparison is
         // a real one: same mistake, different wording and an exact fix.
-        if self.dyn()->tu.is_unsafe_ptr(ov) {
+        if self.dyn()->tu.is_unsafe_ptr(unwrap!(ov)) {
             var r = self.dyn()->sc->diag->report(
                 DiagID::SC261E,
                 n->range.start,
@@ -3585,7 +3597,7 @@ pub class <T: type> OperatorTyping {
         n->poison()
     }
 
-    priv fn _unary_bool(self, n: *UnaryOperatorExpr, ot: unsafe *Type) -> unsafe *Type {
+    priv fn _unary_bool(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
         if self.dyn()->tu.is_bool(ot) {
             return canon_unqual(ot)
         }
@@ -3599,7 +3611,7 @@ pub class <T: type> OperatorTyping {
         return &null
     }
 
-    priv fn _unary_bits(self, n: *UnaryOperatorExpr, ot: unsafe *Type) -> unsafe *Type {
+    priv fn _unary_bits(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
         if self.dyn()->tu.is_integer(ot) || self.dyn()->tu.is_builtin(ot, BuiltinKind::Byte) {
             return canon_unqual(ot)
         }
@@ -3613,13 +3625,13 @@ pub class <T: type> OperatorTyping {
         return &null
     }
 
-    priv fn _incdec(self, n: *UnaryOperatorExpr, ot: unsafe *Type) -> unsafe *Type {
+    priv fn _incdec(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
         // `++p` / `--p` on a pointer of either kind is `p += 1` / `p -= 1`,
         // and takes that rule as it is: a void pointee has no unit
         // to move by. A safe pointer is allowed: staying in its allocation
         // is Tether's to prove, as for `p + 1`. C++'s own `++` on the
         // pointer: no pointer type has a wrap form.
-        var pp = self.dyn()->tu.pointee(ot)
+        var pp: *Type? = self.dyn()->tu.pointee(ot)
         if pp != &null {
             if self.dyn()->tu.is_void(pp) {
                 self.dyn()->fail(
@@ -3907,9 +3919,9 @@ pub class <T: type> OperatorTyping {
         var by_decl = (vd != &null && vd->is_const()) || (pd != &null && pd->is_const)
         var by_type = false
         if (!by_decl) && x->type_ != &null {
-            var unsafe *t = x->type_
-            if isa<CXXLValueRefType>(t) {
-                t = cast<CXXLValueRefType>(t)->referee
+            var t: *Type? = x->type_
+            if isa_and_present<CXXLValueRefType>(t) {
+                t = cast<CXXLValueRefType>(unwrap!(t))->referee
             }
 
             by_type = canon_has_const(t)
@@ -4071,7 +4083,7 @@ pub class <T: type> OperatorTyping {
     }
 
     /// `d`'s type as written, or null: what a fix-it on its slot edits.
-    priv fn _written_type_of(self, d: *Decl?) -> unsafe *Type {
+    priv fn _written_type_of(self, d: *Decl?) -> *Type? {
         if d == &null {
             return &null
         }
@@ -4094,7 +4106,7 @@ pub class <T: type> OperatorTyping {
         return &null
     }
 
-    fn type_assign(self, n: *AssignOperatorExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_assign(self, n: *AssignOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
         // The left side is written: a split subscript there takes its place
         // form, and so does the container of one it reaches.
@@ -4121,7 +4133,7 @@ pub class <T: type> OperatorTyping {
             self.dyn()->store_value = n->rhs
         }
 
-        var lt = self.dyn()->type_of(n->lhs, &null)
+        var lt: *Type? = self.dyn()->type_of(n->lhs, &null)
         self.dyn()->store_value = outer_value
         // The setter ran overload resolution over the index and the value:
         // the right side is typed and converted as its argument, and the
@@ -4201,8 +4213,8 @@ pub class <T: type> OperatorTyping {
         }
 
         if k == TokenKind::OpEqual {
-            var lc = canon_unqual(lt)
-            if lc != &null && isa<FixedArrayType>(lc) && !self._ctor_field_write(n) {
+            var *lc? = canon_unqual(lt)
+            if lc != &null && isa_and_present<FixedArrayType>(lc) && !self._ctor_field_write(n) {
                 self.dyn()->type_of(n->rhs, lt)
                 self.dyn()->fail(
                     n,
@@ -4254,7 +4266,7 @@ pub class <T: type> OperatorTyping {
         // operand only (§6).
         var base = OperatorFacts::compound_base(k)
         // A `byte` shift count is an integer of its own type, not a byte.
-        var count_hint = lt
+        var *count_hint? = lt
         if self._is_shift(base)
             && self.dyn()->tu.is_builtin(
                 self.dyn()->tu.as_value(lt),
@@ -4263,7 +4275,7 @@ pub class <T: type> OperatorTyping {
             count_hint = &null
         }
 
-        var rt = self.dyn()->type_of(n->rhs, count_hint)
+        var rt: *Type? = self.dyn()->type_of(n->rhs, count_hint)
         if rt == &null && self.dyn()->reject_type_value(n->rhs) {
             self.dyn()->poison_only(n)
             return &null
@@ -4329,7 +4341,7 @@ pub class <T: type> OperatorTyping {
         var l_rec = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var r_rec = self.dyn()->tu.kind_of(rt) == BuiltinKind::COUNT
         if l_rec || r_rec {
-            var t = self._type_compound(n, k, base, lt, rt)
+            var *t? = self._type_compound(n, k, base, unwrap!(lt), unwrap!(rt))
             if t != &null || n->is_poisoned() || n->is_instantiation_dependent() {
                 return t
             }
@@ -4378,7 +4390,7 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
         } else {
-            if !self.dyn()->tu.is_numeric(lt) || !self.dyn()->tu.is_numeric(rt) {
+            if !self.dyn()->tu.is_numeric(lt) || !self.dyn()->tu.is_numeric(unwrap!(rt)) {
                 self.dyn()->fail(
                     n,
                     DiagID::SC067E,
@@ -4408,10 +4420,7 @@ pub class <T: type> OperatorTyping {
     /// the left side is primitive, so the builtin checks report it.
     /// `a += b` on a bounds-checked parameter: granted by an `op +=`
     /// requirement, or derived from an `op +` one.
-    priv fn _compound_msg(self,
-                          n:    *AssignOperatorExpr,
-                          lt:   unsafe *Type,
-                          base: TokenKind) -> string {
+    priv fn _compound_msg(self, n: *AssignOperatorExpr, lt: *Type, base: TokenKind) -> string {
         var sym  = self.dyn()->sc->ctx->get_spelling(n->op_token)
         var bsym = token_kind_to_readable_string(base)
         return f"'{sym}' on '{self.dyn()->tu.head_spelling(lt)}' needs a bound that declares 'op {sym}' or 'op {bsym}'"
@@ -4421,8 +4430,8 @@ pub class <T: type> OperatorTyping {
                            n:    *AssignOperatorExpr,
                            k:    TokenKind,
                            base: TokenKind,
-                           lt:   unsafe *Type,
-                           rt:   unsafe *Type) -> unsafe *Type {
+                           lt:   *Type,
+                           rt:   *Type) -> *Type? {
         var l_rec   = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var foreign = l_rec && decl_is_imported(self.dyn()->tu.record_decl(lt))
 
@@ -4501,7 +4510,7 @@ pub class <T: type> OperatorTyping {
         var args: [*Expr]
         args.push(n->rhs)
         var rk = if (has_c) => (k) else => base
-        var unsafe *ut = self.resolve_user_op(
+        var *ut? = self.resolve_user_op(
             n,
             rk,
             TokenKind::TkUnknown,

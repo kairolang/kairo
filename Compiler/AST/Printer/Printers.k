@@ -35,11 +35,11 @@ import AST::Printer::PrintCore::{
 import std::io
 
 pub class TypePrinter {
-    static fn print(ty: unsafe *Type, ctx: *ASTContext) -> string {
+    static fn print(ty: *Type, ctx: *ASTContext) -> string {
         return TypePrinter::print(ty, ctx, PrintOptions::diag())
     }
 
-    pub static fn print(ty: unsafe *Type, ctx: *ASTContext, opts: PrintOptions) -> string {
+    pub static fn print(ty: *Type, ctx: *ASTContext, opts: PrintOptions) -> string {
         var d = AstDumper(ctx, opts)
         if opts.is_debug() {
             d.dump_type(ty, true)

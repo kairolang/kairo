@@ -95,6 +95,7 @@ import AST::Node::CanonicalNodes::{
     builtin_info,
     canon_quals,
     canon_unqual,
+    type_word,
 }
 import AST::Node::Casting::{
     cast,
@@ -166,10 +167,10 @@ pub class CanonicalTypeStore {
     /// tables) but pointless until a profile shows contention: each TU asks for
     /// each distinct shape ONCE and reads its own `canonical` slots after.
     priv var _mu:        kairo::std::SharedMutex
-    priv var _nullptr_t: unsafe *Type            = &null ///< see nullptr_t()
+    priv var _nullptr_t: *Type?                  = null ///< see nullptr_t()
 
     /// Indexed by BuiltinKind; COUNT slots, filled eagerly in init().
-    priv var _builtins: [unsafe *Type]
+    priv var _builtins: [*Type]
 
     /// bucket hash -> candidate nodes. One table for every uniqued kind: the
     /// hash already folds in the TypeKind, so cross-kind collisions are as rare
@@ -178,7 +179,7 @@ pub class CanonicalTypeStore {
     /// DenseMap's reserved ~0 / ~0-1. Buckets compare structurally, so the
     /// folded collision costs a comparison, never correctness. Bucket
     /// pointers from _bucket are used only before the _insert that follows.
-    priv var _table: llvm::DenseMap<u64, [unsafe *Type]>
+    priv var _table: llvm::DenseMap<u64, [*Type]>
 
     /// Interned `T?`s with no record yet (lowered still null). Every TU's
     /// NullableTypeLowering asks for the unlowered ones, and nullables()
@@ -191,7 +192,7 @@ pub class CanonicalTypeStore {
     /// nullables() drops the lowered ones as it goes. It lets nullables()
     /// visit only the buckets holding one instead of the whole table (the
     /// count above stays nonzero while any later TU's `T?` waits).
-    priv var _pending_nullables: [unsafe *NullableType]
+    priv var _pending_nullables: [*NullableType]
 
     /// Pointer width in bits, for usize/isize. Set by init(); 64 until then.
     priv var _ptr_bits: usize = 64
@@ -298,9 +299,9 @@ pub class CanonicalTypeStore {
             // A builtin is its own canonical. Uniform self-canonicality is what
             // lets every identity test read `->canonical` without a special
             // case for primitives.
-            var unsafe *ty = unsafe (bt as unsafe *Type)
-            ty->canonical = ty
-            self._builtins.push(ty)
+            var unsafe *ty = bt
+            ty->canonical = unsafe (ty as *BuiltinType?)
+            self._builtins.push(unsafe (ty as *BuiltinType))
         }
 
         self._ready = true
@@ -317,7 +318,7 @@ pub class CanonicalTypeStore {
     /// and quietly breaks identity, so TypeResolution resolves bottom-up and
     /// never calls these with a raw parse node.
 
-    pub fn builtin(self, b: BuiltinKind) -> unsafe *Type {
+    pub fn builtin(self, b: BuiltinKind) -> *Type? {
         var i = (b as u8 as usize)
         if i >= self._builtins.size() {
             return &null
@@ -329,7 +330,7 @@ pub class CanonicalTypeStore {
     /// The canonical nominal type for `decl` instantiated at `args`.
     /// `decl` MUST be the canonical redecl link (the definition where one
     /// exists). Passing a forward declaration forks the entity in two.
-    pub fn record(self, decl: *Decl?, args_in: unsafe *[unsafe *Type]) -> unsafe *Type {
+    pub fn record(self, decl: *Decl?, args_in: unsafe *[*Type]) -> *Type? {
         return self.record_in(decl, args_in, &null)
     }
 
@@ -338,16 +339,13 @@ pub class CanonicalTypeStore {
     /// `outer` is record(): the plain type, flagged InGenericOwner when
     /// `decl`'s owners are generic (it then names their current
     /// instantiation).
-    pub fn record_in(self,
-                     decl:    *Decl?,
-                     args_in: unsafe *[unsafe *Type],
-                     outer:   unsafe *Type) -> unsafe *Type {
+    pub fn record_in(self, decl: *Decl?, args_in: unsafe *[*Type], outer: *Type?) -> *Type? {
         if decl == &null {
             return &null
         }
 
-        var key: [unsafe *Type]
-        var unsafe *args = self.key_args(decl, args_in, unsafe &key)
+        var        key:  [*Type]
+        var unsafe *args         = self.key_args(decl, args_in, unsafe &key)
 
         var h = canon_hash_u64(0, (TypeKind::RecordType as u8))
         h = canon_hash_ptr(h, unsafe (decl as unsafe *void))
@@ -365,8 +363,8 @@ pub class CanonicalTypeStore {
             h = canon_hash_ptr(h, unsafe (outer as unsafe *void))
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_record(h, decl, args, n, outer)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._probe_record(h, decl, args, n, outer)
         if hit != &null {
             return hit
         }
@@ -380,21 +378,21 @@ pub class CanonicalTypeStore {
         rt->init_spans(unsafe &self._arena)
 
         if n > 0 {
-            var unsafe **buf = self._alloc_array<unsafe *Type>(n)
+            var unsafe **buf = self._alloc_array<*Type>(n)
             for var i: usize = 0; i < n; ++i {
                 buf[i] = (*args)[i]
             }
 
             rt->args.from_raw(buf, n)
         } else {
-            rt->args.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            rt->args.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         }
 
-        var unsafe *ty = unsafe (rt as unsafe *Type)
-        ty->canonical = ty
+        var unsafe *ty = rt
+        ty->canonical = unsafe (ty as *RecordType?)
         // A generic instance is exactly as dependent as its arguments.
         for var i: usize = 0; i < n; ++i {
-            self._absorb_flags(ty, (*args)[i])
+            self._absorb_flags(unsafe (ty as *RecordType), (*args)[i])
         }
 
         // An imported template over a member type of a generic Kairo owner
@@ -418,13 +416,13 @@ pub class CanonicalTypeStore {
         // owner's current instantiation carries the owner's parameters
         // implicitly.
         if outer != &null {
-            self._absorb_flags(ty, outer)
+            self._absorb_flags(unsafe (ty as *RecordType), outer)
         } else if decl_in_generic_owner(decl) {
             ty->type_flags.set(Type::TypeFlags::InGenericOwner)
         }
 
-        self._insert(h, ty)
-        return ty
+        self._insert(h, unsafe (ty as *RecordType))
+        return unsafe (ty as *RecordType)
     }
 
     /// The cv-qualified form of `inner`. `quals` is a QUAL_* bitset. Zero
@@ -433,7 +431,7 @@ pub class CanonicalTypeStore {
     /// bits and a QualifiedType never wraps a QualifiedType. Layout is the
     /// inner's: a qualifier changes what may be done with the object, not
     /// its bytes.
-    pub fn qualified(self, inner: unsafe *Type, quals: u8) -> unsafe *Type {
+    pub fn qualified(self, inner: *Type?, quals: u8) -> *Type? {
         if inner == &null {
             return &null
         }
@@ -442,8 +440,8 @@ pub class CanonicalTypeStore {
             return inner
         }
 
-        var unsafe *base = inner
-        var        q     = quals
+        var *base? = inner
+        var q      = quals
         if isa<QualifiedType>(inner) {
             q    = q | cast<QualifiedType>(inner)->quals
             base = cast<QualifiedType>(inner)->inner
@@ -456,11 +454,11 @@ pub class CanonicalTypeStore {
         }
 
         var h = canon_hash_u64(0, (TypeKind::QualifiedType as u8))
-        h = canon_hash_ptr(h, unsafe (base as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(base) as unsafe *void))
         h = canon_hash_u64(h, q)
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_qualified(h, base, q)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._probe_qualified(h, base, q)
         if hit != &null {
             return hit
         }
@@ -482,23 +480,23 @@ pub class CanonicalTypeStore {
             qt->add_volatile()
         }
 
-        var unsafe *ty = unsafe (qt as unsafe *Type)
-        ty->canonical  = ty
-        ty->size_bits  = base->size_bits
-        ty->align_bits = base->align_bits
-        self._absorb_flags(ty, base)
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = qt
+        ty->canonical = unsafe (ty as *QualifiedType?)
+        ty->size_bits  = unwrap!(base)->size_bits
+        ty->align_bits = unwrap!(base)->align_bits
+        self._absorb_flags(unsafe (ty as *QualifiedType), base)
+        self._insert(h, unsafe (ty as *QualifiedType))
+        return unsafe (ty as *QualifiedType)
     }
 
     /// `*T` and `unsafe *T` are two entities, not one type with a flag: the
     /// conversion lattice will not cross between them, so safety is part of
     /// the uniquing key.
-    pub fn pointer(self, pointee: unsafe *Type, is_unsafe: bool = false) -> unsafe *Type {
+    pub fn pointer(self, pointee: *Type?, is_unsafe: bool = false) -> *Type? {
         return self._unary(TypeKind::PointerType, pointee, is_unsafe)
     }
 
-    pub fn nullable(self, inner: unsafe *Type) -> unsafe *Type {
+    pub fn nullable(self, inner: *Type?) -> *Type? {
         return self._unary(TypeKind::NullableType, inner)
     }
 
@@ -513,11 +511,11 @@ pub class CanonicalTypeStore {
     /// `const T&` is cxx_lref(qualified(CONST, T)): the reference has no
     /// qualifiers of its own, the referee carries them, and the referee is
     /// the whole key.
-    pub fn cxx_lref(self, referee: unsafe *Type) -> unsafe *Type {
+    pub fn cxx_lref(self, referee: *Type?) -> *Type? {
         return self._unary(TypeKind::CXXLValueRefType, referee)
     }
 
-    pub fn cxx_rref(self, referee: unsafe *Type) -> unsafe *Type {
+    pub fn cxx_rref(self, referee: *Type?) -> *Type? {
         return self._unary(TypeKind::CXXRValueRefType, referee)
     }
 
@@ -525,7 +523,7 @@ pub class CanonicalTypeStore {
     /// has no canonical: TypeResolution marks that node instantiation-
     /// dependent and leaves it for the evaluator rather than inventing an
     /// identity that would collide `[T; N]` with `[T; M]`.
-    pub fn array(self, element: unsafe *Type, extent: u64) -> unsafe *Type {
+    pub fn array(self, element: *Type?, extent: u64) -> *Type? {
         if element == &null {
             return &null
         }
@@ -534,8 +532,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, unsafe (element as unsafe *void))
         h = canon_hash_u64(h, extent)
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_array(h, element, extent)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._probe_array(h, element, extent)
         if hit != &null {
             return hit
         }
@@ -554,11 +552,11 @@ pub class CanonicalTypeStore {
         // dumps can recover it without re-evaluating anything.
         at->size_bits = (extent as usize)
 
-        var unsafe *ty = unsafe (at as unsafe *Type)
-        ty->canonical = ty
-        self._absorb_flags(ty, element)
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = at
+        ty->canonical = unsafe (ty as *FixedArrayType?)
+        self._absorb_flags(unsafe (ty as *FixedArrayType), element)
+        self._insert(h, unsafe (ty as *FixedArrayType))
+        return unsafe (ty as *FixedArrayType)
     }
 
     /// C's array of unknown bound, `T[]`, as a foreign header has it (a
@@ -567,7 +565,7 @@ pub class CanonicalTypeStore {
     /// they are different C++ types, and a template argument spelled from
     /// the canonical has to say which: `unique_ptr<int[]>` is the array
     /// specialization, `unique_ptr<int[0]>` is not a valid one.
-    pub fn incomplete_array(self, element: unsafe *Type) -> unsafe *Type {
+    pub fn incomplete_array(self, element: *Type?) -> *Type? {
         if element == &null {
             return &null
         }
@@ -580,12 +578,12 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::FixedArrayType {
                     continue
                 }
 
-                var unsafe *a = cast<FixedArrayType>(c)
+                var *a = cast<FixedArrayType>(c)
                 if a->element == element && a->is_incomplete {
                     return c
                 }
@@ -603,17 +601,17 @@ pub class CanonicalTypeStore {
         at->init_spans(unsafe &self._arena)
         at->size_bits = 0
 
-        var unsafe *ty = unsafe (at as unsafe *Type)
-        ty->canonical = ty
-        self._absorb_flags(ty, element)
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = at
+        ty->canonical = unsafe (ty as *FixedArrayType?)
+        self._absorb_flags(unsafe (ty as *FixedArrayType), element)
+        self._insert(h, unsafe (ty as *FixedArrayType))
+        return unsafe (ty as *FixedArrayType)
     }
 
     /// `[T; N]` for a generic VALUE parameter N (`param`, its canonical
     /// GenericParamType): dependent, keyed on (element, param), substituted
     /// to array() per instance (Compiler/Spec/Eval.md#generic-value-parameters).
-    pub fn array_of_param(self, element: unsafe *Type, param: unsafe *Type) -> unsafe *Type {
+    pub fn array_of_param(self, element: *Type?, param: *Type?) -> *Type? {
         if element == &null || param == &null {
             return &null
         }
@@ -626,12 +624,12 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::FixedArrayType {
                     continue
                 }
 
-                var unsafe *a = cast<FixedArrayType>(c)
+                var *a = cast<FixedArrayType>(c)
                 if a->element == element && a->extent_param == param {
                     return c
                 }
@@ -649,19 +647,19 @@ pub class CanonicalTypeStore {
         at->init_spans(unsafe &self._arena)
         at->size_bits = 0
 
-        var unsafe *ty = unsafe (at as unsafe *Type)
-        ty->canonical = ty
-        self._absorb_flags(ty, element)
-        self._absorb_flags(ty, param)
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = at
+        ty->canonical = unsafe (ty as *FixedArrayType?)
+        self._absorb_flags(unsafe (ty as *FixedArrayType), element)
+        self._absorb_flags(unsafe (ty as *FixedArrayType), param)
+        self._insert(h, unsafe (ty as *FixedArrayType))
+        return unsafe (ty as *FixedArrayType)
     }
 
     /// A generic VALUE argument (`4` of `Buf<4>`): a canonical TypeExpr
     /// holding the exact integer, keyed on it, never dependent. The slot's
     /// declared type is the parameter's, so the value alone is the identity
     /// (Compiler/Spec/Eval.md#generic-value-parameters).
-    pub fn value_arg(self, neg: bool, mag: u64) -> unsafe *Type {
+    pub fn value_arg(self, neg: bool, mag: u64) -> *Type {
         var h = canon_hash_u64(0, (TypeKind::TypeExpr as u8))
         h = canon_hash_u64(h, if (neg) => (1 as u64) else => (0))
         h = canon_hash_u64(h, mag)
@@ -670,12 +668,12 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::TypeExpr {
                     continue
                 }
 
-                var unsafe *v = cast<TypeExpr>(c)
+                var *v = cast<TypeExpr>(c)
                 if v->is_exact() && v->vneg == neg && v->vmag == mag {
                     return c
                 }
@@ -694,15 +692,15 @@ pub class CanonicalTypeStore {
         te->vdecl    = &null
         te->vty      = &null
         te->vbytes   = &null
-        te->vops.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+        te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
         te->init_annotations(unsafe &self._arena)
         te->init_spans(unsafe &self._arena)
 
-        var unsafe *ty = unsafe (te as unsafe *Type)
-        ty->canonical = ty
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = te
+        ty->canonical = unsafe (ty as *TypeExpr?)
+        self._insert(h, unsafe (ty as *TypeExpr))
+        return unsafe (ty as *TypeExpr)
     }
 
     /// A value Sema keeps for C++ to compute (Compiler/Spec/Eval.md#value-nodes): an array extent
@@ -715,8 +713,8 @@ pub class CanonicalTypeStore {
                       vk:   ValueOp,
                       tok:  TokenKind,
                       decl: *Decl?,
-                      ops:  unsafe *[unsafe *Type],
-                      ty:   unsafe *Type) -> unsafe *Type {
+                      ops:  unsafe *[*Type],
+                      ty:   *Type?) -> *Type {
         var n: usize = 0
         if ops != &null {
             n = ops->size()
@@ -727,7 +725,7 @@ pub class CanonicalTypeStore {
         h = canon_hash_u64(h, (vk as u8))
         h = canon_hash_u64(h, (tok as u32))
         h = canon_hash_ptr(h, (if (decl != null) => (unsafe (unwrap!(decl) as unsafe *void)) else => &null))
-        h = canon_hash_ptr(h, unsafe (ty as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(ty) as unsafe *void))
         h = canon_hash_u64(h, n as u64)
         for var i: usize = 0; i < n; ++i {
             h = canon_hash_ptr(h, unsafe ((*ops)[i] as unsafe *void))
@@ -737,12 +735,12 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::TypeExpr {
                     continue
                 }
 
-                var unsafe *v = cast<TypeExpr>(c)
+                var *v = cast<TypeExpr>(c)
                 if !v->is_value
                     || v->vop != vk
                     || v->vtok != tok
@@ -782,38 +780,38 @@ pub class CanonicalTypeStore {
         te->vty      = ty
         te->vbytes   = &null
         if n > 0 {
-            var unsafe **buf = self._alloc_array<unsafe *Type>(n)
+            var unsafe **buf = self._alloc_array<*Type>(n)
             for var i: usize = 0; i < n; ++i {
                 buf[i] = (*ops)[i]
             }
 
             te->vops.from_raw(buf, n)
         } else {
-            te->vops.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         }
 
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
         te->init_annotations(unsafe &self._arena)
         te->init_spans(unsafe &self._arena)
 
-        var unsafe *t = unsafe (te as unsafe *Type)
-        t->canonical = t
+        var unsafe *t = te
+        t->canonical = unsafe (t as *TypeExpr?)
         for var i: usize = 0; i < n; ++i {
-            self._absorb_flags(t, (*ops)[i])
+            self._absorb_flags(unsafe (t as *TypeExpr), (*ops)[i])
         }
 
         if ty != &null {
-            self._absorb_flags(t, ty)
+            self._absorb_flags(unsafe (t as *TypeExpr), ty)
         }
 
-        self._insert(h, t)
-        return t
+        self._insert(h, unsafe (t as *TypeExpr))
+        return unsafe (t as *TypeExpr)
     }
 
     /// A string literal in a computed value (ValueOp::Str, Compiler/Spec/Eval.md#eval-classes):
     /// keyed on its decoded bytes, so two literals with the same bytes are
     /// one node wherever they are written; `ty` is the string record.
-    pub fn value_str(self, bytes: [const u8;], ty: unsafe *Type) -> unsafe *Type {
+    pub fn value_str(self, bytes: [const u8;], ty: *Type?) -> *Type {
         var n = bytes.size()
         var h = canon_hash_u64(0, (TypeKind::TypeExpr as u8))
         h = canon_hash_u64(h, 0x5354)   // apart from value_arg's and value_expr's keys.
@@ -822,18 +820,18 @@ pub class CanonicalTypeStore {
             h = canon_hash_u64(h, (bytes)[i])
         }
 
-        h = canon_hash_ptr(h, unsafe (ty as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(ty) as unsafe *void))
 
         var        lock = kairo::std::LockGuard(self._mu)
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::TypeExpr {
                     continue
                 }
 
-                var unsafe *v = cast<TypeExpr>(c)
+                var *v = cast<TypeExpr>(c)
                 if !v->is_value || v->vop != ValueOp::Str || v->vty != ty || v->vmag != (n as u64) {
                     continue
                 }
@@ -870,19 +868,19 @@ pub class CanonicalTypeStore {
 
         buf[n]     = (0)
         te->vbytes = unsafe (buf as kairo::std::ConstPtr<u8>)
-        te->vops.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+        te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
         te->init_annotations(unsafe &self._arena)
         te->init_spans(unsafe &self._arena)
 
-        var unsafe *t = unsafe (te as unsafe *Type)
-        t->canonical = t
+        var unsafe *t = te
+        t->canonical = unsafe (t as *TypeExpr?)
         if ty != &null {
-            self._absorb_flags(t, ty)
+            self._absorb_flags(unsafe (t as *TypeExpr), ty)
         }
 
-        self._insert(h, t)
-        return t
+        self._insert(h, unsafe (t as *TypeExpr))
+        return unsafe (t as *TypeExpr)
     }
 
     /// `modes` is parallel to `params`, or null for all-Value (every
@@ -906,13 +904,13 @@ pub class CanonicalTypeStore {
     /// canonicals, because the C++ spelling (an ABI) differs; a raw one
     /// widens to the value implicitly, never back (Conversion's fn rung).
     pub fn func(self,
-                params: unsafe *[unsafe *Type],
+                params: unsafe *[*Type],
                 modes:  unsafe *[ParamMode],
-                ret:    unsafe *Type,
+                ret:    *Type?,
                 panics: bool = false,
-                pset:   unsafe *[unsafe *Type] = &null,
+                pset:   unsafe *[*Type] = &null,
                 raw:    bool = false,
-                cc:     u8 = 0) -> unsafe *Type {
+                cc:     u8 = 0) -> *Type {
         var n: usize = 0
         if params != &null {
             n = params->size()
@@ -930,7 +928,7 @@ pub class CanonicalTypeStore {
         }
 
         var h = canon_hash_u64(0, (TypeKind::FunctionPointerType as u8))
-        h = canon_hash_ptr(h, unsafe (ret as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(ret) as unsafe *void))
         h = canon_hash_u64(h, n as u64)
         for var i: usize = 0; i < n; ++i {
             h = canon_hash_ptr(h, unsafe ((*params)[i] as unsafe *void))
@@ -946,7 +944,7 @@ pub class CanonicalTypeStore {
         h = canon_hash_u64(h, cc)
 
         var lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_func(
+        var *hit? = self._probe_func(
             h,
             params,
             modes,
@@ -974,7 +972,7 @@ pub class CanonicalTypeStore {
         ft->init_spans(unsafe &self._arena)
 
         if n > 0 {
-            var unsafe **buf = self._alloc_array<unsafe *Type>(n)
+            var unsafe **buf = self._alloc_array<*Type>(n)
             var unsafe *mb   = self._alloc_array<ParamMode>(n)
             for var i: usize = 0; i < n; ++i {
                 buf[i] = (*params)[i]
@@ -984,38 +982,41 @@ pub class CanonicalTypeStore {
             ft->params.from_raw(buf, n)
             ft->modes.from_raw(mb, n)
         } else {
-            ft->params.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            ft->params.from_raw(unsafe (&null as unsafe *(*Type)), 0)
             ft->modes.from_raw(&null, 0)
         }
 
         ft->canon_panics = panics
         if ns > 0 {
-            var unsafe **sb = self._alloc_array<unsafe *Type>(ns)
+            var unsafe **sb = self._alloc_array<*Type>(ns)
             for var i: usize = 0; i < ns; ++i {
                 sb[i] = (*pset)[i]
             }
 
             ft->panic_set.from_raw(sb, ns)
         } else {
-            ft->panic_set.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            ft->panic_set.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         }
 
-        var unsafe *ty = unsafe (ft as unsafe *Type)
-        ty->canonical = ty
+        var unsafe *ty = ft
+        ty->canonical = unsafe (ty as *FunctionPointerType?)
         // The value is `__kairo_fn`'s three pointers (__f, __o, __t); the
         // raw one is the function pointer alone.
         ty->size_bits  = if (raw) => (self._ptr_bits) else => self._ptr_bits * 3
         ty->align_bits = self._ptr_bits
         if ret != &null {
-            self._absorb_flags(ty, ret)
+            self._absorb_flags(unsafe (ty as *FunctionPointerType), ret)
         }
 
         for var i: usize = 0; i < n; ++i {
-            self._absorb_flags(ty, (*params)[i])
+            self._absorb_flags(
+                unsafe (ty as *FunctionPointerType),
+                (*params)[i],
+            )
         }
 
-        self._insert(h, ty)
-        return ty
+        self._insert(h, unsafe (ty as *FunctionPointerType))
+        return unsafe (ty as *FunctionPointerType)
     }
 
     priv fn _mode_at(self, modes: unsafe *[ParamMode], i: usize) -> ParamMode {
@@ -1030,7 +1031,7 @@ pub class CanonicalTypeStore {
     /// (owner decl, index) rather than on the name: two params named `T` in two
     /// different templates are different entities, and one param referred to by
     /// twenty spellings is one entity.
-    pub fn generic_param(self, owner: *Decl?, index: u32, is_pack: bool) -> unsafe *Type {
+    pub fn generic_param(self, owner: *Decl?, index: u32, is_pack: bool) -> *Type? {
         if owner == &null {
             return &null
         }
@@ -1039,8 +1040,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, unsafe (owner as unsafe *void))
         h = canon_hash_u64(h, index)
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_gparam(h, owner, index)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._probe_gparam(h, owner, index)
         if hit != &null {
             return hit
         }
@@ -1062,10 +1063,10 @@ pub class CanonicalTypeStore {
             gp->type_flags.set(Type::TypeFlags::ContainsUnexpandedPack)
         }
 
-        var unsafe *ty = unsafe (gp as unsafe *Type)
-        ty->canonical = ty
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = gp
+        ty->canonical = unsafe (ty as *GenericParamType?)
+        self._insert(h, unsafe (ty as *GenericParamType))
+        return unsafe (ty as *GenericParamType)
     }
 
     /// An associated type of `base` through interface instance `iface`
@@ -1073,10 +1074,10 @@ pub class CanonicalTypeStore {
     /// `record(Graph)`, a non-dependent record, stands for every conformer
     /// while it is the interface's Self.
     pub fn assoc(self,
-                 base:  unsafe *Type,
-                 iface: unsafe *Type,
+                 base:  *Type?,
+                 iface: *Type?,
                  assoc: *Decl?,
-                 args:  unsafe *[unsafe *Type] = &null) -> unsafe *Type {
+                 args:  unsafe *[*Type] = &null) -> *Type? {
         if base == &null || iface == &null || assoc == &null {
             return &null
         }
@@ -1087,8 +1088,8 @@ pub class CanonicalTypeStore {
         }
 
         var h = canon_hash_u64(0, (TypeKind::AssocType as u8))
-        h = canon_hash_ptr(h, unsafe (base as unsafe *void))
-        h = canon_hash_ptr(h, unsafe (iface as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(base) as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(iface) as unsafe *void))
         h = canon_hash_ptr(h, unsafe (assoc as unsafe *void))
         h = canon_hash_u64(h, n as u64)
         for var i: usize = 0; i < n; ++i {
@@ -1099,12 +1100,12 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != TypeKind::AssocType {
                     continue
                 }
 
-                var unsafe *a = cast<AssocType>(c)
+                var *a = cast<AssocType>(c)
                 if a->base != base
                     || a->iface != iface
                     || a->assoc != assoc
@@ -1133,38 +1134,38 @@ pub class CanonicalTypeStore {
         at->iface = iface
         at->assoc = assoc
         if n > 0 {
-            var unsafe **buf = self._alloc_array<unsafe *Type>(n)
+            var unsafe **buf = self._alloc_array<*Type>(n)
             for var i: usize = 0; i < n; ++i {
                 buf[i] = (*args)[i]
             }
 
             at->args.from_raw(buf, n)
         } else {
-            at->args.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            at->args.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         }
 
-        at->bounds.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+        at->bounds.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         at->bounds_state = BoundsState::NotComputed as u8
         at->init_annotations(unsafe &self._arena)
         at->init_spans(unsafe &self._arena)
 
-        var unsafe *ty = unsafe (at as unsafe *Type)
-        ty->canonical = ty
-        self._absorb_flags(ty, base)
-        self._absorb_flags(ty, iface)
+        var unsafe *ty = at
+        ty->canonical = unsafe (ty as *AssocType?)
+        self._absorb_flags(unsafe (ty as *AssocType), base)
+        self._absorb_flags(unsafe (ty as *AssocType), iface)
         for var i: usize = 0; i < n; ++i {
-            self._absorb_flags(ty, (*args)[i])
+            self._absorb_flags(unsafe (ty as *AssocType), (*args)[i])
         }
 
         ty->type_flags.set(Type::TypeFlags::IsDependent)
         ty->type_flags.set(Type::TypeFlags::IsInstantiationDependent)
-        self._insert(h, ty)
-        return ty
+        self._insert(h, unsafe (ty as *AssocType))
+        return unsafe (ty as *AssocType)
     }
 
     /// Fill `a`'s bound cache (AssocType::bounds) with `bs`. The store
     /// owns the storage; Substitution::bound_ifaces computes the list.
-    pub fn set_assoc_bounds(self, a: unsafe *AssocType, bs: [const unsafe *Type;]) {
+    pub fn set_assoc_bounds(self, a: *AssocType?, bs: [const *Type;]) {
         if a == &null {
             return
         }
@@ -1179,14 +1180,14 @@ pub class CanonicalTypeStore {
 
         var n = bs.size()
         if n > 0 {
-            var unsafe **buf = self._alloc_array<unsafe *Type>(n)
+            var unsafe **buf = self._alloc_array<*Type>(n)
             for var i: usize = 0; i < n; ++i {
                 buf[i] = (bs)[i]
             }
 
             a->bounds.from_raw(buf, n)
         } else {
-            a->bounds.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+            a->bounds.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         }
 
         cxx::std::atomic_thread_fence(cxx::std::memory_order_release)
@@ -1196,15 +1197,15 @@ pub class CanonicalTypeStore {
     /// An opaque C++ type, keyed by its spelling. Genuinely a black box:
     /// two FFI headers naming `std::FILE` denote the same thing, and Kairo has
     /// nothing else to compare.
-    pub fn opaque(self, const spelling: string) -> unsafe *Type {
+    pub fn opaque(self, const spelling: string) -> *Type {
         var h = canon_hash_u64(0, (TypeKind::OpaqueFFIType as u8))
         var n = spelling.size()
         for var i: usize = 0; i < n; ++i {
             h = canon_hash_u64(h, (spelling.data()[i]))
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *hit = self._probe_opaque(h, spelling)
+        var lock  = kairo::std::LockGuard(self._mu)
+        var *hit? = self._probe_opaque(h, spelling)
         if hit != &null {
             return hit
         }
@@ -1225,10 +1226,10 @@ pub class CanonicalTypeStore {
         ot->init_annotations(unsafe &self._arena)
         ot->init_spans(unsafe &self._arena)
 
-        var unsafe *ty = unsafe (ot as unsafe *Type)
-        ty->canonical = ty
-        self._insert(h, ty)
-        return ty
+        var unsafe *ty = ot
+        ty->canonical = unsafe (ty as *OpaqueFFIType?)
+        self._insert(h, unsafe (ty as *OpaqueFFIType))
+        return unsafe (ty as *OpaqueFFIType)
     }
 
     /// Record `sugared` (an opaque keyed by a typedef's spelling) as naming
@@ -1236,7 +1237,7 @@ pub class CanonicalTypeStore {
     /// second set that reads the same spelling as another canonical type
     /// (two headers, two `MP`s) leaves the first alias alone, and a
     /// target that is itself an alias is refused so a lookup is one step.
-    pub fn alias_opaque(self, sugared: unsafe *Type, target: unsafe *Type) {
+    pub fn alias_opaque(self, sugared: *Type?, target: *Type?) {
         if sugared == &null || target == &null || sugared == target {
             return
         }
@@ -1245,8 +1246,8 @@ pub class CanonicalTypeStore {
             return
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *s   = cast<OpaqueFFIType>(sugared)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *s   = cast<OpaqueFFIType>(sugared)
         if s->alias != &null || cast<OpaqueFFIType>(target)->alias != &null {
             return
         }
@@ -1259,9 +1260,9 @@ pub class CanonicalTypeStore {
     /// of its canonical type, `t` itself for any other type. `keep_cv`: a
     /// cv-qualified one keeps its cv on the target; off, the answer is
     /// unqualified, for comparing two types up to cv.
-    pub fn unaliased(self, t: unsafe *Type, keep_cv: bool) -> unsafe *Type {
-        var unsafe *u              = canon_unqual(t)
-        var        a: unsafe *Type = &null
+    pub fn unaliased(self, t: *Type, keep_cv: bool) -> *Type? {
+        var *u?        = canon_unqual(t)
+        var a:  *Type? = null
         if u != &null && isa<OpaqueFFIType>(u) {
             a = cast<OpaqueFFIType>(u)->alias
         }
@@ -1288,8 +1289,8 @@ pub class CanonicalTypeStore {
     /// the key: fewer, reordered (PackSetOrder) or unaliased.
     pub fn key_args(self,
                     decl:    *Decl?,
-                    args:    unsafe *[unsafe *Type],
-                    scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
+                    args:    unsafe *[*Type],
+                    scratch: unsafe *[*Type]) -> unsafe *[*Type] {
         if args == &null {
             return args
         }
@@ -1305,7 +1306,7 @@ pub class CanonicalTypeStore {
         }
 
         for var i: usize = 0; i < args->size(); ++i {
-            scratch->push(self.unaliased((*args)[i], true))
+            scratch->push(unwrap!(self.unaliased((*args)[i], true)))
         }
 
         if set {
@@ -1324,8 +1325,8 @@ pub class CanonicalTypeStore {
             return false
         }
 
-        var unsafe *ca = a->canonical
-        var unsafe *cb = b->canonical
+        var *ca? = a->canonical
+        var *cb? = b->canonical
         if ca == &null || cb == &null {
             return false
         }
@@ -1340,8 +1341,8 @@ pub class CanonicalTypeStore {
             return false
         }
 
-        var unsafe *ca = canon_unqual(a->canonical)
-        var unsafe *cb = canon_unqual(b->canonical)
+        var *ca? = canon_unqual(a->canonical)
+        var *cb? = canon_unqual(b->canonical)
         if ca == &null || cb == &null {
             return false
         }
@@ -1369,12 +1370,12 @@ pub class CanonicalTypeStore {
         return unsafe (mem as unsafe *T)
     }
 
-    priv fn _insert(self, h: u64, ty: unsafe *Type) {
-        var bucket: *[unsafe *Type] = &self._table[CanonicalTypeStore::_key(h)]
-        push_small(bucket, ty)
+    priv fn _insert(self, h: u64, ty: *Type?) {
+        var bucket: *[*Type] = &self._table[CanonicalTypeStore::_key(h)]
+        push_small(bucket, unwrap!(ty))
     }
 
-    priv fn _bucket(self, h: u64) -> unsafe *[unsafe *Type] {
+    priv fn _bucket(self, h: u64) -> unsafe *[*Type] {
         var it = self._table.find(CanonicalTypeStore::_key(h))
         if it == self._table.end() {
             return &null
@@ -1390,7 +1391,7 @@ pub class CanonicalTypeStore {
     /// Dependence propagates UP: a composite is dependent iff a component is.
     /// Mirrors propagate_flags in Types.k, but reads through `canonical` since
     /// that is what a component is here.
-    priv fn _absorb_flags(self, parent: unsafe *Type, child: unsafe *Type) {
+    priv fn _absorb_flags(self, parent: *Type, child: *Type?) {
         if child == &null {
             return
         }
@@ -1406,10 +1407,7 @@ pub class CanonicalTypeStore {
     /// - `is_unsafe`: PointerType's key bit. Every other kind passes false,
     ///   which folds a constant into the hash and leaves their keys
     ///   unchanged relative to each other.
-    priv fn _unary(self,
-                   k:         TypeKind,
-                   child:     unsafe *Type,
-                   is_unsafe: bool = false) -> unsafe *Type {
+    priv fn _unary(self, k: TypeKind, child: *Type?, is_unsafe: bool = false) -> *Type? {
         if child == &null {
             return &null
         }
@@ -1422,7 +1420,7 @@ pub class CanonicalTypeStore {
         var unsafe *b   = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
-                var unsafe *c = (*b)[i]
+                var *c = (*b)[i]
                 if c->kind != k {
                     continue
                 }
@@ -1448,52 +1446,52 @@ pub class CanonicalTypeStore {
             }
         }
 
-        var ty: unsafe *Type = &null
+        var ty: *Type? = null
         match k {
             case TypeKind::PointerType {
                 var unsafe *n = self._alloc<PointerType>()
-                n->pointee     = child
-                n->length      = 0
-                n->is_unsafe   = is_unsafe
-                ty             = unsafe (n as unsafe *Type)
-                ty->size_bits  = self._ptr_bits
-                ty->align_bits = self._ptr_bits
+                n->pointee   = child
+                n->length    = 0
+                n->is_unsafe = is_unsafe
+                ty           = unsafe (n as *PointerType?)
+                unwrap!(ty)->size_bits  = self._ptr_bits
+                unwrap!(ty)->align_bits = self._ptr_bits
             } case TypeKind::NullableType {
                 var unsafe *n = self._alloc<NullableType>()
                 n->inner     = child
                 n->lowered   = &null
                 n->seen_rank = u64::MAX // _alloc zero-fills; no initializer runs.
-                Self::_seen(n)
-                ty = unsafe (n as unsafe *Type)
+                Self::_seen(unsafe (n as *NullableType))
+                ty = unsafe (n as *NullableType?)
                 self._unlowered_nullables += 1
-                self._pending_nullables.push(n)
+                self._pending_nullables.push(unsafe (n as *NullableType))
             } case TypeKind::VectorType {
                 var unsafe *n = self._alloc<VectorType>()
                 n->element = child
-                ty         = unsafe (n as unsafe *Type)
+                ty         = unsafe (n as *VectorType?)
             } case TypeKind::SetType {
                 var unsafe *n = self._alloc<SetType>()
                 n->element = child
-                ty         = unsafe (n as unsafe *Type)
+                ty         = unsafe (n as *SetType?)
             } case TypeKind::CXXLValueRefType {
                 var unsafe *n = self._alloc<CXXLValueRefType>()
                 n->referee = child
-                ty         = unsafe (n as unsafe *Type)
+                ty         = unsafe (n as *CXXLValueRefType?)
             } case TypeKind::CXXRValueRefType {
                 var unsafe *n = self._alloc<CXXRValueRefType>()
                 n->referee = child
-                ty         = unsafe (n as unsafe *Type)
+                ty         = unsafe (n as *CXXRValueRefType?)
             } default {
                 return &null
             }
         }
 
-        ty->kind  = k
-        ty->range = SourceRange::invalid()
-        ty->init_annotations(unsafe &self._arena)
-        ty->init_spans(unsafe &self._arena)
-        ty->canonical = ty
-        self._absorb_flags(ty, child)
+        unwrap!(ty)->kind  = k
+        unwrap!(ty)->range = SourceRange::invalid()
+        unwrap!(ty)->init_annotations(unsafe &self._arena)
+        unwrap!(ty)->init_spans(unsafe &self._arena)
+        unwrap!(ty)->canonical = ty
+        self._absorb_flags(unwrap!(ty), child)
         self._insert(h, ty)
         return ty
     }
@@ -1501,7 +1499,7 @@ pub class CanonicalTypeStore {
     /// The single child of a one-component canonical, or null for other kinds.
     /// NullableType::seen_rank: the calling thread's group, or 0 outside
     /// any group's Sema. Under the write lock.
-    priv static fn _seen(n: unsafe *NullableType) {
+    priv static fn _seen(n: *NullableType) {
         var r = *sema_mint_rank()
         if r == u64::MAX {
             r = 0
@@ -1512,7 +1510,7 @@ pub class CanonicalTypeStore {
         }
     }
 
-    priv fn _unary_child(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _unary_child(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -1538,19 +1536,19 @@ pub class CanonicalTypeStore {
 
     /// ## probes (called under the write lock)
 
-    priv fn _probe_qualified(self, h: u64, inner: unsafe *Type, quals: u8) -> unsafe *Type {
+    priv fn _probe_qualified(self, h: u64, inner: *Type?, quals: u8) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::QualifiedType {
                 continue
             }
 
-            var unsafe *q = cast<QualifiedType>(c)
+            var *q = cast<QualifiedType>(c)
             if q->inner == inner && q->quals == quals {
                 return c
             }
@@ -1562,21 +1560,21 @@ pub class CanonicalTypeStore {
     priv fn _probe_record(self,
                           h:     u64,
                           decl:  *Decl,
-                          args:  unsafe *[unsafe *Type],
+                          args:  unsafe *[*Type],
                           n:     usize,
-                          outer: unsafe *Type) -> unsafe *Type {
+                          outer: *Type?) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::RecordType {
                 continue
             }
 
-            var unsafe *r = cast<RecordType>(c)
+            var *r = cast<RecordType>(c)
             if r->decl != decl {
                 continue
             }
@@ -1605,19 +1603,19 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_map(self, h: u64, key: unsafe *Type, value: unsafe *Type) -> unsafe *Type {
+    priv fn _probe_map(self, h: u64, key: *Type, value: *Type) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::MapType {
                 continue
             }
 
-            var unsafe *m = cast<MapType>(c)
+            var *m = cast<MapType>(c)
             if m->key == key && m->value == value {
                 return c
             }
@@ -1626,19 +1624,19 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_array(self, h: u64, element: unsafe *Type, extent: u64) -> unsafe *Type {
+    priv fn _probe_array(self, h: u64, element: *Type, extent: u64) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::FixedArrayType {
                 continue
             }
 
-            var unsafe *a = cast<FixedArrayType>(c)
+            var *a = cast<FixedArrayType>(c)
             if a->element != element {
                 continue
             }
@@ -1658,25 +1656,25 @@ pub class CanonicalTypeStore {
     /// `t`'s twin with `raw` set: the same signature and effect, the
     /// other spelling. `t` itself when it is not a canonical `fn` type or
     /// already is that kind.
-    pub fn fn_with_raw(self, t: unsafe *Type, raw: bool) -> unsafe *Type {
+    pub fn fn_with_raw(self, t: *Type?, raw: bool) -> *Type? {
         if t == &null || t->kind != TypeKind::FunctionPointerType {
             return t
         }
 
-        var unsafe *f = cast<FunctionPointerType>(t)
+        var *f = cast<FunctionPointerType>(t)
         // A convention's type is always raw: it has no `fn` value twin.
         if f->is_unprototyped || f->is_raw == raw || f->call_conv != 0 {
             return t
         }
 
-        var ps: [unsafe *Type]
+        var ps: [*Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             ps.push(f->params[i])
             ms.push(f->modes[i])
         }
 
-        var pset: [unsafe *Type]
+        var pset: [*Type]
         for var i: usize = 0; i < f->panic_set.size(); ++i {
             pset.push(f->panic_set[i])
         }
@@ -1694,27 +1692,27 @@ pub class CanonicalTypeStore {
 
     priv fn _probe_func(self,
                         h:      u64,
-                        params: unsafe *[unsafe *Type],
+                        params: unsafe *[*Type],
                         modes:  unsafe *[ParamMode],
                         n:      usize,
-                        ret:    unsafe *Type,
+                        ret:    *Type?,
                         panics: bool,
-                        pset:   unsafe *[unsafe *Type],
+                        pset:   unsafe *[*Type],
                         ns:     usize,
                         raw:    bool,
-                        cc:     u8) -> unsafe *Type {
+                        cc:     u8) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::FunctionPointerType {
                 continue
             }
 
-            var unsafe *f = cast<FunctionPointerType>(c)
+            var *f = cast<FunctionPointerType>(c)
             if f->return_type != ret {
                 continue
             }
@@ -1766,19 +1764,19 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> unsafe *Type {
+    priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::GenericParamType {
                 continue
             }
 
-            var unsafe *g = cast<GenericParamType>(c)
+            var *g = cast<GenericParamType>(c)
             if g->owner == owner && g->param_index == index {
                 return c
             }
@@ -1790,7 +1788,7 @@ pub class CanonicalTypeStore {
     /// C++'s `std::nullptr_t`, the one opaque `&null` takes when passed to C++.
     /// An opaque is keyed by its spelling (never a per-file imm), so a
     /// header's `nullptr_t` and the one a call deduces are one type.
-    pub fn nullptr_t(self) -> unsafe *Type {
+    pub fn nullptr_t(self) -> *Type {
         {
             var lock = kairo::std::LockGuard(self._mu)
             if self._nullptr_t != &null {
@@ -1798,8 +1796,8 @@ pub class CanonicalTypeStore {
             }
         }
 
-        var unsafe *t   = self.opaque("std::nullptr_t")
-        var        lock = kairo::std::LockGuard(self._mu)
+        var *t   = self.opaque("std::nullptr_t")
+        var lock = kairo::std::LockGuard(self._mu)
         if self._nullptr_t == &null {
             self._nullptr_t = t
         }
@@ -1807,14 +1805,14 @@ pub class CanonicalTypeStore {
         return self._nullptr_t
     }
 
-    priv fn _probe_opaque(self, h: u64, const spelling: string) -> unsafe *Type {
+    priv fn _probe_opaque(self, h: u64, const spelling: string) -> *Type? {
         var unsafe *b = self._bucket(h)
         if b == &null {
             return &null
         }
 
         for var i: usize = 0; i < b->size(); ++i {
-            var unsafe *c = (*b)[i]
+            var *c = (*b)[i]
             if c->kind != TypeKind::OpaqueFFIType {
                 continue
             }
@@ -1837,13 +1835,13 @@ pub class CanonicalTypeStore {
     /// buckets holding a pending `T?`, ordered by address (DenseMap iterates
     /// its bucket array in address order), each read front to back. That
     /// visits a few buckets instead of every canonical per TU.
-    pub fn nullables(self) -> [unsafe *NullableType] {
-        var out:     [unsafe *NullableType]
-        var lock                            = kairo::std::LockGuard(self._mu)
-        var keep:    [unsafe *NullableType]
+    pub fn nullables(self) -> [*NullableType] {
+        var out:     [*NullableType]
+        var lock                     = kairo::std::LockGuard(self._mu)
+        var keep:    [*NullableType]
         var buckets: [usize]
         for var i: usize = 0; i < self._pending_nullables.size(); ++i {
-            var unsafe *n = self._pending_nullables[i]
+            var *n = self._pending_nullables[i]
             if n->lowered != &null {
                 continue
             }
@@ -1865,9 +1863,9 @@ pub class CanonicalTypeStore {
                 continue
             }
 
-            var unsafe *b = unsafe (buckets[i] as unsafe *[unsafe *Type])
+            var unsafe *b = unsafe (buckets[i] as unsafe *[*Type])
             for var j: usize = 0; j < b->size(); ++j {
-                var unsafe *c = (*b)[j]
+                var *c = (*b)[j]
                 if c->kind == TypeKind::NullableType {
                     out.push(cast<NullableType>(c))
                 }
@@ -1880,7 +1878,7 @@ pub class CanonicalTypeStore {
     /// Record `r` as what `n` is to C++, once. TUs lower in parallel and
     /// all reach the same interned record, so a second writer is a no-op,
     /// never a different answer.
-    pub fn set_nullable_lowered(self, n: unsafe *NullableType, r: unsafe *Type) {
+    pub fn set_nullable_lowered(self, n: *NullableType?, r: *Type?) {
         if n == &null || r == &null {
             return
         }
@@ -1907,7 +1905,7 @@ pub class CanonicalTypeStore {
     /// expression) whose address is in `dead`, or a dropped instance's node
     /// (`shells`)? These are the kinds whose KEY holds such an address.
     priv fn _names_dead(self,
-                        c:      unsafe *Type,
+                        c:      *Type,
                         dead:   unsafe *kairo::AddrRanges,
                         shells: unsafe *llvm::DenseSet<u64>) -> bool {
         match c->kind {
@@ -1917,7 +1915,7 @@ pub class CanonicalTypeStore {
                     && (dead->has(unsafe (d as unsafe *const void))
                         || shells->contains(d as usize as u64))
             } case TypeKind::GenericParamType {
-                var unsafe *g = cast<GenericParamType>(c)
+                var *g = cast<GenericParamType>(c)
                 if g->owner != &null
                     && (dead->has(unsafe (unwrap!(g->owner) as unsafe *const void))
                         || shells->contains((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)) {
@@ -1930,14 +1928,14 @@ pub class CanonicalTypeStore {
                 var *a? = cast<AssocType>(c)->assoc
                 return a != &null && dead->has(unsafe (a as unsafe *const void))
             } case TypeKind::TypeExpr {
-                var unsafe *t = cast<TypeExpr>(c)
+                var *t = cast<TypeExpr>(c)
                 if t->vdecl != &null && dead->has(unsafe (unwrap!(t->vdecl) as unsafe *const void)) {
                     return true
                 }
 
                 return t->expr != &null && dead->has(unsafe (unwrap!(t->expr) as unsafe *const void))
             } case TypeKind::FixedArrayType {
-                var unsafe *f = cast<FixedArrayType>(c)
+                var *f = cast<FixedArrayType>(c)
                 return f->size_expr != &null
                     && dead->has(unsafe (unwrap!(f->size_expr) as unsafe *const void))
             } default {
@@ -1947,10 +1945,10 @@ pub class CanonicalTypeStore {
     }
 
     /// The canonical nodes `c` is built from.
-    priv fn _parts(self, c: unsafe *Type, out: *[unsafe *Type]) {
+    priv fn _parts(self, c: *Type, out: *[*Type?]) {
         match c->kind {
             case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     out->push(r->args[i])
                 }
@@ -1963,7 +1961,7 @@ pub class CanonicalTypeStore {
             } case TypeKind::NullableType {
                 out->push(cast<NullableType>(c)->inner)
             } case TypeKind::FixedArrayType {
-                var unsafe *f = cast<FixedArrayType>(c)
+                var *f = cast<FixedArrayType>(c)
                 out->push(f->element)
                 out->push(f->extent_param)
             } case TypeKind::VectorType {
@@ -1971,7 +1969,7 @@ pub class CanonicalTypeStore {
             } case TypeKind::SetType {
                 out->push(cast<SetType>(c)->element)
             } case TypeKind::MapType {
-                var unsafe *m = cast<MapType>(c)
+                var *m = cast<MapType>(c)
                 out->push(m->key)
                 out->push(m->value)
             } case TypeKind::CXXLValueRefType {
@@ -1979,7 +1977,7 @@ pub class CanonicalTypeStore {
             } case TypeKind::CXXRValueRefType {
                 out->push(cast<CXXRValueRefType>(c)->referee)
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(c)
+                var *f = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < f->params.size(); ++i {
                     out->push(f->params[i])
                 }
@@ -1991,7 +1989,7 @@ pub class CanonicalTypeStore {
                 out->push(f->return_type)
                 out->push(f->panic_result)
             } case TypeKind::AssocType {
-                var unsafe *a = cast<AssocType>(c)
+                var *a = cast<AssocType>(c)
                 out->push(a->base)
                 out->push(a->iface)
                 for var i: usize = 0; i < a->args.size(); ++i {
@@ -2002,7 +2000,7 @@ pub class CanonicalTypeStore {
                     out->push(a->bounds[i])
                 }
             } case TypeKind::TypeExpr {
-                var unsafe *t = cast<TypeExpr>(c)
+                var *t = cast<TypeExpr>(c)
                 out->push(t->vty)
                 for var i: usize = 0; i < t->vops.size(); ++i {
                     out->push(t->vops[i])
@@ -2037,7 +2035,7 @@ pub class CanonicalTypeStore {
                  gone:      unsafe *llvm::DenseSet<u64>,
                  mark_only: bool) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
-        var all  = llvm::SmallVector<unsafe *Type, 8>()
+        var all  = llvm::SmallVector<*Type, 8>()
         for var it = self._table.begin(); it != self._table.end(); ++it {
             for var k: usize = 0; k < it->second.size(); ++k {
                 all.push_back(it->second[k])
@@ -2062,10 +2060,10 @@ pub class CanonicalTypeStore {
                     continue
                 }
 
-                var parts: [unsafe *Type]
+                var parts: [*Type?]
                 self._parts(all[i], &parts)
                 for var k: usize = 0; k < parts.size(); ++k {
-                    if parts[k] != &null && gone->contains(parts[k] as usize as u64) {
+                    if parts[k] != &null && gone->contains(type_word(parts[k]) as u64) {
                         gone->insert(all[i] as usize as u64)
                         grew = true
                         break
@@ -2079,22 +2077,22 @@ pub class CanonicalTypeStore {
         }
 
         for var it = self._table.begin(); it != self._table.end(); ++it {
-            var list: *[unsafe *Type] = &it->second
+            var list: *[*Type] = &it->second
             list->retain(
-                fn (x: *const unsafe *Type) |gone| -> bool {
+                fn (x: *const *Type) |gone| -> bool {
                     return !gone->contains(*x as usize as u64)
                 },
             )
         }
 
         self._pending_nullables.retain(
-            fn (x: *const unsafe *NullableType) |gone| -> bool {
+            fn (x: *const *NullableType) |gone| -> bool {
                 return !gone->contains(*x as usize as u64)
             },
         )
 
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *c = all[i]
+            var *c = all[i]
             if !gone->contains(c as usize as u64) {
                 continue
             }

@@ -374,7 +374,7 @@ extend EmitIR {
     /// after the slot moved from it. The slot and the temporary ask the one
     /// trait for the one `t`, so `t` must be the slot's own type. Any other
     /// argument is passed as it is.
-    prot fn _slot_value(self, e: *Expr?, t: unsafe *Type, at: SourceRange) {
+    prot fn _slot_value(self, e: *Expr?, t: *Type?, at: SourceRange) {
         if e == &null
             || e->value_category != Expr::ValueCategory::RValue
             || self._array_extent(t) != usize::MAX
@@ -561,7 +561,7 @@ extend EmitIR {
     /// or has as a base: what `Box<i32>::get(obj)` names, which the bare
     /// callee spells as the template. Null when neither (clang then
     /// reports the template, as before).
-    prot fn _qualifying_instance(self, obj: *Expr?, f: *FunctionDecl) -> unsafe *Type {
+    prot fn _qualifying_instance(self, obj: *Expr?, f: *FunctionDecl) -> *Type? {
         if obj == &null || obj->type_ == &null {
             return &null
         }
@@ -570,7 +570,7 @@ extend EmitIR {
             decl_pattern(Speller::rep((unwrap!(f->semantic_dc))->dc_owner)),
         )
 
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(obj->type_))
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(obj->type_))
         if r == &null || r->decl == &null {
             return &null
         }
@@ -598,7 +598,7 @@ extend EmitIR {
         )
 
         var seen: [*Decl]
-        var unsafe *t = self._base_edge_to(Speller::rep(owner), want, &seen, 0)
+        var *t? = self._base_edge_to(Speller::rep(owner), want, &seen, 0)
 
         if t == &null {
             self._ice(
@@ -610,11 +610,7 @@ extend EmitIR {
         return self._spell._type(t)
     }
 
-    priv fn _base_edge_to(self,
-                          d:     *Decl?,
-                          want:  *Decl?,
-                          seen:  *[*Decl],
-                          depth: u32) -> unsafe *Type {
+    priv fn _base_edge_to(self, d: *Decl?, want: *Decl?, seen: *[*Decl], depth: u32) -> *Type? {
         if d == &null || depth > 64 || !isa<ClassDecl>(d) {
             return &null
         }
@@ -633,7 +629,7 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *r = dyn_cast<RecordType>(
+            var *r? = dyn_cast_if_present<RecordType>(
                 canon_unqual(e->base->canonical),
             )
 
@@ -652,7 +648,7 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *r = dyn_cast<RecordType>(
+            var *r? = dyn_cast_if_present<RecordType>(
                 canon_unqual(e->base->canonical),
             )
 
@@ -660,7 +656,7 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *t = self._base_edge_to(
+            var *t? = self._base_edge_to(
                 Speller::rep(decl_pattern(Speller::rep(r->decl))),
                 want,
                 seen,

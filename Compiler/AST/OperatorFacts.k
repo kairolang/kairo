@@ -1110,21 +1110,21 @@ pub class OperatorFacts {
     /// raw or safe, and `cxx_ret` (the C++ declaration's) is `T&` / `const
     /// T&` of the same T: the definition implements the reference return
     /// (FunctionDecl::cxx_ref_return).
-    pub static fn ptr_implements_lref(kairo_ret: unsafe *Type, cxx_ret: unsafe *Type) -> bool {
-        var unsafe *pc = canon_unqual(kairo_ret)
-        var unsafe *lc = canon_unqual(cxx_ret)
+    pub static fn ptr_implements_lref(kairo_ret: *Type?, cxx_ret: *Type?) -> bool {
+        var *pc? = canon_unqual(kairo_ret)
+        var *lc? = canon_unqual(cxx_ret)
         if pc == &null || lc == &null || (!isa<PointerType>(pc)) || !isa<CXXLValueRefType>(lc) {
             return false
         }
 
-        var unsafe *a = cast<PointerType>(pc)->pointee
-        var unsafe *b = cast<CXXLValueRefType>(lc)->referee
+        var *a = cast<PointerType>(pc)->pointee
+        var *b = cast<CXXLValueRefType>(lc)->referee
         if a == &null || b == &null {
             return false
         }
 
-        var unsafe *ac = if (a->canonical != &null) => (a->canonical) else => a
-        var unsafe *bc = if (b->canonical != &null) => (b->canonical) else => b
+        var *ac? = if (a->canonical != &null) => (a->canonical) else => a
+        var *bc? = if (b->canonical != &null) => (b->canonical) else => b
         return ac == bc
     }
 
@@ -1137,11 +1137,11 @@ pub class OperatorFacts {
             return false
         }
 
-        if f->return_type == &null || f->return_type->canonical == &null {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(f->return_type->canonical)
+        var *c? = canon_unqual(unwrap!(f->return_type)->canonical)
         return c != &null && isa<PointerType>(c) && !cast<PointerType>(c)->is_unsafe
     }
 

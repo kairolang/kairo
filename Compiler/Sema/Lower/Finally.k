@@ -162,9 +162,9 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
     priv var synth:      LowerSynth
     pub var  decls:      [*Decl] ///< captured bindings, the enclosing `self` among them.
     pub var  fields:     [*FieldDecl] ///< parallel: the guard field holding its address.
-    pub var  pointees:   [unsafe *Type] ///< parallel: the field's pointee, cv kept.
-    pub var  guard_self: *ParamDecl?    = null
-    pub var  guard_ty:   unsafe *Type   = &null
+    pub var  pointees:   [*Type] ///< parallel: the field's pointee, cv kept.
+    pub var  guard_self: *ParamDecl?  = null
+    pub var  guard_ty:   *Type?       = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -319,7 +319,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// Inside a closure that holds `d` by pointer (or sees it as one), the
     /// name is that pointer: the type the body's first use `at_use` was
     /// typed with. Null where `d` is the binding itself.
-    priv fn _closure_view(self, d: *Decl, at_use: *NamedIdentExpr?) -> unsafe *Type {
+    priv fn _closure_view(self, d: *Decl, at_use: *NamedIdentExpr?) -> *Type? {
         var i = self._frames.size()
         while i > 0 {
             i = i - 1
@@ -393,9 +393,9 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         // namespace scope (Speller::is_hoisted_local); this one captures
         // the body's locals by address and stays in it.
         rec->is_implicit = true
-        var *rdc                    = rec
-        var no_args: [unsafe *Type]
-        var unsafe *rec_ty = self.sc->types->record(
+        var *rdc             = rec
+        var no_args: [*Type]
+        var *rec_ty? = self.sc->types->record(
             unsafe (rec as *Decl),
             unsafe &no_args,
         )
@@ -414,11 +414,11 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         var inits      = self.list_builder<InitField>()
         var nf:    u32 = 0
         for var i: usize = 0; i < scan.free.size(); ++i {
-            var *d                    = scan.free[i]
-            var pointee: unsafe *Type = &null
-            var value:   *Expr?       = null
-            var name                  = ""
-            var unsafe *view = self._closure_view(d, scan.free_at[i])
+            var *d              = scan.free[i]
+            var pointee: *Type? = null
+            var value:   *Expr? = null
+            var name            = ""
+            var *view?          = self._closure_view(d, scan.free_at[i])
             if view != &null {
                 // Held by pointer in an enclosing closure: the guard points
                 // at that pointer (In a closure, above).
@@ -438,8 +438,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                     value   = self._self_ptr(p, at, pointee)
                     name    = LowerTargets::finally_owner()
                 } else {
-                    var unsafe *pt = if (p->is_pack && p->pack_type != &null) => (p->pack_type)
-                                     else => p->type_
+                    var *pt? = if (p->is_pack && p->pack_type != &null) => (p->pack_type)
+                               else => p->type_
                     pointee = self._pointee(pt, p->is_const, d->range)
                     value   = self._addr(d, p->name, at, pointee)
                     name    = self.tu.decl_name(d)
@@ -475,7 +475,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
             inits.push(init)
             rw.decls.push(d)
             rw.fields.push(fld)
-            rw.pointees.push(pointee)
+            rw.pointees.push(unwrap!(pointee))
         }
 
         fields.freeze_into(&rec->fields)
@@ -575,14 +575,14 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// The captured variable's type, cv kept; a const binding points at a
     /// const object whether or not its canonical says so.
-    priv fn _pointee(self, t: unsafe *Type, is_const: bool, at: SourceRange) -> unsafe *Type {
+    priv fn _pointee(self, t: *Type?, is_const: bool, at: SourceRange) -> *Type? {
         if t == &null || t->canonical == &null {
             kairo::std::ice_fail(
                 "FinallyLowering: a captured binding with no canonical type; X gate failure",
             )
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if is_const && !canon_has_const(c) {
             c = self.sc->types->qualified(canon_unqual(c), QUAL_CONST)
         }
@@ -590,15 +590,15 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         return c
     }
 
-    priv fn _self_pointee(self, f: *FunctionDecl, p: *ParamDecl) -> unsafe *Type {
-        if p->type_ == &null || p->type_->canonical == &null {
+    priv fn _self_pointee(self, f: *FunctionDecl, p: *ParamDecl) -> *Type? {
+        if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             kairo::std::ice_fail(
                 "FinallyLowering: untyped `self`; TypeResolution synthesizes it",
             )
         }
 
-        var unsafe *c = canon_unqual(p->type_->canonical)
-        if p->is_const || f->is_const() || canon_has_const(p->type_->canonical) {
+        var *c? = canon_unqual(unwrap!(p->type_)->canonical)
+        if p->is_const || f->is_const() || canon_has_const(unwrap!(p->type_)->canonical) {
             c = self.sc->types->qualified(c, QUAL_CONST)
         }
 
@@ -608,7 +608,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
     /// `self` read as the pointer it is in C++ (ExtensionLowering::_self_ptr):
     /// EmitIR spells a pointer-typed `self` as `this`, or as the receiver
     /// parameter inside an extension member.
-    priv fn _self_ptr(self, p: *ParamDecl, at: SourceRange, pointee: unsafe *Type) -> *Expr {
+    priv fn _self_ptr(self, p: *ParamDecl, at: SourceRange, pointee: *Type?) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl  = p
         use->type_          = self.sc->types->pointer(pointee)
@@ -618,7 +618,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
     /// `&x`, typed `*T` with the variable's cv. Not LowerSynth::addr_of,
     /// which drops cv: a `const T&` parameter's address is a `const T*`.
-    priv fn _addr(self, d: *Decl, name: Token, at: SourceRange, pointee: unsafe *Type) -> *Expr {
+    priv fn _addr(self, d: *Decl, name: Token, at: SourceRange, pointee: *Type?) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, name)
         use->resolved_decl  = d
         use->type_          = pointee

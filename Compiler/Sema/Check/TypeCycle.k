@@ -252,9 +252,9 @@ pub class TypeCycleCheck {
             // record buried in an array or a generic argument does not.
             var fix_at = SourceLocation::invalid()
             if f->type_ != &null {
-                var unsafe *fc = canon_unqual(f->type_->canonical)
+                var *fc? = canon_unqual(unwrap!(f->type_)->canonical)
                 if fc != &null && isa<RecordType>(fc) {
-                    fix_at = f->type_->range.start
+                    fix_at = unwrap!(f->type_)->range.start
                 }
             }
 
@@ -268,19 +268,19 @@ pub class TypeCycleCheck {
     /// when that type is the record itself, else invalid (no fix-it). It
     /// belongs to this edge only: the edges of a record reached through it
     /// carry their own.
-    priv fn _type_edges(self, t: unsafe *Type, site: SourceRange, fix_at: SourceLocation) {
+    priv fn _type_edges(self, t: *Type?, site: SourceRange, fix_at: SourceLocation) {
         if t == &null {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
 
         match c->kind {
             case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 // The same by-value edge that would close a cycle needs the
                 // held record's layout: a forward declaration never defined
                 // has none to give (C++ "field has incomplete type").
@@ -440,22 +440,22 @@ pub class TypeCycleCheck {
 
     /// The by-value spine again, but looking for one generic parameter
     /// rather than collecting records.
-    priv fn _type_uses_param(self, t: unsafe *Type, rec: *Decl, index: usize, depth: u32) -> bool {
+    priv fn _type_uses_param(self, t: *Type?, rec: *Decl, index: usize, depth: u32) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
 
         match c->kind {
             case TypeKind::GenericParamType {
-                var unsafe *g = cast<GenericParamType>(c)
+                var *g = cast<GenericParamType>(c)
                 return g->owner == rec && (g->param_index as usize) == index
             } case TypeKind::RecordType {
-                var unsafe *r = cast<RecordType>(c)
+                var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
                     if !self._param_by_value(r->decl, i, depth + 1) {
                         continue

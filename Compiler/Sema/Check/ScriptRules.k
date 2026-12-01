@@ -49,6 +49,7 @@ import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations::{
     FunctionDecl,
@@ -188,18 +189,18 @@ pub class ScriptRules {
             return false
         }
 
-        if v->type_ == &null || v->type_->canonical == &null {
+        if v->type_ == &null || unwrap!(v->type_)->canonical == &null {
             return false
         }
 
-        return !self.constant(v->init, v->type_->canonical)
+        return !self.constant(v->init, unwrap!(v->type_)->canonical)
     }
 
     /// An initializer with no observable effect and no read of anything a
     /// statement could change first: the static initializer C++ runs before
     /// main loses nothing by running early. FieldInitLowering::_fold's
     /// constants plus the other literals.
-    fn constant(self, e: *Expr?, t: unsafe *Type) -> bool {
+    fn constant(self, e: *Expr?, t: *Type?) -> bool {
         var *x? = self.tu.strip_parens(e)
         if x == &null {
             return false
@@ -235,14 +236,13 @@ pub class ScriptRules {
     /// A list literal initializing a fixed array, every element constant:
     /// C++'s static `{...}` initializer. A deferred array would need
     /// `Null<T[N]>` storage, which the library cannot build.
-    priv fn _constant_array(self, l: *ListLiteralExpr, t: unsafe *Type) -> bool {
-        var unsafe *a = dyn_cast<FixedArrayType>(canon_unqual(t))
+    priv fn _constant_array(self, l: *ListLiteralExpr, t: *Type?) -> bool {
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
         if a == &null || a->element == &null {
             return false
         }
 
-        var unsafe *et = if (a->element->canonical != &null) => (a->element->canonical)
-                         else => a->element
+        var *et? = if (a->element->canonical != &null) => (a->element->canonical) else => a->element
         for var i: usize = 0; i < l->elements.size(); ++i {
             if !self.constant(l->elements[i], et) {
                 return false
@@ -254,7 +254,7 @@ pub class ScriptRules {
 
     /// An integer ConstEval folds and that fits `t` (a `-1`, an `eval`
     /// name, `1 << 4`).
-    priv fn _constant_int(self, x: *Expr, t: unsafe *Type) -> bool {
+    priv fn _constant_int(self, x: *Expr, t: *Type?) -> bool {
         if !self.tu.is_integer(t) {
             return false
         }

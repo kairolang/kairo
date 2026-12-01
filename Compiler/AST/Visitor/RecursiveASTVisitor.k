@@ -142,7 +142,7 @@ pub class <D: type> RecursiveASTVisitor {
     /// # DISPATCH (generated off TypeKind)
     /// Routes an unknown-kind *Type to its traverse_. Default: identity.
 
-    pub fn dispatch_type(self, e: unsafe *Type) -> unsafe *Type {
+    pub fn dispatch_type(self, e: *Type?) -> *Type? {
         if e == &null {
             return e
         }

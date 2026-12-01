@@ -1732,21 +1732,41 @@ pub class ASTArchive {
         return unsafe (s as unsafe *T)
     }
 
-    pub fn <T: type> type_(self, @inout p: unsafe *T) {
+    /// A type field a valid tree always has. A recovery node may leave it unset, so a read stores
+    /// what was written, null included.
+    pub fn <T: type> type_(self, @inout p: *T) {
         if self.reading() {
-            var unsafe *t = unsafe (self._read_ref(CAT_TYPE) as unsafe *Type)
-            if t != &null && !self._type_is<T>(t) {
-                self.fail("type of the wrong class for its field")
-                p = &null
-                return
-            }
-
-            p = unsafe (t as unsafe *T)
+            p = unsafe (self._read_type<T>() as *T)
             return
         }
 
-        var t: unsafe *Type = unsafe (p as unsafe *Type)
-        self._write_ref(CAT_TYPE, unsafe (t as unsafe *void))
+        self._write_ref(CAT_TYPE, unsafe (p as unsafe *void))
+    }
+
+    /// A type field that may be absent.
+    pub fn <T: type> type_(self, @inout p: *T?) {
+        if self.reading() {
+            p = unsafe (self._read_type<T>() as *T?)
+            return
+        }
+
+        var w: unsafe *void = &null
+        if p? {
+            var q: *T = p
+            w = unsafe (q as unsafe *void)
+        }
+
+        self._write_ref(CAT_TYPE, w)
+    }
+
+    priv fn <T: type> _read_type(self) -> unsafe *T {
+        var unsafe *t = unsafe (self._read_ref(CAT_TYPE) as unsafe *Type)
+        if t != &null && !self._type_is<T>(t) {
+            self.fail("type of the wrong class for its field")
+            return &null
+        }
+
+        return unsafe (t as unsafe *T)
     }
 
     pub fn <T: type> pattern(self, @inout p: unsafe *T) {
@@ -1872,8 +1892,8 @@ pub class ASTArchive {
         }
     }
 
-    pub fn <T: type> type_list(self, @inout l: FrozenList<unsafe *T>) {
-        var n = self.list<unsafe *T>(&l)
+    pub fn <T: type> type_list(self, @inout l: FrozenList<*T>) {
+        var n = self.list<*T>(&l)
         for var i: usize = 0; i < n; ++i {
             self.type_<T>(&l.items[i])
         }

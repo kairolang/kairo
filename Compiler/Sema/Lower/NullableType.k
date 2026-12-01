@@ -169,7 +169,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         // takes it.
         var rank = *sema_mint_rank()
         for var i: usize = 0; i < all.size(); ++i {
-            var unsafe *n = all[i]
+            var *n = all[i]
             if n->lowered != &null || n->inner == &null {
                 continue
             }
@@ -178,17 +178,17 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
                 continue
             }
 
-            var args: [unsafe *Type]
+            var args: [*Type]
             args.push(n->inner)
-            var unsafe *r = self.sc->lang_record(WellKnownType::Null, &args)
+            var *r? = self.sc->lang_record(WellKnownType::Null, &args)
 
             self.sc->types->set_nullable_lowered(n, r)
         }
     }
 
     /// The record `t` is to C++ when it is a `T?`, else null.
-    priv fn _record_of(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = canon_unqual(t)
+    priv fn _record_of(self, t: *Type?) -> *Type? {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<NullableType>(c) {
             return &null
         }
@@ -203,7 +203,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
             return n
         }
 
-        var unsafe *r = self._record_of(n->type_)
+        var *r? = self._record_of(n->type_)
         if r == &null {
             return n
         }

@@ -203,21 +203,21 @@ pub fn cxx_lref_inout(f: *FunctionDecl?, p: *ParamDecl?, marked: bool) -> bool {
         return false
     }
 
-    if !f->is_imported() || p->type_ == &null || p->type_->canonical == &null {
+    if !f->is_imported() || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(p->type_->canonical)
+    var *c? = canon_unqual(unwrap!(p->type_)->canonical)
     if c == &null || !isa<CXXLValueRefType>(c) {
         return false
     }
 
-    var unsafe *r = cast<CXXLValueRefType>(c)->referee
+    var *r = cast<CXXLValueRefType>(c)->referee
     if r == &null || canon_has_const(r) {
         return false
     }
 
-    if isa<GenericParamType>(canon_unqual(r)) {
+    if isa_and_present<GenericParamType>(canon_unqual(r)) {
         return marked
     }
 
@@ -229,8 +229,8 @@ pub fn cxx_lref_inout(f: *FunctionDecl?, p: *ParamDecl?, marked: bool) -> bool {
 /// as a reference to an opaque alias. Such a return type has no Kairo shape
 /// even after Kairo's deduction (substitution leaves the opaque referee
 /// alone), so clang's specialization supplies it (_clang_substitute).
-pub fn has_opaque_ffi(t: unsafe *Type) -> bool {
-    var unsafe *c = canon_unqual(t)
+pub fn has_opaque_ffi(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
     if c == &null {
         return false
     }
@@ -260,16 +260,16 @@ pub fn has_opaque_ffi(t: unsafe *Type) -> bool {
 /// what breaks is every OTHER field, silently, on calls that have no list
 /// literal in them at all. Children live in the same pool, named by index.
 pub class ListShape {
-    pub var lit:      LitKind      = LitKind::None
-    pub var lit_lo:   u64          = 0
-    pub var lit_hi:   u64          = 0
-    pub var lit_big:  bool         = false
-    pub var lit_bits: u32          = 0 ///< Big_bits of a literal wider than 128 bits.
-    pub var lit_neg:  bool         = false
-    pub var lit_name: string       = "" ///< LitKind::Variant: the name after the dot.
-    pub var ty:       unsafe *Type = &null ///< set when the element is not an untyped literal.
-    pub var kids_lo:  usize        = 0 ///< a nested list literal's own elements.
-    pub var kids_n:   usize        = 0
+    pub var lit:      LitKind = LitKind::None
+    pub var lit_lo:   u64     = 0
+    pub var lit_hi:   u64     = 0
+    pub var lit_big:  bool    = false
+    pub var lit_bits: u32     = 0             ///< Big_bits of a literal wider than 128 bits.
+    pub var lit_neg:  bool    = false
+    pub var lit_name: string  = ""            ///< LitKind::Variant: the name after the dot.
+    pub var ty:       *Type?  = null          ///< set when the element is not an untyped literal.
+    pub var kids_lo:  usize   = 0             ///< a nested list literal's own elements.
+    pub var kids_n:   usize   = 0
     fn ListShape(self) { }
 
     fn copy(const self) -> ListShape {
@@ -293,17 +293,17 @@ pub class ArgInfo {
     /// The node as it sits in `CallExpr::args`. Differs from `expr` only for
     /// a named argument, where the parser wraps the value (see
     /// CallTyping::arg_info); everything but the dump wants `expr`.
-    pub var carrier:    *Expr?       = null
-    pub var ty:         unsafe *Type = &null ///< canonical, null for an untyped literal / unknown.
+    pub var carrier:    *Expr?      = null
+    pub var ty:         *Type?      = null ///< canonical, null for an untyped literal / unknown.
     pub var range:      SourceRange
-    pub var name:       string       = "" ///< named argument spelling; "" for positional.
+    pub var name:       string      = "" ///< named argument spelling; "" for positional.
     pub var name_range: SourceRange
-    pub var lit:        LitKind      = LitKind::None
-    pub var lit_lo:     u64          = 0
-    pub var lit_hi:     u64          = 0
-    pub var lit_big:    bool         = false
-    pub var lit_bits:   u32          = 0 ///< Big_bits of a literal wider than 128 bits.
-    pub var lit_neg:    bool         = false
+    pub var lit:        LitKind     = LitKind::None
+    pub var lit_lo:     u64         = 0
+    pub var lit_hi:     u64         = 0
+    pub var lit_big:    bool        = false
+    pub var lit_bits:   u32         = 0 ///< Big_bits of a literal wider than 128 bits.
+    pub var lit_neg:    bool        = false
     /// LitKind::Variant only: the name written after the dot. Written by
     /// ControlTyping::dotted_variant_shape.
     pub var lit_name: string = ""
@@ -334,7 +334,7 @@ pub class ArgInfo {
     /// is judged against. Only the `@inout` path reads `inner_*`; every
     /// other parameter reads `ty` / `cat` / `is_const` and sees address-of.
     pub var marked:      bool                = false
-    pub var inner_ty:    unsafe *Type        = &null
+    pub var inner_ty:    *Type?              = null
     pub var inner_cat:   Expr::ValueCategory = Expr::ValueCategory::RValue
     pub var inner_const: bool                = false
     fn ArgInfo(self) { }
@@ -471,7 +471,7 @@ pub struct ArgJudgment {
     /// ranked (a C `...` tail, an assumed argument). Read only by the
     /// ambiguity diagnostic: which enum a `.V` argument took is known only
     /// here, after `self` is skipped and `Self` is read through the receiver.
-    pub var target: unsafe *Type = &null
+    pub var target: *Type? = null
 }
 
 /// What a candidate's judgment concluded. A rejected candidate keeps no
@@ -563,7 +563,7 @@ pub class Candidate {
     /// An imported template's return type as clang's specialization has it,
     /// when Kairo's import of the declared one is opaque; else null.
     /// Written by _clang_substitute.
-    pub var cxx_ret: unsafe *Type = &null
+    pub var cxx_ret: *Type? = null
     /// An imported template's clang specialization and its HeaderSet, as
     /// _clang_substitute's deduction found them; null when it was not asked.
     pub var cxx_spec:     unsafe *void = &null
@@ -628,7 +628,7 @@ pub class OvlResult {
     /// an interface member's `Self` is the receiver, and through a bound
     /// `T impl I` the receiver is `T` rather than any record. Null when the
     /// call had no receiver.
-    pub var receiver: unsafe *Type = &null
+    pub var receiver: *Type? = null
     /// Copied off the winner; see Candidate.
     pub var inout_unmarked: [usize]
     pub var inout_params:   [*ParamDecl]
@@ -639,10 +639,10 @@ pub class OvlResult {
     /// A generic winner's arguments when some are still DEPENDENT (a call
     /// from inside a generic body: `inner(Wrap<T>{...})` deduces
     /// [Wrap<T>]), in instance order; empty when `instance` is set.
-    pub var dep_args: [unsafe *Type]
+    pub var dep_args: [*Type]
     /// Copied off the winner (Candidate::cxx_ret): call_result_type's answer
     /// where the declared return type has no Kairo shape.
-    pub var cxx_ret: unsafe *Type = &null
+    pub var cxx_ret: *Type? = null
     /// Copied off the winner (Candidate::cxx_spec / cxx_spec_set).
     pub var cxx_spec:     unsafe *void = &null
     pub var cxx_spec_set: unsafe *void = &null
@@ -664,7 +664,7 @@ pub class OvlResult {
 pub class OvlCallScope {
     priv var _ovl:         unsafe *OverloadResolution
     priv var _call_syntax: bool
-    priv var _explicit:    [unsafe *Type]
+    priv var _explicit:    [*Type]
     priv var _recv_cat:    Expr::ValueCategory
 
     fn OvlCallScope(self, ovl: unsafe *OverloadResolution) {
@@ -708,7 +708,7 @@ pub class OverloadResolution {
     /// generic candidate's deduction before its arguments are judged, so a
     /// parameter no argument mentions (`fn <eval N: usize> width()`) has a
     /// value. CallTyping sets and clears it around one resolve.
-    pub var explicit_args: [unsafe *Type]
+    pub var explicit_args: [*Type]
     /// The receiver OBJECT's value category on a method call (ChainInfo::
     /// receiver_cat), which only an imported method with a ref-qualifier
     /// reads (_judge_receiver). LValue is what every other caller means,
@@ -750,8 +750,8 @@ pub class OverloadResolution {
                has_receiver: bool,
                at:           SourceRange,
                const name:   string,
-               receiver:     unsafe *Type = &null,
-               qualifier:    unsafe *Type = &null) -> OvlResult {
+               receiver:     *Type? = null,
+               qualifier:    *Type? = null) -> OvlResult {
         return self.resolve_mixed(
             cands,
             args,
@@ -784,7 +784,7 @@ pub class OverloadResolution {
                         has_receiver: bool,
                         at:           SourceRange,
                         const name:   string,
-                        receiver:     unsafe *Type) -> OvlResult {
+                        receiver:     *Type) -> OvlResult {
         return self.resolve_mixed(
             cands,
             args,
@@ -818,7 +818,7 @@ pub class OverloadResolution {
                   has_receiver: bool,
                   frees:        unsafe *[*Decl],
                   fargs:        unsafe *[ArgInfo],
-                  receiver:     unsafe *Type = &null) -> bool {
+                  receiver:     *Type? = null) -> bool {
         if self._any_dependent(margs) || self._any_dependent(fargs) {
             return true
         }
@@ -851,7 +851,7 @@ pub class OverloadResolution {
                    has_receiver: bool,
                    frees:        unsafe *[*Decl],
                    fargs:        unsafe *[ArgInfo],
-                   receiver:     unsafe *Type = &null) -> [bool] {
+                   receiver:     *Type? = null) -> [bool] {
         var out: [bool]
         for var i: usize = 0; i < margs->size(); ++i {
             out.push(false)
@@ -896,7 +896,7 @@ pub class OverloadResolution {
                        has_receiver: bool,
                        frees:        unsafe *[*Decl],
                        fargs:        unsafe *[ArgInfo],
-                       receiver:     unsafe *Type) -> [Candidate] {
+                       receiver:     *Type?) -> [Candidate] {
         var cs: [Candidate]
         self._collect(&cs, members, margs, has_receiver, receiver, false, false)
 
@@ -920,14 +920,12 @@ pub class OverloadResolution {
 
     /// `receiver` is a dependent instance of an imported class template
     /// and `members` are its (imported) members.
-    priv fn _dependent_foreign_receiver(self,
-                                        receiver: unsafe *Type,
-                                        members:  unsafe *[*Decl]) -> bool {
+    priv fn _dependent_foreign_receiver(self, receiver: *Type?, members: unsafe *[*Decl]) -> bool {
         if receiver == &null || members == &null || members->size() == 0 {
             return false
         }
 
-        var unsafe *r = canon_unqual(self.tu.as_value(receiver))
+        var *r? = canon_unqual(self.tu.as_value(receiver))
         if r == &null || !isa<RecordType>(r) || !r->is_dependent() {
             return false
         }
@@ -954,7 +952,7 @@ pub class OverloadResolution {
     /// not a function: C++ then decides the call per instance.
     priv fn _reject_const_dependent(self,
                                     members:    unsafe *[*Decl],
-                                    receiver:   unsafe *Type,
+                                    receiver:   *Type?,
                                     at:         SourceRange,
                                     const name: string) -> bool {
         if (canon_quals(receiver) & QUAL_CONST) == 0 {
@@ -1016,9 +1014,9 @@ pub class OverloadResolution {
                      fargs:        unsafe *[ArgInfo],
                      at:           SourceRange,
                      const name:   string,
-                     receiver:     unsafe *Type = &null,
+                     receiver:     *Type? = null,
                      defer:        bool = false,
-                     qualifier:    unsafe *Type = &null) -> OvlResult {
+                     qualifier:    *Type? = null) -> OvlResult {
         var out = OvlResult()
         // `receiver` carries the OBJECT's cv (a const object's method call
         // ranks on it, _judge_receiver); everything downstream of the
@@ -1472,7 +1470,7 @@ pub class OverloadResolution {
         var *fa? = NameLookup::representative(unsafe (a->f as *Decl?))
 
         for var k: usize = 0; k < gb.size(); ++k {
-            var unsafe *x = d.lookup(unsafe (b->f as *Decl?), k as u32)
+            var *x? = d.lookup(unsafe (b->f as *Decl?), k as u32)
             if x == &null {
                 x = d.lookup(
                     NameLookup::representative(unsafe (b->f as *Decl?)),
@@ -1484,7 +1482,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(x))
+            var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(x))
             if g == &null || g->param_index != k as u32 || g->owner == &null {
                 return false
             }
@@ -1548,7 +1546,7 @@ pub class OverloadResolution {
 
     /// The parameter types `c`'s arguments landed on, in argument order;
     /// empty if one landed on a pack or C `...` tail, or a type is missing.
-    priv fn _ordering_params(self, c: *Candidate) -> [unsafe *Type] {
+    priv fn _ordering_params(self, c: *Candidate) -> [*Type] {
         var params: [*ParamDecl]
         for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
             var *p = unwrap!(c->f)->params[i]
@@ -1563,19 +1561,19 @@ pub class OverloadResolution {
             params.push(p)
         }
 
-        var out: [unsafe *Type]
+        var out: [*Type]
         for var i: usize = 0; i < c->arg_to_param.size(); ++i {
             var k = c->arg_to_param[i]
             if k >= params.size() {
-                return Vector<unsafe *Type>()
+                return Vector<*Type>()
             }
 
             var *p = params[(k)]
-            if p->type_ == &null || p->type_->canonical == &null {
-                return Vector<unsafe *Type>()
+            if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
+                return Vector<*Type>()
             }
 
-            out.push(p->type_->canonical)
+            out.push(unwrap!(unwrap!(p->type_)->canonical))
         }
 
         return out
@@ -1583,8 +1581,8 @@ pub class OverloadResolution {
 
     /// [temp.deduct.partial]/5-7: a reference becomes its referee, then
     /// top-level cv goes.
-    priv fn _ordering_type(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = t
+    priv fn _ordering_type(self, t: *Type) -> *Type? {
+        var *c = t
         if isa<CXXLValueRefType>(c) {
             c = cast<CXXLValueRefType>(c)->referee
         } else if isa<CXXRValueRefType>(c) {
@@ -1913,8 +1911,8 @@ pub class OverloadResolution {
 
         var better = false
         for var k: usize = 0; k < x->judged.size(); ++k {
-            var unsafe *tx = x->judged[k].target
-            var unsafe *ty = y->judged[k].target
+            var *tx? = x->judged[k].target
+            var *ty? = y->judged[k].target
             if tx == &null || ty == &null || tx == ty {
                 continue
             }
@@ -1923,7 +1921,8 @@ pub class OverloadResolution {
             // the null is carried alike, the pointee's cv is what
             // differs. Only when both are nullable: a `*B` beside a
             // `*const B?` differs in more than the qualification.
-            if isa<NullableType>(canon_unqual(tx)) && isa<NullableType>(canon_unqual(ty)) {
+            if isa_and_present<NullableType>(canon_unqual(tx))
+                && isa_and_present<NullableType>(canon_unqual(ty)) {
                 tx = self.tu.strip_nullable(canon_unqual(tx))
                 ty = self.tu.strip_nullable(canon_unqual(ty))
                 if tx == &null || ty == &null || tx == ty {
@@ -1931,8 +1930,8 @@ pub class OverloadResolution {
                 }
             }
 
-            var unsafe *px = dyn_cast<PointerType>(canon_unqual(tx))
-            var unsafe *py = dyn_cast<PointerType>(canon_unqual(ty))
+            var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
+            var *py? = dyn_cast_if_present<PointerType>(canon_unqual(ty))
             if px == &null || py == &null || px->is_unsafe != py->is_unsafe {
                 continue
             }
@@ -2031,12 +2030,12 @@ pub class OverloadResolution {
     /// `pt`, read through a reference and a nullable as _rank_literal_arg
     /// reads it. A dependent parameter is not judged: what the literal
     /// deduces there is the generic tiebreak's business, not this one's.
-    priv fn _flit_code(self, pt: unsafe *Type) -> ExactFit {
+    priv fn _flit_code(self, pt: *Type?) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
 
-        var unsafe *t = pt
+        var *t? = pt
         if isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
         } else if isa<CXXRValueRefType>(t) {
@@ -2056,12 +2055,12 @@ pub class OverloadResolution {
     /// imported `pt`: Natural C's `int` (i32 spelled `int`, not LLP64's
     /// `long` alias), Alias any other type (a conversion to C++). Dependent:
     /// not judged.
-    priv fn _ilit_code(self, pt: unsafe *Type, alias: bool) -> ExactFit {
+    priv fn _ilit_code(self, pt: *Type?, alias: bool) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
 
-        var unsafe *t = pt
+        var *t? = pt
         if isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
         } else if isa<CXXRValueRefType>(t) {
@@ -2092,7 +2091,7 @@ pub class OverloadResolution {
                              f:            *FunctionDecl,
                              p:            *ParamDecl,
                              a:            *ArgInfo,
-                             pt:           unsafe *Type,
+                             pt:           *Type?,
                              has_receiver: bool) -> bool {
         if has_receiver || f->transfer == TransferKind::NotTransfer || !f->is_method() {
             return false
@@ -2114,8 +2113,8 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *av = canon_unqual(self.tu.as_value(a->ty))
-        var unsafe *pv = canon_unqual(pt)
+        var *av? = canon_unqual(self.tu.as_value(a->ty))
+        var *pv? = canon_unqual(pt)
         if av == &null || pv == &null || av == pv {
             return false
         }
@@ -2126,9 +2125,12 @@ pub class OverloadResolution {
     /// The proper base of record `a` that is an instance of the pattern
     /// the dependent `self` type `pt` names, read through `a`'s
     /// arguments as Substitution::derives_from reads them; null if none.
-    priv fn _self_upcast(self, a: unsafe *Type, pt: unsafe *Type) -> unsafe *Type {
-        var unsafe *pr = dyn_cast<RecordType>(canon_unqual(pt))
-        var unsafe *ar = dyn_cast<RecordType>(canon_unqual(self.tu.as_value(a)))
+    priv fn _self_upcast(self, a: *Type?, pt: *Type?) -> *Type? {
+        var *pr? = dyn_cast_if_present<RecordType>(canon_unqual(pt))
+        var *ar? = dyn_cast_if_present<RecordType>(
+            canon_unqual(self.tu.as_value(a)),
+        )
+
         if pr == &null || ar == &null || pr->decl == &null || ar->decl == &null {
             return &null
         }
@@ -2142,8 +2144,8 @@ pub class OverloadResolution {
         return self._base_instance(ar, want, 0)
     }
 
-    priv fn _base_instance(self, t: unsafe *Type, want: *Decl?, depth: u32) -> unsafe *Type {
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(t))
+    priv fn _base_instance(self, t: *Type?, want: *Decl?, depth: u32) -> *Type? {
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(t))
         if r == &null || r->decl == &null || depth > DERIVES_WALK_DEPTH_MAX {
             return &null
         }
@@ -2171,7 +2173,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *c = canon_unqual(e->base->canonical)
+            var *c? = canon_unqual(e->base->canonical)
             if c != &null && self.tu.param_edge(e) != &null {
                 c = Substitution(self.sc).base_through(r, e) // the argument, or its bound's class.
             }
@@ -2183,13 +2185,13 @@ pub class OverloadResolution {
             if c->is_dependent() {
                 var s = Substitution(self.sc)
                 s.bind_from_record(r)
-                var unsafe *sub = s.substitute(c)
-                if sub != &null && isa<RecordType>(canon_unqual(sub)) {
+                var *sub? = s.substitute(c)
+                if sub != &null && isa_and_present<RecordType>(canon_unqual(sub)) {
                     c = canon_unqual(sub)
                 }
             }
 
-            var unsafe *hit = self._base_instance(c, want, depth + 1)
+            var *hit? = self._base_instance(c, want, depth + 1)
             if hit != &null {
                 return hit
             }
@@ -2299,8 +2301,8 @@ pub class OverloadResolution {
                 return false
             }
 
-            var unsafe *tx = self._sig_type(x, px[i])
-            var unsafe *ty = self._sig_type(y, py[i])
+            var *tx? = self._sig_type(x, px[i])
+            var *ty? = self._sig_type(y, py[i])
             if tx == &null || ty == &null || tx != ty {
                 return false
             }
@@ -2312,11 +2314,11 @@ pub class OverloadResolution {
     /// `const self`: the receiver's own canonical carries the const.
     priv fn _self_const(self, f: *FunctionDecl) -> bool {
         var *p = f->params[0]
-        if p == &null || p->type_ == &null || p->type_->canonical == &null {
+        if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return false
         }
 
-        return (canon_quals(p->type_->canonical) & QUAL_CONST) != 0
+        return (canon_quals(unwrap!(p->type_)->canonical) & QUAL_CONST) != 0
     }
 
     /// A C++ reference parameter is the mode a Kairo override spells it with
@@ -2326,11 +2328,11 @@ pub class OverloadResolution {
     /// `BeginSourceFile(const LangOptions&, ...)` never hid the base's
     /// virtual, and every call on the derived type was SC064E.
     priv fn _sig_mode(self, f: *FunctionDecl, p: *ParamDecl) -> ParamMode {
-        if !f->is_imported() || p->type_ == &null || p->type_->canonical == &null {
+        if !f->is_imported() || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return p->mode
         }
 
-        var unsafe *c = canon_unqual(p->type_->canonical)
+        var *c? = canon_unqual(unwrap!(p->type_)->canonical)
         if c == &null {
             return p->mode
         }
@@ -2340,7 +2342,7 @@ pub class OverloadResolution {
         }
 
         if isa<CXXLValueRefType>(c) {
-            var unsafe *r = cast<CXXLValueRefType>(c)->referee
+            var *r = cast<CXXLValueRefType>(c)->referee
             if r != &null && (canon_quals(r) & QUAL_CONST) == 0 {
                 return ParamMode::Inout
             }
@@ -2349,12 +2351,12 @@ pub class OverloadResolution {
         return p->mode
     }
 
-    priv fn _sig_type(self, c: *Candidate, p: *ParamDecl) -> unsafe *Type {
-        if p->type_ == &null || p->type_->canonical == &null {
+    priv fn _sig_type(self, c: *Candidate, p: *ParamDecl) -> *Type? {
+        if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return &null
         }
 
-        var unsafe *t = canon_unqual(p->type_->canonical)
+        var *t? = canon_unqual(unwrap!(p->type_)->canonical)
         // The reference itself is the mode (see _sig_mode); the referee is
         // the type, as the Kairo spelling gives it.
         if unwrap!(c->f)->is_imported() && t != &null {
@@ -2427,7 +2429,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *r = dyn_cast<RecordType>(
+            var *r? = dyn_cast_if_present<RecordType>(
                 canon_unqual(e->base->canonical),
             )
 
@@ -2437,7 +2439,7 @@ pub class OverloadResolution {
             if r == &null && self.tu.param_edge(e) != &null {
                 var pb = self.tu.param_edge_bases(&null, e)
                 if pb.size() > 0 {
-                    r = dyn_cast<RecordType>(canon_unqual(pb[0]))
+                    r = dyn_cast_if_present<RecordType>(canon_unqual(pb[0]))
                 }
 
                 if r != &null && r->decl != &null {
@@ -2503,7 +2505,7 @@ pub class OverloadResolution {
     }
 
     /// The ArgJudgment::bind kind for a parameter of type `pt`.
-    priv fn _bind_kind(self, pt: unsafe *Type) -> RefBind {
+    priv fn _bind_kind(self, pt: *Type?) -> RefBind {
         if pt == &null {
             return RefBind::None
         }
@@ -2542,10 +2544,10 @@ pub class OverloadResolution {
                      cands:        unsafe *[*Decl],
                      args:         unsafe *[ArgInfo],
                      has_receiver: bool,
-                     receiver:     unsafe *Type,
+                     receiver:     *Type?,
                      free:         bool,
                      defer:        bool = false,
-                     qualifier:    unsafe *Type = &null) {
+                     qualifier:    *Type? = null) {
         if cands == &null {
             return
         }
@@ -2678,12 +2680,12 @@ pub class OverloadResolution {
             }
         }
 
-        var tys:     [unsafe *Type]
+        var tys:     [*Type]
         var cats:    [Expr::ValueCategory]
         var conv_at: [usize]
         for var j: usize = 0; j < order.size(); ++j {
-            var *a              = &(*args)[order[j]]
-            var t: unsafe *Type = &null
+            var *a        = &(*args)[order[j]]
+            var t: *Type? = null
             // A list literal becomes whatever container its parameter asks
             // for, which C++ only learns from Kairo's lowering: not shown.
             if a->lit == LitKind::List {
@@ -2726,10 +2728,10 @@ pub class OverloadResolution {
             if a->marked && t != &null && a->lit == LitKind::None {
                 var k = c->arg_to_param[order[j]]
                 if k < params.size() && params[k]->type_ != &null {
-                    var unsafe *pk = if (params[k]->type_->canonical != &null) => (params[k]->type_->canonical)
+                    var *pk? = if (unwrap!(params[k]->type_)->canonical != &null) => (unwrap!(params[k]->type_)->canonical)
                                      else => params[k]->type_
-                    var unsafe *pe = self.tu.pointee(t)
-                    if isa<CXXLValueRefType>(canon_unqual(pk)) && pe != &null {
+                    var *pe? = self.tu.pointee(t)
+                    if isa_and_present<CXXLValueRefType>(canon_unqual(pk)) && pe != &null {
                         t          = pe
                         marked_ref = true
                     }
@@ -2766,8 +2768,8 @@ pub class OverloadResolution {
         // import of it is opaque: a return type that IS the SFINAE
         // (`enable_if_t<cond, int>`, `-> decltype(...)`) has no Kairo shape.
         var want_ret = unwrap!(f)->return_type != &null
-            && unwrap!(f)->return_type->canonical != &null
-            && has_opaque_ffi(unwrap!(f)->return_type->canonical)
+            && unwrap!(unwrap!(f)->return_type)->canonical != &null
+            && has_opaque_ffi(unwrap!(unwrap!(f)->return_type)->canonical)
         // So is one Kairo's deduction cannot finish: a parameter only
         // clang deduces (from a derived-class argument, `out << s` on an
         // ofstream against `basic_ostream<C, T>& operator<<(basic_ostream<C,
@@ -2775,13 +2777,13 @@ pub class OverloadResolution {
         // type dependent, and the call ended untyped.
         if !want_ret
             && unwrap!(f)->return_type != &null
-            && unwrap!(f)->return_type->canonical != &null
-            && unwrap!(f)->return_type->canonical->is_dependent()
-            && c->ded.substitute(unwrap!(f)->return_type->canonical) == &null {
+            && unwrap!(unwrap!(f)->return_type)->canonical != &null
+            && unwrap!(unwrap!(unwrap!(f)->return_type)->canonical)->is_dependent()
+            && c->ded.substitute(unwrap!(unwrap!(f)->return_type)->canonical) == &null {
             want_ret = true
         }
 
-        var ret:      unsafe *Type = &null
+        var ret:      *Type?       = null
         var spec:     unsafe *void = &null
         var spec_set: unsafe *void = &null
         var fid:      i64          = -1
@@ -2823,7 +2825,7 @@ pub class OverloadResolution {
         // declaration's `__libcpp_remove_reference_t<_Tp>&&` binds nothing.
         // The same opaque as declared (an undeduced `auto`) adds no
         // information and keeps the declared type.
-        var same_as_declared = unwrap!(f)->return_type != &null && ret == unwrap!(f)->return_type->canonical
+        var same_as_declared = unwrap!(f)->return_type != &null && ret == unwrap!(unwrap!(f)->return_type)->canonical
         if keep == 1 && ret != &null && (!has_opaque_ffi(ret) || !same_as_declared) {
             c->cxx_ret = ret
         }
@@ -2868,8 +2870,8 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < n; ++i {
-            var        *gp = gps[i]
-            var unsafe *a  = self.explicit_args[i]
+            var *gp = gps[i]
+            var *a  = self.explicit_args[i]
             if gp == &null || a == &null || gp->owner == &null {
                 continue
             }
@@ -2897,13 +2899,13 @@ pub class OverloadResolution {
 
                 c->ded.open_pack(gp->owner, gp->index)
                 for var j: usize = i; j < n; ++j {
-                    var unsafe *e = self.explicit_args[j]
+                    var *e = self.explicit_args[j]
                     if e == &null {
                         continue
                     }
 
-                    var unsafe *ce = canon_unqual(e)
-                    if isa<TypeExpr>(ce) && cast<TypeExpr>(ce)->is_value {
+                    var *ce? = canon_unqual(e)
+                    if isa_and_present<TypeExpr>(ce) && cast<TypeExpr>(unwrap!(ce))->is_value {
                         c->reject()
                         var pn2 = self.sc->ctx->get_spelling(gp->name)
                         c->reason = f"'{pn2}' is a type pack, and argument {j + 1} is a value"
@@ -2917,12 +2919,12 @@ pub class OverloadResolution {
                 return true
             }
 
-            var unsafe *ca = canon_unqual(a)
-            var is_value = isa<TypeExpr>(ca) && cast<TypeExpr>(ca)->is_value
-            if isa<GenericParamType>(ca) {
-                var unsafe *g = cast<GenericParamType>(ca)
-                var        ps = decl_generic_params(g->owner)
-                var        ix = (g->param_index as usize)
+            var *ca?     = canon_unqual(a)
+            var is_value = isa_and_present<TypeExpr>(ca) && cast<TypeExpr>(unwrap!(ca))->is_value
+            if isa_and_present<GenericParamType>(ca) {
+                var *g = cast<GenericParamType>(unwrap!(ca))
+                var ps = decl_generic_params(g->owner)
+                var ix = (g->param_index as usize)
                 if g->owner != &null && ix < ps.size() && ps[ix] != &null {
                     is_value = ps[ix]->is_const_param
                 }
@@ -2970,7 +2972,7 @@ pub class OverloadResolution {
     /// `f` is declared in the body of the pattern `receiver` is a
     /// concrete instance of (`Opt<i32>` for a member of `class <T> Opt`).
     /// An inherited member is not: its parameters are its own record's.
-    priv fn _member_of_instance(self, f: *FunctionDecl, receiver: unsafe *Type) -> bool {
+    priv fn _member_of_instance(self, f: *FunctionDecl, receiver: *Type) -> bool {
         if f->semantic_dc == &null {
             return false
         }
@@ -2985,7 +2987,7 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(receiver))
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(receiver))
         if r == &null || r->is_dependent() || r->is_instantiation_dependent() {
             return false
         }
@@ -3019,10 +3021,10 @@ pub class OverloadResolution {
     /// parameter or no bound declares the candidate. The first bound that
     /// does wins: two bounds reaching one requirement at different
     /// arguments is a conflict the bounds' own checking owns, not this call.
-    priv fn _bound_declaring(self, c: unsafe *Candidate, receiver: unsafe *Type) -> unsafe *Type {
+    priv fn _bound_declaring(self, c: unsafe *Candidate, receiver: *Type) -> *Type? {
         var bs = Substitution(self.sc).bound_ifaces(receiver)
         for var i: usize = 0; i < bs.size(); ++i {
-            var unsafe *di = c->ded.declaring_instance(c->f, bs[i])
+            var *di? = c->ded.declaring_instance(c->f, bs[i])
             if di != &null {
                 return di
             }
@@ -3031,12 +3033,12 @@ pub class OverloadResolution {
         return &null
     }
 
-    priv fn _judge_receiver(self, c: unsafe *Candidate, p: *ParamDecl, receiver: unsafe *Type) {
-        if receiver == &null || p->type_ == &null || p->type_->canonical == &null {
+    priv fn _judge_receiver(self, c: unsafe *Candidate, p: *ParamDecl, receiver: *Type?) {
+        if receiver == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return
         }
 
-        var sq = canon_quals(p->type_->canonical)
+        var sq = canon_quals(unwrap!(p->type_)->canonical)
         // An imported method's constness is clang's own (CXXMethodDecl::
         // isConst, DeclImport::_define_function). In a multi-input build the
         // imported `self` type can come back without its cv (every
@@ -3092,8 +3094,8 @@ pub class OverloadResolution {
                    c:            unsafe *Candidate,
                    args:         unsafe *[ArgInfo],
                    has_receiver: bool,
-                   receiver:     unsafe *Type,
-                   qualifier:    unsafe *Type = &null) {
+                   receiver:     *Type?,
+                   qualifier:    *Type? = null) {
         var *f? = c->f
 
         // parameter slots, skipping the receiver when it is bound elsewhere.
@@ -3149,7 +3151,7 @@ pub class OverloadResolution {
         // are the qualifier's, so `-> T` reads i32 and `x: T` takes one. Left
         // to the arguments, nothing binds a T the parameters never name.
         if qualifier != &null {
-            var unsafe *di = c->ded.declaring_instance(f, qualifier)
+            var *di? = c->ded.declaring_instance(f, qualifier)
             if di != &null {
                 c->ded.bind_from_record(di)
                 c->ded.seeded = true
@@ -3164,7 +3166,7 @@ pub class OverloadResolution {
             // `c.get(1).w` reached codegen with its member step unbound.
             // A non-generic interface has nothing to bind, and its `Self` is
             // call_result_type's (through_receiver), so it is not seeded.
-            var unsafe *di = self._bound_declaring(c, receiver)
+            var *di? = self._bound_declaring(c, receiver)
             if di != &null && self.tu.record_args(di).size() > 0 {
                 c->ded.bind_from_record(di)
                 c->ded.seeded = true
@@ -3366,8 +3368,8 @@ pub class OverloadResolution {
         // 4. rank every placed argument. A type pack is bound even when no
         //    argument reaches it: `f()` of `fn <...T> f(...xs: T)` is T = {}.
         if pack_at != usize::MAX && param_is_type_pack(params[pack_at]) {
-            var unsafe *pg = param_type_pack_param(params[pack_at])
-            c->ded.open_pack(pg->owner, pg->param_index)
+            var *pg? = param_type_pack_param(params[pack_at])
+            c->ded.open_pack(unwrap!(pg)->owner, unwrap!(pg)->param_index)
         }
 
         // A parameter read through an associated type (`v: J::Item`,
@@ -3388,7 +3390,7 @@ pub class OverloadResolution {
             if pd != &null
                 && !pd->is_self
                 && pd->type_ != &null
-                && self._reads_assoc(pd->type_->canonical) {
+                && self._reads_assoc(unwrap!(pd->type_)->canonical) {
                 later.push(i)
             } else {
                 order.push(i)
@@ -3411,10 +3413,10 @@ pub class OverloadResolution {
                 continue
             }
 
-            var p:  *ParamDecl   = if (pi != ARG_PACK_TAIL) => (params[pi]) else => params[pack_at]
-            var pt: unsafe *Type = &null
+            var p:  *ParamDecl = if (pi != ARG_PACK_TAIL) => (params[pi]) else => params[pack_at]
+            var pt: *Type?     = null
             if p->type_ != &null {
-                pt = p->type_->canonical
+                pt = unwrap!(p->type_)->canonical
             }
 
             // Top-level cv on a parameter is not part of the call
@@ -3424,7 +3426,7 @@ pub class OverloadResolution {
                 pt = canon_unqual(pt)
             }
 
-            if p->type_ != &null && p->type_->is_poisoned() {
+            if p->type_ != &null && unwrap!(p->type_)->is_poisoned() {
                 c->reject()
                 c->reason = "parameter type is invalid"
                 return
@@ -3432,7 +3434,7 @@ pub class OverloadResolution {
 
             pt = c->ded.through_receiver(c->f, canon_unqual(receiver), pt) // `other: Self` is `other: <receiver>`.
             if pt != &null && !c->defer && pt->is_dependent() && self._reads_assoc(pt) {
-                var unsafe *sp = c->ded.substitute(pt)
+                var *sp? = c->ded.substitute(pt)
                 if sp != &null && !sp->is_dependent() {
                     pt = canon_unqual(sp)
                 }
@@ -3451,8 +3453,8 @@ pub class OverloadResolution {
                 if pt == &null || pt->is_dependent() || a->dependent {
                     if pt == &null
                         && (p->type_ == &null
-                            || !(p->type_->is_dependent()
-                                || p->type_->is_instantiation_dependent())) {
+                            || !(unwrap!(p->type_)->is_dependent()
+                                || unwrap!(p->type_)->is_instantiation_dependent())) {
                         c->reject()
                         c->reason = "parameter type is unresolved"
                         return
@@ -3468,7 +3470,7 @@ pub class OverloadResolution {
                 // application substitution could not rewrite): cannot
                 // decide here; accept at Converted and let M2 judge.
                 if p->type_ != &null
-                    && (p->type_->is_dependent() || p->type_->is_instantiation_dependent()) {
+                    && (unwrap!(p->type_)->is_dependent() || unwrap!(p->type_)->is_instantiation_dependent()) {
                     if c->rank < CAND_CONVERTED {
                         c->rank = CAND_CONVERTED
                     }
@@ -3503,10 +3505,10 @@ pub class OverloadResolution {
             // call is the only way to reach a base's version (no `super`).
             // The object counts as an lvalue even when it is a temporary
             // ([over.match.funcs]/5), as on the receiver path.
-            var unsafe *rt = pt
-            var        *ra = a
-            var        obj = ArgInfo()
-            if p->is_self && !pt->is_dependent() && a->lit == LitKind::None {
+            var *rt? = pt
+            var *ra  = a
+            var obj  = ArgInfo()
+            if p->is_self && !unwrap!(pt)->is_dependent() && a->lit == LitKind::None {
                 rt      = self.sc->types->cxx_lref(pt)
                 obj     = a->copy()
                 obj.cat = Expr::ValueCategory::LValue
@@ -3539,7 +3541,7 @@ pub class OverloadResolution {
                 // raw_ostream's `<<(const char *)` and its deleted
                 // `<<(const char8_t *)`. The integer tiebreak orders them:
                 // `char` is the natural spelling, a byte pointer the alias.
-                var unsafe *lp = self.tu.pointee(canon_unqual(pt))
+                var *lp? = self.tu.pointee(canon_unqual(pt))
                 c->judged[i].int_kind = if (lp != &null
                                             && self.tu.is_builtin(
                                                 canon_unqual(lp),
@@ -3554,8 +3556,8 @@ pub class OverloadResolution {
             // a generic record's `self` is `Box<T>`, and unification alone
             // never looks past IntBox for it. C++ deduces against a base of
             // the argument ([temp.deduct.call]/4.3), and so does this.
-            if r == ImplicitRank::None && p->is_self && pt->is_dependent() && a->ty != &null {
-                var unsafe *up = self._self_upcast(a->ty, pt)
+            if r == ImplicitRank::None && p->is_self && unwrap!(pt)->is_dependent() && a->ty != &null {
+                var *up? = self._self_upcast(a->ty, pt)
                 if up != &null {
                     r = if (c->ded.unify(
                             canon_unqual(pt),
@@ -3573,9 +3575,9 @@ pub class OverloadResolution {
             // Kairo-side rules and has no say here). Below every standard
             // conversion, as C++ ranks it. Without the flag the reason says
             // which conversion C++ would have used.
-            var uto:     unsafe *Type = &null
-            var uvia                  = ""
-            var cxx_conv              = self.sc->cxx_implicit_conv_on()
+            var uto:     *Type? = null
+            var uvia            = ""
+            var cxx_conv        = self.sc->cxx_implicit_conv_on()
             if r == ImplicitRank::None && mode != ParamMode::Inout {
                 uto = self._cxx_conv_target(f, a, pt)
                 if uto != &null {
@@ -3662,9 +3664,9 @@ pub class OverloadResolution {
                 // The type it was ranked against: on `Box<i32>`, `v: T`
                 // takes an i32, and "of type 'T'" names nothing the caller
                 // can pass.
-                var unsafe *shown = pt
-                if c->ded.seeded && (pt->is_dependent() || pt->in_generic_owner()) {
-                    var unsafe *sp = c->ded.substitute(pt)
+                var *shown? = pt
+                if c->ded.seeded && (unwrap!(pt)->is_dependent() || unwrap!(pt)->in_generic_owner()) {
+                    var *sp? = c->ded.substitute(pt)
                     if sp != &null {
                         shown = sp
                     }
@@ -3790,8 +3792,8 @@ pub class OverloadResolution {
                 var ak = self.tu.kind_of(self.tu.as_value(a->ty))
                 if (ak == BuiltinKind::USize || ak == BuiltinKind::ISize)
                     && self.tu.is_integer(pt)
-                    && self.tu.int_bits(canon_unqual(pt)) == self.tu.int_bits(
-                        canon_unqual(self.tu.as_value(a->ty)),
+                    && self.tu.int_bits(unwrap!(canon_unqual(pt))) == self.tu.int_bits(
+                        unwrap!(canon_unqual(self.tu.as_value(a->ty))),
                     )
                     && self.tu.is_signed_int(pt) == (ak == BuiltinKind::ISize) {
                     // Where size_t / ptrdiff_t is not the natural type of
@@ -3867,8 +3869,8 @@ pub class OverloadResolution {
                                 params:   unsafe *[*ParamDecl],
                                 pack_at:  usize,
                                 nparams:  usize,
-                                receiver: unsafe *Type) -> usize {
-        var unsafe *pack_ty = self._param_target(c, *params, pack_at, receiver)
+                                receiver: *Type?) -> usize {
+        var *pack_ty? = self._param_target(c, *params, pack_at, receiver)
         if pack_ty == &null || pack_ty->is_dependent() {
             return usize::MAX
         }
@@ -3882,7 +3884,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            var unsafe *kt = self._param_target(c, *params, j, receiver)
+            var *kt? = self._param_target(c, *params, j, receiver)
             if kt == &null || kt->is_dependent() {
                 continue
             }
@@ -3901,13 +3903,13 @@ pub class OverloadResolution {
                           c:            unsafe *Candidate,
                           const params: [*ParamDecl],
                           j:            usize,
-                          receiver:     unsafe *Type) -> unsafe *Type {
+                          receiver:     *Type?) -> *Type? {
         var *p = (params)[j]
         if p->type_ == &null {
             return &null
         }
 
-        var unsafe *pt = p->type_->canonical
+        var *pt? = unwrap!(p->type_)->canonical
         if pt == &null {
             return &null
         }
@@ -3928,13 +3930,13 @@ pub class OverloadResolution {
     priv fn _rank_arg(self,
                       c:       unsafe *Candidate,
                       a:       *ArgInfo,
-                      pt:      unsafe *Type,
+                      pt:      *Type?,
                       is_pack: bool,
                       mode:    ParamMode) -> ImplicitRank {
         // A parameter the receiver already decided ranks as the type it is: a
         // literal takes it (§5), an argument converts to it, nothing re-deduces it.
         if c->ded.seeded && pt != &null && (pt->is_dependent() || pt->in_generic_owner()) {
-            var unsafe *s = c->ded.substitute(pt)
+            var *s? = c->ded.substitute(pt)
             if s != &null {
                 pt = s
             }
@@ -3944,9 +3946,9 @@ pub class OverloadResolution {
             // The operand's view when marked; the argument itself otherwise
             // (viable; CallTyping warns). A literal is a prvalue and can never
             // be borrowed mutably.
-            var unsafe *ty = a->ty
-            var        cat = a->cat
-            var        cst = a->is_const
+            var *ty? = a->ty
+            var cat  = a->cat
+            var cst  = a->is_const
             if a->pass_moves {
                 cat = Expr::ValueCategory::LValue
             }
@@ -3965,7 +3967,7 @@ pub class OverloadResolution {
                 return ImplicitRank::None
             }
 
-            if pt->is_dependent() {
+            if unwrap!(pt)->is_dependent() {
                 // `fn <T> f(@inout x: T)`: T deduces from the operand's view,
                 // then binds as a plain `T&`: a const lvalue does not bind.
                 var d = c->ded.unify(pt, ty, true)
@@ -3981,11 +3983,11 @@ pub class OverloadResolution {
                     return ImplicitRank::None
                 }
 
-                var unsafe *lref = self.sc->types->cxx_lref(canon_unqual(ty))
+                var *lref? = self.sc->types->cxx_lref(canon_unqual(ty))
                 return self.conv->ref_binding(lref, cat, cst, RefRel::Same)
             }
 
-            var unsafe *lref = self.sc->types->cxx_lref(pt)
+            var *lref? = self.sc->types->cxx_lref(pt)
             return self.conv->implicit_arg(ty, lref, cat, cst)
         }
 
@@ -3996,37 +3998,39 @@ pub class OverloadResolution {
             // A type pack's element is the argument's own type, by value (a
             // literal its default): that is the instance's element, and what
             // C++'s `T... xs` deduces from the same argument.
-            var unsafe *pg = dyn_cast<GenericParamType>(pt)
+            var *pg? = dyn_cast_if_present<GenericParamType>(pt)
             // An imported pack's pattern through a reference: `Args&&...`
             // (emplace_back, make_unique) and `const Ts&...` deduce each
             // element through the reference, as [temp.deduct.call]/3 reads a
             // single `T&&`: any argument binds a forwarding `&&` or a `const
             // &`, only an lvalue a plain `&`. The element is still the
             // argument's value type; C++ re-deduces the reference itself.
-            var pref: unsafe *Type = &null
+            var pref: *Type? = null
             if pg == &null {
-                if isa<CXXRValueRefType>(pt) {
-                    pref = cast<CXXRValueRefType>(pt)->referee
+                if isa_and_present<CXXRValueRefType>(pt) {
+                    pref = cast<CXXRValueRefType>(unwrap!(pt))->referee
                 }
 
-                if isa<CXXLValueRefType>(pt) {
-                    pref = cast<CXXLValueRefType>(pt)->referee
+                if isa_and_present<CXXLValueRefType>(pt) {
+                    pref = cast<CXXLValueRefType>(unwrap!(pt))->referee
                 }
 
                 if pref != &null {
-                    pg = dyn_cast<GenericParamType>(canon_unqual(pref))
+                    pg = dyn_cast_if_present<GenericParamType>(
+                        canon_unqual(pref),
+                    )
                 }
             }
 
             if pg != &null && pg->is_pack {
                 if pref != &null
-                    && isa<CXXLValueRefType>(pt)
+                    && isa_and_present<CXXLValueRefType>(pt)
                     && !canon_has_const(pref)
                     && a->cat != Expr::ValueCategory::LValue {
                     return ImplicitRank::None
                 }
 
-                var et: unsafe *Type = &null
+                var et: *Type? = null
                 if self._forwards_cstr(c->f, a, pt) {
                     // `args: T&&...` of a C++ template: a literal element is
                     // a C string, as for a single forwarding reference.
@@ -4045,7 +4049,7 @@ pub class OverloadResolution {
                 return ImplicitRank::Exact
             }
 
-            if pt->is_dependent() {
+            if unwrap!(pt)->is_dependent() {
                 return ImplicitRank::Converted
             }
 
@@ -4057,19 +4061,19 @@ pub class OverloadResolution {
         }
 
         if a->lit != LitKind::None {
-            if pt->is_dependent() {
+            if unwrap!(pt)->is_dependent() {
                 // `fn <T> f(x: T, r: Range<T>)` with `f(n, 0..4)`: an
                 // argument before it deduced T, and the range takes that
                 // element type as it takes a concrete parameter's.
                 if a->lit == LitKind::Range {
-                    var unsafe *sp = c->ded.substitute(pt)
+                    var *sp? = c->ded.substitute(pt)
                     if sp != &null && !sp->is_dependent() {
                         return self._rank_literal_arg(a, sp)
                     }
                 }
 
                 // `fn <T> f(x: T)` with `f(10)`: T := the literal's default.
-                var unsafe *def = self._literal_default(a, pt)
+                var *def? = self._literal_default(a, pt)
                 if self._forwards_cstr(c->f, a, pt) {
                     def = self.tu.c_string_ptr_type()
                 }
@@ -4081,14 +4085,14 @@ pub class OverloadResolution {
                 var ur = c->ded.unify(pt, def, true)
                 // A literal is a prvalue: it binds a deduced `T&&` as its
                 // referee matched.
-                if ur != ImplicitRank::None && isa<CXXRValueRefType>(canon_unqual(pt)) {
+                if ur != ImplicitRank::None && isa_and_present<CXXRValueRefType>(canon_unqual(pt)) {
                     ur = c->ded.rref_rank
                 }
 
                 // A list literal reaching a slice or vector is never Exact.
                 if ur != ImplicitRank::None
                     && a->lit == LitKind::List
-                    && !isa<FixedArrayType>(canon_unqual(def)) {
+                    && !isa_and_present<FixedArrayType>(canon_unqual(def)) {
                     return ImplicitRank::Converted
                 }
 
@@ -4102,7 +4106,7 @@ pub class OverloadResolution {
             return ImplicitRank::None
         }
 
-        if pt->is_dependent() {
+        if unwrap!(pt)->is_dependent() {
             var u = c->ded.unify(pt, self._foreign_deduce_arg(c, a, pt), true)
             if u == ImplicitRank::None {
                 return u
@@ -4113,12 +4117,12 @@ pub class OverloadResolution {
             // reference (a bare `T&&`) takes no lvalue, and a non-const
             // `X<T>&` no rvalue: getline's `basic_istream<C, T>&&` overload
             // tied the `&` one for an ifstream variable.
-            var unsafe *pc    = canon_unqual(pt)
-            var        lvalue = a->cat == Expr::ValueCategory::LValue
+            var *pc?   = canon_unqual(pt)
+            var lvalue = a->cat == Expr::ValueCategory::LValue
             var rvalue = a->cat == Expr::ValueCategory::RValue
                 || a->cat == Expr::ValueCategory::XValue
-            if isa<CXXRValueRefType>(pc) {
-                var unsafe *rr = cast<CXXRValueRefType>(pc)->referee
+            if isa_and_present<CXXRValueRefType>(pc) {
+                var *rr = cast<CXXRValueRefType>(unwrap!(pc))->referee
                 var forwarding = isa<GenericParamType>(rr) && canon_quals(rr) == 0
                 if lvalue && !forwarding {
                     return ImplicitRank::None
@@ -4132,11 +4136,11 @@ pub class OverloadResolution {
                 // as a conversion, a forwarding constructor lost to a
                 // `const T&` one that C++ ranks below it.
                 return c->ded.rref_rank
-            } else if isa<CXXLValueRefType>(pc) {
+            } else if isa_and_present<CXXLValueRefType>(pc) {
                 // A MOVE value is only an xvalue by CallTyping's say-so; a plain `T&` borrows it.
                 if rvalue
                     && !a->pass_moves
-                    && !canon_has_const(cast<CXXLValueRefType>(pc)->referee) {
+                    && !canon_has_const(cast<CXXLValueRefType>(unwrap!(pc))->referee) {
                     return ImplicitRank::None
                 }
             }
@@ -4151,8 +4155,8 @@ pub class OverloadResolution {
         // with a non-copyable `act` had no viable candidate.
         var cat = a->cat
         if a->pass_moves
-            && isa<CXXLValueRefType>(pt)
-            && !canon_has_const(cast<CXXLValueRefType>(pt)->referee) {
+            && isa_and_present<CXXLValueRefType>(pt)
+            && !canon_has_const(cast<CXXLValueRefType>(unwrap!(pt))->referee) {
             cat = Expr::ValueCategory::LValue
         }
 
@@ -4178,14 +4182,14 @@ pub class OverloadResolution {
     /// type (§5), a temporary (Converts) when it only fits by conversion, and
     /// Conversion::ref_binding decides from there. The literal has no
     /// reference rule of its own.
-    priv fn _rank_literal_arg(self, a: *ArgInfo, pt: unsafe *Type) -> ImplicitRank {
-        var referee: unsafe *Type = &null
-        if isa<CXXLValueRefType>(pt) {
-            referee = cast<CXXLValueRefType>(pt)->referee
+    priv fn _rank_literal_arg(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+        var referee: *Type? = null
+        if isa_and_present<CXXLValueRefType>(pt) {
+            referee = cast<CXXLValueRefType>(unwrap!(pt))->referee
         }
 
-        if isa<CXXRValueRefType>(pt) {
-            referee = cast<CXXRValueRefType>(pt)->referee
+        if isa_and_present<CXXRValueRefType>(pt) {
+            referee = cast<CXXRValueRefType>(unwrap!(pt))->referee
         }
 
         if referee == &null {
@@ -4204,8 +4208,8 @@ pub class OverloadResolution {
         )
     }
 
-    priv fn _rank_literal(self, a: *ArgInfo, pt: unsafe *Type) -> ImplicitRank {
-        var unsafe *target = self.tu.strip_nullable(pt)
+    priv fn _rank_literal(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+        var *target? = self.tu.strip_nullable(pt)
         match a->lit {
             case LitKind::Int {
                 var k = self.tu.kind_of(target)
@@ -4217,7 +4221,7 @@ pub class OverloadResolution {
                     return ImplicitRank::Exact
                 }
 
-                var pb = self.tu.builtin(BuiltinKind::USize)->size_bits
+                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
                 return if (literal_fits_int(
                            a->lit_lo,
                            a->lit_hi,
@@ -4245,7 +4249,7 @@ pub class OverloadResolution {
 
                 // A raw function pointer holds the null address too (a C
                 // callback parameter takes `&null`).
-                var unsafe *fpt = canon_unqual(target)
+                var *fpt? = canon_unqual(target)
                 if fpt != &null
                     && isa<FunctionPointerType>(fpt)
                     && cast<FunctionPointerType>(fpt)->is_raw {
@@ -4262,7 +4266,7 @@ pub class OverloadResolution {
                 // `.V` TAKES the parameter's enum when it has a variant of
                 // that name (§5, as a literal takes its type); it converts to
                 // nothing else.
-                var unsafe *et = self._variant_enum(target)
+                var *et? = self._variant_enum(target)
                 if et == &null {
                     return ImplicitRank::None
                 }
@@ -4289,12 +4293,12 @@ pub class OverloadResolution {
     /// when `pt` is not one. A reference is read through to its referee and
     /// a nullable to its inner type. Ranking and the ambiguity hint both ask,
     /// and must agree on which enum a parameter offers.
-    priv fn _variant_enum(self, pt: unsafe *Type) -> unsafe *Type {
+    priv fn _variant_enum(self, pt: *Type?) -> *Type? {
         if pt == &null {
             return &null
         }
 
-        var unsafe *t = pt
+        var *t? = pt
         if isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
         } else if isa<CXXRValueRefType>(t) {
@@ -4323,15 +4327,15 @@ pub class OverloadResolution {
     /// literal's own type and ranks as the worst element does. Slice and Vector
     /// are Converted, and unordered against each other: with only those two
     /// overloads the call is ambiguous, as in C++.
-    priv fn _rank_list(self, a: *ArgInfo, pt: unsafe *Type) -> ImplicitRank {
-        var unsafe *target = canon_unqual(self.tu.strip_nullable(pt))
+    priv fn _rank_list(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+        var *target? = canon_unqual(self.tu.strip_nullable(pt))
         if target == &null {
             return ImplicitRank::None
         }
 
         var is_array = false
         if isa<FixedArrayType>(target) {
-            var unsafe *at = cast<FixedArrayType>(target)
+            var *at = cast<FixedArrayType>(target)
             if at->is_incomplete || at->size_bits != a->elems_n {
                 return ImplicitRank::None
             }
@@ -4341,7 +4345,7 @@ pub class OverloadResolution {
             return ImplicitRank::None
         }
 
-        var unsafe *elem = self.tu.container_elem(target)
+        var *elem? = self.tu.container_elem(target)
         if elem == &null {
             return ImplicitRank::None
         }
@@ -4382,8 +4386,8 @@ pub class OverloadResolution {
     /// A range literal TAKES its parameter's range type (§5) when that is
     /// the record of its form over an integer every bound fits; it converts
     /// to nothing else.
-    priv fn _rank_range(self, a: *ArgInfo, pt: unsafe *Type) -> ImplicitRank {
-        var unsafe *target = canon_unqual(self.tu.strip_nullable(pt))
+    priv fn _rank_range(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+        var *target? = canon_unqual(self.tu.strip_nullable(pt))
         if target == &null || !self.tu.is_lang(target, self._range_record(a->lit_bits)) {
             return ImplicitRank::None
         }
@@ -4405,8 +4409,8 @@ pub class OverloadResolution {
 
     /// The type a range literal has where nothing asks for one: its record
     /// over the join of its bounds' own defaults, `usize` for `..`.
-    priv fn _range_default(self, a: *ArgInfo) -> unsafe *Type {
-        var e: unsafe *Type = &null
+    priv fn _range_default(self, a: *ArgInfo) -> *Type? {
+        var e: *Type? = null
         for var i: usize = 0; i < a->elems_n; ++i {
             var *el = &self.list_shapes[a->elems_lo + i]
             var sub = ArgInfo()
@@ -4416,7 +4420,7 @@ pub class OverloadResolution {
             sub.lit_big  = el->lit_big
             sub.lit_bits = el->lit_bits
             sub.lit_neg  = el->lit_neg
-            var unsafe *t = self._literal_default(&sub, &null)
+            var *t? = self._literal_default(&sub, &null)
             if t == &null {
                 return &null
             }
@@ -4431,15 +4435,15 @@ pub class OverloadResolution {
             e = self.tu.builtin(BuiltinKind::USize)
         }
 
-        var ra: [unsafe *Type]
-        ra.push(e)
+        var ra: [*Type]
+        ra.push(unwrap!(e))
         return self.tu.lang_record(self._range_record(a->lit_bits), &ra)
     }
 
     /// One element against the container's element type. A nested list is
     /// ranked through its own range; everything else is its literal shape or
     /// its type.
-    priv fn _rank_elem(self, el: *ListShape, elem: unsafe *Type) -> ImplicitRank {
+    priv fn _rank_elem(self, el: *ListShape, elem: *Type) -> ImplicitRank {
         if el->lit == LitKind::List {
             var sub = ArgInfo()
             sub.lit      = LitKind::List
@@ -4478,10 +4482,10 @@ pub class OverloadResolution {
 
     /// `pt` is the (dependent) parameter the default will be unified against;
     /// only a list reads it, to choose which container its default is.
-    priv fn _literal_default(self, a: *ArgInfo, pt: unsafe *Type) -> unsafe *Type {
+    priv fn _literal_default(self, a: *ArgInfo, pt: *Type?) -> *Type? {
         match a->lit {
             case LitKind::Int {
-                var pb = self.tu.builtin(BuiltinKind::USize)->size_bits
+                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
                 if literal_fits_int(
                     a->lit_lo,
                     a->lit_hi,
@@ -4558,16 +4562,13 @@ pub class OverloadResolution {
     /// The type a list literal takes when its parameter is dependent: the
     /// join of its elements' own defaults, in whichever container `pt` asks
     /// for (an array when it asks for nothing).
-    priv fn _list_default(self, lo: usize, n: usize, pt: unsafe *Type) -> unsafe *Type {
-        var unsafe *target = canon_unqual(self.tu.strip_nullable(pt))
-        var ept: unsafe *Type = if (target != &null) => (self.tu.container_elem(
-                                    target,
-                                ))
-                                else => &null
-        var e: unsafe *Type = &null
+    priv fn _list_default(self, lo: usize, n: usize, pt: *Type?) -> *Type? {
+        var *target? = canon_unqual(self.tu.strip_nullable(pt))
+        var ept: *Type? = if (target != &null) => (self.tu.container_elem(target)) else => &null
+        var e: *Type? = null
         for var i: usize = 0; i < n; ++i {
-            var *el              = &self.list_shapes[lo + i]
-            var t:  unsafe *Type = &null
+            var *el        = &self.list_shapes[lo + i]
+            var t:  *Type? = null
             if el->lit == LitKind::List {
                 t = self._list_default(el->kids_lo, el->kids_n, ept)
             } else if el->lit == LitKind::Range {
@@ -4595,7 +4596,7 @@ pub class OverloadResolution {
                 return &null
             }
 
-            var unsafe *j = self.conv->join(e, t)
+            var *j? = self.conv->join(e, t)
             if j == &null {
                 return &null
             }
@@ -4631,7 +4632,7 @@ pub class OverloadResolution {
     priv fn _c_string_literal_arg(self,
                                   f:    *FunctionDecl?,
                                   a:    *ArgInfo,
-                                  pt:   unsafe *Type,
+                                  pt:   *Type?,
                                   mode: ParamMode) -> bool {
         if f == &null || !f->is_imported() || mode == ParamMode::Inout || a->marked {
             return false
@@ -4651,7 +4652,7 @@ pub class OverloadResolution {
     /// which Kairo cannot spell; the decayed pointer is what every such
     /// template also takes. Also true for `pt` already substituted to
     /// `const char*&&`.
-    priv fn _forwards_cstr(self, f: *FunctionDecl?, a: *ArgInfo, pt: unsafe *Type) -> bool {
+    priv fn _forwards_cstr(self, f: *FunctionDecl?, a: *ArgInfo, pt: *Type?) -> bool {
         if f == &null || (!f->is_imported()) || a->marked || pt == &null {
             return false
         }
@@ -4660,14 +4661,14 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *u = canon_unqual(pt)
+        var *u? = canon_unqual(pt)
         // spdlog's `debug(const T& msg)`: C++ deduces T as the array, and the
         // decayed pointer is as good to every such template; a Kairo string
         // there would be a builtin::string no formatter knows.
         if u != &null && isa<CXXLValueRefType>(u) {
-            var unsafe *lr = cast<CXXLValueRefType>(u)->referee
+            var *lr = cast<CXXLValueRefType>(u)->referee
             return lr != &null
-                && isa<GenericParamType>(canon_unqual(lr))
+                && isa_and_present<GenericParamType>(canon_unqual(lr))
                 && canon_quals(lr) == QUAL_CONST
         }
 
@@ -4675,7 +4676,7 @@ pub class OverloadResolution {
             return false
         }
 
-        var unsafe *rr = cast<CXXRValueRefType>(u)->referee
+        var *rr = cast<CXXRValueRefType>(u)->referee
         if isa<GenericParamType>(rr) && canon_quals(rr) == 0 {
             return true
         }
@@ -4691,10 +4692,7 @@ pub class OverloadResolution {
     /// then sees the substituted `const char *` slot and passes the bytes,
     /// as for a written C string parameter. A reference parameter is left
     /// alone: C++ deduces the ARRAY there, which Kairo cannot spell.
-    priv fn _foreign_deduce_arg(self,
-                                c:  unsafe *Candidate,
-                                a:  *ArgInfo,
-                                pt: unsafe *Type) -> unsafe *Type {
+    priv fn _foreign_deduce_arg(self, c: unsafe *Candidate, a: *ArgInfo, pt: *Type?) -> *Type? {
         if c->f == &null || (!unwrap!(c->f)->is_imported()) || a->marked {
             return a->ty
         }
@@ -4703,7 +4701,7 @@ pub class OverloadResolution {
             return self.tu.c_string_ptr_type()
         }
 
-        var unsafe *u = canon_unqual(pt)
+        var *u? = canon_unqual(pt)
         if u == &null || isa<CXXLValueRefType>(u) || isa<CXXRValueRefType>(u) {
             return a->ty
         }
@@ -4717,8 +4715,8 @@ pub class OverloadResolution {
 
     /// `t` is an associated type of a type parameter (`J::Item`), under
     /// nullables, pointers and qualifiers: a type no argument deduces.
-    priv fn _reads_assoc(self, t: unsafe *Type) -> bool {
-        var unsafe *u = if (t != &null) => (canon_unqual(t)) else => &null
+    priv fn _reads_assoc(self, t: *Type?) -> bool {
+        var *u? = if (t != &null) => (canon_unqual(t)) else => &null
         while u != &null {
             if isa<AssocType>(u) {
                 return u->is_dependent()
@@ -4740,15 +4738,12 @@ pub class OverloadResolution {
     /// parameter `pt` of the imported callee `f`, or null: `pt` by
     /// value, `const T&` or `T&&` (a temporary binds neither `T&` nor a
     /// Kairo `@inout`), T a C++ class.
-    priv fn _cxx_conv_target(self,
-                             f:  *FunctionDecl?,
-                             a:  *ArgInfo,
-                             pt: unsafe *Type) -> unsafe *Type {
+    priv fn _cxx_conv_target(self, f: *FunctionDecl?, a: *ArgInfo, pt: *Type?) -> *Type? {
         if f == &null || (!f->is_imported()) || a->marked || pt == &null || pt->is_dependent() {
             return &null
         }
 
-        var unsafe *t = pt
+        var *t? = pt
         if isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
             if !canon_has_const(t) {
@@ -4773,7 +4768,7 @@ pub class OverloadResolution {
     /// `t` names a C++ class: imported, or an instance of an imported
     /// template (`std::string` is a registry shell of basic_string, which
     /// is not itself marked imported).
-    priv fn _is_cxx_record(self, t: unsafe *Type) -> bool {
+    priv fn _is_cxx_record(self, t: *Type?) -> bool {
         var *d? = self.tu.record_decl(t)
         if d == &null {
             return false
@@ -4789,8 +4784,8 @@ pub class OverloadResolution {
     /// so the constructor's parameter is judged on the builtin lattice; a
     /// string literal is C++'s `const char[N]`, which a C string parameter
     /// takes.
-    priv fn _cxx_conv_via(self, f: *FunctionDecl?, a: *ArgInfo, to: unsafe *Type) -> string {
-        var unsafe *from = if (a->ty != &null) => (self.tu.as_value(a->ty)) else => &null
+    priv fn _cxx_conv_via(self, f: *FunctionDecl?, a: *ArgInfo, to: *Type) -> string {
+        var *from? = if (a->ty != &null) => (self.tu.as_value(a->ty)) else => &null
         var lit = self.tu.c_string_literal(a->expr) != &null
         if from != &null && (!lit) {
             var *cop? = self.conv->cxx_conversion_op(from, to)
@@ -4818,9 +4813,9 @@ pub class OverloadResolution {
             return ""
         }
 
-        var src:   unsafe *Type = &null
-        var cat                 = a->cat
-        var lit_n: u64          = 0
+        var src:   *Type? = null
+        var cat           = a->cat
+        var lit_n: u64    = 0
         if lit {
             src = self.tu.c_string_ptr_type()
             cat = Expr::ValueCategory::RValue
@@ -4828,7 +4823,7 @@ pub class OverloadResolution {
                 self.tu.c_string_literal(a->expr),
             )
         } else {
-            var unsafe *fu = canon_unqual(from)
+            var *fu? = canon_unqual(from)
             if fu == &null || (!isa<RecordType>(fu)) {
                 return ""
             }
@@ -4853,11 +4848,7 @@ pub class OverloadResolution {
     /// _cxx_conv_via's own search: a non-template constructor of exactly one
     /// parameter, judged on the builtin lattice. Kept ahead of clang: it
     /// needs no header set, so it also answers where none is reachable.
-    priv fn _cxx_ctor_by_hand(self,
-                              a:    *ArgInfo,
-                              from: unsafe *Type,
-                              lit:  bool,
-                              to:   unsafe *Type) -> string {
+    priv fn _cxx_ctor_by_hand(self, a: *ArgInfo, from: *Type?, lit: bool, to: *Type) -> string {
         var *body? = self.sc->body_of(self.tu.record_decl(to))
         var *dc?   = NameLookup::context_of(body)
         if dc == &null {
@@ -4887,20 +4878,20 @@ pub class OverloadResolution {
                 }
             }
 
-            if nreal != 1 || unwrap!(only)->type_ == &null || unwrap!(only)->type_->canonical == &null {
+            if nreal != 1 || unwrap!(only)->type_ == &null || unwrap!(unwrap!(only)->type_)->canonical == &null {
                 continue
             }
 
-            var unsafe *qt = unwrap!(only)->type_->canonical
-            var        ok  = false
+            var *qt? = unwrap!(unwrap!(only)->type_)->canonical
+            var ok   = false
             if lit {
                 ok = self.tu.is_c_string_param(qt)
             } else {
-                var unsafe *qv = qt
-                if isa<CXXLValueRefType>(qv) {
-                    qv = cast<CXXLValueRefType>(qv)->referee
-                } else if isa<CXXRValueRefType>(qv) {
-                    qv = cast<CXXRValueRefType>(qv)->referee
+                var *qv? = qt
+                if isa_and_present<CXXLValueRefType>(qv) {
+                    qv = cast<CXXLValueRefType>(unwrap!(qv))->referee
+                } else if isa_and_present<CXXRValueRefType>(qv) {
+                    qv = cast<CXXRValueRefType>(unwrap!(qv))->referee
                 }
 
                 ok = self.conv->implicit_builtin(
@@ -4930,27 +4921,28 @@ pub class OverloadResolution {
     /// A `fn` value (`a`: a closure or a variable of `fn` type) offered to
     /// a raw `unsafe fn` parameter `pt`: the conversion that never holds,
     /// since the value may capture.
-    priv fn _raw_fn_from_capturing(self, a: *ArgInfo, pt: unsafe *Type) -> bool {
-        if a->ty == &null || pt == &null || a->ty->canonical == &null || pt->canonical == &null {
+    priv fn _raw_fn_from_capturing(self, a: *ArgInfo, pt: *Type?) -> bool {
+        if a->ty == &null || pt == &null || unwrap!(a->ty)->canonical == &null || pt->canonical == &null {
             return false
         }
 
-        var unsafe *from = canon_unqual(a->ty->canonical)
-        var unsafe *to   = canon_unqual(pt->canonical)
-        if !isa<FunctionPointerType>(from) || !isa<FunctionPointerType>(to) {
+        var *from? = canon_unqual(unwrap!(a->ty)->canonical)
+        var *to?   = canon_unqual(pt->canonical)
+        if !isa_and_present<FunctionPointerType>(from)
+            || !isa_and_present<FunctionPointerType>(to) {
             return false
         }
 
-        return cast<FunctionPointerType>(to)->is_raw && !cast<FunctionPointerType>(from)->is_raw
+        return cast<FunctionPointerType>(unwrap!(to))->is_raw && !cast<FunctionPointerType>(unwrap!(from))->is_raw
     }
 
-    priv fn _c_string_reinterpret(self, from: unsafe *Type, to: unsafe *Type) -> bool {
+    priv fn _c_string_reinterpret(self, from: *Type?, to: *Type?) -> bool {
         if from == &null || to == &null {
             return false
         }
 
-        var unsafe *fp = self.tu.pointee(canon_unqual(from))
-        var unsafe *tp = self.tu.pointee(canon_unqual(to))
+        var *fp? = self.tu.pointee(canon_unqual(from))
+        var *tp? = self.tu.pointee(canon_unqual(to))
         if fp == &null || tp == &null {
             return false
         }
@@ -5173,9 +5165,9 @@ pub class OverloadResolution {
 
             var names: [string]
             for var i: usize = 0; i < winners.size(); ++i {
-                var        *c                 = &(cs)[(((winners)[i]))]
-                var unsafe *args              = if (c->free) => (fargs) else => margs
-                var        et:   unsafe *Type = &null
+                var        *c           = &(cs)[(((winners)[i]))]
+                var unsafe *args        = if (c->free) => (fargs) else => margs
+                var        et:   *Type? = null
                 for var j: usize = 0; args != &null && j < args->size(); ++j {
                     var *aj = &(*args)[j]
                     if aj->lit != LitKind::Variant || aj->expr != a->expr {

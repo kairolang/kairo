@@ -415,7 +415,7 @@ pub class ExprTyper
     /// and a DenseMap rehash moves its values.
     priv var _chains:      llvm::DenseMap<u64, unsafe *ChainInfo>
     priv var _chain_arena: llvm::SpecificBumpPtrAllocator<ChainInfo>
-    priv var _typeexp:     llvm::DenseMap<u64, unsafe *Type> ///< expr -> the type it denotes.
+    priv var _typeexp:     llvm::DenseMap<u64, *Type> ///< expr -> the type it denotes.
     priv var _modexp:      llvm::DenseSet<u64> ///< expr denotes a module.
     priv var _panics:      [*Expr] ///< asserting downcasts.
     /// `as` into a closed enum typed before the enum's variant values were
@@ -449,7 +449,7 @@ pub class ExprTyper
     /// written, or null) by `owner`. Pair every push with a pop_null_target
     /// once `root` is typed: the stack holds the slots being typed into
     /// right now, nothing older.
-    fn push_null_target(self, root: *Expr, written: *Type, owner: *Decl?) {
+    fn push_null_target(self, root: *Expr, written: *Type?, owner: *Decl?) {
         var t = NullTarget{}
         t.root    = root
         t.written = written
@@ -465,18 +465,18 @@ pub class ExprTyper
 
     /// The type of a variant of `ed` used as a value: the enum, except
     /// inside `ed`'s own discriminants, where it is the underlying type.
-    fn variant_value_type(self, ed: *Decl) -> unsafe *Type {
+    fn variant_value_type(self, ed: *Decl) -> *Type? {
         var *rep? = NameLookup::representative(ed)
         if self.discr_enum != &null && rep == self.discr_enum {
             var *en? = dyn_cast_if_present<EnumDecl>(rep)
-            if en != &null && en->underlying != &null && en->underlying->canonical != &null {
-                return en->underlying->canonical
+            if en != &null && en->underlying != &null && unwrap!(en->underlying)->canonical != &null {
+                return unwrap!(en->underlying)->canonical
             }
 
             return self.tu.builtin(BuiltinKind::U32)
         }
 
-        var a: [unsafe *Type]
+        var a: [*Type]
         return self.sc->types->record(rep, unsafe &a)
     }
 
@@ -542,7 +542,7 @@ pub class ExprTyper
     priv fn _check_typeof_types(self) {
         var *ts = &self.sc->typeof_types
         for var i: usize = 0; i < ts->size(); ++i {
-            var unsafe *t = (*ts)[i]
+            var *t = (*ts)[i]
             if t == &null || t->canonical != &null || t->is_poisoned() {
                 continue
             }
@@ -571,7 +571,7 @@ pub class ExprTyper
         return self._memo.find((e as usize as u64)) != self._memo.end()
     }
 
-    fn type_of(self, e: *Expr?, expected: unsafe *Type) -> unsafe *Type {
+    fn type_of(self, e: *Expr?, expected: *Type?) -> *Type? {
         if e == &null {
             return &null
         }
@@ -590,7 +590,7 @@ pub class ExprTyper
 
         self._memo[key] = (TyperState::InProgress as u8)
 
-        var t: unsafe *Type = &null
+        var t: *Type? = null
         if is_recovery(e) {
             e->poison() // parser diagnosed.
         } else if e->is_poisoned() {
@@ -605,7 +605,7 @@ pub class ExprTyper
 
     /// Record the outcome on the node. Public so a mixin that typed a child
     /// out of band (the `-literal` fold) can commit it.
-    fn finish(self, e: *Expr, t: unsafe *Type) {
+    fn finish(self, e: *Expr, t: *Type?) {
         var key = (e as usize as u64)
         self._memo[key] = (TyperState::Done as u8)
         if e->is_poisoned() {
@@ -651,7 +651,7 @@ pub class ExprTyper
 
         // A `T?` value is a `Null<T>` to C++: with no builtin root it is
         // missing its lang item at its first use, as a string or a tuple is.
-        if isa<NullableType>(canon_unqual(t)) && self.nullable_unbound() {
+        if isa_and_present<NullableType>(canon_unqual(t)) && self.nullable_unbound() {
             self.missing_lang_item(e, "Null")
             e->type_ = &null
             self.n_errored += 1
@@ -684,7 +684,7 @@ pub class ExprTyper
     ///      (identifiers, chains, subscripts, parens, assignments) get
     ///      nothing: their arm decides, and ValueCategoryPass ICEs on one
     ///      that did not. A default there would hide the missing arm.
-    priv fn _default_category(self, e: *Expr, t: unsafe *Type) -> Expr::ValueCategory {
+    priv fn _default_category(self, e: *Expr, t: *Type) -> Expr::ValueCategory {
         if isa<CXXLValueRefType>(t) {
             return Expr::ValueCategory::LValue
         }
@@ -705,7 +705,7 @@ pub class ExprTyper
         return Expr::ValueCategory::RValue
     }
 
-    priv fn _dispatch(self, e: *Expr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _dispatch(self, e: *Expr, expected: *Type?) -> *Type? {
         match e->kind {
             case ExprKind::IntegerLiteralExpr {
                 return self.type_int_literal(
@@ -773,7 +773,7 @@ pub class ExprTyper
             } case ExprKind::CallExpr {
                 // Any call may write any global (Compiler/Spec/Nullables.md#globals). After the
                 // call: its own arguments were read before it ran.
-                var unsafe *ct = self.type_call(
+                var *ct? = self.type_call(
                     cast<Expressions::CallExpr>(e),
                     expected,
                 )
@@ -788,9 +788,9 @@ pub class ExprTyper
             } case ExprKind::NamedIdentExpr {
                 return self._type_ident(cast<NamedIdentExpr>(e), expected)
             } case ExprKind::UnaryOperatorExpr {
-                var        *un = cast<Expressions::UnaryOperatorExpr>(e)
-                var unsafe *ut = self.type_unary(un, expected)
-                var        uk  = un->op_token.kind
+                var *un  = cast<Expressions::UnaryOperatorExpr>(e)
+                var *ut? = self.type_unary(un, expected)
+                var uk   = un->op_token.kind
                 if uk == TokenKind::OpPlusPlus || uk == TokenKind::OpMinusMinus {
                     self.flow.modified(un->operand)
                 }
@@ -811,8 +811,8 @@ pub class ExprTyper
                 // null_compared names THIS comparison's literal while its
                 // operands are typed; an operand that is a comparison sets
                 // its own, and the enclosing one's comes back after it.
-                var        outer_null = self.null_compared
-                var unsafe *bt        = self.type_binary(bn, expected)
+                var outer_null = self.null_compared
+                var *bt?       = self.type_binary(bn, expected)
                 self.null_compared = outer_null
                 if bn->resolved_op != &null {
                     self.flow.operator_call(bn->resolved_op, bn->lhs, e->range)
@@ -821,8 +821,8 @@ pub class ExprTyper
 
                 return bt
             } case ExprKind::AssignOperatorExpr {
-                var        *an = cast<Expressions::AssignOperatorExpr>(e)
-                var unsafe *at = self.type_assign(an, expected)
+                var *an  = cast<Expressions::AssignOperatorExpr>(e)
+                var *at? = self.type_assign(an, expected)
                 // `=` reports itself (NullnessFlow::assign); a compound one
                 // writes its left side in place.
                 if an->op_token.kind != TokenKind::OpEqual {
@@ -957,15 +957,15 @@ pub class ExprTyper
                 self.type_of(c->original, &null)
                 return if (c->target_type != &null) => (c->target_type->canonical) else => &null
             } case ExprKind::ParenExpr {
-                var        *p = cast<Expressions::ParenExpr>(e)
-                var unsafe *t = self.type_of(p->inner, expected)
+                var *p  = cast<Expressions::ParenExpr>(e)
+                var *t? = self.type_of(p->inner, expected)
                 if self.propagate(e, p->inner) {
                     return &null
                 }
 
                 if p->inner != &null {
                     e->value_category = p->inner->value_category
-                    var unsafe *d = self.denoted_type(p->inner)
+                    var *d? = self.denoted_type(p->inner)
                     if d != &null {
                         self.note_type_expr(e, d)
                     }
@@ -992,8 +992,8 @@ pub class ExprTyper
     /// `const Record` (TypeResolve::_synthesize_receiver, DeclImport). Null
     /// when the type is unknown, which includes a pack over a dependent
     /// element: instantiation-dependent, never poisoned.
-    fn param_value_type(self, p: *ParamDecl?) -> unsafe *Type {
-        var unsafe *t = self.tu.param_value_type(p)
+    fn param_value_type(self, p: *ParamDecl?) -> *Type? {
+        var *t? = self.tu.param_value_type(p)
         if t == &null {
             return &null
         }
@@ -1005,7 +1005,7 @@ pub class ExprTyper
         return t
     }
 
-    priv fn _type_ident(self, n: *NamedIdentExpr, expected: unsafe *Type) -> unsafe *Type {
+    priv fn _type_ident(self, n: *NamedIdentExpr, expected: *Type?) -> *Type? {
         if n->is_deferred() {
             // an overload set as a value: only a callee may read a cell.
             var all_mod = true
@@ -1039,13 +1039,13 @@ pub class ExprTyper
             case DeclKind::ParamDecl {
                 var *p = cast<ParamDecl>(unwrap!(d))
                 n->value_category = Expr::ValueCategory::LValue
-                var unsafe *t = self.param_value_type(p)
+                var *t? = self.param_value_type(p)
                 if t == &null {
                     self.mark_unknown(n)
                     return &null
                 }
 
-                var unsafe *pv = self._capture_view(d, t)
+                var *pv? = self._capture_view(d, t)
                 if pv != &null {
                     n->capture_ptr = true
                     return pv
@@ -1056,8 +1056,8 @@ pub class ExprTyper
                 return t
             } case DeclKind::VariableDecl {
                 n->value_category = Expr::ValueCategory::LValue
-                var        *v = cast<VariableDecl>(unwrap!(d))
-                var unsafe *t = self.var_type(v)
+                var *v  = cast<VariableDecl>(unwrap!(d))
+                var *t? = self.var_type(v)
                 if t == &null {
                     if unwrap!(d)->is_poisoned() {
                         self.poison_only(n)
@@ -1069,7 +1069,7 @@ pub class ExprTyper
                 }
 
                 if t != &null {
-                    var unsafe *pv = self._capture_view(d, t)
+                    var *pv? = self._capture_view(d, t)
                     if pv != &null {
                         n->capture_ptr = true
                         return pv
@@ -1089,7 +1089,7 @@ pub class ExprTyper
                     return &null
                 }
 
-                return f->type_->canonical
+                return unwrap!(f->type_)->canonical
             } case DeclKind::EnumVariantDecl {
                 var *edc? = unwrap!(d)->semantic_dc
                 var *ed? = if (edc != &null) => (edc->owner_decl()) else => &null
@@ -1146,9 +1146,9 @@ pub class ExprTyper
                 var *gp = cast<GenericParamDecl>(unwrap!(d))
                 if gp->is_const_param
                     && gp->value_type != &null
-                    && gp->value_type->canonical != &null {
+                    && unwrap!(gp->value_type)->canonical != &null {
                     n->value_category = Expr::ValueCategory::RValue
-                    return gp->value_type->canonical
+                    return unwrap!(gp->value_type)->canonical
                 }
 
                 if gp->is_const_param || gp->is_pack || gp->owner == &null {
@@ -1185,7 +1185,7 @@ pub class ExprTyper
                 return &null
             } case DeclKind::ExtensionDecl {
                 // `Self` inside an extend: denotes the target type.
-                var unsafe *t = self.type_from_type_decl(d, n->generic_args, n)
+                var *t? = self.type_from_type_decl(d, n->generic_args, n)
                 if t != &null {
                     self.note_type_expr(n, t)
                 }
@@ -1193,11 +1193,7 @@ pub class ExprTyper
                 return &null
             } default {
                 if self.tu.is_type_decl(d) {
-                    var unsafe *t = self.type_from_type_decl(
-                        d,
-                        n->generic_args,
-                        n,
-                    )
+                    var *t? = self.type_from_type_decl(d, n->generic_args, n)
 
                     if t == &null {
                         return &null
@@ -1224,7 +1220,7 @@ pub class ExprTyper
     /// when `d` is not captured by pointer here. An inner closure that
     /// copies an outer one's pointer capture sees the pointer too. Only
     /// closures between the use and `d`'s own body count.
-    priv fn _capture_view(self, d: *Decl?, t: unsafe *Type) -> unsafe *Type {
+    priv fn _capture_view(self, d: *Decl?, t: *Type?) -> *Type? {
         if d == &null || t == &null {
             return &null
         }
@@ -1267,7 +1263,7 @@ pub class ExprTyper
                     continue
                 }
 
-                var unsafe *pointee = t
+                var *pointee? = t
                 if cap->is_const {
                     pointee = self.sc->types->qualified(t, QUAL_CONST)
                 }
@@ -1344,7 +1340,7 @@ pub class ExprTyper
     /// here, for the consumer that may need the value (NullnessFlow::
     /// read_value). The use itself stays `T?`: `x?`, `x = null` and a `T?`
     /// argument never read the value.
-    priv fn _note_place_read(self, n: *NamedIdentExpr, d: *Decl, t: unsafe *Type) {
+    priv fn _note_place_read(self, n: *NamedIdentExpr, d: *Decl, t: *Type) {
         if !null_flow_type_is_nullable(t) {
             return
         }
@@ -1358,7 +1354,7 @@ pub class ExprTyper
     /// proven non-null here, else the §4 error (NullnessFlow::read_value).
     /// Returns `e`'s type after (the `T` when narrowed), or null when the
     /// error was reported and `e` poisoned.
-    fn read_value(self, e: *Expr?) -> unsafe *Type {
+    fn read_value(self, e: *Expr?) -> *Type? {
         if e == &null {
             return &null
         }
@@ -1375,13 +1371,13 @@ pub class ExprTyper
     /// (`T`, `J::Item`) that a `requires __builtin_is_same` of the
     /// declaration equates. A `T?` handed to such a `T` is a read of its
     /// value, decidable before instantiation: no instance makes `T?` a `T`.
-    fn same_rigid(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+    fn same_rigid(self, a: *Type?, b: *Type?) -> bool {
         if a == &null || b == &null {
             return false
         }
 
-        var unsafe *ca = canon_unqual(self.tu.as_value(a))
-        var unsafe *cb = canon_unqual(self.tu.as_value(b))
+        var *ca? = canon_unqual(self.tu.as_value(a))
+        var *cb? = canon_unqual(self.tu.as_value(b))
         if ca == cb {
             return true
         }
@@ -1398,7 +1394,7 @@ pub class ExprTyper
     /// `e`, typed `t`, as a consumer that takes the nullable as well as
     /// its value sees it: the `T` when `e` is a nullable place proven
     /// non-null here (narrowed), else `t` unchanged and no error.
-    fn value_if_proven(self, e: *Expr, t: unsafe *Type) -> unsafe *Type {
+    fn value_if_proven(self, e: *Expr, t: *Type?) -> *Type? {
         if t == &null || self.tu.nullable_inner(t) == &null {
             return t
         }
@@ -1419,25 +1415,25 @@ pub class ExprTyper
     fn type_from_type_decl(self,
                            d:     *Decl?,
                            gargs: FrozenList<ChainType::GenericArg>,
-                           at:    *Expr) -> unsafe *Type {
+                           at:    *Expr) -> *Type? {
         if isa_and_present<ExtensionDecl>(d) {
             var *e = cast<ExtensionDecl>(unwrap!(d))
-            if e->target == &null || e->target->canonical == &null {
+            if e->target == &null || unwrap!(e->target)->canonical == &null {
                 self.mark_unknown(at)
                 return &null
             }
 
-            return e->target->canonical
+            return unwrap!(e->target)->canonical
         }
 
         if isa_and_present<TypeAliasDecl>(d) {
             var *td = cast<TypeAliasDecl>(unwrap!(d))
-            if td->aliased == &null || td->aliased->canonical == &null {
+            if td->aliased == &null || unwrap!(td->aliased)->canonical == &null {
                 self.mark_unknown(at)
                 return &null
             }
 
-            var unsafe *body = td->aliased->canonical
+            var *body? = unwrap!(td->aliased)->canonical
             if td->generic_params.size() == 0 || gargs.size() == 0 {
                 return body
             }
@@ -1469,7 +1465,7 @@ pub class ExprTyper
                 }
             }
 
-            var args: [unsafe *Type]
+            var args: [*Type]
             if !ga.collect(d, gps, gargs, true, &args) {
                 self.poison_only(at)
                 return &null
@@ -1489,14 +1485,14 @@ pub class ExprTyper
                 }
             }
 
-            var unsafe *applied = ded.substitute(body)
+            var *applied? = ded.substitute(body)
             return if (applied != &null) => (applied) else => body
         }
 
-        var *rep?                = NameLookup::representative(d)
-        var gps                  = self.tu.generic_params_of(rep)
-        var args: [unsafe *Type]
-        var dep                  = false
+        var *rep?         = NameLookup::representative(d)
+        var gps           = self.tu.generic_params_of(rep)
+        var args: [*Type]
+        var dep           = false
         if gargs.size() > 0 {
             var ga = GenericArgs(self.sc)
             if !ga.check_arity(
@@ -1538,7 +1534,7 @@ pub class ExprTyper
 
                 dep = true
                 args.push(
-                    self.sc->types->generic_param(rep, gp->index, gp->is_pack),
+                    unwrap!(self.sc->types->generic_param(rep, gp->index, gp->is_pack)),
                 )
             }
         }
@@ -1553,8 +1549,8 @@ pub class ExprTyper
         return self.sc->types->record(inst, unsafe &args)
     }
 
-    fn note_type_expr(self, e: *Expr, t: unsafe *Type) {
-        self._typeexp[e as usize as u64] = t
+    fn note_type_expr(self, e: *Expr, t: *Type?) {
+        self._typeexp[e as usize as u64] = unwrap!(t)
     }
 
     fn note_module_expr(self, e: *Expr) {
@@ -1562,7 +1558,7 @@ pub class ExprTyper
     }
 
     /// The type `e` denotes, or null when it is a value / unknown.
-    fn denoted_type(self, e: *Expr?) -> unsafe *Type {
+    fn denoted_type(self, e: *Expr?) -> *Type? {
         if e == &null {
             return &null
         }
@@ -1575,9 +1571,7 @@ pub class ExprTyper
             // names its builtin.
             var *id? = dyn_cast<NamedIdentExpr>(e)
             if id != &null && is_annotation(id->name.kind) && !id->is_poisoned() {
-                var unsafe *b = self.tu.builtin(
-                    builtin_for_token(id->name.kind),
-                )
+                var *b? = self.tu.builtin(builtin_for_token(id->name.kind))
 
                 if b != &null {
                     self.note_type_expr(e, b)
@@ -1642,8 +1636,8 @@ pub class ExprTyper
             return true
         }
 
-        var t: unsafe *Type = &null
-        var it              = self._typeexp.find(e as usize as u64)
+        var t: *Type? = null
+        var it        = self._typeexp.find(e as usize as u64)
         if it != self._typeexp.end() {
             t = it->second
         } else {
@@ -1673,7 +1667,7 @@ pub class ExprTyper
         // value, which is the likely intent (`var p = P` for `var p = P()`).
         // Anything else (a builtin, a pointer, a parameter T) has no single
         // obvious edit.
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         if c != &null
             && isa<RecordType>(c)
             && !isa_and_present<InterfaceDecl>(cast<RecordType>(c)->decl) {
@@ -1744,8 +1738,8 @@ pub class ExprTyper
 
     /// The fn-pointer canonical of a non-generic function. The receiver is
     /// not a parameter of the type; every other parameter's MODE is.
-    fn fn_pointer_type(self, f: *FunctionDecl) -> unsafe *Type {
-        var ps: [unsafe *Type]
+    fn fn_pointer_type(self, f: *FunctionDecl) -> *Type? {
+        var ps: [*Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
@@ -1753,16 +1747,16 @@ pub class ExprTyper
                 continue
             }
 
-            if p->type_ == &null || p->type_->canonical == &null {
+            if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 return &null
             }
 
             // a function type has no top-level cv on its parameters ([dcl.fct]/5)
-            ps.push(canon_unqual(p->type_->canonical))
+            ps.push(unwrap!(canon_unqual(unwrap!(p->type_)->canonical)))
             ms.push(p->mode)
         }
 
-        var unsafe *r = self.fn_return_type(f)
+        var *r? = self.fn_return_type(f)
         if r == &null {
             return &null
         }
@@ -1771,7 +1765,7 @@ pub class ExprTyper
         // A bare `panic` function's set is inferred only past the Typed
         // barrier, so its value type carries `panic` with no set here, and
         // PanicEffectChecking rejects such a function used as a value.
-        var pset: [unsafe *Type]
+        var pset: [*Type]
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
@@ -1808,7 +1802,7 @@ pub class ExprTyper
     /// here, and a partial list leaves the rest to a call's deduction.
     fn generic_fn_value_type(self,
                              f:  *FunctionDecl,
-                             gl: unsafe *FrozenList<ChainType::GenericArg>) -> unsafe *Type {
+                             gl: unsafe *FrozenList<ChainType::GenericArg>) -> *Type? {
         if gl == &null || gl->size() == 0 || gl->size() != f->generic_params.size() {
             return &null
         }
@@ -1833,7 +1827,7 @@ pub class ExprTyper
             sub.bind(rep, gp->index, ga->ty->canonical)
         }
 
-        var ps: [unsafe *Type]
+        var ps: [*Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
@@ -1841,31 +1835,31 @@ pub class ExprTyper
                 continue
             }
 
-            if p->type_ == &null || p->type_->canonical == &null {
+            if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 return &null
             }
 
-            var unsafe *pt = sub.substitute(p->type_->canonical)
+            var *pt? = sub.substitute(unwrap!(p->type_)->canonical)
             if pt == &null {
                 return &null
             }
 
-            ps.push(canon_unqual(pt))
+            ps.push(unwrap!(canon_unqual(pt)))
             ms.push(p->mode)
         }
 
-        var unsafe *r0 = self.fn_return_type(f)
+        var *r0? = self.fn_return_type(f)
         if r0 == &null {
             return &null
         }
 
-        var unsafe *r = sub.substitute(r0)
+        var *r? = sub.substitute(r0)
         if r == &null {
             return &null
         }
 
-        var pset0: [unsafe *Type]
-        var pset:  [unsafe *Type]
+        var pset0: [*Type]
+        var pset:  [*Type]
         if f->is_panic() {
             canonical_set(
                 unsafe &self.tu,
@@ -1875,7 +1869,7 @@ pub class ExprTyper
         }
 
         for var i: usize = 0; i < pset0.size(); ++i {
-            var unsafe *e = sub.substitute(pset0[i])
+            var *e? = sub.substitute(pset0[i])
             if e == &null {
                 return &null
             }
@@ -2121,9 +2115,9 @@ pub class ExprTyper
     /// writes the call C++ cannot find. The identity and every builtin rung
     /// leave it. A source other than a record has no member: only an
     /// extension can convert it, and only where no builtin rung does.
-    priv fn _note_implicit_op(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) {
-        var unsafe *fu = self.tu.as_value(from)
-        var unsafe *tv = self.tu.as_value(to)
+    priv fn _note_implicit_op(self, e: *Expr, from: *Type, to: *Type) {
+        var *fu? = self.tu.as_value(from)
+        var *tv? = self.tu.as_value(to)
         if fu == &null || tv == &null || fu == tv {
             return
         }
@@ -2142,7 +2136,7 @@ pub class ExprTyper
         // A builtin rung that also takes the value there (`T -> T?`) is the
         // one applied; the lowering writes a call only for the user rung.
         if self.conv.implicit_builtin(fu, tv) == ImplicitRank::None {
-            self.sc->implicit_conv_targets[e as usize as u64] = canon_unqual(tv)
+            self.sc->implicit_conv_targets[e as usize as u64] = unwrap!(canon_unqual(tv))
             var *inst? = self.conversion_instance(all[0], fu)
             if inst != &null {
                 self.sc->implicit_conv_instances[e as usize as u64] = inst
@@ -2160,20 +2154,25 @@ pub class ExprTyper
     /// result of one that names a C++ template with a defaulted argument
     /// left out (`-> cxx::std::vector<T>`) is not a type Sema can form, and
     /// a call typed that way registers nothing.
-    fn conversion_instance(self, f: *FunctionDecl, from: unsafe *Type) -> *InstanceEntry? {
+    fn conversion_instance(self, f: *FunctionDecl, from: *Type) -> *InstanceEntry? {
         var *ext? = decl_extension_of(f)
         if ext == &null || ext->generic_params.size() == 0 || f->generic_params.size() > 0 {
             return &null
         }
 
-        var args: [unsafe *Type]
-        if !self.conv.extension_binds(f, canon_unqual(from), unsafe &args) {
+        var args: [*Type?]
+        if !self.conv.extension_binds(f, unwrap!(canon_unqual(from)), unsafe &args) {
             return &null
+        }
+
+        var bound: [*Type]
+        for var i: usize = 0; i < args.size(); ++i {
+            bound.push(unwrap!(args[i]))
         }
 
         return self.sc->instances->instance_for(
             NameLookup::representative(unsafe (f as *Decl)),
-            unsafe &args,
+            unsafe &bound,
             self.sc->ctx->fid,
             NameLookup::ctx_of(unsafe (f as *Decl)),
         )
@@ -2187,8 +2186,8 @@ pub class ExprTyper
     /// True when it reported.
     fn report_ambiguous_conversion(self,
                                    at:   SourceRange,
-                                   from: unsafe *Type,
-                                   to:   unsafe *Type,
+                                   from: *Type,
+                                   to:   *Type,
                                    ops:  *[*FunctionDecl]) -> bool {
         if ops->size() < 2 {
             return false
@@ -2253,7 +2252,7 @@ pub class ExprTyper
     /// each paren around it) is retyped to the target tuple, which
     /// TupleLowering builds; false, with nothing changed or diagnosed, when
     /// `e` is no such literal.
-    priv fn _convert_tuple_literal(self, e: *Expr, to: unsafe *Type) -> bool {
+    priv fn _convert_tuple_literal(self, e: *Expr, to: *Type) -> bool {
         if !self.conv.tuple_literal_fits(e, to) {
             return false
         }
@@ -2262,10 +2261,7 @@ pub class ExprTyper
             unwrap!(self.tu.strip_parens(e)),
         )
 
-        var unsafe *tt = self.conv.tuple_literal_target(
-            to,
-            lit->elements.size(),
-        )
+        var *tt? = self.conv.tuple_literal_target(to, lit->elements.size())
 
         var elems = self.tu.tuple_elems(tt)
         var ok    = true
@@ -2298,7 +2294,7 @@ pub class ExprTyper
     /// `const &x` itself, an `&` a macro expansion wrote (its range is the
     /// invocation's, so an edit there would land in the wrong text), or
     /// library code.
-    priv fn _lint_addr_to_const(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) {
+    priv fn _lint_addr_to_const(self, e: *Expr, from: *Type, to: *Type) {
         if !self.sc->const_addr_lint_on() {
             return
         }
@@ -2316,17 +2312,17 @@ pub class ExprTyper
             return
         }
 
-        var unsafe *fv = canon_unqual(self.tu.as_value(from))
-        var unsafe *fp = self.tu.pointee(fv)
+        var *fv? = canon_unqual(self.tu.as_value(from))
+        var *fp? = self.tu.pointee(fv)
         if fp == &null || self.tu.is_unsafe_ptr(fv) || self.tu.has_const(fp) {
             return
         }
 
-        var unsafe *tv = canon_unqual(
+        var *tv? = canon_unqual(
             self.tu.strip_nullable(canon_unqual(self.tu.as_value(to))),
         )
 
-        var unsafe *tp = self.tu.pointee(tv)
+        var *tp? = self.tu.pointee(tv)
         if tp == &null || !self.tu.has_const(tp) {
             return
         }
@@ -2349,7 +2345,7 @@ pub class ExprTyper
 
     /// Implicit-convert check at a use site. Diagnoses and poisons `e` on
     /// failure; silent on unknown / already poisoned.
-    fn check_convertible(self, e: *Expr?, to: unsafe *Type) -> bool {
+    fn check_convertible(self, e: *Expr?, to: *Type?) -> bool {
         if e == &null || to == &null {
             return true
         }
@@ -2358,7 +2354,7 @@ pub class ExprTyper
             return false
         }
 
-        var unsafe *from = e->type_
+        var *from? = e->type_
         if from == &null { // unknown: nothing to check here; a type, a module or a callable is no value.
             return !self.reject_non_value(e)
         }
@@ -2372,7 +2368,7 @@ pub class ExprTyper
         if to->is_dependent() && !rigid {
             // `return t` from a `T?` into a `T` in a generic body: the same
             // read of the value as below, decidable before instantiation.
-            var unsafe *din = self.flow.narrowed_type(from)
+            var *din? = self.flow.narrowed_type(from)
             if din != &null && self.same_rigid(din, to) {
                 return self.flow.read_value(e, true) != NULL_READ_REFUSED
             }
@@ -2394,7 +2390,7 @@ pub class ExprTyper
         // A `T?` place where a `T` is wanted is a read of its value (§4):
         // narrowed when proven non-null here, else the nullness error in
         // place of "cannot convert". Only when the value would convert.
-        var unsafe *nin = self.flow.narrowed_type(from)
+        var *nin? = self.flow.narrowed_type(from)
         if nin != &null && self.conv.implicit(nin, to) != ImplicitRank::None {
             var o = self.flow.read_value(e, true)
             if o == NULL_READ_REFUSED {
@@ -2407,8 +2403,8 @@ pub class ExprTyper
         }
 
         // `fn` -> `unsafe fn`: no conversion, and the reason is the capture.
-        var unsafe *ffp = dyn_cast<FunctionPointerType>(canon_unqual(from))
-        var unsafe *tfp = dyn_cast<FunctionPointerType>(canon_unqual(to))
+        var *ffp? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(from))
+        var *tfp? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(to))
         // Across calling conventions, either way: a caller through the
         // target type would save the wrong registers (Conversion).
         if ffp != &null && tfp != &null && ffp->call_conv != tfp->call_conv {
@@ -2538,9 +2534,9 @@ pub class ExprTyper
             // Safety first: `unsafe *T -> *T` is one record on both sides,
             // and derives_from(T, T) holds, so the record test would call it
             // a downcast.
-            var        *fd?  = self.tu.record_decl(self.tu.pointee(from))
-            var        *td?  = self.tu.record_decl(self.tu.pointee(to))
-            var unsafe *lost = self._dropped_qual(from, to)
+            var *fd?   = self.tu.record_decl(self.tu.pointee(from))
+            var *td?   = self.tu.record_decl(self.tu.pointee(to))
+            var *lost? = self._dropped_qual(from, to)
             if lost != &null && self.tu.is_unsafe_ptr(to) && self.tu.is_unsafe_ptr(from) {
                 // No implicit conversion drops a qualifier, unsafe or not:
                 // the drop is a written reinterpret, and the block is what
@@ -2581,15 +2577,15 @@ pub class ExprTyper
     /// Kairo `string` VALUE has `.c_str()` and no implicit route into C++
     /// (c-cpp.mdx). OverloadResolution::_cxx_conv_via is the call-argument
     /// twin; clang answers here, under the class's own header set.
-    priv fn _cxx_user_conv(self, e: *Expr, from: unsafe *Type, to: unsafe *Type) -> string {
-        var unsafe *tu = canon_unqual(to)
+    priv fn _cxx_user_conv(self, e: *Expr, from: *Type, to: *Type) -> string {
+        var *tu? = canon_unqual(to)
         if tu == &null || (!isa<RecordType>(tu)) || (!self._is_cxx_class(tu)) {
             return ""
         }
 
-        var        lit = self.tu.c_string_literal(e) != &null
-        var unsafe *fv = self.tu.as_value(from)
-        var unsafe *fu = if (fv != &null) => (canon_unqual(fv)) else => &null
+        var lit  = self.tu.c_string_literal(e) != &null
+        var *fv? = self.tu.as_value(from)
+        var *fu? = if (fv != &null) => (canon_unqual(fv)) else => &null
         if (!lit) && (fu == &null || (!isa<RecordType>(fu)) || (!self._is_cxx_class(fu))) {
             return ""
         }
@@ -2604,11 +2600,11 @@ pub class ExprTyper
             return ""
         }
 
-        var src:   unsafe *Type = fv
-        var cat                 = e->value_category
-        var lit_n: u64          = 0
+        var src:   *Type? = fv
+        var cat           = e->value_category
+        var lit_n: u64    = 0
         if lit {
-            src = self.tu.c_string_ptr_type()
+            src = unwrap!(self.tu.c_string_ptr_type())
             cat = Expr::ValueCategory::RValue
             lit_n = LowerSynth(self.sc).c_literal_extent(
                 self.tu.c_string_literal(e),
@@ -2628,7 +2624,7 @@ pub class ExprTyper
         return ""
     }
 
-    priv fn _is_cxx_class(self, t: unsafe *Type) -> bool {
+    priv fn _is_cxx_class(self, t: *Type) -> bool {
         var *d? = self.tu.record_decl(t)
         if d == &null {
             return false
@@ -2641,9 +2637,9 @@ pub class ExprTyper
     /// qualifier the same level of `to` lacks, or &null. Walks while both
     /// sides are pointers, so `*const u8 -> *void` drops at the first level
     /// although the pointees differ.
-    priv fn _dropped_qual(self, from: unsafe *Type, to: unsafe *Type) -> unsafe *Type {
-        var unsafe *fp = self.tu.pointee(canon_unqual(from))
-        var unsafe *tp = self.tu.pointee(canon_unqual(to))
+    priv fn _dropped_qual(self, from: *Type, to: *Type) -> *Type? {
+        var *fp? = self.tu.pointee(canon_unqual(from))
+        var *tp? = self.tu.pointee(canon_unqual(to))
         if fp == &null || tp == &null {
             return &null
         }

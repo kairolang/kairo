@@ -205,7 +205,7 @@ fn io_expr_base(ar: *ASTArchive, e: *Expr) {
             "Expr::value_category",
         )
 
-        ar->sema_null<Type>(e->type_, "Expr::type_")
+        ar->sema_none<Type>(e->type_, "Expr::type_")
         ar->sema_zero(e->expr_flags.bits as u64, "Expr::expr_flags")
         if e->kind != ExprKind::RecoveryExpr {
             ar->sema_is(
@@ -322,7 +322,7 @@ fn io_string_literal_expr(ar: *ASTArchive, n: *StringLiteralExpr) {
 
         ar->sema_false(n->const_eval, "StringLiteralExpr::const_eval")
         ar->sema_false(n->lit_header, "StringLiteralExpr::lit_header")
-        ar->sema_null<Type>(n->c_string, "StringLiteralExpr::c_string")
+        ar->sema_none<Type>(n->c_string, "StringLiteralExpr::c_string")
         ar->sema_none<Decl>(n->udl_op, "StringLiteralExpr::udl_op")
         if has && !ar->reading() {
             ar->sema_is(
@@ -371,7 +371,7 @@ fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
         )
 
         ar->sema_none<Decl>(n->variant_decl, "NamedIdentExpr::variant_decl")
-        ar->sema_null<Type>(n->narrowed_from, "NamedIdentExpr::narrowed_from")
+        ar->sema_none<Type>(n->narrowed_from, "NamedIdentExpr::narrowed_from")
         ar->sema_false(n->capture_ptr, "NamedIdentExpr::capture_ptr")
     }
 }
@@ -395,7 +395,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
         eval if defined!(DEBUG) {
             // What a step binds to is ChainBinding's and X's.
             ar->sema_is(s->pack_index == -1, "ChainExpr::Step::pack_index")
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 s->resolved_type,
                 "ChainExpr::Step::resolved_type",
             )
@@ -410,20 +410,20 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
                 "ChainExpr::Step::candidate_cell",
             )
 
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 s->narrowed_from,
                 "ChainExpr::Step::narrowed_from",
             )
 
-            ar->sema_null<Type>(s->through, "ChainExpr::Step::through")
-            ar->sema_null<Type>(s->hop_type, "ChainExpr::Step::hop_type")
+            ar->sema_none<Type>(s->through, "ChainExpr::Step::through")
+            ar->sema_none<Type>(s->hop_type, "ChainExpr::Step::hop_type")
             ar->sema_none<Decl>(s->hop_conv, "ChainExpr::Step::hop_conv")
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 s->witness_iface,
                 "ChainExpr::Step::witness_iface",
             )
 
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 s->witness_self,
                 "ChainExpr::Step::witness_self",
             )
@@ -450,13 +450,13 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_false(n->via_adl, "CallExpr::via_adl")
         ar->sema_null<void>(n->cxx_spec, "CallExpr::cxx_spec")
         ar->sema_null<void>(n->cxx_spec_set, "CallExpr::cxx_spec_set")
-        ar->sema_null<Type>(n->qualifier, "CallExpr::qualifier")
+        ar->sema_none<Type>(n->qualifier, "CallExpr::qualifier")
         ar->sema_false(n->fmt_dyn, "CallExpr::fmt_dyn")
-        ar->sema_null<Type>(n->witness_iface, "CallExpr::witness_iface")
-        ar->sema_null<Type>(n->witness_self, "CallExpr::witness_self")
+        ar->sema_none<Type>(n->witness_iface, "CallExpr::witness_iface")
+        ar->sema_none<Type>(n->witness_self, "CallExpr::witness_self")
         ar->sema_is(n->witness_row == &null, "CallExpr::witness_row")
         ar->sema_zero(n->dep_args.size() as u64, "CallExpr::dep_args")
-        ar->sema_null<Type>(n->safe_result, "CallExpr::safe_result")
+        ar->sema_none<Type>(n->safe_result, "CallExpr::safe_result")
         ar->sema_false(n->recv_last, "CallExpr::recv_last")
         ar->sema_false(n->recv_reads, "CallExpr::recv_reads")
         ar->sema_zero((n->finalize as u8) as u64, "CallExpr::finalize")
@@ -559,7 +559,7 @@ fn io_unary_operator_expr(ar: *ASTArchive, n: *Expressions::UnaryOperatorExpr) {
         ar->sema_none<Decl>(n->resolved_op, "UnaryOperatorExpr::resolved_op")
         ar->sema_false(n->op_via_free, "UnaryOperatorExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "UnaryOperatorExpr::op_instance")
-        ar->sema_null<Type>(
+        ar->sema_none<Type>(
             n->narrowed_from,
             "UnaryOperatorExpr::narrowed_from",
         )
@@ -615,12 +615,12 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
                 "BinaryOperatorExpr::op_instance",
             )
 
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 n->type_cmp_lhs,
                 "BinaryOperatorExpr::type_cmp_lhs",
             )
 
-            ar->sema_null<Type>(
+            ar->sema_none<Type>(
                 n->type_cmp_rhs,
                 "BinaryOperatorExpr::type_cmp_rhs",
             )
@@ -868,7 +868,7 @@ fn io_closure_expr(ar: *ASTArchive, n: *Expressions::ClosureExpr) {
             "ClosureExpr::panic_state",
         )
 
-        ar->sema_null<Type>(n->panic_result, "ClosureExpr::panic_result")
+        ar->sema_none<Type>(n->panic_result, "ClosureExpr::panic_result")
         // ClosureCaptures' resolution of the capture list.
         ar->sema_zero(n->held.size() as u64, "ClosureExpr::held")
         ar->sema_false(n->caps_resolved, "ClosureExpr::caps_resolved")

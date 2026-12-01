@@ -209,7 +209,7 @@ pub class TypeExport {
     /// Parallel to _sub_args: the canonical value argument at each value
     /// parameter's index, null at a type parameter's. A fixed array whose
     /// extent is such a parameter (FixedArrayType::extent_param) reads it here.
-    priv var _sub_vals: unsafe *[unsafe *Type] = &null
+    priv var _sub_vals: unsafe *[*Type?] = &null
 
     pub fn TypeExport(self,
                       cctx: unsafe *clang::ASTContext,
@@ -221,7 +221,7 @@ pub class TypeExport {
     }
 
     /// The clang type for canonical `t`, or a null QualType.
-    fn to_clang(self, t: unsafe *Type) -> clang::QualType {
+    fn to_clang(self, t: *Type?) -> clang::QualType {
         if t == &null {
             return clang::QualType()
         }
@@ -230,7 +230,7 @@ pub class TypeExport {
         // primary's own: any other template's parameter, or a pack, is
         // still nothing here.
         if isa<GenericParamType>(t) {
-            var unsafe *g = cast<GenericParamType>(t)
+            var *g = cast<GenericParamType>(t)
             if self._sub_owner == &null || g->is_pack {
                 return clang::QualType()
             }
@@ -253,8 +253,8 @@ pub class TypeExport {
         }
 
         if isa<QualifiedType>(t) {
-            var unsafe *q = cast<QualifiedType>(t)
-            var        r  = self.to_clang(q->inner)
+            var *q = cast<QualifiedType>(t)
+            var r  = self.to_clang(q->inner)
             if r.isNull() {
                 return r
             }
@@ -284,8 +284,8 @@ pub class TypeExport {
         }
 
         if isa<CXXLValueRefType>(t) {
-            var unsafe *lr = cast<CXXLValueRefType>(t)
-            var        r   = self.to_clang(lr->referee)
+            var *lr = cast<CXXLValueRefType>(t)
+            var r   = self.to_clang(lr->referee)
             if r.isNull() {
                 return r
             }
@@ -303,8 +303,8 @@ pub class TypeExport {
         }
 
         if isa<FixedArrayType>(t) {
-            var unsafe *at = cast<FixedArrayType>(t)
-            var        el  = self.to_clang(at->element)
+            var *at = cast<FixedArrayType>(t)
+            var el  = self.to_clang(at->element)
             if el.isNull() {
                 return el
             }
@@ -313,7 +313,10 @@ pub class TypeExport {
             // no size_expr); 0 is how TypeImport spells `T[]`.
             var extent = (at->size_bits as u64)
             if at->extent_param != &null {
-                var unsafe *ep = dyn_cast<GenericParamType>(at->extent_param)
+                var *ep? = dyn_cast_if_present<GenericParamType>(
+                    at->extent_param,
+                )
+
                 if ep == &null || self._sub_owner == &null || self._sub_vals == &null {
                     return clang::QualType()
                 }
@@ -327,7 +330,7 @@ pub class TypeExport {
                     return clang::QualType()
                 }
 
-                var unsafe *ev = dyn_cast<TypeExpr>((*self._sub_vals)[ix])
+                var *ev? = dyn_cast_if_present<TypeExpr>((*self._sub_vals)[ix])
                 if ev == &null || !ev->is_exact() || ev->vneg {
                     return clang::QualType()
                 }
@@ -355,9 +358,9 @@ pub class TypeExport {
         // Kairo `fn(...)` IS the pointer (TypeImport::_map folds `R(*)(A)`
         // into it), so the way back out wraps the function type in one.
         if isa<FunctionPointerType>(t) {
-            var unsafe *ft = cast<FunctionPointerType>(t)
-            var        ret = self.cctx->VoidTy
-            var rq = clang::QualType::getFromOpaquePtr((ret).getAsOpaquePtr())
+            var *ft = cast<FunctionPointerType>(t)
+            var ret = self.cctx->VoidTy
+            var rq  = clang::QualType::getFromOpaquePtr((ret).getAsOpaquePtr())
             if ft->return_type != &null {
                 rq = self.to_clang(ft->return_type)
                 if rq.isNull() {
@@ -502,7 +505,7 @@ pub class TypeExport {
     fn to_clang_arg(self,
                     ct:           unsafe *clang::ClassTemplateDecl,
                     i:            usize,
-                    t:            unsafe *Type,
+                    t:            *Type,
                     @inout prior: llvm::SmallVector<clang::TemplateArgument, 8>) -> clang::TemplateArgument {
         if ct == &null {
             return clang::TemplateArgument()
@@ -517,7 +520,7 @@ pub class TypeExport {
     fn to_clang_arg_of(self,
                        tpl:         unsafe *clang::TemplateParameterList,
                        i:           usize,
-                       t:           unsafe *Type,
+                       t:           *Type?,
                        const prior: llvm::SmallVector<clang::TemplateArgument, 8>) -> clang::TemplateArgument {
         if t == &null {
             return clang::TemplateArgument()
@@ -534,9 +537,9 @@ pub class TypeExport {
             // a partial specialization over `Ret(Params...)` never matches the
             // pointer, so the instance stayed unfilled and its constructors
             // were invisible (SC038E). A raw `unsafe fn` is the pointer.
-            var unsafe *ct_ = canon_unqual(t)
+            var *ct_? = canon_unqual(t)
             if ct_ != &null && isa<FunctionPointerType>(ct_) {
-                var unsafe *fpt = cast<FunctionPointerType>(ct_)
+                var *fpt = cast<FunctionPointerType>(ct_)
                 if !fpt->is_raw && !fpt->is_unprototyped && q->isPointerType() {
                     return clang::TemplateArgument(q->getPointeeType())
                 }
@@ -545,7 +548,7 @@ pub class TypeExport {
             return clang::TemplateArgument(q)
         }
 
-        var unsafe *te = cast<TypeExpr>(t)
+        var *te = cast<TypeExpr>(t)
         // A computed value (`N + 1` over a parameter) is dependent: there is
         // no concrete clang argument for it, as for a dependent type.
         if !te->is_exact() {
@@ -682,7 +685,7 @@ pub class TypeExport {
 
     // records
 
-    priv fn _record(self, rt: unsafe *RecordType) -> clang::QualType {
+    priv fn _record(self, rt: *RecordType) -> clang::QualType {
         var *d? = rt->decl
         if d == &null {
             return clang::QualType()
@@ -862,8 +865,8 @@ pub class TypeExport {
 
     /// An opaque struct with `t`'s size and alignment, for an imported
     /// record type that only another set's AST can spell; null otherwise.
-    priv fn _opaque_like(self, t: unsafe *Type) -> clang::QualType {
-        var unsafe *c = canon_unqual(t)
+    priv fn _opaque_like(self, t: *Type) -> clang::QualType {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<RecordType>(c) {
             return clang::QualType()
         }
@@ -1170,8 +1173,8 @@ pub class TypeExport {
         return self.reg != &null && self.psym != null && self.instances != &null
     }
 
-    priv static fn _vec_of(l: FrozenList<unsafe *Type>) -> [unsafe *Type] {
-        var v: [unsafe *Type]
+    priv static fn _vec_of(l: FrozenList<*Type>) -> [*Type] {
+        var v: [*Type]
         for var i: usize = 0; i < l.size(); ++i {
             v.push(*l.get(i))
         }
@@ -1184,7 +1187,7 @@ pub class TypeExport {
     /// (`::builtin::Null<T>`), so its stand-in is that generic ADT's
     /// specialization like any other. Through the lang item, never the
     /// lowered slot: a fill runs during typing, long before that pass.
-    priv fn _nullable(self, n: unsafe *NullableType) -> clang::QualType {
+    priv fn _nullable(self, n: *NullableType) -> clang::QualType {
         if self.reg == &null || n->inner == &null {
             return clang::QualType()
         }
@@ -1194,7 +1197,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        var args: [unsafe *Type]
+        var args: [*Type]
         args.push(n->inner)
         return self._standin_instance(nd, args)
     }
@@ -1218,8 +1221,8 @@ pub class TypeExport {
                    d:          *Decl?,
                    tk:         *clang::TagTypeKind,
                    tag:        *clang::QualType,
-                   @inout out: [unsafe *Type],
-                   bases:      unsafe *[unsafe *Type] = &null) -> bool {
+                   @inout out: [*Type],
+                   bases:      unsafe *[*Type] = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
         var fields: unsafe *FrozenList<*FieldDecl> = &null
         if isa_and_present<StructDecl>(d) {
@@ -1250,7 +1253,7 @@ pub class TypeExport {
                         return false
                     }
 
-                    bases->push(e->base->canonical)
+                    bases->push(unwrap!(e->base->canonical))
                 }
             }
 
@@ -1271,7 +1274,7 @@ pub class TypeExport {
                 }
 
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    out.push(TypeExport::_canon_of(v->payload[j]))
+                    out.push(unwrap!(TypeExport::_canon_of(v->payload[j])))
                 }
             }
 
@@ -1288,18 +1291,18 @@ pub class TypeExport {
                 continue
             }
 
-            out.push(TypeExport::_canon_of(fd))
+            out.push(unwrap!(TypeExport::_canon_of(fd)))
         }
 
         return true
     }
 
-    priv static fn _canon_of(fd: *FieldDecl?) -> unsafe *Type {
+    priv static fn _canon_of(fd: *FieldDecl?) -> *Type? {
         if fd == &null || fd->type_ == &null {
             return &null
         }
 
-        return fd->type_->canonical
+        return unwrap!(fd->type_)->canonical
     }
 
     /// The clang integer for builtin integer kind `k`, as _builtin spells it.
@@ -1407,7 +1410,7 @@ pub class TypeExport {
     priv fn _define(self,
                     rd:           unsafe *clang::CXXRecordDecl,
                     tag:          clang::QualType,
-                    const fields: [unsafe *Type],
+                    const fields: [*Type],
                     bases:        unsafe *[clang::QualType] = &null,
                     vptr:         bool = false,
                     owner:        *Decl? = null) -> bool {
@@ -1482,7 +1485,9 @@ pub class TypeExport {
             // `cxx::std::set<string>` from a different header set; the map's
             // `op []` then came from the unfilled pattern, its result stayed
             // dependent, and `self.children[name]` was an ICE.
-            if ft.isNull() && (fields)[i] != &null && isa<PointerType>(canon_unqual((fields)[i])) {
+            if ft.isNull()
+                && (fields)[i] != &null
+                && isa_and_present<PointerType>(canon_unqual((fields)[i])) {
                 ft = clang::QualType::getFromOpaquePtr(
                     (self.cctx->VoidPtrTy).getAsOpaquePtr(),
                 )
@@ -1895,7 +1900,7 @@ pub class TypeExport {
     /// on first use and found by name after that. Null QualType when `d`
     /// is a shape it cannot mirror, or when its name is already taken there.
     /// PRE: sema_lock() held (it mutates the AST).
-    priv fn _standin(self, d_in: *Decl, rt: unsafe *RecordType) -> clang::QualType {
+    priv fn _standin(self, d_in: *Decl, rt: *RecordType) -> clang::QualType {
         if !self._can_standin() {
             return clang::QualType()
         }
@@ -1971,10 +1976,10 @@ pub class TypeExport {
             return self._standin_enum(en)
         }
 
-        var tk                     = clang::TagTypeKind::Struct
-        var tag                    = clang::QualType()
-        var fields: [unsafe *Type]
-        var kbases: [unsafe *Type]
+        var tk              = clang::TagTypeKind::Struct
+        var tag             = clang::QualType()
+        var fields: [*Type]
+        var kbases: [*Type]
         if !self._shape(d, &tk, &tag, &fields, unsafe &kbases) {
             return clang::QualType()
         }
@@ -2035,8 +2040,8 @@ pub class TypeExport {
                           rd:              unsafe *clang::CXXRecordDecl,
                           dc:              unsafe *clang::DeclContext,
                           tag:             clang::QualType,
-                          const fields_in: [unsafe *Type],
-                          const kbases_in: [unsafe *Type]) -> clang::QualType {
+                          const fields_in: [*Type],
+                          const kbases_in: [*Type]) -> clang::QualType {
         var fields = fields_in.copy()
         var kbases = kbases_in.copy()
         // Bases: `class DiagEngine derives DiagEngineVBase`, `Decl
@@ -2157,7 +2162,7 @@ pub class TypeExport {
     /// type, leaving `remove_reference_t<_Tp>&&` (SC028E). A field this set
     /// cannot spell has its own fallbacks (_define: `void *`, a sized blob),
     /// so the stand-in is the same whoever asked for it first.
-    priv fn _layout_spelling(self, t: unsafe *Type) -> clang::QualType {
+    priv fn _layout_spelling(self, t: *Type) -> clang::QualType {
         var keep = self.allow_opaque_args
         self.allow_opaque_args = false
         var q = self.to_clang(t)
@@ -2167,12 +2172,12 @@ pub class TypeExport {
 
     /// Record type `t` has a vtable: an imported class clang calls dynamic,
     /// or a Kairo class with a virtual method of its own or in a base.
-    priv fn _dynamic(self, t: unsafe *Type, depth: u32) -> bool {
+    priv fn _dynamic(self, t: *Type?, depth: u32) -> bool {
         if depth > 64 {
             return false
         }
 
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         if c == &null || !isa<RecordType>(c) {
             return false
         }
@@ -2220,12 +2225,12 @@ pub class TypeExport {
 
     /// A Kairo value parameter's canonical type (`value_type` is the syntax
     /// node as written, which to_clang cannot walk); null before T resolves it.
-    priv static fn _value_canon(gp: *GenericParamDecl) -> unsafe *Type {
+    priv static fn _value_canon(gp: *GenericParamDecl) -> *Type? {
         if gp->value_type == &null {
             return &null
         }
 
-        return gp->value_type->canonical
+        return unwrap!(gp->value_type)->canonical
     }
 
     /// The stand-in TEMPLATE for Kairo generic primary `prim`: declared
@@ -2257,9 +2262,9 @@ pub class TypeExport {
             }
         }
 
-        var tk                    = clang::TagTypeKind::Struct
-        var tag0                  = clang::QualType()
-        var probe: [unsafe *Type]
+        var tk             = clang::TagTypeKind::Struct
+        var tag0           = clang::QualType()
+        var probe: [*Type]
         if !self._shape(prim, &tk, &tag0, &probe) {
             return &null
         }
@@ -2397,7 +2402,7 @@ pub class TypeExport {
     /// argument list. With concrete arguments the specialization's USR is
     /// registered to the registry instance, so `G<int>&` reads back as it.
     /// PRE: sema_lock() held.
-    priv fn _standin_instance(self, prim_in: *Decl, const args: [unsafe *Type]) -> clang::QualType {
+    priv fn _standin_instance(self, prim_in: *Decl, const args: [*Type]) -> clang::QualType {
         if !self._can_standin() {
             return clang::QualType()
         }
@@ -2416,9 +2421,9 @@ pub class TypeExport {
         var qs:      llvm::SmallVector<clang::QualType, 8>
         var targs:   llvm::SmallVector<clang::TemplateArgument, 8>
         var concrete                                               = true
-        var vals:    [unsafe *Type]
+        var vals:    [*Type?]
         for var i: usize = 0; i < args.size(); ++i {
-            var unsafe *a = (args)[i]
+            var *a = (args)[i]
             if a == &null {
                 return clang::QualType()
             }
@@ -2473,9 +2478,9 @@ pub class TypeExport {
             )
         }
 
-        var tk                     = clang::TagTypeKind::Struct
-        var tag                    = clang::QualType()
-        var fields: [unsafe *Type]
+        var tk              = clang::TagTypeKind::Struct
+        var tag             = clang::QualType()
+        var fields: [*Type]
         if !self._shape(prim, &tk, &tag, &fields) {
             return clang::QualType()
         }
@@ -2521,7 +2526,7 @@ pub class TypeExport {
         }
 
         if concrete {
-            var kargs: [unsafe *Type]
+            var kargs: [*Type]
             for var i: usize = 0; i < args.size(); ++i {
                 kargs.push((args)[i])
             }
@@ -2782,8 +2787,8 @@ pub class TypeExport {
     /// a pointer or a `fn(...)` is `void *` (every data and function
     /// pointer has one size here), a C++ reference `char &` (a reference
     /// member, which clang also counts against POD). Null otherwise.
-    pub fn twin_scalar(self, t: unsafe *Type) -> clang::QualType {
-        var unsafe *c = canon_unqual(t)
+    pub fn twin_scalar(self, t: *Type?) -> clang::QualType {
+        var *c? = canon_unqual(t)
         if c == &null {
             return clang::QualType()
         }
@@ -2819,8 +2824,8 @@ pub class TypeExport {
     /// not specialize anything the compile did not). Completed as any use
     /// would (an instance's definition is instantiated on demand); null
     /// when it is not complete and valid here.
-    pub fn twin_foreign(self, t: unsafe *Type) -> clang::QualType {
-        var unsafe *c = canon_unqual(t)
+    pub fn twin_foreign(self, t: *Type) -> clang::QualType {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<RecordType>(c) {
             return clang::QualType()
         }
@@ -2960,7 +2965,7 @@ pub class TypeExport {
     /// Mirrors TypeImport::_builtin, so a round trip is the identity on every
     /// canonical import can produce. Integers go by (width, sign) through the
     /// target, exactly as they came in.
-    priv fn _builtin(self, bt: unsafe *BuiltinType) -> clang::QualType {
+    priv fn _builtin(self, bt: *BuiltinType) -> clang::QualType {
         var k = bt->builtin
         if builtin_info(k)->is_integer() {
             var bits = builtin_info(k)->bits

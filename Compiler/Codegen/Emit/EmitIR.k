@@ -301,7 +301,7 @@ pub class EmitIR {
     /// The type packs whose `for x in xs` bodies are open, innermost last,
     /// with each one's binding name: a pack element's witness Self
     /// (_witness_member).
-    prot var _pe_gp:   [unsafe *Type]
+    prot var _pe_gp:   [*Type]
     prot var _pe_name: [string]
     /// Eval generator iterables in the function, for unique names.
     prot var _ef_gens: usize = 0
@@ -496,11 +496,11 @@ pub class EmitIR {
         }
 
         var *ta? = dyn_cast_if_present<TypeAliasDecl>(tu->global_alloc)
-        if ta == &null || ta->aliased == &null || ta->aliased->canonical == &null {
+        if ta == &null || ta->aliased == &null || unwrap!(ta->aliased)->canonical == &null {
             return
         }
 
-        var a   = self._spell._type(ta->aliased->canonical)
+        var a   = self._spell._type(unwrap!(ta->aliased)->canonical)
         var at  = tu->global_alloc_at
         var pre = "extern \"C\" "
         var sz  = LowerTargets::cxx_size_t()
@@ -856,17 +856,17 @@ pub class EmitIR {
     /// The length of `t` when it is a fixed array of known length (the one
     /// kind of field whose slot hands its value over element by element),
     /// else usize(-1). CtorInitCheck gated a generic length.
-    prot fn _array_extent(self, t: unsafe *Type) -> usize {
+    prot fn _array_extent(self, t: *Type?) -> usize {
         if t == &null || t->canonical == &null {
             return usize::MAX
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null || !isa<FixedArrayType>(c) {
             return usize::MAX
         }
 
-        var unsafe *a = cast<FixedArrayType>(c)
+        var *a = cast<FixedArrayType>(c)
         if a->is_incomplete || a->extent_param != &null {
             return usize::MAX
         }
@@ -874,8 +874,8 @@ pub class EmitIR {
         return a->size_bits
     }
 
-    prot fn tu_is_void(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    prot fn tu_is_void(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }
@@ -924,12 +924,12 @@ pub class EmitIR {
         return self._is_self_decl(ni->resolved_decl)
     }
 
-    prot fn _type_is_pointer(self, t: unsafe *Type) -> bool {
+    prot fn _type_is_pointer(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -938,10 +938,10 @@ pub class EmitIR {
         // A C++ reference to a pointer is that pointer: `ptrs[0]->id` on a
         // `vector<*Node>` steps through `reference` (`Node*&`), and `.` there
         // is clang's "is a pointer; did you mean '->'" (CL001E).
-        if isa<CXXLValueRefType>(c) {
-            c = canon_unqual(cast<CXXLValueRefType>(c)->referee)
-        } else if isa<CXXRValueRefType>(c) {
-            c = canon_unqual(cast<CXXRValueRefType>(c)->referee)
+        if isa_and_present<CXXLValueRefType>(c) {
+            c = canon_unqual(cast<CXXLValueRefType>(unwrap!(c))->referee)
+        } else if isa_and_present<CXXRValueRefType>(c) {
+            c = canon_unqual(cast<CXXRValueRefType>(unwrap!(c))->referee)
         }
 
         return c != &null && c->kind == TypeKind::PointerType

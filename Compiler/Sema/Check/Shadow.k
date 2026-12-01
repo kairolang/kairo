@@ -248,8 +248,8 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return
         }
 
-        var unsafe *a = self._type_of(d)
-        var unsafe *b = self._type_of(hidden)
+        var *a? = self._type_of(d)
+        var *b? = self._type_of(hidden)
         // Inconclusive: an unannotated local carries an InferredType whose
         // canonical is null until TypeInference runs. Silence is correct, since
         // the alternative is warning on every shadow, which is the rule this
@@ -276,12 +276,12 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     /// The canonical type of a binding, or null when it is not yet known.
-    priv fn _type_of(self, d: *Decl?) -> unsafe *Type {
+    priv fn _type_of(self, d: *Decl?) -> *Type? {
         if d == &null {
             return &null
         }
 
-        var t: unsafe *Type = &null
+        var t: *Type? = null
         if isa<VariableDecl>(d) {
             t = cast<VariableDecl>(d)->type_
         } else if isa<ParamDecl>(d) {

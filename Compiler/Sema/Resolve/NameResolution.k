@@ -1057,8 +1057,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// declares it (EmitPlan), and codegen, which has no route to
     /// well_known, reads it off the build-wide builtin singleton.
     priv fn _spell_builtin_as(self, b: BuiltinKind, k: WellKnownType) {
-        var        *d? = self.sc->well_known->get(k)
-        var unsafe *t  = self.sc->types->builtin(b)
+        var *d? = self.sc->well_known->get(k)
+        var *t? = self.sc->types->builtin(b)
         if d != &null && t != &null {
             cast<BuiltinType>(t)->lang_decl = d
         }
@@ -3397,7 +3397,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return &null
         }
 
-        var unsafe *ct = dyn_cast<ChainType>(n->target)
+        var *ct? = dyn_cast_if_present<ChainType>(n->target)
         if ct == &null {
             return &null
         }

@@ -277,10 +277,10 @@ pub class <T: type> TypeParse {
     /// here may the path be rooted, `::m::I`; see the gate in
     /// the primary dispatch. Generic arguments inside the bound
     /// inherit it.
-    fn parse_bound_type(self) -> unsafe *Type {
+    fn parse_bound_type(self) -> *Type? {
         var saved = self.dyn()->rooted_type_ok
         self.dyn()->rooted_type_ok = true
-        var unsafe *t = self.parse_type()
+        var *t? = self.parse_type()
         self.dyn()->rooted_type_ok = saved
         return t
     }
@@ -289,7 +289,7 @@ pub class <T: type> TypeParse {
                   is_inferred:  bool = false,
                   skip_newline: bool = false,
                   gen_arg:      bool = false,
-                  no_nullable:  bool = false) -> unsafe *Type {
+                  no_nullable:  bool = false) -> *Type? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -346,7 +346,7 @@ pub class <T: type> TypeParse {
         self.dyn()->consume_leading_annotations(&annot)
         self.dyn()->consume_leading_quals(&quals)
 
-        var unsafe *ty = self.parse_primary_type(skip_newline, gen_arg)
+        var ty: *Type? = self.parse_primary_type(skip_newline, gen_arg)
         if ty == &null {
             self.dyn()->exit_depth()
             return &null
@@ -361,20 +361,20 @@ pub class <T: type> TypeParse {
             ty = self._parse_pack_expansion_type(ty)
         }
 
-        self.dyn()->apply_quals(ty, &quals)
+        self.dyn()->apply_quals(unwrap!(ty), &quals)
         self.dyn()->apply_annotations_to_node(ty, &annot)
 
         // `unsafe` on a pointer is not just a qualifier bit: `unsafe *T` is a
         // distinct canonical from `*T`, and the store keys on the field rather
         // than on flags. The bit stays in `flags` for the printer.
-        if ty->kind == TypeKind::PointerType && ty->is_unsafe() {
-            cast<Types::PointerType>(ty)->is_unsafe = true
+        if unwrap!(ty)->kind == TypeKind::PointerType && unwrap!(ty)->is_unsafe() {
+            cast<Types::PointerType>(unwrap!(ty))->is_unsafe = true
         }
 
         // Likewise `unsafe fn(A) -> R`: the raw function pointer, a canonical
         // of its own (CanonicalTypeStore::func), not the `fn` value.
-        if ty->kind == TypeKind::FunctionPointerType && ty->is_unsafe() {
-            cast<Types::FunctionPointerType>(ty)->is_raw = true
+        if unwrap!(ty)->kind == TypeKind::FunctionPointerType && unwrap!(ty)->is_unsafe() {
+            cast<Types::FunctionPointerType>(unwrap!(ty))->is_raw = true
         }
 
         self.dyn()->exit_depth()
@@ -402,7 +402,7 @@ pub class <T: type> TypeParse {
     /// a pointer to the parsed `Type` node, or `_error_type` if no
     /// valid
     /// type production could be matched. returns null only on `is_eof`.
-    fn parse_primary_type(self, skip_newline: bool = false, gen_arg: bool = false) -> unsafe *Type {
+    fn parse_primary_type(self, skip_newline: bool = false, gen_arg: bool = false) -> *Type? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -445,7 +445,7 @@ pub class <T: type> TypeParse {
 
         // function pointer types: `fn(args) -> Ret`.
         if self.dyn()->check(TokenKind::KwFn) {
-            return unsafe (self._parse_fn_ptr_type() as unsafe *Type)
+            return self._parse_fn_ptr_type()
         }
 
         if self.dyn()->check(TokenKind::OpEllipsis) {
@@ -545,7 +545,7 @@ pub class <T: type> TypeParse {
     /// reference type imports already build, marked as written
     /// (`ffi_spelled`): the printer spells it back and FfiRefReturnCheck
     /// decides whether it stands where one may.
-    priv inline fn _parse_ffi_ref_type(self) -> unsafe *Type {
+    priv inline fn _parse_ffi_ref_type(self) -> *Type {
         var start = self.dyn()->current_ptr()->range
         self.dyn()->advance() // `ffi`
         var sep = self.dyn()->current_ptr()->range
@@ -619,14 +619,14 @@ pub class <T: type> TypeParse {
         return lr
     }
 
-    priv inline fn _parse_self_type(self) -> unsafe *Types::SelfType {
+    priv inline fn _parse_self_type(self) -> *Types::SelfType {
         var tok = self.dyn()->current()
         var ty  = Types::SelfType::create(self.dyn()->ctx, tok.range)
         self.dyn()->advance() // consume `Self`
         return ty
     }
 
-    priv inline fn _parse_typeof_type(self) -> unsafe *Types::TypeOfType {
+    priv inline fn _parse_typeof_type(self) -> *Types::TypeOfType {
         var tok         = self.dyn()->current()
         var start_range = tok.range
 
@@ -674,7 +674,7 @@ pub class <T: type> TypeParse {
     ///
     /// FIXME: handle the case where `parse_type` returns an error type
     /// (recovery node) instead of null by using `isa_recovery(...)`.
-    priv inline fn _parse_paren_type(self) -> unsafe *Type {
+    priv inline fn _parse_paren_type(self) -> *Type {
         // precondition: current token is `(`
         var lparen_ptr  = self.dyn()->current_ptr()
         var start_range = lparen_ptr->range
@@ -698,7 +698,7 @@ pub class <T: type> TypeParse {
             return tt
         }
 
-        var unsafe *first = self.parse_type(false, true)
+        var first: *Type? = self.parse_type(false, true)
         if first == &null || is_recovery(first) {
             self.dyn()->diag->report(
                 DiagID::S053E,
@@ -712,7 +712,7 @@ pub class <T: type> TypeParse {
 
         // tuple: `(T1, T2, ...)`
         if self.dyn()->check(TokenKind::OpComma) {
-            return self._finish_tuple_type(start_range, first)
+            return self._finish_tuple_type(start_range, unwrap!(first))
         }
 
         // grouping: `(T)` just unwrap
@@ -752,7 +752,7 @@ pub class <T: type> TypeParse {
     /// arity constraints are violated.
     priv inline fn _finish_tuple_type(self,
                                       start_range: SourceRange,
-                                      first:       unsafe *Type) -> *Types::TupleType {
+                                      first:       *Type) -> *Types::TupleType {
         if !self.dyn()->enter_depth() {
             self.dyn()->diag->report(
                 DiagID::S063E,
@@ -763,7 +763,7 @@ pub class <T: type> TypeParse {
             return Types::TupleType::create_error(self.dyn()->ctx, start_range)
         }
 
-        var vals: llvm::SmallVector<unsafe *Type, 8>
+        var vals: llvm::SmallVector<*Type, 8>
         vals.push_back(first)
 
         while self.dyn()->check(TokenKind::OpComma) {
@@ -784,7 +784,7 @@ pub class <T: type> TypeParse {
                 break
             }
 
-            var unsafe *elem = self.parse_type(false, true)
+            var *elem? = self.parse_type(false, true)
             if elem == &null || is_recovery(elem) {
                 // no stop_at_newline we're mid-tuple, newlines are legal
                 if self._sync_type_progress(SyncCtx::Comma) {
@@ -908,7 +908,7 @@ pub class <T: type> TypeParse {
     /// returns `&null`
     /// unless a fatal internal inconsistency occurs during element
     /// parsing.
-    priv inline fn _parse_square_type(self) -> unsafe *Type {
+    priv inline fn _parse_square_type(self) -> *Type? {
         // precondition: current token is `[`
         var lsquare_ptr = self.dyn()->current_ptr()
         var start_range = lsquare_ptr->range
@@ -940,7 +940,7 @@ pub class <T: type> TypeParse {
             return vt
         }
 
-        var unsafe *elem_type = self.parse_type()
+        var elem_type: *Type? = self.parse_type()
         self.dyn()->advance(T::SkipNL::Only) // consume any newlines after the element type
 
         if elem_type == &null {
@@ -960,7 +960,7 @@ pub class <T: type> TypeParse {
                 start_range | elem_type->range,
             )
 
-            Types::propagate_flags(err_st, elem_type)
+            Types::propagate_flags(err_st, unwrap!(elem_type))
             return err_st
         }
 
@@ -972,7 +972,7 @@ pub class <T: type> TypeParse {
                 start_range.start,
                 "unexpected ',' in square bracket type, did you mean to use parentheses for a tuple type?",
             ).first(start_range)->emit()
-            return self._finish_array_type(start_range, elem_type, true) // in error state
+            return self._finish_array_type(start_range, unwrap!(elem_type), true) // in error state
         }
 
         if self.dyn()->check(TokenKind::OpColon) {
@@ -981,11 +981,11 @@ pub class <T: type> TypeParse {
                 start_range.start,
                 "unexpected ':' in square bracket type, did you mean ';' for an array type with size '[T; N]'?",
             ).first(start_range)->emit()
-            return self._finish_array_type(start_range, elem_type, true) // in error state
+            return self._finish_array_type(start_range, unwrap!(elem_type), true) // in error state
         }
 
         if self.dyn()->check(TokenKind::OpSemicolon) {
-            return self._finish_array_type(start_range, elem_type)
+            return self._finish_array_type(start_range, unwrap!(elem_type))
         }
 
         if !self.dyn()->check(TokenKind::OpRSquare) {
@@ -1008,10 +1008,10 @@ pub class <T: type> TypeParse {
         var st = Types::VectorType::create(
             self.dyn()->ctx,
             full_range,
-            elem_type,
+            unwrap!(elem_type),
         )
 
-        Types::propagate_flags(st, elem_type)
+        Types::propagate_flags(st, unwrap!(elem_type))
         return st
     }
 
@@ -1047,7 +1047,7 @@ pub class <T: type> TypeParse {
     priv inline fn _finish_array_type(self,
                                       start_range: SourceRange,
                                       elem_type:   *Type,
-                                      is_error:    bool = false) -> unsafe *Types::FixedArrayType {
+                                      is_error:    bool = false) -> *Type? {
         // we are sitting on the `;` after parsing the element type in an array type like `[T; N]`
         // or we got here in error recovery after seeing a `,` which is not valid syntax for array types
         var semicolon_ptr   = self.dyn()->current_ptr()
@@ -1164,7 +1164,7 @@ pub class <T: type> TypeParse {
     /// **Note:** empty braced types `{}` are prohibited to avoid ambiguity with
     /// empty blocks or future syntax; `void` should be used if a
     /// unit-like type is intended in a braced context.
-    priv inline fn _parse_braced_type(self) -> unsafe *Type {
+    priv inline fn _parse_braced_type(self) -> *Type {
         // precondition: current token is `{`
         var lbrace_ptr  = self.dyn()->current_ptr()
         var start_range = lbrace_ptr->range
@@ -1195,7 +1195,7 @@ pub class <T: type> TypeParse {
             return err_mt
         }
 
-        var unsafe *key_type = self.parse_type(false, true)
+        var key_type: *Type? = self.parse_type(false, true)
         self.dyn()->advance(T::SkipNL::Only)
 
         if key_type == &null {
@@ -1217,14 +1217,14 @@ pub class <T: type> TypeParse {
                 start_range | key_type->range,
             )
 
-            Types::propagate_flags(err, key_type)
+            Types::propagate_flags(err, unwrap!(key_type))
 
             return err
         }
 
         // `{K: V}` map type
         if self.dyn()->check(TokenKind::OpColon) {
-            return self._finish_map_type(start_range, key_type)
+            return self._finish_map_type(start_range, unwrap!(key_type))
         }
 
         // common error: `{K; V}` semicolon instead of colon
@@ -1235,7 +1235,7 @@ pub class <T: type> TypeParse {
                 "unexpected ';' in braced type, did you mean ':' for a map type '{K: V}'?",
             )
 
-            return self._finish_map_type(start_range, key_type, true)
+            return self._finish_map_type(start_range, unwrap!(key_type), true)
         }
 
         // common error: `{K, V}` comma instead of colon, probably confused with tuple
@@ -1264,7 +1264,7 @@ pub class <T: type> TypeParse {
             var st = Types::SetType::create(
                 self.dyn()->ctx,
                 full_range,
-                key_type,
+                unwrap!(key_type),
             )
 
             return st
@@ -1338,7 +1338,7 @@ pub class <T: type> TypeParse {
             return err
         }
 
-        var unsafe *val_type = self.parse_type(false, true)
+        var val_type: *Type? = self.parse_type(false, true)
         self.dyn()->advance(T::SkipNL::Only)
 
         if val_type == &null {
@@ -1365,7 +1365,7 @@ pub class <T: type> TypeParse {
             )
 
             Types::propagate_flags(err, key_type)
-            Types::propagate_flags(err, val_type)
+            Types::propagate_flags(err, unwrap!(val_type))
             return err
         }
 
@@ -1384,7 +1384,7 @@ pub class <T: type> TypeParse {
             )
 
             Types::propagate_flags(err, key_type)
-            Types::propagate_flags(err, val_type)
+            Types::propagate_flags(err, unwrap!(val_type))
             return err
         }
 
@@ -1403,7 +1403,7 @@ pub class <T: type> TypeParse {
             )
 
             Types::propagate_flags(err, key_type)
-            Types::propagate_flags(err, val_type)
+            Types::propagate_flags(err, unwrap!(val_type))
             return err
         }
 
@@ -1420,7 +1420,7 @@ pub class <T: type> TypeParse {
             )
 
             Types::propagate_flags(err, key_type)
-            Types::propagate_flags(err, val_type)
+            Types::propagate_flags(err, unwrap!(val_type))
             return err
         }
 
@@ -1429,10 +1429,13 @@ pub class <T: type> TypeParse {
 
         if is_error {
             var err = Types::MapType::create_error(self.dyn()->ctx, full_range)
-            err->key   = key_type
-            err->value = val_type
+            err->key = key_type
+            if val_type != &null {
+                err->value = unwrap!(val_type)
+            }
+
             Types::propagate_flags(err, key_type)
-            Types::propagate_flags(err, val_type)
+            Types::propagate_flags(err, unwrap!(val_type))
             return err
         }
 
@@ -1440,7 +1443,7 @@ pub class <T: type> TypeParse {
             self.dyn()->ctx,
             full_range,
             key_type,
-            val_type,
+            unwrap!(val_type),
         )
 
         return mt
@@ -1461,7 +1464,7 @@ pub class <T: type> TypeParse {
     /// token,
     ///  returns a `PointerType` marked with error flags to suppress
     ///  redundant diagnostics during sema.
-    priv inline fn _parse_pointer_type(self) -> unsafe *Types::PointerType {
+    priv inline fn _parse_pointer_type(self) -> *Types::PointerType {
         // precondition: current token is `*`
         var star_ptr    = self.dyn()->current_ptr()
         var start_range = star_ptr->range
@@ -1481,7 +1484,7 @@ pub class <T: type> TypeParse {
         // because parse_type() will see `const` as a qualifier and `*` as another pointer.
         // The `?` is left for the parse_type this pointer is the primary of:
         // `*T?` is `(*T)?`, and `**T?` is `(**T)?`.
-        var unsafe *pointee = self.parse_type(false, false, false, true)
+        var pointee: *Type? = self.parse_type(false, false, false, true)
         if pointee == &null {
             self.dyn()->diag->report(
                 DiagID::S053E,
@@ -1496,20 +1499,20 @@ pub class <T: type> TypeParse {
         }
 
         var end_range = if (pointee != &null) => (pointee->range) else => start_range
-        if is_recovery(pointee) {
+        if is_recovery(unwrap!(pointee)) {
             var err_pt = Types::PointerType::create_error(
                 self.dyn()->ctx,
                 start_range | end_range,
             )
 
-            Types::propagate_flags(err_pt, pointee)
+            Types::propagate_flags(err_pt, unwrap!(pointee))
             return err_pt
         }
 
         var pty = Types::PointerType::create(
             self.dyn()->ctx,
             start_range | end_range,
-            pointee,
+            unwrap!(pointee),
         )
 
         return pty
@@ -1531,7 +1534,7 @@ pub class <T: type> TypeParse {
     /// the
     /// parentheses. if a name is detected immediately following `fn`, the
     /// parser assumes a declaration was intended and attempts to recover.
-    priv inline fn _parse_fn_ptr_type(self) -> unsafe *Types::FunctionPointerType {
+    priv inline fn _parse_fn_ptr_type(self) -> *Types::FunctionPointerType {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `fn`
 
@@ -1634,7 +1637,7 @@ pub class <T: type> TypeParse {
         // tuple. Qualifiers may continue after it (`panic(E) async`).
         var fn_quals: PendingQuals
         self.dyn()->consume_leading_quals(&fn_quals)
-        var pset:       llvm::SmallVector<unsafe *Type, 4>
+        var pset:       llvm::SmallVector<*Type, 4>
         var more_quals: T::PendingQuals
         // The LAST qualifier, as consume_leading_quals resolved it (a
         // `panic` from a macro expansion included), not the raw prev token.
@@ -1647,7 +1650,7 @@ pub class <T: type> TypeParse {
         }
 
         // optional return type
-        var return_type: unsafe *Type = &null
+        var return_type: *Type? = null
         if self.dyn()->check(TokenKind::OpArrow) {
             self.dyn()->advance() // consume `->`
             // `!` is the never type, a builtin spelled by punctuation. It is
@@ -1667,7 +1670,7 @@ pub class <T: type> TypeParse {
                 )
 
                 if return_type != &null {
-                    Types::propagate_flags(err, return_type)
+                    Types::propagate_flags(err, unwrap!(return_type))
                 }
 
                 return err
@@ -1722,7 +1725,7 @@ pub class <T: type> TypeParse {
     ///          and the list recovers at the next `,` / `)`. `panic()` names
     ///          no type, which no set can be: S055E with a fix-it removing
     ///          the parentheses, and it parses as a bare `panic` (inferred).
-    pub fn parse_panic_set(self, out: *llvm::SmallVector<unsafe *Type, 4>) {
+    pub fn parse_panic_set(self, out: *llvm::SmallVector<*Type, 4>) {
         var open = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
@@ -1734,7 +1737,7 @@ pub class <T: type> TypeParse {
                 break
             }
 
-            var unsafe *ty = self.parse_type()
+            var ty: *Type? = self.parse_type()
             if ty != &null && !is_recovery(ty) {
                 out->push_back(ty)
                 if self.dyn()->check(TokenKind::OpComma) {
@@ -1842,7 +1845,7 @@ pub class <T: type> TypeParse {
     /// - `modes`: parallel to `out`: one entry pushed with every type, so a
     ///   parameter dropped in recovery drops its mode too.
     priv inline fn _parse_fn_ptr_params(self,
-                                        out:         unsafe *llvm::SmallVector<unsafe *Type, 8>,
+                                        out:         unsafe *llvm::SmallVector<*Type, 8>,
                                         modes:       unsafe *llvm::SmallVector<ParamMode, 8>,
                                         start_range: SourceRange) {
         while !self.dyn()->is_eof() {
@@ -1877,7 +1880,7 @@ pub class <T: type> TypeParse {
                 self.dyn()->_consume_mode()
             }
 
-            var unsafe *param_ty = self.parse_type(false, true)
+            var *param_ty? = self.parse_type(false, true)
             if param_ty == &null || is_recovery(param_ty) {
                 if self._sync_type_progress(SyncCtx::Paren) {
                     return
@@ -1906,7 +1909,7 @@ pub class <T: type> TypeParse {
         }
     }
 
-    priv inline fn _parse_variadic_type(self) -> unsafe *Types::VariadicPackType {
+    priv inline fn _parse_variadic_type(self) -> *Types::VariadicPackType {
         // ...T, const ...T
         // cur token == `...`
         var start_range = self.dyn()->current_ptr()->range
@@ -1928,7 +1931,7 @@ pub class <T: type> TypeParse {
             )
         }
 
-        var unsafe *chain = self._parse_qual_type()
+        var *chain = self._parse_qual_type()
 
         if chain == &null {
             self.dyn()->diag->report(
@@ -1997,8 +2000,7 @@ pub class <T: type> TypeParse {
         return vpt
     }
 
-    priv inline fn _parse_pack_expansion_type(self,
-                                              ty: unsafe *Type) -> unsafe *Types::PackExpansionType {
+    priv inline fn _parse_pack_expansion_type(self, ty: *Type?) -> *Types::PackExpansionType? {
         // current token is `...`
         if ty == &null {
             self.dyn()->report_tok(
@@ -2044,7 +2046,7 @@ pub class <T: type> TypeParse {
         var pt = Types::PackExpansionType::create(
             self.dyn()->ctx,
             ty->range | end_range,
-            ty,
+            unwrap!(ty),
         )
 
         return pt
@@ -2063,7 +2065,7 @@ pub class <T: type> TypeParse {
     /// ### Returns
     /// a new `ChainType` node. single-segment chains with no generics
     /// will have `is_simple() == true` for sema fast-pathing.
-    priv inline fn _parse_qual_type(self) -> unsafe *Types::ChainType {
+    priv inline fn _parse_qual_type(self) -> *Types::ChainType {
         var start_range = self.dyn()->current_ptr()->range
 
         var segments: llvm::SmallVector<Types::ChainType::ChainSegment, 4>
@@ -2259,8 +2261,8 @@ pub class <T: type> TypeParse {
             // parse_type via the gen_arg fall-through, so this only catches
             // identifier-led value exprs. a clean name parse emits no
             // diagnostics, so the rollback is side-effect free.
-            var        saved = self.dyn()->tentative_begin()
-            var unsafe *ty   = self.parse_type(false, true, true)
+            var saved = self.dyn()->tentative_begin()
+            var *ty?  = self.parse_type(false, true, true)
             if ty == &null {
                 self.dyn()->diag->report(
                     DiagID::S049E,
@@ -2447,8 +2449,7 @@ pub class <T: type> TypeParse {
 
     // The set's type spelled out, not T::ExprStop: a signature naming a
     // member of T is instantiated while T (the CRTP parser) is incomplete.
-    priv inline fn _parse_type_expr(self,
-                                    stop: FlagSet<ExprStopBit, u8>) -> unsafe *Types::TypeExpr {
+    priv inline fn _parse_type_expr(self, stop: FlagSet<ExprStopBit, u8>) -> *Type? {
         var expr: *Expr? = self.dyn()->parse_expr(stop)
         if expr == &null {
             self.dyn()->report_tok(
@@ -2471,7 +2472,7 @@ pub class <T: type> TypeParse {
         return te
     }
 
-    priv inline fn _parse_nullable_type(self, ty: unsafe *Type) -> unsafe *Types::NullableType {
+    priv inline fn _parse_nullable_type(self, ty: *Type?) -> *Types::NullableType? {
         // cur token is `?`
         var end_range = self.dyn()->current_ptr()->range
         if self.dyn()->check(TokenKind::OpQuestionQuestion) {
@@ -2503,7 +2504,7 @@ pub class <T: type> TypeParse {
                 ty->range | end_range,
             )
 
-            Types::propagate_flags(err_nt, ty)
+            Types::propagate_flags(err_nt, unwrap!(ty))
             return err_nt
         }
 
@@ -2530,7 +2531,7 @@ pub class <T: type> TypeParse {
         var nt = Types::NullableType::create(
             self.dyn()->ctx,
             ty->range | end_range,
-            ty,
+            unwrap!(ty),
         )
 
         return nt

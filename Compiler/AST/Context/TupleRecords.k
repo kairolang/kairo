@@ -201,7 +201,7 @@ pub class TupleRecords {
         s->spec_kind          = SpecKind::Primary
         s->instantiated_from  = &null
         s->requires_clause    = &null
-        s->spec_args.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+        s->spec_args.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         s->methods.from_raw(unsafe (&null as unsafe *(*FunctionDecl)), 0)
         s->implements.from_raw(&null, 0)
         var *sd = unsafe (s as *StructDecl)

@@ -185,7 +185,7 @@ extend IndexWalker {
 
     /// The type a use of `d` has: a variable's, a field's, a parameter's, or
     /// what a function returns. Null for a declaration that IS a type.
-    fn value_type_(self, d: *Decl) -> unsafe *Type {
+    fn value_type_(self, d: *Decl) -> *Type? {
         if isa<Declarations::VariableDecl>(d) {
             return cast<Declarations::VariableDecl>(d)->type_
         }
@@ -209,9 +209,9 @@ extend IndexWalker {
     /// `[T]`, `[T; N]`, `[T;]`, the value of a `{K: V}`. Null for anything
     /// else: a pointer's or a nullable's subscript is not `v[i]` of the
     /// value, and a type's own `op []` is not read here.
-    fn elem_type_(self, t_in: unsafe *Type) -> unsafe *Type {
+    fn elem_type_(self, t_in: *Type?) -> *Type? {
         for var pass: usize = 0; pass < 2; ++pass {
-            var unsafe *t = t_in
+            var *t? = t_in
             if (pass == 1) && (t != &null) {
                 t = t->canonical
             }
@@ -238,12 +238,12 @@ extend IndexWalker {
     }
 
     /// The record a type names, through pointers and `?`. Null for a builtin.
-    fn type_decl_(self, t_in: unsafe *Type, depth: u32) -> *Decl? {
+    fn type_decl_(self, t_in: *Type?, depth: u32) -> *Decl? {
         if (t_in == &null) || (depth > 8) {
             return &null
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
@@ -666,7 +666,7 @@ extend IndexWalker {
     }
 
     /// `t` is a `const T` (a canonical's qualifier or a written `const`).
-    fn is_const_type_(self, t: unsafe *Type) -> bool {
+    fn is_const_type_(self, t: *Type?) -> bool {
         return (t != &null) && (canon_has_const(t) || t->is_const())
     }
 
@@ -677,12 +677,12 @@ extend IndexWalker {
     /// no `&` (a C++ `const T&` is passed as `x: T`). The canonical type is
     /// read first, so an alias of a pointer is a pointer; a dependent type
     /// has none and is read as written.
-    fn amp_kind_(self, t_in: unsafe *Type) -> u32 {
+    fn amp_kind_(self, t_in: *Type?) -> u32 {
         if t_in == &null {
             return 0
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
@@ -708,8 +708,8 @@ extend IndexWalker {
             return 0
         }
 
-        var unsafe *pt     = cast<Types::PointerType>(t)
-        var        m:  u32 = TM_POINTER()
+        var *pt     = cast<Types::PointerType>(t)
+        var m:  u32 = TM_POINTER()
         if pt->is_unsafe {
             m = m | TM_UNSAFE()
         }
@@ -726,7 +726,7 @@ extend IndexWalker {
     /// did not check) or the address of a binding that is not mutable is
     /// not one.
     fn writable_place_(self, u: *Expressions::UnaryOperatorExpr) -> bool {
-        var unsafe *t = u->type_
+        var *t? = u->type_
         if (t != &null) && (t->canonical != &null) {
             t = t->canonical
         }

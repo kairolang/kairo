@@ -74,7 +74,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
     /// Canonical target of every `extend` block seen so far in this file, in
     /// order: the Nth block on one type is the one that crosses
     /// --cmax-extend-chain, and a count is all that needs remembering.
-    priv var _ext_seen: [unsafe *Type]
+    priv var _ext_seen: [*Type]
 
     fn FlagGates(self, sc: *SemaContext) {
         self.sc  = sc
@@ -560,7 +560,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
             return true
         }
 
-        var unsafe *key = n->target->canonical
+        var *key? = unwrap!(n->target)->canonical
         if key == &null {
             key = n->target
         }
@@ -572,7 +572,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
             }
         }
 
-        self._ext_seen.push(key)
+        self._ext_seen.push(unwrap!(key))
         if before + 1 == (cap as usize) + 1 {
             self._limit(
                 n->range,
@@ -635,12 +635,12 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
         }
     }
 
-    priv fn _is_fp(self, t: unsafe *Type) -> bool {
+    priv fn _is_fp(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }

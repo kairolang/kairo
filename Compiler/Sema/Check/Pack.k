@@ -96,11 +96,11 @@ import Sema::Type::TypeUtil::TypeUtil
 /// The first type node under a written type that names a type pack without
 /// expanding it; an expansion's pattern is not looked into.
 pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
-    pub var found: unsafe *Type = &null
+    pub var found: *Type? = null
 
     fn BarePackFinder(self) { }
 
-    fn visit_type(self, n: unsafe *Type) -> bool {
+    fn visit_type(self, n: *Type) -> bool {
         if n == &null || self.found != &null {
             return false
         }
@@ -109,7 +109,7 @@ pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
             return false
         }
 
-        var unsafe *c = canon_unqual(n->canonical)
+        var *c? = canon_unqual(n->canonical)
         if c != &null && isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack {
             self.found = n
             self.stop  = true
@@ -147,7 +147,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
     /// # types in declarations
 
-    priv fn _bare(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _bare(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -157,9 +157,9 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return f.found
     }
 
-    priv fn _pack_name(self, t: unsafe *Type) -> string {
-        var unsafe *g  = cast<GenericParamType>(canon_unqual(t->canonical))
-        var        gps = decl_generic_params(g->owner)
+    priv fn _pack_name(self, t: *Type) -> string {
+        var *g  = cast<GenericParamType>(unwrap!(canon_unqual(t->canonical)))
+        var gps = decl_generic_params(g->owner)
         if (g->param_index as usize) < gps.size() {
             return self._tu.decl_name(
                 unsafe (gps[g->param_index as usize] as *Decl),
@@ -171,8 +171,8 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
     /// A bare pack in a declaration's written type `t`; `what` names the
     /// position ("a field", "a return type", ...).
-    priv fn _check_type(self, t: unsafe *Type, const what: string, owner: *Decl?) -> bool {
-        var unsafe *b = self._bare(t)
+    priv fn _check_type(self, t: *Type?, const what: string, owner: *Decl?) -> bool {
+        var *b? = self._bare(t)
         if b == &null {
             return true
         }
@@ -206,7 +206,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n != &null && n->type_ != &null && n->type_->range.is_valid() {
+        if n != &null && n->type_ != &null && unwrap!(n->type_)->range.is_valid() {
             self._check_type(n->type_, "a variable", n)
         }
 
@@ -318,7 +318,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                 // A pack in an ordinary variant: one variant, many types.
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     var *f = v->payload[j]
-                    var unsafe *b = if (f != &null) => (self._bare(f->type_)) else => &null
+                    var *b? = if (f != &null) => (self._bare(f->type_)) else => &null
                     if b == &null {
                         continue
                     }
@@ -364,8 +364,8 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                 var *f = v->payload[j]
                 if f != &null
                     && f->type_ != &null
-                    && f->type_->canonical != &null
-                    && f->type_->canonical->contains_unexpanded_pack() {
+                    && unwrap!(f->type_)->canonical != &null
+                    && unwrap!(unwrap!(f->type_)->canonical)->contains_unexpanded_pack() {
                     names_pack = true
                 }
             }
@@ -395,16 +395,16 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             var shaped = false
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *f = v->payload[j]
-                if f == &null || f->type_ == &null || f->type_->canonical == &null {
+                if f == &null || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                     continue
                 }
 
-                if !f->type_->canonical->contains_unexpanded_pack() {
+                if !unwrap!(unwrap!(f->type_)->canonical)->contains_unexpanded_pack() {
                     continue
                 }
 
-                var unsafe *g = dyn_cast<GenericParamType>(
-                    canon_unqual(f->type_->canonical),
+                var *g? = dyn_cast_if_present<GenericParamType>(
+                    canon_unqual(unwrap!(f->type_)->canonical),
                 )
 
                 if g != &null && g->is_pack {
@@ -414,12 +414,12 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                 var fnm = self._tu.decl_name(unsafe (f as *Decl))
                 var d = self.sc->diag->report(
                     DiagID::SC116E,
-                    f->type_->range.start,
+                    unwrap!(f->type_)->range.start,
                     f"field '{fnm}' of pack-expanded variant '{vn}' builds a type from the pack; only the pack itself as the field's type is supported yet",
                 )
 
                 d.first(
-                    f->type_->range,
+                    unwrap!(f->type_)->range,
                     "write the pack as the whole type, as in 'e: E'",
                 )
 

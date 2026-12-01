@@ -122,7 +122,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
     /// The fixed array of known extent `e` points into when it is `&a[c]`
     /// with a constant `c` in range, with `c` in `*at`; else null.
-    priv fn _array_element(self, e: *Expr?, at: *u64) -> unsafe *FixedArrayType {
+    priv fn _array_element(self, e: *Expr?, at: *u64) -> *FixedArrayType? {
         var *u? = dyn_cast_if_present<UnaryOperatorExpr>(
             self._tu.strip_parens(e),
         )
@@ -143,12 +143,12 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return &null
         }
 
-        var unsafe *bt = s->base->type_->canonical
+        var *bt? = unwrap!(s->base->type_)->canonical
         if bt == &null {
             bt = s->base->type_
         }
 
-        var unsafe *a = dyn_cast<FixedArrayType>(canon_unqual(bt))
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(bt))
         if a == &null || a->is_incomplete || a->extent_param != &null {
             return &null
         }
@@ -202,11 +202,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     priv fn _safe_pointer(self, e: *Expr?) -> bool {
-        if e == &null || e->type_ == &null || e->type_->canonical == &null {
+        if e == &null || e->type_ == &null || unwrap!(e->type_)->canonical == &null {
             return false
         }
 
-        var unsafe *p = dyn_cast<PointerType>(canon_unqual(e->type_->canonical))
+        var *p? = dyn_cast_if_present<PointerType>(canon_unqual(unwrap!(e->type_)->canonical))
         return p != &null && !p->is_unsafe
     }
 
@@ -225,9 +225,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return
         }
 
-        var        at:      u64 = 0
-        var        *origin?     = p
-        var unsafe *a           = self._array_element(p, &at)
+        var at:      u64 = 0
+        var *origin?     = p
+        var *a?          = self._array_element(p, &at)
         if a == &null && through_local {
             var *v? = self._local_pointer(p)
             if v == &null {
@@ -390,7 +390,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        var unsafe *bt = n->base->type_->canonical
+        var *bt? = unwrap!(n->base->type_)->canonical
         if bt == &null {
             bt = n->base->type_
         }
@@ -400,7 +400,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        var unsafe *a = cast<FixedArrayType>(bt)
+        var *a = cast<FixedArrayType>(bt)
         if a->is_incomplete || a->extent_param != &null {
             return true
         }

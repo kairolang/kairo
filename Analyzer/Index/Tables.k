@@ -226,12 +226,12 @@ extend IndexWalker {
 
     /// The spelling of the primitive an `extend` block's target is
     /// (`i32`), "" for anything else (a record, `[T]`, `T?`, a pointer).
-    fn ext_primitive_(self, t_in: unsafe *Type) -> string {
+    fn ext_primitive_(self, t_in: *Type?) -> string {
         if t_in == &null {
             return ""
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
@@ -640,7 +640,7 @@ extend IndexWalker {
     }
 
     /// The `xb` rows of table row `row`, whose value has type `vt`.
-    fn t_bounds_(self, row: i64, vt: unsafe *Type) {
+    fn t_bounds_(self, row: i64, vt: *Type?) {
         var exts:  [*Declarations::ExtensionDecl]
         var holds: [bool]
         self.bounded_verdicts_(

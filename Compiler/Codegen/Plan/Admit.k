@@ -443,12 +443,12 @@ extend EmitPlan {
     /// Follow a type to the records it needs at the strength the SHAPE
     /// dictates: an indirection weakens to Fwd, the by-value spine keeps
     /// `need`.
-    fn _admit_type(self, t: unsafe *Type, need: PlanNeed) {
+    fn _admit_type(self, t: *Type?, need: PlanNeed) {
         if t == &null {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -457,8 +457,8 @@ extend EmitPlan {
             case TypeKind::QualifiedType {
                 self._admit_type(cast<QualifiedType>(c)->inner, need)
             } case TypeKind::RecordType {
-                var unsafe *r  = cast<RecordType>(c)
-                var        *d? = Speller::rep(r->decl)
+                var *r  = cast<RecordType>(c)
+                var *d? = Speller::rep(r->decl)
                 // Naming `L<i32>::P` at all, through a pointer too, looks P
                 // up inside L<i32>, which C++ must have instantiated.
                 if r->outer != &null {
@@ -528,7 +528,7 @@ extend EmitPlan {
             // constant it reads (its definition comes too, visible_eval_vars),
             // a cast's type.
             case TypeKind::TypeExpr {
-                var unsafe *v = cast<TypeExpr>(c)
+                var *v = cast<TypeExpr>(c)
                 if !v->is_value || v->is_exact() {
                     return
                 }
@@ -564,7 +564,7 @@ extend EmitPlan {
                     self._admit_type(v->vops[i], PlanNeed::Fwd)
                 }
             } case TypeKind::FunctionPointerType {
-                var unsafe *f = cast<FunctionPointerType>(c)
+                var *f = cast<FunctionPointerType>(c)
                 if !f->is_unprototyped {
                     self.needs_fn_value = true
                 }
@@ -579,13 +579,13 @@ extend EmitPlan {
 
             // `T::Node` names the bound's witness (its member type) and T.
             case TypeKind::AssocType {
-                var unsafe *a = cast<AssocType>(c)
+                var *a = cast<AssocType>(c)
                 self._admit_type(a->base, PlanNeed::Fwd)
                 for var i: usize = 0; i < a->args.size(); ++i {
                     self._admit_type(a->args[i], PlanNeed::Fwd)
                 }
 
-                var unsafe *ic = canon_unqual(a->iface)
+                var *ic? = canon_unqual(a->iface)
                 if ic != &null && isa<RecordType>(ic) {
                     self._admit(cast<RecordType>(ic)->decl, PlanNeed::Complete)
                 }
@@ -596,7 +596,7 @@ extend EmitPlan {
                 // classes whose members C++ calls where Kairo sees a builtin
                 // operator (`a + b`), and nothing else admits those: always
                 // the complete class.
-                var unsafe *bt = cast<BuiltinType>(c)
+                var *bt = cast<BuiltinType>(c)
                 if bt->lang_decl != &null {
                     var bneed = need
                     if bt->builtin != BuiltinKind::Byte {
@@ -961,7 +961,7 @@ extend EmitPlan {
             return &null
         }
 
-        var unsafe *c = x->target->canonical
+        var *c? = unwrap!(x->target)->canonical
         if c == &null || c->kind != TypeKind::RecordType {
             return &null
         }

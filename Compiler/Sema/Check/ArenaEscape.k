@@ -406,7 +406,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         if sop != &null {
             var *sb = cast<SubscriptExpr>(unwrap!(self._tu.strip_parens(n->lhs)))->base
             if self._check_outer(
-                sb->type_,
+                unwrap!(sb->type_),
                 sb,
                 sb->range | n->range,
                 self._not_const(sop) + ", writes an element of",
@@ -418,7 +418,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             if cop != &null
                 && cop->mutates_receiver()
                 && self._check_outer(
-                    n->lhs->type_,
+                    unwrap!(n->lhs->type_),
                     n->lhs,
                     n->range,
                     self._not_const(cop) + ", is applied to",
@@ -498,7 +498,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         self._check_outer(
-            self._receiver_type(ch),
+            unwrap!(self._receiver_type(ch)),
             callee,
             n->range,
             self._not_const(f) + ", is called on",
@@ -540,7 +540,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
             var pname = self._tu.decl_name(p)
             self._check_outer(
-                place->type_,
+                unwrap!(place->type_),
                 place,
                 arg->range,
                 f"the '@inout' parameter '{pname}' of '{fname}' is given",
@@ -617,7 +617,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// a pointer it holds (a pointer parameter) is not followed. True when
     /// reported.
     priv fn _check_outer(self,
-                         recv_t:    unsafe *Type,
+                         recv_t:    *Type,
                          place:     *Expr?,
                          at:        SourceRange,
                          const how: string) -> bool {
@@ -722,10 +722,10 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     /// The type of the value `d` names, through the pointer `self` is.
-    priv fn _value_type(self, d: *Decl) -> unsafe *Type {
-        var t:  unsafe *Type = &null
-        var *p?              = dyn_cast_if_present<ParamDecl>(d)
-        var *v?              = dyn_cast_if_present<VariableDecl>(d)
+    priv fn _value_type(self, d: *Decl) -> *Type? {
+        var t:  *Type? = null
+        var *p?        = dyn_cast_if_present<ParamDecl>(d)
+        var *v?        = dyn_cast_if_present<VariableDecl>(d)
         if p != &null {
             t = p->type_
         } else if v != &null {
@@ -740,7 +740,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return &null
         }
 
-        var unsafe *pt = self._tu.pointee(t->canonical)
+        var *pt? = self._tu.pointee(t->canonical)
         if pt != &null {
             return pt
         }
@@ -775,9 +775,9 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     /// The type of the object method chain `ch` is called on.
-    priv fn _receiver_type(self, ch: *ChainExpr) -> unsafe *Type {
-        var n               = ch->steps.size()
-        var t: unsafe *Type = &null
+    priv fn _receiver_type(self, ch: *ChainExpr) -> *Type? {
+        var n         = ch->steps.size()
+        var t: *Type? = null
         if n >= 2 {
             t = ch->steps.get(n - 2)->resolved_type
         } else {
@@ -811,9 +811,9 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return false
         }
 
-        var        top = self._top()
-        var unsafe *a  = self._scope_allocator(top)
-        var unsafe *b  = self._record_allocator(hit.record)
+        var top = self._top()
+        var *a? = self._scope_allocator(top)
+        var *b? = self._record_allocator(hit.record)
         if a == &null || b == &null || a != b {
             return false
         }
@@ -830,15 +830,15 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The allocator type scope `o` serves: the argument of its guard's
     /// type (`AllocatorScope<A>`, `ObjectArenaScope<A>`).
-    priv fn _scope_allocator(self, const o: ArenaScopeOpen) -> unsafe *Type {
+    priv fn _scope_allocator(self, const o: ArenaScopeOpen) -> *Type? {
         var *g? = o.guard
         if g == &null {
             return &null
         }
 
-        var t: unsafe *Type = &null
-        if g->type_ != &null && g->type_->canonical != &null {
-            t = g->type_->canonical
+        var t: *Type? = null
+        if g->type_ != &null && unwrap!(g->type_)->canonical != &null {
+            t = unwrap!(g->type_)->canonical
         } else {
             var *gi? = g->init
             if gi != &null {
@@ -856,7 +856,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The allocator type arena record `rec` takes its arenas from: the
     /// argument of the ObjectArena<A> field the attribute added.
-    priv fn _record_allocator(self, rec: *Decl?) -> unsafe *Type {
+    priv fn _record_allocator(self, rec: *Decl?) -> *Type? {
         var *f? = ScopedAllocatorExpand::arena_field(
             self.sc->well_known,
             rec,
@@ -867,7 +867,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return &null
         }
 
-        var args = self._tu.record_args(f->type_->canonical)
+        var args = self._tu.record_args(unwrap!(f->type_)->canonical)
         if args.size() == 0 {
             return &null
         }
@@ -902,8 +902,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// A value of `t` owns memory: its destructor is not trivial (the
     /// lifecycle fact), and it is not an arena record, whose blocks stay in
     /// its own arena.
-    priv fn _owns(self, t: unsafe *Type) -> bool {
-        if t == &null || t->canonical == &null || t->canonical->is_dependent() {
+    priv fn _owns(self, t: *Type?) -> bool {
+        if t == &null || t->canonical == &null || unwrap!(t->canonical)->is_dependent() {
             return false
         }
 
@@ -943,11 +943,11 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         var *o?   = dc->owner_decl()
         var *ext? = dyn_cast_if_present<ExtensionDecl>(o)
         if ext != &null {
-            if ext->target == &null || ext->target->canonical == &null {
+            if ext->target == &null || unwrap!(ext->target)->canonical == &null {
                 return &null
             }
 
-            o = self._tu.record_decl(ext->target->canonical)
+            o = self._tu.record_decl(unwrap!(ext->target)->canonical)
         }
 
         if o == &null {
@@ -1024,7 +1024,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                 continue
             }
 
-            var unsafe *ft = st->resolved_type
+            var *ft? = st->resolved_type
             if ft == &null {
                 ft = fd->type_
             }
@@ -1163,7 +1163,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         var top = self._top()
-        var tn  = self._tu.str(canon_unqual(at_e->type_->canonical))
+        var tn  = self._tu.str(canon_unqual(unwrap!(at_e->type_)->canonical))
         var msg = f"'{tn}' owns memory, and this value of it " + what
         if top.record != &null {
             var rn = self._tu.decl_name(top.record)
@@ -1204,7 +1204,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         b.first(hit.at)
         self._note_record(&b, hit.record)
         if moved != &null && moved->type_ != &null {
-            var unsafe *vt = self._tu.as_value(moved->type_)
+            var *vt? = self._tu.as_value(moved->type_)
             if vt != &null
                 && !vt->is_dependent()
                 && ConformanceChecking(self.sc).copy_method(vt) != &null {

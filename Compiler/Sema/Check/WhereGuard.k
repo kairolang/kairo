@@ -462,9 +462,9 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                          b:   *FunctionDecl,
                          sub: unsafe *Substitution) -> bool {
         var ai: [u32]
-        var at: [unsafe *Type]
+        var at: [*Type]
         var bi: [u32]
-        var bt: [unsafe *Type]
+        var bt: [*Type]
         self._bounds_of(a, &null, &ai, &at)
         self._bounds_of(b, sub, &bi, &bt)
         if ai.size() != bi.size() {
@@ -492,7 +492,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                        f:          *FunctionDecl,
                        sub:        unsafe *Substitution,
                        @inout idx: [u32],
-                       @inout tys: [unsafe *Type]) {
+                       @inout tys: [*Type]) {
         var rep: *Decl? = NameLookup::representative(unsafe (f as *Decl))
         var it = self.sc->bounds.find((if (rep != null) => (unwrap!(rep) as usize) else => (0 as usize)) as u64)
 
@@ -512,7 +512,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                                id->resolved_decl,
                            ))
                            else => &null
-                var t: unsafe *Type = &null
+                var t: *Type? = null
                 if k->rhs != &null && k->rhs->canonical != &null {
                     t = canon_unqual(k->rhs->canonical)
                 }
@@ -525,7 +525,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                     if (gp != &null) => (gp->index + pass * 65536) else => u32::MAX,
                 )
 
-                tys.push(t)
+                tys.push(unwrap!(t))
             }
         }
     }
@@ -546,7 +546,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                 sub.bind_alpha(unsafe (a as *Decl), b)
             }
 
-            var unsafe *rb = self._ret(b)
+            var *rb? = self._ret(b)
             if generic && rb != &null && rb->is_dependent() {
                 rb = sub.substitute(rb)
             }
@@ -612,7 +612,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         return true
     }
 
-    priv fn _ret(self, f: *FunctionDecl) -> unsafe *Type {
+    priv fn _ret(self, f: *FunctionDecl) -> *Type? {
         if f->is_noreturn {
             return self.sc->builtin(BuiltinKind::Never)
         }
@@ -621,7 +621,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return self.sc->builtin(BuiltinKind::Void)
         }
 
-        return canon_unqual(f->return_type->canonical)
+        return canon_unqual(unwrap!(f->return_type)->canonical)
     }
 
     priv fn _owner(self, f: *FunctionDecl) -> *Decl? {
@@ -675,10 +675,10 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         self._dhi.clear()
         self._dok.clear()
         for var p: usize = 0; p < self._np; ++p {
-            var *pd              = f0->params[p]
-            var t:  unsafe *Type = &null
+            var *pd        = f0->params[p]
+            var t:  *Type? = null
             if pd != &null && !pd->is_self && pd->type_ != &null {
-                t = self._tu.as_value(pd->type_->canonical)
+                t = self._tu.as_value(unwrap!(pd->type_)->canonical)
             }
 
             var lo = (0 as i64)
@@ -883,7 +883,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return usize::MAX
         }
 
-        var unsafe *t = self._tu.as_value(f->params[p]->type_->canonical)
+        var *t? = self._tu.as_value(unwrap!(f->params[p]->type_)->canonical)
         if !self._tu.is_integer(t) {
             return usize::MAX
         }
@@ -901,7 +901,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return usize::MAX
         }
 
-        var unsafe *t = self._tu.as_value(f->params[p]->type_->canonical)
+        var *t? = self._tu.as_value(unwrap!(f->params[p]->type_)->canonical)
         if !self._tu.is_bool(t) {
             return usize::MAX
         }

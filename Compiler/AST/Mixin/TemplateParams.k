@@ -65,7 +65,7 @@ pub class <T> TemplateParams {
     pub var spec_kind: SpecKind = SpecKind::None
     /// The post-name `<...>` argument pattern for a specialization
     /// (`<i32>`, `<[T]>`). Empty for None/Primary-via-`<T>` forms.
-    pub var spec_args: FrozenList<unsafe *Type>
+    pub var spec_args: FrozenList<*Type>
 
     ///   Instantiated   the primary, always: "an instance of which template".
     ///                  A partial spec whose pattern the args select is the

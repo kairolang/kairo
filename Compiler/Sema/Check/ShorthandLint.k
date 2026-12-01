@@ -132,7 +132,7 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
             return
         }
 
-        if v->type_->range.is_valid() { // annotated: the type is written.
+        if unwrap!(v->type_)->range.is_valid() { // annotated: the type is written.
             return
         }
 
@@ -140,7 +140,7 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
             return
         }
 
-        var unsafe *c = canon_unqual(v->type_->canonical)
+        var *c? = canon_unqual(unwrap!(v->type_)->canonical)
         if c == &null || c->is_dependent() {
             return
         }
@@ -157,9 +157,9 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
             return
         }
 
-        var unsafe *base    = c
-        var unsafe *inner   = self._tu.nullable_inner(c)
-        var        nullable = inner != &null
+        var *base?   = c
+        var *inner?  = self._tu.nullable_inner(c)
+        var nullable = inner != &null
         if nullable {
             base = canon_unqual(inner)
         }

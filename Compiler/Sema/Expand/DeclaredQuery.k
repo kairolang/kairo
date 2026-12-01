@@ -161,7 +161,7 @@ pub class DeclaredQuery {
             return false
         }
 
-        var unsafe *t = n->generic_args.get(0)->ty
+        var *t = n->generic_args.get(0)->ty
         if t == &null || !isa<ChainType>(t) {
             self._malformed(
                 c,
@@ -171,7 +171,7 @@ pub class DeclaredQuery {
             return false
         }
 
-        var unsafe *ch = cast<ChainType>(t)
+        var *ch = cast<ChainType>(t)
         for var i: usize = 0; i < ch->segments.size(); ++i {
             var unsafe *s = ch->segments.get(i)
             if s->name == &null || s->generic_args.size() != 0 {
@@ -339,11 +339,11 @@ pub class DeclaredQuery {
         var *r? = d
         if isa<Declarations::TypeAliasDecl>(d) {
             var *al = cast<Declarations::TypeAliasDecl>(d)
-            if al->aliased == &null || al->aliased->canonical == &null {
+            if al->aliased == &null || unwrap!(al->aliased)->canonical == &null {
                 return true
             }
 
-            var unsafe *c = canon_unqual(al->aliased->canonical)
+            var *c? = canon_unqual(unwrap!(al->aliased)->canonical)
             if c == &null || !isa<RecordType>(c) {
                 return true
             }
@@ -1075,7 +1075,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             return false
         }
 
-        var unsafe *ch = dyn_cast<ChainType>(nm->generic_args.get(0)->ty)
+        var *ch? = dyn_cast<ChainType>(nm->generic_args.get(0)->ty)
         if ch == &null {
             return false
         }

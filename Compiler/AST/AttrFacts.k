@@ -51,6 +51,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::FunctionDecl
@@ -239,16 +240,16 @@ pub class AttrFacts {
     /// parameter of it stays by value in C++: clang passes it in registers
     /// and the callee destroys it, so the callee owns it already and a
     /// `T&&` would only put it back in memory.
-    pub static fn type_is_relocatable(t: unsafe *Type) -> bool {
+    pub static fn type_is_relocatable(t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
-        var unsafe *rt = dyn_cast<RecordType>(c)
+        var *rt? = dyn_cast_if_present<RecordType>(c)
         if rt == &null || rt->decl == &null {
             return false
         }

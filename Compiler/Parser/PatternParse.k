@@ -267,10 +267,10 @@ pub class <T: type> PatternParse {
         var name = self.dyn()->current()
         self.dyn()->advance()
 
-        var ty: unsafe *Type = &null
+        var ty: *Type? = null
         if self.dyn()->check(TokenKind::OpColon) {
             self.dyn()->advance(T::SkipNL::After) // consume `:`
-            var parsed = self.dyn()->parse_type()
+            var parsed: *Type? = self.dyn()->parse_type()
             if parsed != &null && !is_recovery(parsed) {
                 ty = parsed
             }

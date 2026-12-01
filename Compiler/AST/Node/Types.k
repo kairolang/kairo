@@ -56,7 +56,7 @@ import Token::TokenKind::TokenKind
 ///  Helper propagate type_flags from children into a parent node.
 ///  Call this after setting all child type pointers on a newly created node.
 ///
-pub fn propagate_flags(parent: unsafe *Type, child: unsafe *Type) {
+pub fn propagate_flags(parent: *Type, child: *Type) {
     parent->type_flags.add_all(child->type_flags)
 }
 
@@ -80,8 +80,8 @@ pub class GenericParamType derives Type {
                          range:       SourceRange,
                          param_name:  *NamedIdentExpr,
                          param_index: u32,
-                         is_pack:     bool) -> unsafe *GenericParamType {
-        var unsafe *node = ctx->alloc<GenericParamType>()
+                         is_pack:     bool) -> *GenericParamType {
+        var *node = unsafe (ctx->alloc<GenericParamType>() as *GenericParamType)
         node->kind  = TypeKind::GenericParamType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -100,8 +100,8 @@ pub class GenericParamType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *GenericParamType {
-        var unsafe *node = ctx->alloc<GenericParamType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *GenericParamType {
+        var *node = unsafe (ctx->alloc<GenericParamType>() as *GenericParamType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::GenericParamType
         node->range         = range
@@ -130,13 +130,13 @@ pub class GenericParamType derives Type {
 ///
 pub class SubstGenericParamType derives Type {
     pub var original:    *GenericParamType ///< The param that was substituted.
-    pub var replacement: unsafe *Type      ///< The concrete type substituted in.
+    pub var replacement: *Type             ///< The concrete type substituted in.
 
     static fn create(ctx:         *ASTContext,
                      range:       SourceRange,
                      original:    *GenericParamType,
-                     replacement: unsafe *Type) -> unsafe *SubstGenericParamType {
-        var unsafe *node = ctx->alloc<SubstGenericParamType>()
+                     replacement: *Type) -> *SubstGenericParamType {
+        var *node = unsafe (ctx->alloc<SubstGenericParamType>() as *SubstGenericParamType)
         node->kind  = TypeKind::SubstGenericParamType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -149,8 +149,8 @@ pub class SubstGenericParamType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SubstGenericParamType {
-        var unsafe *node = ctx->alloc<SubstGenericParamType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SubstGenericParamType {
+        var *node = unsafe (ctx->alloc<SubstGenericParamType>() as *SubstGenericParamType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SubstGenericParamType
         node->range         = range
@@ -179,8 +179,8 @@ pub class TypeOfType derives Type {
     pub var expr:     *Expr          ///< The expression whose type is queried.
     pub var resolved: *Type? = &null ///< Set by sema after expr type is known.
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> unsafe *TypeOfType {
-        var unsafe *node = ctx->alloc<TypeOfType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> *TypeOfType {
+        var *node = unsafe (ctx->alloc<TypeOfType>() as *TypeOfType)
         node->kind  = TypeKind::TypeOfType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -190,8 +190,8 @@ pub class TypeOfType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TypeOfType {
-        var unsafe *node = ctx->alloc<TypeOfType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TypeOfType {
+        var *node = unsafe (ctx->alloc<TypeOfType>() as *TypeOfType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TypeOfType
         node->range         = range
@@ -218,12 +218,12 @@ pub class TypeOfType derives Type {
 ///  This is the declaration-site node; PackExpansionType is the use-site node.
 ///
 pub class VariadicPackType derives Type {
-    pub var param: unsafe *GenericParamType ///< The pack param this refers to.
+    pub var param: *GenericParamType ///< The pack param this refers to.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         param: unsafe *GenericParamType) -> unsafe *VariadicPackType {
-        var unsafe *node = ctx->alloc<VariadicPackType>()
+                         param: *GenericParamType) -> *VariadicPackType {
+        var *node = unsafe (ctx->alloc<VariadicPackType>() as *VariadicPackType)
         node->kind  = TypeKind::VariadicPackType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -236,8 +236,8 @@ pub class VariadicPackType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *VariadicPackType {
-        var unsafe *node = ctx->alloc<VariadicPackType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *VariadicPackType {
+        var *node = unsafe (ctx->alloc<VariadicPackType>() as *VariadicPackType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::VariadicPackType
         node->range         = range
@@ -265,12 +265,12 @@ pub class VariadicPackType derives Type {
 ///  but remains IsDependent since result still varies per instantiation.
 ///
 pub class PackExpansionType derives Type {
-    pub var pattern: unsafe *Type ///< The type pattern being expanded.
+    pub var pattern: *Type ///< The type pattern being expanded.
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         pattern: unsafe *Type) -> unsafe *PackExpansionType {
-        var unsafe *node = ctx->alloc<PackExpansionType>()
+                         pattern: *Type) -> *PackExpansionType {
+        var *node = unsafe (ctx->alloc<PackExpansionType>() as *PackExpansionType)
         node->kind  = TypeKind::PackExpansionType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -286,8 +286,8 @@ pub class PackExpansionType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *PackExpansionType {
-        var unsafe *node = ctx->alloc<PackExpansionType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *PackExpansionType {
+        var *node = unsafe (ctx->alloc<PackExpansionType>() as *PackExpansionType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::PackExpansionType
         node->range         = range
@@ -312,8 +312,8 @@ pub class PackExpansionType derives Type {
 ///  *T fat pointer. length set by sema if size is statically known.
 ///
 pub class PointerType derives Type {
-    pub var pointee: unsafe *Type
-    pub var length:  usize        = 0 ///< Statically known length. 0 = unknown.
+    pub var pointee: *Type
+    pub var length:  usize = 0 ///< Statically known length. 0 = unknown.
 
     /// `unsafe *T` is a DIFFERENT TYPE from `*T`, not the same type wearing a
     /// qualifier: the conversion lattice refuses to cross between them and the
@@ -325,9 +325,9 @@ pub class PointerType derives Type {
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         pointee:   unsafe *Type,
-                         is_unsafe: bool = false) -> unsafe *PointerType {
-        var unsafe *node = ctx->alloc<PointerType>()
+                         pointee:   *Type,
+                         is_unsafe: bool = false) -> *PointerType {
+        var *node = unsafe (ctx->alloc<PointerType>() as *PointerType)
         node->kind  = TypeKind::PointerType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -339,8 +339,8 @@ pub class PointerType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *PointerType {
-        var unsafe *node = ctx->alloc<PointerType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *PointerType {
+        var *node = unsafe (ctx->alloc<PointerType>() as *PointerType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::PointerType
         node->range         = range
@@ -365,14 +365,14 @@ pub class PointerType derives Type {
 ///  T? lowered to std::Optional<T> by sema.
 ///
 pub class NullableType derives Type {
-    pub var inner: unsafe *Type
+    pub var inner: *Type
     /// On a canonical: the `::builtin::Null<inner>` record this `T?` IS
     /// to C++, or null before NullableTypeLowering. Every pass up to that
     /// one asks the NullableType (Compiler/Spec/Nullables.md#the-canonical-type-and-its-record); codegen spells and plans
     /// the record instead. A slot rather than a rewrite: canonicals are
     /// build-wide and interned, and `Box<i32?>`'s instance key holds this
     /// node. Written once, through CanonicalTypes::set_nullable_lowered.
-    pub var lowered: unsafe *Type = &null
+    pub var lowered: *Type? = null
     /// On a canonical: the earliest import group (its rank in the
     /// one-thread order, InstantiationRegistry's sema_mint_rank) that
     /// interned it; 0 before Sema. NullableTypeLowering lowers every `T?`
@@ -381,10 +381,8 @@ pub class NullableType derives Type {
     /// intern theirs on other threads, ahead of it.
     pub var seen_rank: u64 = u64::MAX
 
-    pub static fn create(ctx:   *ASTContext,
-                         range: SourceRange,
-                         inner: unsafe *Type) -> unsafe *NullableType {
-        var unsafe *node = ctx->alloc<NullableType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, inner: *Type) -> *NullableType {
+        var *node = unsafe (ctx->alloc<NullableType>() as *NullableType)
         node->kind  = TypeKind::NullableType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -394,8 +392,8 @@ pub class NullableType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *NullableType {
-        var unsafe *node = ctx->alloc<NullableType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *NullableType {
+        var *node = unsafe (ctx->alloc<NullableType>() as *NullableType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::NullableType
         node->range         = range
@@ -420,10 +418,10 @@ pub class NullableType derives Type {
 ///  (i32, str, f64)
 ///
 pub class TupleType derives Type {
-    pub var elements: FrozenList<unsafe *Type>
+    pub var elements: FrozenList<*Type>
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *TupleType {
-        var unsafe *node = ctx->alloc<TupleType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *TupleType {
+        var *node = unsafe (ctx->alloc<TupleType>() as *TupleType)
         node->kind  = TypeKind::TupleType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -432,8 +430,8 @@ pub class TupleType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TupleType {
-        var unsafe *node = ctx->alloc<TupleType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TupleType {
+        var *node = unsafe (ctx->alloc<TupleType>() as *TupleType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TupleType
         node->range         = range
@@ -459,19 +457,19 @@ pub class TupleType derives Type {
 ///  indicated by is_incomplete = true and size_expr = null.
 ///
 pub class FixedArrayType derives Type {
-    pub var element:       unsafe *Type
-    pub var size_expr:     *Expr?       ///< Null if is_incomplete.
-    pub var is_incomplete: bool         ///< True for C-style int buf[].
+    pub var element:       *Type
+    pub var size_expr:     *Expr? ///< Null if is_incomplete.
+    pub var is_incomplete: bool   ///< True for C-style int buf[].
     /// CANONICAL only: the generic value parameter the extent is (`[i32; N]`
     /// in `class <eval N: usize>`), a GenericParamType; null when the
     /// extent is the value in size_bits. Substituted per instance (Compiler/Spec/Eval.md#generic-value-parameters).
-    pub var extent_param: unsafe *Type
+    pub var extent_param: *Type?
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
-                         element:   unsafe *Type,
-                         size_expr: *Expr) -> unsafe *FixedArrayType {
-        var unsafe *node = ctx->alloc<FixedArrayType>()
+                         element:   *Type,
+                         size_expr: *Expr) -> *FixedArrayType {
+        var *node = unsafe (ctx->alloc<FixedArrayType>() as *FixedArrayType)
         node->kind  = TypeKind::FixedArrayType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -486,8 +484,8 @@ pub class FixedArrayType derives Type {
 
     pub static fn create_incomplete(ctx:     *ASTContext,
                                     range:   SourceRange,
-                                    element: unsafe *Type) -> unsafe *FixedArrayType {
-        var unsafe *node = ctx->alloc<FixedArrayType>()
+                                    element: *Type) -> *FixedArrayType {
+        var *node = unsafe (ctx->alloc<FixedArrayType>() as *FixedArrayType)
         node->kind  = TypeKind::FixedArrayType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -500,8 +498,8 @@ pub class FixedArrayType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *FixedArrayType {
-        var unsafe *node = ctx->alloc<FixedArrayType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *FixedArrayType {
+        var *node = unsafe (ctx->alloc<FixedArrayType>() as *FixedArrayType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::FixedArrayType
         node->range         = range
@@ -526,12 +524,10 @@ pub class FixedArrayType derives Type {
 ///  [i32] growable. Lowered to std::vector<T> or equivalent.
 ///
 pub class VectorType derives Type {
-    pub var element: unsafe *Type
+    pub var element: *Type
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         element: unsafe *Type) -> unsafe *VectorType {
-        var unsafe *node = ctx->alloc<VectorType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, element: *Type) -> *VectorType {
+        var *node = unsafe (ctx->alloc<VectorType>() as *VectorType)
         node->kind  = TypeKind::VectorType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -541,8 +537,8 @@ pub class VectorType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *VectorType {
-        var unsafe *node = ctx->alloc<VectorType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *VectorType {
+        var *node = unsafe (ctx->alloc<VectorType>() as *VectorType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::VectorType
         node->range         = range
@@ -567,14 +563,14 @@ pub class VectorType derives Type {
 ///  {str: i32}
 ///
 pub class MapType derives Type {
-    pub var key:   unsafe *Type
-    pub var value: unsafe *Type
+    pub var key:   *Type
+    pub var value: *Type
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
-                         key:   unsafe *Type,
-                         value: unsafe *Type) -> unsafe *MapType {
-        var unsafe *node = ctx->alloc<MapType>()
+                         key:   *Type,
+                         value: *Type) -> *MapType {
+        var *node = unsafe (ctx->alloc<MapType>() as *MapType)
         node->kind  = TypeKind::MapType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -586,8 +582,8 @@ pub class MapType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *MapType {
-        var unsafe *node = ctx->alloc<MapType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *MapType {
+        var *node = unsafe (ctx->alloc<MapType>() as *MapType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::MapType
         node->range         = range
@@ -612,12 +608,10 @@ pub class MapType derives Type {
 ///  {i32}
 ///
 pub class SetType derives Type {
-    pub var element: unsafe *Type
+    pub var element: *Type
 
-    pub static fn create(ctx:     *ASTContext,
-                         range:   SourceRange,
-                         element: unsafe *Type) -> unsafe *SetType {
-        var unsafe *node = ctx->alloc<SetType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, element: *Type) -> *SetType {
+        var *node = unsafe (ctx->alloc<SetType>() as *SetType)
         node->kind  = TypeKind::SetType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -627,8 +621,8 @@ pub class SetType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SetType {
-        var unsafe *node = ctx->alloc<SetType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SetType {
+        var *node = unsafe (ctx->alloc<SetType>() as *SetType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SetType
         node->range         = range
@@ -654,8 +648,8 @@ pub class SetType derives Type {
 ///  Canonical set by sema to the enclosing type.
 ///
 pub class SelfType derives Type {
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *SelfType {
-        var unsafe *node = ctx->alloc<SelfType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *SelfType {
+        var *node = unsafe (ctx->alloc<SelfType>() as *SelfType)
         node->kind  = TypeKind::SelfType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -666,8 +660,8 @@ pub class SelfType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *SelfType {
-        var unsafe *node = ctx->alloc<SelfType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *SelfType {
+        var *node = unsafe (ctx->alloc<SelfType>() as *SelfType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SelfType
         node->range         = range
@@ -693,9 +687,9 @@ pub class SelfType derives Type {
 ///  is_unprototyped = true for C headers with no param info: int foo()
 ///
 pub class FunctionPointerType derives Type {
-    pub var params:          FrozenList<unsafe *Type>
-    pub var return_type:     unsafe *Type
-    pub var is_unprototyped: bool                     ///< True for C-style no-proto fn imports.
+    pub var params:          FrozenList<*Type>
+    pub var return_type:     *Type?
+    pub var is_unprototyped: bool              ///< True for C-style no-proto fn imports.
     /// `unsafe fn(A) -> R`: the plain function pointer `R(*)(A)`, which no
     /// capturing closure can be, instead of the `fn` value (`__kairo_fn`)
     /// that holds either. In the canonical key (CanonicalTypeStore::func).
@@ -720,7 +714,7 @@ pub class FunctionPointerType derives Type {
     /// (each type once, in the one order), and part of the key with
     /// `canon_panics`: two `fn` types that differ in their sets are two
     /// types, converted by subset (Conversion).
-    pub var panic_set: FrozenList<unsafe *Type>
+    pub var panic_set: FrozenList<*Type>
     /// A CANONICAL fn type panics (with `panic_set`, which a bare `panic`
     /// leaves empty). A syntax node says so with its `panic` qualifier
     /// (is_panic()) instead; this field is the store's.
@@ -731,12 +725,12 @@ pub class FunctionPointerType derives Type {
     /// PanicLowering to meet the type (types are shared by every TU, and
     /// the form is canonical, so every TU forms the same one). Null
     /// otherwise; Speller spells `return_type` then.
-    pub var panic_result: unsafe *Type = &null
+    pub var panic_result: *Type? = null
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
-                         return_type: unsafe *Type) -> unsafe *FunctionPointerType {
-        var unsafe *node = ctx->alloc<FunctionPointerType>()
+                         return_type: *Type?) -> *FunctionPointerType {
+        var *node = unsafe (ctx->alloc<FunctionPointerType>() as *FunctionPointerType)
         node->kind  = TypeKind::FunctionPointerType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -752,9 +746,8 @@ pub class FunctionPointerType derives Type {
         return node
     }
 
-    static fn create_unprototyped(ctx:   *ASTContext,
-                                  range: SourceRange) -> unsafe *FunctionPointerType {
-        var unsafe *node = ctx->alloc<FunctionPointerType>()
+    static fn create_unprototyped(ctx: *ASTContext, range: SourceRange) -> *FunctionPointerType {
+        var *node = unsafe (ctx->alloc<FunctionPointerType>() as *FunctionPointerType)
         node->kind  = TypeKind::FunctionPointerType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -765,9 +758,8 @@ pub class FunctionPointerType derives Type {
         return node
     }
 
-    pub static fn create_error(ctx:   *ASTContext,
-                               range: SourceRange) -> unsafe *FunctionPointerType {
-        var unsafe *node = ctx->alloc<FunctionPointerType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *FunctionPointerType {
+        var *node = unsafe (ctx->alloc<FunctionPointerType>() as *FunctionPointerType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::FunctionPointerType
         node->range         = range
@@ -797,10 +789,8 @@ pub class FunctionPointerType derives Type {
 pub class InferredType derives Type {
     pub var infer_id: u32 ///< Unique ID assigned by parser/sema for solver tracking.
 
-    pub static fn create(ctx:      *ASTContext,
-                         range:    SourceRange,
-                         infer_id: u32) -> unsafe *InferredType {
-        var unsafe *node = ctx->alloc<InferredType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, infer_id: u32) -> *InferredType {
+        var *node = unsafe (ctx->alloc<InferredType>() as *InferredType)
         node->kind  = TypeKind::InferredType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -809,8 +799,8 @@ pub class InferredType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *InferredType {
-        var unsafe *node = ctx->alloc<InferredType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *InferredType {
+        var *node = unsafe (ctx->alloc<InferredType>() as *InferredType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::InferredType
         node->range         = range
@@ -837,15 +827,15 @@ pub class InferredType derives Type {
 ///  referee's canonical, never here.
 ///
 pub class CXXLValueRefType derives Type {
-    pub var referee: unsafe *Type
+    pub var referee: *Type
     /// Written `ffi::ref<T>` / `ffi::mref<T>` in Kairo source, not
     /// imported: the printer spells it back, FfiRefReturnCheck judges where.
     pub var ffi_spelled: bool = false
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         referee: unsafe *Type) -> unsafe *CXXLValueRefType {
-        var unsafe *node = ctx->alloc<CXXLValueRefType>()
+                         referee: *Type) -> *CXXLValueRefType {
+        var *node = unsafe (ctx->alloc<CXXLValueRefType>() as *CXXLValueRefType)
         node->kind  = TypeKind::CXXLValueRefType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -855,8 +845,8 @@ pub class CXXLValueRefType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CXXLValueRefType {
-        var unsafe *node = ctx->alloc<CXXLValueRefType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CXXLValueRefType {
+        var *node = unsafe (ctx->alloc<CXXLValueRefType>() as *CXXLValueRefType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::CXXLValueRefType
         node->range         = range
@@ -881,15 +871,15 @@ pub class CXXLValueRefType derives Type {
 ///  T&& imported from C++ headers.
 ///
 pub class CXXRValueRefType derives Type {
-    pub var referee: unsafe *Type
+    pub var referee: *Type
     /// Written `ffi::ref<T>` / `ffi::mref<T>` in Kairo source, not
     /// imported: the printer spells it back, FfiRefReturnCheck judges where.
     pub var ffi_spelled: bool = false
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
-                         referee: unsafe *Type) -> unsafe *CXXRValueRefType {
-        var unsafe *node = ctx->alloc<CXXRValueRefType>()
+                         referee: *Type) -> *CXXRValueRefType {
+        var *node = unsafe (ctx->alloc<CXXRValueRefType>() as *CXXRValueRefType)
         node->kind  = TypeKind::CXXRValueRefType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -899,8 +889,8 @@ pub class CXXRValueRefType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *CXXRValueRefType {
-        var unsafe *node = ctx->alloc<CXXRValueRefType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CXXRValueRefType {
+        var *node = unsafe (ctx->alloc<CXXRValueRefType>() as *CXXRValueRefType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::CXXRValueRefType
         node->range         = range
@@ -940,7 +930,7 @@ pub class OpaqueFFIType derives Type {
     /// diagnostics keep the name the header wrote. Never a chain: the
     /// target is itself keyed by a canonical spelling. Set once, by
     /// CanonicalTypeStore::alias_opaque.
-    pub var alias: unsafe *Type = &null
+    pub var alias: *Type? = null
 
     /// The original C++ spelling, e.g. "std::FILE", independent of any file.
     pub fn text(self) -> string {
@@ -951,8 +941,8 @@ pub class OpaqueFFIType derives Type {
         return string::from_bytes_unchecked(unsafe ((self.sp as unsafe *const u8) as *const u8), (self.sp_len as usize))
     }
 
-    static fn create(ctx: *ASTContext, range: SourceRange, name: u32) -> unsafe *OpaqueFFIType {
-        var unsafe *node = ctx->alloc<OpaqueFFIType>()
+    static fn create(ctx: *ASTContext, range: SourceRange, name: u32) -> *OpaqueFFIType {
+        var *node = unsafe (ctx->alloc<OpaqueFFIType>() as *OpaqueFFIType)
         node->kind  = TypeKind::OpaqueFFIType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -962,8 +952,8 @@ pub class OpaqueFFIType derives Type {
         return node
     }
 
-    static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *OpaqueFFIType {
-        var unsafe *node = ctx->alloc<OpaqueFFIType>()
+    static fn create_error(ctx: *ASTContext, range: SourceRange) -> *OpaqueFFIType {
+        var *node = unsafe (ctx->alloc<OpaqueFFIType>() as *OpaqueFFIType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::OpaqueFFIType
         node->range         = range
@@ -1015,11 +1005,11 @@ pub class TypeExpr derives Type {
     pub var is_value: bool
     pub var vneg:     bool
     pub var vmag:     u64
-    pub var vop:      ValueOp                  = ValueOp::Literal
-    pub var vtok:     TokenKind                = TokenKind::TkUnknown
-    pub var vdecl:    *Decl?                   = null
-    pub var vty:      unsafe *Type             = &null
-    pub var vops:     FrozenList<unsafe *Type>
+    pub var vop:      ValueOp           = ValueOp::Literal
+    pub var vtok:     TokenKind         = TokenKind::TkUnknown
+    pub var vdecl:    *Decl?            = null
+    pub var vty:      *Type?            = null
+    pub var vops:     FrozenList<*Type>
     /// ValueOp::Str only: the bytes (vmag of them), owned by the store.
     pub var vbytes: kairo::std::ConstPtr<u8> = &null
 
@@ -1029,8 +1019,8 @@ pub class TypeExpr derives Type {
         return self.is_value && self.vop == ValueOp::Literal
     }
 
-    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> unsafe *TypeExpr {
-        var unsafe *node = ctx->alloc<TypeExpr>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> *TypeExpr {
+        var *node = unsafe (ctx->alloc<TypeExpr>() as *TypeExpr)
         node->kind  = TypeKind::TypeExpr
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1043,13 +1033,13 @@ pub class TypeExpr derives Type {
         node->vtok     = TokenKind::TkUnknown
         node->vdecl    = &null
         node->vty      = &null
-        node->vops     = create_empty_frozen_list<unsafe *Type>()
+        node->vops     = create_empty_frozen_list<*Type>()
         node->vbytes   = &null
         return node
     }
 
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *TypeExpr {
-        var unsafe *node = ctx->alloc<TypeExpr>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *TypeExpr {
+        var *node = unsafe (ctx->alloc<TypeExpr>() as *TypeExpr)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TypeExpr
         node->range         = range
@@ -1107,14 +1097,14 @@ pub class ChainType derives Type {
     pub struct GenericArg {
         pub var name:       *NamedIdentExpr? ///< set by sema for positional args.
         pub var name_range: SourceRange      ///< range of the name token, invalid if positional.
-        pub var ty:         unsafe *Type     ///< the type argument.
+        pub var ty:         *Type            ///< the type argument.
     }
 
     /// a single component in the type path.
     pub struct ChainSegment {
         pub var name:          *NamedIdentExpr        ///< the identifier for this segment.
         pub var generic_args:  FrozenList<GenericArg> ///< generic arguments, empty if non-generic.
-        pub var resolved_type: unsafe *Type           ///< resolved type after sema, null before.
+        pub var resolved_type: *Type?                 ///< resolved type after sema, null before.
         pub var resolved_decl: *Decl?                 ///< resolved declaration (TypeAlias, Class,
         ///  Enum, etc.).
         pub var range:    SourceRange      ///< range covering the separator and segment.
@@ -1125,8 +1115,8 @@ pub class ChainType derives Type {
     pub var segments: FrozenList<Self::ChainSegment>
 
     /// allocates a new ChainType from a temporary vector of segments.
-    pub static fn create(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainType {
-        var unsafe *node = ctx->alloc<ChainType>()
+    pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ChainType {
+        var *node = unsafe (ctx->alloc<ChainType>() as *ChainType)
         node->kind  = TypeKind::ChainType
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
@@ -1136,8 +1126,8 @@ pub class ChainType derives Type {
 
     /// creates a ChainType node tagged as a RecoveryType for error
     /// resilience.
-    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> unsafe *ChainType {
-        var unsafe *node = ctx->alloc<ChainType>()
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ChainType {
+        var *node = unsafe (ctx->alloc<ChainType>() as *ChainType)
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::ChainType
         node->range         = range

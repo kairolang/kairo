@@ -201,7 +201,7 @@ pub fn ctor_init_is_array(f: *FieldDecl?) -> bool {
         return false
     }
 
-    var unsafe *c = canon_unqual(f->type_->canonical)
+    var *c? = canon_unqual(unwrap!(f->type_)->canonical)
     return c != &null && c->kind == TypeKind::FixedArrayType
 }
 
@@ -872,11 +872,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 || fd->is_anonymous_union
                 || fd->init != &null
                 || fd->type_ == &null
-                || fd->type_->canonical == &null {
+                || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            if self._tu.default_is_dependent(fd->type_->canonical) {
+            if self._tu.default_is_dependent(unwrap!(fd->type_)->canonical) {
                 self._dependent.push(fd)
             }
         }
@@ -1198,9 +1198,9 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
-            var unsafe *vc = if (v->type_ != &null
-                                 && v->type_->canonical != &null) => (canon_unqual(
-                                 v->type_->canonical,
+            var *vc? = if (v->type_ != &null
+                                 && unwrap!(v->type_)->canonical != &null) => (canon_unqual(
+                                 unwrap!(v->type_)->canonical,
                              ))
                              else => &null
             if vc != &null && vc->kind == TypeKind::FixedArrayType {
@@ -2013,11 +2013,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// Why `f`'s type has no default (TypeUtil::why_no_default); empty when
     /// it has one, or is not known.
     priv fn _why(self, f: *FieldDecl) -> string {
-        if f->type_ == &null || f->type_->canonical == &null {
+        if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return ""
         }
 
-        return self._tu.why_no_default(f->type_->canonical)
+        return self._tu.why_no_default(unwrap!(f->type_)->canonical)
     }
 
     /// The first statement after which each field with no default that is
@@ -2200,7 +2200,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        var unsafe *a = cast<FixedArrayType>(canon_unqual(f->type_->canonical))
+        var *a = cast<FixedArrayType>(unwrap!(canon_unqual(unwrap!(f->type_)->canonical)))
         if a->is_incomplete || a->extent_param != &null {
             return false
         }
@@ -2209,7 +2209,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        if canon_unqual(a->element)->kind == TypeKind::FixedArrayType {
+        if unwrap!(canon_unqual(a->element))->kind == TypeKind::FixedArrayType {
             return false
         }
 
@@ -2230,7 +2230,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
 
             var n = cast<FixedArrayType>(
-                canon_unqual(fields[i]->type_->canonical),
+                unwrap!(canon_unqual(unwrap!(fields[i]->type_)->canonical)),
             )->size_bits
             self._ebase.push(next)
             self._elen.push(n)
@@ -2310,7 +2310,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// mem-initializer lists the elements, so it needs their count, and
     /// an element cannot be initialized from an array.
     priv fn _array_gate(self, f: *FieldDecl, at: SourceRange) {
-        var unsafe *a = cast<FixedArrayType>(canon_unqual(f->type_->canonical))
+        var *a = cast<FixedArrayType>(unwrap!(canon_unqual(unwrap!(f->type_)->canonical)))
         if a->extent_param != &null {
             self._gate(
                 at,
@@ -2318,7 +2318,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             )
         } else if a->element != &null
             && canon_unqual(a->element) != &null
-            && canon_unqual(a->element)->kind == TypeKind::FixedArrayType {
+            && unwrap!(canon_unqual(a->element))->kind == TypeKind::FixedArrayType {
             self._gate(
                 at,
                 "initializing an array field of arrays in its constructor",

@@ -68,7 +68,7 @@ pub class VariadicEnum {
     }
 
     /// The ADT pattern behind `t` when it has a pack-expanded variant.
-    fn enum_of(self, t: unsafe *Type) -> *EnumDecl? {
+    fn enum_of(self, t: *Type?) -> *EnumDecl? {
         if t == &null {
             return &null
         }
@@ -88,13 +88,13 @@ pub class VariadicEnum {
 
     /// The pack's elements at instance `t`, in `out`; false when `t` is
     /// no variadic ADT, or a dependent one (whose elements C++ decides).
-    fn elems(self, t: unsafe *Type, out: unsafe *[unsafe *Type]) -> bool {
+    fn elems(self, t: *Type?, out: unsafe *[*Type]) -> bool {
         var *en? = self.enum_of(t)
         if en == &null {
             return false
         }
 
-        var unsafe *v = canon_unqual(self.tu.as_value(t))
+        var *v? = canon_unqual(self.tu.as_value(t))
         if v == &null || v->is_dependent() || v->is_instantiation_dependent() {
             return false
         }
@@ -110,7 +110,7 @@ pub class VariadicEnum {
 
     /// How many constructors `en` has at `t`: its variants, the
     /// pack-expanded one counted once per element (none for an empty pack).
-    fn ctor_count(self, en: *EnumDecl?, t: unsafe *Type) -> usize {
+    fn ctor_count(self, en: *EnumDecl?, t: *Type) -> usize {
         if en == &null {
             return 0
         }
@@ -120,7 +120,7 @@ pub class VariadicEnum {
             return n
         }
 
-        var es: [unsafe *Type]
+        var es: [*Type]
         if !self.elems(t, unsafe &es) {
             return n
         }
@@ -130,12 +130,12 @@ pub class VariadicEnum {
 
     /// `f` names the pack, bare: its type at element k is the element.
     fn is_pack_field(self, f: *FieldDecl?) -> bool {
-        if f == &null || f->type_ == &null || f->type_->canonical == &null {
+        if f == &null || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return false
         }
 
-        var unsafe *g = dyn_cast<GenericParamType>(
-            canon_unqual(f->type_->canonical),
+        var *g? = dyn_cast_if_present<GenericParamType>(
+            canon_unqual(unwrap!(f->type_)->canonical),
         )
 
         return g != &null && g->is_pack
@@ -144,13 +144,13 @@ pub class VariadicEnum {
     /// Payload field `f`'s type at element `k` of instance `rec` (any
     /// field of a variadic ADT: one that is not the pack reads through the
     /// instance's other arguments).
-    pub fn field_at(self, rec: unsafe *Type, f: *FieldDecl?, k: usize) -> unsafe *Type {
-        if f == &null || f->type_ == &null || f->type_->canonical == &null {
+    pub fn field_at(self, rec: *Type?, f: *FieldDecl?, k: usize) -> *Type? {
+        if f == &null || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return &null
         }
 
         if self.is_pack_field(f) {
-            var es: [unsafe *Type]
+            var es: [*Type]
             if !self.elems(rec, unsafe &es) || k >= es.size() {
                 return &null
             }
@@ -159,12 +159,12 @@ pub class VariadicEnum {
         }
 
         var ded = Deduction(self.sc, &null)
-        return ded.member_through(rec, f->type_->canonical)
+        return ded.member_through(rec, unwrap!(f->type_)->canonical)
     }
 
     /// `Err { e: string }, Err { e: f64 }`: every expansion of `v` at `rec`, for a note naming the candidates.
-    fn describe(self, rec: unsafe *Type, v: *EnumVariantDecl) -> string {
-        var es: [unsafe *Type]
+    fn describe(self, rec: *Type?, v: *EnumVariantDecl) -> string {
+        var es: [*Type]
         if !self.elems(rec, unsafe &es) {
             return ""
         }
@@ -183,8 +183,8 @@ pub class VariadicEnum {
                     s += ", "
                 }
 
-                var unsafe *ft = self.field_at(rec, v->payload[j], k)
-                var        fts = "?"
+                var *ft? = self.field_at(rec, v->payload[j], k)
+                var fts  = "?"
                 if ft != &null {
                     fts = self.tu.str(ft)
                 }
@@ -199,13 +199,13 @@ pub class VariadicEnum {
     }
 
     /// The element whose type is exactly `t`, or -1.
-    fn exact(self, rec: unsafe *Type, t: unsafe *Type) -> i32 {
-        var es: [unsafe *Type]
+    fn exact(self, rec: *Type?, t: *Type?) -> i32 {
+        var es: [*Type]
         if t == &null || !self.elems(rec, unsafe &es) {
             return -1
         }
 
-        var unsafe *want = canon_unqual(self.tu.as_value(t))
+        var *want? = canon_unqual(self.tu.as_value(t))
         for var k: usize = 0; k < es.size(); ++k {
             if canon_unqual(es[k]) == want {
                 return k as i32

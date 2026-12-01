@@ -140,19 +140,19 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         self._collect(n, unsafe &bytes)
         var cp = LowerSynth::cp_count(bytes)
 
-        var unsafe *u8t = self.sc->types->qualified(
+        var *u8t? = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
             QUAL_CONST,
         )
 
-        var unsafe *pu8 = self.sc->types->pointer(u8t)
+        var *pu8? = self.sc->types->pointer(u8t)
 
         // A literal at a C string parameter: the static bytes ARE
         // the argument, and no string is made. `"..."` is C++'s `const
         // char *`, which a `c_char` target is; a `*const u8` one is the
         // same cast the constructor's `data` takes.
         if n->c_string != &null {
-            var unsafe *ct = n->c_string
+            var *ct? = n->c_string
             if self.tu.is_builtin(
                 canon_unqual(self.tu.pointee(ct)),
                 BuiltinKind::CChar,
@@ -223,13 +223,13 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         var bytes: [u8]
         self._collect(n, unsafe &bytes)
 
-        var unsafe *u8t = self.sc->types->qualified(
+        var *u8t? = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
             QUAL_CONST,
         )
 
-        var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var        args = self.list_builder<*Expr>()
+        var *pu8? = self.sc->types->pointer(u8t)
+        var args  = self.list_builder<*Expr>()
         args.push(
             self.synth.cast_to(
                 n->range,
@@ -261,13 +261,13 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     /// is the C string (`const char *`), cast as a C string argument is.
     priv fn _udl_call(self, n: *StringLiteralExpr, bytes: *[u8]) -> *Expr {
         var *f = cast<FunctionDecl>(unwrap!(n->udl_op))
-        var unsafe *u8t = self.sc->types->qualified(
+        var *u8t? = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
             QUAL_CONST,
         )
 
-        var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var unsafe *pt  = f->params[0]->type_->canonical
+        var *pu8? = self.sc->types->pointer(u8t)
+        var *pt?  = unwrap!(f->params[0]->type_)->canonical
         var *arg = self.synth.cast_to(
             n->range,
             self.synth.bytes_literal(n->range, bytes, pu8),

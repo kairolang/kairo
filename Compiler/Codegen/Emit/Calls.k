@@ -200,7 +200,7 @@ extend EmitIR {
         if dal != &null
             && n->ctor_decl == &null
             && dal->aliased != &null
-            && dal->aliased->canonical == &null
+            && unwrap!(dal->aliased)->canonical == &null
             && self._spell.dependent_member(dal->aliased).size() > 0 {
             var dnw = self._cur_fn != &null && plan_under_duck(self._cur_fn)
             var dty = self._spell._type(dal->aliased)
@@ -222,7 +222,7 @@ extend EmitIR {
         // A call through a `fn` value: a local, a parameter, a field, or any
         // expression of `fn` type (`make()(4)`). Its parameters are the
         // type's; an operand that names a function is a plain call below.
-        var unsafe *fv = self._fn_value_type(n->callee, callee)
+        var *fv? = self._fn_value_type(n->callee, callee)
         if fv != &null {
             // A call through a convention's pointer is a call with it: the
             // type spells the attribute, and the object's ABI note records it.
@@ -449,7 +449,7 @@ extend EmitIR {
         // admitted it through a constructor bound).
         var assoc_ctor = isa_and_present<TypeAliasDecl>(callee)
             && n->type_ != &null
-            && isa<AssocType>(canon_unqual(n->type_))
+            && isa_and_present<AssocType>(canon_unqual(n->type_))
         var bound = n->ctor_decl != &null
             || self._is_type_decl(callee)
             || self._is_ctor(f)
@@ -473,7 +473,7 @@ extend EmitIR {
             self._cg->out()->spell(n->args[0]->range, "(")
             self._arg(n->args[0], f->params[0], inst, f)
             self._cg->out()->spell(n->args[0]->range, ").")
-            var unsafe *qt = n->qualifier
+            var *qt? = n->qualifier
             if qt == &null
                 && Speller::template_params(
                     Speller::rep((unwrap!(f->semantic_dc))->dc_owner),
@@ -505,7 +505,7 @@ extend EmitIR {
             // Named through a base that is a type parameter (`A::begin(self)`),
             // the call is each instance's argument's member by design, and
             // clang choosing an override of `f` there is no disagreement.
-            if qt == &null || !isa<GenericParamType>(canon_unqual(qt)) {
+            if qt == &null || !isa_and_present<GenericParamType>(canon_unqual(qt)) {
                 self._agree(n, f)
             }
 
@@ -565,7 +565,7 @@ extend EmitIR {
                      )
 
             if inst != &null && f != &null && f->generic_params.size() > 0 {
-                if n->qualifier->is_dependent() {
+                if unwrap!(n->qualifier)->is_dependent() {
                     s += "template "
                 }
 
@@ -573,7 +573,7 @@ extend EmitIR {
             } else if wq.size() > 0 {
                 // `G<A>::f<B>()` in a generic body: no instance, so
                 // the written arguments.
-                if n->qualifier->is_dependent() {
+                if unwrap!(n->qualifier)->is_dependent() {
                     s += "template "
                 }
 
@@ -637,7 +637,7 @@ extend EmitIR {
             // deduce them from every parameter that names them:
             // `has(const View<T> *, T const &)` on a `View<const U>` with a
             // `U` argument is T := const U to Sema and a conflict to clang.
-            var da: [unsafe *Type]
+            var da: [*Type]
             for var i: usize = 0; i < n->dep_args.size(); ++i {
                 da.push(n->dep_args[i])
             }
@@ -1068,11 +1068,11 @@ extend EmitIR {
     /// dependent type. One spelling for a witness call and a witness member
     /// used as a value.
     prot fn _witness_member(self,
-                            wi0:         unsafe *Type,
-                            me:          unsafe *Type,
+                            wi0:         *Type?,
+                            me:          *Type?,
                             f:           *FunctionDecl,
                             const targs: string) -> string {
-        var unsafe *wi = canon_unqual(wi0)
+        var *wi? = canon_unqual(wi0)
         if wi == &null || !isa<RecordType>(wi) {
             self._ice(
                 f->range,
@@ -1081,7 +1081,7 @@ extend EmitIR {
         }
 
         var *idecl? = Speller::rep(
-            decl_pattern(Speller::rep(cast<RecordType>(wi)->decl)),
+            decl_pattern(Speller::rep(cast<RecordType>(unwrap!(wi))->decl)),
         )
 
         // A pack element (`for x in xs` over `...xs: T`) as Self is the
@@ -1091,9 +1091,9 @@ extend EmitIR {
         // in step with `xs`, but clang refuses an unexpanded pack in a
         // declaration's initializer, which a statement-expression lowering
         // of the call puts it in.
-        var        subj = ""
-        var unsafe *mc  = canon_unqual(me)
-        var        k    = self._pe_gp.size()
+        var subj = ""
+        var *mc? = canon_unqual(me)
+        var k    = self._pe_gp.size()
         while k > 0 {
             k -= 1
             if mc != &null && self._pe_gp[k] == mc {
@@ -1119,8 +1119,8 @@ extend EmitIR {
 
     /// The generic arguments written on a plain callee (`f<A>` or
     /// `ns::f<A>`), as canonicals in order; empty when none were written.
-    prot fn _written_targs(self, c: *Expr) -> [unsafe *Type] {
-        var out: [unsafe *Type]
+    prot fn _written_targs(self, c: *Expr) -> [*Type] {
+        var out: [*Type]
         var gl:  *FrozenList<ChainType::GenericArg>? = null
         if isa<NamedIdentExpr>(c) {
             gl = &cast<NamedIdentExpr>(c)->generic_args
@@ -1144,7 +1144,7 @@ extend EmitIR {
                 )
             }
 
-            out.push(ga->ty->canonical)
+            out.push(unwrap!(ga->ty->canonical))
         }
 
         return out
@@ -1153,8 +1153,8 @@ extend EmitIR {
     /// `t` is an imported tag C++ can only name elaborated (`struct ::stat`,
     /// its name hidden by an ordinary one): Speller::_type spells the keyword
     /// in front of it.
-    priv fn _elaborated_tag(self, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    priv fn _elaborated_tag(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<RecordType>(c) {
             return false
         }
@@ -1352,7 +1352,7 @@ extend EmitIR {
             return ""
         }
 
-        var unsafe *at = canon_unqual(a->type_)
+        var *at? = canon_unqual(a->type_)
         if at == &null || !isa<BuiltinType>(at) {
             return ""
         }
@@ -1412,13 +1412,13 @@ extend EmitIR {
             return
         }
 
-        var els: [unsafe *Type]
+        var els: [*Type]
         if !self._spell.subst_pack(param_type_pack_param(p), inst, &els) || k >= els.size() {
             self.emit(a)
             return
         }
 
-        var unsafe *e = canon_unqual(els[k])
+        var *e? = canon_unqual(els[k])
         if e == &null
             || isa<CXXLValueRefType>(e)
             || isa<CXXRValueRefType>(e)
@@ -1462,7 +1462,7 @@ extend EmitIR {
             return
         }
 
-        var unsafe *pt = p->type_
+        var *pt? = p->type_
         if p->is_pack {
             if p->pack_type == &null {
                 self._ice(
@@ -1481,9 +1481,8 @@ extend EmitIR {
             // when the call is in a generic body: the callee's names are
             // not in scope there, and the call has no concrete instance.
             if a->is_lvalue() {
-                var unsafe *mt = pt
-                var unsafe *pc = if (pt != &null && pt->canonical != &null) => (pt->canonical)
-                                 else => pt
+                var *mt? = pt
+                var *pc? = if (pt != &null && pt->canonical != &null) => (pt->canonical) else => pt
                 if pc != &null && pc->is_dependent() && a->type_ != &null && !p->is_pack {
                     mt = canon_unqual(a->type_)
                     if mt != &null && isa<CXXLValueRefType>(mt) {
@@ -1550,14 +1549,14 @@ extend EmitIR {
                        a:    *Expr,
                        p:    *ParamDecl?,
                        f:    *FunctionDecl?,
-                       pt:   unsafe *Type,
+                       pt:   *Type?,
                        inst: *InstanceEntry?) -> bool {
         var *tc? = dyn_cast<TypeCastExpr>(a)
         var plain = tc == &null
             || tc->operand == &null
             || tc->target == &null
             || tc->target->canonical == &null
-        if !plain && !isa<CXXRValueRefType>(unwrap!(tc)->target->canonical) && unwrap!(tc)->hand == &null {
+        if !plain && !isa_and_present<CXXRValueRefType>(unwrap!(tc)->target->canonical) && unwrap!(tc)->hand == &null {
             plain = true
         }
 
@@ -1608,9 +1607,9 @@ extend EmitIR {
             return true
         }
 
-        var moves = isa<CXXRValueRefType>(unwrap!(tc)->target->canonical)
+        var moves = isa_and_present<CXXRValueRefType>(unwrap!(tc)->target->canonical)
 
-        var unsafe *vt = unwrap!(tc)->operand->type_
+        var *vt? = unwrap!(tc)->operand->type_
         var form = if (vt != &null) => (Speller::value_param_form(vt)) else => 0
         if form == 0 {
             if moves {
@@ -1674,7 +1673,7 @@ extend EmitIR {
                             e:    *Expr?,
                             p:    *ParamDecl?,
                             f:    *FunctionDecl?,
-                            pt:   unsafe *Type,
+                            pt:   *Type?,
                             inst: *InstanceEntry?) {
         if !self._value_arg(unwrap!(e), p, f, pt, inst) {
             self._plain_value(e, pt, inst)
@@ -1690,7 +1689,7 @@ extend EmitIR {
 
     /// `e` as an argument of type `pt` with nothing added (`pt` null: as
     /// written).
-    priv fn _plain_value(self, e: *Expr?, pt: unsafe *Type, inst: *InstanceEntry?) {
+    priv fn _plain_value(self, e: *Expr?, pt: *Type?, inst: *InstanceEntry?) {
         if pt == &null {
             self.emit(unwrap!(e))
             return
@@ -1798,7 +1797,7 @@ extend EmitIR {
     /// The `fn` type of a callee that is a VALUE, not a function: one whose
     /// decl (if any) is not a function or a type and whose canonical is a
     /// `fn(...)`. Null otherwise.
-    priv fn _fn_value_type(self, c: *Expr?, d: *Decl?) -> unsafe *FunctionPointerType {
+    priv fn _fn_value_type(self, c: *Expr?, d: *Decl?) -> *FunctionPointerType? {
         if d != &null && (isa<FunctionDecl>(d) || self._is_type_decl(d)) {
             return &null
         }
@@ -1807,7 +1806,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *t = canon_unqual(c->type_)
+        var *t? = canon_unqual(c->type_)
         if t == &null || !isa<FunctionPointerType>(t) {
             return &null
         }
@@ -1816,12 +1815,12 @@ extend EmitIR {
     }
 
     /// True when `f` is `fn(...) -> !`.
-    priv fn _returns_never(self, f: unsafe *FunctionPointerType) -> bool {
-        if f->return_type == &null || f->return_type->canonical == &null {
+    priv fn _returns_never(self, f: *FunctionPointerType) -> bool {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return false
         }
 
-        var unsafe *r = canon_unqual(f->return_type->canonical)
+        var *r? = canon_unqual(unwrap!(f->return_type)->canonical)
         if r == &null || r->kind != TypeKind::BuiltinType {
             return false
         }
@@ -1832,7 +1831,7 @@ extend EmitIR {
     /// Arguments of a call through a `fn` value, each as its parameter in
     /// the type: `@inout` bare, `@move` cast to `T&&` from an lvalue, the
     /// rest through the exactness cast, as for a function's (_arg).
-    priv fn _fn_value_args(self, n: *CallExpr, f: unsafe *FunctionPointerType) {
+    priv fn _fn_value_args(self, n: *CallExpr, f: *FunctionPointerType) {
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if i > 0 {
@@ -1847,9 +1846,9 @@ extend EmitIR {
                 continue
             }
 
-            var unsafe *pt = *f->params.get(i)
-            var        m   = *f->modes.get(i)
-            var        *u? = dyn_cast<UnaryOperatorExpr>(a)
+            var *pt = *f->params.get(i)
+            var m   = *f->modes.get(i)
+            var *u? = dyn_cast<UnaryOperatorExpr>(a)
             if u != &null && u->is_mode_marker {
                 self.emit(u->operand)
                 continue

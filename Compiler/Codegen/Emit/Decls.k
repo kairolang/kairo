@@ -654,12 +654,12 @@ extend EmitIR {
         for var i: usize = 0; i < specs.size(); ++i {
             var *s    = cast<FunctionDecl>(specs[i])
             var *ext? = decl_extension_of(specs[i])
-            var unsafe *rt = if (ext != &null
+            var *rt? = if (ext != &null
                                  && ext->target != &null
-                                 && ext->target->canonical != &null) => (dyn_cast<RecordType>(
-                                 canon_unqual(ext->target->canonical),
+                                 && unwrap!(ext->target)->canonical != &null) => (dyn_cast_if_present<RecordType>(
+                                 canon_unqual(unwrap!(ext->target)->canonical),
                              ))
-                             else => (unsafe (&null as unsafe *RecordType))
+                             else => (&null)
             if rt == &null {
                 self._ice(
                     s->range,
@@ -669,7 +669,7 @@ extend EmitIR {
 
             var fixed_t = decl_generic_params(unsafe (ext as *Decl?)).size() == 0
             var ct = ""
-            for var k: usize = 0; fixed_t && k < cgs.size() && k < rt->args.size(); ++k {
+            for var k: usize = 0; fixed_t && k < cgs.size() && k < unwrap!(rt)->args.size(); ++k {
                 if ct.size() > 0 {
                     ct += " && "
                 }
@@ -677,7 +677,7 @@ extend EmitIR {
                 ct += "__is_same(" + self._spell.tparam_name(
                     cgs[k],
                     cls,
-                ) + ", " + self._spell._type(rt->args[k]) + ")"
+                ) + ", " + self._spell._type(unwrap!(rt)->args[k]) + ")"
             }
 
             var cu = ""
@@ -1136,7 +1136,7 @@ extend EmitIR {
         var saved_gens = self._ef_gens
         self._ef_gens = 0
         if egen {
-            var unsafe *et = self._yield_elem(f)
+            var *et? = self._yield_elem(f)
             if et == &null {
                 self._ice(
                     f->range,

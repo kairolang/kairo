@@ -160,7 +160,7 @@ pub class CallExpr derives Expr {
     /// (the instance's arguments are on the qualifier and nowhere else), and
     /// CallLowering on a default-thunk call whose owner is generic
     /// (`Box<int>::__kairo_default_m_x()`). Null everywhere else.
-    pub var qualifier: unsafe *Type = &null
+    pub var qualifier: *Type? = null
 
     /// An f-string hole whose value's type only an instance knows
     /// (FormatHole::deferred): `::__kairo_fmt_put(buf, value, name, len,
@@ -180,8 +180,8 @@ pub class CallExpr derives Expr {
     /// CallTyping writes the qualifier there, the only place a generic
     /// interface's arguments are, and ConformanceChecking narrows it to the
     /// bound it names before ExtensionLowering reads it.
-    pub var witness_iface: unsafe *Type = &null
-    pub var witness_self:  unsafe *Type = &null
+    pub var witness_iface: *Type? = null
+    pub var witness_self:  *Type? = null
     /// A qualified requirement call on a CONCRETE Self (`I::m(x)` with x a
     /// Metric) names no instance to carry its row, so the call carries it.
     /// Written by ConformanceChecking; EmitPlan admits its specialization
@@ -194,14 +194,14 @@ pub class CallExpr derives Expr {
     /// generic, to reach the instances its body needs (M1's transitive
     /// registry, for the witness rows). Written by CallTyping; empty
     /// whenever `instance` is set.
-    pub var dep_args: FrozenList<unsafe *Type>
+    pub var dep_args: FrozenList<*Type>
 
     /// `x?.f(args)` (Compiler/Spec/Nullables.md#safe-access): the call's OWN result `R`, while the
     /// node is typed what the whole expression is (`R?`, or `R` when it is
     /// already nullable; `void` for a `void` or `-> !` method). Written by
     /// CallTyping; read by CoalesceLowering, whose then-arm is the call
     /// typed `R`. Null on every other call.
-    pub var safe_result: unsafe *Type = &null
+    pub var safe_result: *Type? = null
 
     /// `x in xs` through a user `op in`: the call's operand zero (`xs`, the
     /// receiver, or a free operator's first argument) is the source's RIGHT
@@ -235,7 +235,7 @@ pub class CallExpr derives Expr {
         node->witness_iface = &null
         node->witness_self  = &null
         node->witness_row   = &null
-        node->dep_args      = create_empty_frozen_list<unsafe *Type>()
+        node->dep_args      = create_empty_frozen_list<*Type>()
         node->safe_result   = &null
         node->recv_last     = false
         node->recv_reads    = false
@@ -258,7 +258,7 @@ pub class CallExpr derives Expr {
         node->witness_iface = &null
         node->witness_self  = &null
         node->witness_row   = &null
-        node->dep_args      = create_empty_frozen_list<unsafe *Type>()
+        node->dep_args      = create_empty_frozen_list<*Type>()
         node->recv_last     = false
         node->recv_reads    = false
         node->finalize      = FinalizeKind::None
@@ -551,8 +551,8 @@ pub class VariantInitExpr derives Expr {
     /// A pack-expanded variant's construction: the pack element built
     /// (`variant`'s expanded index is variant + pack_index) and its type,
     /// what the payload's pack-typed fields hold. -1 / null otherwise.
-    pub var pack_index: i32          = -1
-    pub var pack_elem:  unsafe *Type = &null
+    pub var pack_index: i32    = -1
+    pub var pack_elem:  *Type? = null
     /// A lang item with a site slot (EnumDecl::adt_site_field: the Panic
     /// lang item's u32 beside the tag, Compiler/Spec/Panic.md#site-ids): the site id this
     /// construction stores there, in the same word as the tag. 0 stores
@@ -896,7 +896,7 @@ pub class UnaryOperatorExpr derives Expr {
     /// dereference is typed `T` and this holds the `T?` it was. Null for
     /// every other use. One writer: X (NullnessFlow::read_value); one
     /// reader, NarrowedAccessLowering, which makes it `(*x).__value()`.
-    pub var narrowed_from: unsafe *Type = &null
+    pub var narrowed_from: *Type? = null
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1003,8 +1003,8 @@ pub class BinaryOperatorExpr derives Expr {
     /// canonical types compared, both set or both null. One writer: X
     /// (OperatorTyping). StmtTyping folds an `eval if` over them and EmitIR
     /// spells `__is_same(L, R)`: the operands are types, never emitted.
-    pub var type_cmp_lhs: unsafe *Type = &null
-    pub var type_cmp_rhs: unsafe *Type = &null
+    pub var type_cmp_lhs: *Type? = null
+    pub var type_cmp_rhs: *Type? = null
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1262,7 +1262,7 @@ pub class PanicOpExpr derives Expr {
     pub var operand: *Expr?  = null
     pub var slot:    *Expr?  = null
     /// Holds / ErrorRef: the error type asked about (dependent).
-    pub var elem: unsafe *Type = &null
+    pub var elem: *Type? = null
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
@@ -1312,7 +1312,7 @@ pub class TryCatchExpr derives Expr {
         pub var has_binding: bool             ///< false for bare `catch { }`.
         pub var is_const:    bool             ///< `const e`; false for `e` / `var e`.
         pub var binding:     *NamedIdentExpr? ///< null when !has_binding.
-        pub var filter:      unsafe *Type     ///< null for a default (untyped) arm.
+        pub var filter:      *Type?           ///< null for a default (untyped) arm.
         pub var body:        *Expr?           ///< single-expression branch value.
         pub var range:       SourceRange
         /// Declaration introduced by `binding`; see Statements.k Binding::decl.
@@ -1327,7 +1327,7 @@ pub class TryCatchExpr derives Expr {
     pub var try_expr:   *Expr
     pub var catch_arms: FrozenList<Self::CatchArm>
     /// The operand's panic set (Statements.k TryCatchStmt::reach).
-    pub var reach: FrozenList<unsafe *Type>
+    pub var reach: FrozenList<*Type>
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, try_expr: *Expr) -> *TryCatchExpr {
         var *node = unsafe (ctx->alloc<TryCatchExpr>() as *TryCatchExpr)
@@ -1704,14 +1704,14 @@ pub class ThreadExpr derives Expr {
 ///  as opposed to value predicates like `sizeof T > 10`.
 ///
 pub class ConstraintExpr derives Expr {
-    pub var lhs:      *Expr        ///< the constrained operand (names a type).
-    pub var rhs:      unsafe *Type ///< the interface/base type.
-    pub var op_token: Token        ///< KwImpl or KwDerives.
+    pub var lhs:      *Expr ///< the constrained operand (names a type).
+    pub var rhs:      *Type ///< the interface/base type.
+    pub var op_token: Token ///< KwImpl or KwDerives.
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          lhs:      *Expr,
-                         rhs:      unsafe *Type,
+                         rhs:      *Type,
                          op_token: Token) -> *ConstraintExpr {
         var *node = unsafe (ctx->alloc<ConstraintExpr>() as *ConstraintExpr)
         node->kind  = ExprKind::ConstraintExpr
@@ -1748,11 +1748,9 @@ pub class ConstraintExpr derives Expr {
 }
 
 pub class SizeOfExpr derives Expr {
-    pub var type_arg: unsafe *Type
+    pub var type_arg: *Type
 
-    pub static fn create(ctx:      *ASTContext,
-                         range:    SourceRange,
-                         type_arg: unsafe *Type) -> *SizeOfExpr {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *SizeOfExpr {
         var *node = unsafe (ctx->alloc<SizeOfExpr>() as *SizeOfExpr)
         node->kind     = ExprKind::SizeOfExpr
         node->range    = range
@@ -1784,11 +1782,9 @@ pub class SizeOfExpr derives Expr {
 ///  alignof T | alignof(T)
 ///
 pub class AlignOfExpr derives Expr {
-    pub var type_arg: unsafe *Type
+    pub var type_arg: *Type
 
-    pub static fn create(ctx:      *ASTContext,
-                         range:    SourceRange,
-                         type_arg: unsafe *Type) -> *AlignOfExpr {
+    pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *AlignOfExpr {
         var *node = unsafe (ctx->alloc<AlignOfExpr>() as *AlignOfExpr)
         node->kind     = ExprKind::AlignOfExpr
         node->range    = range
@@ -1871,12 +1867,12 @@ pub fn type_trait_cxx(k: TypeTraitKind) -> string {
 ///
 pub class TypeTraitExpr derives Expr {
     pub var fact:     TypeTraitKind = TypeTraitKind::None
-    pub var type_arg: unsafe *Type
+    pub var type_arg: *Type
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          fact:     TypeTraitKind,
-                         type_arg: unsafe *Type) -> *TypeTraitExpr {
+                         type_arg: *Type) -> *TypeTraitExpr {
         var *node = unsafe (ctx->alloc<TypeTraitExpr>() as *TypeTraitExpr)
         node->kind     = ExprKind::TypeTraitExpr
         node->range    = range
@@ -2105,7 +2101,7 @@ pub class CxxNewExpr derives Expr {
     }
 
     /// The element type of the array form.
-    pub fn elem_type(self) -> unsafe *Type {
+    pub fn elem_type(self) -> *Type? {
         if self.elem_size == &null || !isa<SizeOfExpr>(self.elem_size) {
             return &null
         }
@@ -2183,7 +2179,7 @@ pub enum CastMode derives u8 {
 ///
 pub class TypeCastExpr derives Expr {
     pub var operand: *Expr
-    pub var target:  unsafe *Type
+    pub var target:  *Type
 
     /// Mirrors `mode == CastMode::Unsafe`; the printer and ClangDiagAdapter
     /// still read the bool.
@@ -2285,14 +2281,14 @@ pub class TypeCastExpr derives Expr {
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          operand:   *Expr,
-                         target:    unsafe *Type,
+                         target:    *Type?,
                          is_unsafe: bool = false,
                          mode:      CastMode = CastMode::Default) -> *TypeCastExpr {
         var *node = unsafe (ctx->alloc<TypeCastExpr>() as *TypeCastExpr)
-        node->kind          = ExprKind::TypeCastExpr
-        node->range         = range
-        node->operand       = operand
-        node->target        = target
+        node->kind    = ExprKind::TypeCastExpr
+        node->range   = range
+        node->operand = operand
+        node->target        = unwrap!(target)
         node->is_unsafe     = is_unsafe
         node->mode          = mode
         node->resolved_op   = &null
@@ -2332,14 +2328,14 @@ pub class TypeCastExpr derives Expr {
 ///
 pub class ImplicitBoundaryCastExpr derives Expr {
     pub var original:    *Expr
-    pub var source_type: unsafe *Type
-    pub var target_type: unsafe *Type
+    pub var source_type: *Type
+    pub var target_type: *Type
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
                          original:    *Expr,
-                         source_type: unsafe *Type,
-                         target_type: unsafe *Type) -> *ImplicitBoundaryCastExpr {
+                         source_type: *Type,
+                         target_type: *Type) -> *ImplicitBoundaryCastExpr {
         var *node = unsafe (ctx->alloc<ImplicitBoundaryCastExpr>() as *ImplicitBoundaryCastExpr)
         node->kind        = ExprKind::ImplicitBoundaryCastExpr
         node->range       = range
@@ -2530,22 +2526,22 @@ pub class ClosureExpr derives Expr {
     pub var generic_params: FrozenList<*GenericParamDecl>
     pub var body_block:     *CompoundStmt?                = null
     pub var body_expr:      *Expr?                        = null
-    pub var return_type:    unsafe *Type ///< null if inferred.
+    pub var return_type:    *Type? ///< null if inferred.
     pub var body_kind:      FnBodyKind                    = FnBodyKind::None
     pub var modifiers:      FnModifier                    = FnModifier::None
     /// `fn (x: i32) panic(E) -> T`: the declared set, as on FunctionDecl.
-    pub var panic_set: FrozenList<unsafe *Type>
+    pub var panic_set: FrozenList<*Type>
     /// As on FunctionDecl: the specifier as written and the parameter
     /// list's `)`, for fix-its; the final set and whether it is readable.
     pub var panic_range: SourceRange
     pub var params_end:  SourceRange
-    pub var panic_eff:   FrozenList<unsafe *Type>
-    pub var panic_state: PanicSetState            = PanicSetState::None
+    pub var panic_eff:   FrozenList<*Type>
+    pub var panic_state: PanicSetState     = PanicSetState::None
     /// As on FunctionDecl: the lambda's C++ result when it panics.
-    pub var panic_result:        unsafe *Type = &null
-    pub var is_variadic:         bool         = false ///< trailing `...name: T` pack param.
-    pub var is_noreturn:         bool         = false
-    pub var explicit_no_capture: bool         = false
+    pub var panic_result:        *Type? = null
+    pub var is_variadic:         bool   = false ///< trailing `...name: T` pack param.
+    pub var is_noreturn:         bool   = false
+    pub var explicit_no_capture: bool   = false
     /// `|...|` / `||` as written, for a fix-it; invalid when there is none.
     pub var capture_range: SourceRange
 

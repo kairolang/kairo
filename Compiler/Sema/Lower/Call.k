@@ -531,7 +531,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// A pack parameter's C++ type, stamped once. Null for a dependent element.
-    priv fn _pack_type(self, p: *ParamDecl) -> unsafe *Type {
+    priv fn _pack_type(self, p: *ParamDecl) -> *Type? {
         if p->pack_type == &null {
             p->pack_type = self.tu.param_value_type(p)
         }
@@ -892,9 +892,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // its C++ template parameters are the extension's, then its own:
         // the member's instance arguments, in the same order. Nothing in a
         // nullary call deduces them, so they are always spelled.
-        var        *ie?  = n->instance
-        var unsafe *pt   = canon_unqual(unwrap!(s->param)->type_->canonical)
-        var        *ext? = decl_extension_of(unsafe (th as *Decl))
+        var *ie?  = n->instance
+        var *pt?  = canon_unqual(unwrap!(unwrap!(s->param)->type_)->canonical)
+        var *ext? = decl_extension_of(unsafe (th as *Decl))
         var ext_generic = ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
         if th->generic_params.size() > 0 || ext_generic {
             if ie == &null {
@@ -920,13 +920,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     }
 
     /// `T` -> the instance's argument for it; anything else dependent -> null.
-    priv fn _subst(self, t: unsafe *Type, ie: *InstanceEntry) -> unsafe *Type {
+    priv fn _subst(self, t: *Type?, ie: *InstanceEntry) -> *Type? {
         if t == &null || !t->is_dependent() {
             return t
         }
 
         if isa<GenericParamType>(t) {
-            var unsafe *g = cast<GenericParamType>(t)
+            var *g = cast<GenericParamType>(t)
             if (g->param_index as usize) < ie->args.size() {
                 return ie->args[g->param_index as usize]
             }
@@ -937,7 +937,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The receiver's record when the thunk's owner is generic: the thunk is a
     /// static member of a class template and needs `Box<i32>::` to be named.
-    priv fn _qualifier(self, n: *CallExpr, f: *FunctionDecl) -> unsafe *Type {
+    priv fn _qualifier(self, n: *CallExpr, f: *FunctionDecl) -> *Type? {
         var *dc? = f->semantic_dc
         if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
             return &null
@@ -965,10 +965,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var last = ch->steps.size() - 1
-        var unsafe *rt = if (last == 0) => (unwrap!(ch->base)->type_)
+        var *rt? = if (last == 0) => (unwrap!(ch->base)->type_)
                          else => ch->steps.get(last - 1)->resolved_type
         rt = self.tu.strip_nullable(self.tu.as_value(rt))
-        var unsafe *pe = self.tu.pointee(rt)
+        var *pe? = self.tu.pointee(rt)
         if pe != &null {
             rt = pe
         }
@@ -978,7 +978,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// The pack run as a `Slice<E>` literal; ListLiteralLowering builds it.
     priv fn _pack(self, n: *CallExpr, s: *PlanSlot, const vals: [*Expr]) -> *Expr {
-        var unsafe *pt = self._pack_type(unwrap!(s->param))
+        var *pt? = self._pack_type(unwrap!(s->param))
         if pt == &null {
             kairo::std::ice_fail(
                 "CallLowering: a one-type pack over a dependent element (`...xs: U`, U not a pack); not lowered yet",
@@ -1025,7 +1025,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return false
         }
 
-        var unsafe *t = n->type_
+        var *t? = n->type_
         if t == &null {
             return true
         }
@@ -1034,7 +1034,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return false
         }
 
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         if c != &null && c->kind == TypeKind::RecordType {
             return false
         }

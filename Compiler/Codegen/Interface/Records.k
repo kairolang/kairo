@@ -38,6 +38,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -900,13 +901,16 @@ extend InterfaceEmitter {
             return &null
         }
 
-        var unsafe *r = dyn_cast<RecordType>(canon_unqual(e->base->canonical))
+        var *r? = dyn_cast_if_present<RecordType>(
+            canon_unqual(e->base->canonical),
+        )
+
         if r == &null {
             // `derives A`, A the class's own type parameter: the names its
             // body shares with its base are the ones A's `derives` bound
             // declares, and `using A::m;` finds them in every argument.
             r = Speller::param_bound(
-                dyn_cast<Types::GenericParamType>(
+                dyn_cast_if_present<Types::GenericParamType>(
                     canon_unqual(e->base->canonical),
                 ),
             )

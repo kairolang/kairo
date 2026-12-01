@@ -40,6 +40,7 @@ import AST::Node::Base::{
     Decl,
     Expr,
     Stmt,
+    Type,
 }
 import AST::Node::Casting::{
     cast,
@@ -1012,7 +1013,7 @@ pub class <T: type> StmtParse {
                                         id:        unsafe *Token,
                                         ptr_range: SourceRange,
                                         q_range:   SourceRange) {
-        var unsafe *ty = b->type_
+        var ty: *Type? = b->type_
         if ty == &null || is_recovery(ty) {
             return
         }
@@ -1054,7 +1055,7 @@ pub class <T: type> StmtParse {
             d.emit()
             b->shorthand.clear(Statements::BindingShorthand::Nullable)
             if !already {
-                b->type_ = NullableType::create(self.dyn()->ctx, ty->range, ty)
+                b->type_ = NullableType::create(self.dyn()->ctx, ty->range, unwrap!(ty))
             }
         }
     }
@@ -2364,7 +2365,7 @@ pub class <T: type> StmtParse {
             // optional `: Type` filter
             if self.dyn()->check(TokenKind::OpColon) {
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
-                var filter = self.dyn()->parse_type()
+                var filter: *Type? = self.dyn()->parse_type()
                 if filter == &null || is_recovery(filter) {
                     self.dyn()->diag->report(
                         DiagID::S053E,

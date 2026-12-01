@@ -193,11 +193,11 @@ extend EmitPlan {
         var k = self._witnesses.size() - 1
 
         self._witness_dep(k, row->conformer)
-        if EmitWitness::is_generic_row(row) && isa<RecordType>(row->conformer) {
+        if EmitWitness::is_generic_row(row) && isa_and_present<RecordType>(row->conformer) {
             // A partial specialization names the conformer's template, which
             // _witness_dep leaves alone as dependent: the primary must be
             // declared, and is defined first, as a full specialization's is.
-            var *cd? = self.layout_decl(cast<RecordType>(row->conformer)->decl)
+            var *cd? = self.layout_decl(cast<RecordType>(unwrap!(row->conformer))->decl)
 
             if cd != &null && !DeclFacts::decl_is_imported(cd) {
                 var *o = self._outermost_type(cd)
@@ -290,20 +290,20 @@ extend EmitPlan {
             return
         }
 
-        var unsafe *k = e->args[0]
+        var *k = e->args[0]
         if k == &null || k->is_dependent() {
             return
         }
 
-        var unsafe *kc = canon_unqual(
+        var *kc? = canon_unqual(
             if (k->canonical != &null) => (k->canonical) else => k,
         )
 
-        if !isa<RecordType>(kc) {
+        if !isa_and_present<RecordType>(kc) {
             return
         }
 
-        var *kd? = Speller::rep(cast<RecordType>(kc)->decl)
+        var *kd? = Speller::rep(cast<RecordType>(unwrap!(kc))->decl)
         if kd == &null || DeclFacts::decl_is_imported(kd) {
             return
         }
@@ -384,8 +384,8 @@ extend EmitPlan {
                     continue
                 }
 
-                if isa<RecordType>(row->conformer)
-                    && self._hidden(cast<RecordType>(row->conformer)->decl) {
+                if isa_and_present<RecordType>(row->conformer)
+                    && self._hidden(cast<RecordType>(unwrap!(row->conformer))->decl) {
                     continue
                 }
             }
@@ -429,11 +429,11 @@ extend EmitPlan {
             var *c = cs[i]
             if c->rhs == &null
                 || c->rhs->canonical == &null
-                || !isa<RecordType>(canon_unqual(c->rhs->canonical)) {
+                || !isa_and_present<RecordType>(canon_unqual(c->rhs->canonical)) {
                 continue
             }
 
-            var *d? = cast<RecordType>(canon_unqual(c->rhs->canonical))->decl
+            var *d? = cast<RecordType>(unwrap!(canon_unqual(c->rhs->canonical)))->decl
             if isa_and_present<Declarations::InterfaceDecl>(
                 Speller::rep(DeclFacts::decl_pattern(Speller::rep(d))),
             ) {
@@ -482,29 +482,29 @@ extend EmitPlan {
     /// interface (the requirement's own `Self`) is spelled as Self, never laid
     /// out; an imported record is the header's. `T?` is its record to C++
     /// (NullableTypeLowering), held by value.
-    priv fn _witness_dep(self, k: usize, t: unsafe *Type) {
+    priv fn _witness_dep(self, k: usize, t: *Type?) {
         if t == &null || t->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
-        if isa<NullableType>(c) {
+        var *c? = canon_unqual(t->canonical)
+        if isa_and_present<NullableType>(c) {
             self._admit_type(t, PlanNeed::Complete)
-            self._witness_dep(k, self._nullable_record(c))
+            self._witness_dep(k, self._nullable_record(unwrap!(c)))
             return
         }
 
-        if !isa<RecordType>(c) {
+        if !isa_and_present<RecordType>(c) {
             self._admit_type(t, PlanNeed::Complete)
             return
         }
 
-        var *d? = self.layout_decl(cast<RecordType>(c)->decl)
+        var *d? = self.layout_decl(cast<RecordType>(unwrap!(c))->decl)
         if d == &null || DeclFacts::decl_is_imported(d) || isa<Declarations::InterfaceDecl>(d) {
             return
         }
 
-        if c->is_dependent() {
+        if unwrap!(c)->is_dependent() {
             // A requirement's signature names a generic record at its own
             // parameters: `Self::Item?` is `Null<Self::Item>`, and a generic
             // interface's panic result names its parameters (Compiler/Spec/Panic.md).
@@ -517,7 +517,7 @@ extend EmitPlan {
             // closes no cycle. The primary stays a template over Self: only
             // the panic record is needed ahead of it.
             var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
-                Speller::rep(cast<RecordType>(c)->decl),
+                Speller::rep(cast<RecordType>(unwrap!(c))->decl),
             )
 
             if self._witnesses[k].row == &null && (en == &null || !en->adt_explicit_tags) {
@@ -537,7 +537,7 @@ extend EmitPlan {
                 self._witnesses[k].deps.push(po)
             }
 
-            var unsafe *r = cast<RecordType>(c)
+            var *r = cast<RecordType>(unwrap!(c))
             for var i: usize = 0; i < r->args.size(); ++i {
                 self._witness_dep(k, r->args[i])
             }

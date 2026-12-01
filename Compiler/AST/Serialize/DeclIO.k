@@ -422,7 +422,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
             "ParamDecl::default_thunk_placed",
         )
 
-        ar->sema_null<Type>(n->pack_type, "ParamDecl::pack_type")
+        ar->sema_none<Type>(n->pack_type, "ParamDecl::pack_type")
         ar->sema_false(n->inferred_const, "ParamDecl::inferred_const")
         ar->sema_is(
             n->owner == Declarations::ParamOwner::Caller,
@@ -472,7 +472,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
             "FunctionDecl::panic_state",
         )
 
-        ar->sema_null<Type>(n->panic_result, "FunctionDecl::panic_result")
+        ar->sema_none<Type>(n->panic_result, "FunctionDecl::panic_result")
         ar->sema_zero(n->panic_deps.size() as u64, "FunctionDecl::panic_deps")
         ar->sema_zero(n->panic_arms.size() as u64, "FunctionDecl::panic_arms")
         ar->sema_zero(

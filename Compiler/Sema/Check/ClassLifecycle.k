@@ -723,7 +723,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         var elem = false
         for var i: usize = 0; i < e->args.size(); ++i {
-            var unsafe *a = e->args[i]
+            var *a = e->args[i]
             if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                 continue
             }
@@ -761,23 +761,23 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             if fd == &null
                 || fd->is_static()
                 || fd->type_ == &null
-                || fd->type_->canonical == &null {
+                || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            if fd->type_->canonical->is_dependent() {
+            if unwrap!(unwrap!(fd->type_)->canonical)->is_dependent() {
                 continue
             }
 
             // A library-internal member (`tuple::__base_`) names nothing
             // the user wrote: those are left to the steps below.
-            var *fr? = self._tu.record_decl(canon_unqual(fd->type_->canonical))
+            var *fr? = self._tu.record_decl(canon_unqual(unwrap!(fd->type_)->canonical))
 
             if fr != &null && decl_is_imported(fr) {
                 continue
             }
 
-            if self.facts_of_type(fd->type_->canonical).copyable == LifecycleTri::No {
+            if self.facts_of_type(unwrap!(fd->type_)->canonical).copyable == LifecycleTri::No {
                 return f"its field '{self.sc->ctx->get_spelling(fd->name)}' is not copyable"
             }
         }
@@ -788,7 +788,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                   else => &null
         if e != &null {
             for var i: usize = 0; i < e->args.size(); ++i {
-                var unsafe *a = e->args[i]
+                var *a = e->args[i]
                 if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                     continue
                 }
@@ -811,7 +811,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var im = self.sc->imm_table()->find_ident(vt)
             var r  = self.sc->lookup.in_context(dc, DeclName::ident(im), vt)
             if r.found() && r.cell->size() == 1 && isa_and_present<TypeAliasDecl>(r.cell->get(0)) {
-                var unsafe *a = cast<TypeAliasDecl>(unwrap!(r.cell->get(0)))->aliased
+                var *a? = cast<TypeAliasDecl>(unwrap!(r.cell->get(0)))->aliased
                 if a != &null
                     && !a->is_dependent()
                     && self.facts_of_type(a).copyable == LifecycleTri::No {
@@ -823,7 +823,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fs = self._fields(d)
         for var i: usize = 0; i < fs.size(); ++i {
             var *fd = fs[i]
-            if fd == &null || fd->is_static() || fd->type_ == &null || fd->type_->is_dependent() {
+            if fd == &null || fd->is_static() || fd->type_ == &null || unwrap!(fd->type_)->is_dependent() {
                 continue
             }
 
@@ -840,8 +840,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     continue
                 }
 
-                var unsafe *bt = be->base->canonical
-                if bt->is_dependent() {
+                var *bt? = be->base->canonical
+                if unwrap!(bt)->is_dependent() {
                     continue
                 }
 
@@ -878,7 +878,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         for var i: usize = 0; i < e->args.size(); ++i {
-            var unsafe *a = e->args[i]
+            var *a = e->args[i]
             if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
@@ -891,7 +891,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// or `t` itself: outside an instance, or where a substitution does not
     /// go through, in which case the component stays Unknown, as the
     /// pattern's is.
-    priv fn _through(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _through(self, t: *Type?) -> *Type? {
         if t == &null || self._sub == &null {
             return t
         }
@@ -900,7 +900,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return t
         }
 
-        var unsafe *s = self._sub->substitute(t)
+        var *s? = self._sub->substitute(t)
         return if (s != &null) => (s) else => t
     }
 
@@ -908,7 +908,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// else is trivially everything, except the library containers, which
     /// are movable, copyable and non-trivially destroyed, and a by-value
     /// type that depends on a generic parameter, which is Unknown throughout.
-    pub fn facts_of_type(self, t_in: unsafe *Type) -> LifecycleFacts {
+    pub fn facts_of_type(self, t_in: *Type?) -> LifecycleFacts {
         var out = LifecycleFacts()
         // No type is no answer (file header, Asked too early): Yes here would
         // make a question asked before T a silent "trivially everything".
@@ -916,7 +916,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return self._unknown_facts()
         }
 
-        var unsafe *t = canon_unqual(t_in)
+        var *t? = canon_unqual(t_in)
 
         // The OWNING library containers, restated against the lang records
         // they canonicalize to since the container migration. Lib/builtin
@@ -949,7 +949,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 )
             }
 
-            self._held_deprecated_copy(t, &out)
+            self._held_deprecated_copy(unwrap!(t), &out)
             return out
         }
 
@@ -973,9 +973,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return out
         }
 
-        match t->kind {
+        match unwrap!(t)->kind {
             case TypeKind::RecordType {
-                var *d? = cast<RecordType>(t)->decl
+                var *d? = cast<RecordType>(unwrap!(t))->decl
                 if d == &null { // nothing to ask (Asked too early).
                     return self._unknown_facts()
                 }
@@ -985,13 +985,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // not an instance's, and the instance's argument decides
                 // whether it copies (_imported_elements), so each instance
                 // is asked.
-                if t->is_dependent() && decl_is_imported(d) {
+                if unwrap!(t)->is_dependent() && decl_is_imported(d) {
                     return self._unknown_facts()
                 }
 
                 return self.facts_of(d)->copy()
             } case TypeKind::FixedArrayType {
-                return self.facts_of_type(cast<FixedArrayType>(t)->element)
+                return self.facts_of_type(cast<FixedArrayType>(unwrap!(t))->element)
             } case TypeKind::VectorType {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
@@ -1041,8 +1041,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             // bits of an address: a record holding one is not trivial. A
             // raw `unsafe fn` is the address alone.
             case TypeKind::FunctionPointerType {
-                if cast<FunctionPointerType>(t)->is_unprototyped
-                    || cast<FunctionPointerType>(t)->is_raw {
+                if cast<FunctionPointerType>(unwrap!(t))->is_unprototyped
+                    || cast<FunctionPointerType>(unwrap!(t))->is_raw {
                     return out
                 }
 
@@ -1059,12 +1059,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             } case TypeKind::CXXRValueRefType {
                 return out
             } case TypeKind::NullableType {
-                var unsafe *inner = cast<NullableType>(t)->inner
-                if inner != &null && isa<PointerType>(canon_unqual(inner)) {
+                var *inner = cast<NullableType>(unwrap!(t))->inner
+                if inner != &null && isa_and_present<PointerType>(canon_unqual(inner)) {
                     return out
                 }
 
-                if t->is_dependent() || t->is_instantiation_dependent() {
+                if unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
                     return self._unknown_facts()
                 }
 
@@ -1081,11 +1081,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     out.why_not_relocatable = "a nullable value is relocatable only when the value is trivially copyable and trivially destroyed"
                 }
 
-                self._held_deprecated_copy(t, &out)
+                self._held_deprecated_copy(unwrap!(t), &out)
                 return out
             } default {
                 // A generic parameter, or a type built from one by value.
-                if t->is_dependent() || t->is_instantiation_dependent() {
+                if unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
                     return self._unknown_facts()
                 }
 
@@ -1100,23 +1100,23 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// destroy them, so each answers as its payload does; facts_of_type
     /// reads a nullable as trivial whatever it holds, and a part's
     /// moved-from payload would go undestroyed.
-    priv fn _destroyed_trivially(self, t_in: unsafe *Type) -> LifecycleTri {
+    priv fn _destroyed_trivially(self, t_in: *Type?) -> LifecycleTri {
         if t_in == &null {
             return LifecycleTri::Unknown
         }
 
-        var unsafe *t = canon_unqual(t_in)
-        if isa<FixedArrayType>(t) {
-            return self._destroyed_trivially(cast<FixedArrayType>(t)->element)
+        var *t? = canon_unqual(t_in)
+        if isa_and_present<FixedArrayType>(t) {
+            return self._destroyed_trivially(cast<FixedArrayType>(unwrap!(t))->element)
         }
 
-        if isa<NullableType>(t) {
-            var unsafe *inner = cast<NullableType>(t)->inner
-            if inner == &null || isa<PointerType>(canon_unqual(inner)) {
+        if isa_and_present<NullableType>(t) {
+            var *inner = cast<NullableType>(unwrap!(t))->inner
+            if inner == &null || isa_and_present<PointerType>(canon_unqual(inner)) {
                 return LifecycleTri::Yes
             }
 
-            if t->is_dependent() || t->is_instantiation_dependent() {
+            if unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
                 return LifecycleTri::Unknown
             }
 
@@ -1173,14 +1173,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// A dependent type, and a record inside a generic owner (a non-generic
     /// ADT nested in a generic class), are open legitimately and come back
     /// as they are.
-    pub fn facts_of_type_concrete(self, t: unsafe *Type, const caller: string) -> LifecycleFacts {
+    pub fn facts_of_type_concrete(self, t: *Type?, const caller: string) -> LifecycleFacts {
         var f = self.facts_of_type(t)
         if !lifecycle_open(unsafe &f) {
             return f
         }
 
         if t != &null {
-            var unsafe *c = canon_unqual(t)
+            var *c? = canon_unqual(t)
             if c != &null && (c->is_dependent() || c->is_instantiation_dependent()) {
                 return f
             }
@@ -1240,9 +1240,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The parts a library container or a nullable copies with itself: its
     /// own `@copy` when that is deprecated, else the first type argument
     /// (or the nullable's value) whose copy is.
-    priv fn _held_deprecated_copy(self, t: unsafe *Type, out: *LifecycleFacts) {
+    priv fn _held_deprecated_copy(self, t: *Type, out: *LifecycleFacts) {
         if t->kind == TypeKind::NullableType {
-            var unsafe *inner = cast<NullableType>(t)->inner
+            var *inner = cast<NullableType>(t)->inner
             if inner == &null || inner->is_dependent() || inner->is_instantiation_dependent() {
                 return
             }
@@ -1283,7 +1283,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         for var i: usize = 0; i < e->args.size(); ++i {
-            var unsafe *a = e->args[i]
+            var *a = e->args[i]
             if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
                 continue
             }
@@ -1567,11 +1567,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ == &null || fd->type_->canonical == &null {
+            if fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            var ff = self.facts_of_type(self._through(fd->type_->canonical))
+            var ff = self.facts_of_type(self._through(unwrap!(fd->type_)->canonical))
             if ff.in_progress {
                 continue
             }
@@ -1585,7 +1585,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 parts_destructive,
                 lifecycle_or(
                     self._destroyed_trivially(
-                        self._through(fd->type_->canonical),
+                        self._through(unwrap!(fd->type_)->canonical),
                     ),
                     ff.destructive,
                 ),
@@ -1760,7 +1760,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
                 // Unresolved: T reported it, and guessing here would only add
                 // a second error about a type nobody could name.
-                if fd->type_ == &null || fd->type_->canonical == &null {
+                if fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                     continue
                 }
 
@@ -1769,7 +1769,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // A field naming the pack of a pack-expanded variant is one
                 // field per element at an instance, so each element is
                 // folded: the pack substitutes as no single type.
-                var pes: [unsafe *Type]
+                var pes: [*Type]
                 if v->is_pack_expansion && self._pack_elems(fd, &pes) {
                     for var k: usize = 0; k < pes.size(); ++k {
                         var ef = self.facts_of_type(pes[k])
@@ -1783,7 +1783,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     continue
                 }
 
-                var pf = self.facts_of_type(self._through(fd->type_->canonical))
+                var pf = self.facts_of_type(self._through(unwrap!(fd->type_)->canonical))
                 self._absorb_payload(
                     f,
                     unsafe &pf,
@@ -1837,13 +1837,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The elements, in `out`, of the type pack payload field `fd` names
     /// bare (`error: E`) at the instance being computed; false outside an
     /// instance or for any other field.
-    priv fn _pack_elems(self, fd: *FieldDecl, out: *[unsafe *Type]) -> bool {
+    priv fn _pack_elems(self, fd: *FieldDecl, out: *[*Type]) -> bool {
         if self._sub == &null {
             return false
         }
 
-        var unsafe *g = dyn_cast<GenericParamType>(
-            canon_unqual(fd->type_->canonical),
+        var *g? = dyn_cast_if_present<GenericParamType>(
+            canon_unqual(unwrap!(fd->type_)->canonical),
         )
 
         if g == &null || !g->is_pack {
@@ -2041,7 +2041,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             // From the end of the written type (else the name) through the
             // initializer: `var f: f32 = 1.0` keeps `var f: f32`.
             var from = if (fd->type_ != &null
-                           && fd->type_->range.is_valid()) => (fd->type_->range.end)
+                           && unwrap!(fd->type_)->range.is_valid()) => (unwrap!(fd->type_)->range.end)
                        else => fd->name.range.end
             b.first(unwrap!(fd->init)->range)
             b.remove(
@@ -2131,11 +2131,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ == &null || fd->type_->canonical == &null {
+            if fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            var unsafe *ft = canon_unqual(fd->type_->canonical)
+            var *ft? = canon_unqual(unwrap!(fd->type_)->canonical)
             if sub != &null {
                 if self.facts_of_type(ft).relocatable == LifecycleTri::No {
                     continue
@@ -2265,16 +2265,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             // (TypeResolution synthesizes it), generic records included, and
             // canonicals are uniqued, so this is identity, not a structural
             // compare that `Box<i32>` inside `class <T> Box` could fool.
-            if p->type_ == &null || p->type_->canonical == &null {
+            if p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 continue
             }
 
-            if selfp->type_ == &null || selfp->type_->canonical == &null {
+            if selfp->type_ == &null || unwrap!(selfp->type_)->canonical == &null {
                 continue
             }
 
-            if canon_unqual(p->type_->canonical) != canon_unqual(
-                selfp->type_->canonical,
+            if canon_unqual(unwrap!(p->type_)->canonical) != canon_unqual(
+                unwrap!(selfp->type_)->canonical,
             ) {
                 continue
             }
@@ -2701,11 +2701,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ == &null || fd->type_->canonical == &null {
+            if fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            var ff = self.facts_of_type(fd->type_->canonical)
+            var ff = self.facts_of_type(unwrap!(fd->type_)->canonical)
             if ff.in_progress { // a cycle; TypeCycleCheck's.
                 continue
             }
@@ -2716,7 +2716,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
 
             var fname = self.sc->ctx->get_spelling(fd->name)
-            var tn    = self._tu.str(fd->type_->canonical)
+            var tn    = self._tu.str(unwrap!(fd->type_)->canonical)
             var b = self.sc->diag->report(
                 DiagID::SC129E,
                 x->range.start,
@@ -3033,17 +3033,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ == &null || fd->type_->canonical == &null {
+            if fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                 continue
             }
 
-            var pff = self.facts_of_type(fd->type_->canonical)
+            var pff = self.facts_of_type(unwrap!(fd->type_)->canonical)
             if self._untransferable(unsafe &pff, is_copy).size() > 0 { // the declaration's own SC129E.
                 return
             }
 
-            var unsafe *it = self._inst_type(sub, fd->type_->canonical)
-            var        ff  = self.facts_of_type(it)
+            var *it? = self._inst_type(sub, unwrap!(fd->type_)->canonical)
+            var ff   = self.facts_of_type(it)
             if ff.in_progress {
                 continue
             }
@@ -3070,32 +3070,32 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     /// `t` (a canonical) under `sub`, or `t` where it does not go through.
-    priv fn _inst_type(self, sub: *Substitution, t: unsafe *Type) -> unsafe *Type {
+    priv fn _inst_type(self, sub: *Substitution, t: *Type?) -> *Type? {
         if t == &null {
             return t
         }
 
-        var unsafe *c = canon_unqual(t)
-        if !c->is_dependent() && !c->is_instantiation_dependent() {
+        var *c? = canon_unqual(t)
+        if !unwrap!(c)->is_dependent() && !unwrap!(c)->is_instantiation_dependent() {
             return c
         }
 
-        var unsafe *s = sub->substitute(c)
+        var *s? = sub->substitute(c)
         return if (s != &null) => (canon_unqual(s)) else => c
     }
 
     /// The record a base edge names under `sub`: an instance's own base.
-    priv fn _inst_base(self, sub: *Substitution, t: unsafe *Type) -> *Decl? {
+    priv fn _inst_base(self, sub: *Substitution, t: *Type?) -> *Decl? {
         if t == &null || t->canonical == &null {
             return &null
         }
 
-        var unsafe *c = self._inst_type(sub, t->canonical)
-        if !isa<RecordType>(c) {
+        var *c? = self._inst_type(sub, t->canonical)
+        if !isa_and_present<RecordType>(c) {
             return &null
         }
 
-        return cast<RecordType>(c)->decl
+        return cast<RecordType>(unwrap!(c))->decl
     }
 
     /// # the derived `op =`
@@ -3152,16 +3152,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if selfp->type_ == &null || selfp->type_->canonical == &null {
+            if selfp->type_ == &null || unwrap!(selfp->type_)->canonical == &null {
                 continue
             }
 
-            if other->type_ == &null || other->type_->canonical == &null {
+            if other->type_ == &null || unwrap!(other->type_)->canonical == &null {
                 continue
             }
 
-            if canon_unqual(other->type_->canonical) != canon_unqual(
-                selfp->type_->canonical,
+            if canon_unqual(unwrap!(other->type_)->canonical) != canon_unqual(
+                unwrap!(selfp->type_)->canonical,
             ) {
                 continue
             }
@@ -3191,7 +3191,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ != &null && self._type_holds_address(fd->type_->canonical, depth) {
+            if fd->type_ != &null && self._type_holds_address(unwrap!(fd->type_)->canonical, depth) {
                 return true
             }
         }
@@ -3210,12 +3210,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     /// _holds_address for one by-value part of type `t_in`.
-    priv fn _type_holds_address(self, t_in: unsafe *Type, depth: u32) -> bool {
+    priv fn _type_holds_address(self, t_in: *Type?, depth: u32) -> bool {
         if t_in == &null || depth > 16 {
             return false
         }
 
-        var unsafe *t = canon_unqual(self._through(t_in))
+        var *t? = canon_unqual(self._through(t_in))
         if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
             return false
         }
@@ -3453,8 +3453,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return true
         }
 
-        var unsafe *c   = canon_unqual(n->lhs->type_)
-        var        *rd? = self._tu.record_decl(c)
+        var *c?  = canon_unqual(n->lhs->type_)
+        var *rd? = self._tu.record_decl(c)
         if rd == &null {
             return true
         }
@@ -3583,7 +3583,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     continue
                 }
 
-                if be->base->canonical->is_dependent() {
+                if unwrap!(be->base->canonical)->is_dependent() {
                     continue
                 }
 
@@ -3607,14 +3607,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             if fd == &null
                 || fd->is_static()
                 || fd->type_ == &null
-                || fd->type_->canonical == &null
-                || fd->type_->canonical->is_dependent() {
+                || unwrap!(fd->type_)->canonical == &null
+                || unwrap!(unwrap!(fd->type_)->canonical)->is_dependent() {
                 continue
             }
 
             var none: *FieldDecl? = null
             var *r? = self._mutable_source_copy(
-                self._tu.record_decl(canon_unqual(fd->type_->canonical)),
+                self._tu.record_decl(canon_unqual(unwrap!(fd->type_)->canonical)),
                 unsafe &none,
                 owner,
                 depth + 1,
@@ -3704,28 +3704,28 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The record decl a base edge names, or null (unresolved, dependent).
     /// Read through the instance being computed, if any (_through): an
     /// instance's `derives Base<T>` is its own `Base<i32>`.
-    priv fn _base_decl(self, t: unsafe *Type) -> *Decl? {
+    priv fn _base_decl(self, t: *Type?) -> *Decl? {
         if t == &null || t->canonical == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(self._through(canon_unqual(t->canonical)))
-        if !isa<RecordType>(c) {
+        var *c? = canon_unqual(self._through(canon_unqual(t->canonical)))
+        if !isa_and_present<RecordType>(c) {
             return &null
         }
 
-        return cast<RecordType>(c)->decl
+        return cast<RecordType>(unwrap!(c))->decl
     }
 
     /// A base edge _base_decl has no decl for because it names a generic
     /// parameter (`derives T`), as opposed to one T could not resolve.
-    priv fn _dependent_base(self, t: unsafe *Type) -> bool {
+    priv fn _dependent_base(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(self._through(canon_unqual(t->canonical)))
-        return c->is_dependent() || c->is_instantiation_dependent()
+        var *c? = canon_unqual(self._through(canon_unqual(t->canonical)))
+        return unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent()
     }
 }
 
@@ -3745,7 +3745,7 @@ pub fn lifecycle_of(sc: *SemaContext?) -> unsafe *ClassLifecycle {
 /// binds such an lvalue as an xvalue and MoveCheck counts the move, both
 /// from this one answer. A category that hangs on a generic parameter is
 /// not MOVE here; the instance decides.
-pub fn moves_on_pass(sc: *SemaContext, t: unsafe *Type) -> bool {
+pub fn moves_on_pass(sc: *SemaContext, t: *Type?) -> bool {
     if t == &null {
         return false
     }
@@ -3774,13 +3774,13 @@ pub fn moves_on_pass(sc: *SemaContext, t: unsafe *Type) -> bool {
 ///
 /// A plain `for` or `case` binder of such a type borrows its element
 /// read-only rather than copying it (control-flow.mdx, Loop binders).
-pub fn cannot_copy(sc: *SemaContext, t: unsafe *Type) -> bool {
+pub fn cannot_copy(sc: *SemaContext, t: *Type?) -> bool {
     if t == &null {
         return false
     }
 
-    var        tu = TypeUtil(sc)
-    var unsafe *c = tu.as_value(t)
+    var tu  = TypeUtil(sc)
+    var *c? = tu.as_value(t)
     if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
         return false
     }
@@ -3800,6 +3800,6 @@ pub fn cannot_copy(sc: *SemaContext, t: unsafe *Type) -> bool {
 /// `t` hangs on a generic parameter, so whether a plain binder of it copies
 /// or borrows is each instance's: it borrows where the instance cannot copy
 /// the value.
-pub fn binder_mode_by_instance(t: unsafe *Type) -> bool {
+pub fn binder_mode_by_instance(t: *Type?) -> bool {
     return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
 }

@@ -80,6 +80,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::PrimaryExpressions::{
@@ -284,7 +285,7 @@ pub fn incr_decl_key_name(ctx: *ASTContext, d: *Decl) -> string {
 priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
     if isa<Declarations::ExtensionDecl>(d) {
         var *e = cast<Declarations::ExtensionDecl>(d)
-        var t = if (e->target != &null) => (incr_range_text(ctx, e->target->range)) else => ""
+        var t = if (e->target != &null) => (incr_range_text(ctx, unwrap!(e->target)->range)) else => ""
         return "ext:" + t
     }
 
@@ -331,12 +332,12 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
         } else if p->type_ == &null {
             s += "_"
         } else {
-            var t = incr_range_text(ctx, p->type_->range)
+            var t = incr_range_text(ctx, unwrap!(p->type_)->range)
             // A pointer type's range starts at its `*`: the `unsafe` before
             // it is the one written token the text misses, and `f(p: *T)`
             // and `f(p: unsafe *T)` are two overloads.
-            if isa<Types::PointerType>(p->type_)
-                && cast<Types::PointerType>(p->type_)->is_unsafe
+            if isa_and_present<Types::PointerType>(p->type_)
+                && cast<Types::PointerType>(unwrap!(p->type_))->is_unsafe
                 && !has_at(t, 0, "unsafe") {
                 t = "unsafe " + t
             }
@@ -353,7 +354,7 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
     // A conversion operator is overloaded on its RESULT: `op as` to i32 and
     // to string take the same parameters.
     if f->is_operator && f->return_type != &null && sema_dump_decl_name(ctx, d) == "op as" {
-        s += "->" + incr_range_text(ctx, f->return_type->range)
+        s += "->" + incr_range_text(ctx, unwrap!(f->return_type)->range)
     }
 
     return s
@@ -434,19 +435,19 @@ pub fn incr_scope_id(dc: *DeclContext?, psym: *PreprocessorSymbolTable?) -> stri
 /// first, in the order they appear: a record, then its arguments, then the
 /// type it is nested in. A type's structural string, a layout row and a
 /// retraction all read records in this order.
-pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: *[*Decl]) {
+pub fn incr_type_records(c_in: *Type?, depth: u32, out: *[*Decl]) {
     if c_in == &null || depth > 24 {
         return
     }
 
-    var unsafe *c = c_in
+    var *c? = c_in
     if c->canonical != &null {
         c = c->canonical
     }
 
-    match c->kind {
+    match unwrap!(c)->kind {
         case TypeKind::RecordType {
-            var unsafe *r = cast<RecordType>(c)
+            var *r = cast<RecordType>(unwrap!(c))
             if r->decl != &null {
                 out->push(unwrap!(r->decl))
             }
@@ -457,58 +458,58 @@ pub fn incr_type_records(c_in: unsafe *Type, depth: u32, out: *[*Decl]) {
 
             incr_type_records(r->outer, depth + 1, out)
         } case TypeKind::QualifiedType {
-            incr_type_records(cast<QualifiedType>(c)->inner, depth + 1, out)
+            incr_type_records(cast<QualifiedType>(unwrap!(c))->inner, depth + 1, out)
         } case TypeKind::PointerType {
             incr_type_records(
-                cast<Types::PointerType>(c)->pointee,
+                cast<Types::PointerType>(unwrap!(c))->pointee,
                 depth + 1,
                 out,
             )
         } case TypeKind::NullableType {
             incr_type_records(
-                cast<Types::NullableType>(c)->inner,
+                cast<Types::NullableType>(unwrap!(c))->inner,
                 depth + 1,
                 out,
             )
         } case TypeKind::FixedArrayType {
             incr_type_records(
-                cast<Types::FixedArrayType>(c)->element,
+                cast<Types::FixedArrayType>(unwrap!(c))->element,
                 depth + 1,
                 out,
             )
         } case TypeKind::VectorType {
             incr_type_records(
-                cast<Types::VectorType>(c)->element,
+                cast<Types::VectorType>(unwrap!(c))->element,
                 depth + 1,
                 out,
             )
         } case TypeKind::SetType {
-            incr_type_records(cast<Types::SetType>(c)->element, depth + 1, out)
+            incr_type_records(cast<Types::SetType>(unwrap!(c))->element, depth + 1, out)
         } case TypeKind::MapType {
-            var unsafe *m = cast<Types::MapType>(c)
+            var *m = cast<Types::MapType>(unwrap!(c))
             incr_type_records(m->key, depth + 1, out)
             incr_type_records(m->value, depth + 1, out)
         } case TypeKind::CXXLValueRefType {
             incr_type_records(
-                cast<Types::CXXLValueRefType>(c)->referee,
+                cast<Types::CXXLValueRefType>(unwrap!(c))->referee,
                 depth + 1,
                 out,
             )
         } case TypeKind::CXXRValueRefType {
             incr_type_records(
-                cast<Types::CXXRValueRefType>(c)->referee,
+                cast<Types::CXXRValueRefType>(unwrap!(c))->referee,
                 depth + 1,
                 out,
             )
         } case TypeKind::FunctionPointerType {
-            var unsafe *f = cast<Types::FunctionPointerType>(c)
+            var *f = cast<Types::FunctionPointerType>(unwrap!(c))
             for var i: usize = 0; i < f->params.size(); ++i {
                 incr_type_records(f->params[i], depth + 1, out)
             }
 
             incr_type_records(f->return_type, depth + 1, out)
         } case TypeKind::AssocType {
-            var unsafe *a = cast<AssocType>(c)
+            var *a = cast<AssocType>(unwrap!(c))
             incr_type_records(a->base, depth + 1, out)
             for var i: usize = 0; i < a->args.size(); ++i {
                 incr_type_records(a->args[i], depth + 1, out)
@@ -702,12 +703,12 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// two records of one name in two modules two strings. Canonical, so an
     /// alias is its target and a change of the target moves every hash that
     /// reads the alias.
-    priv fn _tstr(self, t: unsafe *Type) -> string {
+    priv fn _tstr(self, t: *Type?) -> string {
         if t == &null {
             return "<none>"
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -728,7 +729,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return s
     }
 
-    priv fn _canon(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _canon(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -833,9 +834,9 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     priv fn _extension_in(self, d: *Decl) {
         if isa<Declarations::ExtensionDecl>(d) {
-            var        *e  = cast<Declarations::ExtensionDecl>(d)
-            var        ext = "type:?"
-            var unsafe *c  = self._canon(e->target)
+            var *e  = cast<Declarations::ExtensionDecl>(d)
+            var ext = "type:?"
+            var *c? = self._canon(e->target)
             if c != &null {
                 if isa<QualifiedType>(c) {
                     c = self._canon(cast<QualifiedType>(c)->inner)
@@ -1159,7 +1160,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// A value of a type is a read of the type's layout: its size, whether
     /// it copies, what initializes it, which variants a match must cover.
-    priv fn _note_type(self, t: unsafe *Type) {
+    priv fn _note_type(self, t: *Type?) {
         if t == &null {
             return
         }
@@ -1195,7 +1196,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
     }
 
-    fn visit_type(self, n: unsafe *Type) -> bool {
+    fn visit_type(self, n: *Type) -> bool {
         self._note_type(n)
         return true
     }

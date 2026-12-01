@@ -170,11 +170,11 @@ pub enum OccKind derives u8 {
 }
 
 pub struct DOcc {
-    pub var parent: i32          = -1
-    pub var kind:   OccKind      = OccKind::Root
-    pub var index:  u32          = 0
-    pub var field:  *FieldDecl?  = null
-    pub var type_:  unsafe *Type = &null ///< the values at this path; from a pattern when one is typed.
+    pub var parent: i32         = -1
+    pub var kind:   OccKind     = OccKind::Root
+    pub var index:  u32         = 0
+    pub var field:  *FieldDecl? = null
+    pub var type_:  *Type?      = null ///< the values at this path; from a pattern when one is typed.
 }
 
 pub enum DKind derives u8 {
@@ -403,9 +403,9 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                     // constant; any other constructor head stays unresolved
                     // with nothing reported, and a match with no tree is an
                     // EmitIR ICE. Say so here instead.
-                    var unsafe *bp = mc->patterns[j]
-                    var unsafe *su = canon_unqual(scrutinee->type_)
-                    if !bp->is_error() && !bp->is_poisoned() && su->is_dependent() {
+                    var unsafe *bp  = mc->patterns[j]
+                    var        *su? = canon_unqual(scrutinee->type_)
+                    if !bp->is_error() && !bp->is_poisoned() && unwrap!(su)->is_dependent() {
                         self._unsupported(
                             bp,
                             "this pattern on a value whose type depends on a generic parameter",
@@ -420,8 +420,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         var rows = self._rows(cases, match_first_row(null_arm))
         // A proven scrutinee (ControlTyping::match_proven_column) is
         // already typed `T`.
-        var unsafe *root_ty = scrutinee->type_
-        var unsafe *inner = self._tu.nullable_inner(self._tu.as_value(root_ty))
+        var *root_ty? = scrutinee->type_
+        var *inner?   = self._tu.nullable_inner(self._tu.as_value(root_ty))
         if null_arm && inner != &null {
             root_ty = inner
         }
@@ -545,7 +545,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// ## occurrences
 
-    priv fn _root(self, t: unsafe *Type) -> u32 {
+    priv fn _root(self, t: *Type?) -> u32 {
         var o = DOcc{}
         o.kind  = OccKind::Root
         o.type_ = t
@@ -559,7 +559,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                  kind:   OccKind,
                  index:  u32,
                  field:  *FieldDecl,
-                 t:      unsafe *Type) -> u32 {
+                 t:      *Type?) -> u32 {
         for var i: usize = 0; i < self._occs.size(); ++i {
             var unsafe *o = unsafe &self._occs[i]
             if o->parent == (parent as i32)
@@ -587,8 +587,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return
         }
 
-        var unsafe *cur = self._occs[occ as usize].type_
-        if cur == &null || canon_unqual(cur) != &null && canon_unqual(cur)->is_dependent() {
+        var *cur? = self._occs[occ as usize].type_
+        if cur == &null || canon_unqual(cur) != &null && unwrap!(canon_unqual(cur))->is_dependent() {
             self._occs[occ as usize].type_ = p->type_
         }
     }
@@ -602,7 +602,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 // A tuple's field is declared `Ti`; the element is the
                 // instance's argument i, so a wildcard column still has a
                 // concrete domain to classify.
-                var unsafe *ot = self._occs[occ as usize].type_
+                var *ot? = self._occs[occ as usize].type_
                 var te = self._tu.tuple_elems(
                     canon_unqual(self._tu.as_value(ot)),
                 )
@@ -612,7 +612,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 )
 
                 for var i: usize = 0; i < fs.size() && i < (c.arity as usize); ++i {
-                    var unsafe *ft = self._canon(fs[i]->type_)
+                    var *ft? = self._canon(fs[i]->type_)
                     if is_tup && i < te.size() {
                         ft = te[i]
                     }
@@ -625,8 +625,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 // that element's type, which is the occurrence's.
                 var k = adt_expansion_at(unwrap!(d.en), c.index as usize)
                 for var i: usize = 0; i < unwrap!(v)->payload.size() && i < (c.arity as usize); ++i {
-                    var        *f  = unwrap!(v)->payload[i]
-                    var unsafe *ft = self._canon(f->type_)
+                    var *f   = unwrap!(v)->payload[i]
+                    var *ft? = self._canon(f->type_)
                     if k >= 0 {
                         ft = VariadicEnum(self._ps.sc).field_at(
                             d.ty,
@@ -647,7 +647,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// A field's WRITTEN type is a syntax node; an occurrence carries the
     /// canonical, which is what PatternSpace::domain_of classifies.
-    priv fn _canon(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _canon(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -1529,7 +1529,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// them has no rendering (string `==` is a user operator, lowered before
     /// MatchLowering runs): SC116E.
     priv fn _is_string_column(self, const rows: [CRow], occ: u32) -> bool {
-        var unsafe *t = self._occs[occ as usize].type_
+        var *t? = self._occs[occ as usize].type_
         if t == &null || !self._tu.is_string(t) {
             return false
         }
@@ -1702,7 +1702,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return
         }
 
-        var unsafe *u = canon_unqual(self._tu.as_value(h->type_))
+        var *u? = canon_unqual(self._tu.as_value(h->type_))
         if u == &null || !isa<RecordType>(u) {
             return
         }
@@ -1847,7 +1847,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         }
 
         if c.kind == CtorKind::Opaque {
-            var unsafe *t = self._occs[occ as usize].type_
+            var *t? = self._occs[occ as usize].type_
             if t != &null && self._tu.is_string(t) {
                 var b: [u8]
                 if !pattern_string_bytes(self.sc, p, unsafe &b) {

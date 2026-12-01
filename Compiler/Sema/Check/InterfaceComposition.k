@@ -67,6 +67,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EvalBlockDecl,
@@ -306,10 +307,10 @@ pub class InterfaceComposition {
         }
 
         var unsafe *edge = id->derives_list.get(i)
-        var unsafe *t = if (edge->base != &null && edge->base->canonical != &null) => (canon_unqual(
-                            edge->base->canonical,
-                        ))
-                        else => &null
+        var *t? = if (edge->base != &null && edge->base->canonical != &null) => (canon_unqual(
+                      edge->base->canonical,
+                  ))
+                  else => &null
         if t == &null { // TypeResolution reported it.
             return false
         }
@@ -333,8 +334,8 @@ pub class InterfaceComposition {
 
         for var k: usize = 0; k < jd->requirements.size(); ++k {
             var rq = *jd->requirements.get(k)
-            rq.source = self._through(rq.source, t)
-            rq.leaf   = (i as u32)
+            rq.source = unwrap!(self._through(rq.source, t))
+            rq.leaf = (i as u32)
             out.push(rq)
         }
 
@@ -410,8 +411,8 @@ pub class InterfaceComposition {
                          a:  unsafe *Requirement,
                          b:  unsafe *Requirement,
                          at: SourceRange) -> bool {
-        var unsafe *da = self._canon(a->default_ty)
-        var unsafe *db = self._canon(b->default_ty)
+        var *da? = self._canon(a->default_ty)
+        var *db? = self._canon(b->default_ty)
         if da != &null && db != &null && da != db {
             var nm = self._name(a->decl)
             var d = self.sc->diag->report(
@@ -529,7 +530,7 @@ pub class InterfaceComposition {
 
     /// `id`'s own members, each its own requirement.
     priv fn _own(self, id: *InterfaceDecl, out: *[Requirement]) {
-        var unsafe *me = self._self_instance(id)
+        var *me? = self._self_instance(id)
         for var i: usize = 0; i < id->methods.size(); ++i {
             var *m = id->methods[i]
             if m == &null || m->is_poisoned() {
@@ -550,14 +551,10 @@ pub class InterfaceComposition {
         }
     }
 
-    priv fn _req(self,
-                 d:      *Decl,
-                 source: unsafe *Type,
-                 bounds: *Expr?,
-                 dflt:   unsafe *Type) -> Requirement {
+    priv fn _req(self, d: *Decl, source: *Type?, bounds: *Expr?, dflt: *Type?) -> Requirement {
         var r = Requirement{}
-        r.decl       = d
-        r.source     = source
+        r.decl = d
+        r.source     = unwrap!(source)
         r.leaf       = u32::MAX
         r.bounds     = bounds
         r.default_ty = dflt
@@ -767,9 +764,9 @@ pub class InterfaceComposition {
     priv fn _norm(self,
                   id:    *InterfaceDecl,
                   r:     unsafe *Requirement,
-                  t:     unsafe *Type,
-                  other: *FunctionDecl?) -> unsafe *Type {
-        var unsafe *c = self._canon(t)
+                  t:     *Type?,
+                  other: *FunctionDecl?) -> *Type? {
+        var *c? = self._canon(t)
         if c == &null {
             return &null
         }
@@ -795,7 +792,7 @@ pub class InterfaceComposition {
                 }
             }
 
-            var unsafe *s = d.substitute(c)
+            var *s? = d.substitute(c)
             if s != &null {
                 c = s
             }
@@ -806,7 +803,7 @@ pub class InterfaceComposition {
             return canon_unqual(c)
         }
 
-        var empty: [unsafe *Type]
+        var empty: [*Type]
         return canon_unqual(
             d.replace_self(
                 c,
@@ -967,10 +964,7 @@ pub class InterfaceComposition {
 
     /// `t` as the source interface's arguments make it, its bare `Self`
     /// spelled `Self`.
-    priv fn _type_text(self,
-                       id: *InterfaceDecl,
-                       r:  unsafe *Requirement,
-                       t:  unsafe *Type) -> string {
+    priv fn _type_text(self, id: *InterfaceDecl, r: unsafe *Requirement, t: *Type?) -> string {
         if t == &null {
             return "void"
         }
@@ -980,11 +974,11 @@ pub class InterfaceComposition {
             return self._written(r, t)
         }
 
-        var unsafe *c = self._canon(t)
-        if c->is_dependent() {
+        var *c? = self._canon(t)
+        if unwrap!(c)->is_dependent() {
             var d = Deduction(self.sc, &null)
             d.bind_from_record(r->source)
-            var unsafe *s = d.substitute(c)
+            var *s? = d.substitute(c)
             if s != &null {
                 c = canon_unqual(s)
             }
@@ -992,10 +986,10 @@ pub class InterfaceComposition {
 
         var k: *InterfaceDecl? = self._iface_of(r->source)
         if k != &null
-            && isa<RecordType>(c)
-            && cast<RecordType>(c)->args.size() == 0
+            && isa_and_present<RecordType>(c)
+            && cast<RecordType>(unwrap!(c))->args.size() == 0
             && NameLookup::representative(
-                self.tu.pattern_of(cast<RecordType>(c)->decl),
+                self.tu.pattern_of(cast<RecordType>(unwrap!(c))->decl),
             ) == unwrap!(k) {
             return "Self"
         }
@@ -1004,8 +998,8 @@ pub class InterfaceComposition {
     }
 
     /// A written type with no canonical, spelled from its path segments.
-    priv fn _written(self, r: unsafe *Requirement, t: unsafe *Type) -> string {
-        var unsafe *ct = dyn_cast<ChainType>(t)
+    priv fn _written(self, r: unsafe *Requirement, t: *Type) -> string {
+        var *ct? = dyn_cast<ChainType>(t)
         if ct == &null {
             return "<type>"
         }
@@ -1046,23 +1040,23 @@ pub class InterfaceComposition {
 
     /// Requirement source `src` (canonical in its interface's parameters)
     /// as reached through leaf type `leaf`: those parameters bound by the leaf's arguments.
-    priv fn _through(self, src: unsafe *Type, leaf: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = self._canon(src)
+    priv fn _through(self, src: *Type, leaf: *Type) -> *Type? {
+        var *c? = self._canon(src)
         if c == &null || !c->is_dependent() {
             return c
         }
 
         var d = Deduction(self.sc, &null)
         d.bind_from_record(leaf)
-        var unsafe *s = d.substitute(c)
+        var *s? = d.substitute(c)
         return if (s != &null) => (canon_unqual(s)) else => c
     }
 
     /// `id`'s own instance: record(id) at its own parameters.
-    priv fn _self_instance(self, id: *InterfaceDecl) -> unsafe *Type {
+    priv fn _self_instance(self, id: *InterfaceDecl) -> *Type? {
         var *rep? = NameLookup::representative(unsafe (id as *Decl))
 
-        var args: [unsafe *Type]
+        var args: [*Type]
         for var i: usize = 0; i < id->generic_params.size(); ++i {
             var *gp = id->generic_params[i]
             if gp == &null {
@@ -1070,15 +1064,15 @@ pub class InterfaceComposition {
             }
 
             args.push(
-                self.sc->types->generic_param(rep, gp->index, gp->is_pack),
+                unwrap!(self.sc->types->generic_param(rep, gp->index, gp->is_pack)),
             )
         }
 
         return self.sc->types->record(rep, unsafe &args)
     }
 
-    priv fn _iface_of(self, t: unsafe *Type) -> *InterfaceDecl? {
-        var unsafe *c = self._canon(t)
+    priv fn _iface_of(self, t: *Type) -> *InterfaceDecl? {
+        var *c? = self._canon(t)
         if c == &null || !isa<RecordType>(c) {
             return &null
         }
@@ -1090,12 +1084,12 @@ pub class InterfaceComposition {
         return dyn_cast_if_present<InterfaceDecl>(d)
     }
 
-    priv fn _canon(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _canon(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }

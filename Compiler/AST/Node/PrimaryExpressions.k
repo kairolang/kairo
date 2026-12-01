@@ -89,7 +89,7 @@ pub class NamedIdentExpr derives Expr {
     /// is typed `T` and this holds the `T?` it was. Null for every other
     /// use. One writer: X (NullnessFlow::read_value); one reader that acts
     /// on it, NarrowedAccessLowering, which makes the use `x.__value()`.
-    pub var narrowed_from: unsafe *Type = &null
+    pub var narrowed_from: *Type? = null
 
     /// This use names a variable an enclosing closure captures by pointer
     /// (`|*x|`, `|*|`), so it is typed as that pointer (ExprTyper::
@@ -232,7 +232,7 @@ pub class ChainExpr derives Expr {
         pub var pack_index: i32 = -1
 
         /// resolved type of this step's result. set by sema, null before.
-        pub var resolved_type: unsafe *Type
+        pub var resolved_type: *Type?
 
         /// resolved declaration this step refers to. set by sema, null before.
         pub var resolved_decl: *Decl?
@@ -246,7 +246,7 @@ pub class ChainExpr derives Expr {
         /// step is a narrowed read (Compiler/Spec/Nullables.md#narrowed-reads, as on NamedIdentExpr):
         /// `resolved_type` is then the `T`, and NarrowedAccessLowering
         /// splits the chain after this step around a `__value()` call.
-        pub var narrowed_from: unsafe *Type = &null
+        pub var narrowed_from: *Type? = null
 
         /// The record a `::` step's member is named THROUGH, when that
         /// record is a generic one's instance (`Box<i32>::count`,
@@ -257,15 +257,15 @@ pub class ChainExpr derives Expr {
         /// arguments. The value-chain counterpart of CallExpr::qualifier.
         /// One writer: X (MemberTyping); EmitIR spells the step through it
         /// and EmitPlan admits it Complete.
-        pub var through: unsafe *Type = &null
+        pub var through: *Type? = null
 
         /// A `::` step naming a STATIC requirement through a bounded head
         /// (`A::make` as a value, A impl I): the declaring interface's
         /// canonical instance and Self, as CallExpr::witness_iface /
         /// witness_self are for a call. The requirement is no C++ function;
         /// EmitIR spells the witness's member. One writer: ExtensionLowering.
-        pub var witness_iface: unsafe *Type = &null
-        pub var witness_self:  unsafe *Type = &null
+        pub var witness_iface: *Type? = null
+        pub var witness_self:  *Type? = null
 
         /// The step names a member the receiver's type does not have: it
         /// is a member of the type one of the receiver's `@implicit op as`
@@ -277,8 +277,8 @@ pub class ChainExpr derives Expr {
         /// `hop_conv` with a `hop_type` is a fixed array's member found on
         /// its slice view, `hop_type` (TypeUtil::array_view): the view is
         /// written around the receiver instead of a conversion.
-        pub var hop_conv: *Decl?       = null
-        pub var hop_type: unsafe *Type = &null
+        pub var hop_conv: *Decl? = null
+        pub var hop_type: *Type? = null
 
         pub fn is_operator(self) -> bool {
             return self.target == StepTarget::Operator
@@ -955,7 +955,7 @@ pub struct FormatHole {
     pub var spec:    u64 ///< packed; 0 = defaults (fmt_pack_spec).
     pub var put:     *Decl? ///< FmtBuf::put_<kind>, bound by X.
     pub var conv:    *Decl? ///< the `repr` / `op as -> string` applied first, or null.
-    pub var cast_to: unsafe *Type ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
+    pub var cast_to: *Type? ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
     pub var by_addr: bool ///< Ptr with no pointer: the value's ADDRESS is printed.
     /// `put` is the VALUE's method, called `v.put(&buf, spec)`: f256 / f512,
     /// whose classes format themselves (F256::fmt_put_), so FmtBuf never
@@ -1014,7 +1014,7 @@ pub class StringLiteralExpr derives Expr {
     /// at a `const char *` / `*const u8` parameter or its C `...` tail.
     /// StringLowering then passes the static bytes themselves, and no
     /// `string` is made. The node stays typed `string` until then.
-    pub var c_string: unsafe *Type = &null
+    pub var c_string: *Type? = null
     /// The imported C++ `operator""_x` a suffixed literal (`"hi"_x`) calls:
     /// written by LiteralTyping, read by StringLowering, which makes the
     /// literal that call. Null for a plain literal.

@@ -281,12 +281,12 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     }
 
     /// The records `t` holds by value: laid out wherever a value of it is.
-    fn rec_type(self, t: unsafe *Type, r: SourceRange) {
+    fn rec_type(self, t: *Type?, r: SourceRange) {
         if t == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -296,7 +296,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 
         match c->kind {
             case TypeKind::RecordType {
-                var unsafe *rt = cast<RecordType>(c)
+                var *rt = cast<RecordType>(c)
                 // An instance at dependent arguments names no one record:
                 // which it is, and so whether it closes a cycle, is per
                 // instance (_check_record).
@@ -321,8 +321,8 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     /// The eval items computed value `t` names (Compiler/Spec/Eval.md#value-nodes): an eval
     /// fn or an eval class's constructor it calls, an eval constant it
     /// reads. A class it constructs is needed complete.
-    fn values(self, t: unsafe *Type, r: SourceRange) {
-        var unsafe *v = dyn_cast<TypeExpr>(t)
+    fn values(self, t: *Type?, r: SourceRange) {
+        var *v? = dyn_cast_if_present<TypeExpr>(t)
         if v == &null || !v->is_value || v->is_exact() {
             return
         }
@@ -429,7 +429,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
         return true
     }
 
-    fn visit_type(self, t: unsafe *Type) -> bool {
+    fn visit_type(self, t: *Type) -> bool {
         if t != &null && t->canonical != &null {
             self.values(t->canonical, t->range)
         }
@@ -560,11 +560,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// class, a C++20 class-type parameter, when it is structural (7e), or a
     /// plain enum. Anything else (`bool`, a float) is not built.
     fn visit_generic_param_decl(self, n: *Declarations::GenericParamDecl) -> bool {
-        if !n->is_const_param || n->value_type == &null || n->value_type->canonical == &null {
+        if !n->is_const_param || n->value_type == &null || unwrap!(n->value_type)->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(n->value_type->canonical)
+        var *c? = canon_unqual(unwrap!(n->value_type)->canonical)
         if self.tu.is_integer(c) {
             return true
         }
@@ -588,11 +588,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var b = self.sc->diag->report(
             DiagID::SC116E,
-            n->value_type->range.start,
+            unwrap!(n->value_type)->range.start,
             f"a generic value parameter of type '{self.tu.str(c)}' is not yet supported; only an integer type or an eval class is",
         )
 
-        b.first(n->value_type->range)
+        b.first(unwrap!(n->value_type)->range)
         b.emit()
         return true
     }
@@ -614,11 +614,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var tn = self.tu.decl_name(rd)
         var b = self.sc->diag->report(
             DiagID::SC183E,
-            n->value_type->range.start,
+            unwrap!(n->value_type)->range.start,
             f"'{tn}' cannot be the type of a generic value parameter: {why}",
         )
 
-        b.first(n->value_type->range)
+        b.first(unwrap!(n->value_type)->range)
         if at != &null {
             b.note(DiagCode(DiagID::SC183N), unwrap!(at)->range.start, declared_here())->child_first(
                 unwrap!(at)->range,
@@ -702,12 +702,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 return
             }
 
-            if f->type_ == &null || f->type_->canonical == &null {
+            if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                 continue
             }
 
-            var unsafe *ft = canon_unqual(f->type_->canonical)
-            var unsafe *pt = dyn_cast<PointerType>(ft)
+            var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
+            var *pt? = dyn_cast_if_present<PointerType>(ft)
             if pt != &null && (canon_quals(pt->pointee) & QUAL_CONST) == 0 {
                 *why = f"its field '{fnm}' points to mutable memory"
                 *at  = f
@@ -729,9 +729,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// An `eval` binding's initializer is an eval context, and its value is
     /// a constant object: its type has no user-written destructor.
     fn traverse_variable_decl(self, n: *Declarations::VariableDecl) -> *Declarations::VariableDecl {
-        if n->is_eval() && n->type_ != &null && n->type_->canonical != &null {
+        if n->is_eval() && n->type_ != &null && unwrap!(n->type_)->canonical != &null {
             var *dt? = self._user_dtor(
-                self.tu.record_decl(canon_unqual(n->type_->canonical)),
+                self.tu.record_decl(canon_unqual(unwrap!(n->type_)->canonical)),
             )
 
             if dt != &null {
@@ -739,7 +739,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 var b = self.sc->diag->report(
                     DiagID::SC184E,
                     n->name.range.start,
-                    f"'{nm}' is an 'eval' constant of type '{self.tu.str(n->type_->canonical)}', whose destructor is not trivial; a compile-time object is never destroyed",
+                    f"'{nm}' is an 'eval' constant of type '{self.tu.str(unwrap!(n->type_)->canonical)}', whose destructor is not trivial; a compile-time object is never destroyed",
                 )
 
                 b.first(n->name.range)
@@ -759,13 +759,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // the compile-time form today.
         if n->is_eval()
             && n->type_ != &null
-            && n->type_->canonical != &null
-            && self.tu.is_slice(n->type_->canonical) {
+            && unwrap!(n->type_)->canonical != &null
+            && self.tu.is_slice(unwrap!(n->type_)->canonical) {
             var nm = self.sc->ctx->get_spelling(n->name)
             var b = self.sc->diag->report(
                 DiagID::SC116E,
                 n->name.range.start,
-                f"an 'eval' constant of slice type '{self.tu.str(n->type_->canonical)}' is not yet supported: a slice has no compile-time form; declare '{nm}' as a fixed array",
+                f"an 'eval' constant of slice type '{self.tu.str(unwrap!(n->type_)->canonical)}' is not yet supported: a slice has no compile-time form; declare '{nm}' as a fixed array",
             )
 
             b.first(n->name.range)
@@ -953,21 +953,21 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             b.emit()
         }
 
-        if n->return_type != &null && n->return_type->canonical != &null && !n->is_generator {
-            self._no_eval_form(n->return_type->range, n->return_type->canonical)
+        if n->return_type != &null && unwrap!(n->return_type)->canonical != &null && !n->is_generator {
+            self._no_eval_form(unwrap!(n->return_type)->range, unwrap!(n->return_type)->canonical)
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self || p->type_ == &null || p->type_->canonical == &null {
+            if p == &null || p->is_self || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 continue
             }
 
-            if self._no_eval_form(p->range, p->type_->canonical) {
+            if self._no_eval_form(p->range, unwrap!(p->type_)->canonical) {
                 continue
             }
 
-            if !isa<PointerType>(canon_unqual(p->type_->canonical)) {
+            if !isa_and_present<PointerType>(canon_unqual(unwrap!(p->type_)->canonical)) {
                 continue
             }
 
@@ -975,7 +975,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             var b = self.sc->diag->report(
                 DiagID::SC188E,
                 p->range.start,
-                f"an 'eval' function cannot take a pointer; '{pn}' is '{self.tu.str(p->type_->canonical)}': there is no addressable memory at compile time",
+                f"an 'eval' function cannot take a pointer; '{pn}' is '{self.tu.str(unwrap!(p->type_)->canonical)}': there is no addressable memory at compile time",
             )
 
             b.first(p->range)
@@ -985,7 +985,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// `t` is a collection, which has no compile-time form yet (Compiler/Spec/Eval.md
     /// 2b): reported at `at`. A string has one (2a).
-    priv fn _no_eval_form(self, at: SourceRange, t: unsafe *Type) -> bool {
+    priv fn _no_eval_form(self, at: SourceRange, t: *Type?) -> bool {
         var what = self._wide_float(t)
         if what.size() == 0 {
             if self.tu.is_vector_like(t) {
@@ -1017,12 +1017,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// is a run-time call into num/softfloat.k: C++ has no
     /// compile-time form of them, and clang would say so only about the
     /// emitted text ("non-literal type").
-    priv fn _wide_float(self, t: unsafe *Type) -> string {
+    priv fn _wide_float(self, t: *Type?) -> string {
         if t == &null {
             return ""
         }
 
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         if c == &null || !isa<BuiltinType>(c) {
             return ""
         }
@@ -1061,12 +1061,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
-        if n->type_ == &null || n->type_->canonical == &null {
+        if n->type_ == &null || unwrap!(n->type_)->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(n->type_->canonical)
-        if isa<PointerType>(c) {
+        var *c? = canon_unqual(unwrap!(n->type_)->canonical)
+        if isa_and_present<PointerType>(c) {
             self._err(
                 n->name.range,
                 f"an 'eval' function cannot hold a pointer; '{nm}' is '{self.tu.str(c)}': there is no addressable memory at compile time",
@@ -1397,8 +1397,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // The collection literals are eval-able by design (Compiler/Spec/Eval.md#evaluable-values) but
         // have no compile-time C++ form yet (2b): vectors, sets and maps do
         // not even compile at run time. Reported once, at the outermost one.
-        var unsafe *t   = e->type_
-        var        what = self._wide_float(t)
+        var *t?  = e->type_
+        var what = self._wide_float(t)
         if what.size() == 0 {
             if self.tu.is_vector_like(t) {
                 what = "a vector"
@@ -1610,7 +1610,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         // An array: an eval constant, or a list literal of eval-able elements.
-        var unsafe *at = canon_unqual(it->type_)
+        var *at? = canon_unqual(it->type_)
         if at != &null && isa<FixedArrayType>(at) && !cast<FixedArrayType>(at)->is_incomplete {
             if isa_and_present<Expressions::ListLiteralExpr>(e) {
                 var *ll = cast<Expressions::ListLiteralExpr>(unwrap!(e))
@@ -1657,11 +1657,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var *f = self._fns[self._fns.size() - 1]
-        if f->return_type == &null || f->return_type->canonical == &null {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(f->return_type->canonical)
+        var *c? = canon_unqual(unwrap!(f->return_type)->canonical)
         if c == &null || isa<BuiltinType>(c) || isa<PointerType>(c) || isa<GenericParamType>(c) {
             return
         }
@@ -2209,7 +2209,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// The items computed values in `t` name (a declaration's type).
-    priv fn _type_items(self, t: unsafe *Type, out: *[*Decl]) {
+    priv fn _type_items(self, t: *Type?, out: *[*Decl]) {
         var n = EvalNeeds(unsafe &self.tu)
         n.rec_type(t, SourceRange::invalid())
         if t != &null && t->canonical != &null {
@@ -2223,7 +2223,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The types written in `r`'s own definition: fields, bases, method
     /// signatures (C++ reads all of them inside the class body).
-    priv fn _member_types(self, r: *Decl, @inout out: [unsafe *Type], @inout spots: [SourceRange]) {
+    priv fn _member_types(self, r: *Decl, @inout out: [*Type], @inout spots: [SourceRange]) {
         var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
         var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
         if isa<Declarations::ClassDecl>(r) {
@@ -2252,8 +2252,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                     continue
                 }
 
-                out.push(f->type_)
-                spots.push(f->type_->range)
+                out.push(unwrap!(f->type_))
+                spots.push(unwrap!(f->type_)->range)
             }
         }
 
@@ -2270,13 +2270,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                         continue
                     }
 
-                    out.push(pd->type_)
-                    spots.push(pd->type_->range)
+                    out.push(unwrap!(pd->type_))
+                    spots.push(unwrap!(pd->type_)->range)
                 }
 
                 if m->return_type != &null {
-                    out.push(m->return_type)
-                    spots.push(m->return_type->range)
+                    out.push(unwrap!(m->return_type))
+                    spots.push(unwrap!(m->return_type)->range)
                 }
             }
         }
@@ -2285,7 +2285,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// The records `r` needs complete before its definition: by-value
     /// fields and bases, and what the items its types name need.
     priv fn _rec_edges(self, r: *Decl, out: *[*Decl]) {
-        var ts: [unsafe *Type]
+        var ts: [*Type]
         var ws: [SourceRange]
         self._member_types(r, &ts, &ws)
         var seeds: [*Decl]
@@ -2466,7 +2466,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// need (EvalNeeds::rec_type): whether it closes a cycle depends on the
     /// arguments, which is C++'s to report per instance.
     priv fn _check_record(self, r: *Decl) {
-        var ts: [unsafe *Type]
+        var ts: [*Type]
         var ws: [SourceRange]
         self._member_types(r, &ts, &ws)
         for var t: usize = 0; t < ts.size(); ++t {

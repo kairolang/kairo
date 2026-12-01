@@ -100,7 +100,10 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     canon_unqual,
 }
-import AST::Node::Casting::dyn_cast
+import AST::Node::Casting::{
+    dyn_cast,
+    dyn_cast_if_present,
+}
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
@@ -667,7 +670,10 @@ pub class ForeignInstantiate {
                 continue
             }
 
-            var unsafe *ab = dyn_cast<BuiltinType>(canon_unqual(e->args[i]))
+            var *ab? = dyn_cast_if_present<BuiltinType>(
+                canon_unqual(e->args[i]),
+            )
+
             if ab == &null && !TypeImport::has_pointer_arg(e->args[i]) {
                 continue
             }
@@ -793,13 +799,13 @@ pub class ForeignInstantiate {
     /// The answer is a CxxDeduce.
     fn deduce_call(self,
                    f:               *Decl,
-                   explicit_args:   unsafe *[unsafe *Type],
-                   arg_tys:         unsafe *[unsafe *Type],
+                   explicit_args:   unsafe *[*Type],
+                   arg_tys:         unsafe *[*Type],
                    arg_cats:        unsafe *[Expr::ValueCategory],
                    sink:            *BufferedDiagSink,
                    why:             unsafe *string,
                    want_ret:        bool,
-                   @inout ret:      unsafe *Type,
+                   @inout ret:      *Type?,
                    @inout spec:     unsafe *void,
                    @inout spec_set: unsafe *void,
                    fid:             i64 = -1,
@@ -895,7 +901,7 @@ pub class ForeignInstantiate {
             return r as i8
         }
 
-        var aret:   unsafe *Type = &null
+        var aret:   *Type?       = null
         var awhy                 = ""
         var aopaque              = false
         var afound: unsafe *void = &null
@@ -923,7 +929,7 @@ pub class ForeignInstantiate {
 
         if r == CxxDeduce::NoAnswer {
             *why = awhy.copy()
-            ret  = aret
+            ret  = unwrap!(aret)
             return r2 as i8
         }
 
@@ -941,13 +947,13 @@ pub class ForeignInstantiate {
                        f:                   *Decl,
                        ftd:                 unsafe *clang::FunctionTemplateDecl,
                        hs:                  unsafe *HeaderSet,
-                       const explicit_args: [unsafe *Type],
-                       const arg_tys:       [unsafe *Type],
+                       const explicit_args: [*Type],
+                       const arg_tys:       [*Type],
                        const arg_cats:      [Expr::ValueCategory],
                        sink:                *BufferedDiagSink?,
                        @inout why:          string,
                        want_ret:            bool,
-                       @inout ret:          unsafe *Type,
+                       @inout ret:          *Type?,
                        fid:                 i64,
                        @inout opaque:       bool,
                        conv_at:             unsafe *[usize],
@@ -1408,7 +1414,7 @@ pub class ForeignInstantiate {
     /// diagnostics are quiet: a body that does not compile for this
     /// instance is an error only where C++ would call it, and then the
     /// emitted call reports it.
-    fn deduced_return(self, f: *Decl) -> unsafe *Type {
+    fn deduced_return(self, f: *Decl) -> *Type? {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         if cd == &null {
             return &null
@@ -1486,9 +1492,9 @@ pub class ForeignInstantiate {
     /// pointer-taking constructors still see it through the decay.
     fn cxx_converts(self,
                     f:     *Decl?,
-                    from:  unsafe *Type,
+                    from:  *Type?,
                     cat:   Expr::ValueCategory,
-                    to:    unsafe *Type,
+                    to:    *Type?,
                     lit_n: u64 = 0) -> bool {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)

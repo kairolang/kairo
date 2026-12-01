@@ -1383,8 +1383,8 @@ pub fn verify_builtin_table(const rows: [BuiltinInfo]) -> bool {
 ///  inner's.
 ///
 pub class QualifiedType derives Type {
-    pub var inner: unsafe *Type = &null
-    pub var quals: u8           = 0     ///< QUAL_CONST | QUAL_VOLATILE; the key.
+    pub var inner: *Type? = null
+    pub var quals: u8     = 0    ///< QUAL_CONST | QUAL_VOLATILE; the key.
 
     /* OVERRIDE */
     static fn classof(ptr: *const Type) -> bool {
@@ -1463,8 +1463,8 @@ pub class BuiltinType derives Type {
 ///  entities while two spellings of Vec<i32> are one.
 ///
 pub class RecordType derives Type {
-    pub var decl: *Decl?                   = null ///< canonical Class/Struct/Union/Interface/EnumDecl.
-    pub var args: FrozenList<unsafe *Type> ///< canonical generic args; empty if non-generic.
+    pub var decl: *Decl?            = null ///< canonical Class/Struct/Union/Interface/EnumDecl.
+    pub var args: FrozenList<*Type>        ///< canonical generic args; empty if non-generic.
     /// The enclosing record AS SEEN through an instance, for a record
     /// nested in a generic one and named through it (`L<i32>::P`: outer is
     /// `L<i32>`, decl the pattern's P, args P's own). Null for every other
@@ -1473,7 +1473,7 @@ pub class RecordType derives Type {
     /// of the identity: `L<i32>::P` and `L<f64>::P` are two types. Never a
     /// registry entry: C++ instantiates a member class with its enclosing
     /// instance, so `L<i32>`'s explicit instantiation covers it.
-    pub var outer: unsafe *Type = &null
+    pub var outer: *Type? = null
 
     /* OVERRIDE */
     static fn classof(ptr: *const Type) -> bool {
@@ -1519,13 +1519,13 @@ pub enum BoundsState derives u8 {
 ///  (Substitution::assoc_witness).
 ///
 pub class AssocType derives Type {
-    pub var base:  unsafe *Type = &null
-    pub var iface: unsafe *Type = &null
-    pub var assoc: *Decl?       = null
+    pub var base:  *Type? = null
+    pub var iface: *Type? = null
+    pub var assoc: *Decl? = null
     /// A GENERIC associated type's arguments (`T::Map<K>` of `type <K>
     /// Map`), in its own parameter order; empty for every other. Part of
     /// the identity, as a record's arguments are.
-    pub var args: FrozenList<unsafe *Type>
+    pub var args: FrozenList<*Type>
     /// The interfaces a value of this type may be used through: its
     /// requirement's own `impl` bounds read with Self := `base`, the
     /// declaring interface's parameters := `iface`'s arguments and its own
@@ -1536,8 +1536,8 @@ pub class AssocType derives Type {
     /// `bounds_state` (a BoundsState as u8): 0 not computed, 2 done (published under a release
     /// fence). There is no 1: "being computed" is per TU and lives in
     /// SemaContext::assoc_busy, not on this shared node.
-    pub var bounds:       FrozenList<unsafe *Type>
-    pub var bounds_state: u8                       = 0
+    pub var bounds:       FrozenList<*Type>
+    pub var bounds_state: u8                = 0
 
     /* OVERRIDE */
     static fn classof(ptr: *const Type) -> bool {
@@ -1559,7 +1559,7 @@ pub
 const QUAL_VOLATILE: u8 = 2
 
 /// The top-level qualifiers of a canonical; 0 for any other kind.
-pub fn canon_quals(t: unsafe *Type) -> u8 {
+pub fn canon_quals(t: *Type?) -> u8 {
     if t == &null || !isa<QualifiedType>(t) {
         return 0
     }
@@ -1569,7 +1569,7 @@ pub fn canon_quals(t: unsafe *Type) -> u8 {
 
 /// `t` with its top-level qualifiers removed; `t` itself for any other
 /// kind. ONE level: `*const i32` stays `*const i32`.
-pub fn canon_unqual(t: unsafe *Type) -> unsafe *Type {
+pub fn canon_unqual(t: *Type?) -> *Type? {
     if t == &null || !isa<QualifiedType>(t) {
         return t
     }
@@ -1577,10 +1577,20 @@ pub fn canon_unqual(t: unsafe *Type) -> unsafe *Type {
     return cast<QualifiedType>(t)->inner
 }
 
-pub fn canon_has_const(t: unsafe *Type) -> bool {
+/// The address of `t` as a key word; 0 for null. Interned types compare by address.
+pub fn type_word(t: *Type?) -> usize {
+    if t? {
+        var p: *Type = t
+        return unsafe (p as unsafe *Type) as usize
+    }
+
+    return 0
+}
+
+pub fn canon_has_const(t: *Type?) -> bool {
     return (canon_quals(t) & QUAL_CONST) != 0
 }
 
-pub fn canon_has_volatile(t: unsafe *Type) -> bool {
+pub fn canon_has_volatile(t: *Type?) -> bool {
     return (canon_quals(t) & QUAL_VOLATILE) != 0
 }

@@ -90,6 +90,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -194,12 +195,12 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     fn visit_extension_decl(self, n: *ExtensionDecl) -> bool {
-        if n->is_poisoned() || n->target == &null || n->target->canonical == &null {
+        if n->is_poisoned() || n->target == &null || unwrap!(n->target)->canonical == &null {
             return true
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(
-            canon_unqual(n->target->canonical),
+        var *rt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(unwrap!(n->target)->canonical),
         )
 
         if rt == &null || rt->decl == &null {
@@ -234,7 +235,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             return
         }
 
-        var unsafe *a = self._allocator(first)
+        var *a? = self._allocator(first)
         if a == &null {
             return
         }
@@ -257,8 +258,8 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
     /// The A of `ObjectArena<A>`: the record's type node, resolved in the
     /// record's scope.
-    priv fn _allocator(self, first: *FieldDecl) -> unsafe *Type {
-        var unsafe *ct = dyn_cast<ChainType>(first->type_)
+    priv fn _allocator(self, first: *FieldDecl) -> *Type? {
+        var *ct? = dyn_cast_if_present<ChainType>(first->type_)
         if ct == &null || ct->segments.size() != 1 {
             return &null
         }
@@ -268,7 +269,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             return &null
         }
 
-        var unsafe *a = seg->generic_args.get(0)->ty
+        var *a = seg->generic_args.get(0)->ty
         if a == &null || a->canonical == &null {
             return &null
         }
@@ -281,7 +282,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                     f:      *FunctionDecl,
                     first:  *FieldDecl,
                     last:   *FieldDecl,
-                    a:      unsafe *Type,
+                    a:      *Type,
                     in_ext: bool) {
         if !f->is_method() {
             return
@@ -317,7 +318,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
         // A that names the record's own generic parameter means nothing in
         // an `extend`, which names its own (or none).
-        if in_ext && (a->canonical->is_dependent() || a->canonical->is_instantiation_dependent()) {
+        if in_ext && (unwrap!(a->canonical)->is_dependent() || unwrap!(a->canonical)->is_instantiation_dependent()) {
             var nm = self._tu.decl_name(rec)
             self._report(
                 DiagID::SC116E,
@@ -504,7 +505,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                    at:     SourceRange,
                    self_p: *ParamDecl,
                    first:  *FieldDecl,
-                   a:      unsafe *Type) -> *Stmt {
+                   a:      *Type) -> *Stmt {
         var *callee = NamedIdentExpr::create(
             self.sc->ctx,
             at,

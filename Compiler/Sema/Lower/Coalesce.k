@@ -174,16 +174,16 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var unsafe *lt = n->lhs->type_
+        var *lt? = n->lhs->type_
         // A `??` OperatorTyping defers in a generic body (`x ?? 0` with x
         // an `I::Item?`) has no type until an instance: it is expanded all
         // the same, and the C++ conditional joins the arms per instance.
         // `??` has no C++ spelling, so nothing else can emit it.
         if n->type_ == &null {
-            var unsafe *li = if (lt != &null) => (self.tu.nullable_inner(
-                                 self.tu.as_value(lt),
-                             ))
-                             else => &null
+            var *li? = if (lt != &null) => (self.tu.nullable_inner(
+                           self.tu.as_value(lt),
+                       ))
+                       else => &null
             if li == &null || !li->is_dependent() {
                 return out
             }
@@ -229,8 +229,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var unsafe *lt = n->lhs->type_
-        var unsafe *rt = n->rhs->type_
+        var *lt? = n->lhs->type_
+        var *rt? = n->rhs->type_
         if lt == &null || rt == &null {
             return out
         }
@@ -297,7 +297,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return v
         }
 
-        var unsafe *pt = self.tu.pointee(self.tu.as_value(v->type_))
+        var *pt? = self.tu.pointee(self.tu.as_value(v->type_))
         if pt == &null {
             kairo::std::ice_fail(
                 "CoalesceLowering: `===` through pointers on a side that is no pointer; OperatorTyping::_type_identity gate failure",
@@ -552,7 +552,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
                     base_marked = true
                 } else {
-                    var unsafe *held = acc[i - 1].resolved_type
+                    var *held? = acc[i - 1].resolved_type
                     tests.push(
                         self._test(
                             st.range,
@@ -571,7 +571,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             acc.push(st)
         }
 
-        var then_ty: unsafe *Type = &null
+        var then_ty: *Type? = null
         if call == &null {
             then_ty = acc[acc.size() - 1].resolved_type
         }
@@ -601,7 +601,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             cond = self._and(orig->range, cond, tests[i])
         }
 
-        var unsafe *ty = orig->type_
+        var *ty? = orig->type_
         if self.tu.is_builtin(ty, BuiltinKind::Void) {
             // A statement: `if c { call }`. The call keeps its own type.
             then->type_ = then_ty
@@ -650,8 +650,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         if marked {
-            var        *id = cast<NamedIdentExpr>(e)
-            var unsafe *t  = self.tu.as_value(e->type_)
+            var *id = cast<NamedIdentExpr>(e)
+            var *t? = self.tu.as_value(e->type_)
             id->narrowed_from = t
             e->type_          = self._inner(t)
             e->value_category = Expr::ValueCategory::LValue
@@ -669,7 +669,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                     base_marked: bool,
                     const acc:   [ChainExpr::Step],
                     k:           usize,
-                    ty:          unsafe *Type) -> *Expr? {
+                    ty:          *Type?) -> *Expr? {
         var *base? = self._base_read(c, bvd, base_marked)
         if k == 0 {
             return base
@@ -695,8 +695,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     }
 
     /// `T?` -> `T`, keeping a `const` on the nullable.
-    priv fn _inner(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *inner = self.tu.nullable_inner(t)
+    priv fn _inner(self, t: *Type?) -> *Type? {
+        var *inner? = self.tu.nullable_inner(t)
         if inner == &null {
             return t
         }
@@ -759,9 +759,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var unsafe *inner = self._inner(self.tu.as_value(n->operand->type_))
-        var        stmts  = self.list_builder<*Stmt>()
-        var        opd    = self._operand(n->operand, &stmts, "unwrap")
+        var *inner? = self._inner(self.tu.as_value(n->operand->type_))
+        var stmts   = self.list_builder<*Stmt>()
+        var opd     = self._operand(n->operand, &stmts, "unwrap")
         stmts.push(self._abort_unless(n, unwrap!(opd.#test)))
 
         if opd.decl == &null {
@@ -806,10 +806,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                      e:          *Expr,
                      stmts:      *ListBuilder<*Stmt>,
                      const hint: string) -> CoalesceOperand {
-        var        out    = CoalesceOperand{}
-        var unsafe *nt    = self.tu.as_value(e->type_)
-        var unsafe *inner = self.tu.nullable_inner(nt)
-        var        *x?    = self.tu.strip_parens(e)
+        var out     = CoalesceOperand{}
+        var *nt?    = self.tu.as_value(e->type_)
+        var *inner? = self.tu.nullable_inner(nt)
+        var *x?     = self.tu.strip_parens(e)
         if LowerSynth::pure(x)
             && (isa_and_present<NamedIdentExpr>(x) || isa_and_present<ChainExpr>(x)) {
             out.#test = x
@@ -843,7 +843,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// A NEW read of the place `x` (a name or a pure field path), marked
     /// as the nullness analysis marks a proven read: typed `inner`, its
     /// `T?` in narrowed_from (on the name, or on the chain's last step).
-    priv fn _marked_copy(self, x: *Expr, nt: unsafe *Type, inner: unsafe *Type) -> *Expr {
+    priv fn _marked_copy(self, x: *Expr, nt: *Type?, inner: *Type?) -> *Expr {
         if isa<NamedIdentExpr>(x) {
             var *src = cast<NamedIdentExpr>(x)
             var *id  = NamedIdentExpr::create(self.ctx, x->range, src->name)
@@ -917,7 +917,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                     #test: *Expr,
                     then:  *Expr?,
                     other: *Expr?,
-                    ty:    unsafe *Type) -> *Expr {
+                    ty:    *Type?) -> *Expr {
         var *ie = IfExpr::create(
             self.ctx,
             at,

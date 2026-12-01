@@ -116,7 +116,7 @@ extend IndexWalker {
     /// A type as a diagnostic spells it. Through TypeUtil, not TypePrinter:
     /// an inferred type is a canonical node with no source form, and only
     /// the Sema printer knows how to spell those.
-    fn type_str_(self, t: unsafe *Type, ctx: *ASTContext?) -> string {
+    fn type_str_(self, t: *Type?, ctx: *ASTContext?) -> string {
         if (t == &null) || (ctx == &null) {
             return ""
         }
@@ -503,10 +503,10 @@ extend IndexWalker {
             var rt = self.type_str_(f->return_type, ctx)
             if (f->return_type != &null)
                 && (!rt.is_empty())
-                && (f->return_type->canonical != &null)
-                && (isa<Types::CXXLValueRefType>(f->return_type->canonical)
-                    || isa<Types::CXXRValueRefType>(f->return_type->canonical)) {
-                rt = self.tu_.return_str(f->return_type->canonical)
+                && (unwrap!(f->return_type)->canonical != &null)
+                && (isa_and_present<Types::CXXLValueRefType>(unwrap!(f->return_type)->canonical)
+                    || isa_and_present<Types::CXXRValueRefType>(unwrap!(f->return_type)->canonical)) {
+                rt = self.tu_.return_str(unwrap!(f->return_type)->canonical)
             }
 
             if (!rt.is_empty()) && (rt != "void") {
@@ -973,23 +973,23 @@ extend IndexWalker {
     }
 
     /// The same for a type: `t`'s canonical, concrete form.
-    fn layout_of_type_(self, t_in: unsafe *Type) -> string {
+    fn layout_of_type_(self, t_in: *Type?) -> string {
         if (t_in == &null) || (self.sc == &null) {
             return ""
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
 
-        if t->is_dependent() || t->is_instantiation_dependent() {
+        if unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
             return ""
         }
 
-        var        size:  u64 = 0
-        var        align: u64 = 0
-        var unsafe *c         = canon_unqual(t)
+        var size:  u64 = 0
+        var align: u64 = 0
+        var *c?        = canon_unqual(t)
         if (c != &null)
             && isa<RecordType>(c)
             && isa_and_present<Declarations::UnionDecl>(
@@ -1032,12 +1032,12 @@ extend IndexWalker {
     /// (an instance of generic `d`, or the target of alias `d`): `d`'s
     /// hover with `t`'s layout line, naming `t`. u32::MAX when `t` is
     /// `d`'s own type or no concrete record, so the use keeps `d`'s hover.
-    fn hover_typed_(self, d: *Decl?, t_in: unsafe *Type) -> u32 {
+    fn hover_typed_(self, d: *Decl?, t_in: *Type?) -> u32 {
         if (d == &null) || (t_in == &null) || (t_in->canonical == &null) {
             return u32::MAX
         }
 
-        var unsafe *c = canon_unqual(t_in->canonical)
+        var *c? = canon_unqual(t_in->canonical)
         if (c == &null)
             || (!isa<RecordType>(c))
             || c->is_dependent()

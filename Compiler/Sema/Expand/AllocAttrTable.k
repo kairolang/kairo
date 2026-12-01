@@ -165,9 +165,9 @@ pub struct AllocAttrUse {
     /// The value keywords as written, indexed by bit position.
     pub var values: [*NamedArgExpr?; 4]
     pub var kw_in:  *NamedArgExpr?      = null
-    pub var in_ty:  unsafe *Type        = &null
+    pub var in_ty:  *Type?              = null
     /// T, for a row whose node is a Type or a Construction.
-    pub var ty:             unsafe *Type   = &null
+    pub var ty:             *Type?         = null
     pub var positional:     *Expr?         = null
     pub var unknown:        *NamedArgExpr? = null
     pub var repeated:       *NamedArgExpr? = null
@@ -416,7 +416,7 @@ pub class AllocAttrTable {
 
     /// The type a Construction names: the callee of `T(args)`, the head of
     /// `T { field: value }`. Null for any other expression.
-    pub static fn constructed_type(ctx: *ASTContext, e: *Expr?) -> unsafe *Type {
+    pub static fn constructed_type(ctx: *ASTContext, e: *Expr?) -> *Type? {
         if e == &null {
             return &null
         }

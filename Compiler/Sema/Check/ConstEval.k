@@ -230,8 +230,8 @@ pub class ConstEval {
             }
         }
 
-        var rt:   unsafe *Type = &null
-        var bound              = st->resolved_decl != &null || st->candidate_cell != &null
+        var rt:   *Type? = null
+        var bound        = st->resolved_decl != &null || st->candidate_cell != &null
         if bound {
             // Through the view: no member of the array's own type.
             if st->hop_type == &null || st->hop_conv != &null {
@@ -252,12 +252,12 @@ pub class ConstEval {
             rt = self.tu.pointee(self.tu.as_value(rt))
         }
 
-        var unsafe *arr = dyn_cast<FixedArrayType>(self.tu.as_value(rt))
+        var *arr? = dyn_cast_if_present<FixedArrayType>(self.tu.as_value(rt))
         if arr == &null || arr->is_incomplete || arr->extent_param != &null || arr->is_dependent() {
             return ArrayExtentCall::None
         }
 
-        if !bound && self._array_declares(unsafe (arr as unsafe *Type), st) {
+        if !bound && self._array_declares(arr, st) {
             return ArrayExtentCall::None
         }
 
@@ -343,7 +343,7 @@ pub class ConstEval {
 
     /// The type of `e`: the typer's, else, before typing, its declaration's
     /// (a name, a subscript of one, `*p`). Null when neither says.
-    priv fn _declared_type(self, e0: *Expr?) -> unsafe *Type {
+    priv fn _declared_type(self, e0: *Expr?) -> *Type? {
         var *e? = self.tu.strip_parens(e0)
         if e == &null {
             return &null
@@ -373,8 +373,8 @@ pub class ConstEval {
             return &null
         }
 
-        var *d?              = cast<NamedIdentExpr>(e)->resolved_decl
-        var ty: unsafe *Type = &null
+        var *d?        = cast<NamedIdentExpr>(e)->resolved_decl
+        var ty: *Type? = null
         if d != &null && isa<VariableDecl>(d) {
             ty = cast<VariableDecl>(d)->type_
         } else if d != &null && isa<ParamDecl>(d) && !cast<ParamDecl>(d)->is_pack {
@@ -388,7 +388,7 @@ pub class ConstEval {
 
     /// The array type `arr` (or an extension of it) declares the member
     /// `st` names.
-    priv fn _array_declares(self, arr: unsafe *Type, st: unsafe *ChainExpr::Step) -> bool {
+    priv fn _array_declares(self, arr: *Type, st: unsafe *ChainExpr::Step) -> bool {
         var imm = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
         if imm == u32::MAX {
             return false
@@ -408,12 +408,12 @@ pub class ConstEval {
                   vk:   ValueOp,
                   tok:  TokenKind,
                   decl: *Decl?,
-                  ops:  unsafe *[unsafe *Type],
-                  ty:   unsafe *Type) -> unsafe *Type {
+                  ops:  unsafe *[*Type],
+                  ty:   *Type?) -> *Type {
         var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
         var vals: [IntConst]
         for var i: usize = 0; i < ops->size(); ++i {
-            var unsafe *v = dyn_cast<TypeExpr>((*ops)[i])
+            var *v? = dyn_cast<TypeExpr>((*ops)[i])
             if v == &null || !v->is_exact() {
                 exact = false
                 break
@@ -431,7 +431,7 @@ pub class ConstEval {
                     r = vals[0]
                 }
             } else if vk == ValueOp::Cast {
-                var unsafe *u = self.tu.as_value(ty)
+                var *u? = self.tu.as_value(ty)
                 if u != &null && self.tu.is_integer(u) {
                     r = self.wrap(
                         vals[0],
@@ -523,12 +523,12 @@ pub class ConstEval {
     }
 
     /// Does `c` fit the integer type `t`? Exact: no wrapping.
-    fn fits(self, c: IntConst, t: unsafe *Type) -> bool {
+    fn fits(self, c: IntConst, t: *Type?) -> bool {
         if !c.ok || c.overflow {
             return false
         }
 
-        var unsafe *u = self.tu.as_value(t)
+        var *u? = self.tu.as_value(t)
         if u == &null || !self.tu.is_integer(u) {
             return false
         }
@@ -1071,7 +1071,7 @@ pub class ConstEval {
         // modulo the register width, computed in it, truncated to T. Exact
         // shifting would call `0xFFu8 << 4` a 4080 that does not fit, where
         // the program computes 0xF0.
-        var unsafe *st = self.tu.as_value(b->type_)
+        var *st? = self.tu.as_value(b->type_)
         if st != &null
             && self.tu.is_integer(st)
             && self.tu.int_bits(st) > 0
@@ -1126,9 +1126,9 @@ pub class ConstEval {
     /// to complement within, and guessing one (u32, or the infinite form)
     /// would give a value the C++ `~` does not, so it does not evaluate.
     priv fn _complement(self, u: *UnaryOperatorExpr, v: IntConst) -> IntConst {
-        var        *e               = u
-        var        wt: unsafe *Type = if (u->operand != &null) => (u->operand->type_) else => &null
-        var unsafe *ot              = self.tu.as_value(wt)
+        var *e          = u
+        var wt:  *Type? = if (u->operand != &null) => (u->operand->type_) else => &null
+        var *ot?        = self.tu.as_value(wt)
         if ot == &null || !self.tu.is_integer(ot) {
             return self._fail(
                 e,
@@ -1158,12 +1158,12 @@ pub class ConstEval {
             )
         }
 
-        var t: unsafe *Type = c->type_
+        var t: *Type? = c->type_
         if t == &null && c->target != &null {
-            t = c->target->canonical
+            t = unwrap!(c->target->canonical)
         }
 
-        var unsafe *u = self.tu.as_value(t)
+        var *u? = self.tu.as_value(t)
         if u == &null || !self.tu.is_integer(u) {
             return self._fail(
                 e,
@@ -1238,7 +1238,7 @@ pub class ConstEval {
 
             // The constant is what the variable holds, so its own type
             // bounds it exactly as it bounds the C++ object.
-            var vt: unsafe *Type = if (vd->type_ != &null) => (vd->type_->canonical) else => &null
+            var vt: *Type? = if (vd->type_ != &null) => (unwrap!(vd->type_)->canonical) else => &null
             if vt != &null && self.tu.is_integer(self.tu.as_value(vt)) && !self.fits(c, vt) {
                 return self._fail(
                     at,
@@ -1274,7 +1274,7 @@ pub class ConstEval {
                 return fc
             }
 
-            var ft: unsafe *Type = if (fd->type_ != &null) => (fd->type_->canonical) else => &null
+            var ft: *Type? = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
             if ft != &null && self.tu.is_integer(self.tu.as_value(ft)) && !self.fits(fc, ft) {
                 return self._fail(
                     at,

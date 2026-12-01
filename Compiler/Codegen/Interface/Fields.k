@@ -33,6 +33,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
@@ -74,7 +75,7 @@ extend InterfaceEmitter {
             // An array, leaf element by leaf element (FieldInitLowering,
             // Arrays), braced per dimension of the field's type.
             case Declarations::FieldFold::Elems {
-                var unsafe *at = canon_unqual(f->type_->canonical)
+                var *at? = canon_unqual(unwrap!(f->type_)->canonical)
                 // A length that is a value parameter is not known here: the
                 // flat list, which C++ brace elision reads row-major.
                 if self._param_extent(at) {
@@ -118,8 +119,8 @@ extend InterfaceEmitter {
     }
 
     /// Some dimension of array type `t` has a value parameter's length.
-    priv fn _param_extent(self, t: unsafe *Type) -> bool {
-        var unsafe *a = dyn_cast<FixedArrayType>(t)
+    priv fn _param_extent(self, t: *Type?) -> bool {
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
         if a == &null {
             return false
         }
@@ -135,11 +136,8 @@ extend InterfaceEmitter {
     /// element thunks (row-major, FieldInitLowering), an inner array its own
     /// braces: `{{t0(), t1()}, {t2(), t3()}}`. Brace elision would accept
     /// the flat list too; the nesting says what the Kairo literal said.
-    priv fn _elems_braced(self,
-                          f:    *Declarations::FieldDecl,
-                          at:   unsafe *Type,
-                          next: *usize) -> string {
-        var unsafe *a = dyn_cast<FixedArrayType>(at)
+    priv fn _elems_braced(self, f: *Declarations::FieldDecl, at: *Type?, next: *usize) -> string {
+        var *a? = dyn_cast_if_present<FixedArrayType>(at)
         if a == &null {
             self._ice(
                 f->name.range,
@@ -149,9 +147,9 @@ extend InterfaceEmitter {
             return ""
         }
 
-        var unsafe *el   = canon_unqual(a->element)
-        var        inner = el != &null && isa<FixedArrayType>(el)
-        var        s     = "{"
+        var *el?  = canon_unqual(a->element)
+        var inner = el != &null && isa<FixedArrayType>(el)
+        var s     = "{"
         for var i: u64 = 0; i < (a->size_bits as u64); ++i {
             if i > 0 {
                 s += ", "
@@ -198,7 +196,7 @@ extend InterfaceEmitter {
             return false
         }
 
-        var unsafe *c = if (f->type_->canonical != &null) => (f->type_->canonical) else => f->type_
+        var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
         c = canon_unqual(c)
         while c != &null && isa<FixedArrayType>(c) {
             c = canon_unqual(cast<FixedArrayType>(c)->element)

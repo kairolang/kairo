@@ -218,7 +218,7 @@ extend Speller {
     /// instance is the specialization's body, so no explicit instantiation
     /// of the primary is written for it.
     static fn fn_spec_for(prim: *Decl?,
-                          args: *[unsafe *Type],
+                          args: *[*Type],
                           reg:  unsafe *InstantiationRegistry = &null) -> *Decl? {
         var specs: [*Decl]
         Speller::fn_specs_of(prim, unsafe &specs, reg)
@@ -269,8 +269,8 @@ extend Speller {
             return ""
         }
 
-        var sargs                = DeclFacts::decl_spec_args(d)
-        var args: [unsafe *Type]
+        var sargs         = DeclFacts::decl_spec_args(d)
+        var args: [*Type]
         for var i: usize = 0; i < sargs.size(); ++i {
             if sargs[i] == &null || sargs[i]->canonical == &null {
                 kairo::std::ice_fail(
@@ -278,7 +278,7 @@ extend Speller {
                 )
             }
 
-            args.push(sargs[i]->canonical)
+            args.push(unwrap!(sargs[i]->canonical))
         }
 
         return self.args_str(args)
@@ -378,14 +378,17 @@ extend Speller {
     }
 
     /// `r`'s arguments are exactly `iface`'s own parameters, in order.
-    priv fn _own_args(self, r: unsafe *RecordType, iface: *Decl?) -> bool {
+    priv fn _own_args(self, r: *RecordType, iface: *Decl?) -> bool {
         var gps = DeclFacts::decl_generic_params(iface)
         if gps.size() != r->args.size() {
             return false
         }
 
         for var i: usize = 0; i < r->args.size(); ++i {
-            var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(r->args[i]))
+            var *g? = dyn_cast_if_present<GenericParamType>(
+                canon_unqual(r->args[i]),
+            )
+
             if g == &null || g->param_index != (i as u32) {
                 return false
             }
@@ -398,7 +401,7 @@ extend Speller {
         return true
     }
 
-    prot fn _record(self, r: unsafe *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
+    prot fn _record(self, r: *RecordType, subst: *InstanceEntry?, scope: *Decl?) -> string {
         var *d? = r->decl
         if d == &null {
             kairo::std::ice_fail("CXXSpell: RecordType with no decl")
@@ -441,9 +444,9 @@ extend Speller {
                 // (GenericArgs). That param is clang's and has no Kairo
                 // name; every param after it is defaulted too, so stop
                 // there and let C++ apply its defaults itself.
-                var v: [unsafe *Type]
+                var v: [*Type]
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    var unsafe *g = dyn_cast<GenericParamType>(
+                    var *g? = dyn_cast_if_present<GenericParamType>(
                         canon_unqual(r->args[i]),
                     )
 
@@ -521,7 +524,7 @@ extend Speller {
 
         var targs = ""
         if r->args.size() > 0 {
-            var v: [unsafe *Type]
+            var v: [*Type]
             for var i: usize = 0; i < r->args.size(); ++i {
                 v.push(r->args[i])
             }
@@ -534,7 +537,7 @@ extend Speller {
         // the instance is dependent.
         if r->outer != &null {
             var oq = self._type(r->outer, subst, scope)
-            var dep = r->outer->is_dependent() || r->outer->is_instantiation_dependent()
+            var dep = unwrap!(r->outer)->is_dependent() || unwrap!(r->outer)->is_instantiation_dependent()
             return Speller::_member_type(oq, dep, self.leaf(d), targs)
         }
 
@@ -543,7 +546,7 @@ extend Speller {
 
     /// `r` is the Panic lang item (a type-id-tagged ADT) with an element
     /// past its value type that names a type parameter.
-    priv fn _dependent_panic_set(self, r: unsafe *RecordType) -> bool {
+    priv fn _dependent_panic_set(self, r: *RecordType) -> bool {
         if r->args.size() < 2 {
             return false
         }
@@ -557,7 +560,7 @@ extend Speller {
         }
 
         for var i: usize = 1; i < r->args.size(); ++i {
-            var unsafe *a = r->args[i]
+            var *a = r->args[i]
             if a != &null && (a->is_dependent() || a->is_instantiation_dependent()) {
                 return true
             }
@@ -689,16 +692,16 @@ extend Speller {
             return false
         }
 
-        if !DeclFacts::param_is_type_pack(p) || p->type_ == &null || p->type_->canonical == &null {
+        if !DeclFacts::param_is_type_pack(p) || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return false
         }
 
-        return isa<GenericParamType>(canon_unqual(p->type_->canonical))
+        return isa_and_present<GenericParamType>(canon_unqual(unwrap!(p->type_)->canonical))
     }
 
     /// The C++ name of type pack `g`'s template parameter, without the
     /// `...` _gparam appends: `static_cast<T&&>(xs)...`.
-    fn pack_param_name(self, g: unsafe *GenericParamType) -> string {
+    fn pack_param_name(self, g: *GenericParamType) -> string {
         var *owner? = Speller::rep(g->owner)
         var gps     = DeclFacts::decl_generic_params(owner)
         if (g->param_index as usize) >= gps.size() {
@@ -714,7 +717,7 @@ extend Speller {
     /// `sigil` goes between an unsubstituted pack's name and its `...`
     /// (`T&&...`, param_type).
     prot fn _gparam(self,
-                    g:           unsafe *GenericParamType,
+                    g:           *GenericParamType,
                     subst:       *InstanceEntry?,
                     const sigil: string = "") -> string {
         if g->owner == &null {
@@ -736,7 +739,7 @@ extend Speller {
         }
 
         if g->is_pack {
-            var els: [unsafe *Type]
+            var els: [*Type]
             if self.subst_pack(g, subst, &els) {
                 var ps = ""
                 for var i: usize = 0; i < els.size(); ++i {
@@ -753,7 +756,7 @@ extend Speller {
             // An instance's array argument is followed by the parameter's
             // `const &` or `*` (`template int f<int[2]>(int[2] const &)` is an
             // array of references): one type-specifier.
-            var unsafe *t = self.subst_for(g, subst)
+            var *t? = self.subst_for(g, subst)
             if t != &null {
                 return self.type_specifier(t, &null)
             }

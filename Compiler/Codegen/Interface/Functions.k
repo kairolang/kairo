@@ -454,12 +454,12 @@ extend InterfaceEmitter {
     /// `t` may be an operand of a C++ operator overload: anything but a
     /// builtin number/bool/char, a pointer, a raw function pointer, or an
     /// array of those. Unknown or dependent types count as yes, as before.
-    priv fn _forwardable_operand(self, t: unsafe *Type) -> bool {
+    priv fn _forwardable_operand(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         while c != &null && isa<FixedArrayType>(c) {
             c = canon_unqual(cast<FixedArrayType>(c)->element)
         }
@@ -502,8 +502,8 @@ extend InterfaceEmitter {
         }
 
         return p->type_ != &null
-            && p->type_->canonical != &null
-            && p->type_->canonical->is_dependent()
+            && unwrap!(p->type_)->canonical != &null
+            && unwrap!(unwrap!(p->type_)->canonical)->is_dependent()
     }
 
     /// `inline RET operator+(X& __kairo_a0, Y __kairo_a1) { return
@@ -777,7 +777,7 @@ extend InterfaceEmitter {
         // line; it is instantiated implicitly where used (its bodies are
         // visible, as every template's are).
         for var i: usize = 0; i < unwrap!(ie)->args.size(); ++i {
-            var unsafe *v = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
+            var *v? = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
             if v != &null && v->is_value && !v->is_exact() {
                 self._dm_instance_assert(d, ie)
                 return
@@ -808,8 +808,8 @@ extend InterfaceEmitter {
             // instantiation's own mismatch would.
             if unwrap!(ie)->panic_result != &null
                 && f->panic_result != &null
-                && (f->panic_result->is_dependent()
-                    || f->panic_result->is_instantiation_dependent()) {
+                && (unwrap!(f->panic_result)->is_dependent()
+                    || unwrap!(f->panic_result)->is_instantiation_dependent()) {
                 self._cg->out()->spell(
                     self._at(d),
                     "static_assert(__is_same(" + self._spell->_type(

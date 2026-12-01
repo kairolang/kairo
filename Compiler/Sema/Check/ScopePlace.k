@@ -213,9 +213,9 @@ pub fn pointer_target(tu: *TypeUtil, d: *Decl?, place: *bool) -> *Expr? {
         return null
     }
 
-    var t: unsafe *Type = vi->type_
-    if v->type_ != &null && v->type_->canonical != &null {
-        t = v->type_->canonical
+    var t: *Type = unwrap!(vi->type_)
+    if v->type_ != &null && unwrap!(v->type_)->canonical != &null {
+        t = unwrap!(unwrap!(v->type_)->canonical)
     }
 
     if t == &null || tu->pointee(t) == &null {
@@ -239,9 +239,9 @@ pub fn pointer_target(tu: *TypeUtil, d: *Decl?, place: *bool) -> *Expr? {
 
 /// `d`'s declared type is a pointer.
 pub fn holds_pointer(tu: *TypeUtil, d: *Decl?) -> bool {
-    var t:  unsafe *Type = &null
-    var *p?              = dyn_cast_if_present<ParamDecl>(d)
-    var *v?              = dyn_cast_if_present<VariableDecl>(d)
+    var t:  *Type? = null
+    var *p?        = dyn_cast_if_present<ParamDecl>(d)
+    var *v?        = dyn_cast_if_present<VariableDecl>(d)
     if p != &null {
         t = p->type_
     } else if v != &null {

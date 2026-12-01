@@ -154,8 +154,8 @@ extend Speller {
 
         if k == TokenKind::KwAs {
             var rt = "void"
-            if f->return_type != &null && f->return_type->canonical != &null {
-                rt = self._type(f->return_type->canonical)
+            if f->return_type != &null && unwrap!(f->return_type)->canonical != &null {
+                rt = self._type(unwrap!(f->return_type)->canonical)
             }
 
             return LowerTargets::witness_conversion(Speller::cxx_segment(rt))
@@ -295,7 +295,7 @@ extend Speller {
             return true
         }
 
-        var unsafe *mine = Speller::_operand_of(f)
+        var *mine? = Speller::_operand_of(f)
         for var i: usize = 0; i < sets->size(); ++i {
             var *g? = dyn_cast_if_present<Declarations::FunctionDecl>(
                 sets->get(i),
@@ -308,7 +308,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *theirs = Speller::_operand_of(g)
+            var *theirs? = Speller::_operand_of(g)
             if mine != &null && mine == theirs {
                 return false
             }
@@ -318,7 +318,7 @@ extend Speller {
     }
 
     /// The first operand's type after the receiver, unqualified.
-    priv static fn _operand_of(f: *Declarations::FunctionDecl) -> unsafe *Type {
+    priv static fn _operand_of(f: *Declarations::FunctionDecl) -> *Type? {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if p == &null || p->is_self {
@@ -329,7 +329,7 @@ extend Speller {
                 return &null
             }
 
-            return canon_unqual(p->type_->canonical)
+            return canon_unqual(unwrap!(p->type_)->canonical)
         }
 
         return &null
@@ -378,15 +378,15 @@ extend Speller {
             return self._type(f->panic_result, subst, scope)
         }
 
-        if f->return_type == &null || f->return_type->canonical == &null {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return self._type(f->return_type, subst, scope)
         }
 
         // An eval generator runs at compile time, where nothing suspends: it
         // returns the buffer its `yield`s push into (Compiler/Spec/Eval.md#eval-for).
         if f->is_eval() && f->is_generator {
-            var unsafe *gr = dyn_cast<RecordType>(
-                canon_unqual(f->return_type->canonical),
+            var *gr? = dyn_cast_if_present<RecordType>(
+                canon_unqual(unwrap!(f->return_type)->canonical),
             )
 
             if gr != &null && gr->args.size() > 0 {
@@ -402,7 +402,7 @@ extend Speller {
             return self._type(f->return_type, subst, scope)
         }
 
-        var unsafe *c = canon_unqual(f->return_type->canonical)
+        var *c? = canon_unqual(unwrap!(f->return_type)->canonical)
         if c == &null || !isa<PointerType>(c) {
             self._ice(
                 f->range,
@@ -410,7 +410,7 @@ extend Speller {
             )
         }
 
-        return self._type(cast<PointerType>(c)->pointee, subst, scope) + "&"
+        return self._type(cast<PointerType>(unwrap!(c))->pointee, subst, scope) + "&"
     }
 
     /// The return type a declaration or a definition of `f` is written
@@ -433,8 +433,8 @@ extend Speller {
     fn operator_owner(self, f: *Declarations::FunctionDecl) -> *Decl? {
         var *lex? = f->lexical_dc
         if lex != &null && lex->dc_kind == DeclContextKind::Extension {
-            var        *x = cast<Declarations::ExtensionDecl>(unwrap!(lex->dc_owner))
-            var unsafe *c = x->target->canonical
+            var *x  = cast<Declarations::ExtensionDecl>(unwrap!(lex->dc_owner))
+            var *c? = unwrap!(x->target)->canonical
             if c == &null || c->kind != TypeKind::RecordType {
                 self._ice(
                     f->range,
@@ -442,7 +442,7 @@ extend Speller {
                 )
             }
 
-            return Speller::rep(cast<RecordType>(c)->decl)
+            return Speller::rep(cast<RecordType>(unwrap!(c))->decl)
         }
 
         var *dc? = f->semantic_dc

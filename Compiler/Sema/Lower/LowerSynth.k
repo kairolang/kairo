@@ -194,7 +194,7 @@ pub class LowerSynth {
     /// `ty` (a pointer type; EmitIR spells it as a C++ literal from the
     /// bytes). The token carries a fresh StringData slot whose owned text is
     /// the bytes.
-    fn bytes_literal(self, range: SourceRange, bytes: *[u8], ty: unsafe *Type) -> *Expr {
+    fn bytes_literal(self, range: SourceRange, bytes: *[u8], ty: *Type?) -> *Expr {
         var *tbl = self.sc->imm_table()
         var idx = tbl->intern_bytes_copy(self._bytes_ptr(*bytes), bytes->size())
 
@@ -221,7 +221,7 @@ pub class LowerSynth {
     fn local(self,
              range:      SourceRange,
              const hint: string,
-             ty:         unsafe *Type,
+             ty:         *Type?,
              init:       *Expr?) -> *VariableDecl {
         var *vd = VariableDecl::create(
             self.sc->ctx,
@@ -240,7 +240,7 @@ pub class LowerSynth {
     fn bind(self,
             range:      SourceRange,
             const hint: string,
-            ty:         unsafe *Type,
+            ty:         *Type?,
             init:       *Expr?,
             stmts:      *ListBuilder<*Stmt>) -> *VariableDecl {
         var *vd = self.local(range, hint, ty, init)
@@ -262,11 +262,7 @@ pub class LowerSynth {
     /// An explicit cast to the canonical `to`. Default renders `static_cast`,
     /// Unsafe `reinterpret_cast`. Not `cast`: a member by that name hides
     /// Casting.k's `cast::<T>` for every method of this class.
-    pub fn cast_to(self,
-                   range:   SourceRange,
-                   operand: *Expr,
-                   to:      unsafe *Type,
-                   mode:    CastMode) -> *Expr {
+    pub fn cast_to(self, range: SourceRange, operand: *Expr, to: *Type?, mode: CastMode) -> *Expr {
         var *c = TypeCastExpr::create(
             self.sc->ctx,
             range,
@@ -284,7 +280,7 @@ pub class LowerSynth {
     /// A value of canonical type `c` is a C++ class object: a class, struct,
     /// union or ADT enum. An enum with no payload is a C++ `enum class`, an
     /// integer that copies as cheaply as it moves.
-    fn is_class_value(self, c: unsafe *Type) -> bool {
+    fn is_class_value(self, c: *Type?) -> bool {
         if c == &null || !isa<RecordType>(c) {
             return false
         }
@@ -298,7 +294,7 @@ pub class LowerSynth {
 
     /// `e` as an rvalue of `t`: `static_cast<T &&>(e)`, the move out of a
     /// place nothing reads again.
-    fn rref(self, at: SourceRange, e: *Expr, t: unsafe *Type) -> *Expr {
+    fn rref(self, at: SourceRange, e: *Expr, t: *Type?) -> *Expr {
         return self.cast_to(
             at,
             e,
@@ -338,7 +334,7 @@ pub class LowerSynth {
     }
 
     /// `*e`, an lvalue of `t`.
-    fn deref(self, at: SourceRange, e: *Expr, t: unsafe *Type) -> *Expr {
+    fn deref(self, at: SourceRange, e: *Expr, t: *Type?) -> *Expr {
         var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             at,
@@ -366,7 +362,7 @@ pub class LowerSynth {
 
     /// What a call of `f` yields, read from the decl: `!` for a function
     /// that does not return, `void` for one that declares no result.
-    fn result_type(self, f: *FunctionDecl) -> unsafe *Type {
+    fn result_type(self, f: *FunctionDecl) -> *Type? {
         if f->is_noreturn {
             return self.sc->builtin(BuiltinKind::Never)
         }
@@ -375,7 +371,7 @@ pub class LowerSynth {
             return self.sc->builtin(BuiltinKind::Void)
         }
 
-        return f->return_type->canonical
+        return unwrap!(f->return_type)->canonical
     }
 
     /// A slice literal bound to a local lives to the end of the local's
@@ -404,7 +400,7 @@ pub class LowerSynth {
     /// class declares them in. False when that cannot be told: no record
     /// type, or a field that names no declared field.
     fn out_of_order(self, n: *NamedInitializerExpr) -> bool {
-        var unsafe *rt = dyn_cast<RecordType>(canon_unqual(n->type_))
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
         if rt == &null || rt->decl == &null {
             return false
         }
@@ -492,14 +488,14 @@ pub class LowerSynth {
     /// names its referee, as OperatorTyping's `&` reads it: `*T`, never a
     /// pointer to a reference.
     fn addr_of(self, e: *Expr) -> *Expr {
-        var unsafe *t = e->type_
+        var *t? = e->type_
         if t != &null && isa<CXXLValueRefType>(t) {
             t = cast<CXXLValueRefType>(t)->referee
         } else if t != &null && isa<CXXRValueRefType>(t) {
             t = cast<CXXRValueRefType>(t)->referee
         }
 
-        var unsafe *pt = self.sc->types->pointer(canon_unqual(t))
+        var *pt? = self.sc->types->pointer(canon_unqual(t))
         var *u = UnaryOperatorExpr::create(
             self.sc->ctx,
             e->range,
@@ -515,11 +511,7 @@ pub class LowerSynth {
 
     /// `base.<field>`, an lvalue of `ty`. The step names the FieldDecl; the
     /// token spells it in this file.
-    pub fn field_of(self,
-                    range: SourceRange,
-                    base:  *Expr,
-                    field: *Decl?,
-                    ty:    unsafe *Type) -> *Expr {
+    pub fn field_of(self, range: SourceRange, base: *Expr, field: *Decl?, ty: *Type?) -> *Expr {
         var tu     = TypeUtil(self.sc)
         var *chain = ChainExpr::create(self.sc->ctx, range, base)
         var steps  = ListBuilder<ChainExpr::Step>(self.sc->ctx)
@@ -554,7 +546,7 @@ pub class LowerSynth {
                        recv:        *Expr,
                        method:      *Decl?,
                        @inout args: ListBuilder<*Expr>,
-                       ty:          unsafe *Type,
+                       ty:          *Type?,
                        ordered:     bool = false) -> *Expr {
         var tu  = TypeUtil(self.sc)
         var *f? = dyn_cast_if_present<FunctionDecl>(method)
@@ -638,7 +630,7 @@ pub class LowerSynth {
                  ctor:        *Decl?,
                  const name:  string,
                  @inout args: ListBuilder<*Expr>,
-                 ty:          unsafe *Type,
+                 ty:          *Type?,
                  ordered:     bool = false) -> *Expr {
         var *callee = NamedIdentExpr::create(
             self.sc->ctx,
@@ -699,7 +691,7 @@ pub class LowerSynth {
                  range:   SourceRange,
                  f:       *Decl?,
                  args:    *ListBuilder<*Expr>,
-                 ty:      unsafe *Type,
+                 ty:      *Type?,
                  ordered: bool = false) -> *Expr {
         var tu = TypeUtil(self.sc)
         return self.ctor_call(range, f, tu.decl_name(f), &*args, ty, ordered)
@@ -735,14 +727,14 @@ pub class LowerSynth {
 
         var bytes: [u8]
         LowerSynth::push_string(text, &bytes)
-        var unsafe *u8t = self.sc->types->qualified(
+        var *u8t? = self.sc->types->qualified(
             self.sc->builtin(BuiltinKind::U8),
             QUAL_CONST,
         )
 
-        var unsafe *pu8 = self.sc->types->pointer(u8t)
-        var        *lit = self.bytes_literal(range, &bytes, pu8)
-        var        args = ListBuilder<*Expr>(self.sc->ctx)
+        var *pu8? = self.sc->types->pointer(u8t)
+        var *lit  = self.bytes_literal(range, &bytes, pu8)
+        var args  = ListBuilder<*Expr>(self.sc->ctx)
         args.push(self.cast_to(range, lit, pu8, CastMode::Unsafe)) // `"..."` is const char*; the parameter is const unsigned char*.
         args.push(
             self.int_literal(range, bytes.size() as u64, BuiltinKind::USize),
@@ -766,7 +758,7 @@ pub class LowerSynth {
     }
 
     /// `({ stmts })` in place of `orig`, a prvalue of `ty`.
-    fn stmt_expr(self, orig: *Expr, @inout stmts: ListBuilder<*Stmt>, ty: unsafe *Type) -> *Expr {
+    fn stmt_expr(self, orig: *Expr, @inout stmts: ListBuilder<*Stmt>, ty: *Type?) -> *Expr {
         var *body = CompoundStmt::create(self.sc->ctx, orig->range)
         stmts.freeze_into(&body->body)
         var *se = StmtExpr::create(self.sc->ctx, orig->range, body)

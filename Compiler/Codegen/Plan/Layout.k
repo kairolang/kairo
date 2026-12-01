@@ -38,6 +38,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -115,11 +116,11 @@ extend EmitPlan {
     /// broken lowering, not a shape to tolerate.
     fn anon_union_of(self, f: *Declarations::FieldDecl) -> *Declarations::UnionDecl? {
         var u: *Declarations::UnionDecl? = null
-        if f->type_ != &null && f->type_->canonical != &null {
-            var unsafe *c = canon_unqual(f->type_->canonical)
-            if isa<RecordType>(c) {
+        if f->type_ != &null && unwrap!(f->type_)->canonical != &null {
+            var *c? = canon_unqual(unwrap!(f->type_)->canonical)
+            if isa_and_present<RecordType>(c) {
                 u = dyn_cast_if_present<Declarations::UnionDecl>(
-                    Speller::rep(cast<RecordType>(c)->decl),
+                    Speller::rep(cast<RecordType>(unwrap!(c))->decl),
                 )
             }
         }
@@ -279,12 +280,12 @@ extend EmitPlan {
         return false
     }
 
-    priv fn _type_reaches_param(self, t: unsafe *Type, prim: *Decl?, idx: u32) -> bool {
+    priv fn _type_reaches_param(self, t: *Type?, prim: *Decl?, idx: u32) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -303,13 +304,13 @@ extend EmitPlan {
                     idx,
                 )
             } case TypeKind::GenericParamType {
-                var unsafe *g = cast<GenericParamType>(c)
+                var *g = cast<GenericParamType>(c)
                 // Both through layout_decl: walking an ADT's record, `prim` is
                 // that record while T's owner is the enum.
                 return self.layout_decl(g->owner) == self.layout_decl(prim) && g->param_index == idx
             } case TypeKind::RecordType {
-                var unsafe *r  = cast<RecordType>(c)
-                var        *d? = self.layout_decl(r->decl)
+                var *r  = cast<RecordType>(c)
+                var *d? = self.layout_decl(r->decl)
                 // A payload struct is laid out inside its ADT (LayoutSpine::reaches).
                 var *ps? = dyn_cast_if_present<Declarations::StructDecl>(d)
                 if ps != &null && ps->is_adt_payload {
@@ -328,7 +329,7 @@ extend EmitPlan {
 
                 return false
             } case TypeKind::TupleType {
-                var unsafe *tp = cast<TupleType>(c)
+                var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
                     if self._type_reaches_param(*tp->elements.get(i), prim, idx) {
                         return true
@@ -362,12 +363,12 @@ extend EmitPlan {
             if gp == &null
                 || !gp->is_const_param
                 || gp->value_type == &null
-                || gp->value_type->canonical == &null {
+                || unwrap!(gp->value_type)->canonical == &null {
                 continue
             }
 
-            var unsafe *c = canon_unqual(gp->value_type->canonical)
-            if !isa<RecordType>(c) {
+            var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
+            if !isa_and_present<RecordType>(c) {
                 continue
             }
 
@@ -375,7 +376,7 @@ extend EmitPlan {
                 return true
             }
 
-            if Speller::rep(cast<RecordType>(c)->decl) == dep {
+            if Speller::rep(cast<RecordType>(unwrap!(c))->decl) == dep {
                 return true
             }
         }
@@ -453,12 +454,12 @@ extend EmitPlan {
         return at
     }
 
-    priv fn _vp_collect(self, t: unsafe *Type, depth: u32, row: *VpNames) {
+    priv fn _vp_collect(self, t: *Type?, depth: u32, row: *VpNames) {
         if t == &null || depth > (16 as u32) {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -478,20 +479,20 @@ extend EmitPlan {
             } case TypeKind::FixedArrayType {
                 self._vp_collect(cast<FixedArrayType>(c)->element, d1, row)
             } case TypeKind::TupleType {
-                var unsafe *tp = cast<TupleType>(c)
+                var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
                     self._vp_collect(*tp->elements.get(i), d1, row)
                 }
             } case TypeKind::FunctionPointerType {
-                var unsafe *fp = cast<FunctionPointerType>(c)
+                var *fp = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < fp->params.size(); ++i {
                     self._vp_collect(*fp->params.get(i), d1, row)
                 }
 
                 self._vp_collect(fp->return_type, d1, row)
             } case TypeKind::RecordType {
-                var unsafe *r  = cast<RecordType>(c)
-                var        *d? = Speller::rep(r->decl)
+                var *r  = cast<RecordType>(c)
+                var *d? = Speller::rep(r->decl)
                 if d != &null {
                     // value_param_record(rep(pattern), dep) for any dep: the
                     // record-typed value parameters of the named template.
@@ -503,19 +504,19 @@ extend EmitPlan {
                             if gp == &null
                                 || !gp->is_const_param
                                 || gp->value_type == &null
-                                || gp->value_type->canonical == &null {
+                                || unwrap!(gp->value_type)->canonical == &null {
                                 continue
                             }
 
-                            var unsafe *vc = canon_unqual(
-                                gp->value_type->canonical,
+                            var *vc? = canon_unqual(
+                                unwrap!(gp->value_type)->canonical,
                             )
 
-                            if !isa<RecordType>(vc) {
+                            if !isa_and_present<RecordType>(vc) {
                                 continue
                             }
 
-                            var *key? = Speller::rep(cast<RecordType>(vc)->decl)
+                            var *key? = Speller::rep(cast<RecordType>(unwrap!(vc))->decl)
 
                             row->vp.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
                         }

@@ -80,9 +80,9 @@ extend EmitIR {
     /// inclusive); an array its elements; an eval generator's values are
     /// computed once, into `static constexpr` locals, ahead of the expansion.
     prot fn _eval_for(self, n: *RangedForStmt) {
-        var        sz    = "decltype(sizeof(0))"
-        var        at    = n->range
-        var unsafe *elem = n->iter_elem
+        var sz     = "decltype(sizeof(0))"
+        var at     = n->range
+        var *elem? = n->iter_elem
         if elem == &null {
             self._ice(
                 at,
@@ -97,11 +97,11 @@ extend EmitIR {
             )
         }
 
-        var bd                 = n->bindings[0]
-        var *vd?               = dyn_cast_if_present<VariableDecl>(bd.decl)
-        var et                 = self._spell._type(elem)
-        var outer              = self._ef_depth == 0
-        var rt:   unsafe *Type = &null
+        var bd           = n->bindings[0]
+        var *vd?         = dyn_cast_if_present<VariableDecl>(bd.decl)
+        var et           = self._spell._type(elem)
+        var outer        = self._ef_depth == 0
+        var rt:   *Type? = null
         if self._cur_fn != &null && !self._cur_fn->is_noreturn {
             rt = self._cur_fn->return_type
         }
@@ -219,7 +219,7 @@ extend EmitIR {
         } else if is_gen {
             self._cg->out()->spell(at, LowerTargets::eval_for_gen_n(gk))
         } else {
-            var unsafe *arr = dyn_cast<FixedArrayType>(
+            var *arr? = dyn_cast_if_present<FixedArrayType>(
                 canon_unqual(unwrap!(n->iterable)->type_),
             )
 
@@ -230,10 +230,10 @@ extend EmitIR {
                 )
             }
 
-            var ext = if (arr->extent_param != &null) => (self._spell._type(
-                          arr->extent_param,
+            var ext = if (unwrap!(arr)->extent_param != &null) => (self._spell._type(
+                          unwrap!(arr)->extent_param,
                       ))
-                      else => f"{arr->size_bits}"
+                      else => f"{unwrap!(arr)->size_bits}"
             self._cg->out()->spell(at, ext)
         }
 
@@ -458,8 +458,8 @@ extend EmitIR {
         }
 
         var *vd? = dyn_cast_if_present<VariableDecl>(n->bindings[0].decl)
-        var outer              = self._ef_depth == 0
-        var rt:   unsafe *Type = &null
+        var outer        = self._ef_depth == 0
+        var rt:   *Type? = null
         if self._cur_fn != &null && !self._cur_fn->is_noreturn {
             rt = self._cur_fn->return_type
         }
@@ -491,13 +491,13 @@ extend EmitIR {
 
         // The element's type, for a witness call through its bound
         // (_witness_member): the pack's canonical, matched against Self.
-        var pt:  unsafe *Type = &null
-        var *pd?              = dyn_cast_if_present<ParamDecl>(unwrap!(pk)->resolved_decl)
-        if pd != &null && pd->type_ != &null && pd->type_->canonical != &null {
-            pt = canon_unqual(pd->type_->canonical)
+        var pt:  *Type? = null
+        var *pd?        = dyn_cast_if_present<ParamDecl>(unwrap!(pk)->resolved_decl)
+        if pd != &null && pd->type_ != &null && unwrap!(pd->type_)->canonical != &null {
+            pt = canon_unqual(unwrap!(pd->type_)->canonical)
         }
 
-        self._pe_gp.push(pt)
+        self._pe_gp.push(unwrap!(pt))
         self._pe_name.push(nm)
         var sd = self._ef_depth
         var sl = self._ef_loops
@@ -542,7 +542,7 @@ extend EmitIR {
     /// constructor whether or not any copy returns, which a panicking
     /// function's Panic result and many records lack (clang: "no matching
     /// constructor"). EmitPlan::needs_ef_slot has the preamble define it.
-    priv fn _ef_slot_decl(self, rt: unsafe *Type) -> string {
+    priv fn _ef_slot_decl(self, rt: *Type?) -> string {
         return "::" + LowerTargets::ctor_slot() + "<" + self._spell._type(
             rt,
         ) + "> " + LowerTargets::eval_for_ret_val() + ";"

@@ -206,8 +206,8 @@ pub class ExtScope {
     pub var target: *Decl? = null
     /// The record target's TEMPLATE (EmitPlan::_scope_key): what scopes are
     /// matched on, so every specialization's extensions share one struct.
-    pub var key:       *Decl?       = null
-    pub var target_ty: unsafe *Type = &null
+    pub var key:       *Decl? = null
+    pub var target_ty: *Type? = null
     /// The first extend block in source order: where the scope sits.
     pub var anchor: *Declarations::ExtensionDecl? = null
     /// Every member, in source order, parallel to the block it was written in.
@@ -874,9 +874,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if !self.needs_value_param
             && e->type_ != &null
-            && e->type_->canonical != &null
-            && (e->type_->canonical->is_dependent()
-                || e->type_->canonical->is_instantiation_dependent()) {
+            && unwrap!(e->type_)->canonical != &null
+            && (unwrap!(unwrap!(e->type_)->canonical)->is_dependent()
+                || unwrap!(unwrap!(e->type_)->canonical)->is_instantiation_dependent()) {
             self.needs_value_param = true
         }
 
@@ -957,9 +957,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 if !ce->is_derives()
                     && ce->rhs != &null
                     && ce->rhs->canonical != &null
-                    && isa<RecordType>(canon_unqual(ce->rhs->canonical)) {
-                    var *cd? = cast<RecordType>(
+                    && isa_and_present<RecordType>(
                         canon_unqual(ce->rhs->canonical),
+                    ) {
+                    var *cd? = cast<RecordType>(
+                        unwrap!(canon_unqual(ce->rhs->canonical)),
                     )->decl
                     if isa_and_present<Declarations::InterfaceDecl>(
                         Speller::rep(DeclFacts::decl_pattern(Speller::rep(cd))),
@@ -1025,12 +1027,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     /// Naming a type in syntax declares it; layout strength comes from the
     /// declaration positions in visit_decl.
-    fn visit_type(self, t: unsafe *Type) -> bool {
+    fn visit_type(self, t: *Type) -> bool {
         if t == &null {
             return true
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             return true
         }
@@ -1062,7 +1064,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return true
         }
 
-        var rt: unsafe *Type = &null
+        var rt: *Type? = null
         if !n->is_noreturn {
             rt = n->return_type
         }
@@ -1073,7 +1075,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         var val = rt != &null && rt->canonical != &null
         if val {
-            var unsafe *c = canon_unqual(rt->canonical)
+            var *c? = canon_unqual(unwrap!(rt)->canonical)
             if c != &null && isa<BuiltinType>(c) {
                 var k = cast<BuiltinType>(c)->builtin
                 if k == BuiltinKind::Void || k == BuiltinKind::Never {
@@ -1410,12 +1412,12 @@ pub class LayoutSpine {
         return false
     }
 
-    fn reaches(self, t: unsafe *Type) -> bool {
+    fn reaches(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -1429,8 +1431,8 @@ pub class LayoutSpine {
             case TypeKind::NullableType {
                 return self.reaches(cast<NullableType>(c)->lowered)
             } case TypeKind::RecordType {
-                var unsafe *r  = cast<RecordType>(c)
-                var        *d? = self._plan->layout_decl(r->decl)
+                var *r  = cast<RecordType>(c)
+                var *d? = self._plan->layout_decl(r->decl)
                 if self.collect != &null {
                     self.collect->insert((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
                 } else if d == self._target {
@@ -1453,7 +1455,7 @@ pub class LayoutSpine {
                 // `vector<A>` in B is valid C++ an edge would make a cycle.
                 var imp = DeclFacts::decl_is_imported(d)
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    var unsafe *a = *r->args.get(i)
+                    var *a = *r->args.get(i)
                     if imp && self._plan->is_tuple_type(a) {
                         if self.reaches(a) {
                             return true
@@ -1473,7 +1475,7 @@ pub class LayoutSpine {
 
                 return false
             } case TypeKind::TupleType {
-                var unsafe *tp = cast<TupleType>(c)
+                var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
                     if self.reaches(*tp->elements.get(i)) {
                         return true
@@ -1550,17 +1552,17 @@ pub fn plan_dm_fact(d: *Decl?) -> Declarations::DestructiveFact {
 /// plan_dm_fact for a type: Unknown for a type that depends on a generic
 /// parameter and for an instance of a generic record (its answer is the
 /// trait's, `::__kairo_dm<T>`), No for every type that is not a record.
-pub fn plan_dm_type_fact(t: unsafe *Type) -> Declarations::DestructiveFact {
+pub fn plan_dm_type_fact(t: *Type?) -> Declarations::DestructiveFact {
     if t == &null || t->canonical == &null {
         return Declarations::DestructiveFact::No
     }
 
-    var unsafe *c = canon_unqual(t->canonical)
-    if c->is_dependent() || c->is_instantiation_dependent() {
+    var *c? = canon_unqual(t->canonical)
+    if unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent() {
         return Declarations::DestructiveFact::Unknown
     }
 
-    var unsafe *rt = dyn_cast<RecordType>(c)
+    var *rt? = dyn_cast_if_present<RecordType>(c)
     if rt == &null || rt->decl == &null {
         return Declarations::DestructiveFact::No
     }

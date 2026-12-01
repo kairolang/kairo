@@ -261,7 +261,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             return true
         }
 
-        var unsafe *c = canon_unqual(f->type_->canonical)
+        var *c? = canon_unqual(unwrap!(f->type_)->canonical)
         return c != &null && c->kind == TypeKind::FixedArrayType
     }
 
@@ -269,8 +269,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     /// on the field. An integer that does not fit the field's type is left
     /// to the thunk, where C++ converts it as the typer allowed.
     priv fn _fold(self, f: *FieldDecl) -> bool {
-        var unsafe *t  = f->type_->canonical
-        var        *e? = f->init
+        var *t? = unwrap!(f->type_)->canonical
+        var *e? = f->init
         if self.tu.is_integer(t) {
             var c = self.ce.eval_int(e)
             if !c.ok || c.overflow || !self.ce.fits(c, t) {
@@ -319,11 +319,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     /// `fn <name>(self) -> <rt> { return <e> }` in `f`'s record: the thunk
     /// of a field's whole initializer, or of one element of it.
-    priv fn _thunk(self,
-                   f:          *FieldDecl,
-                   e:          *Expr,
-                   const name: string,
-                   rt:         unsafe *Type) -> *FunctionDecl {
+    priv fn _thunk(self, f: *FieldDecl, e: *Expr, const name: string, rt: *Type?) -> *FunctionDecl {
         var at = e->range
         var *th = FunctionDecl::create_synth(
             self.ctx,
@@ -378,9 +374,9 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     priv fn _mint_elems(self, f: *FieldDecl, rw: *ListRewriter<*FunctionDecl>) {
         var *lit?           = self.tu.array_field_list(f)
         var leaves: [*Expr]
-        var unsafe *el = self.tu.array_field_leaves(
+        var *el? = self.tu.array_field_leaves(
             unwrap!(lit),
-            canon_unqual(f->type_->canonical),
+            canon_unqual(unwrap!(f->type_)->canonical),
             &leaves,
         )
 

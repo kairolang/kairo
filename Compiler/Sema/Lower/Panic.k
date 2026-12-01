@@ -215,8 +215,8 @@ import Token::TokenKind::TokenKind
 /// or a `try`'s raw slot, filled before a jump to its dispatch.
 pub struct PanicTarget {
     var slot:  *VariableDecl? = null
-    var type_: unsafe *Type   = &null ///< the slot's type, or the function's result.
-    var label: Token                  ///< the `try`'s dispatch.
+    var type_: *Type?         = null ///< the slot's type, or the function's result.
+    var label: Token                 ///< the `try`'s dispatch.
     /// Set by a site inside an `eval for` copy that delivers here: the
     /// `try`'s flag, `var __kairo_efjK = false`, declared ahead of its body
     /// (_to_slot); null while none has.
@@ -243,13 +243,13 @@ pub struct PanicHolder {
 /// when its own body cannot panic: nothing to test then).
 pub struct PanicCall {
     var call:  *Expressions::CallExpr? = null
-    var rc:    unsafe *Type            = &null
+    var rc:    *Type?                  = null
     var fails: bool                    = false
 }
 
 /// One catch arm, of either form.
 pub struct PanicArm {
-    var filter:   unsafe *Type   = &null
+    var filter:   *Type?         = null
     var decl:     *Decl?         = null
     var is_const: bool           = false
     var is_dead:  bool           = false
@@ -269,8 +269,8 @@ pub struct PanicBody {
     var copy_bars:  [usize]
     var copy_exits: [PanicCopyExit]
     var holders:    [PanicHolder]
-    var fn_r:       unsafe *Type    = &null ///< the body's result, or null when it does not panic.
-    var fn_t:       unsafe *Type    = &null ///< its value type T.
+    var fn_r:       *Type?          = null ///< the body's result, or null when it does not panic.
+    var fn_t:       *Type?          = null ///< its value type T.
     /// The variables declared so far in the body, when it panics: the ones
     /// a `return` or `panic` of the bare name moves (_moved_local).
     var locals: [*VariableDecl]
@@ -305,7 +305,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// The function being lowered, and the dependent panic results its body
     /// names so far (_dep): its FunctionDecl::panic_deps.
     priv var _cur:  *FunctionDecl? = null
-    priv var _deps: [unsafe *Type]
+    priv var _deps: [*Type]
     /// Lowers a panicking operator to its call ahead of OperatorLowering
     /// (_op_call); made on the first one. One for the run: the names it
     /// mints stay unique.
@@ -342,7 +342,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// # signatures (§4.1)
 
     /// The value type of `f`: its return type, `void` when it has none.
-    priv fn _value_type(self, rt: unsafe *Type) -> unsafe *Type {
+    priv fn _value_type(self, rt: *Type?) -> *Type? {
         if rt == &null || rt->canonical == &null {
             return self.sc->builtin(BuiltinKind::Void)
         }
@@ -355,7 +355,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// (C++ requires the same return type through the vtable; its own set is
     /// a subset, §2.10), a conforming method its requirement's (the
     /// witness). Recorded on the decl when it is this TU's.
-    priv fn _result_of(self, f: *FunctionDecl?) -> unsafe *Type {
+    priv fn _result_of(self, f: *FunctionDecl?) -> *Type? {
         if f == &null {
             return &null
         }
@@ -380,14 +380,14 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
 
             if cd != &null {
-                var bt: unsafe *Type = &null
+                var bt: *Type? = null
                 var *base? = panic_overridden_at(&self.tu, cd, f, unsafe &bt)
 
                 if base != &null {
                     // A generic base's result at the arguments this class
                     // derives it at: `B<i32>`'s `Panic<T, T>` is
                     // `Panic<i32, i32>`, the type C++ has in B<int>'s vtable.
-                    var unsafe *br = self._through(
+                    var *br? = self._through(
                         f->range,
                         self._result_of(base),
                         bt,
@@ -408,7 +408,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var row:  unsafe *ConformanceRow = &null
         var *req?                        = self._requirement_of(f, unsafe &row)
         if req != &null {
-            var unsafe *qr = self._through(
+            var *qr? = self._through(
                 f->range,
                 self._result_of(req),
                 if (row != &null) => (row->iface) else => &null,
@@ -430,13 +430,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             }
         }
 
-        var set: [unsafe *Type]
+        var set: [*Type]
         if panic_set_of_fn(unsafe &self.tu, f, unsafe &set) != PanicKnown::Set {
             return &null
         }
 
         var at = if (f->name.range.is_valid()) => (f->name.range) else => f->range
-        var unsafe *r = PanicSets(self.sc).form(
+        var *r? = PanicSets(self.sc).form(
             at,
             self._value_type(f->return_type),
             unsafe &set,
@@ -523,14 +523,14 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// `r` read through record `at` (a base `B<i32>`, an interface
     /// instance `Src<IOError>`), formed: null `r` stays null; a concrete
     /// `r`, or a null `at`, is `r`.
-    priv fn _through(self, at: SourceRange, r: unsafe *Type, rec: unsafe *Type) -> unsafe *Type {
+    priv fn _through(self, at: SourceRange, r: *Type?, rec: *Type?) -> *Type? {
         if r == &null || rec == &null || !panic_dep(r) {
             return r
         }
 
         var sub = Substitution(self.sc)
         sub.bind_from_record(rec)
-        var unsafe *x = sub.substitute(r)
+        var *x? = sub.substitute(r)
         if x == &null {
             return r
         }
@@ -542,7 +542,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// collisions checked, its formation noted. What a substituted result
     /// goes through, so it is the type every other former of the same set
     /// gets. Anything else as it is.
-    priv fn _formed(self, at: SourceRange, t: unsafe *Type) -> unsafe *Type {
+    priv fn _formed(self, at: SourceRange, t: *Type?) -> *Type? {
         if t == &null || self.q.panic_adt(t) == &null {
             return t
         }
@@ -552,12 +552,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return t
         }
 
-        var els: [unsafe *Type]
+        var els: [*Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push(canon_unqual(args[i]))
+            els.push(unwrap!(canon_unqual(args[i])))
         }
 
-        var unsafe *r = PanicSets(self.sc).form(
+        var *r? = PanicSets(self.sc).form(
             at,
             canon_unqual(args[0]),
             unsafe &els,
@@ -570,25 +570,25 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// generic body): each instance forms it at its arguments
     /// (FunctionDecl::panic_deps, PanicInstances), so C++ has the ids of
     /// its elements there.
-    priv fn _dep(self, t: unsafe *Type) {
+    priv fn _dep(self, t: *Type?) {
         if t == &null || !panic_dep(t) || self._cur == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(t)
+        var *c? = canon_unqual(t)
         for var i: usize = 0; i < self._deps.size(); ++i {
             if self._deps[i] == c {
                 return
             }
         }
 
-        self._deps.push(c)
+        self._deps.push(unwrap!(c))
     }
 
     /// `r` as `f`'s result, on every link of its chain in this TU (a
     /// `where` group's links are distinct bodies: only `f`). Another TU's
     /// decl wrote its own when that TU lowered.
-    priv fn _store(self, f: *FunctionDecl, r: unsafe *Type) -> unsafe *Type {
+    priv fn _store(self, f: *FunctionDecl, r: *Type) -> *Type {
         var fid = self.sc->ctx->fid
         if f->where_lead != &null {
             if self.tu.fid_of(f) == fid {
@@ -611,7 +611,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// A closure's result: its final set (declared, §2.2) over its value type.
-    priv fn _closure_result(self, c: *Expressions::ClosureExpr) -> unsafe *Type {
+    priv fn _closure_result(self, c: *Expressions::ClosureExpr) -> *Type? {
         if c->panic_result != &null {
             return c->panic_result
         }
@@ -621,7 +621,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var set: [unsafe *Type]
+        var set: [*Type]
         if c->panic_set.size() > 0 {
             if !canonical_set(unsafe &self.tu, &c->panic_set, unsafe &set) {
                 return &null
@@ -636,7 +636,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var unsafe *r = PanicSets(self.sc).form(
+        var *r? = PanicSets(self.sc).form(
             c->range,
             self._value_type(c->return_type),
             unsafe &set,
@@ -650,14 +650,15 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// A panicking `fn` type's C++ result, formed and recorded on the
     /// canonical node the first time any TU meets it (Speller spells the
     /// value type from it); its parameters' and result's `fn` types too.
-    priv fn _fn_type_result(self, fp_in: unsafe *FunctionPointerType) -> unsafe *Type {
+    priv fn _fn_type_result(self, fp_in: *FunctionPointerType?) -> *Type? {
         if fp_in == &null {
             return &null
         }
 
-        var unsafe *fp = fp_in
-        if fp->canonical != &null && isa<FunctionPointerType>(canon_unqual(fp->canonical)) {
-            fp = cast<FunctionPointerType>(canon_unqual(fp->canonical))
+        var *fp? = fp_in
+        if fp->canonical != &null
+            && isa_and_present<FunctionPointerType>(canon_unqual(fp->canonical)) {
+            fp = cast<FunctionPointerType>(unwrap!(canon_unqual(fp->canonical)))
         }
 
         if fp->panic_result != &null {
@@ -677,12 +678,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        var set: [unsafe *Type]
+        var set: [*Type]
         for var i: usize = 0; i < fp->panic_set.size(); ++i {
             set.push(fp->panic_set[i])
         }
 
-        var unsafe *r = PanicSets(self.sc).form(
+        var *r? = PanicSets(self.sc).form(
             fp->range,
             self._value_type(fp->return_type),
             unsafe &set,
@@ -694,12 +695,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// Every `fn` type a lowered value has gets its result before codegen
     /// spells it.
-    priv fn _note_type(self, t: unsafe *Type) {
+    priv fn _note_type(self, t: *Type?) {
         if t == &null || t->canonical == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null {
             return
         }
@@ -728,8 +729,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return out
     }
 
-    fn transform_type(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *out = ASTWriter<PanicLowering>::transform_type(self, t)
+    fn transform_type(self, t: *Type?) -> *Type? {
+        var *out? = ASTWriter<PanicLowering>::transform_type(self, t)
         self._note_type(out)
         return out
     }
@@ -737,7 +738,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// # bodies
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
-        var unsafe *r = self._result_of(n)
+        var *r? = self._result_of(n)
         if n->body_block == &null && n->body_expr == &null {
             return ASTWriter<PanicLowering>::transform_function_decl(self, n)
         }
@@ -756,7 +757,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if self._deps.size() > 0 {
             unwrap!(panic_home(n))->panic_deps.from_buf(
-                unsafe (unwrap!(self._deps.data_mut()) as unsafe *(unsafe *Type)),
+                unsafe (unwrap!(self._deps.data_mut()) as unsafe *(*Type)),
                 self._deps.size(),
                 self.ctx,
             )
@@ -769,8 +770,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     fn transform_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expr {
-        var unsafe *r = self._closure_result(n)
-        var        sb = take_panic_body(&self._b)
+        var *r? = self._closure_result(n)
+        var sb  = take_panic_body(&self._b)
         self._enter(r, self._value_type(n->return_type))
         var *out = ASTWriter<PanicLowering>::transform_closure_expr(self, n)
 
@@ -782,7 +783,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return out
     }
 
-    priv fn _enter(self, r: unsafe *Type, t: unsafe *Type) {
+    priv fn _enter(self, r: *Type?, t: *Type?) {
         self._b      = PanicBody{} // a body's own copies too: a closure's lambda is no copy of the loop around it.
         self._b.fn_r = r
         self._b.fn_t = t
@@ -924,9 +925,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             payload = self._bound(at, unwrap!(payload), &out)
         }
 
-        var unsafe *x   = canon_unqual(unwrap!(payload)->type_)
-        var        site = PanicSets(self.sc).site_id(at.start)
-        var        tg   = self._b.targets[self._b.targets.size() - 1]
+        var *x?  = canon_unqual(unwrap!(payload)->type_)
+        var site = PanicSets(self.sc).site_id(at.start)
+        var tg   = self._b.targets[self._b.targets.size() - 1]
         // Into the function's return the payload is the local's last use
         // (C++'s implicit move); into a `try`'s slot control goes on, and
         // the local with it: copied.
@@ -1013,8 +1014,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *vd = self.synth.local(at, "v", e->type_, e)
         out->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
-        var        *use = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
-        var unsafe *c   = canon_unqual(e->type_)
+        var *use = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+        var *c?  = canon_unqual(e->type_)
         if self.synth.is_class_value(c) {
             return self.synth.rref(at, use, c)
         }
@@ -1278,7 +1279,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             lb.push(self._test_deliver(at, h))
         }
 
-        var unsafe *vt = self._value_of(pc.rc)
+        var *vt? = self._value_of(pc.rc)
         if self.tu.is_void(vt) {
             return self.synth.stmt_expr(unwrap!(orig), &lb, vt)
         }
@@ -1321,7 +1322,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 return r
             }
 
-            var unsafe *fp = dyn_cast<FunctionPointerType>(
+            var *fp? = dyn_cast_if_present<FunctionPointerType>(
                 canon_unqual(ce->type_),
             )
 
@@ -1329,7 +1330,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 return r
             }
 
-            var unsafe *frc = self._fn_type_result(fp)
+            var *frc? = self._fn_type_result(fp)
             if frc == &null {
                 return r
             }
@@ -1340,7 +1341,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return r
         }
 
-        var unsafe *rc = self._result_of(f)
+        var *rc? = self._result_of(f)
         if rc == &null {
             return r
         }
@@ -1349,9 +1350,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         // returns `Panic<i32, A>`, a requirement through `T impl Src<E>`
         // its result at E. PanicEffectChecking reported a call it cannot
         // bind, and the lowerings do not run after an error.
-        var unsafe *recv = panic_call_receiver(unsafe &self.tu, c, f)
+        var *recv? = panic_call_receiver(unsafe &self.tu, c, f)
         if panic_dep(rc) {
-            var unsafe *x = panic_call_type(unsafe &self.tu, f, c, recv, rc)
+            var *x? = panic_call_type(unsafe &self.tu, f, c, recv, rc)
             if x == &null {
                 kairo::std::ice_fail(
                     "PanicLowering: a call whose callee's panic result names a parameter it does not bind; PanicEffectChecking reports it",
@@ -1363,7 +1364,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         rc = self._self_at_call(c, f, rc)
         self._dep(rc)
-        var set: [unsafe *Type]
+        var set: [*Type]
         r.call = c
         r.rc   = rc
         r.fails = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &set) == PanicKnown::Set
@@ -1374,10 +1375,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// (`T::try_from_str(s)` through `T impl FromStr`): its result over the
     /// call's own type, which reads `Self` as the type the call is made
     /// through, and the requirement's set. `rc` for any other call.
-    priv fn _self_at_call(self,
-                          c:  *Expressions::CallExpr,
-                          f:  *FunctionDecl,
-                          rc: unsafe *Type) -> unsafe *Type {
+    priv fn _self_at_call(self, c: *Expressions::CallExpr, f: *FunctionDecl, rc: *Type?) -> *Type? {
         if f->is_method() || c->type_ == &null || self.q.panic_adt(rc) == &null {
             return rc
         }
@@ -1396,17 +1394,17 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return rc
         }
 
-        var unsafe *own = canon_unqual(c->type_)
+        var *own? = canon_unqual(c->type_)
         if own == canon_unqual(args[0]) {
             return rc
         }
 
-        var els: [unsafe *Type]
+        var els: [*Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push(canon_unqual(args[i]))
+            els.push(unwrap!(canon_unqual(args[i])))
         }
 
-        var unsafe *r = PanicSets(self.sc).form(c->range, own, unsafe &els)
+        var *r? = PanicSets(self.sc).form(c->range, own, unsafe &els)
         return if (r != &null) => (r) else => rc
     }
 
@@ -1689,7 +1687,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             var okv: [*Stmt]
             if shape > 0 {
-                var unsafe *vt = self._value_of(pc.rc)
+                var *vt? = self._value_of(pc.rc)
                 self._replace_call(s, shape, self._read_value(at, h, vt))
                 var done = self.transform_stmt(s)
                 for var i: usize = 0; i < done.size(); ++i {
@@ -1717,10 +1715,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         // The slot form.
-        var unsafe *st   = self._slot_type(at, n->reach)
-        var        lb    = self.list_builder<*Stmt>()
-        var        *slot = self._raw(at, "s", st, &lb)
-        var        tg    = PanicTarget()
+        var *st   = self._slot_type(at, n->reach)
+        var lb    = self.list_builder<*Stmt>()
+        var *slot = self._raw(at, "s", st, &lb)
+        var tg    = PanicTarget()
         tg.slot  = slot
         tg.type_ = st
         tg.label = self.synth.fresh(at, "catch")
@@ -1788,10 +1786,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return self.transform_expr(n->try_expr)
         }
 
-        var unsafe *t                   = self._value_type(n->type_)
-        var        *orig                = n
-        var        lb                   = self.list_builder<*Stmt>()
-        var        res:  *VariableDecl? = null
+        var *t?                  = self._value_type(n->type_)
+        var *orig                = n
+        var lb                   = self.list_builder<*Stmt>()
+        var res:  *VariableDecl? = null
         if !self.tu.is_void(t) {
             res = self._raw(at, "r", t, &lb)
         }
@@ -1849,9 +1847,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 ),
             )
         } else {
-            var unsafe *st   = self._slot_type(at, n->reach)
-            var        *slot = self._raw(at, "s", st, &lb)
-            var        tg    = PanicTarget()
+            var *st   = self._slot_type(at, n->reach)
+            var *slot = self._raw(at, "s", st, &lb)
+            var tg    = PanicTarget()
             tg.slot  = slot
             tg.type_ = st
             tg.label = self.synth.fresh(at, "catch")
@@ -1949,8 +1947,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             var unsafe *a             = unsafe &(cxx_v)[i]
             var        stmts: [*Stmt]
             if a->decl != &null && isa_and_present<VariableDecl>(a->decl) {
-                var        *vd = cast<VariableDecl>(unwrap!(a->decl))
-                var unsafe *et = canon_unqual(a->filter->canonical)
+                var *vd  = cast<VariableDecl>(unwrap!(a->decl))
+                var *et? = canon_unqual(unwrap!(a->filter)->canonical)
                 if a->is_const {
                     et = self.sc->types->qualified(et, QUAL_CONST)
                 }
@@ -1997,7 +1995,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _catch_block(self,
                          at:   SourceRange,
                          slot: *VariableDecl,
-                         st:   unsafe *Type,
+                         st:   *Type,
                          arms: *[PanicArm],
                          res:  *VariableDecl?) -> *Stmt {
         var *take = Expressions::PanicOpExpr::create(
@@ -2033,28 +2031,28 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                       h:           *VariableDecl,
                       @inout arms: [PanicArm],
                       res:         *VariableDecl?,
-                      reach:       unsafe *FrozenList<unsafe *Type> = &null) -> *Stmt {
-        var hset = self.tu.record_args(self.tu.as_value(h->type_))
-        var can: [unsafe *Type]
+                      reach:       unsafe *FrozenList<*Type> = &null) -> *Stmt {
+        var hset         = self.tu.record_args(self.tu.as_value(h->type_))
+        var can: [*Type]
         if reach != &null {
             for var i: usize = 0;
             i < reach->size();
             ++i {
-                can.push(canon_unqual((*reach)[i]))
+                can.push(unwrap!(canon_unqual((*reach)[i])))
             }
         }
 
-        var held: [unsafe *Type]
+        var held: [*Type]
         for var i: usize = 1; i < hset.size(); ++i {
-            var unsafe *c = canon_unqual(hset[i])
+            var *c? = canon_unqual(hset[i])
             if reach == &null || pset_has(unsafe &can, c) {
-                held.push(c)
+                held.push(unwrap!(c))
             }
         }
 
         var typed:  [usize]
-        var caught: [unsafe *Type]
-        var bare:   i64            = -1
+        var caught: [*Type]
+        var bare:   i64     = -1
         for var i: usize = 0; i < arms.size(); ++i {
             var unsafe *a = unsafe &(arms)[i]
             if a->filter == &null {
@@ -2062,17 +2060,17 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 continue
             }
 
-            if a->is_dead || a->filter->canonical == &null {
+            if a->is_dead || unwrap!(a->filter)->canonical == &null {
                 continue
             }
 
-            var unsafe *c = canon_unqual(a->filter->canonical)
+            var *c? = canon_unqual(unwrap!(a->filter)->canonical)
             if !pset_has(unsafe &held, c) {
                 continue
             }
 
             typed.push(i)
-            caught.push(c)
+            caught.push(unwrap!(c))
         }
 
         // The tail: the bare arm, or what is left delivered, when anything
@@ -2129,14 +2127,14 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                        at:  SourceRange,
                        h:   *VariableDecl,
                        a:   unsafe *PanicArm,
-                       e:   unsafe *Type,
+                       e:   *Type,
                        res: *VariableDecl?) -> *CompoundStmt {
         var stmts: [*Stmt]
         if a->decl != &null && isa_and_present<VariableDecl>(a->decl) {
-            var        *vd = cast<VariableDecl>(unwrap!(a->decl))
-            var unsafe *et = e
+            var *vd = cast<VariableDecl>(unwrap!(a->decl))
+            var *et = e
             if a->is_const {
-                et = self.sc->types->qualified(e, QUAL_CONST)
+                et = unwrap!(self.sc->types->qualified(e, QUAL_CONST))
             }
 
             vd->type_   = self.sc->types->cxx_lref(et)
@@ -2166,8 +2164,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var stmts:  [*Stmt]
         var *holder         = h
         if a->decl != &null && isa_and_present<VariableDecl>(a->decl) {
-            var        *vd = cast<VariableDecl>(unwrap!(a->decl))
-            var unsafe *bt = vd->type_
+            var *vd  = cast<VariableDecl>(unwrap!(a->decl))
+            var *bt? = vd->type_
             self._dep(bt)
             if bt != &null
                 && self.q.panic_adt(bt) != &null
@@ -2347,15 +2345,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// # helpers
 
     /// `Panic<void, reach...>`, a `try`'s slot.
-    priv fn _slot_type(self,
-                       at:          SourceRange,
-                       const reach: FrozenList<unsafe *Type>) -> unsafe *Type {
-        var set: [unsafe *Type]
+    priv fn _slot_type(self, at: SourceRange, const reach: FrozenList<*Type>) -> *Type {
+        var set: [*Type]
         for var i: usize = 0; i < reach.size(); ++i {
             set.push((reach)[i])
         }
 
-        var unsafe *st = PanicSets(self.sc).form(
+        var *st? = PanicSets(self.sc).form(
             at,
             self.sc->builtin(BuiltinKind::Void),
             unsafe &set,
@@ -2375,7 +2371,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _raw(self,
                  at:         SourceRange,
                  const hint: string,
-                 t:          unsafe *Type,
+                 t:          *Type?,
                  @inout lb:  ListBuilder<*Stmt>) -> *VariableDecl {
         var *vd = self.synth.local(at, hint, t, &null)
         vd->raw_slot = true
@@ -2401,7 +2397,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _fwd(self,
                  at:    SourceRange,
                  which: Expressions::PanicOp,
-                 to:    unsafe *Type,
+                 to:    *Type?,
                  v:     *Expr) -> *Expr {
         var *p = Expressions::PanicOpExpr::create(self.ctx, at, which, v, &null)
 
@@ -2411,7 +2407,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// The value type T of a panic result type.
-    priv fn _value_of(self, rc: unsafe *Type) -> unsafe *Type {
+    priv fn _value_of(self, rc: *Type?) -> *Type? {
         var args = self.tu.record_args(self.tu.as_value(rc))
         if args.size() == 0 {
             kairo::std::ice_fail(
@@ -2423,7 +2419,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// `(h.value as T&&)`: the value moved out of the held result.
-    priv fn _read_value(self, at: SourceRange, h: *VariableDecl, vt: unsafe *Type) -> *Expr {
+    priv fn _read_value(self, at: SourceRange, h: *VariableDecl, vt: *Type?) -> *Expr {
         var *r = self.q.panic_value_ref(
             at,
             self.synth.use_of(h, at, Expr::ValueCategory::LValue),
@@ -2442,12 +2438,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// `v` as `t` when only a builtin conversion lies between them (the
     /// payload is built from braces, which refuse a narrowing).
-    priv fn _conv(self, v: *Expr?, t: unsafe *Type) -> *Expr? {
+    priv fn _conv(self, v: *Expr?, t: *Type?) -> *Expr? {
         if v == &null || v->type_ == &null {
             return v
         }
 
-        var unsafe *have = canon_unqual(v->type_)
+        var *have? = canon_unqual(v->type_)
         if have != &null && isa<CXXRValueRefType>(have) {
             have = canon_unqual(cast<CXXRValueRefType>(have)->referee)
         }
@@ -2456,7 +2452,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             have = canon_unqual(cast<CXXLValueRefType>(have)->referee)
         }
 
-        var unsafe *want = canon_unqual(t)
+        var *want? = canon_unqual(t)
         if have == &null || want == &null || have == want {
             return v
         }
@@ -2499,7 +2495,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return v
         }
 
-        var unsafe *c = canon_unqual(e->type_)
+        var *c? = canon_unqual(e->type_)
         if !self.synth.is_class_value(c) {
             return v
         }
@@ -2509,7 +2505,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return v
         }
 
-        var t: unsafe *Type = &null
+        var t: *Type? = null
         if isa<VariableDecl>(d) {
             var *vd = cast<VariableDecl>(d)
             if !self._is_own_local(vd)
@@ -2537,8 +2533,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return v
         }
 
-        var unsafe *tc = canon_unqual(t->canonical)
-        if isa<CXXLValueRefType>(tc) || isa<CXXRValueRefType>(tc) || tc != c {
+        var *tc? = canon_unqual(t->canonical)
+        if isa_and_present<CXXLValueRefType>(tc)
+            || isa_and_present<CXXRValueRefType>(tc)
+            || tc != c {
             return v
         }
 
@@ -2599,8 +2597,8 @@ pub class PanicInstances {
                 continue
             }
 
-            var pts:   [unsafe *Type]
-            var *prim?                = e->primary
+            var pts:   [*Type]
+            var *prim?         = e->primary
             if isa_and_present<FunctionDecl>(prim) {
                 var *f = cast<FunctionDecl>(unwrap!(prim))
                 if !self._has_facts(f) {
@@ -2619,11 +2617,11 @@ pub class PanicInstances {
                 continue
             }
 
-            var unsafe *rt = if (e->decl != &null) => (self.sc->types->record(
-                                 e->decl,
-                                 unsafe &e->args,
-                             ))
-                             else => &null
+            var *rt? = if (e->decl != &null) => (self.sc->types->record(
+                           e->decl,
+                           unsafe &e->args,
+                       ))
+                       else => &null
             for var k: usize = 0; k < ms.size(); ++k {
                 var *m = ms[k]
                 if m == &null || !self._has_facts(m) {
@@ -2715,11 +2713,11 @@ pub class PanicInstances {
                    f:   *FunctionDecl,
                    d:   *Deduction,
                    own: bool,
-                   pts: *[unsafe *Type]) {
+                   pts: *[*Type]) {
         var *h? = panic_home(f)
         var at = if (e->use_at.start.is_valid()) => (e->use_at) else => f->range
         if own && unwrap!(h)->panic_result != &null {
-            var unsafe *r = self._at(e, at, unwrap!(h)->panic_result, d, pts)
+            var *r? = self._at(e, at, unwrap!(h)->panic_result, d, pts)
             if r != &null {
                 e->panic_result = r
             }
@@ -2737,9 +2735,9 @@ pub class PanicInstances {
     priv fn _at(self,
                 e:   *InstanceEntry,
                 at:  SourceRange,
-                t:   unsafe *Type,
+                t:   *Type?,
                 d:   *Deduction,
-                pts: *[unsafe *Type]) -> unsafe *Type {
+                pts: *[*Type]) -> *Type? {
         if t == &null {
             return &null
         }
@@ -2748,7 +2746,7 @@ pub class PanicInstances {
             return t
         }
 
-        var unsafe *x = d->substitute(t)
+        var *x? = d->substitute(t)
         if x == &null || panic_dep(x) {
             return &null
         }
@@ -2758,12 +2756,12 @@ pub class PanicInstances {
             return &null
         }
 
-        var els: [unsafe *Type]
+        var els: [*Type]
         for var i: usize = 1; i < args.size(); ++i {
-            els.push(canon_unqual(args[i]))
+            els.push(unwrap!(canon_unqual(args[i])))
         }
 
-        var unsafe *r = PanicSets(self.sc).form(
+        var *r? = PanicSets(self.sc).form(
             at,
             canon_unqual(args[0]),
             unsafe &els,
@@ -2773,14 +2771,14 @@ pub class PanicInstances {
             return &null
         }
 
-        var unsafe *c = canon_unqual(r)
+        var *c? = canon_unqual(r)
         for var i: usize = 0; i < pts->size(); ++i {
             if (*pts)[i] == c {
                 return c
             }
         }
 
-        pts->push(c)
+        pts->push(unwrap!(c))
         self._formed_any = true
         return c
     }

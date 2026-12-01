@@ -609,12 +609,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// bits, `f32` or `f64`, a pointer, a raw function pointer, or a plain
     /// enum (its underlying integer). `ret` admits no type, `void` and `!`
     /// too. Anything else is a C++ class or a type C spells differently.
-    priv fn _c_type(self, t: unsafe *Type, ret: bool) -> bool {
+    priv fn _c_type(self, t: *Type?, ret: bool) -> bool {
         if t == &null {
             return ret
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -622,7 +622,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return false
         }
 
-        var unsafe *b = dyn_cast<BuiltinType>(c)
+        var *b? = dyn_cast<BuiltinType>(c)
         if b != &null {
             if b->builtin == BuiltinKind::Void || b->builtin == BuiltinKind::Never {
                 return ret
@@ -648,12 +648,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return true
         }
 
-        var unsafe *fp = dyn_cast<FunctionPointerType>(c)
+        var *fp? = dyn_cast<FunctionPointerType>(c)
         if fp != &null {
             return fp->is_raw
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(c)
+        var *rt? = dyn_cast<RecordType>(c)
         if rt != &null && rt->decl != &null && rt->args.size() == 0 {
             var *ed? = dyn_cast_if_present<EnumDecl>(rt->decl)
             return ed != &null && !ed->is_adt
@@ -879,7 +879,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
 
             if !self._c_type(p->type_, false) {
-                var pt = if (p->type_ != &null && p->type_->range.is_valid()) => (p->type_->range)
+                var pt = if (p->type_ != &null && unwrap!(p->type_)->range.is_valid()) => (unwrap!(p->type_)->range)
                          else => p->range
                 self._not_exportable(
                     e,
@@ -895,7 +895,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         if !self._c_type(f->return_type, true) {
             var rt = if (f->return_type != &null
-                         && f->return_type->range.is_valid()) => (f->return_type->range)
+                         && unwrap!(f->return_type)->range.is_valid()) => (unwrap!(f->return_type)->range)
                      else => d->range
             self._not_exportable(
                 e,
@@ -1326,7 +1326,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    fn visit_type(self, n: unsafe *Type) -> bool {
+    fn visit_type(self, n: *Type) -> bool {
         if n == &null || self._mode != 1 || !n->has_attribute() {
             return true
         }

@@ -224,6 +224,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::ConstraintExpr
@@ -264,18 +265,18 @@ import Token::TokenKind::TokenKind
 /// One parameter's contribution to signature identity: the type it is
 /// judged on and the mode it is passed by, after the foreign mapping.
 pub class SigShape {
-    pub var mode: ParamMode    = ParamMode::Value
-    pub var ty:   unsafe *Type = &null
+    pub var mode: ParamMode = ParamMode::Value
+    pub var ty:   *Type?    = null
     fn SigShape(self) { }
 }
 
 /// One bound a `requires` conjunct puts on a generic parameter: the
 /// canonical it names, and whether it is a `derives` bound (else `impl`).
 pub class ParamBound {
-    pub var ty:         unsafe *Type = &null
-    pub var is_derives: bool         = false
+    pub var ty:         *Type? = null
+    pub var is_derives: bool   = false
     fn ParamBound(self) { }
-    fn ParamBound(self, ty: unsafe *Type, is_derives: bool) {
+    fn ParamBound(self, ty: *Type?, is_derives: bool) {
         self.ty         = ty
         self.is_derives = is_derives
     }
@@ -287,7 +288,7 @@ pub class RedeclMerge {
     priv var _pairing:  bool         = false
     priv var _spec_sub: Substitution
     /// _member_owner's target record.
-    priv var _mo_rt: unsafe *RecordType = &null
+    priv var _mo_rt: *RecordType? = null
     /// The TU's `extend` blocks in source order, for _merge_extensions.
     priv var _exts: [*Declarations::ExtensionDecl]
 
@@ -520,7 +521,7 @@ pub class RedeclMerge {
     priv fn _collect_extension(self, d: *Decl) {
         if isa<Declarations::ExtensionDecl>(d) {
             var *e = cast<Declarations::ExtensionDecl>(d)
-            if e->target != &null && e->target->canonical != &null {
+            if e->target != &null && unwrap!(e->target)->canonical != &null {
                 self._exts.push(e)
             }
 
@@ -603,9 +604,9 @@ pub class RedeclMerge {
             return
         }
 
-        var unsafe *ta = canon_unqual(ea->target->canonical)
-        var unsafe *tb = canon_unqual(eb->target->canonical)
-        var        sub = Substitution(self.sc)
+        var *ta? = canon_unqual(unwrap!(ea->target)->canonical)
+        var *tb? = canon_unqual(unwrap!(eb->target)->canonical)
+        var sub  = Substitution(self.sc)
         if gen {
             if !self._ext_unbounded(ea) || !self._ext_unbounded(eb) {
                 return
@@ -617,7 +618,7 @@ pub class RedeclMerge {
                 return
             }
 
-            tb = sub.substitute(eb->target->canonical)
+            tb = sub.substitute(unwrap!(eb->target)->canonical)
             if tb == &null {
                 return
             }
@@ -737,8 +738,8 @@ pub class RedeclMerge {
         }
 
         if self._is_conversion(a) && self._is_conversion(b) {
-            var unsafe *ra = self._return_canonical(a)
-            var unsafe *rb = self._return_canonical(b)
+            var *ra? = self._return_canonical(a)
+            var *rb? = self._return_canonical(b)
             if ra == &null || rb == &null {
                 return false
             }
@@ -763,8 +764,8 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *ca = pa->type_->canonical
-            var unsafe *cb = pb->type_->canonical
+            var *ca? = unwrap!(pa->type_)->canonical
+            var *cb? = unwrap!(pb->type_)->canonical
             if ca == &null || cb == &null {
                 return false
             }
@@ -1042,8 +1043,8 @@ pub class RedeclMerge {
         }
 
         for var i: usize = 0; i < a->spec_args.size(); ++i {
-            var unsafe *ta = a->spec_args[i]
-            var unsafe *tb = b->spec_args[i]
+            var *ta = a->spec_args[i]
+            var *tb = b->spec_args[i]
             if ta == &null
                 || tb == &null
                 || ta->canonical == &null
@@ -1232,12 +1233,12 @@ pub class RedeclMerge {
     priv fn _member_owner(self, f: *Declarations::FunctionDecl) -> *Decl? {
         self._mo_rt = &null
         var *ext? = decl_extension_of(unsafe (f as *Decl))
-        if ext == &null || ext->target == &null || ext->target->canonical == &null {
+        if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return &null
         }
 
-        var unsafe *rt = dyn_cast<RecordType>(
-            canon_unqual(ext->target->canonical),
+        var *rt? = dyn_cast_if_present<RecordType>(
+            canon_unqual(unwrap!(ext->target)->canonical),
         )
 
         if rt == &null || rt->decl == &null {
@@ -1257,7 +1258,7 @@ pub class RedeclMerge {
             return &null
         }
 
-        var *body? = self.sc->record_body(unsafe (rt as unsafe *Type))
+        var *body? = self.sc->record_body(rt)
         if body != &null && NameLookup::representative(body) != cls {
             return &null
         }
@@ -1309,8 +1310,8 @@ pub class RedeclMerge {
                                 cls: *Decl,
                                 m:   *Declarations::FunctionDecl,
                                 f:   *Declarations::FunctionDecl,
-                                xs:  *[unsafe *Type],
-                                ys:  *[unsafe *Type]) -> bool {
+                                xs:  *[*Type],
+                                ys:  *[*Type]) -> bool {
         if m->params.size() != f->params.size() || m->is_variadic || f->is_variadic {
             return false
         }
@@ -1353,13 +1354,13 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *pc = pp->type_->canonical
-            var unsafe *fc = fp->type_->canonical
+            var *pc? = unwrap!(pp->type_)->canonical
+            var *fc? = unwrap!(fp->type_)->canonical
             if pc == &null || fc == &null {
                 return false
             }
 
-            var unsafe *pt = sub.substitute(pc)
+            var *pt? = sub.substitute(pc)
             if pt == &null || canon_unqual(pt) != canon_unqual(fc) {
                 return false
             }
@@ -1372,13 +1373,13 @@ pub class RedeclMerge {
             return true
         }
 
-        var unsafe *mr = self._return_canonical(m)
-        var unsafe *fr = self._return_canonical(f)
+        var *mr? = self._return_canonical(m)
+        var *fr? = self._return_canonical(f)
         if mr == &null || fr == &null {
             return false
         }
 
-        var unsafe *mt = sub.substitute(mr)
+        var *mt? = sub.substitute(mr)
         return mt != &null && canon_unqual(mt) == canon_unqual(fr)
     }
 
@@ -1446,9 +1447,9 @@ pub class RedeclMerge {
     /// the target names one instance.
     priv fn _member_target_args(self,
                                 cls:   *Decl,
-                                rt:    unsafe *RecordType,
+                                rt:    *RecordType,
                                 ext:   *Declarations::ExtensionDecl?,
-                                xs:    *[unsafe *Type],
+                                xs:    *[*Type],
                                 fixed: *bool) -> bool {
         var cgs = decl_generic_params(cls)
         var egs = decl_generic_params(unsafe (ext as *Decl?))
@@ -1476,12 +1477,12 @@ pub class RedeclMerge {
         var *xr? = NameLookup::representative(unsafe (ext as *Decl?))
 
         for var i: usize = 0; i < egs.size(); ++i {
-            var unsafe *gp = self.sc->types->generic_param(xr, i as u32, false)
+            var *gp? = self.sc->types->generic_param(xr, i as u32, false)
             if rt->args[i] != gp {
                 return false
             }
 
-            xs->push(gp)
+            xs->push(unwrap!(gp))
         }
 
         *fixed = false
@@ -1492,9 +1493,9 @@ pub class RedeclMerge {
     /// method `m`: every instance the extension covers (`extend <T> G<T>`,
     /// or one, `extend G<u8>`) takes this body for those arguments.
     priv fn _pair_member_spec(self, const name: string, s: *Declarations::FunctionDecl) {
-        var        *cls? = self._member_owner(s)
-        var unsafe *rt   = self._mo_rt
-        var        *ext? = decl_extension_of(unsafe (s as *Decl))
+        var *cls? = self._member_owner(s)
+        var *rt?  = self._mo_rt
+        var *ext? = decl_extension_of(unsafe (s as *Decl))
         if cls == &null {
             self.sc->diag->report(
                 DiagID::R042E,
@@ -1505,9 +1506,9 @@ pub class RedeclMerge {
             return
         }
 
-        var xs:   [unsafe *Type]
-        var fixed                = false
-        if !self._member_target_args(cls, rt, ext, &xs, &fixed) {
+        var xs:   [*Type]
+        var fixed         = false
+        if !self._member_target_args(cls, unwrap!(rt), ext, &xs, &fixed) {
             self._member_refuse(
                 s,
                 name,
@@ -1526,16 +1527,16 @@ pub class RedeclMerge {
                 continue
             }
 
-            var ys: [unsafe *Type]
-            var ok                 = true
+            var ys: [*Type]
+            var ok          = true
             for var j: usize = 0; j < s->spec_args.size(); ++j {
-                var unsafe *a = s->spec_args[j]
-                if a == &null || a->canonical == &null || a->canonical->is_dependent() {
+                var *a = s->spec_args[j]
+                if a == &null || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
                     ok = false
                     break
                 }
 
-                ys.push(a->canonical)
+                ys.push(unwrap!(a->canonical))
             }
 
             if ok && self._member_sig_matches(cls, m, s, &xs, &ys) {
@@ -1589,16 +1590,16 @@ pub class RedeclMerge {
     /// instance, for every argument list of the method's own parameters.
     /// One that does not match stays an ordinary extension member.
     priv fn _pair_instance_member(self, f: *Declarations::FunctionDecl) {
-        var        *cls? = self._member_owner(f)
-        var unsafe *rt   = self._mo_rt
+        var *cls? = self._member_owner(f)
+        var *rt?  = self._mo_rt
         if cls == &null || decl_generic_params(cls).size() == 0 {
             return
         }
 
-        var *ext?                = decl_extension_of(unsafe (f as *Decl))
-        var xs:   [unsafe *Type]
-        var fixed                = false
-        if !self._member_target_args(cls, rt, ext, &xs, &fixed) || !fixed {
+        var *ext?         = decl_extension_of(unsafe (f as *Decl))
+        var xs:   [*Type]
+        var fixed         = false
+        if !self._member_target_args(cls, unwrap!(rt), ext, &xs, &fixed) || !fixed {
             return
         }
 
@@ -1611,9 +1612,9 @@ pub class RedeclMerge {
                 continue
             }
 
-            var ys: [unsafe *Type]
+            var ys: [*Type]
             for var j: usize = 0; j < f->generic_params.size(); ++j {
-                ys.push(self.sc->types->generic_param(fr, j as u32, false))
+                ys.push(unwrap!(self.sc->types->generic_param(fr, j as u32, false)))
             }
 
             if !self._member_sig_matches(cls, m, f, &xs, &ys) {
@@ -1680,13 +1681,13 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *pc = pp->type_->canonical
-            var unsafe *sc = sp->type_->canonical
+            var *pc? = unwrap!(pp->type_)->canonical
+            var *sc? = unwrap!(sp->type_)->canonical
             if pc == &null || sc == &null {
                 return false
             }
 
-            var unsafe *pt = sub->substitute(pc)
+            var *pt? = sub->substitute(pc)
             if pt == &null || canon_unqual(pt) != canon_unqual(sc) {
                 return false
             }
@@ -1703,13 +1704,13 @@ pub class RedeclMerge {
                                p: *Declarations::FunctionDecl,
                                s: *Declarations::FunctionDecl) -> unsafe *Substitution {
         for var i: usize = 0; i < p->generic_params.size(); ++i {
-            var        *gp = p->generic_params[i]
-            var unsafe *a  = s->spec_args[i]
+            var *gp = p->generic_params[i]
+            var *a  = s->spec_args[i]
             if gp == &null || gp->is_pack || gp->is_const_param {
                 return &null
             }
 
-            if a == &null || a->canonical == &null || a->canonical->is_dependent() {
+            if a == &null || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
                 return &null
             }
         }
@@ -1769,8 +1770,8 @@ pub class RedeclMerge {
             return ""
         }
 
-        var unsafe *pr = self._return_canonical(p)
-        var unsafe *sr = self._return_canonical(s)
+        var *pr? = self._return_canonical(p)
+        var *sr? = self._return_canonical(s)
         if pr == &null || sr == &null {
             return "its return type"
         }
@@ -1780,7 +1781,7 @@ pub class RedeclMerge {
             return "its return type"
         }
 
-        var unsafe *pt = sub->substitute(pr)
+        var *pt? = sub->substitute(pr)
         if pt == &null || pt != sr {
             return "its return type"
         }
@@ -2017,13 +2018,13 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *ca = pa->type_->canonical
-            var unsafe *cb = pb->type_->canonical
+            var *ca? = unwrap!(pa->type_)->canonical
+            var *cb? = unwrap!(pb->type_)->canonical
             if ca == &null || cb == &null {
                 return false
             }
 
-            var unsafe *sb = sub.substitute(cb)
+            var *sb? = sub.substitute(cb)
             if sb == &null || canon_unqual(sb) != canon_unqual(ca) {
                 return false
             }
@@ -2068,8 +2069,8 @@ pub class RedeclMerge {
         // inferred one (expression body) is not known yet and keeps the
         // old answer.
         if self._is_conversion(a) && self._is_conversion(b) {
-            var unsafe *ra = self._return_canonical(a)
-            var unsafe *rb = self._return_canonical(b)
+            var *ra? = self._return_canonical(a)
+            var *rb? = self._return_canonical(b)
             if a->body_kind != Declarations::FnBodyKind::Expr
                 && b->body_kind != Declarations::FnBodyKind::Expr
                 && ra != &null
@@ -2154,8 +2155,8 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *ca = pa->type_->canonical
-            var unsafe *cb = pb->type_->canonical
+            var *ca? = unwrap!(pa->type_)->canonical
+            var *cb? = unwrap!(pb->type_)->canonical
             if ca == &null || cb == &null { // dependent: M2's.
                 return false
             }
@@ -2241,7 +2242,7 @@ pub class RedeclMerge {
     priv fn _alpha_ret(self,
                        a: *Declarations::FunctionDecl,
                        b: *Declarations::FunctionDecl,
-                       t: unsafe *Type) -> unsafe *Type {
+                       t: *Type?) -> *Type? {
         if t == &null || a->generic_params.size() == 0 || !t->is_dependent() {
             return t
         }
@@ -2325,7 +2326,7 @@ pub class RedeclMerge {
                 return false
             }
 
-            var unsafe *t = c->rhs->canonical
+            var *t? = c->rhs->canonical
             if sub != &null {
                 t = sub->substitute(t)
                 if t == &null {
@@ -2395,7 +2396,7 @@ pub class RedeclMerge {
     /// reference in the type: `b(int&)` / `b(const int&)` stay two.
     priv fn _param_shape(self,
                          p:       *Declarations::ParamDecl,
-                         c:       unsafe *Type,
+                         c:       *Type,
                          foreign: bool,
                          mixed:   bool) -> SigShape {
         var out = SigShape()
@@ -2406,7 +2407,7 @@ pub class RedeclMerge {
         }
 
         if isa<CXXLValueRefType>(c) {
-            var unsafe *r = cast<CXXLValueRefType>(c)->referee
+            var *r = cast<CXXLValueRefType>(c)->referee
             out.ty = canon_unqual(r)
             out.mode = if (canon_has_const(r)) => (ParamMode::Value) else => ParamMode::Inout
             return out
@@ -2462,8 +2463,8 @@ pub class RedeclMerge {
                 return
             }
 
-            var unsafe *ca = self._param_canonical(pa)
-            var unsafe *cb = self._param_canonical(pb)
+            var *ca? = self._param_canonical(pa)
+            var *cb? = self._param_canonical(pb)
             if ca == &null || cb == &null {
                 return
             }
@@ -2574,8 +2575,8 @@ pub class RedeclMerge {
 
         var pw = self._pointer_width()
         for var i: usize = 0; i < a->params.size(); ++i {
-            var unsafe *ca = self._param_canonical(a->params[i])
-            var unsafe *cb = self._param_canonical(b->params[i])
+            var *ca? = self._param_canonical(a->params[i])
+            var *cb? = self._param_canonical(b->params[i])
             if ca == &null || cb == &null {
                 return
             }
@@ -2600,12 +2601,12 @@ pub class RedeclMerge {
         b->poison()
     }
 
-    priv fn _param_canonical(self, p: *Declarations::ParamDecl?) -> unsafe *Type {
+    priv fn _param_canonical(self, p: *Declarations::ParamDecl?) -> *Type? {
         if p == &null || p->type_ == &null {
             return &null
         }
 
-        var unsafe *c = p->type_->canonical
+        var *c? = unwrap!(p->type_)->canonical
         return if (p->is_self) => (c) else => canon_unqual(c)
     }
 
@@ -2615,12 +2616,12 @@ pub class RedeclMerge {
     /// integer (target.usize_is_fixed): `usize` emits as `decltype(sizeof(0))`,
     /// and on Darwin that is `unsigned long` beside a `long long` u64: two
     /// C++ types, two overloads, no collision.
-    priv fn _cxx_lowered(self, t: unsafe *Type, pw: usize) -> unsafe *Type {
-        if !isa<BuiltinType>(t) {
+    priv fn _cxx_lowered(self, t: *Type?, pw: usize) -> *Type? {
+        if !isa_and_present<BuiltinType>(t) {
             return t
         }
 
-        var k = cast<BuiltinType>(t)->builtin
+        var k = cast<BuiltinType>(unwrap!(t))->builtin
         if k != BuiltinKind::USize && k != BuiltinKind::ISize {
             return t
         }
@@ -2647,7 +2648,7 @@ pub class RedeclMerge {
             return t
         }
 
-        var unsafe *ft = self.sc->builtin(fixed)
+        var *ft? = self.sc->builtin(fixed)
         return if (ft != &null) => (ft) else => t
     }
 
@@ -2658,7 +2659,7 @@ pub class RedeclMerge {
     /// The pointee is compared the same way, level by level, with
     /// its qualifiers: `*const B` is `const B*`, a different type. A `*T?`
     /// is a Null in C++, never a `T*`, so it stays apart.
-    priv fn _cxx_same(self, a: unsafe *Type, b: unsafe *Type, pw: usize) -> bool {
+    priv fn _cxx_same(self, a: *Type?, b: *Type?, pw: usize) -> bool {
         if a == &null || b == &null {
             return false
         }
@@ -2671,16 +2672,16 @@ pub class RedeclMerge {
             return false
         }
 
-        var unsafe *pa = dyn_cast<PointerType>(canon_unqual(a))
-        var unsafe *pb = dyn_cast<PointerType>(canon_unqual(b))
+        var *pa? = dyn_cast_if_present<PointerType>(canon_unqual(a))
+        var *pb? = dyn_cast_if_present<PointerType>(canon_unqual(b))
         if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
             return false
         }
 
-        var unsafe *ea = if (pa->pointee->canonical != &null) => (pa->pointee->canonical)
-                         else => pa->pointee
-        var unsafe *eb = if (pb->pointee->canonical != &null) => (pb->pointee->canonical)
-                         else => pb->pointee
+        var *ea? = if (pa->pointee->canonical != &null) => (pa->pointee->canonical)
+                   else => pa->pointee
+        var *eb? = if (pb->pointee->canonical != &null) => (pb->pointee->canonical)
+                   else => pb->pointee
         return self._cxx_same(ea, eb, pw)
     }
 
@@ -2749,9 +2750,9 @@ pub class RedeclMerge {
             }
 
             first = false
-            var unsafe *c = self._cxx_lowered(self._param_canonical(p), pw)
-            if isa<BuiltinType>(c) {
-                s += builtin_info(cast<BuiltinType>(c)->builtin)->cxx
+            var *c? = self._cxx_lowered(self._param_canonical(p), pw)
+            if isa_and_present<BuiltinType>(c) {
+                s += builtin_info(cast<BuiltinType>(unwrap!(c))->builtin)->cxx
             } else {
                 s += tu.str(c)
             }
@@ -2785,8 +2786,8 @@ pub class RedeclMerge {
         // `-> !` / `-> void` pair merges silently. _check_modifiers_agree
         // catches it as a modifier disagreement; if `!` becomes
         // a real return type, delete that half and let this one report it. See Tests/sema/redecl_merge/kairo-only/.
-        var unsafe *rp = self._return_canonical(prev)
-        var unsafe *rc = self._return_canonical(cur)
+        var *rp? = self._return_canonical(prev)
+        var *rc? = self._return_canonical(cur)
         if rp == &null || rc == &null { // dependent or diagnosed.
             return
         }
@@ -2807,8 +2808,8 @@ pub class RedeclMerge {
             return
         }
 
-        var at = if (cur->return_type != &null) => (cur->return_type->range) else => cur->range
-        var prev_at = if (prev->return_type != &null) => (prev->return_type->range)
+        var at = if (cur->return_type != &null) => (unwrap!(cur->return_type)->range) else => cur->range
+        var prev_at = if (prev->return_type != &null) => (unwrap!(prev->return_type)->range)
                       else => prev->range
 
         // A definition of an imported function where either side is a C++
@@ -2817,8 +2818,8 @@ pub class RedeclMerge {
             var tu   = TypeUtil(self.sc)
             var want = tu.return_fix(cur->return_type, rp)
             var have = tu.return_str(rc)
-            if cur->return_type != &null && cur->return_type->range.is_valid() {
-                have = self.sc->ctx->get_spelling(cur->return_type->range)
+            if cur->return_type != &null && unwrap!(cur->return_type)->range.is_valid() {
+                have = self.sc->ctx->get_spelling(unwrap!(cur->return_type)->range)
             }
 
             var b = self.sc->diag->report(
@@ -2862,17 +2863,17 @@ pub class RedeclMerge {
     /// The canonical a non-expr-bodied function returns: the declared
     /// type's canonical, or void when the return type was omitted, so an
     /// omitted `-> void` and an explicit one compare equal.
-    priv static fn _is_cxx_ref(c: unsafe *Type) -> bool {
-        var unsafe *u = canon_unqual(c)
+    priv static fn _is_cxx_ref(c: *Type) -> bool {
+        var *u? = canon_unqual(c)
         return u != &null && (isa<CXXLValueRefType>(u) || isa<CXXRValueRefType>(u))
     }
 
-    priv fn _return_canonical(self, f: *Declarations::FunctionDecl) -> unsafe *Type {
+    priv fn _return_canonical(self, f: *Declarations::FunctionDecl) -> *Type? {
         if f->return_type == &null {
             return self.sc->builtin(BuiltinKind::Void)
         }
 
-        return f->return_type->canonical
+        return unwrap!(f->return_type)->canonical
     }
 
     /// Each parameter's default may be SPECIFIED exactly once across the

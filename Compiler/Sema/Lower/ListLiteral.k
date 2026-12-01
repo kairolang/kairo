@@ -370,7 +370,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        var unsafe *c = canon_unqual(n->type_)
+        var *c? = canon_unqual(n->type_)
         if c == &null {
             return out
         }
@@ -379,7 +379,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return self._init_list(n, c)
         }
 
-        var unsafe *elem = self.tu.container_elem(c)
+        var *elem? = self.tu.container_elem(c)
         if elem == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: container target with no element type; LiteralTyping invariant violation",
@@ -412,7 +412,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         var args = self.list_builder<*Expr>()
         if n->elements.size() > 0 {
-            var unsafe *st = self.tu.slice_of(elem)
+            var *st? = self.tu.slice_of(elem)
             if st == &null {
                 kairo::std::ice_fail(
                     "ListLiteralLowering: the Slice lang item is unbound under a vector literal",
@@ -457,7 +457,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var unsafe *elem = self.tu.container_elem(canon_unqual(n->type_))
+        var *elem? = self.tu.container_elem(canon_unqual(n->type_))
         if elem == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: a set literal whose type is not a HashSet; LiteralTyping::type_set_literal invariant violation",
@@ -499,8 +499,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        var kt: unsafe *Type = &null
-        var vt: unsafe *Type = &null
+        var kt: *Type? = null
+        var vt: *Type? = null
         if !self.tu.map_key_value(
             canon_unqual(n->type_),
             unsafe &kt,
@@ -522,10 +522,10 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return self._build(n, WellKnownType::HashMap, vals, keys, kt)
         }
 
-        var kv: [unsafe *Type]
-        kv.push(kt)
-        kv.push(vt)
-        var unsafe *tt = self.tu.tuple_of(unsafe &kv)
+        var kv: [*Type]
+        kv.push(unwrap!(kt))
+        kv.push(unwrap!(vt))
+        var *tt? = self.tu.tuple_of(unsafe &kv)
         if tt == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: no Tuple2 record for a map literal's entries; LiteralTyping mints it",
@@ -579,9 +579,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     /// constructor over a full-expression backing array, as a vector's.
     priv fn _hashed(self,
                     at:    SourceRange,
-                    ty:    unsafe *Type,
+                    ty:    *Type?,
                     k:     WellKnownType,
-                    elem:  unsafe *Type,
+                    elem:  *Type?,
                     elems: *ListBuilder<*Expr>) -> *Expr {
         var args         = self.list_builder<*Expr>()
         var ctor: *Decl? = null
@@ -589,7 +589,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             ctor = self.tu.lang_ctor(k, 0, false)
         } else {
             ctor = self.tu.lang_ctor(k, 1, true)
-            var unsafe *st = self.tu.slice_of(elem)
+            var *st? = self.tu.slice_of(elem)
             if st == &null {
                 kairo::std::ice_fail(
                     "ListLiteralLowering: the Slice lang item is unbound under a set or map literal",
@@ -637,7 +637,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                    k:          WellKnownType,
                    const vals: [*Expr],
                    const keys: [*Expr] = [],
-                   kt:         unsafe *Type = &null) -> *Expr {
+                   kt:         *Type? = null) -> *Expr {
         var lb = self.tu.literal_build(k)
         self._reserve_inst = &null
         self._add_inst     = &null
@@ -655,8 +655,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var        none = self.list_builder<*Expr>()
-        var unsafe *ty  = canon_unqual(n->type_)
+        var none   = self.list_builder<*Expr>()
+        var *ty?   = canon_unqual(n->type_)
         var *empty = self._ctor_call(n->range, lb.ctor, to_string(k), &none, ty)
 
         var fills = self.sc->filled_literals.count(n as usize as u64) != 0
@@ -704,9 +704,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         vd:         *VariableDecl?,
                         const keys: [*Expr],
                         const vals: [*Expr],
-                        kt:         unsafe *Type,
+                        kt:         *Type?,
                         out:        *[*Stmt]) {
-        var unsafe *unit = self.sc->builtin(BuiltinKind::Void)
+        var *unit? = self.sc->builtin(BuiltinKind::Void)
         if lb.reserve != &null {
             var args = self.list_builder<*Expr>()
             self._receiver_first(n->range, unwrap!(vd), lb.reserve, &args)
@@ -811,8 +811,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         m:           *Decl?,
                         inst:        *InstanceEntry?,
                         @inout args: ListBuilder<*Expr>) -> *Expr {
-        var unsafe *unit        = self.sc->builtin(BuiltinKind::Void)
-        var        call: *Expr? = null
+        var *unit?        = self.sc->builtin(BuiltinKind::Void)
+        var call:  *Expr? = null
         if decl_extension_of(cast<FunctionDecl>(unwrap!(m))) != &null {
             call = self.synth.free_call(at, m, &args, unit)
         } else {
@@ -850,7 +850,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// The literal's elements as a braced-init-list typed `arr_ty`. The list
     /// is shared, not copied: the literal node is dropped from the tree.
-    priv fn _init_list(self, n: *ListLiteralExpr, arr_ty: unsafe *Type) -> *InitListExpr {
+    priv fn _init_list(self, n: *ListLiteralExpr, arr_ty: *Type) -> *InitListExpr {
         var *il = InitListExpr::create(self.ctx, n->range)
         il->elements = n->elements
         il->adopt_sema(n)
@@ -860,15 +860,15 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// `Slice(data, len)` typed `slice_ty`, over the storage X chose.
-    priv fn _slice(self, n: *ListLiteralExpr, slice_ty: unsafe *Type, elem: unsafe *Type) -> *Expr {
+    priv fn _slice(self, n: *ListLiteralExpr, slice_ty: *Type, elem: *Type?) -> *Expr {
         if n->slice_ctor == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: slice literal with no constructor bound; LiteralTyping must bind it",
             )
         }
 
-        var        count = n->elements.size()
-        var unsafe *ptr  = self.sc->types->pointer(elem)
+        var count = n->elements.size()
+        var *ptr? = self.sc->types->pointer(elem)
 
         var data: *Expr? = null
         if count == 0 {
@@ -878,7 +878,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             nl->value_category = Expr::ValueCategory::RValue
             data               = nl
         } else {
-            var unsafe *arr_ty = self.sc->types->array(elem, count as u64)
+            var *arr_ty? = self.sc->types->array(elem, count as u64)
             if arr_ty == &null {
                 kairo::std::ice_fail(
                     "ListLiteralLowering: no array canonical for a slice literal's backing",
@@ -914,10 +914,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     /// `var __kairo_tmpK: [T; N] = { ... };` ahead of the owning DeclStmt;
     /// returns the name that refers to it.
-    priv fn _backing_local(self,
-                           at:     SourceRange,
-                           arr_ty: unsafe *Type,
-                           il:     *InitListExpr) -> *Expr {
+    priv fn _backing_local(self, at: SourceRange, arr_ty: *Type, il: *InitListExpr) -> *Expr {
         if self._ns_owner != &null {
             var *gv = self.synth.local(
                 at,
@@ -956,7 +953,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     }
 
     /// An explicit cast to the canonical `to`. EmitIR renders `static_cast`.
-    priv fn _cast(self, at: SourceRange, operand: *Expr, to: unsafe *Type) -> *Expr {
+    priv fn _cast(self, at: SourceRange, operand: *Expr, to: *Type?) -> *Expr {
         var *c = TypeCastExpr::create(self.ctx, at, operand, to)
         c->type_          = to
         c->value_category = Expr::ValueCategory::RValue
@@ -972,7 +969,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                        ctor:       *Decl?,
                        const name: string,
                        args:       *ListBuilder<*Expr>,
-                       ty:         unsafe *Type) -> *Expr {
+                       ty:         *Type?) -> *Expr {
         return self.synth.ctor_call(at, ctor, name, &*args, ty)
     }
 }

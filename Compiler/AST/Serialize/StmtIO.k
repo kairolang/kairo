@@ -274,7 +274,7 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
         )
 
         ar->sema_none<Decl>(n->iter_op, "RangedForStmt::iter_op")
-        ar->sema_null<Type>(n->iter_elem, "RangedForStmt::iter_elem")
+        ar->sema_none<Type>(n->iter_elem, "RangedForStmt::iter_elem")
         ar->sema_is(n->iter_inst == &null, "RangedForStmt::iter_inst")
         ar->sema_is(
             n->iter_yield == Statements::IterYield::Free,

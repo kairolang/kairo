@@ -523,10 +523,12 @@ extend InterfaceEmitter {
             var keep = v != &null && !v->is_pack_expansion
             if keep {
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    var unsafe *t = v->payload[j]->type_
+                    var *t? = v->payload[j]->type_
                     if t == &null
                         || t->canonical == &null
-                        || isa<FixedArrayType>(canon_unqual(t->canonical)) {
+                        || isa_and_present<FixedArrayType>(
+                            canon_unqual(t->canonical),
+                        ) {
                         keep = false
                         break
                     }

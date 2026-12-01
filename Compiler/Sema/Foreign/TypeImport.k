@@ -75,7 +75,9 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::IntConst
 import AST::Node::Types::{
@@ -113,7 +115,7 @@ pub class TypeImport {
     /// (SC063E). A Kairo record is reachable from a header only through the
     /// arguments, so within the fill the argument's own flavour is the
     /// answer. Empty outside a fill (note_pointer_arg).
-    priv var _ptr_args: llvm::DenseMap<u64, unsafe *Type>
+    priv var _ptr_args: llvm::DenseMap<u64, *Type>
 
     /// The same for a pointer-sized integer argument. `vector<usize>` is
     /// `vector<unsigned long>` to C++ and `unsigned long` canonicalizes to
@@ -122,7 +124,7 @@ pub class TypeImport {
     /// entry cannot leak into another instance. A key two arguments claim
     /// with different Kairo types (`map<u64, usize>`) holds null: the
     /// canonical type cannot say which, and the ordinary mapping answers.
-    priv var _int_args: llvm::DenseMap<u64, unsafe *Type>
+    priv var _int_args: llvm::DenseMap<u64, *Type?>
 
     /// A variant fill's own members (DeclImport::_fill_usr, a VariantFill); null otherwise.
     pub var fill_usr: unsafe *llvm::StringMap<*Decl> = &null
@@ -279,19 +281,19 @@ pub class TypeImport {
     /// # the mapping
 
     /// Canonical for `qt`, never null: anything unmappable is opaque.
-    fn _import(self, qt_in: clang::QualType) -> unsafe *Type {
-        var unsafe *ps = self._pointer_sized(qt_in)
+    fn _import(self, qt_in: clang::QualType) -> *Type? {
+        var *ps? = self._pointer_sized(qt_in)
         if ps != &null {
             return ps
         }
 
-        var unsafe *sg = self._sugared_indirect(qt_in)
+        var *sg? = self._sugared_indirect(qt_in)
         if sg != &null {
             return sg
         }
 
-        var        qt = qt_in.getCanonicalType()
-        var unsafe *t = self._map(qt)
+        var qt  = qt_in.getCanonicalType()
+        var *t? = self._map(qt)
         if t != &null {
             return t
         }
@@ -302,13 +304,13 @@ pub class TypeImport {
 
     /// Canonical or null (no opaque fallback). For callers that want to
     /// decide themselves what an unmappable type means.
-    fn try_import(self, qt_in: clang::QualType) -> unsafe *Type {
-        var unsafe *ps = self._pointer_sized(qt_in)
+    fn try_import(self, qt_in: clang::QualType) -> *Type? {
+        var *ps? = self._pointer_sized(qt_in)
         if ps != &null {
             return ps
         }
 
-        var unsafe *sg = self._sugared_indirect(qt_in)
+        var *sg? = self._sugared_indirect(qt_in)
         if sg != &null {
             return sg
         }
@@ -328,7 +330,7 @@ pub class TypeImport {
     /// `::size_t` and is found by walking on. Only a type that
     /// arrives sugared benefits: a pointee is canonical by the time
     /// the pointer arm maps it.
-    priv fn _pointer_sized(self, qt: clang::QualType) -> unsafe *Type {
+    priv fn _pointer_sized(self, qt: clang::QualType) -> *Type? {
         var cur = qt
         for var depth: usize = 0; depth < 16 && !cur.isNull(); ++depth {
             var unsafe *tt = cur->getAs<clang::TypedefType>()
@@ -370,7 +372,7 @@ pub class TypeImport {
     /// recurses for `size_t**`). Function pointers, arrays and
     /// everything else keep the canonical path. A fill's pointer
     /// argument is still found by its canonical clang type first.
-    priv fn _sugared_indirect(self, qt: clang::QualType) -> unsafe *Type {
+    priv fn _sugared_indirect(self, qt: clang::QualType) -> *Type? {
         if qt.isNull() {
             return &null
         }
@@ -393,7 +395,7 @@ pub class TypeImport {
                 }
             }
 
-            var unsafe *inner = self._map_or_opaque(pt->getPointeeType())
+            var *inner? = self._map_or_opaque(pt->getPointeeType())
             return self.store->qualified(
                 self.store->pointer(inner, true),
                 TypeImport::quals_of(canon),
@@ -420,7 +422,7 @@ pub class TypeImport {
     /// reads the referee's own top-level cv. As an array of const elements,
     /// `const T (&)[N]` would read as an `@inout` parameter, and deduction
     /// from a `[T; N]` argument would fail on the element's const.
-    priv fn _referee(self, pointee: clang::QualType) -> unsafe *Type {
+    priv fn _referee(self, pointee: clang::QualType) -> *Type? {
         var canon = pointee.getCanonicalType()
         if canon.isNull() || !canon->isArrayType() {
             return self._map_or_opaque(pointee)
@@ -442,11 +444,11 @@ pub class TypeImport {
     /// unqualified referee named `const ::MP`, which every reader of a
     /// reference (cxx_lref_inout, the binding ranks) takes for a mutable
     /// `MP&` no `MP` converts to.
-    fn opaque(self, qt: clang::QualType) -> unsafe *Type {
-        var        q  = TypeImport::own_quals(qt)
-        var        uq = if (q != 0) => (qt.getUnqualifiedType()) else => qt
-        var        sp = self.spelling(uq)
-        var unsafe *t = self.store->opaque(TypeImport::opaque_key(sp.copy()))
+    fn opaque(self, qt: clang::QualType) -> *Type? {
+        var q  = TypeImport::own_quals(qt)
+        var uq = if (q != 0) => (qt.getUnqualifiedType()) else => qt
+        var sp = self.spelling(uq)
+        var *t = self.store->opaque(TypeImport::opaque_key(sp.copy()))
         self._note_opaque_origin(t, uq)
         self._alias_sugared(t, uq)
         return self.store->qualified(t, q)
@@ -459,7 +461,7 @@ pub class TypeImport {
     /// spell. Dependent sugar is left alone, its canonical type names
     /// template parameters by position and spells nothing a fill could
     /// match.
-    priv fn _alias_sugared(self, t: unsafe *Type, qt: clang::QualType) {
+    priv fn _alias_sugared(self, t: *Type?, qt: clang::QualType) {
         if t == &null || qt.isNull() || qt.isCanonical() {
             return
         }
@@ -475,7 +477,7 @@ pub class TypeImport {
             return
         }
 
-        var unsafe *c = self.store->opaque(csp.copy())
+        var *c = self.store->opaque(csp.copy())
         self._note_opaque_origin(c, cq)
         self.store->alias_opaque(t, c)
     }
@@ -491,7 +493,7 @@ pub class TypeImport {
     /// registered, and spelling it here would skip the refind and
     /// demanding-set retries a registered one gets. Not dependent:
     /// a dependent argument has no instance to fill.
-    priv fn _note_opaque_origin(self, t: unsafe *Type, qt: clang::QualType) {
+    priv fn _note_opaque_origin(self, t: *Type?, qt: clang::QualType) {
         if t == &null || self.reg == &null || qt.isNull() {
             return
         }
@@ -541,12 +543,12 @@ pub class TypeImport {
     /// Canonical for a canonical clang type, cv included. clang keeps cv on
     /// the canonical QualType, so the bits are read here once and never
     /// per arm.
-    priv fn _map(self, qt: clang::QualType) -> unsafe *Type {
+    priv fn _map(self, qt: clang::QualType) -> *Type? {
         if qt.isNull() {
             return &null
         }
 
-        var unsafe *inner = self._map_unqual(qt)
+        var *inner? = self._map_unqual(qt)
         if inner == &null {
             return &null
         }
@@ -579,7 +581,7 @@ pub class TypeImport {
         return q
     }
 
-    priv fn _map_unqual(self, qt: clang::QualType) -> unsafe *Type {
+    priv fn _map_unqual(self, qt: clang::QualType) -> *Type? {
         if qt.isNull() {
             return &null
         }
@@ -611,11 +613,11 @@ pub class TypeImport {
         if pt != &null {
             var pointee = pt->getPointeeType()
             if pointee->isFunctionType() {
-                var unsafe *f = self._map(pointee.getCanonicalType())
+                var *f? = self._map(pointee.getCanonicalType())
                 return f // Kairo `fn(...)` IS the pointer.
             }
 
-            var unsafe *inner = self._map_or_opaque(pointee)
+            var *inner? = self._map_or_opaque(pointee)
             return self.store->pointer(inner, true)
         }
 
@@ -652,7 +654,7 @@ pub class TypeImport {
         // C++ deduces nothing from it either.
         var unsafe *da = llvm::dyn_cast<clang::DependentSizedArrayType>(ty)
         if da != &null {
-            var unsafe *n = self._extent_param(da->getSizeExpr())
+            var *n? = self._extent_param(da->getSizeExpr())
             if n == &null {
                 return &null
             }
@@ -666,10 +668,10 @@ pub class TypeImport {
         /// ## functions
         var unsafe *fp = llvm::dyn_cast<clang::FunctionProtoType>(ty)
         if fp != &null {
-            var params: [unsafe *Type]
-            var n                      = fp->getNumParams()
+            var params: [*Type]
+            var n               = fp->getNumParams()
             for var i: u32 = 0; i < n; ++i {
-                params.push(self._map_or_opaque(fp->getParamType(i)))
+                params.push(unwrap!(self._map_or_opaque(fp->getParamType(i))))
             }
 
             // A C/C++ function pointer is raw (`unsafe fn`): the C++ side holds
@@ -687,7 +689,7 @@ pub class TypeImport {
 
         var unsafe *fnp = llvm::dyn_cast<clang::FunctionNoProtoType>(ty)
         if fnp != &null {
-            var params: [unsafe *Type]
+            var params: [*Type]
             return self.store->func(
                 unsafe &params,
                 &null,
@@ -743,7 +745,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args: [unsafe *Type]
+            var args: [*Type]
             return self.store->record(
                 NameLookup::representative(kd),
                 unsafe &args,
@@ -764,7 +766,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args: [unsafe *Type]
+            var args: [*Type]
             if !self._args(tst->template_arguments(), &args) {
                 return &null
             }
@@ -792,18 +794,18 @@ pub class TypeImport {
         return &null
     }
 
-    priv fn _map_or_opaque(self, qt: clang::QualType) -> unsafe *Type {
-        var unsafe *ps = self._pointer_sized(qt)
+    priv fn _map_or_opaque(self, qt: clang::QualType) -> *Type? {
+        var *ps? = self._pointer_sized(qt)
         if ps != &null {
             return ps
         }
 
-        var unsafe *sg = self._sugared_indirect(qt)
+        var *sg? = self._sugared_indirect(qt)
         if sg != &null {
             return sg
         }
 
-        var unsafe *t = self._map(qt.getCanonicalType())
+        var *t? = self._map(qt.getCanonicalType())
         if t != &null {
             return t
         }
@@ -814,7 +816,7 @@ pub class TypeImport {
 
     /// A record: concrete specialization -> registry instance; template
     /// pattern -> the primary; plain -> its decl.
-    priv fn _record(self, rd: unsafe *clang::RecordDecl) -> unsafe *Type {
+    priv fn _record(self, rd: unsafe *clang::RecordDecl) -> *Type? {
         if rd == &null {
             return &null
         }
@@ -829,7 +831,7 @@ pub class TypeImport {
                 return &null
             }
 
-            var args: [unsafe *Type]
+            var args: [*Type]
             if !self._args(spec->getTemplateArgs().asArray(), &args) {
                 return &null
             }
@@ -900,14 +902,14 @@ pub class TypeImport {
         var *rep? = NameLookup::representative(kd)
         // A template's own record (the injected-class-name / pattern) is the
         // primary with its own params as args, dependent by construction.
-        var args: [unsafe *Type]
-        var unsafe *cxx_v = llvm::dyn_cast<clang::CXXRecordDecl>(rd)
+        var        args:  [*Type]
+        var unsafe *cxx_v         = llvm::dyn_cast<clang::CXXRecordDecl>(rd)
         if cxx_v != &null && cxx_v->getDescribedClassTemplate() != &null {
             var unsafe *tpl = cxx_v->getDescribedClassTemplate()->getTemplateParameters()
             for var i: u32 = 0; i < tpl->size(); ++i {
                 var unsafe *p = tpl->getParam(i)
                 args.push(
-                    self.store->generic_param(rep, i, p->isParameterPack()),
+                    unwrap!(self.store->generic_param(rep, i, p->isParameterPack())),
                 )
             }
         }
@@ -931,7 +933,7 @@ pub class TypeImport {
     /// opaque).
     priv fn _args(self,
                   list:       llvm::ArrayRef<clang::TemplateArgument>,
-                  @inout out: [unsafe *Type]) -> bool {
+                  @inout out: [*Type]) -> bool {
         for var i: usize = 0; i < list.size(); ++i {
             var a = list[i]
             if a.getKind() == clang::TemplateArgument::Type {
@@ -947,9 +949,9 @@ pub class TypeImport {
                 )
 
                 if afp != &null {
-                    var fparams: [unsafe *Type]
+                    var fparams: [*Type]
                     for var j: u32 = 0; j < afp->getNumParams(); ++j {
-                        fparams.push(self._map_or_opaque(afp->getParamType(j)))
+                        fparams.push(unwrap!(self._map_or_opaque(afp->getParamType(j))))
                     }
 
                     out.push(
@@ -966,7 +968,7 @@ pub class TypeImport {
                     continue
                 }
 
-                out.push(self._map_or_opaque(a.getAsType()))
+                out.push(unwrap!(self._map_or_opaque(a.getAsType())))
                 continue
             }
 
@@ -985,7 +987,7 @@ pub class TypeImport {
             // parameter's type is not part of the identity on either side;
             // TypeExport recovers it from the template when it spells one.
             if a.getKind() == clang::TemplateArgument::Integral {
-                var unsafe *va = self.integral(a.getAsIntegral())
+                var *va? = self.integral(a.getAsIntegral())
                 if va == &null {
                     return false
                 }
@@ -1044,20 +1046,20 @@ pub class TypeImport {
     /// name the inner `vector<*Node>` and not a `vector<unsafe *Node>`.
     /// Anything else is left to the ordinary mapping, which already round
     /// trips it.
-    fn note_pointer_arg(self, kt: unsafe *Type, ct: clang::QualType) {
+    fn note_pointer_arg(self, kt: *Type, ct: clang::QualType) {
         self._note_arg(kt, ct, 0)
     }
 
-    priv fn _note_arg(self, kt: unsafe *Type, ct: clang::QualType, depth: usize) {
+    priv fn _note_arg(self, kt: *Type?, ct: clang::QualType, depth: usize) {
         if kt == &null || ct.isNull() || depth > 16 {
             return
         }
 
-        var unsafe *ku = canon_unqual(kt)
-        var unsafe *cu = ct.getCanonicalType().getTypePtr()
+        var        *ku? = canon_unqual(kt)
+        var unsafe *cu  = ct.getCanonicalType().getTypePtr()
         // `T?` is `Null<T>` to C++ (TypeExport::_nullable): its one
         // argument is T, so `*Node?` keeps `*Node` inside.
-        var unsafe *kn = dyn_cast<NullableType>(ku)
+        var *kn? = dyn_cast_if_present<NullableType>(ku)
         if kn != &null {
             var unsafe *ns = llvm::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(
                 cu->getAsCXXRecordDecl(),
@@ -1080,7 +1082,7 @@ pub class TypeImport {
         // `DenseMap<u64, usize>` both arguments are `unsigned long`, and a
         // usize that was the only claimant made the KEY come back usize too.
         // A second claimant with another Kairo type nulls the entry.
-        var unsafe *kb = dyn_cast<BuiltinType>(ku)
+        var *kb? = dyn_cast_if_present<BuiltinType>(ku)
         if kb != &null {
             if !cu->isBuiltinType() {
                 return
@@ -1098,7 +1100,7 @@ pub class TypeImport {
 
         var unsafe *cp = llvm::dyn_cast<clang::PointerType>(cu)
         if cp != &null {
-            if !isa<PointerType>(ku) {
+            if !isa_and_present<PointerType>(ku) {
                 return
             }
 
@@ -1106,9 +1108,9 @@ pub class TypeImport {
                 return
             }
 
-            self._ptr_args.try_emplace(cu as usize as u64, ku)
+            self._ptr_args.try_emplace(cu as usize as u64, unwrap!(ku))
             self._note_arg(
-                cast<PointerType>(ku)->pointee,
+                cast<PointerType>(unwrap!(ku))->pointee,
                 cp->getPointeeType(),
                 depth + 1,
             )
@@ -1120,7 +1122,7 @@ pub class TypeImport {
         // position by position. A pack is flat on the Kairo side and nested
         // on clang's, so the counts differ and nothing is recorded: the
         // ordinary mapping applies.
-        var unsafe *rk = dyn_cast<RecordType>(ku)
+        var *rk? = dyn_cast_if_present<RecordType>(ku)
         var unsafe *spec = llvm::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(
             cu->getAsCXXRecordDecl(),
         )
@@ -1143,20 +1145,20 @@ pub class TypeImport {
         }
     }
 
-    static fn is_ptr_int(b: unsafe *BuiltinType) -> bool {
+    static fn is_ptr_int(b: *BuiltinType) -> bool {
         return b->builtin == BuiltinKind::USize || b->builtin == BuiltinKind::ISize
     }
 
     /// `t` holds a Kairo pointer or usize/isize: is one, or is an instance
     /// with one among its arguments (the args note_pointer_arg has anything
     /// to record for).
-    static fn has_pointer_arg(t: unsafe *Type) -> bool {
-        var unsafe *u = canon_unqual(t)
+    static fn has_pointer_arg(t: *Type) -> bool {
+        var *u? = canon_unqual(t)
         if u == &null {
             return false
         }
 
-        var unsafe *ub = dyn_cast<BuiltinType>(u)
+        var *ub? = dyn_cast<BuiltinType>(u)
         if ub != &null && TypeImport::is_ptr_int(ub) {
             return true
         }
@@ -1169,7 +1171,7 @@ pub class TypeImport {
             return TypeImport::has_pointer_arg(cast<NullableType>(u)->inner)
         }
 
-        var unsafe *rk = dyn_cast<RecordType>(u)
+        var *rk? = dyn_cast<RecordType>(u)
         if rk == &null {
             return false
         }
@@ -1186,7 +1188,7 @@ pub class TypeImport {
     /// A C++ integer template argument (or a non-type parameter's default)
     /// as the canonical value argument, or null for one past 64 bits of
     /// magnitude (`__int128`), which value_arg cannot hold.
-    fn integral(self, v: llvm::APSInt) -> unsafe *Type {
+    fn integral(self, v: llvm::APSInt) -> *Type? {
         var c = TypeImport::int_const(v)
         if !c.ok {
             return &null
@@ -1247,7 +1249,7 @@ pub class TypeImport {
     /// decl: clang uniques a canonical dependent array by the extent's
     /// (depth, index), so the decl may belong to another template whose
     /// signature has the same shape.
-    priv fn _extent_param(self, e: unsafe *clang::Expr) -> unsafe *Type {
+    priv fn _extent_param(self, e: unsafe *clang::Expr) -> *Type? {
         if e == &null {
             return &null
         }
@@ -1408,7 +1410,7 @@ pub class TypeImport {
         return BuiltinKind::COUNT
     }
 
-    priv fn _builtin(self, bt: unsafe *const clang::BuiltinType) -> unsafe *Type {
+    priv fn _builtin(self, bt: unsafe *const clang::BuiltinType) -> *Type? {
         var k = bt->getKind()
         if k == clang::BuiltinType::Void {
             return self.store->builtin(BuiltinKind::Void)

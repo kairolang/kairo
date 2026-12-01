@@ -669,14 +669,14 @@ extend EmitPlan {
 
         if isa<Declarations::ExtensionDecl>(x) {
             var *e = cast<Declarations::ExtensionDecl>(x)
-            if e->methods.size() == 0 || e->target == &null || e->target->canonical == &null {
+            if e->methods.size() == 0 || e->target == &null || unwrap!(e->target)->canonical == &null {
                 return
             }
 
             // d's own scopes are friend_scopes_of's, qualified and admitted.
-            var unsafe *c = canon_unqual(e->target->canonical)
-            if isa<RecordType>(c)
-                && self._scope_key(cast<RecordType>(c)->decl) == self._scope_key(
+            var *c? = canon_unqual(unwrap!(e->target)->canonical)
+            if isa_and_present<RecordType>(c)
+                && self._scope_key(cast<RecordType>(unwrap!(c))->decl) == self._scope_key(
                     d,
                 ) {
                 return
@@ -792,8 +792,7 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *pt = (if (p->is_pack && p->pack_type != &null) => (p->pack_type)
-                              else => p->type_)
+            var *pt? = (if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_)
             if self._ff_nested(pt, 0) {
                 return 0
             }
@@ -814,36 +813,36 @@ extend EmitPlan {
     /// `t` names a record nested in another type: a name only a complete
     /// outer type declares, which the befriending record's definition may
     /// precede.
-    priv fn _ff_nested(self, t: unsafe *Type, depth: u32) -> bool {
+    priv fn _ff_nested(self, t: *Type?, depth: u32) -> bool {
         if t == &null || depth > 32 {
             return false
         }
 
-        var unsafe *c = if (t->canonical != &null) => (t->canonical) else => t
-        match c->kind {
+        var *c? = if (t->canonical != &null) => (t->canonical) else => t
+        match unwrap!(c)->kind {
             case TypeKind::QualifiedType {
-                return self._ff_nested(cast<QualifiedType>(c)->inner, depth + 1)
+                return self._ff_nested(cast<QualifiedType>(unwrap!(c))->inner, depth + 1)
             } case TypeKind::PointerType {
-                return self._ff_nested(cast<PointerType>(c)->pointee, depth + 1)
+                return self._ff_nested(cast<PointerType>(unwrap!(c))->pointee, depth + 1)
             } case TypeKind::CXXLValueRefType {
                 return self._ff_nested(
-                    cast<CXXLValueRefType>(c)->referee,
+                    cast<CXXLValueRefType>(unwrap!(c))->referee,
                     depth + 1,
                 )
             } case TypeKind::CXXRValueRefType {
                 return self._ff_nested(
-                    cast<CXXRValueRefType>(c)->referee,
+                    cast<CXXRValueRefType>(unwrap!(c))->referee,
                     depth + 1,
                 )
             } case TypeKind::FixedArrayType {
                 return self._ff_nested(
-                    cast<FixedArrayType>(c)->element,
+                    cast<FixedArrayType>(unwrap!(c))->element,
                     depth + 1,
                 )
             } case TypeKind::NullableType {
-                return self._ff_nested(cast<NullableType>(c)->inner, depth + 1)
+                return self._ff_nested(cast<NullableType>(unwrap!(c))->inner, depth + 1)
             } case TypeKind::TupleType {
-                var unsafe *tt = cast<TupleType>(c)
+                var *tt = cast<TupleType>(unwrap!(c))
                 for var i: usize = 0; i < tt->elements.size(); ++i {
                     if self._ff_nested(*tt->elements.get(i), depth + 1) {
                         return true
@@ -852,7 +851,7 @@ extend EmitPlan {
 
                 return false
             } case TypeKind::FunctionPointerType {
-                var unsafe *ft = cast<FunctionPointerType>(c)
+                var *ft = cast<FunctionPointerType>(unwrap!(c))
                 if self._ff_nested(ft->return_type, depth + 1) {
                     return true
                 }
@@ -865,7 +864,7 @@ extend EmitPlan {
 
                 return false
             } case TypeKind::RecordType {
-                var unsafe *rt = cast<RecordType>(c)
+                var *rt = cast<RecordType>(unwrap!(c))
                 if rt->outer != &null {
                     return true
                 }
@@ -893,19 +892,19 @@ extend EmitPlan {
     }
 
     /// Interface `t`'s decl and everything it derives, once each.
-    priv fn _ff_iface(self, t: unsafe *Type, out: *FileFriends, depth: u32) {
+    priv fn _ff_iface(self, t: *Type?, out: *FileFriends, depth: u32) {
         if t == &null || t->canonical == &null || depth > 32 {
             return
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
-        if !isa<RecordType>(c) {
+        var *c? = canon_unqual(t->canonical)
+        if !isa_and_present<RecordType>(c) {
             return
         }
 
         var *id? = dyn_cast_if_present<Declarations::InterfaceDecl>(
             Speller::rep(
-                DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
+                DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(unwrap!(c))->decl)),
             ),
         )
 

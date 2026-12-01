@@ -86,6 +86,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
@@ -237,7 +238,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return u->operand // already an lvalue of T.
         }
 
-        var unsafe *pt = canon_unqual(v->type_)
+        var *pt? = canon_unqual(v->type_)
         if pt == &null || !isa<PointerType>(pt) {
             kairo::std::ice_fail(
                 "OperatorLowering: is_place accepted a non-pointer return",
@@ -453,15 +454,15 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         // `a[i..j]` on an array resolved to Slice's `op []` (MemberTyping):
         // the receiver is the array's view, not the array, and an array has
         // no members to call. EmitIR spells the cast as the Slice over it.
-        var        *recv = n->base
-        var        tu    = TypeUtil(self.sc)
-        var unsafe *view = tu.array_view(recv->type_)
+        var *recv  = n->base
+        var tu     = TypeUtil(self.sc)
+        var *view? = tu.array_view(recv->type_)
         if view != &null {
             var *c = ImplicitBoundaryCastExpr::create(
                 self.ctx,
                 recv->range,
                 recv,
-                recv->type_,
+                unwrap!(recv->type_),
                 view,
             )
 
@@ -519,7 +520,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 // `static_cast<T &&>(x)` to MOVE out of a nullable or a coalesce
                 // temporary, and folding it copies a move-only value (CL001E).
                 var is_ref = (oc->type_ != &null
-                    && (isa<CXXRValueRefType>(oc->type_) || isa<CXXLValueRefType>(oc->type_)))
+                    && (isa_and_present<CXXRValueRefType>(oc->type_)
+                        || isa_and_present<CXXLValueRefType>(oc->type_)))
                     || (oc->target != &null
                         && (isa<CXXRValueRefType>(oc->target) || isa<CXXLValueRefType>(oc->target)))
                 // Nor is the cast CopyMoveLowering wraps a prvalue argument
@@ -530,11 +532,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                     && oc->operand != &null
                     && oc->operand->type_ != &null
                     && oc->type_ != &null {
-                    var        tu  = TypeUtil(self.sc)
-                    var unsafe *st = canon_unqual(oc->operand->type_)
+                    var tu   = TypeUtil(self.sc)
+                    var *st? = canon_unqual(oc->operand->type_)
                     if st == canon_unqual(oc->type_)
                         && tu.record_decl(st) != &null
-                        && !isa<PointerType>(st) {
+                        && !isa_and_present<PointerType>(st) {
                         return oc->operand
                     }
                 }
@@ -573,7 +575,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         // finds as `operator T` with T = long). In a generic body the
         // operand's arguments are the body's parameters, and the target is
         // spelled in them: `-> View<T>` on a `Buf<U>` is `operator View<U>`.
-        var unsafe *rt = if (f->return_type != &null) => (f->return_type->canonical) else => &null
+        var *rt? = if (f->return_type != &null) => (unwrap!(f->return_type)->canonical) else => &null
         if rt != &null && rt->is_dependent() && n->operand->type_ != &null && isa<CallExpr>(call) {
             var tu = TypeUtil(self.sc)
             var sb = Substitution(self.sc)
@@ -581,8 +583,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 tu.strip_nullable(canon_unqual(n->operand->type_)),
             )
 
-            var unsafe *cr  = sb.substitute(rt)
-            var        *ch? = dyn_cast<ChainExpr>(cast<CallExpr>(call)->callee)
+            var *cr? = sb.substitute(rt)
+            var *ch? = dyn_cast<ChainExpr>(cast<CallExpr>(call)->callee)
             if cr != &null && ch != &null && ch->steps.size() == 1 {
                 ch->steps.get(0)->resolved_type = cr
             }
@@ -611,8 +613,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return v
         }
 
-        var unsafe *ut = canon_unqual(tu.as_value(v->type_))
-        var        uk  = tu.kind_of(ut)
+        var *ut? = canon_unqual(tu.as_value(v->type_))
+        var uk   = tu.kind_of(ut)
         if uk == BuiltinKind::COUNT {
             return v
         }
@@ -730,10 +732,10 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// the same entry as `unwrap!`, with a message built here, whole: the
     /// cast as written, the static and target types, and the site.
     priv fn _asserting_downcast(self, n: *TypeCastExpr) -> *Expr {
-        var        tu  = TypeUtil(self.sc)
-        var        at  = n->range
-        var unsafe *st = n->operand->type_
-        var unsafe *dt = n->type_
+        var tu   = TypeUtil(self.sc)
+        var at   = n->range
+        var *st? = n->operand->type_
+        var *dt? = n->type_
         if st == &null || dt == &null {
             return n
         }
@@ -772,9 +774,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             TokenKind::OpAmpAmp,
         )
 
-        var        full = self.ctx->sm->get_line_col(at.start)
-        var unsafe *tp  = tu.pointee(dt)
-        var        tn   = if (tp != &null) => (tu.str(tp)) else => tu.str(dt)
+        var full = self.ctx->sm->get_line_col(at.start)
+        var *tp? = tu.pointee(dt)
+        var tn   = if (tp != &null) => (tu.str(tp)) else => tu.str(dt)
         var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
         stmts.push(
             self.synth.crash_if(
@@ -951,8 +953,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return irel
         }
 
-        var unsafe *_i8    = self.sc->builtin(BuiltinKind::I8)
-        var        *as_int = TypeCastExpr::create(self.ctx, n->range, cmp, _i8)
+        var *_i8?   = self.sc->builtin(BuiltinKind::I8)
+        var *as_int = TypeCastExpr::create(self.ctx, n->range, cmp, _i8)
         as_int->type_          = _i8
         as_int->value_category = Expr::ValueCategory::RValue
         var *zero = self.synth.int_literal(n->range, 0, BuiltinKind::I8)
@@ -974,7 +976,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// statement expression copy-initializes its result from the last
     /// expression, and `t` is an lvalue.
     priv fn _derived_sum(self, n: *BinaryOperatorExpr, f: *FunctionDecl) -> *Expr {
-        var unsafe *lt = canon_unqual(n->type_)
+        var *lt? = canon_unqual(n->type_)
         if lt == &null {
             kairo::std::ice_fail(
                 "OperatorLowering: derived `+` on an untyped node; ExprTyper gate failure",
@@ -1023,7 +1025,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// `a += b` from `op +`:  `a = a.op+(b)`. An `a` with side effects is
     /// bound once by address: `({ var p = &a; *p = (*p).op+(b); })`.
     priv fn _compound_from_base(self, n: *AssignOperatorExpr, f: *FunctionDecl) -> *Expr {
-        var unsafe *lt = canon_unqual(n->lhs->type_)
+        var *lt? = canon_unqual(n->lhs->type_)
         if lt == &null {
             kairo::std::ice_fail(
                 "OperatorLowering: compound assignment on an untyped left side; ExprTyper gate failure",
@@ -1064,7 +1066,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return asg
         }
 
-        var unsafe *pt = self.sc->types->pointer(lt)
+        var *pt? = self.sc->types->pointer(lt)
         var *addr = UnaryOperatorExpr::create(
             self.ctx,
             n->lhs->range,

@@ -587,16 +587,16 @@ extend Speller {
     }
 
     priv fn _ext_scope_base(self, x: *Declarations::ExtensionDecl?) -> string {
-        if x == &null || x->target == &null || x->target->canonical == &null {
+        if x == &null || x->target == &null || unwrap!(x->target)->canonical == &null {
             kairo::std::ice_fail(
                 "CXXSpell: extension with an unresolved target reached codegen",
             )
         }
 
-        var unsafe *c = canon_unqual(x->target->canonical)
-        var        s  = LowerTargets::ext_scope_prefix()
-        if isa<BuiltinType>(c) {
-            return s + builtin_info(cast<BuiltinType>(c)->builtin)->spelling
+        var *c? = canon_unqual(unwrap!(x->target)->canonical)
+        var s   = LowerTargets::ext_scope_prefix()
+        if isa_and_present<BuiltinType>(c) {
+            return s + builtin_info(cast<BuiltinType>(unwrap!(c))->builtin)->spelling
         }
 
         // `extend [i32; 2]`: a fixed array is neither a record nor a
@@ -604,7 +604,7 @@ extend Speller {
         // function of the type and the target (an `isize` element is `long`
         // or `long long`), never of the build order. A scope struct never
         // crosses targets, so that is as stable as it needs to be.
-        if isa<FixedArrayType>(c) && !c->is_dependent() {
+        if isa_and_present<FixedArrayType>(c) && !unwrap!(c)->is_dependent() {
             return s + "arr__" + Speller::_path_ident(self._type(c))
         }
 
@@ -613,11 +613,11 @@ extend Speller {
         // non-record target's scope by the exact canonical (_same_scope), so
         // each nullable gets its own struct, named from its C++ spelling as
         // a fixed array's is: a function of the type and the target alone.
-        if isa<NullableType>(c) {
+        if isa_and_present<NullableType>(c) {
             return s + "nul__" + Speller::_path_ident(self._type(c))
         }
 
-        if !isa<RecordType>(c) {
+        if !isa_and_present<RecordType>(c) {
             self._ice(
                 x->range,
                 "CXXSpell: extension of a non-record, non-builtin target; no scope naming rule for it yet",
@@ -625,7 +625,7 @@ extend Speller {
         }
 
         var *prim? = Speller::rep(
-            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(c)->decl)),
+            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(unwrap!(c))->decl)),
         )
 
         if DeclFacts::decl_is_imported(prim) {

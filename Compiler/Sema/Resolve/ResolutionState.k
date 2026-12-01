@@ -315,7 +315,7 @@ pub class ResolutionState {
     /// canonical (hard invariant #5), and without a state bit the resolver would
     /// re-walk it on every reference.
 
-    fn type_state(self, t: unsafe *Type) -> ResolveState {
+    fn type_state(self, t: *Type?) -> ResolveState {
         if t == &null {
             return ResolveState::Errored
         }
@@ -328,7 +328,7 @@ pub class ResolutionState {
         return it->second as ResolveState
     }
 
-    fn set_type_state(self, t: unsafe *Type, s: ResolveState) {
+    fn set_type_state(self, t: *Type?, s: ResolveState) {
         if t == &null {
             return
         }
@@ -336,7 +336,7 @@ pub class ResolutionState {
         self._types[self._key(unsafe (t as unsafe *void))] = (s as u8)
     }
 
-    fn type_done(self, t: unsafe *Type) -> bool {
+    fn type_done(self, t: *Type) -> bool {
         var s = self.type_state(t)
         return s == ResolveState::Resolved || s == ResolveState::Errored
     }

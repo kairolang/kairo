@@ -150,12 +150,12 @@ pub class ExprBodyDesugar derives ASTWriter<ExprBodyDesugar> {
     }
 
     /// No return type at all, or one that is `void` / `!`.
-    priv fn _is_void(self, t: unsafe *Type) -> bool {
+    priv fn _is_void(self, t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return true
         }
 
-        var unsafe *c = canon_unqual(t->canonical)
+        var *c? = canon_unqual(t->canonical)
         if c == &null || !isa<BuiltinType>(c) {
             return false
         }

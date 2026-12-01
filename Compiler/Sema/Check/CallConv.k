@@ -248,8 +248,8 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 && m->return_type != &null
                 && base->return_type != &null
                 && OperatorFacts::ptr_implements_lref(
-                    m->return_type->canonical,
-                    base->return_type->canonical,
+                    unwrap!(m->return_type)->canonical,
+                    unwrap!(base->return_type)->canonical,
                 ) {
                 m->cxx_ref_return = true
             }
@@ -316,8 +316,8 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// be read here (a type parameter, an imported class) leaves it
     /// unreported: the instance or the backend decides.
     priv fn _overrides_nothing(self, cd: *ClassDecl, m: *FunctionDecl) {
-        var bt:  unsafe *Type = &null
-        var open              = false
+        var bt:  *Type? = null
+        var open        = false
         var *meant? = overridden_at(&self._tu, cd, m, unsafe &bt, true, &open)
 
         var nm = self._tu.decl_name(unsafe (m as *Decl))

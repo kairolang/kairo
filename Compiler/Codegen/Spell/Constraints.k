@@ -130,7 +130,7 @@ extend Speller {
     /// witness: there the bare member name (a specialization) or
     /// assoc_self_qual (a concept).
     fn assoc_spelling(self,
-                      a:     unsafe *AssocType,
+                      a:     *AssocType,
                       subst: *InstanceEntry? = null,
                       scope: *Decl? = null) -> string {
         var leaf = self.leaf(a->assoc)
@@ -150,12 +150,12 @@ extend Speller {
             targs += ">"
         }
 
-        var unsafe *b = canon_unqual(a->base)
-        if isa<RecordType>(b)
+        var *b? = canon_unqual(a->base)
+        if isa_and_present<RecordType>(b)
             && isa_and_present<Declarations::InterfaceDecl>(
                 Speller::rep(
                     DeclFacts::decl_pattern(
-                        Speller::rep(cast<RecordType>(b)->decl),
+                        Speller::rep(cast<RecordType>(unwrap!(b))->decl),
                     ),
                 ),
             ) {
@@ -170,10 +170,10 @@ extend Speller {
             return "typename " + self.assoc_self_qual + "::" + leaf
         }
 
-        var unsafe *via = a->iface
-        var unsafe *g   = dyn_cast<GenericParamType>(b)
+        var *via? = a->iface
+        var *g?   = dyn_cast_if_present<GenericParamType>(b)
         if g != &null {
-            var unsafe *bt = self._assoc_bound(g, a)
+            var *bt? = self._assoc_bound(g, a)
             if bt != &null {
                 via = bt
             }
@@ -183,15 +183,15 @@ extend Speller {
         // bound of THAT type that requires this one, as Sema read it
         // (AssocType::bounds): rows, and so specializations, exist for the
         // bound, not for the interface that declares the requirement.
-        var unsafe *ab = dyn_cast<AssocType>(b)
+        var *ab? = dyn_cast_if_present<AssocType>(b)
         if ab != &null {
-            var unsafe *bt2 = self._assoc_bound_of(ab, a)
+            var *bt2? = self._assoc_bound_of(ab, a)
             if bt2 != &null {
                 via = bt2
             }
         }
 
-        var unsafe *ic = canon_unqual(via)
+        var *ic? = canon_unqual(via)
         if ic == &null || !isa<RecordType>(ic) {
             self._ice(
                 a->range,
@@ -216,14 +216,14 @@ extend Speller {
 
     /// The bound of associated type `base` (its cached, substituted
     /// bounds) whose interface requires `a`'s associated type, or null.
-    priv fn _assoc_bound_of(self, base: unsafe *AssocType, a: unsafe *AssocType) -> unsafe *Type {
+    priv fn _assoc_bound_of(self, base: *AssocType, a: *AssocType) -> *Type? {
         if base->bounds_state != (BoundsState::Done as u8) {
             return &null
         }
 
         var *want? = Speller::rep(a->assoc)
         for var i: usize = 0; i < base->bounds.size(); ++i {
-            var unsafe *bt = canon_unqual(base->bounds[i])
+            var *bt? = canon_unqual(base->bounds[i])
             if bt == &null || !isa<RecordType>(bt) {
                 continue
             }
@@ -252,7 +252,7 @@ extend Speller {
 
     /// The bound of `g` whose interface requires `a`'s associated type
     /// (itself or through what it derives), or null.
-    priv fn _assoc_bound(self, g: unsafe *GenericParamType, a: unsafe *AssocType) -> unsafe *Type {
+    priv fn _assoc_bound(self, g: *GenericParamType, a: *AssocType) -> *Type? {
         if g->owner == &null {
             return &null
         }
@@ -283,15 +283,15 @@ extend Speller {
                 continue
             }
 
-            var unsafe *bt = canon_unqual(c->rhs->canonical)
-            if !isa<RecordType>(bt) {
+            var *bt? = canon_unqual(c->rhs->canonical)
+            if !isa_and_present<RecordType>(bt) {
                 continue
             }
 
             var *idecl? = dyn_cast_if_present<Declarations::InterfaceDecl>(
                 Speller::rep(
                     DeclFacts::decl_pattern(
-                        Speller::rep(cast<RecordType>(bt)->decl),
+                        Speller::rep(cast<RecordType>(unwrap!(bt))->decl),
                     ),
                 ),
             )
@@ -314,7 +314,7 @@ extend Speller {
     /// instance `iface`, Self already spelled as `self_s`.
     fn witness_args(self,
                     const self_s: string,
-                    iface:        unsafe *Type,
+                    iface:        *Type?,
                     subst:        *InstanceEntry? = null) -> string {
         var s = "<" + self_s
         var v = self.iface_args(iface)
@@ -327,15 +327,15 @@ extend Speller {
     }
 
     /// The arguments of interface instance `iface`, in parameter order.
-    fn iface_args(self, iface: unsafe *Type) -> [unsafe *Type] {
-        var        v: [unsafe *Type]
-        var unsafe *c                = canon_unqual(iface)
+    fn iface_args(self, iface: *Type?) -> [*Type] {
+        var v:  [*Type]
+        var *c?         = canon_unqual(iface)
         if c == &null || !isa<RecordType>(c) {
             return v
         }
 
-        var unsafe *r  = cast<RecordType>(c)
-        var        *d? = r->decl
+        var *r  = cast<RecordType>(c)
+        var *d? = r->decl
         if DeclFacts::decl_is_instance(d) {
             var *e? = self._cg->instances->entry_of(d)
             if e == &null {
@@ -422,14 +422,14 @@ extend Speller {
                 continue
             }
 
-            var unsafe *rhs = canon_unqual(c->rhs->canonical)
-            if !isa<RecordType>(rhs) {
+            var *rhs? = canon_unqual(c->rhs->canonical)
+            if !isa_and_present<RecordType>(rhs) {
                 continue
             }
 
             var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
-                    Speller::rep(cast<RecordType>(rhs)->decl),
+                    Speller::rep(cast<RecordType>(unwrap!(rhs))->decl),
                 ),
             )
 
@@ -593,14 +593,14 @@ extend Speller {
                 continue
             }
 
-            var unsafe *bc = canon_unqual(e->base->canonical)
+            var *bc? = canon_unqual(e->base->canonical)
             // A base that is the class's type parameter: what its bound's
             // class has, every argument has. An argument that adds a
             // virtual destructor its bound lacks is refused by Sema
             // (SC352E), so the bound is the whole answer.
-            if isa<GenericParamType>(bc) {
-                var unsafe *pb = Speller::param_bound(
-                    cast<GenericParamType>(bc),
+            if isa_and_present<GenericParamType>(bc) {
+                var *pb? = Speller::param_bound(
+                    cast<GenericParamType>(unwrap!(bc)),
                 )
 
                 if pb != &null && Speller::has_virtual_dtor(pb->decl, depth + 1) {
@@ -610,11 +610,11 @@ extend Speller {
                 continue
             }
 
-            if !isa<RecordType>(bc) {
+            if !isa_and_present<RecordType>(bc) {
                 continue
             }
 
-            if Speller::has_virtual_dtor(cast<RecordType>(bc)->decl, depth + 1) {
+            if Speller::has_virtual_dtor(cast<RecordType>(unwrap!(bc))->decl, depth + 1) {
                 return true
             }
         }
@@ -625,7 +625,7 @@ extend Speller {
     /// The class the first `derives` bound of type parameter `g` names, read
     /// off its owner's requires clause (where RequiresDesugar keeps every
     /// bound); null when it has none.
-    static fn param_bound(g: unsafe *GenericParamType) -> unsafe *RecordType {
+    static fn param_bound(g: *GenericParamType?) -> *RecordType? {
         if g == &null || g->owner == &null {
             return &null
         }
@@ -661,7 +661,7 @@ extend Speller {
                 continue
             }
 
-            var unsafe *r = dyn_cast<RecordType>(
+            var *r? = dyn_cast_if_present<RecordType>(
                 canon_unqual(c->rhs->canonical),
             )
 
@@ -698,10 +698,10 @@ extend Speller {
                 continue
             }
 
-            var unsafe *bc = canon_unqual(e->base->canonical)
-            if isa<GenericParamType>(bc) {
-                var unsafe *pb = Speller::param_bound(
-                    cast<GenericParamType>(bc),
+            var *bc? = canon_unqual(e->base->canonical)
+            if isa_and_present<GenericParamType>(bc) {
+                var *pb? = Speller::param_bound(
+                    cast<GenericParamType>(unwrap!(bc)),
                 )
 
                 if pb != &null && Speller::has_virtual_dtor(pb->decl, 1) {
@@ -711,7 +711,7 @@ extend Speller {
                 continue
             }
 
-            if isa<RecordType>(bc) && Speller::has_virtual_dtor(cast<RecordType>(bc)->decl, 1) {
+            if isa_and_present<RecordType>(bc) && Speller::has_virtual_dtor(cast<RecordType>(unwrap!(bc))->decl, 1) {
                 return true
             }
         }
@@ -750,14 +750,14 @@ extend Speller {
                 continue
             }
 
-            var unsafe *rhs = canon_unqual(c->rhs->canonical)
-            if !isa<RecordType>(rhs) {
+            var *rhs? = canon_unqual(c->rhs->canonical)
+            if !isa_and_present<RecordType>(rhs) {
                 continue
             }
 
             var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
-                    Speller::rep(cast<RecordType>(rhs)->decl),
+                    Speller::rep(cast<RecordType>(unwrap!(rhs))->decl),
                 ),
             )
 
@@ -781,7 +781,7 @@ extend Speller {
     /// The `derives` bound of the type parameter class `d` derives (`class
     /// <A derives Base> Hooked derives A`: Base), or null for any other
     /// class.
-    static fn mixin_bound(d0: *Decl?) -> unsafe *Type {
+    static fn mixin_bound(d0: *Decl?) -> *Type? {
         var *d? = Speller::rep(d0)
         if d == &null || !isa<Declarations::ClassDecl>(d) {
             return &null
@@ -791,19 +791,18 @@ extend Speller {
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
             var unsafe *e = edges.get(i)
-            var unsafe *c = if (e != &null && e->base != &null) => (e->base->canonical)
-                            else => &null
-            var unsafe *g = if (c != &null) => (dyn_cast<GenericParamType>(
-                                canon_unqual(c),
-                            ))
-                            else => &null
+            var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
+            var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
+                          canon_unqual(c),
+                      ))
+                      else => &null
             if g == &null || g->owner == &null || Speller::rep(g->owner) != d {
                 continue
             }
 
             var at = (g->param_index as usize)
             if at < gps.size() && gps[at] != &null {
-                var bs: [unsafe *Type]
+                var bs: [*Type]
                 Speller::derives_bounds_of(d, gps[at], unsafe &bs)
                 if bs.size() > 0 {
                     return bs[0]
@@ -819,7 +818,7 @@ extend Speller {
     /// there), in clause order.
     static fn derives_bounds_of(d:   *Decl,
                                 gp:  *Declarations::GenericParamDecl,
-                                out: unsafe *[unsafe *Type]) {
+                                out: unsafe *[*Type]) {
         var cs: [*Expr]
         Speller::_conjuncts(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -866,12 +865,11 @@ extend Speller {
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
             var unsafe *e = edges.get(i)
-            var unsafe *c = if (e != &null && e->base != &null) => (e->base->canonical)
-                            else => &null
-            var unsafe *g = if (c != &null) => (dyn_cast<GenericParamType>(
-                                canon_unqual(c),
-                            ))
-                            else => &null
+            var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
+            var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
+                          canon_unqual(c),
+                      ))
+                      else => &null
             if g == &null || g->is_pack || g->owner == &null || Speller::rep(g->owner) != d {
                 continue
             }
@@ -881,8 +879,8 @@ extend Speller {
                 continue
             }
 
-            var arg                = self._type(ie->args[at], &null)
-            var bs: [unsafe *Type]
+            var arg         = self._type(ie->args[at], &null)
+            var bs: [*Type]
             Speller::derives_bounds_of(d, gps[at], unsafe &bs)
             for var k: usize = 0; k < bs.size(); ++k {
                 var bt = self._type(bs[k], &null)
@@ -931,14 +929,14 @@ extend Speller {
                 continue
             }
 
-            var unsafe *rhs = canon_unqual(c->rhs->canonical)
-            if !isa<RecordType>(rhs) {
+            var *rhs? = canon_unqual(c->rhs->canonical)
+            if !isa_and_present<RecordType>(rhs) {
                 continue
             }
 
             var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
-                    Speller::rep(cast<RecordType>(rhs)->decl),
+                    Speller::rep(cast<RecordType>(unwrap!(rhs))->decl),
                 ),
             )
 
@@ -1085,7 +1083,7 @@ extend Speller {
             // The constrained type: a parameter of the owner, or an
             // associated type reached from one (`J::Item impl Eq`).
             var *gp? = Speller::_bound_param(c)
-            var unsafe *at = if (gp == &null) => (Speller::_bound_assoc(c)) else => &null
+            var *at? = if (gp == &null) => (Speller::_bound_assoc(c)) else => &null
             if at != &null {
                 gp = Speller::_assoc_root(at)
             }
@@ -1098,14 +1096,14 @@ extend Speller {
                 }
             }
 
-            var unsafe *rhs = canon_unqual(c->rhs->canonical)
-            if !mine || unwrap!(gp)->is_pack || !isa<RecordType>(rhs) {
+            var *rhs? = canon_unqual(c->rhs->canonical)
+            if !mine || unwrap!(gp)->is_pack || !isa_and_present<RecordType>(rhs) {
                 continue
             }
 
             var *idecl? = Speller::rep(
                 DeclFacts::decl_pattern(
-                    Speller::rep(cast<RecordType>(rhs)->decl),
+                    Speller::rep(cast<RecordType>(unwrap!(rhs))->decl),
                 ),
             )
 
@@ -1192,15 +1190,15 @@ extend Speller {
                 return ""
             }
 
-            var unsafe *c0 = ga->ty->canonical
-            while isa<QualifiedType>(c0) {
-                c0 = cast<QualifiedType>(c0)->inner
+            var *c0? = ga->ty->canonical
+            while isa_and_present<QualifiedType>(c0) {
+                c0 = cast<QualifiedType>(unwrap!(c0))->inner
             }
 
             var arg = ""
-            if isa<GenericParamType>(c0) {
+            if isa_and_present<GenericParamType>(c0) {
                 // The eval fn's own parameter: the call's argument for it.
-                var unsafe *g = cast<GenericParamType>(c0)
+                var *g = cast<GenericParamType>(unwrap!(c0))
                 if g->owner == &null || (unwrap!(Speller::rep(g->owner)) as usize) != (f as usize) {
                     return ""
                 }
@@ -1217,7 +1215,7 @@ extend Speller {
 
                 arg = self._type(wa->ty, self.pred_subst)
             } else {
-                if c0->is_dependent() {
+                if unwrap!(c0)->is_dependent() {
                     return ""
                 }
 
@@ -1275,13 +1273,13 @@ extend Speller {
             return ""
         }
 
-        var unsafe *rhs = canon_unqual(c->rhs->canonical)
-        if !isa<RecordType>(rhs) {
+        var *rhs? = canon_unqual(c->rhs->canonical)
+        if !isa_and_present<RecordType>(rhs) {
             return ""
         }
 
         var *idecl? = Speller::rep(
-            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(rhs)->decl)),
+            DeclFacts::decl_pattern(Speller::rep(cast<RecordType>(unwrap!(rhs))->decl)),
         )
 
         if !isa_and_present<Declarations::InterfaceDecl>(idecl) {
@@ -1372,7 +1370,7 @@ extend Speller {
         }
 
         if isa<SizeOfExpr>(e) {
-            var unsafe *t = cast<SizeOfExpr>(e)->type_arg
+            var *t = cast<SizeOfExpr>(e)->type_arg
             if t == &null || t->canonical == &null {
                 return ""
             }
@@ -1381,7 +1379,7 @@ extend Speller {
         }
 
         if isa<AlignOfExpr>(e) {
-            var unsafe *t = cast<AlignOfExpr>(e)->type_arg
+            var *t = cast<AlignOfExpr>(e)->type_arg
             if t == &null || t->canonical == &null {
                 return ""
             }
@@ -1481,7 +1479,7 @@ extend Speller {
 
     /// The associated type conjunct `c` constrains (`J::Item impl Eq`), or
     /// null when its left side names none.
-    priv static fn _bound_assoc(c: *ConstraintExpr) -> unsafe *AssocType {
+    priv static fn _bound_assoc(c: *ConstraintExpr) -> *AssocType? {
         var *ch? = dyn_cast<ChainExpr>(c->lhs)
         if ch == &null || ch->steps.size() == 0 {
             return &null
@@ -1492,13 +1490,13 @@ extend Speller {
             return &null
         }
 
-        return dyn_cast<AssocType>(canon_unqual(st->resolved_type))
+        return dyn_cast_if_present<AssocType>(canon_unqual(st->resolved_type))
     }
 
     /// The generic parameter associated type `a` is reached from at any
     /// depth (`J` of `J::Item::Key`), or null.
-    priv static fn _assoc_root(a: unsafe *AssocType) -> *Declarations::GenericParamDecl? {
-        var unsafe *b = canon_unqual(a->base)
+    priv static fn _assoc_root(a: *AssocType) -> *Declarations::GenericParamDecl? {
+        var *b? = canon_unqual(a->base)
         while b != &null && isa<AssocType>(b) {
             b = canon_unqual(cast<AssocType>(b)->base)
         }
@@ -1507,7 +1505,7 @@ extend Speller {
             return &null
         }
 
-        var unsafe *g = cast<GenericParamType>(b)
+        var *g = cast<GenericParamType>(b)
         if g->owner == &null {
             return &null
         }

@@ -130,7 +130,7 @@ pub class <T: type> PatternTyping {
 
     /// # entry
 
-    fn type_pattern(self, p: unsafe *AstPattern, scrutinee: unsafe *Type) {
+    fn type_pattern(self, p: unsafe *AstPattern, scrutinee: *Type?) {
         if p == &null {
             return
         }
@@ -139,7 +139,7 @@ pub class <T: type> PatternTyping {
             return
         }
 
-        var unsafe *st = self._column(scrutinee)
+        var *st? = self._column(scrutinee)
         if st != &null && p->type_ == &null {
             p->type_ = st
         }
@@ -229,8 +229,8 @@ pub class <T: type> PatternTyping {
                     self.type_pattern(a->alternatives[i], st)
                 }
             } case PatternKind::SlicePattern {
-                var unsafe *s   = cast<SlicePattern>(p)
-                var        elem = self.dyn()->tu.container_elem(st)
+                var unsafe *s           = cast<SlicePattern>(p)
+                var        elem: *Type? = self.dyn()->tu.container_elem(st)
                 for var i: usize = 0; i < s->prefix.size(); ++i {
                     self.type_pattern(s->prefix[i], elem)
                 }
@@ -285,7 +285,7 @@ pub class <T: type> PatternTyping {
     /// An ADT that declares no `op ==` compares by variant only: `case K`
     /// would take every value of K's variant whatever its payload, so it is
     /// refused rather than widened.
-    priv fn _type_eq_test(self, p: unsafe *AstPattern, value: *Expr?, st: unsafe *Type) {
+    priv fn _type_eq_test(self, p: unsafe *AstPattern, value: *Expr?, st: *Type?) {
         if p->is_poisoned()
             || value == &null
             || value->is_poisoned()
@@ -294,7 +294,7 @@ pub class <T: type> PatternTyping {
             return
         }
 
-        var unsafe *u = canon_unqual(self.dyn()->tu.as_value(st))
+        var u: *Type? = canon_unqual(self.dyn()->tu.as_value(st))
         if u == &null || !isa<RecordType>(u) || self.dyn()->tu.is_string(u) {
             return
         }
@@ -349,7 +349,7 @@ pub class <T: type> PatternTyping {
     }
 
     /// The column type: the value's type, references and top-level cv gone.
-    priv fn _column(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _column(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -359,20 +359,21 @@ pub class <T: type> PatternTyping {
 
     /// # binders
 
-    priv fn _type_binder(self, b: unsafe *BindingPattern, st: unsafe *Type) {
+    priv fn _type_binder(self, b: unsafe *BindingPattern, st: *Type?) {
         var *vd? = dyn_cast_if_present<VariableDecl>(b->decl)
         if vd == &null {
             return
         }
 
-        var unsafe *t = st
-        if b->type_ != &null && b->type_->canonical != &null {
-            t = canon_unqual(b->type_->canonical)
-            if st != &null && !self.dyn()->conv.convertible(st, b->type_->canonical) {
+        var *t? = st
+        if b->type_ != &null && unwrap!(b->type_)->canonical != &null {
+            t = canon_unqual(unwrap!(b->type_)->canonical)
+            var b_canon: *Type? = unwrap!(b->type_)->canonical
+            if st != &null && !self.dyn()->conv.convertible(st, unwrap!(b_canon)) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC041E,
                     b->range.start,
-                    f"pattern type '{self.dyn()->tu.str(b->type_->canonical)}' does not match the scrutinee type '{self.dyn()->tu.str(st)}'",
+                    f"pattern type '{self.dyn()->tu.str(unwrap!(b->type_)->canonical)}' does not match the scrutinee type '{self.dyn()->tu.str(st)}'",
                 ).first(b->range)->emit()
                 b->poison()
                 return
@@ -439,7 +440,7 @@ pub class <T: type> PatternTyping {
 
     /// # ranges
 
-    priv fn _type_range(self, r: unsafe *RangePattern, st: unsafe *Type) {
+    priv fn _type_range(self, r: unsafe *RangePattern, st: *Type?) {
         var unsafe *p = unsafe (r as unsafe *AstPattern)
         var is_char = st != &null && self.dyn()->tu.is_builtin(st, BuiltinKind::Char)
         if st != &null && !st->is_dependent() && !self.dyn()->tu.is_integer(st) && !is_char {
@@ -567,7 +568,7 @@ pub class <T: type> PatternTyping {
                        dotted:     Token,
                        has_parens: bool,
                        subs:       FrozenList<unsafe *AstPattern>,
-                       st:         unsafe *Type) {
+                       st:         *Type?) {
         var ps = PatternSpace(self.dyn()->sc)
 
         // Unknown or dependent column: nothing to resolve against. Binders
@@ -682,7 +683,7 @@ pub class <T: type> PatternTyping {
                 return
             }
 
-            var den = self.dyn()->denoted_type(head)
+            var den: *Type? = self.dyn()->denoted_type(head)
             if den != &null {
                 // `Response(...)`: a struct pattern over the scrutinee's record.
                 var hd = self.dyn()->tu.record_decl(den)
@@ -783,7 +784,7 @@ pub class <T: type> PatternTyping {
                          const owner: string,
                          has_parens:  bool,
                          subs:        FrozenList<unsafe *AstPattern>,
-                         st:          unsafe *Type,
+                         st:          *Type,
                          ps:          *PatternSpace) {
         var fields: [*FieldDecl] = ps->fields_of_resolved(rd)
         var *v?                  = dyn_cast_if_present<EnumVariantDecl>(rd)
@@ -800,9 +801,9 @@ pub class <T: type> PatternTyping {
 
         // A pack-expanded variant: which element this pattern matches is its
         // payload's type, written on a binder of the pack field.
-        var ve                   = VariadicEnum(self.dyn()->sc)
-        var pick: i32            = -1
-        var pes:  [unsafe *Type]
+        var ve            = VariadicEnum(self.dyn()->sc)
+        var pick: i32     = -1
+        var pes:  [*Type]
         if v != &null && v->is_pack_expansion {
             pick = self._pat_pick_element(
                 p,
@@ -888,13 +889,13 @@ pub class <T: type> PatternTyping {
             used[idx as usize] = 1
             sp->field_decl     = fd
 
-            var ft: unsafe *Type = &null
+            var ft: *Type? = null
             if pick >= 0 {
                 ft = ve.field_at(st, fd, pick as usize)
-            } else if fd->type_ != &null && fd->type_->canonical != &null {
+            } else if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
                 ft = self.dyn()->ded_scratch()->member_through(
                     st,
-                    fd->type_->canonical,
+                    unwrap!(fd->type_)->canonical,
                 )
             }
 
@@ -910,9 +911,9 @@ pub class <T: type> PatternTyping {
                               v:           *EnumVariantDecl,
                               const owner: string,
                               subs:        FrozenList<unsafe *AstPattern>,
-                              st:          unsafe *Type,
+                              st:          *Type,
                               ve:          *VariadicEnum,
-                              pes:         unsafe *[unsafe *Type]) -> i32 {
+                              pes:         unsafe *[*Type]) -> i32 {
         var stn = self.dyn()->tu.str(st)
         if !ve->elems(st, pes) {
             self.dyn()->sc->diag->report(
@@ -964,20 +965,20 @@ pub class <T: type> PatternTyping {
                 named = bp
             }
 
-            if bp->type_ == &null || bp->type_->canonical == &null {
+            if bp->type_ == &null || unwrap!(bp->type_)->canonical == &null {
                 continue
             }
 
-            var k = ve->exact(st, bp->type_->canonical)
+            var k = ve->exact(st, unwrap!(bp->type_)->canonical)
             if k < 0 {
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC256E,
-                    bp->type_->range.start,
-                    f"no '{owner}' of '{stn}' holds a '{self.dyn()->tu.str(bp->type_->canonical)}'",
+                    unwrap!(bp->type_)->range.start,
+                    f"no '{owner}' of '{stn}' holds a '{self.dyn()->tu.str(unwrap!(bp->type_)->canonical)}'",
                 )
 
                 b.first(
-                    bp->type_->range,
+                    unwrap!(bp->type_)->range,
                     "the payload's type picks the variant",
                 )
 
@@ -992,9 +993,9 @@ pub class <T: type> PatternTyping {
             if pick >= 0 && k != pick {
                 self.dyn()->sc->diag->report(
                     DiagID::SC256E,
-                    bp->type_->range.start,
+                    unwrap!(bp->type_)->range.start,
                     f"these binders name two different '{owner}' variants of '{stn}'",
-                ).first(bp->type_->range)->emit()
+                ).first(unwrap!(bp->type_)->range)->emit()
                 return -1
             }
 
@@ -1044,7 +1045,7 @@ pub class <T: type> PatternTyping {
     /// whose variants are one list for every instance (no pack-expanded
     /// variant): a match on it is typed, checked and compiled at the
     /// definition, and C++ picks the layout (EnumLayoutQuery's Opaque).
-    fn dependent_adt(self, st: unsafe *Type) -> bool {
+    fn dependent_adt(self, st: *Type) -> bool {
         var *en? = self._enum_of(st)
         if en == &null || !en->is_adt || en->is_imported() {
             return false
@@ -1053,7 +1054,7 @@ pub class <T: type> PatternTyping {
         return adt_pack_variant(en) == &null
     }
 
-    fn _enum_of(self, st: unsafe *Type) -> *EnumDecl? {
+    fn _enum_of(self, st: *Type) -> *EnumDecl? {
         var rd = self.dyn()->tu.record_decl(st)
         if rd == &null {
             return &null

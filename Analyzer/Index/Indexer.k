@@ -159,7 +159,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// Parallel: the type a use named (`Pair<i64>`, `vector<i32>`, an
     /// alias's target) for a hover of that use, else null and the type is
     /// layout_decl_'s own; and how the line names it ("" for the decl's).
-    var layout_type_: [unsafe *Type]
+    var layout_type_: [*Type?]
     var layout_name_: [string]
 
     /// The worker's: this file was named by the editor (an open buffer),
@@ -240,7 +240,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// Set while the members of a receiver, or of the enclosing type, are
     /// listed: a member the use site may not name is not offered.
     var ac_:         *AccessCheck? = null
-    var ac_through_: unsafe *Type  = &null
+    var ac_through_: *Type?        = null
     /// The extensions this file sees, for the receiver's.
     var ml_: *MemberLookup? = null
     /// What the receiver is while its members are listed: MEMBERS_VALUE
@@ -777,7 +777,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         // how an inferred slot is told from a written one.
         if isa<Declarations::VariableDecl>(d) {
             var *v = cast<Declarations::VariableDecl>(d)
-            if (v->type_ != &null) && (!v->type_->range.is_valid()) && (!d->is_implicit) {
+            if (v->type_ != &null) && (!unwrap!(v->type_)->range.is_valid()) && (!d->is_implicit) {
                 var name = self.ctx->unwrap_token(v->name)
                 var off  = self.own_off_(name.range.end)
                 var txt  = self.type_str_(v->type_, self.ctx)
@@ -866,8 +866,8 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                     }
                 }
 
-                var rt: unsafe *Type = &null
-                var rd: *Decl?       = null
+                var rt: *Type? = null
+                var rd: *Decl? = null
                 if i > 0 {
                     var unsafe *prev = c->steps.get(i - 1)
                     rt = prev->resolved_type
@@ -897,7 +897,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     }
 
     pub fn visit_chain_type(self, n: *Types::ChainType) -> bool {
-        var unsafe *c = unsafe (n as unsafe *Types::ChainType)
+        var *c = n
         for var i: usize = 0; i < c->segments.size(); ++i {
             var unsafe *sg = c->segments.get(i)
             if sg->name == &null {

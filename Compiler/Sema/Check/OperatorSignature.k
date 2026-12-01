@@ -77,6 +77,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -375,7 +376,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var unsafe *rt = f->return_type->canonical
+        var *rt? = unwrap!(f->return_type)->canonical
         if rt == &null { // unresolved: T diagnosed it.
             return
         }
@@ -390,7 +391,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var unsafe *p = self._tu.pointee(rt)
+        var *p? = self._tu.pointee(rt)
         if p != &null {
             if self._tu.has_const(p) {
                 self._err_id(
@@ -404,7 +405,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         if self._tu.is_slice(rt) {
-            var unsafe *e = self._tu.container_elem(rt)
+            var *e? = self._tu.container_elem(rt)
             if e != &null && self._tu.has_const(e) {
                 self._err_id(
                     f,
@@ -428,12 +429,12 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// `op []` beside an `op []=`: the read form. A `*T` result would be a
     /// second place form, a write the selection never routes there.
     priv fn _check_split_read(self, f: *FunctionDecl) {
-        if f->return_type == &null || f->return_type->canonical == &null {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return
         }
 
-        var unsafe *rt = f->return_type->canonical
-        var unsafe *p  = self._tu.pointee(rt)
+        var *rt? = unwrap!(f->return_type)->canonical
+        var *p?  = self._tu.pointee(rt)
         if p == &null || self._tu.is_unsafe_ptr(rt) || self._tu.has_const(p) {
             return
         }
@@ -500,7 +501,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     }
 
     /// The first operand's type of a subscript form (its index), unqualified.
-    priv fn _index_of(self, f: *FunctionDecl) -> unsafe *Type {
+    priv fn _index_of(self, f: *FunctionDecl) -> *Type? {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if p == &null || p->is_self {
@@ -511,7 +512,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 return &null
             }
 
-            return canon_unqual(p->type_->canonical)
+            return canon_unqual(unwrap!(p->type_)->canonical)
         }
 
         return &null
@@ -520,22 +521,22 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// The element a subscript form hands out, const dropped: the pointee
     /// of `*T` / `*const T`, a view's element, or the value itself. A
     /// setter's element is the value it takes.
-    priv fn _element_of(self, f: *FunctionDecl) -> unsafe *Type {
+    priv fn _element_of(self, f: *FunctionDecl) -> *Type? {
         if OperatorFacts::is_subscript_setter(f) {
             var *v? = self._value_param(f)
-            if v == &null || v->type_ == &null || v->type_->canonical == &null {
+            if v == &null || v->type_ == &null || unwrap!(v->type_)->canonical == &null {
                 return &null
             }
 
-            return canon_unqual(v->type_->canonical)
+            return canon_unqual(unwrap!(v->type_)->canonical)
         }
 
-        if f->return_type == &null || f->return_type->canonical == &null {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return &null
         }
 
-        var unsafe *rt = f->return_type->canonical
-        var unsafe *p  = self._tu.pointee(rt)
+        var *rt? = unwrap!(f->return_type)->canonical
+        var *p?  = self._tu.pointee(rt)
         if p != &null {
             return canon_unqual(p)
         }
@@ -610,7 +611,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 continue
             }
 
-            var unsafe *rec = dyn_cast<RecordType>(
+            var *rec? = dyn_cast_if_present<RecordType>(
                 canon_unqual(e->base->canonical),
             )
 
@@ -637,7 +638,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                     continue
                 }
 
-                var unsafe *pp = self._tu.pointee(g->return_type->canonical)
+                var *pp? = self._tu.pointee(unwrap!(g->return_type)->canonical)
                 if pp == &null || self._tu.has_const(pp) {
                     continue
                 }
@@ -664,14 +665,14 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// `g` (`op []`) and `s` (`op []=`) taking one index type name one
     /// element, const aside.
     priv fn _agree(self, g: *FunctionDecl, s: *FunctionDecl) {
-        var unsafe *gi = self._index_of(g)
-        var unsafe *si = self._index_of(s)
+        var *gi? = self._index_of(g)
+        var *si? = self._index_of(s)
         if gi == &null || si == &null || gi != si {
             return
         }
 
-        var unsafe *ge = self._element_of(g)
-        var unsafe *se = self._element_of(s)
+        var *ge? = self._element_of(g)
+        var *se? = self._element_of(s)
         if ge == &null || se == &null || ge == se || ge->is_dependent() || se->is_dependent() {
             return
         }
@@ -848,9 +849,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                           k:         TokenKind,
                           subs:      bool,
                           nargs:     usize) {
-        var rt: unsafe *Type = &null
+        var rt: *Type? = null
         if f->return_type != &null {
-            rt = f->return_type->canonical
+            rt = unwrap!(f->return_type)->canonical
         }
 
         // A dependent result is the instance's to check, except an unsafe
@@ -874,7 +875,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         if k == TokenKind::OpArrow {
-            var unsafe *p = if (rt != &null) => (self._tu.pointee(rt)) else => &null
+            var *p? = if (rt != &null) => (self._tu.pointee(rt)) else => &null
             if p == &null || self._tu.is_unsafe_ptr(rt) {
                 self._err_id(
                     f,
@@ -927,8 +928,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         if k == TokenKind::OpLessEqualGreater {
             var *ord? = self.sc->well_known->get(WellKnownType::Ordering)
-            var *d? = if (rt != &null && isa<RecordType>(canon_unqual(rt))) => (cast<RecordType>(
-                          canon_unqual(rt),
+            var *d? = if (rt != &null && isa_and_present<RecordType>(canon_unqual(rt))) => (cast<RecordType>(
+                          unwrap!(canon_unqual(rt)),
                       )->decl)
                       else => &null
             if ord == &null
@@ -946,7 +947,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// `op panic`'s two rules, each with the edit that makes it hold. A free
     /// operator's first parameter is its receiver and is not a `self`, so
     /// only a member's (or an extension member's) `self` is judged.
-    priv fn _check_op_panic(self, f: *FunctionDecl, rt: unsafe *Type) {
+    priv fn _check_op_panic(self, f: *FunctionDecl, rt: *Type?) {
         var recv: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && f->params[i]->is_self {
@@ -982,7 +983,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
 
         var at = if (f->return_type != &null
-                     && f->return_type->range.is_valid()) => (f->return_type->range)
+                     && unwrap!(f->return_type)->range.is_valid()) => (unwrap!(f->return_type)->range)
                  else => f->range
         var rb = self.sc->diag->report(
             DiagID::SC201E,
@@ -997,8 +998,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             "the operator is declared here",
         )->child_first(f->range)
 
-        if f->return_type != &null && f->return_type->range.is_valid() {
-            rb.fix(f->return_type->range, "string", "return 'string'")
+        if f->return_type != &null && unwrap!(f->return_type)->range.is_valid() {
+            rb.fix(unwrap!(f->return_type)->range, "string", "return 'string'")
         } else if f->params_end.is_valid() {
             rb.insert(f->params_end.end, " -> string", "return 'string'")
         }
@@ -1037,9 +1038,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var *dc = unsafe (n as *DeclContext)
         self._table(dc, n)
         if n->target != &null
-            && n->target->canonical != &null
-            && isa<RecordType>(canon_unqual(n->target->canonical)) {
-            var *td? = cast<RecordType>(canon_unqual(n->target->canonical))->decl
+            && unwrap!(n->target)->canonical != &null
+            && isa_and_present<RecordType>(canon_unqual(unwrap!(n->target)->canonical)) {
+            var *td?  = cast<RecordType>(unwrap!(canon_unqual(unwrap!(n->target)->canonical)))->decl
             var *tdc? = NameLookup::context_of(decl_pattern(td))
             if tdc != &null {
                 self._pairs_across(dc, tdc, n)

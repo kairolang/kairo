@@ -98,8 +98,8 @@ pub class LiteralPattern derives AstPattern {
 ///  `is_const` is the resolved mutability. `name` is the bound identifier.
 pub class BindingPattern derives AstPattern {
     pub var name:     Token
-    pub var is_const: bool         = false
-    pub var type_:    unsafe *Type = &null ///< explicit `: T` ascription; null if none.
+    pub var is_const: bool   = false
+    pub var type_:    *Type? = null  ///< explicit `: T` ascription; null if none.
 
     /// The DECLARATION this pattern introduces (`case var n` declares `n`).
     /// Filled by PatternParse so the binder always has a Decl for uses in the
@@ -111,7 +111,7 @@ pub class BindingPattern derives AstPattern {
                          range:    SourceRange,
                          name:     Token,
                          is_const: bool,
-                         type_:    unsafe *Type) -> unsafe *BindingPattern {
+                         type_:    *Type?) -> unsafe *BindingPattern {
         var unsafe *node = ctx->alloc<BindingPattern>()
         node->kind     = PatternKind::BindingPattern
         node->range    = range

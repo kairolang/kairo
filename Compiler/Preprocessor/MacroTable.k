@@ -119,9 +119,11 @@ pub class MacroTable {
             return &null
         }
 
-        var gated = unwrap!(e)->visibility == VisibilityKind::Private
-            || unwrap!(e)->visibility == VisibilityKind::Protected
-        if gated && unwrap!(e)->source_fid != requesting_fid {
+        var e_ = unwrap!(e)
+
+        var gated = e_->visibility == VisibilityKind::Private
+            || e_->visibility == VisibilityKind::Protected
+        if gated && e_->source_fid != requesting_fid {
             return &null // priv (and prot-as-priv) blocked cross-file
         }
 

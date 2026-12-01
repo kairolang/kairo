@@ -242,12 +242,12 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
     /// The records `t` holds by value (raw: EmitPlan maps each to its
     /// plan entry), and the items its computed values name.
-    fn rec_type(self, t: unsafe *Type) {
+    fn rec_type(self, t: *Type?) {
         if t == &null {
             return
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
@@ -256,7 +256,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             case TypeKind::QualifiedType {
                 self.rec_type(cast<QualifiedType>(c)->inner)
             } case TypeKind::RecordType {
-                var unsafe *rt = cast<RecordType>(c)
+                var *rt = cast<RecordType>(c)
                 self._rec(rt->decl)
                 for var i: usize = 0; i < rt->args.size(); ++i {
                     self.values(*rt->args.get(i))
@@ -270,7 +270,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 self.rec_type(cast<FixedArrayType>(c)->element)
                 self.values(cast<FixedArrayType>(c)->extent_param)
             } case TypeKind::NullableType {
-                var unsafe *lw = cast<NullableType>(c)->lowered
+                var *lw? = cast<NullableType>(c)->lowered
                 if lw != &null {
                     self.rec_type(lw)
                 } else {
@@ -286,8 +286,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     /// where it is spelled, so they are const items. An eval class it
     /// constructs is needed complete, with every compile-time member (its
     /// constructor, its field defaults' thunks).
-    fn values(self, t: unsafe *Type) {
-        var unsafe *v = dyn_cast<TypeExpr>(t)
+    fn values(self, t: *Type?) {
+        var *v? = dyn_cast_if_present<TypeExpr>(t)
         if v == &null || !v->is_value || v->is_exact() {
             return
         }
@@ -295,7 +295,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         self._const += 1
         if v->vop == ValueOp::Str {
             self.rec_type(v->vty)
-            var unsafe *sr = dyn_cast<RecordType>(canon_unqual(v->vty))
+            var *sr? = dyn_cast_if_present<RecordType>(canon_unqual(v->vty))
             if sr != &null {
                 self._members(sr->decl)
             }
@@ -426,7 +426,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         return r
     }
 
-    fn visit_type(self, t: unsafe *Type) -> bool {
+    fn visit_type(self, t: *Type) -> bool {
         if t != &null && t->canonical != &null {
             self.values(t->canonical)
         }
@@ -452,12 +452,12 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
             return false
         }
 
-        if v->type_ == &null || v->type_->canonical == &null {
+        if v->type_ == &null || unwrap!(v->type_)->canonical == &null {
             return false
         }
 
         // No function returns an array: its initializer stays where it is.
-        if canon_unqual(v->type_->canonical)->kind == TypeKind::FixedArrayType {
+        if unwrap!(canon_unqual(unwrap!(v->type_)->canonical))->kind == TypeKind::FixedArrayType {
             return false
         }
 
@@ -759,12 +759,12 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
             return false
         }
 
-        var unsafe *ct = n->callee->type_
+        var *ct? = n->callee->type_
         if ct == &null || ct->canonical == &null {
             return false
         }
 
-        var unsafe *fp = dyn_cast<FunctionPointerType>(
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(
             canon_unqual(ct->canonical),
         )
 
@@ -960,13 +960,13 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
 }
 
 /// `T` of generator `f`'s `Yield<T>` result, or null.
-pub fn generator_elem(f: *FunctionDecl?) -> unsafe *Type {
-    if f == &null || f->return_type == &null || f->return_type->canonical == &null {
+pub fn generator_elem(f: *FunctionDecl?) -> *Type? {
+    if f == &null || f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
         return &null
     }
 
-    var unsafe *r = dyn_cast<RecordType>(
-        canon_unqual(f->return_type->canonical),
+    var *r? = dyn_cast_if_present<RecordType>(
+        canon_unqual(unwrap!(f->return_type)->canonical),
     )
 
     if r == &null || r->args.size() == 0 {
@@ -982,7 +982,7 @@ pub fn generator_elem(f: *FunctionDecl?) -> unsafe *Type {
 /// coroutine moves it into its frame, a move the push form has no place
 /// for.
 priv fn _push_param(p: *ParamDecl) -> bool {
-    if p->is_pack || p->type_ == &null || p->type_->canonical == &null {
+    if p->is_pack || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
         return false
     }
 
@@ -990,7 +990,7 @@ priv fn _push_param(p: *ParamDecl) -> bool {
         return true
     }
 
-    var unsafe *c = canon_unqual(p->type_->canonical)
+    var *c? = canon_unqual(unwrap!(p->type_)->canonical)
     if c == &null {
         return false
     }
@@ -999,7 +999,7 @@ priv fn _push_param(p: *ParamDecl) -> bool {
         return true
     }
 
-    var unsafe *b = dyn_cast<BuiltinType>(c)
+    var *b? = dyn_cast<BuiltinType>(c)
     if b != &null {
         return b->builtin != BuiltinKind::Void && b->builtin != BuiltinKind::Never
     }
@@ -1008,7 +1008,7 @@ priv fn _push_param(p: *ParamDecl) -> bool {
         return false
     }
 
-    var unsafe *g = dyn_cast<GenericParamType>(c)
+    var *g? = dyn_cast<GenericParamType>(c)
     return isa<RecordType>(c) || g != &null && !g->is_pack
 }
 

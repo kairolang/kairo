@@ -208,7 +208,7 @@ extend EmitIR {
             return ""
         }
 
-        var v: [unsafe *Type]
+        var v: [*Type]
         for var i: usize = 0; i < gl->size(); ++i {
             var unsafe *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
@@ -218,7 +218,7 @@ extend EmitIR {
                 )
             }
 
-            v.push(ga->ty->canonical)
+            v.push(unwrap!(ga->ty->canonical))
         }
 
         return self._spell.args_str(v)
@@ -254,8 +254,8 @@ extend EmitIR {
             return ""
         }
 
-        var        *cls? = Speller::rep(dc->dc_owner)
-        var unsafe *b    = Speller::mixin_bound(cls)
+        var *cls? = Speller::rep(dc->dc_owner)
+        var *b?   = Speller::mixin_bound(cls)
         if b == &null {
             return ""
         }
@@ -333,15 +333,16 @@ extend EmitIR {
             // A static member named through an instance (`Box<i32>::count`)
             // has it on the step (ChainExpr::Step::through), which also
             // covers a head with no earlier step to read it from.
-            var pt: unsafe *Type = &null
+            var pt: *Type? = null
             if k > 0 {
                 pt = n->steps.get(k - 1)->resolved_type
             }
 
-            var unsafe *pr = if (pt != &null && pt->canonical != &null) => (dyn_cast<RecordType>(
-                                 canon_unqual(pt->canonical),
-                             ))
-                             else => &null
+            var *pr? = if (pt != &null
+                           && pt->canonical != &null) => (dyn_cast_if_present<RecordType>(
+                           canon_unqual(pt->canonical),
+                       ))
+                       else => &null
             // `G<A>::f<B>` / `ns::f<B>` with no instance (a dependent call or
             // a function value): the written arguments, behind
             // `template` when the qualifier is dependent.
@@ -367,7 +368,7 @@ extend EmitIR {
                     ),
                 )
             } else if st->through != &null {
-                var tk = if (wa.size() > 0 && st->through->is_dependent()) => ("template ")
+                var tk = if (wa.size() > 0 && unwrap!(st->through)->is_dependent()) => ("template ")
                          else => ""
                 self._cg->out()->spell(
                     st->range,
@@ -376,7 +377,7 @@ extend EmitIR {
                     ) + wa,
                 )
             } else if pr != &null && pr->outer != &null {
-                var tk = if (wa.size() > 0 && pt->is_dependent()) => ("template ") else => ""
+                var tk = if (wa.size() > 0 && unwrap!(pt)->is_dependent()) => ("template ") else => ""
                 self._cg->out()->spell(
                     st->range,
                     self._spell._type(pt, &null) + "::" + tk + self._spell.leaf(
@@ -567,7 +568,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *bt = unwrap!(n->base)->type_
+        var *bt? = unwrap!(n->base)->type_
         if bt != &null && !bt->is_dependent() && !bt->is_instantiation_dependent() {
             return false
         }
@@ -619,7 +620,7 @@ extend EmitIR {
     /// The receiver of step `st` of `n` is a dependent instance of an
     /// imported class template (or a pointer to one).
     priv fn _foreign_dependent_receiver(self, n: *ChainExpr, st: unsafe *ChainExpr::Step) -> bool {
-        var recv: unsafe *Type = if (n->base != &null) => (unwrap!(n->base)->type_) else => &null
+        var recv: *Type? = if (n->base != &null) => (unwrap!(n->base)->type_) else => &null
         for var i: usize = 0; i < n->steps.size(); ++i {
             var unsafe *s0 = n->steps.get(i)
             if s0 == st {
@@ -634,12 +635,12 @@ extend EmitIR {
 
     /// `recv` is a dependent instance of an imported class template, a
     /// reference to one, or a pointer to one.
-    prot fn _dependent_foreign_type(self, recv: unsafe *Type) -> bool {
+    prot fn _dependent_foreign_type(self, recv: *Type?) -> bool {
         if recv == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (recv->canonical != &null) => (recv->canonical) else => recv,
         )
 
@@ -648,7 +649,7 @@ extend EmitIR {
         }
 
         if c != &null && isa<PointerType>(c) {
-            var unsafe *pt = cast<PointerType>(c)->pointee
+            var *pt = cast<PointerType>(c)->pointee
             c = if (pt != &null) => (canon_unqual(
                     if (pt->canonical != &null) => (pt->canonical) else => pt,
                 ))
@@ -668,7 +669,7 @@ extend EmitIR {
     /// (`t.f`, `d->f`). Steps after it hang off a result only the instance
     /// knows, so they go with it.
     priv fn _duck_rooted(self, n: *ChainExpr) -> bool {
-        var recv: unsafe *Type = &null
+        var recv: *Type? = null
         if n->base != &null {
             var *ni? = dyn_cast_if_present<NamedIdentExpr>(n->base)
             if ni != &null
@@ -802,7 +803,7 @@ extend EmitIR {
 
         // `var m: T::Pending;`: declared, but its type is the instance's.
         if vd->type_ != &null
-            && vd->type_->canonical == &null
+            && unwrap!(vd->type_)->canonical == &null
             && self._spell.dependent_member(vd->type_).size() > 0 {
             return true
         }
@@ -815,7 +816,7 @@ extend EmitIR {
     }
 
     /// `t` is a `: type` parameter, or a pointer to one.
-    priv fn _is_duck_param_type(self, t: unsafe *Type) -> bool {
+    priv fn _is_duck_param_type(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
@@ -827,14 +828,14 @@ extend EmitIR {
             return true
         }
 
-        var unsafe *c = t->canonical
+        var *c? = t->canonical
         if c == &null {
             c = t
         }
 
         c = canon_unqual(c)
         if c != &null && c->kind == TypeKind::PointerType {
-            var unsafe *pt = cast<PointerType>(c)->pointee
+            var *pt = cast<PointerType>(c)->pointee
             if pt == &null {
                 return false
             }
@@ -851,7 +852,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *g = dyn_cast<GenericParamType>(c)
+        var *g? = dyn_cast<GenericParamType>(c)
         if g == &null || g->owner == &null {
             return false
         }
@@ -883,7 +884,7 @@ extend EmitIR {
     /// `n` names, when MemberTyping left that member to each instance
     /// (unbound, the expression instantiation-dependent, the step before it
     /// bound to an imported record over a parameter); else null.
-    priv fn _foreign_dependent_scope(self, n: *ChainExpr, k: usize) -> unsafe *Type {
+    priv fn _foreign_dependent_scope(self, n: *ChainExpr, k: usize) -> *Type? {
         if k == 0 || !n->is_instantiation_dependent() {
             return &null
         }
@@ -896,12 +897,12 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *pt = n->steps.get(k - 1)->resolved_type
+        var *pt? = n->steps.get(k - 1)->resolved_type
         if pt == &null {
             return &null
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (pt->canonical != &null) => (pt->canonical) else => pt,
         )
 

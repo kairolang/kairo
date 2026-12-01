@@ -104,6 +104,7 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ComposeState,
@@ -164,7 +165,7 @@ pub class EmitWitness {
     /// every member list it hands out. `_dep_src` is parallel: the source
     /// type each was made for, so one leaf's requirements share an entry.
     priv var _dep_arena: llvm::SpecificBumpPtrAllocator<InstanceEntry>
-    priv var _dep_src:   [unsafe *Type]
+    priv var _dep_src:   [*Type]
     priv var _dep_ent:   [*InstanceEntry]
 
     fn EmitWitness(self, cg: *CodegenContext, spell: *Speller) {
@@ -222,18 +223,20 @@ pub class EmitWitness {
             var unsafe *r                   = idecl->requirements.get(i)
             var        *f?                  = dyn_cast<FunctionDecl>(r->decl)
             var        sub: *InstanceEntry? = null
-            if f != &null && r->source != &null && isa<RecordType>(canon_unqual(r->source)) {
-                var unsafe *src = cast<RecordType>(canon_unqual(r->source))
+            if f != &null
+                && r->source != &null
+                && isa_and_present<RecordType>(canon_unqual(r->source)) {
+                var *src = cast<RecordType>(unwrap!(canon_unqual(r->source)))
                 var *sd? = Speller::rep(decl_pattern(Speller::rep(src->decl)))
 
                 if sd != me && decl_generic_params(sd).size() > 0 {
                     if !src->is_dependent() {
-                        sub = self._iface_subst(unsafe (src as unsafe *Type))
+                        sub = self._iface_subst(src)
                     } else if row == &null {
                         sub = self._dep_subst(sd, src)
                     } else {
-                        var unsafe *at_row = if (i < row->sources.size()) => (row->sources[i])
-                                             else => &null
+                        var *at_row? = if (i < row->sources.size()) => (row->sources[i] as *Type?)
+                                       else => &null
                         sub = self._subst_of(at_row)
                         // A row's sources are at its own arguments: instances,
                         // or for a generic row instances over its declaring
@@ -281,11 +284,11 @@ pub class EmitWitness {
             return false
         }
 
-        if !isa<RecordType>(row->conformer) { // a builtin has no members.
+        if !isa_and_present<RecordType>(row->conformer) { // a builtin has no members.
             return true
         }
 
-        var *x? = cast<RecordType>(row->conformer)->decl
+        var *x? = cast<RecordType>(unwrap!(row->conformer))->decl
         if decl_is_imported(Speller::rep(x)) {
             return true
         }
@@ -798,8 +801,8 @@ pub class EmitWitness {
         // `const int *` (a pointer to const) where `const Self` is meant.
         // An array conformer likewise: `const int[2] *` is no type, and
         // `const __kairo_Self *` is the pointer to the array.
-        var is_ptr = isa<PointerType>(canon_unqual(row->conformer))
-        if is_ptr || isa<FixedArrayType>(canon_unqual(row->conformer)) {
+        var is_ptr = isa_and_present<PointerType>(canon_unqual(row->conformer))
+        if is_ptr || isa_and_present<FixedArrayType>(canon_unqual(row->conformer)) {
             self._cg->out()->spell(
                 at,
                 "using " + LowerTargets::witness_self() + " = " + x + ";",
@@ -820,8 +823,7 @@ pub class EmitWitness {
                     continue
                 }
 
-                var unsafe *at_t = if (i < row->assoc_types.size()) => (row->assoc_types[i])
-                                   else => &null
+                var *at_t? = if (i < row->assoc_types.size()) => (row->assoc_types[i]) else => &null
                 if at_t == &null {
                     self._ice(
                         Speller::at(unsafe (ta as *Decl)),
@@ -879,14 +881,14 @@ pub class EmitWitness {
                 continue
             }
 
-            var ea: [unsafe *Type]
+            var ea: [*Type]
             row->ext_args_of(i, &ea)
             var call = self._target(
                 w,
                 m,
                 x,
                 unsafe &ea,
-                row->conformer->is_dependent(),
+                unwrap!(row->conformer)->is_dependent(),
                 is_ptr,
             )
 
@@ -968,7 +970,7 @@ pub class EmitWitness {
                     w:        *FunctionDecl?,
                     m:        *FunctionDecl,
                     const x:  string,
-                    ext_args: unsafe *[unsafe *Type],
+                    ext_args: unsafe *[*Type],
                     dep:      bool,
                     ptr:      bool = false) -> string {
         var args = self._forward(m)
@@ -1129,12 +1131,12 @@ pub class EmitWitness {
 
     /// `t` is requirement `m`'s `Self`: its interface's own record
     /// (TypeResolve::_self_record), as Speller spells it.
-    priv fn _self_typed(self, m: *FunctionDecl, t: unsafe *Type) -> bool {
+    priv fn _self_typed(self, m: *FunctionDecl, t: *Type?) -> bool {
         if t == &null || m->semantic_dc == &null {
             return false
         }
 
-        var unsafe *c = canon_unqual(
+        var *c? = canon_unqual(
             if (t->canonical != &null) => (t->canonical) else => t,
         )
 
@@ -1432,7 +1434,7 @@ pub class EmitWitness {
     /// over the declaring decl's own parameters (`extend <E> Wrap<E> impl
     /// I`), one partial specialization for every `Wrap<X>`.
     static fn is_generic_row(row: unsafe *ConformanceRow) -> bool {
-        return row->declared != &null && row->conformer != &null && row->conformer->is_dependent()
+        return row->declared != &null && row->conformer != &null && unwrap!(row->conformer)->is_dependent()
     }
 
     /// `template <> `, or for a generic row its declaring decl's head,
@@ -1458,14 +1460,14 @@ pub class EmitWitness {
     /// _iface_subst, or for a DEPENDENT instance (a generic row's
     /// `Container<E>`, which has no registry entry) _dep_subst: its
     /// arguments are the row's own parameters, spelled by name.
-    priv fn _subst_of(self, iface: unsafe *Type) -> *InstanceEntry? {
-        if iface == &null || !isa<RecordType>(canon_unqual(iface)) {
+    priv fn _subst_of(self, iface: *Type?) -> *InstanceEntry? {
+        if iface == &null || !isa_and_present<RecordType>(canon_unqual(iface)) {
             return &null
         }
 
-        var unsafe *r = cast<RecordType>(canon_unqual(iface))
+        var *r = cast<RecordType>(unwrap!(canon_unqual(iface)))
         if !r->is_dependent() {
-            return self._iface_subst(unsafe (r as unsafe *Type))
+            return self._iface_subst(r)
         }
 
         var *sd? = Speller::rep(decl_pattern(Speller::rep(r->decl)))
@@ -1478,7 +1480,7 @@ pub class EmitWitness {
 
     /// The registry entry an interface instance's arguments come from, so a
     /// specialization of `Container<i32>` spells its `T` as `signed int`.
-    priv fn _iface_subst(self, iface: unsafe *Type) -> *InstanceEntry? {
+    priv fn _iface_subst(self, iface: *Type?) -> *InstanceEntry? {
         if iface == &null || !isa<RecordType>(iface) {
             return &null
         }
@@ -1496,8 +1498,8 @@ pub class EmitWitness {
     /// to src's arguments, which are written in the composing interface's
     /// parameters. Speller spells a substituted argument with no further
     /// substitution, so `T` comes out as the composing interface's own name.
-    priv fn _dep_subst(self, sd: *Decl?, src: unsafe *RecordType) -> *InstanceEntry {
-        var unsafe *key = unsafe (src as unsafe *Type)
+    priv fn _dep_subst(self, sd: *Decl?, src: *RecordType) -> *InstanceEntry {
+        var *key = src
         for var i: usize = 0; i < self._dep_src.size(); ++i {
             if self._dep_src[i] == key {
                 return self._dep_ent[i]

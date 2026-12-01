@@ -224,7 +224,7 @@ extend IndexWalker {
 
         var *k = cast<Declarations::ClassDecl>(c)
         for var i: usize = 0; i < k->derives_list.size(); ++i {
-            var unsafe *bt = self.inst_type_(k->derives_list[i].base, 0)
+            var *bt? = self.inst_type_(k->derives_list[i].base, 0)
             if bt == &null {
                 continue
             }
@@ -405,12 +405,12 @@ extend IndexWalker {
 
     /// Members reachable through a value of type `t`: its record's own, then
     /// its bases'. Pointers and qualifiers are looked through, as `.` does.
-    fn items_of_type_(self, t_in: unsafe *Type, depth: u32) {
+    fn items_of_type_(self, t_in: *Type?, depth: u32) {
         if (t_in == &null) || (depth > 8) {
             return
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
@@ -440,12 +440,12 @@ extend IndexWalker {
 
     /// The record type a value of type `t_in` is, its `.` looking through
     /// pointers and `?`; null for anything else.
-    fn inst_type_(self, t_in: unsafe *Type, depth: u32) -> unsafe *Type {
+    fn inst_type_(self, t_in: *Type?, depth: u32) -> *Type? {
         if (t_in == &null) || (depth > 8) {
             return &null
         }
 
-        var unsafe *t = t_in
+        var *t? = t_in
         if t->canonical != &null {
             t = t->canonical
         }
@@ -489,7 +489,7 @@ extend IndexWalker {
     /// record type `inst`: the compiler's own test of an extension member's
     /// candidacy (Check/Conformance.k, extension_bounds_fail), asked of
     /// the block's first member, since its bounds are every member's.
-    fn ext_bounds_fail_(self, e: *Declarations::ExtensionDecl, inst: unsafe *Type) -> bool {
+    fn ext_bounds_fail_(self, e: *Declarations::ExtensionDecl, inst: *Type?) -> bool {
         if (inst == &null) || (!self.ext_bounded_(e)) {
             return false
         }
@@ -521,7 +521,7 @@ extend IndexWalker {
     /// it holds for `inst`.
     fn bounded_verdicts_(self,
                          ml:    *MemberLookup?,
-                         inst:  unsafe *Type,
+                         inst:  *Type?,
                          out:   *[*Declarations::ExtensionDecl],
                          holds: *[bool]) {
         if (inst == &null) || (ml == null) {
@@ -612,7 +612,7 @@ extend IndexWalker {
     /// a conditional block's gate included). For a value of record type
     /// `inst` (null: the type named, or the enclosing one) a block whose
     /// bounds fail for it is left out (ext_bounds_fail_).
-    fn items_of_extensions_(self, d: *Decl, inst: unsafe *Type, depth: u32) {
+    fn items_of_extensions_(self, d: *Decl, inst: *Type?, depth: u32) {
         if self.ml_ == null {
             return
         }
@@ -648,7 +648,7 @@ extend IndexWalker {
         }
     }
 
-    fn items_of_record_(self, d: *Decl?, inst: unsafe *Type, depth: u32) {
+    fn items_of_record_(self, d: *Decl?, inst: *Type?, depth: u32) {
         if (d == &null) || (depth > 8) {
             return
         }
@@ -694,7 +694,7 @@ extend IndexWalker {
     }
 
     /// The cursor is after `recv.` / `recv->` / `recv::` (`colons`).
-    fn complete_member_(self, recv_type: unsafe *Type, recv_decl: *Decl?, colons: bool) {
+    fn complete_member_(self, recv_type: *Type?, recv_decl: *Decl?, colons: bool) {
         self.completed = true
         var ac = AccessCheck(unwrap!(self.sc))
         var ml = MemberLookup(unwrap!(self.sc))
@@ -784,7 +784,7 @@ extend IndexWalker {
             if isa<Declarations::ClassDecl>(k) {
                 var *c = cast<Declarations::ClassDecl>(k)
                 for var b: usize = 0; b < c->derives_list.size(); ++b {
-                    var unsafe *bt = self.inst_type_(c->derives_list[b].base, 0)
+                    var *bt? = self.inst_type_(c->derives_list[b].base, 0)
                     if bt != &null {
                         var *bd? = cast<RecordType>(bt)->decl
                         if (bd == base) || (decl_pattern(bd) == base) {
@@ -899,7 +899,7 @@ extend IndexWalker {
         self.ml_ = null
     }
 
-    fn members_of_receiver_(self, recv_type: unsafe *Type, recv_decl: *Decl?, colons: bool) {
+    fn members_of_receiver_(self, recv_type: *Type?, recv_decl: *Decl?, colons: bool) {
         // A name that IS a scope (a module, a type named for a static or a
         // variant) offers what it declares, after `::` only: `.` cannot
         // follow a type or a module (R027E). A value offers its type's

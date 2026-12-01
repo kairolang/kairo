@@ -259,7 +259,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv var _cases:   unsafe *FrozenList<MatchCase> = &null
     priv var _at:      SourceRange
     priv var _value:   bool                          = false
-    priv var _ty:      unsafe *Type                  = &null ///< value form: the match's type.
+    priv var _ty:      *Type?                        = null  ///< value form: the match's type.
     priv var _columns: usize                         = 0
     /// A binder of this match takes its payload by move
     /// (VariableDecl::moves_payload): the scrutinee is read in place
@@ -400,7 +400,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                    decision:  unsafe *void,
                    at:        SourceRange,
                    value:     bool,
-                   ty:        unsafe *Type) -> *CompoundStmt? {
+                   ty:        *Type?) -> *CompoundStmt? {
         if decision == &null {
             return &null
         }
@@ -557,7 +557,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             // PatternCompilation opened element i as the record's field
             // `_i` (a tuple is its arity's record); the element's own local
             // stands in for that occurrence.
-            var unsafe *tt = canon_unqual(self._referee(tl->type_))
+            var *tt? = canon_unqual(self._referee(tl->type_))
             for var i: usize = 0; i < tl->elements.size(); ++i {
                 var child: i32 = -1
                 if occ >= 0 {
@@ -580,8 +580,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         self._columns += 1
 
-        var unsafe *vt = canon_unqual(self._referee(e_->type_))
-        var unsafe *lt = vt
+        var *vt? = canon_unqual(self._referee(e_->type_))
+        var *lt? = vt
         if self._is_class(vt) && e_->is_lvalue() {
             lt = if (self._owns) => (self.sc->types->cxx_lref(vt))
                  else => self.sc->types->cxx_lref(
@@ -634,11 +634,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// A class value is bound by reference; a scalar or a plain enum is copied.
-    priv fn _is_class(self, t: unsafe *Type) -> bool {
+    priv fn _is_class(self, t: *Type?) -> bool {
         return self.synth.is_class_value(t)
     }
 
-    priv fn _referee(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _referee(self, t: *Type?) -> *Type? {
         if t != &null && isa<CXXLValueRefType>(t) {
             return cast<CXXLValueRefType>(t)->referee
         }
@@ -827,7 +827,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 )
 
                 // A binder that takes its payload names it through the slot.
-                var unsafe *pt = self._binder_type(vd)
+                var *pt? = self._binder_type(vd)
                 if !vd->moves_payload {
                     pt = self.sc->types->qualified(pt, QUAL_CONST)
                 }
@@ -888,7 +888,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A binder's value type: what X typed it, before this pass makes a
     /// `const` binder a reference.
-    priv fn _binder_type(self, vd: *VariableDecl) -> unsafe *Type {
+    priv fn _binder_type(self, vd: *VariableDecl) -> *Type? {
         return canon_unqual(self._referee(vd->type_))
     }
 
@@ -962,9 +962,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         self._ro_written.clear()
         var ro = rep.nbind > 0 && self._arm_reads_only(arm)
         for var k: u32 = 0; k < rep.nbind; ++k {
-            var        b   = self._t->binds[(rep.bind0 + k) as usize]
-            var        *vd = cast<VariableDecl>(unwrap!(b.pat->decl))
-            var unsafe *vt = self._binder_type(vd)
+            var b    = self._t->binds[(rep.bind0 + k) as usize]
+            var *vd  = cast<VariableDecl>(unwrap!(b.pat->decl))
+            var *vt? = self._binder_type(vd)
             vd->init = self._binder_init(arm, vd)
             // `case const v`, and `case var v` of a type that cannot be
             // copied (PatternTyping::_type_binder), read in place. So is a
@@ -1003,7 +1003,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A `var` binder that _arm_binders may bind as `const T&`: a builtin
     /// scalar (no constructor, destructor or move to keep), not taking or
     /// borrowing its payload, and never assigned in the arm.
-    priv fn _reads_in_place(self, vd: *VariableDecl, vt: unsafe *Type) -> bool {
+    priv fn _reads_in_place(self, vd: *VariableDecl, vt: *Type?) -> bool {
         if vd->moves_payload || vd->borrow_inst || !self._ro_scalar(vt) {
             return false
         }
@@ -1035,7 +1035,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// What `t` means, unqualified: a written type (`var i: i32`) is a
     /// syntax node whose canonical link says what it names.
-    priv fn _ro_canon(self, t: unsafe *Type) -> unsafe *Type {
+    priv fn _ro_canon(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -1047,8 +1047,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return canon_unqual(t)
     }
 
-    priv fn _ro_scalar(self, t: unsafe *Type) -> bool {
-        var unsafe *c = self._ro_canon(t)
+    priv fn _ro_scalar(self, t: *Type?) -> bool {
+        var *c? = self._ro_canon(t)
         return c != &null && isa<BuiltinType>(c)
     }
 
@@ -1159,7 +1159,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     return false
                 }
 
-                var unsafe *bt = self._ro_canon(
+                var *bt? = self._ro_canon(
                     self._referee(self._ro_canon(s->base->type_)),
                 )
 
@@ -1309,7 +1309,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 return e
             }
 
-            var unsafe *vt = self._binder_type(cast<VariableDecl>(unwrap!(b.pat->decl)))
+            var *vt? = self._binder_type(cast<VariableDecl>(unwrap!(b.pat->decl)))
             if !self._is_class(vt) {
                 return e
             }
@@ -1740,7 +1740,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 c.lo = self._enum_case(unwrap!(d.en), e.index, self._occ_type(n.occ))
                 c.hi = &null
             } else {
-                var unsafe *t = self._occ_type(n.occ)
+                var *t? = self._occ_type(n.occ)
                 c.lo = self._int_value(d, e.lo, t)
                 c.hi = if (e.lo == e.hi) => (&null) else => self._int_value(d, e.hi, t)
             }
@@ -1810,7 +1810,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// A case value: the enumerator, or for an ADT the variant's stored
     /// discriminant (EnumLayoutQuery::tag_case).
-    priv fn _enum_case(self, en: *EnumDecl, index: u32, ty: unsafe *Type) -> *Expr {
+    priv fn _enum_case(self, en: *EnumDecl, index: u32, ty: *Type?) -> *Expr {
         if en->is_adt {
             return self.layout.tag_case(self._at, ty, en, index)
         }
@@ -1938,8 +1938,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
                 return self.synth.logical_not(self._at, self._occ(occ))
             } case CtorKind::Int {
-                var        d  = self.ps.domain_of(self._occ_type(occ))
-                var unsafe *t = self._occ_type(occ)
+                var d   = self.ps.domain_of(self._occ_type(occ))
+                var *t? = self._occ_type(occ)
                 if e.lo == e.hi {
                     return self._eq(self._occ(occ), self._int_value(d, e.lo, t))
                 }
@@ -2002,7 +2002,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// literals and constant names (X: SC126E for range bounds), leaves no
     /// later pass rewrites, so reading them on more than one path is safe.
     priv fn _opaque_cond(self, occ: u32, p: unsafe *AstPattern) -> *Expr {
-        var unsafe *t = self._occ_type(occ)
+        var *t? = self._occ_type(occ)
         if t != &null && self.tu.is_string(t) {
             var b: [u8]
             if !pattern_string_bytes(self.sc, p, unsafe &b) {
@@ -2132,7 +2132,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// `__builtin_memcmp(s.as_ptr(), "<bytes>", n) == 0`.
     priv fn _memcmp_eq(self, occ: u32, bytes: *[u8]) -> *Expr {
         var *f = self._builtin(LowerTargets::clang_memcmp())
-        var unsafe *pu8 = self.sc->types->pointer(
+        var *pu8? = self.sc->types->pointer(
             self.sc->types->qualified(
                 self.sc->builtin(BuiltinKind::U8),
                 QUAL_CONST,
@@ -2165,7 +2165,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// `s.name()`, a no-argument string accessor.
-    priv fn _string_call(self, occ: u32, const name: string, ty: unsafe *Type) -> *Expr {
+    priv fn _string_call(self, occ: u32, const name: string, ty: *Type?) -> *Expr {
         var none = self.list_builder<*Expr>()
         return self.synth.member_call(
             self._at,
@@ -2179,7 +2179,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// Key `key` of `d` as a literal of type `t`: the bias undone, a
     /// negative value as `(-mag)`, and i64's minimum as `(-(2^63 - 1) - 1)`,
     /// since `2^63` has no signed 64-bit literal.
-    priv fn _int_value(self, d: Domain, key: u64, t: unsafe *Type) -> *Expr {
+    priv fn _int_value(self, d: Domain, key: u64, t: *Type?) -> *Expr {
         var kind = self._builtin_kind(t)
         if !d.signed_ {
             return self.synth.int_literal(self._at, key, kind)
@@ -2208,8 +2208,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self._neg(self.synth.int_literal(self._at, mag, kind), t)
     }
 
-    priv fn _builtin_kind(self, t: unsafe *Type) -> BuiltinKind {
-        var unsafe *b = dyn_cast<BuiltinType>(canon_unqual(self.tu.as_value(t)))
+    priv fn _builtin_kind(self, t: *Type?) -> BuiltinKind {
+        var *b? = dyn_cast_if_present<BuiltinType>(
+            canon_unqual(self.tu.as_value(t)),
+        )
+
         if b == &null {
             kairo::std::ice_fail(
                 "MatchLowering: an integer column whose type is not a builtin integer",
@@ -2264,7 +2267,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
     }
 
-    priv fn _occ_type(self, o: u32) -> unsafe *Type {
+    priv fn _occ_type(self, o: u32) -> *Type? {
         var d = self._t->occs[o as usize]
         if d.type_ != &null {
             return d.type_
@@ -2416,15 +2419,15 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self.synth.ident(self._at, s)
     }
 
-    priv fn _u32(self) -> unsafe *Type {
+    priv fn _u32(self) -> *Type? {
         return self.sc->builtin(BuiltinKind::U32)
     }
 
-    priv fn _usize(self) -> unsafe *Type {
+    priv fn _usize(self) -> *Type? {
         return self.sc->builtin(BuiltinKind::USize)
     }
 
-    priv fn _bool(self) -> unsafe *Type {
+    priv fn _bool(self) -> *Type? {
         return self.sc->builtin(BuiltinKind::Bool)
     }
 
@@ -2448,7 +2451,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     /// A name for an enumerator or a constant, spelled by EmitIR from the decl.
-    priv fn _decl_ref(self, d: *Decl?, ty: unsafe *Type) -> *Expr {
+    priv fn _decl_ref(self, d: *Decl?, ty: *Type?) -> *Expr {
         var *r = NamedIdentExpr::create(
             self.ctx,
             self._at,
@@ -2474,7 +2477,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return self.synth.bool_binary(self._at, l, r, TokenKind::OpAmpAmp)
     }
 
-    priv fn _neg(self, e: *Expr, t: unsafe *Type) -> *Expr {
+    priv fn _neg(self, e: *Expr, t: *Type?) -> *Expr {
         var *u = UnaryOperatorExpr::create(
             self.ctx,
             self._at,
@@ -2488,7 +2491,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return u
     }
 
-    priv fn _arith(self, l: *Expr, r: *Expr, k: TokenKind, t: unsafe *Type) -> *Expr {
+    priv fn _arith(self, l: *Expr, r: *Expr, k: TokenKind, t: *Type?) -> *Expr {
         var *b = BinaryOperatorExpr::create(
             self.ctx,
             self._at,

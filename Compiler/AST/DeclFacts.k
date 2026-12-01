@@ -258,13 +258,13 @@ pub fn decl_set_spec_kind(d: *Decl?, k: Declarations::SpecKind) {
     template_params_of!(d, , ->spec_kind = k; return)
 }
 
-pub fn decl_spec_args(d: *Decl?) -> FrozenList<unsafe *Type> {
+pub fn decl_spec_args(d: *Decl?) -> FrozenList<*Type> {
     if d == &null {
-        return create_empty_frozen_list<unsafe *Type>()
+        return create_empty_frozen_list<*Type>()
     }
 
     template_params_of!(d, return, ->spec_args)
-    return create_empty_frozen_list<unsafe *Type>()
+    return create_empty_frozen_list<*Type>()
 }
 
 /// `instantiated_from`, or null: the primary for a spec, the pattern for an
@@ -647,7 +647,7 @@ pub fn decl_is_ffi_typedef_of(d: *Decl?, tag: *Decl?) -> bool {
         return false
     }
 
-    var unsafe *t = cast<Declarations::TypeAliasDecl>(d)->aliased
+    var *t? = cast<Declarations::TypeAliasDecl>(d)->aliased
     if t == &null || !isa<RecordType>(t) {
         return false
     }
@@ -1344,8 +1344,8 @@ pub fn decl_is_cxx_handoff(f: *Declarations::FunctionDecl?, fallback: *ASTContex
         return false
     }
 
-    var unsafe *t = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
-    if !isa<CXXRValueRefType>(canon_unqual(t)) {
+    var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
+    if !isa_and_present<CXXRValueRefType>(canon_unqual(t)) {
         return false
     }
 
@@ -1382,7 +1382,7 @@ pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
 
 /// `t`, or what it refers to when it is a C++ `T&` / `T&&`. One level:
 /// cv qualifiers and the canonical form are left as they are. Null for null.
-pub fn peel_ref(t: unsafe *Type) -> unsafe *Type {
+pub fn peel_ref(t: *Type?) -> *Type? {
     if t == &null {
         return &null
     }
@@ -1423,14 +1423,14 @@ pub fn decl_pack_param(d: *Decl?) -> *Declarations::ParamDecl? {
 
 /// The type pack `p` expands (param_is_type_pack, below), through the one
 /// C++ reference an imported pattern may add; null when it is not one.
-pub fn param_type_pack_param(p: *Declarations::ParamDecl?) -> unsafe *GenericParamType {
-    if p == &null || !p->is_pack || p->type_ == &null || p->type_->canonical == &null {
+pub fn param_type_pack_param(p: *Declarations::ParamDecl?) -> *GenericParamType? {
+    if p == &null || !p->is_pack || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
         return &null
     }
 
-    var unsafe *t = canon_unqual(peel_ref(canon_unqual(p->type_->canonical)))
+    var *t? = canon_unqual(peel_ref(canon_unqual(unwrap!(p->type_)->canonical)))
 
-    var unsafe *g = dyn_cast<GenericParamType>(t)
+    var *g? = dyn_cast_if_present<GenericParamType>(t)
     if g == &null || !g->is_pack {
         return &null
     }
@@ -1570,7 +1570,7 @@ pub fn decl_pack_set_at(d: *Decl?) -> usize {
 /// inside type formation.
 pub class PackSetOrder {
     fn PackSetOrder(self) { }
-    virtual fn order(self, d: *Decl, args: unsafe *[unsafe *Type]) { }
+    virtual fn order(self, d: *Decl, args: unsafe *[*Type]) { }
 }
 
 /// `R<i32, string, string>` IS `R<i32, string>` when R's pack is expanded
@@ -1579,9 +1579,7 @@ pub class PackSetOrder {
 /// formed (CanonicalTypes::record, InstantiationRegistry) and every reader
 /// after it sees one list: the instance's args, the expansions' tags, C++'s template
 /// arguments. `d` is the primary or an instance of it.
-pub fn decl_dedup_pack_args(d:    *Decl?,
-                            args: unsafe *[unsafe *Type],
-                            ord:  unsafe *PackSetOrder = &null) {
+pub fn decl_dedup_pack_args(d: *Decl?, args: unsafe *[*Type], ord: unsafe *PackSetOrder = &null) {
     if d == &null || args == &null {
         return
     }
@@ -1591,10 +1589,10 @@ pub fn decl_dedup_pack_args(d:    *Decl?,
         return
     }
 
-    var out: [unsafe *Type]
+    var out: [*Type]
     for var i: usize = 0; i < args->size(); ++i {
-        var unsafe *a  = (*args)[i]
-        var        dup = false
+        var *a  = (*args)[i]
+        var dup = false
         if i > at {
             for var j: usize = at; j < out.size(); ++j {
                 if out[j] == a {
@@ -1823,12 +1821,12 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
             )
 
             if opf != &null {
-                var unsafe *rt = opf->return_type
+                var *rt? = opf->return_type
                 if rt == &null || rt->canonical == &null {
                     return false
                 }
 
-                var unsafe *pt = dyn_cast<PointerType>(
+                var *pt? = dyn_cast_if_present<PointerType>(
                     canon_unqual(rt->canonical),
                 )
 
@@ -1852,10 +1850,10 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
                 continue
             }
 
-            var unsafe *bt = if (sx->base != &null) => (sx->base->type_) else => &null
+            var *bt? = if (sx->base != &null) => (sx->base->type_) else => &null
             if bt == &null
                 || bt->canonical == &null
-                || !isa<FixedArrayType>(canon_unqual(bt->canonical)) {
+                || !isa_and_present<FixedArrayType>(canon_unqual(bt->canonical)) {
                 return false
             }
 
@@ -2006,19 +2004,19 @@ pub fn fn_keeps_dependent_value_params(f: *Declarations::FunctionDecl?) -> bool 
 /// `fn <T> f(x: T)`, of `x: Box<T>`), as opposed to one of the record,
 /// extension or interface `f` is a member of. True for a dependent type
 /// this cannot take apart.
-pub fn type_names_param_of(t: unsafe *Type, f: *Declarations::FunctionDecl?) -> bool {
+pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
     if t == &null || f == &null {
         return false
     }
 
-    var unsafe *c = if (t->canonical != &null) => (t->canonical) else => t
-    if !c->is_dependent() && !c->is_instantiation_dependent() {
+    var *c? = if (t->canonical != &null) => (t->canonical) else => t
+    if !unwrap!(c)->is_dependent() && !unwrap!(c)->is_instantiation_dependent() {
         return false
     }
 
-    match c->kind {
+    match unwrap!(c)->kind {
         case TypeKind::GenericParamType {
-            var *o? = cast<GenericParamType>(c)->owner
+            var *o? = cast<GenericParamType>(unwrap!(c))->owner
             if o == &null {
                 return true
             }
@@ -2032,19 +2030,19 @@ pub fn type_names_param_of(t: unsafe *Type, f: *Declarations::FunctionDecl?) -> 
                 || of->canonical_decl() == f->canonical_decl()
                 || decl_pattern(o) == decl_pattern(unsafe (f as *Decl))
         } case TypeKind::QualifiedType {
-            return type_names_param_of(cast<QualifiedType>(c)->inner, f)
+            return type_names_param_of(cast<QualifiedType>(unwrap!(c))->inner, f)
         } case TypeKind::PointerType {
-            return type_names_param_of(cast<PointerType>(c)->pointee, f)
+            return type_names_param_of(cast<PointerType>(unwrap!(c))->pointee, f)
         } case TypeKind::NullableType {
-            return type_names_param_of(cast<NullableType>(c)->inner, f)
+            return type_names_param_of(cast<NullableType>(unwrap!(c))->inner, f)
         } case TypeKind::FixedArrayType {
-            return type_names_param_of(cast<FixedArrayType>(c)->element, f)
+            return type_names_param_of(cast<FixedArrayType>(unwrap!(c))->element, f)
         } case TypeKind::CXXLValueRefType {
-            return type_names_param_of(cast<CXXLValueRefType>(c)->referee, f)
+            return type_names_param_of(cast<CXXLValueRefType>(unwrap!(c))->referee, f)
         } case TypeKind::CXXRValueRefType {
-            return type_names_param_of(cast<CXXRValueRefType>(c)->referee, f)
+            return type_names_param_of(cast<CXXRValueRefType>(unwrap!(c))->referee, f)
         } case TypeKind::TupleType {
-            var unsafe *tt = cast<TupleType>(c)
+            var *tt = cast<TupleType>(unwrap!(c))
             for var i: usize = 0; i < tt->elements.size(); ++i {
                 if type_names_param_of(*tt->elements.get(i), f) {
                     return true
@@ -2053,7 +2051,7 @@ pub fn type_names_param_of(t: unsafe *Type, f: *Declarations::FunctionDecl?) -> 
 
             return false
         } case TypeKind::RecordType {
-            var unsafe *r = cast<RecordType>(c)
+            var *r = cast<RecordType>(unwrap!(c))
             for var i: usize = 0; i < r->args.size(); ++i {
                 if type_names_param_of(*r->args.get(i), f) {
                     return true
@@ -2062,7 +2060,7 @@ pub fn type_names_param_of(t: unsafe *Type, f: *Declarations::FunctionDecl?) -> 
 
             return r->outer != &null && type_names_param_of(r->outer, f)
         } case TypeKind::FunctionPointerType {
-            var unsafe *fp = cast<FunctionPointerType>(c)
+            var *fp = cast<FunctionPointerType>(unwrap!(c))
             for var i: usize = 0; i < fp->params.size(); ++i {
                 if type_names_param_of(*fp->params.get(i), f) {
                     return true
@@ -2152,7 +2150,7 @@ pub fn param_is_plain_value(p: *Declarations::ParamDecl?) -> bool {
         return false
     }
 
-    return !param_is_type_pack(p) && p->type_ != &null && p->type_->canonical != &null
+    return !param_is_type_pack(p) && p->type_ != &null && unwrap!(p->type_)->canonical != &null
 }
 
 /// A type that depends on a generic parameter may be a destructive class
@@ -2161,12 +2159,12 @@ pub fn param_is_plain_value(p: *Declarations::ParamDecl?) -> bool {
 /// instance (a pointer, a nullable, a tuple, an array, a `fn` type, a
 /// struct, an imported record) and for a type that does not depend on a
 /// parameter, whose answer Sema has.
-pub fn type_may_be_destructive(t: unsafe *Type) -> bool {
+pub fn type_may_be_destructive(t: *Type?) -> bool {
     if t == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(
+    var *c? = canon_unqual(
         if (t->canonical != &null) => (t->canonical) else => t,
     )
 
@@ -2184,7 +2182,7 @@ pub fn type_may_be_destructive(t: unsafe *Type) -> bool {
         } case TypeKind::GenericParamType {
             return !cast<GenericParamType>(c)->is_pack
         } case TypeKind::RecordType {
-            var unsafe *r = cast<RecordType>(c)
+            var *r = cast<RecordType>(c)
             if r->decl == &null {
                 return false
             }

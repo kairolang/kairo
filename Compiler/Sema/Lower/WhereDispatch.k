@@ -479,8 +479,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             args.push(use)
         }
 
-        var unsafe *rt          = self.synth.result_type(c)
-        var        call: *Expr? = null
+        var *rt?         = self.synth.result_type(c)
+        var call: *Expr? = null
         if recv != &null {
             call = self.synth.member_call(
                 at,
@@ -536,7 +536,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             var a   = ChainType::GenericArg{}
             a.name       = &null
             a.name_range = SourceRange::invalid()
-            a.ty = self.sc->types->generic_param(rep, gp->index, gp->is_pack)
+            a.ty = unwrap!(self.sc->types->generic_param(rep, gp->index, gp->is_pack))
             v.push(a)
         }
 
@@ -556,7 +556,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     priv fn _use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
         var *use = NamedIdentExpr::create(self.ctx, at, p->name)
         use->resolved_decl = p
-        var unsafe *t = self.tu.param_value_type(p)
+        var *t? = self.tu.param_value_type(p)
         if p->is_const && !p->is_self && t != &null {
             t = self.sc->types->qualified(t, QUAL_CONST)
         }

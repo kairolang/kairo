@@ -464,7 +464,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
 
     // The deferred globals, three parallel lists in declaration order.
     priv var _deferred: [*VariableDecl]
-    priv var _storage:  [unsafe *Type]  ///< each one's `T?`.
+    priv var _storage:  [*Type]         ///< each one's `T?`.
     priv var _line:     [usize]         ///< the ordinal of its assignment among main's statements.
 
     // Where the rewrite walk is.
@@ -571,7 +571,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                     continue
                 }
 
-                var unsafe *c = canon_unqual(v->type_->canonical)
+                var *c? = canon_unqual(unwrap!(v->type_)->canonical)
                 if self.tu.nullable_inner(c) != &null {
                     var b = self.sc->diag->report(
                         DiagID::SC235E,
@@ -594,7 +594,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                 // Its storage would be `Null<T[N]>`, which Lib/builtin's
                 // Null cannot construct. A list literal of
                 // constants is not deferred (ScriptRules::constant).
-                if isa<FixedArrayType>(c) {
+                if isa_and_present<FixedArrayType>(c) {
                     var ab = self.sc->diag->report(
                         DiagID::SC235E,
                         v->range.start,
@@ -614,7 +614,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
                 }
 
                 self._deferred.push(v)
-                self._storage.push(self.sc->types->nullable(c))
+                self._storage.push(unwrap!(self.sc->types->nullable(c)))
                 self._line.push(ord)
                 ord += 1
                 continue
@@ -876,7 +876,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// typer already rejected every write the source makes to it, and its
     /// reads still carry the `const T` they were typed with.
     priv fn _store(self, v: *VariableDecl, g: usize) {
-        var unsafe *t = self._storage[g]
+        var *t = self._storage[g]
         v->type_ = t
         v->init  = self._null(v->range, t)
         if v->storage == StorageClass::Const {
@@ -1049,7 +1049,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             return out
         }
 
-        var unsafe *t = unwrap!(n->value)->type_
+        var *t? = unwrap!(n->value)->type_
         if t != &null && !t->is_dependent() && !self.tu.is_integer(t) && !unwrap!(n->value)->is_poisoned() {
             var b = self.sc->diag->report(
                 DiagID::SC237E,
@@ -1140,9 +1140,9 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// `&e`, typed `*T` with `e`'s cv kept: a `const T` read is a
     /// `const T*` in C++, and LowerSynth::addr_of drops the cv.
     priv fn _addr(self, e: *Expr) -> *Expr {
-        var unsafe *c = e->type_
-        if c->canonical != &null {
-            c = c->canonical
+        var *c? = e->type_
+        if unwrap!(c)->canonical != &null {
+            c = unwrap!(c)->canonical
         }
 
         var *u = UnaryOperatorExpr::create(
@@ -1205,7 +1205,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     }
 
     /// `null` typed `t`: NullableTypeLowering makes it that record's null.
-    priv fn _null(self, at: SourceRange, t: unsafe *Type) -> *Expr {
+    priv fn _null(self, at: SourceRange, t: *Type) -> *Expr {
         var *z = NullLiteralExpr::create(self.ctx, at, false)
         var *e = z
         e->type_          = t

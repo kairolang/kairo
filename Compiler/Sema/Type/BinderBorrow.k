@@ -102,11 +102,11 @@ pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
 /// The notes for a change to `vd`, a borrowing binder: where it is bound,
 /// why it is read-only, and the two ways to a value that can be changed.
 pub fn note_borrowed_binder(sc: *SemaContext, b: *DiagBuilder, vd: *VariableDecl) {
-    var        tu  = TypeUtil(sc)
-    var        nm  = sc->ctx->get_spelling(vd->name)
-    var unsafe *c  = tu.as_value(vd->type_)
-    var        ts  = if (c != &null) => (tu.str(c)) else => "its type"
-    var        how = f"bind '*{nm}' in a 'for' to change the element in place"
+    var tu  = TypeUtil(sc)
+    var nm  = sc->ctx->get_spelling(vd->name)
+    var *c? = tu.as_value(vd->type_)
+    var ts  = if (c != &null) => (tu.str(c)) else => "its type"
+    var how = f"bind '*{nm}' in a 'for' to change the element in place"
     if c != &null && !c->is_dependent() && ConformanceChecking(sc).copy_method(c) != &null {
         how = f"bind a local to change a copy, 'var mine = {nm}.copy()', or {how}"
     }

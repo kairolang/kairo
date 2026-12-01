@@ -104,10 +104,12 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     canon_unqual,
+    type_word,
 }
 import AST::Node::Casting::{
     cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -161,9 +163,9 @@ import std
 ///   instance needs, and it is keyed on canonical pointers, which compare
 ///   only inside one domain.
 pub class ConformanceRow {
-    pub var conformer:  unsafe *Type = &null ///< canonical, unqualified: `Metric`, `i32`.
-    pub var iface:      unsafe *Type = &null ///< the canonical interface instance (a RecordType).
-    pub var iface_decl: *Decl?       = null  ///< its InterfaceDecl's representative.
+    pub var conformer:  *Type? = null ///< canonical, unqualified: `Metric`, `i32`.
+    pub var iface:      *Type? = null ///< the canonical interface instance (a RecordType).
+    pub var iface_decl: *Decl? = null ///< its InterfaceDecl's representative.
     /// The `impl` that declared it (`class X impl I`, `extend X impl I`), or
     /// null for a STRUCTURAL row found at a use.
     pub var declared: *Decl? = null
@@ -179,7 +181,7 @@ pub class ConformanceRow {
     /// extension's arguments, as the conformer binds them (`extend <E>
     /// Wrap<E>` met by `Wrap<i32>`: E := i32): flat, `ext_arg_count[i]` of
     /// them per witness, in witness order, zero for any other.
-    pub var ext_args:      FrozenList<unsafe *Type>
+    pub var ext_args:      FrozenList<*Type>
     pub var ext_arg_count: FrozenList<usize>
     /// Parallel to `witnesses`: the interface instance requirement i came
     /// through, at THIS row's arguments (`interface <T> F derives
@@ -187,14 +189,14 @@ pub class ConformanceRow {
     /// keeps a source in the composing interface's own parameters, which
     /// codegen cannot substitute; a specialization spells the requirement
     /// through this instance instead.
-    pub var sources: FrozenList<unsafe *Type>
+    pub var sources: FrozenList<*Type>
     /// Parallel to `witnesses`: for an associated-type requirement, the
     /// type the conformer supplies (its alias, or the default an explicit
     /// conformance takes; Substitution::assoc_witness), null for any other
     /// requirement. Its witness is the alias decl, or the requirement
     /// itself for a default. EmitWitness spells it as the specialization's
     /// member type.
-    pub var assoc_types: FrozenList<unsafe *Type>
+    pub var assoc_types: FrozenList<*Type?>
     /// The rows proving each supplied associated type meets that
     /// associated type's own bounds (`type Item impl Holder`, Item := Purse:
     /// `Purse impl Holder`). They are this row's facts too: a body bounded
@@ -235,7 +237,7 @@ pub class ConformanceRow {
     pub fn ConformanceRow(self) { }
 
     /// Witness `i`'s extension arguments, appended to `out`.
-    pub fn ext_args_of(self, i: usize, @inout out: [unsafe *Type]) {
+    pub fn ext_args_of(self, i: usize, @inout out: [*Type]) {
         var at: usize = 0
         for var k: usize = 0; k < i && k < self.ext_arg_count.size(); ++k {
             at += self.ext_arg_count[k]
@@ -303,11 +305,11 @@ pub enum AdtShape derives u8 {
 /// points at, what M2 fills) and the EMIT-side fact (the explicit
 /// instantiation directive EmitPlan writes, once, in `home_fid`).
 pub class InstanceEntry {
-    pub var primary:     *Decl?         = null ///< the primary's representative.
-    pub var args:        [unsafe *Type] ///< canonical, parameter order, packs flat.
-    pub var decl:        *Decl?         = null ///< THE instance: explicit spec (representative) or implicit node.
-    pub var is_explicit: bool           = false ///< `decl` is user-written.
-    pub var home_fid:    u32            = 0 ///< TU that first named it; EmitPlan's home.
+    pub var primary:     *Decl?  = null ///< the primary's representative.
+    pub var args:        [*Type] ///< canonical, parameter order, packs flat.
+    pub var decl:        *Decl?  = null ///< THE instance: explicit spec (representative) or implicit node.
+    pub var is_explicit: bool    = false ///< `decl` is user-written.
+    pub var home_fid:    u32     = 0 ///< TU that first named it; EmitPlan's home.
     /// The instance of a record whose transfers its pattern leaves to the
     /// instance (ImplicitTransfer::Open) is not COPY to Kairo: MOVE or
     /// NON_TRANSFER. Written by ClassLifecycle::instance_failures; C++'s
@@ -341,7 +343,7 @@ pub class InstanceEntry {
     /// `args`. `Store<*i32>` against `<P> Store<*P>` is [i32], where `args`
     /// is [*i32]: args are in the PRIMARY's parameter space, so nothing
     /// positional may bind a partial's parameters from them.
-    pub var pattern_args: [unsafe *Type]
+    pub var pattern_args: [*Type?]
     /// Two partials both match and neither is more specialized: `pattern`
     /// stays null and these name the first two for Sema's diagnostic,
     /// reported once (`ambiguity_reported`) at a naming site.
@@ -389,10 +391,10 @@ pub class InstanceEntry {
     /// once computed (PanicInstances, Sema's M2 stage, in the first TU after
     /// the entry is live); `panic_checked` once its `try` arms were asked
     /// for duplicates at its arguments (PanicEffectChecking).
-    pub var panic_result:  unsafe *Type             = &null
-    pub var panic_types:   FrozenList<unsafe *Type>
-    pub var panic_done:    bool                     = false
-    pub var panic_checked: bool                     = false
+    pub var panic_result:  *Type?            = null
+    pub var panic_types:   FrozenList<*Type>
+    pub var panic_done:    bool              = false
+    pub var panic_checked: bool              = false
     /// Its index in the registry's worklist when it was minted. Not kept up
     /// to date (a later mint can sort before it) and read by nothing; the
     /// order itself is `ord_rank` / `ord_seq`.
@@ -535,10 +537,10 @@ pub class InstantiationRegistry {
     /// # Lookup / create
 
     /// The entry for (primary, args), or null if none was ever named.
-    pub fn find(self, primary: *Decl?, args_in: unsafe *[unsafe *Type]) -> *InstanceEntry? {
-        var dd: [unsafe *Type]
-        var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
-        var        rlock = kairo::std::SharedLock(self._mu)
+    pub fn find(self, primary: *Decl?, args_in: unsafe *[*Type]) -> *InstanceEntry? {
+        var        dd:   [*Type]
+        var unsafe *args         = self._set_args(primary, args_in, unsafe &dd)
+        var        rlock         = kairo::std::SharedLock(self._mu)
         return self._probe(self._hash(primary, args), primary, *args)
     }
 
@@ -564,7 +566,7 @@ pub class InstantiationRegistry {
     /// bindings are appended to `out` when it is non-null. Read under the
     /// lock: register_partial re-selects an entry (clears and refills both)
     /// under the write lock while kals workers read them.
-    pub fn pattern_of(self, node: *Decl?, out: unsafe *[unsafe *Type]) -> *Decl? {
+    pub fn pattern_of(self, node: *Decl?, out: unsafe *[*Type?]) -> *Decl? {
         var rlock = kairo::std::SharedLock(self._mu)
         var *e?   = self._entry_of_locked(node)
         if e == &null || e->pattern == &null {
@@ -587,7 +589,7 @@ pub class InstantiationRegistry {
     /// promise that (T on a dependent use) must not call this.
     pub fn instance_for(self,
                         primary: *Decl?,
-                        args_in: unsafe *[unsafe *Type],
+                        args_in: unsafe *[*Type],
                         fid:     u32,
                         ctx:     *ASTContext?) -> *InstanceEntry? {
         if primary == &null || args_in == &null || ctx == &null {
@@ -602,9 +604,9 @@ pub class InstantiationRegistry {
             deps->body(primary as usize as u64)
         }
 
-        var dd: [unsafe *Type]
-        var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
-        var        h     = self._hash(primary, args)
+        var        dd:   [*Type]
+        var unsafe *args         = self._set_args(primary, args_in, unsafe &dd)
+        var        h             = self._hash(primary, args)
 
         var lock     = kairo::std::LockGuard(self._mu)
         var kr:  u64 = 0
@@ -641,16 +643,16 @@ pub class InstantiationRegistry {
     ///                                was seen. T diagnoses.
     pub fn register_explicit(self,
                              primary: *Decl?,
-                             args_in: unsafe *[unsafe *Type],
+                             args_in: unsafe *[*Type],
                              spec:    *Decl?,
                              fid:     u32) -> *InstanceEntry? {
         if primary == &null || args_in == &null || spec == &null {
             return &null
         }
 
-        var dd: [unsafe *Type]
-        var unsafe *args = self._set_args(primary, args_in, unsafe &dd)
-        var        h     = self._hash(primary, args)
+        var        dd:   [*Type]
+        var unsafe *args         = self._set_args(primary, args_in, unsafe &dd)
+        var        h             = self._hash(primary, args)
 
         var lock     = kairo::std::LockGuard(self._mu)
         var kr:  u64 = 0
@@ -804,8 +806,8 @@ pub class InstantiationRegistry {
     /// Q := P, and a bare `T` selects nothing.
     pub fn select_partial(self,
                           primary:  *Decl?,
-                          args:     unsafe *[unsafe *Type],
-                          out_args: unsafe *[unsafe *Type]) -> *Decl? {
+                          args:     unsafe *[*Type],
+                          out_args: unsafe *[*Type?]) -> *Decl? {
         if primary == &null || args == &null {
             return &null
         }
@@ -826,8 +828,8 @@ pub class InstantiationRegistry {
     /// (ForeignInstantiate), so it never selects here.
     priv fn _select(self,
                     primary:   *Decl?,
-                    args:      unsafe *[unsafe *Type],
-                    out_args:  unsafe *[unsafe *Type],
+                    args:      unsafe *[*Type],
+                    out_args:  unsafe *[*Type?],
                     amb_a:     unsafe *(*Decl?),
                     amb_b:     unsafe *(*Decl?),
                     undecided: unsafe *(*Decl?) = &null) -> *Decl? {
@@ -843,7 +845,7 @@ pub class InstantiationRegistry {
         var unsafe *ps           = it->second
         var        hits: [*Decl]
         for var i: usize = 0; i < ps->size(); ++i {
-            var binds: [unsafe *Type]
+            var binds: [*Type?]
             if !self._matches((*ps)[i], *args, unsafe &binds) {
                 continue
             }
@@ -938,10 +940,7 @@ pub class InstantiationRegistry {
     /// generic param of `spec`, all of them bound or the match fails (a
     /// parameter the pattern never names cannot be deduced, which C++
     /// rejects at the declaration).
-    priv fn _matches(self,
-                     spec:       *Decl,
-                     const args: [unsafe *Type],
-                     binds:      unsafe *[unsafe *Type]) -> bool {
+    priv fn _matches(self, spec: *Decl, const args: [*Type], binds: unsafe *[*Type?]) -> bool {
         var pat = decl_spec_args(spec)
         if pat.size() != args.size() {
             return false
@@ -954,7 +953,7 @@ pub class InstantiationRegistry {
         }
 
         for var i: usize = 0; i < pat.size(); ++i {
-            var unsafe *p = pat[i]
+            var *p = pat[i]
             if p == &null || p->canonical == &null {
                 return false
             }
@@ -991,9 +990,9 @@ pub class InstantiationRegistry {
         return ba && !ab
     }
 
-    priv fn _any_dependent(self, const args: [unsafe *Type]) -> bool {
+    priv fn _any_dependent(self, const args: [*Type]) -> bool {
         for var i: usize = 0; i < args.size(); ++i {
-            var unsafe *t = (args)[i]
+            var *t = (args)[i]
             if t != &null && (t->is_dependent() || t->is_instantiation_dependent()) {
                 return true
             }
@@ -1013,7 +1012,7 @@ pub class InstantiationRegistry {
     /// decided left side settles an undecidable right one). Anything else
     /// (a record's size, an `eval` call or constant, a conformance) is
     /// -1, and the partial is not selected.
-    fn requires_holds(self, spec: *Decl, binds: unsafe *[unsafe *Type]) -> i32 {
+    fn requires_holds(self, spec: *Decl, binds: unsafe *[*Type?]) -> i32 {
         var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
@@ -1027,7 +1026,7 @@ pub class InstantiationRegistry {
         return if (v.v != 0) => (1) else => 0
     }
 
-    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: unsafe *[unsafe *Type]) -> PartialPredValue {
+    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: unsafe *[*Type?]) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null {
             return out
@@ -1055,8 +1054,8 @@ pub class InstantiationRegistry {
         }
 
         if isa<SizeOfExpr>(e) || isa<AlignOfExpr>(e) {
-            var unsafe *ta = if (isa<SizeOfExpr>(e)) => (cast<SizeOfExpr>(e)->type_arg)
-                             else => cast<AlignOfExpr>(e)->type_arg
+            var *ta = if (isa<SizeOfExpr>(e)) => (cast<SizeOfExpr>(e)->type_arg)
+                      else => cast<AlignOfExpr>(e)->type_arg
             if ta == &null || ta->canonical == &null {
                 return out
             }
@@ -1220,27 +1219,27 @@ pub class InstantiationRegistry {
     /// only (EnumLayoutQuery::size_of's first rows); false for anything
     /// else, records included.
     priv fn _layout(self,
-                    t:     unsafe *Type,
+                    t:     *Type?,
                     spec:  *Decl,
-                    binds: unsafe *[unsafe *Type],
+                    binds: unsafe *[*Type?],
                     size:  *u64,
                     align: *u64) -> bool {
         if t == &null {
             return false
         }
 
-        var unsafe *c = t
-        while isa<QualifiedType>(c) {
-            c = cast<QualifiedType>(c)->inner
+        var *c? = t
+        while isa_and_present<QualifiedType>(c) {
+            c = cast<QualifiedType>(unwrap!(c))->inner
         }
 
-        if isa<GenericParamType>(c) {
-            var unsafe *g = cast<GenericParamType>(c)
+        if isa_and_present<GenericParamType>(c) {
+            var *g = cast<GenericParamType>(unwrap!(c))
             if g->owner != spec || g->is_pack || (g->param_index as usize) >= binds->size() {
                 return false
             }
 
-            var unsafe *b = (*binds)[g->param_index as usize]
+            var *b? = (*binds)[g->param_index as usize]
             if b == &null || b->canonical == &null || b->is_dependent() {
                 return false
             }
@@ -1248,8 +1247,8 @@ pub class InstantiationRegistry {
             return self._layout(b->canonical, spec, binds, size, align)
         }
 
-        if isa<FixedArrayType>(c) {
-            var unsafe *fa = cast<FixedArrayType>(c)
+        if isa_and_present<FixedArrayType>(c) {
+            var *fa = cast<FixedArrayType>(unwrap!(c))
             if fa->is_incomplete || fa->extent_param != &null {
                 return false
             }
@@ -1265,17 +1264,17 @@ pub class InstantiationRegistry {
             return true
         }
 
-        if isa<BuiltinType>(c) || isa<PointerType>(c) {
-            if isa<BuiltinType>(c) && cast<BuiltinType>(c)->lang_decl != &null {
+        if isa_and_present<BuiltinType>(c) || isa_and_present<PointerType>(c) {
+            if isa_and_present<BuiltinType>(c) && cast<BuiltinType>(unwrap!(c))->lang_decl != &null {
                 return false
             }
 
-            if c->size_bits == 0 || c->align_bits == 0 || c->size_bits % 8 != 0 {
+            if unwrap!(c)->size_bits == 0 || unwrap!(c)->align_bits == 0 || unwrap!(c)->size_bits % 8 != 0 {
                 return false
             }
 
-            *size  = ((c->size_bits / 8) as u64)
-            *align = ((c->align_bits / 8) as u64)
+            *size  = ((unwrap!(c)->size_bits / 8) as u64)
+            *align = ((unwrap!(c)->align_bits / 8) as u64)
             return true
         }
 
@@ -1283,17 +1282,17 @@ pub class InstantiationRegistry {
     }
 
     priv fn _covers(self, general: *Decl, special: *Decl) -> bool {
-        var sp                   = decl_spec_args(special)
-        var args: [unsafe *Type]
+        var sp            = decl_spec_args(special)
+        var args: [*Type]
         for var i: usize = 0; i < sp.size(); ++i {
             if sp[i] == &null || sp[i]->canonical == &null {
                 return false
             }
 
-            args.push(sp[i]->canonical)
+            args.push(unwrap!(sp[i]->canonical))
         }
 
-        var binds: [unsafe *Type]
+        var binds: [*Type?]
         return self._matches(general, args, unsafe &binds)
     }
 
@@ -1305,11 +1304,7 @@ pub class InstantiationRegistry {
     /// which this layer does not hold, so it is a non-match, never a wrong
     /// binding. A pack parameter never matches: pack patterns are not
     /// selected yet.
-    priv fn _match(self,
-                   p:     unsafe *Type,
-                   a:     unsafe *Type,
-                   spec:  *Decl,
-                   binds: unsafe *[unsafe *Type]) -> bool {
+    priv fn _match(self, p: *Type?, a: *Type?, spec: *Decl, binds: unsafe *[*Type?]) -> bool {
         if p == &null || a == &null {
             return false
         }
@@ -1321,7 +1316,7 @@ pub class InstantiationRegistry {
         }
 
         if isa<GenericParamType>(p) {
-            var unsafe *g = cast<GenericParamType>(p)
+            var *g = cast<GenericParamType>(p)
             if g->owner == spec && !g->is_pack && (g->param_index as usize) < binds->size() {
                 var idx = (g->param_index as usize)
                 if (*binds)[idx] == &null {
@@ -1345,16 +1340,16 @@ pub class InstantiationRegistry {
 
         match p->kind {
             case TypeKind::PointerType {
-                var unsafe *pp = cast<PointerType>(p)
-                var unsafe *ap = cast<PointerType>(a)
+                var *pp = cast<PointerType>(p)
+                var *ap = cast<PointerType>(a)
                 if pp->is_unsafe != ap->is_unsafe {
                     return false
                 }
 
                 return self._match(pp->pointee, ap->pointee, spec, binds)
             } case TypeKind::QualifiedType {
-                var unsafe *pq = cast<QualifiedType>(p)
-                var unsafe *aq = cast<QualifiedType>(a)
+                var *pq = cast<QualifiedType>(p)
+                var *aq = cast<QualifiedType>(a)
                 if pq->quals != aq->quals {
                     return false
                 }
@@ -1386,8 +1381,8 @@ pub class InstantiationRegistry {
                     binds,
                 )
             } case TypeKind::FunctionPointerType {
-                var unsafe *pf = cast<FunctionPointerType>(p)
-                var unsafe *af = cast<FunctionPointerType>(a)
+                var *pf = cast<FunctionPointerType>(p)
+                var *af = cast<FunctionPointerType>(a)
                 if pf->params.size() != af->params.size() {
                     return false
                 }
@@ -1416,8 +1411,8 @@ pub class InstantiationRegistry {
                 // `Box<P>` against `Box<i32>`: the same template (an instance
                 // node and an explicit spec both lead back to the primary),
                 // then argument by argument.
-                var unsafe *pr = cast<RecordType>(p)
-                var unsafe *ar = cast<RecordType>(a)
+                var *pr = cast<RecordType>(p)
+                var *ar = cast<RecordType>(a)
                 if decl_pattern(pr->decl) != decl_pattern(ar->decl) {
                     return false
                 }
@@ -1442,7 +1437,7 @@ pub class InstantiationRegistry {
     /// # Conformance rows
 
     /// The row for (`conformer`, `iface`), or null if none was recorded.
-    pub fn row_find(self, conformer: unsafe *Type, iface: unsafe *Type) -> unsafe *ConformanceRow {
+    pub fn row_find(self, conformer: *Type, iface: *Type?) -> unsafe *ConformanceRow {
         var rlock = kairo::std::SharedLock(self._mu)
         return self._row_probe(conformer, iface)
     }
@@ -1474,7 +1469,7 @@ pub class InstantiationRegistry {
 
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
-    pub fn rows_of(self, conformer: unsafe *Type, out: unsafe *[unsafe *ConformanceRow]) {
+    pub fn rows_of(self, conformer: *Type?, out: unsafe *[unsafe *ConformanceRow]) {
         if conformer == &null || out == &null {
             return
         }
@@ -1485,7 +1480,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var unsafe *want = canon_unqual(conformer)
+        var *want? = canon_unqual(conformer)
         for var i: usize = 0; i < it->second.size(); ++i {
             if canon_unqual(it->second[i]->conformer) == want {
                 out->push(it->second[i])
@@ -1779,8 +1774,8 @@ pub class InstantiationRegistry {
                       types:  unsafe *llvm::DenseSet<u64>,
                       shells: unsafe *llvm::DenseSet<u64>,
                       rows:   unsafe *llvm::DenseSet<u64>) -> bool {
-        if types->contains(r->conformer as usize as u64)
-            || types->contains(r->iface as usize as u64) {
+        if types->contains(type_word(r->conformer) as u64)
+            || types->contains(type_word(r->iface) as u64) {
             return true
         }
 
@@ -1815,7 +1810,7 @@ pub class InstantiationRegistry {
         }
 
         for var i: usize = 0; i < r->assoc_types.size(); ++i {
-            if types->contains(r->assoc_types[i] as usize as u64) {
+            if types->contains(type_word(r->assoc_types[i]) as u64) {
                 return true
             }
         }
@@ -2255,7 +2250,7 @@ pub class InstantiationRegistry {
 
     /// # Internals
 
-    priv fn _hash(self, primary: *Decl?, args: unsafe *[unsafe *Type]) -> u64 {
+    priv fn _hash(self, primary: *Decl?, args: unsafe *[*Type]) -> u64 {
         var h = canon_hash_ptr(0, (if (primary != null) => (unsafe (unwrap!(primary) as unsafe *void)) else => &null))
         var n: usize = 0
         if args != &null {
@@ -2274,23 +2269,21 @@ pub class InstantiationRegistry {
         return h >> 1
     }
 
-    priv fn _row_hash(self, conformer: unsafe *Type, iface: unsafe *Type) -> u64 {
-        var h = canon_hash_ptr(0, unsafe (conformer as unsafe *void))
-        h = canon_hash_ptr(h, unsafe (iface as unsafe *void))
+    priv fn _row_hash(self, conformer: *Type?, iface: *Type?) -> u64 {
+        var h = canon_hash_ptr(0, unsafe (type_word(conformer) as unsafe *void))
+        h = canon_hash_ptr(h, unsafe (type_word(iface) as unsafe *void))
         return h >> 1 // clear of DenseMap's reserved keys, as _hash.
     }
 
-    priv fn _conformer_hash(self, conformer: unsafe *Type) -> u64 {
+    priv fn _conformer_hash(self, conformer: *Type?) -> u64 {
         return canon_hash_ptr( // as _row_hash.
             0,
-            unsafe (canon_unqual(conformer) as unsafe *void),
+            unsafe (type_word(canon_unqual(conformer)) as unsafe *void),
         ) >> 1
     }
 
     /// Under the lock (either mode).
-    priv fn _row_probe(self,
-                       conformer: unsafe *Type,
-                       iface:     unsafe *Type) -> unsafe *ConformanceRow {
+    priv fn _row_probe(self, conformer: *Type?, iface: *Type?) -> unsafe *ConformanceRow {
         var it = self._rows.find(self._row_hash(conformer, iface))
         if it == self._rows.end() {
             return &null
@@ -2309,8 +2302,8 @@ pub class InstantiationRegistry {
     /// `args` keyed as the record type keys them (CanonicalTypeStore::key_args).
     priv fn _set_args(self,
                       primary: *Decl?,
-                      args:    unsafe *[unsafe *Type],
-                      scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
+                      args:    unsafe *[*Type],
+                      scratch: unsafe *[*Type]) -> unsafe *[*Type] {
         var *ts? = self.types
         if ts == &null {
             return args
@@ -2320,7 +2313,7 @@ pub class InstantiationRegistry {
     }
 
     /// Under the lock (either mode).
-    priv fn _probe(self, h: u64, primary: *Decl?, const args: [unsafe *Type]) -> *InstanceEntry? {
+    priv fn _probe(self, h: u64, primary: *Decl?, const args: [*Type]) -> *InstanceEntry? {
         var it = self._table.find(h)
         if it == self._table.end() {
             return &null
@@ -2356,7 +2349,7 @@ pub class InstantiationRegistry {
 
     priv fn _new_entry(self,
                        primary:     *Decl,
-                       const args:  [unsafe *Type],
+                       const args:  [*Type],
                        decl:        *Decl,
                        is_explicit: bool,
                        fid:         u32,
@@ -2567,14 +2560,14 @@ pub class InstantiationRegistry {
 
     /// `e`'s panic_types, assigned once: `types` copied into the arena
     /// (PanicInstances, by the thread that claimed InstanceLatch::PanicDone).
-    pub fn set_panic_types(self, e: *InstanceEntry?, types: *[unsafe *Type]) {
+    pub fn set_panic_types(self, e: *InstanceEntry?, types: *[*Type]) {
         if e == &null || types->size() == 0 {
             return
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        var view = FrozenList<unsafe *Type>::empty()
-        view.from_raw(unsafe (unwrap!(types->data_mut()) as unsafe *(unsafe *Type)), types->size())
+        var view = FrozenList<*Type>::empty()
+        view.from_raw(unsafe (unwrap!(types->data_mut()) as unsafe *(*Type)), types->size())
         e->panic_types = self._freeze(view)
     }
 
@@ -2694,7 +2687,7 @@ pub class InstantiationRegistry {
             0,
         )
 
-        n->spec_args.from_raw(unsafe (&null as unsafe *(unsafe *Type)), 0)
+        n->spec_args.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         n->requires_clause   = &null
         n->spec_kind         = SpecKind::Instantiated
         n->instantiated_from = p

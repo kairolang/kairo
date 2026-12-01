@@ -300,7 +300,7 @@ pub class ASTParse
     pub var closure_cap_range: SourceRange = SourceRange::invalid()
     /// The last closure signature's declared `panic(E1, E2)` set, empty when
     /// it had none: handed over the same way as closure_cap_range.
-    pub var closure_panic_set: FrozenList<unsafe *Type>
+    pub var closure_panic_set: FrozenList<*Type>
     /// The same signature's `panic` specifier (set included) and its
     /// parameter list's `)`, invalid when absent: fix-it anchors.
     pub var closure_panic_range: SourceRange = SourceRange::invalid()
@@ -3068,8 +3068,8 @@ pub class ASTParse
         self.advance() // `set_global_allocator`
         var lparen = self._current->range
         self.advance(Self::SkipNL::After) // `(`
-        var unsafe *ty = self.parse_type()
-        var        end = self._prev->range
+        var *ty? = self.parse_type()
+        var end  = self._prev->range
         if self.check(TokenKind::OpRParen) {
             end = self._current->range
             self.advance_raw()
@@ -3951,9 +3951,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to a type node.
-    pub fn apply_annotations_to_node(self,
-                                     node:  unsafe *Type,
-                                     annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Type, annot: unsafe *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }

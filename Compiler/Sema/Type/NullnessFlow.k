@@ -222,7 +222,7 @@ pub fn null_literal_of(e: *Expr) -> *NullLiteralExpr? {
 }
 
 /// `t` read as a value: a C++ `T&` / `T&&` is its `T`, cv kept.
-pub fn null_flow_referee(t: unsafe *Type) -> unsafe *Type {
+pub fn null_flow_referee(t: *Type?) -> *Type? {
     if t == &null {
         return &null
     }
@@ -239,12 +239,12 @@ pub fn null_flow_referee(t: unsafe *Type) -> unsafe *Type {
 }
 
 /// `t` is a nullable, read as a value (a C++ `T?&` is its `T?`).
-pub fn null_flow_type_is_nullable(t: unsafe *Type) -> bool {
+pub fn null_flow_type_is_nullable(t: *Type?) -> bool {
     if t == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(null_flow_referee(t))
+    var *c? = canon_unqual(null_flow_referee(t))
     return c != &null && isa<NullableType>(c)
 }
 
@@ -259,8 +259,8 @@ pub fn null_flow_is_nullable(e: *Expr?) -> bool {
 
 /// The canonical of `t` through one nullable: `(*T)?` is `*T`, `T` is `T`.
 /// What a pointer or scalar test asks of a value that may be nullable.
-pub fn null_flow_through_nullable(t: unsafe *Type) -> unsafe *Type {
-    var unsafe *c = canon_unqual(t)
+pub fn null_flow_through_nullable(t: *Type?) -> *Type? {
+    var *c? = canon_unqual(t)
     if c != &null && isa<NullableType>(c) {
         c = canon_unqual(cast<NullableType>(c)->inner)
     }
@@ -1060,34 +1060,34 @@ pub fn null_scan_join(a: *NullScanState, b: *NullScanState) -> NullScanState {
 
 /// `t` is a builtin scalar (through a nullable): an operator on it is the
 /// builtin one, whose result is never null.
-pub fn null_scan_is_scalar(t: unsafe *Type) -> bool {
+pub fn null_scan_is_scalar(t: *Type?) -> bool {
     if t == &null {
         return false
     }
 
-    var unsafe *c = null_flow_through_nullable(t)
+    var *c? = null_flow_through_nullable(t)
     return c != &null && isa<BuiltinType>(c)
 }
 
 /// The declared type of the decl `d` names, if it is known yet.
-pub fn null_scan_decl_type(d: *Decl?) -> unsafe *Type {
+pub fn null_scan_decl_type(d: *Decl?) -> *Type? {
     if d == &null {
         return &null
     }
 
     if isa<VariableDecl>(d) {
         var *v = cast<VariableDecl>(d)
-        return if (v->type_ != &null) => (v->type_->canonical) else => &null
+        return if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
     }
 
     if isa<ParamDecl>(d) {
         var *p = cast<ParamDecl>(d)
-        return if (p->type_ != &null) => (p->type_->canonical) else => &null
+        return if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
     }
 
     if isa<FieldDecl>(d) {
         var *f = cast<FieldDecl>(d)
-        return if (f->type_ != &null) => (f->type_->canonical) else => &null
+        return if (f->type_ != &null) => (unwrap!(f->type_)->canonical) else => &null
     }
 
     return &null
@@ -1105,7 +1105,7 @@ pub fn null_scan_returns_value(d: *Decl?) -> bool {
         return f->body_kind != FnBodyKind::Expr
     }
 
-    var unsafe *t = f->return_type->canonical
+    var *t? = unwrap!(f->return_type)->canonical
     if t == &null || t->is_dependent() {
         return false
     }
@@ -1360,7 +1360,7 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
 
     var p = null_place_of(x)
     if p.size() > 0 {
-        var unsafe *t = null_scan_decl_type(p[p.size() - 1])
+        var *t? = null_scan_decl_type(p[p.size() - 1])
         return t != &null && !t->is_dependent() && !null_flow_type_is_nullable(t)
     }
 
@@ -2045,9 +2045,9 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 return !null_scan_no_inout(d)
             }
 
-            var unsafe *t = null_scan_decl_type(d)
-            if t != &null && isa<FunctionPointerType>(canon_unqual(t)) {
-                var unsafe *fp = cast<FunctionPointerType>(canon_unqual(t))
+            var *t? = null_scan_decl_type(d)
+            if t != &null && isa_and_present<FunctionPointerType>(canon_unqual(t)) {
+                var *fp = cast<FunctionPointerType>(unwrap!(canon_unqual(t)))
                 for var i: usize = 0; i < fp->modes.size(); ++i {
                     if fp->modes[i] == ParamMode::Inout {
                         return true
@@ -2576,7 +2576,7 @@ pub class NullnessFlow {
     /// for the pointer (unescape), it may be kept anywhere, so any call or
     /// unplaced write may write `e`'s place through it (3.4, 3.7). A
     /// `*const T` cannot write and is not followed.
-    fn address_taken(self, n: *Expressions::UnaryOperatorExpr?, pointee: unsafe *Type) {
+    fn address_taken(self, n: *Expressions::UnaryOperatorExpr?, pointee: *Type?) {
         if n == &null || pointee != &null && canon_has_const(pointee) {
             return
         }
@@ -2632,12 +2632,12 @@ pub class NullnessFlow {
 
     /// `arg` is passed to a parameter of type `pt`. A `&e` to a `*const`
     /// parameter cannot write `e`: its pointer is no escape.
-    fn pass_pointer(self, arg: *Expr?, pt: unsafe *Type) {
+    fn pass_pointer(self, arg: *Expr?, pt: *Type?) {
         if arg == &null || pt == &null {
             return
         }
 
-        var unsafe *c = null_flow_through_nullable(pt)
+        var *c? = null_flow_through_nullable(pt)
         if c == &null || !isa<PointerType>(c) {
             return
         }
@@ -2710,7 +2710,7 @@ pub class NullnessFlow {
                 return out
             }
 
-            var unsafe *t = canon_unqual(x->type_)
+            var *t? = canon_unqual(x->type_)
             if t != &null && isa<PointerType>(t) && canon_has_const(cast<PointerType>(t)->pointee) {
                 return out
             }
@@ -2841,7 +2841,7 @@ pub class NullnessFlow {
     /// The local `d` is given `value` (of type `t`): it now also holds
     /// what `value` carries, and the value went no further. A `*const`
     /// local carries nothing.
-    priv fn _carry_into(self, d: *Decl, value: *Expr?, t: unsafe *Type) {
+    priv fn _carry_into(self, d: *Decl, value: *Expr?, t: *Type?) {
         if !null_flow_is_local(d) || value == &null {
             return
         }
@@ -2852,7 +2852,7 @@ pub class NullnessFlow {
         }
 
         self.consumed(value)
-        var unsafe *c = null_flow_through_nullable(t)
+        var *c? = null_flow_through_nullable(t)
         if c != &null && isa<PointerType>(c) && canon_has_const(cast<PointerType>(c)->pointee) {
             return
         }
@@ -2905,7 +2905,7 @@ pub class NullnessFlow {
 
             if isa<Expressions::SubscriptExpr>(x) {
                 var *b = cast<Expressions::SubscriptExpr>(x)->base
-                var unsafe *bt = if (b != &null) => (canon_unqual(b->type_)) else => &null
+                var *bt? = if (b != &null) => (canon_unqual(b->type_)) else => &null
                 if bt != &null && isa<PointerType>(bt) {
                     return self._via(b)
                 }
@@ -3108,9 +3108,9 @@ pub class NullnessFlow {
         }
 
         // `var p = &x`, `var clear = fn ()|*x| { ... }`: a carrier (3.7).
-        self._carry_into(unsafe (v as *Decl), v->init, v->type_->canonical)
+        self._carry_into(unsafe (v as *Decl), v->init, unwrap!(v->type_)->canonical)
 
-        if !null_flow_type_is_nullable(v->type_->canonical) {
+        if !null_flow_type_is_nullable(unwrap!(v->type_)->canonical) {
             return
         }
 
@@ -3529,7 +3529,7 @@ pub class NullnessFlow {
     }
 
     /// The declared type of `place`'s last decl, or null.
-    priv fn _place_type(self, const place: [*Decl]) -> unsafe *Type {
+    priv fn _place_type(self, const place: [*Decl]) -> *Type? {
         if place.size() == 0 {
             return &null
         }
@@ -3551,19 +3551,19 @@ pub class NullnessFlow {
     }
 
     /// `T?` -> `T` with the nullable's cv (a `const` binding reads `const T`).
-    fn narrowed_type(self, t: unsafe *Type) -> unsafe *Type {
+    fn narrowed_type(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
 
-        var unsafe *x = null_flow_referee(t)
-        var unsafe *c = canon_unqual(x)
+        var *x? = null_flow_referee(t)
+        var *c? = canon_unqual(x)
         if c == &null || !isa<NullableType>(c) {
             return &null
         }
 
-        var unsafe *inner = cast<NullableType>(c)->inner
-        var        q      = canon_quals(x)
+        var *inner = cast<NullableType>(c)->inner
+        var q      = canon_quals(x)
         if q != 0 {
             return self.sc->types->qualified(inner, q)
         }
@@ -3589,8 +3589,8 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
-        var        f   = self._read_list[((it->second) as usize)].copy()
-        var unsafe *nt = self.narrowed_type(x->type_)
+        var f    = self._read_list[((it->second) as usize)].copy()
+        var *nt? = self.narrowed_type(x->type_)
         if nt == &null {
             return NULL_READ_NONE
         }
@@ -3648,8 +3648,8 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
-        var unsafe *st = c->steps.get(i - 1)
-        var unsafe *nt = self.narrowed_type(st->resolved_type)
+        var unsafe *st  = c->steps.get(i - 1)
+        var        *nt? = self.narrowed_type(st->resolved_type)
         if nt == &null {
             return NULL_READ_NONE
         }
@@ -3753,7 +3753,7 @@ pub class NullnessFlow {
 
     /// Report (or hold, inside a trap) the read of `f.place` at `r`, and
     /// poison `x`.
-    priv fn _refuse_at(self, x: *Expr, r: SourceRange, f: NullFact, inner: unsafe *Type) {
+    priv fn _refuse_at(self, x: *Expr, r: SourceRange, f: NullFact, inner: *Type?) {
         x->poison()
         var tb = self._traps_base()
         if self._traps.size() > tb {

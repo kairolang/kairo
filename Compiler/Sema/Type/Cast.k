@@ -150,7 +150,7 @@ pub class <T: type> CastTyping {
     }
 
     /// One of `a`, `b` is an f8 format and the other f256 or f512.
-    priv fn _f8_wide_pair(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+    priv fn _f8_wide_pair(self, a: *Type, b: *Type) -> bool {
         var ka  = self.dyn()->tu.kind_of(canon_unqual(a))
         var kb  = self.dyn()->tu.kind_of(canon_unqual(b))
         var f8a = ka == BuiltinKind::F8E4M3 || ka == BuiltinKind::F8E5M2
@@ -160,14 +160,14 @@ pub class <T: type> CastTyping {
         return (f8a && wb) || (wa && f8b)
     }
 
-    fn type_cast(self, n: *TypeCastExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_cast(self, n: *TypeCastExpr, expected: *Type?) -> *Type? {
         if n->target == &null || n->target->is_poisoned() {
             self.dyn()->type_of(n->operand, &null)
             self.dyn()->poison_only(n)
             return &null
         }
 
-        var unsafe *target = n->target->canonical
+        var target: *Type? = n->target->canonical
         if target == &null {
             self.dyn()->type_of(n->operand, &null)
             self.dyn()->mark_unknown(n) // dependent target: M2.
@@ -181,7 +181,7 @@ pub class <T: type> CastTyping {
         // is a u8 literal, not an i32 narrowed. Into a plain enum the literal
         // takes the enum's underlying type, the one rung 5b accepts: `3 as
         // Color` is the u8 3, so a closed enum can check it as a constant.
-        var unsafe *op_expected = target
+        var *op_expected? = target
         var ped: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
             self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(target)),
         )
@@ -202,7 +202,7 @@ pub class <T: type> CastTyping {
             op_expected = self.dyn()->tu.builtin(BuiltinKind::U32)
         }
 
-        var src = self.dyn()->type_of(n->operand, op_expected)
+        var src: *Type? = self.dyn()->type_of(n->operand, op_expected)
         if self.dyn()->propagate(n, n->operand) {
             return &null
         }
@@ -213,8 +213,9 @@ pub class <T: type> CastTyping {
 
         // A C++ reference converts as what it refers to: `v[i] as i64` with
         // `v[i]: u32&` is a cast of the u32, as in C++.
-        var src_c = canon_unqual(src)
-        if src_c != &null && (isa<CXXLValueRefType>(src_c) || isa<CXXRValueRefType>(src_c)) {
+        var *src_c? = canon_unqual(src)
+        if src_c != &null
+            && (isa_and_present<CXXLValueRefType>(src_c) || isa<CXXRValueRefType>(src_c)) {
             src = self.dyn()->tu.as_value(src_c)
         }
 
@@ -237,7 +238,7 @@ pub class <T: type> CastTyping {
             // into a slot of exactly that type, where the read narrows anyway.
             if narrowed {
                 if expected != &null && canon_unqual(expected) == canon_unqual(target) {
-                    self._lint_redundant(n, src, target)
+                    self._lint_redundant(n, unwrap!(src), target)
                 }
 
                 return target
@@ -251,13 +252,13 @@ pub class <T: type> CastTyping {
             if self._is_literal_shape(n->operand) {
                 n->widening = true
                 if expected != &null && canon_unqual(expected) == canon_unqual(target) {
-                    self._lint_redundant(n, src, target)
+                    self._lint_redundant(n, unwrap!(src), target)
                 }
 
                 return target
             }
 
-            self._lint_redundant(n, src, target)
+            self._lint_redundant(n, unwrap!(src), target)
             return target
         }
 
@@ -277,12 +278,12 @@ pub class <T: type> CastTyping {
         //     level) is not a const cast and stays behind `as unsafe *`.
         if !self.dyn()->tu.is_unsafe_ptr(target)
             && mode != CastMode::Unsafe
-            && self._same_pointer_shape(src, target) {
-            if self.dyn()->conv.qualification(src, target) {
+            && self._same_pointer_shape(src, unwrap!(target)) {
+            if self.dyn()->conv.qualification(unwrap!(src), target) {
                 return target
             }
 
-            self._qual_cast_error(n, src, target)
+            self._qual_cast_error(n, src, unwrap!(target))
             return &null
         }
 
@@ -290,7 +291,7 @@ pub class <T: type> CastTyping {
             self.dyn()->fail(
                 n,
                 DiagID::SC030E,
-                f"'as const' only adds qualifiers: '{self.dyn()->tu.str(target)}' is not '{self._src_name(n->null_lift, n->operand, src)}' with 'const' added",
+                f"'as const' only adds qualifiers: '{self.dyn()->tu.str(target)}' is not '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' with 'const' added",
             )
 
             return &null
@@ -300,11 +301,11 @@ pub class <T: type> CastTyping {
         // classes in C++ (std/rt/Float8.k, num/f256_t.k) that do not know
         // each other, so clang found the conversion ambiguous, and through
         // f64 it would round twice. Said here, with the route that works.
-        if self._f8_wide_pair(src, target) {
+        if self._f8_wide_pair(src, unwrap!(target)) {
             self.dyn()->fail(
                 n,
                 DiagID::SC116E,
-                f"a conversion between '{self._src_name(n->null_lift, n->operand, src)}' and '{self.dyn()->tu.str(target)}' is not supported yet; convert through 'f32' or 'f64' with 'as'",
+                f"a conversion between '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' and '{self.dyn()->tu.str(target)}' is not supported yet; convert through 'f32' or 'f64' with 'as'",
             )
 
             return &null
@@ -315,7 +316,7 @@ pub class <T: type> CastTyping {
         //     value converts and null stays null, so the rungs below judge
         //     `T as U?` and CoalesceLowering adds the null test
         //     (TypeCastExpr::null_lift).
-        if self._lifts(src, target) {
+        if self._lifts(src, unwrap!(target)) {
             n->null_lift = true
             src          = self.dyn()->tu.nullable_inner(canon_unqual(src))
         }
@@ -326,7 +327,7 @@ pub class <T: type> CastTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC026E,
-                    f"only a pointer or an integer can be cast to '{self.dyn()->tu.str(target)}'; '{self._src_name(n->null_lift, n->operand, src)}' is neither",
+                    f"only a pointer or an integer can be cast to '{self.dyn()->tu.str(target)}'; '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' is neither",
                 )
 
                 return &null
@@ -350,8 +351,8 @@ pub class <T: type> CastTyping {
             // does not, and only a first base sits at offset 0. Either
             // direction: the downcast is the unchecked one the spelling
             // asks for, but still to the right address.
-            var rsp = self.dyn()->tu.pointee(src)
-            var rtp = self.dyn()->tu.pointee(target)
+            var rsp: *Type? = self.dyn()->tu.pointee(src)
+            var rtp: *Type? = self.dyn()->tu.pointee(target)
             if rsp != &null && rtp != &null {
                 var rsd = self.dyn()->tu.record_decl(rsp)
                 var rtd = self.dyn()->tu.record_decl(rtp)
@@ -367,10 +368,13 @@ pub class <T: type> CastTyping {
         }
 
         // 3 / 4. pointer casts between related records.
-        var sp = self.dyn()->tu.pointee(src)
-        var tp = self.dyn()->tu.pointee(self.dyn()->tu.strip_nullable(target))
+        var sp: *Type? = self.dyn()->tu.pointee(src)
+        var tp: *Type? = self.dyn()->tu.pointee(
+            self.dyn()->tu.strip_nullable(target),
+        )
+
         if sp != &null && tp != &null {
-            if self.dyn()->tu.is_unsafe_ptr(src) {
+            if self.dyn()->tu.is_unsafe_ptr(unwrap!(src)) {
                 // raw -> safe: the mirror of `as unsafe *T`, and the only way
                 // memory born raw (every C allocation) becomes a safe pointer.
                 // The `unsafe` block is the programmer's claim that the
@@ -379,19 +383,19 @@ pub class <T: type> CastTyping {
                 // spelling: the checked construction gets a new lowering,
                 // not a new syntax. Same pointee only, cv kept by the rule-1b
                 // test: retyping or dropping `const` is still `as unsafe *`.
-                var raw_twin = self.dyn()->sc->types->pointer(tp, true)
-                if !self._same_pointer_shape(src, raw_twin) {
+                var raw_twin: *Type? = self.dyn()->sc->types->pointer(tp, true)
+                if !self._same_pointer_shape(unwrap!(src), unwrap!(raw_twin)) {
                     self.dyn()->fail(
                         n,
                         DiagID::SC091E,
-                        f"cannot cast '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}': a raw pointer becomes safe only with its own pointee; reinterpret with 'as unsafe *' first",
+                        f"cannot cast '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}': a raw pointer becomes safe only with its own pointee; reinterpret with 'as unsafe *' first",
                     )
 
                     return &null
                 }
 
-                if !self.dyn()->conv.qualification(src, raw_twin) {
-                    self._qual_cast_error(n, src, target)
+                if !self.dyn()->conv.qualification(unwrap!(src), unwrap!(raw_twin)) {
+                    self._qual_cast_error(n, src, unwrap!(target))
                     return &null
                 }
 
@@ -399,7 +403,7 @@ pub class <T: type> CastTyping {
                     self.dyn()->sc->diag->report(
                         DiagID::SC023E,
                         n->range.start,
-                        f"cast from the raw pointer '{self._src_name(n->null_lift, n->operand, src)}' to the safe pointer '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                        f"cast from the raw pointer '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to the safe pointer '{self.dyn()->tu.str(target)}' requires an unsafe context",
                     ).first(n->range)->note(
                         n->range.start,
                         "wrap it in 'unsafe { ... }': the block is your claim that the pointer is valid",
@@ -432,9 +436,9 @@ pub class <T: type> CastTyping {
                 //     with no vtable and no `unsafe`. A reinterpret there is
                 //     wrong: a mixin that is not the first
                 //     base sits at a nonzero offset.
-                if !to_nullable && sd != &null && self._bound_downcast(sp, tp) {
+                if !to_nullable && sd != &null && self._bound_downcast(unwrap!(sp), tp) {
                     if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
-                        self._qual_cast_error(n, src, target)
+                        self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
 
@@ -445,7 +449,7 @@ pub class <T: type> CastTyping {
                     self.dyn()->fail(
                         n,
                         DiagID::SC091E,
-                        f"cannot cast '{self._src_name(n->null_lift, n->operand, src)}' to the safe pointer '{self.dyn()->tu.str(target)}'; erasing the pointee type needs 'as unsafe *void' inside an 'unsafe' block",
+                        f"cannot cast '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to the safe pointer '{self.dyn()->tu.str(target)}'; erasing the pointee type needs 'as unsafe *void' inside an 'unsafe' block",
                     )
 
                     return &null
@@ -454,7 +458,7 @@ pub class <T: type> CastTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC091E,
-                    f"pointer cast between unrelated types '{self._src_name(n->null_lift, n->operand, src)}' and '{self.dyn()->tu.str(target)}'; use 'as unsafe *' to reinterpret",
+                    f"pointer cast between unrelated types '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' and '{self.dyn()->tu.str(target)}'; use 'as unsafe *' to reinterpret",
                 )
 
                 return &null
@@ -462,7 +466,7 @@ pub class <T: type> CastTyping {
 
             if Substitution(self.dyn()->sc).derives_from(sp, tp) {
                 // upcast: static, implicit already does it.
-                self._lint_widening(n, src, target, expected)
+                self._lint_widening(n, src, unwrap!(target), expected)
                 return target
             }
 
@@ -471,7 +475,7 @@ pub class <T: type> CastTyping {
                     self.dyn()->sc->diag->report(
                         DiagID::SC024E,
                         n->range.start,
-                        f"static downcast from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}' is not allowed",
+                        f"static downcast from '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}' is not allowed",
                     ).first(n->range)->note(
                         n->range.start,
                         "write 'as *X' for a checked cast that crashes on a miss, 'as *X?' for one that yields null, or 'as unsafe *X' to reinterpret",
@@ -484,7 +488,7 @@ pub class <T: type> CastTyping {
                     self.dyn()->sc->diag->report(
                         DiagID::SC025E,
                         n->range.start,
-                        f"cannot downcast from '{self._src_name(n->null_lift, n->operand, src)}': '{self.dyn()->tu.decl_name(sd)}' has no virtual methods, so there is no runtime type to check",
+                        f"cannot downcast from '{self._src_name(n->null_lift, n->operand, unwrap!(src))}': '{self.dyn()->tu.decl_name(sd)}' has no virtual methods, so there is no runtime type to check",
                     ).first(n->range)->note(unwrap!(sd)->range.start, declared_here())->child_first(
                         sd->range,
                     )->emit()
@@ -531,7 +535,7 @@ pub class <T: type> CastTyping {
                 b.first(n->range, f"pointer cast to '{ts}'")
                 b.note(
                     n->operand->range.start,
-                    f"'{self._src_name(n->null_lift, n->operand, src)}' is a pointer; its address is a 'usize', and narrowing that is an ordinary integer cast",
+                    f"'{self._src_name(n->null_lift, n->operand, unwrap!(src))}' is a pointer; its address is a 'usize', and narrowing that is an ordinary integer cast",
                 )
 
                 if n->target != &null && n->target->range.is_valid() {
@@ -554,7 +558,7 @@ pub class <T: type> CastTyping {
             self.dyn()->sc->diag->report(
                 DiagID::SC026E,
                 n->range.start,
-                f"cannot cast the integer type '{self._src_name(n->null_lift, n->operand, src)}' to the safe pointer '{self.dyn()->tu.str(target)}'; only 'as unsafe *T' can turn an integer into an address",
+                f"cannot cast the integer type '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to the safe pointer '{self.dyn()->tu.str(target)}'; only 'as unsafe *T' can turn an integer into an address",
             ).first(n->range)->emit()
             n->poison()
             return &null
@@ -568,10 +572,10 @@ pub class <T: type> CastTyping {
             var cls = self.dyn()->conv.classify(sk, tk)
             match cls {
                 case ConvClass::I {
-                    self._lint_widening(n, src, target, expected)
+                    self._lint_widening(n, src, unwrap!(target), expected)
                     return target
                 } case ConvClass::W {
-                    self._lint_widening(n, src, target, expected)
+                    self._lint_widening(n, src, unwrap!(target), expected)
                     return target
                 } case ConvClass::E {
                     return target
@@ -580,7 +584,7 @@ pub class <T: type> CastTyping {
                         self.dyn()->fail(
                             n,
                             DiagID::SC023E,
-                            f"cast from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                            f"cast from '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}' requires an unsafe context",
                         )
 
                         return &null
@@ -591,7 +595,7 @@ pub class <T: type> CastTyping {
                     self.dyn()->sc->diag->report(
                         DiagID::SC027E,
                         n->range.start,
-                        f"no conversion from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}'",
+                        f"no conversion from '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}'",
                     ).first(n->range)->note(
                         n->range.start,
                         "these types have no meaningful representation change; use a library function",
@@ -610,7 +614,7 @@ pub class <T: type> CastTyping {
             self.dyn()->sc->diag->report(
                 DiagID::SC029E,
                 n->range.start,
-                f"cannot cast '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}'; a cast cannot fabricate a value for null",
+                f"cannot cast '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}'; a cast cannot fabricate a value for null",
             ).first(n->range)->note(
                 n->range.start,
                 "use 'x ?? default' to supply a fallback, or 'unwrap!(x)' to assert non-null",
@@ -639,7 +643,7 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            var unsafe *under = self._enum_underlying(sed)
+            var *under? = self._enum_underlying(sed)
             if under != self.dyn()->tu.strip_nullable(target) {
                 self.dyn()->fail(
                     n,
@@ -664,7 +668,7 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            var unsafe *under = self._enum_underlying(unwrap!(ted))
+            var *under? = self._enum_underlying(unwrap!(ted))
             // A `const u8` operand is a u8: the qualifier is the variable's,
             // not the value's.
             if under != canon_unqual(src) {
@@ -685,7 +689,7 @@ pub class <T: type> CastTyping {
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC127E,
                     n->range.start,
-                    f"casting '{self._src_name(n->null_lift, n->operand, src)}' to '{en}' needs its underlying type '{u}'; cast to '{u}' first",
+                    f"casting '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{en}' needs its underlying type '{u}'; cast to '{u}' first",
                 )
 
                 b.first(n->range)
@@ -720,7 +724,7 @@ pub class <T: type> CastTyping {
         }
 
         // 5b'. `[T; N] as [T;]`: the view an implicit site takes, written out.
-        if self.dyn()->conv.array_views_as(src, canon_unqual(target)) {
+        if self.dyn()->conv.array_views_as(unwrap!(src), canon_unqual(target)) {
             return target
         }
 
@@ -731,12 +735,12 @@ pub class <T: type> CastTyping {
         //       so it is the implicit rule's verdict and EmitIR lowers it as
         //       the implicit site does (_value). Without this rung the one
         //       explicit spelling of an accepted conversion was SC027E.
-        var tfn = canon_unqual(self.dyn()->tu.strip_nullable(target))
+        var tfn: *Type? = canon_unqual(self.dyn()->tu.strip_nullable(target))
         if tfn != &null
             && isa<FunctionPointerType>(tfn)
-            && isa<FunctionPointerType>(canon_unqual(src))
+            && isa_and_present<FunctionPointerType>(canon_unqual(src))
             && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
-            self._lint_widening(n, src, target, expected)
+            self._lint_widening(n, src, unwrap!(target), expected)
             return target
         }
 
@@ -747,7 +751,7 @@ pub class <T: type> CastTyping {
         if self.dyn()->tu.nullable_inner(src) != &null
             && self.dyn()->tu.nullable_inner(target) != &null
             && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
-            self._lint_widening(n, src, target, expected)
+            self._lint_widening(n, src, unwrap!(target), expected)
             return target
         }
 
@@ -755,11 +759,9 @@ pub class <T: type> CastTyping {
         //     A bounds-checked parameter's `op as` is its bounds' (Compiler/Spec/Generics.md
         //     D0): looked up in them, and absent there is the error below,
         //     never a conversion C++ might find per instance.
-        var cands: [*Decl]
-        var cg             = self.dyn()->tu.checked_head(src)
-        var cbound: [unsafe *Type] = Substitution(self.dyn()->sc).bound_ifaces(
-            src,
-        )
+        var cands:  [*Decl]
+        var cg              = self.dyn()->tu.checked_head(src)
+        var cbound: [*Type] = Substitution(self.dyn()->sc).bound_ifaces(src)
 
         if cg != &null {
             for var i: usize = 0; i < cbound.size(); ++i {
@@ -786,8 +788,8 @@ pub class <T: type> CastTyping {
                 &cands,
             )
 
-            if cands.size() == 0 && self._value_converts(src, target) {
-                return self._unproven_value_cast(n, src, target)
+            if cands.size() == 0 && self._value_converts(src, unwrap!(target)) {
+                return self._unproven_value_cast(n, src, unwrap!(target))
             }
         }
 
@@ -804,31 +806,31 @@ pub class <T: type> CastTyping {
                 // parameters (Conversion::conversion_yields).
                 var *uf = cast<FunctionDecl>(cands[i])
                 if decl_extension_of(uf) != &null {
-                    var unsafe *eu = canon_unqual(src)
-                    var unsafe *ei = canon_unqual(
+                    var eu: *Type? = canon_unqual(src)
+                    var ei: *Type? = canon_unqual(
                         self.dyn()->tu.strip_nullable(src),
                     )
 
-                    var unsafe *et = canon_unqual(
+                    var et: *Type? = canon_unqual(
                         self.dyn()->tu.strip_nullable(target),
                     )
 
-                    if self.dyn()->conv.conversion_yields(uf, eu, et)
-                        || (ei != eu && self.dyn()->conv.conversion_yields(uf, ei, et)) {
+                    if self.dyn()->conv.conversion_yields(uf, unwrap!(eu), unwrap!(et))
+                        || (ei != eu && self.dyn()->conv.conversion_yields(uf, unwrap!(ei), unwrap!(et))) {
                         exact.push(cands[i])
                     }
 
                     continue
                 }
 
-                var rt = self.dyn()->fn_return_type(f)
+                var rt: *Type? = self.dyn()->fn_return_type(f)
                 // A generic record's `op as -> T`: the target is T as the
                 // source instance binds it (`Wrap<i64> as i64`). Unbound
                 // (a bound's requirement, a dependent source) keeps `rt`.
                 if rt != &null && rt->is_dependent() && cg == &null {
                     var sb = Substitution(self.dyn()->sc)
                     sb.bind_from_record(self.dyn()->tu.strip_nullable(src))
-                    var srt = sb.substitute(rt)
+                    var *srt? = sb.substitute(rt)
                     if srt != &null {
                         rt = srt
                     }
@@ -847,8 +849,8 @@ pub class <T: type> CastTyping {
 
                 if self.dyn()->report_ambiguous_conversion(
                     n->range,
-                    src,
-                    target,
+                    unwrap!(src),
+                    unwrap!(target),
                     unsafe &ops,
                 ) {
                     self.dyn()->poison_only(n)
@@ -864,7 +866,7 @@ pub class <T: type> CastTyping {
                     true,
                     n->range,
                     "op as",
-                    src,
+                    unwrap!(src),
                 )
 
                 if r.outcome == OvlOutcome::Dependent {
@@ -882,15 +884,16 @@ pub class <T: type> CastTyping {
                 // A generic extension's operator: the instance its call's
                 // template arguments are spelled from.
                 if decl_extension_of(n->resolved_op) != &null {
+                    var src_v: *Type? = self.dyn()->tu.strip_nullable(src)
                     n->op_instance = self.dyn()->conversion_instance(
                         unwrap!(r.decl),
-                        self.dyn()->tu.strip_nullable(src),
+                        unwrap!(src_v),
                     )
 
                     if n->op_instance == &null {
                         n->op_instance = self.dyn()->conversion_instance(
                             unwrap!(r.decl),
-                            src,
+                            unwrap!(src),
                         )
                     }
                 }
@@ -905,7 +908,7 @@ pub class <T: type> CastTyping {
         //      rung, with no Copyable check and no `op as` to lower.
         var unsafe *vec_target = self.dyn()->tu.strip_nullable(target)
         if self.dyn()->tu.is_slice(src) && self.dyn()->tu.is_vector_like(vec_target) {
-            return self._slice_to_vector(n, src, vec_target)
+            return self._slice_to_vector(n, unwrap!(src), vec_target)
         }
 
         // 5d. a converting constructor on the target
@@ -960,8 +963,8 @@ pub class <T: type> CastTyping {
                         if cg != &null
                             && only != &null
                             && only->type_ != &null
-                            && only->type_->canonical != &null
-                            && !only->type_->canonical->is_dependent() {
+                            && unwrap!(only->type_)->canonical != &null
+                            && !unwrap!(unwrap!(only->type_)->canonical)->is_dependent() {
                             continue
                         }
 
@@ -1005,7 +1008,7 @@ pub class <T: type> CastTyping {
                         if cg != &null && !self.dyn()->check_forwarded_bounds(&null, r.decl, &r) {
                             return self._no_conversion(
                                 n,
-                                src,
+                                unwrap!(src),
                                 target,
                                 cg,
                                 cbound.size() > 0,
@@ -1035,12 +1038,12 @@ pub class <T: type> CastTyping {
         }
 
         // 5e. nothing
-        return self._no_conversion(n, src, target, cg, cbound.size() > 0)
+        return self._no_conversion(n, unwrap!(src), target, cg, cbound.size() > 0)
     }
 
     /// The source type a diagnostic names: the operand's `T?` as written
     /// for a lifted cast (TypeCastExpr::null_lift), whose rungs judge `T`.
-    priv fn _src_name(self, lifted: bool, operand: *Expr?, src: unsafe *Type) -> string {
+    priv fn _src_name(self, lifted: bool, operand: *Expr?, src: *Type) -> string {
         if lifted && operand != &null && operand->type_ != &null {
             return self.dyn()->tu.str(operand->type_)
         }
@@ -1052,7 +1055,7 @@ pub class <T: type> CastTyping {
     /// of its own: neither implicit nor an `op as` declared on the
     /// nullable. Its value is cast instead (TypeCastExpr::null_lift). A
     /// dependent side is the instance's question and never lifts.
-    priv fn _lifts(self, src: unsafe *Type, target: unsafe *Type) -> bool {
+    priv fn _lifts(self, src: *Type, target: *Type) -> bool {
         if src->is_dependent() || target->is_dependent() {
             return false
         }
@@ -1078,8 +1081,8 @@ pub class <T: type> CastTyping {
 
     /// The value of nullable `src` has an `op as` yielding `target`
     /// (its `?` stripped): the conversion rung 5c would pick for a `T`.
-    priv fn _value_converts(self, src: unsafe *Type, target: unsafe *Type) -> bool {
-        var unsafe *inner = self.dyn()->tu.nullable_inner(canon_unqual(src))
+    priv fn _value_converts(self, src: *Type, target: *Type) -> bool {
+        var inner: *Type? = self.dyn()->tu.nullable_inner(canon_unqual(src))
         if inner == &null || inner->is_dependent() {
             return false
         }
@@ -1100,10 +1103,12 @@ pub class <T: type> CastTyping {
 
             var *uf = cast<FunctionDecl>(cands[i])
             if decl_extension_of(uf) != &null {
+                var inner_u: *Type? = canon_unqual(inner)
+                var et_u:    *Type? = canon_unqual(et)
                 if self.dyn()->conv.conversion_yields(
                     uf,
-                    canon_unqual(inner),
-                    canon_unqual(et),
+                    unwrap!(inner_u),
+                    unwrap!(et_u),
                 ) {
                     return true
                 }
@@ -1111,11 +1116,11 @@ pub class <T: type> CastTyping {
                 continue
             }
 
-            var rt = self.dyn()->fn_return_type(f)
+            var rt: *Type? = self.dyn()->fn_return_type(f)
             if rt != &null && rt->is_dependent() {
                 var sb = Substitution(self.dyn()->sc)
                 sb.bind_from_record(inner)
-                var srt = sb.substitute(rt)
+                var *srt? = sb.substitute(rt)
                 if srt != &null {
                     rt = srt
                 }
@@ -1132,10 +1137,7 @@ pub class <T: type> CastTyping {
     /// SC027E on `x as U` from a `T?` not proven non-null where `T`
     /// converts to `U`: the conversion takes the value, which this read
     /// does not have. Always null.
-    priv fn _unproven_value_cast(self,
-                                 n:      *TypeCastExpr,
-                                 src:    unsafe *Type,
-                                 target: unsafe *Type) -> unsafe *Type {
+    priv fn _unproven_value_cast(self, n: *TypeCastExpr, src: *Type, target: *Type) -> *Type? {
         var ss = self._src_name(n->null_lift, n->operand, src)
         var ts = self.dyn()->tu.str(target)
         var vs = self.dyn()->tu.str(
@@ -1170,10 +1172,7 @@ pub class <T: type> CastTyping {
     /// `target` is the vector, nullable stripped, spelled as written unless
     /// the written type is the nullable. A vector of other elements names
     /// the one the slice does convert to. Always null.
-    priv fn _slice_to_vector(self,
-                             n:      *TypeCastExpr,
-                             src:    unsafe *Type,
-                             target: unsafe *Type) -> unsafe *Type {
+    priv fn _slice_to_vector(self, n: *TypeCastExpr, src: *Type, target: *Type?) -> *Type? {
         var vec = self.dyn()->tu.str(target)
         if n->target != &null
             && n->target->range.is_valid()
@@ -1205,10 +1204,10 @@ pub class <T: type> CastTyping {
     /// otherwise. Always null.
     priv fn _no_conversion(self,
                            n:       *TypeCastExpr,
-                           src:     unsafe *Type,
-                           target:  unsafe *Type,
+                           src:     *Type,
+                           target:  *Type?,
                            cg:      *Decl?,
-                           bounded: bool) -> unsafe *Type {
+                           bounded: bool) -> *Type? {
         if cg != &null {
             self.dyn()->needs_bound(
                 n,
@@ -1317,9 +1316,9 @@ pub class <T: type> CastTyping {
         n->poison()
     }
 
-    priv fn _enum_underlying(self, e: *EnumDecl) -> unsafe *Type {
-        if e->underlying != &null && e->underlying->canonical != &null {
-            return e->underlying->canonical
+    priv fn _enum_underlying(self, e: *EnumDecl) -> *Type? {
+        if e->underlying != &null && unwrap!(e->underlying)->canonical != &null {
+            return unwrap!(e->underlying)->canonical
         }
 
         return self.dyn()->tu.builtin(BuiltinKind::U32) // documented default.
@@ -1336,8 +1335,8 @@ pub class <T: type> CastTyping {
     /// rejects an instance whose X is not derived from the base, at that
     /// instance, never as a reinterpret. Nothing else relates a parameter
     /// to a record, so every other pointee stays SC091E.
-    priv fn _bound_downcast(self, sp: unsafe *Type, tp: unsafe *Type) -> bool {
-        var unsafe *g = dyn_cast<GenericParamType>(canon_unqual(tp))
+    priv fn _bound_downcast(self, sp: *Type, tp: *Type) -> bool {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
         if g == &null || g->is_pack || g->owner == &null {
             return false
         }
@@ -1356,9 +1355,9 @@ pub class <T: type> CastTyping {
             return true
         }
 
-        var unsafe *src = canon_unqual(sp)
+        var *src? = canon_unqual(sp)
         // typed: a generic base's body resolves members by name
-        var bs: [unsafe *Type] = self.dyn()->tu.bound_bases(tp)
+        var bs: [*Type] = self.dyn()->tu.bound_bases(tp)
         for var i: usize = 0; i < bs.size(); ++i {
             if Substitution(self.dyn()->sc).derives_from(bs[i], src) {
                 return true
@@ -1368,34 +1367,34 @@ pub class <T: type> CastTyping {
         return false
     }
 
-    priv fn _same_pointer_shape(self, a: unsafe *Type, b: unsafe *Type) -> bool {
-        var unsafe *au = canon_unqual(a)
-        var unsafe *bu = canon_unqual(b)
-        var        ap  = self.dyn()->tu.pointee(au)
-        var        bp  = self.dyn()->tu.pointee(bu)
+    priv fn _same_pointer_shape(self, a: *Type, b: *Type) -> bool {
+        var au: *Type? = canon_unqual(a)
+        var bu: *Type? = canon_unqual(b)
+        var ap: *Type? = self.dyn()->tu.pointee(au)
+        var bp: *Type? = self.dyn()->tu.pointee(bu)
         if ap == &null || bp == &null {
             return false
         }
 
-        if self.dyn()->tu.is_unsafe_ptr(au) != self.dyn()->tu.is_unsafe_ptr(bu) {
+        if self.dyn()->tu.is_unsafe_ptr(unwrap!(au)) != self.dyn()->tu.is_unsafe_ptr(unwrap!(bu)) {
             return false
         }
 
-        var apu = canon_unqual(ap)
-        var bpu = canon_unqual(bp)
+        var apu: *Type? = canon_unqual(ap)
+        var bpu: *Type? = canon_unqual(bp)
         if apu == bpu {
             return true
         }
 
-        return self._same_pointer_shape(apu, bpu)
+        return self._same_pointer_shape(unwrap!(apu), unwrap!(bpu))
     }
 
     /// First pointee level (outermost first) where `target` lost a
     /// qualifier `src` had, or &null. Walks the shape _same_pointer_shape
     /// already proved.
-    priv fn _dropped_at(self, src: unsafe *Type, target: unsafe *Type) -> unsafe *Type {
-        var sp = self.dyn()->tu.pointee(canon_unqual(src))
-        var tp = self.dyn()->tu.pointee(canon_unqual(target))
+    priv fn _dropped_at(self, src: *Type, target: *Type) -> *Type? {
+        var sp: *Type? = self.dyn()->tu.pointee(canon_unqual(src))
+        var tp: *Type? = self.dyn()->tu.pointee(canon_unqual(target))
         if sp == &null || tp == &null {
             return &null
         }
@@ -1404,14 +1403,14 @@ pub class <T: type> CastTyping {
             return sp
         }
 
-        return self._dropped_at(sp, tp)
+        return self._dropped_at(unwrap!(sp), unwrap!(tp))
     }
 
     /// A pointer cast that only moves qualifiers but is not [conv.qual]:
     /// either a level lost one, or one was added below a level that is not
     /// `const` (the `**T -> **const T` hole).
-    priv fn _qual_cast_error(self, n: *TypeCastExpr, src: unsafe *Type, target: unsafe *Type) {
-        var unsafe *lost = self._dropped_at(src, target)
+    priv fn _qual_cast_error(self, n: *TypeCastExpr, src: *Type, target: *Type) {
+        var *lost? = self._dropped_at(src, target)
         if lost != &null {
             var what = if (canon_has_const(lost)) => ("const") else => "volatile"
             self.dyn()->sc->diag->report(
@@ -1445,11 +1444,7 @@ pub class <T: type> CastTyping {
     /// it picks the width the shift runs at; without it a u8 shift loses
     /// the high byte. Operator operands arrive with no expected type (see
     /// cast_operand_expected), so those never lint.
-    priv fn _lint_widening(self,
-                           n:        *TypeCastExpr,
-                           src:      *Type,
-                           target:   unsafe *Type,
-                           expected: unsafe *Type) {
+    priv fn _lint_widening(self, n: *TypeCastExpr, src: *Type, target: *Type, expected: *Type?) {
         // A lifted cast judged `T`; its operand is the `T?`, which no
         // slot takes implicitly where the cast is needed at all.
         if n->null_lift {
@@ -1477,7 +1472,7 @@ pub class <T: type> CastTyping {
     /// its type from the argument. The cast may be what selected this one
     /// (`f(x as u64)` beside `f(u32)`) or what T deduced, and removing it
     /// would pick another, so neither ever lints.
-    fn lint_cast_into_slot(self, e: *Expr, slot: unsafe *Type, overloaded: bool) {
+    fn lint_cast_into_slot(self, e: *Expr, slot: *Type?, overloaded: bool) {
         if slot == &null || overloaded {
             return
         }
@@ -1490,7 +1485,7 @@ pub class <T: type> CastTyping {
             return
         }
 
-        var unsafe *src = n->operand->type_
+        var *src? = n->operand->type_
         if src == &null {
             return
         }
@@ -1591,7 +1586,7 @@ pub class <T: type> CastTyping {
         return false
     }
 
-    priv fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: unsafe *Type) {
+    priv fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
         // `0xFFFFFFFF as char` is not redundant against a char slot: the
         // implicit literal path range-checks, the cast does not. The same for
         // byte: `0x1FF as byte` truncates where `var b: byte = 0x1FF` is an error.

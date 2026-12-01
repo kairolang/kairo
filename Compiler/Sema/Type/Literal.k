@@ -137,7 +137,7 @@ import Token::TokenKind::TokenKind
 /// declared here, ahead of the mixin that reads it.
 pub struct NullTarget {
     var root:    *Expr
-    var written: *Type
+    var written: *Type?
     var owner:   *Decl?
 }
 
@@ -479,10 +479,7 @@ pub class <T: type> LiteralTyping {
 
     /// # integers
 
-    fn type_int_literal(self,
-                        n:        *IntegerLiteralExpr,
-                        expected: unsafe *Type,
-                        negative: bool) -> unsafe *Type {
+    fn type_int_literal(self, n: *IntegerLiteralExpr, expected: *Type?, negative: bool) -> *Type? {
         if n->imm == &null {
             self.dyn()->fail(
                 n,
@@ -499,7 +496,9 @@ pub class <T: type> LiteralTyping {
             return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
         }
 
-        var pb = self.dyn()->tu.builtin(BuiltinKind::USize)->size_bits
+        var usize_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::USize)
+
+        var pb = unwrap!(usize_t)->size_bits
 
         // suffixed: typed at the literal.
         if n->has_suffix() {
@@ -553,8 +552,8 @@ pub class <T: type> LiteralTyping {
         }
 
         // expected-type-first.
-        var target = self.dyn()->tu.strip_nullable(expected)
-        var tk     = self.dyn()->tu.kind_of(target)
+        var target: *Type? = self.dyn()->tu.strip_nullable(expected)
+        var tk             = self.dyn()->tu.kind_of(target)
         if tk != BuiltinKind::COUNT {
             if builtin_info(tk)->is_integer() {
                 if !literal_fits_int(
@@ -725,7 +724,7 @@ pub class <T: type> LiteralTyping {
 
     /// # floats
 
-    fn type_float_literal(self, n: *FloatingLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_float_literal(self, n: *FloatingLiteralExpr, expected: *Type?) -> *Type? {
         if n->imm == &null {
             self.dyn()->fail(
                 n,
@@ -757,8 +756,8 @@ pub class <T: type> LiteralTyping {
             return self.dyn()->tu.builtin(k)
         }
 
-        var target = self.dyn()->tu.strip_nullable(expected)
-        if self.dyn()->tu.is_float(target) {
+        var target: *Type? = self.dyn()->tu.strip_nullable(expected)
+        if target != &null && self.dyn()->tu.is_float(unwrap!(target)) {
             return target
         }
 
@@ -835,12 +834,12 @@ pub class <T: type> LiteralTyping {
     /// constructor bound; a format one gets, per hole, everything
     /// FStringLowering needs to mint without a lookup: the kind, the
     /// conversion, the packed spec.
-    fn type_string_literal(self, n: *StringLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_string_literal(self, n: *StringLiteralExpr, expected: *Type?) -> *Type? {
         if n->is_bytes() {
             return self._type_byte_literal(n)
         }
 
-        var s = self.dyn()->tu.string_type()
+        var s: *Type? = self.dyn()->tu.string_type()
         if s == &null {
             self.dyn()->missing_lang_item(n, to_string(WellKnownType::String))
             return &null
@@ -888,7 +887,7 @@ pub class <T: type> LiteralTyping {
             return &null
         }
 
-        if !self._type_format_literal(n, s) {
+        if !self._type_format_literal(n, unwrap!(s)) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -900,7 +899,7 @@ pub class <T: type> LiteralTyping {
     /// writes through. Its own type whatever is expected; the conversions
     /// from there are a slice's. StringLowering builds it with the
     /// constructor bound here, `Slice(data, len)`.
-    priv fn _type_byte_literal(self, n: *StringLiteralExpr) -> unsafe *Type {
+    priv fn _type_byte_literal(self, n: *StringLiteralExpr) -> *Type? {
         var unsafe *elem = self.dyn()->sc->types->qualified(
             self.dyn()->tu.builtin(BuiltinKind::U8),
             QUAL_CONST,
@@ -1121,7 +1120,7 @@ pub class <T: type> LiteralTyping {
     /// global namespace and what the file imported). The literal is typed as
     /// the operator's return type and StringLowering makes it the call. Kairo
     /// has no spelling for declaring one, so an unknown suffix is SC074E.
-    priv fn _type_string_udl(self, n: *StringLiteralExpr, sfx_tok: Token) -> unsafe *Type {
+    priv fn _type_string_udl(self, n: *StringLiteralExpr, sfx_tok: Token) -> *Type? {
         var sfx = n->ctx->get_spelling(sfx_tok.range)
         if n->is_format() {
             self.dyn()->fail(
@@ -1151,7 +1150,8 @@ pub class <T: type> LiteralTyping {
 
                 if f != &null && unwrap!(f)->params.size() == 2 && unwrap!(f)->return_type != &null {
                     n->udl_op = r.cell->get(i)
-                    return f->return_type->canonical
+                    var frt: *Type? = f->return_type
+                    return unwrap!(frt)->canonical
                 }
             }
         }
@@ -1165,32 +1165,35 @@ pub class <T: type> LiteralTyping {
         return &null
     }
 
-    fn type_char_literal(self, n: *CharacterLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
-        return self.dyn()->tu.builtin(BuiltinKind::Char)
+    fn type_char_literal(self, n: *CharacterLiteralExpr, expected: *Type?) -> *Type {
+        var b: *Type? = self.dyn()->tu.builtin(BuiltinKind::Char)
+        return unwrap!(b)
     }
 
-    fn type_bool_literal(self, n: *BooleanLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
-        return self.dyn()->tu.builtin(BuiltinKind::Bool)
+    fn type_bool_literal(self, n: *BooleanLiteralExpr, expected: *Type?) -> *Type {
+        var b: *Type? = self.dyn()->tu.builtin(BuiltinKind::Bool)
+        return unwrap!(b)
     }
 
     /// `null` needs a nullable expected type; `&null` a pointer (or nullable
     /// pointer). Neither has a type of its own to fall back on.
-    fn type_null_literal(self, n: *NullLiteralExpr, expected_in: unsafe *Type) -> unsafe *Type {
+    fn type_null_literal(self, n: *NullLiteralExpr, expected_in: *Type?) -> *Type? {
         // A C++ reference parameter (`push_back(const T?&)` of an imported
         // `vector<T?>`) binds the null's temporary: the null is a value of
         // the type referred to. Whether that type may bind there is the
         // conversion's question, asked after this one.
-        var unsafe *expected = expected_in
-        var unsafe *ec       = canon_unqual(expected_in)
+        var expected: *Type? = expected_in
+        var *ec?             = canon_unqual(expected_in)
         if ec != &null && (isa<CXXLValueRefType>(ec) || isa<CXXRValueRefType>(ec)) {
-            expected = self.dyn()->tu.as_value(ec)
+            var next_expected: *Type? = self.dyn()->tu.as_value(ec)
+            expected = unwrap!(next_expected)
         }
 
         if n->is_ref {
             // Passed to C++ where a `std::nullptr_t` is wanted (a deduced
             // forwarding reference, or the parameter itself): `&null` is the
             // nullptr that type holds.
-            if self.dyn()->tu.is_nullptr_t(expected) {
+            if expected != &null && self.dyn()->tu.is_nullptr_t(unwrap!(expected)) {
                 return expected
             }
 
@@ -1198,7 +1201,7 @@ pub class <T: type> LiteralTyping {
             // callback type) is a pointer that may hold the null address
             // (`run(&null, 3)` for a C `run(cb_t, int)`); `pointee` of a
             // function pointer is empty, so it is asked for by shape.
-            var unsafe *fpt = canon_unqual(expected)
+            var *fpt? = canon_unqual(expected)
             if fpt != &null
                 && isa<FunctionPointerType>(fpt)
                 && cast<FunctionPointerType>(fpt)->is_raw {
@@ -1210,7 +1213,7 @@ pub class <T: type> LiteralTyping {
                 // nowhere to go in one: only a `*T?` (as that nullable's
                 // null) or an `unsafe *T` holds it. A comparison operand is
                 // not stored, so `p == &null` stays the comparison it is.
-                var safe = self.dyn()->tu.nullable_inner(expected) == &null
+                var safe = self.dyn()->tu.nullable_inner(unwrap!(expected)) == &null
                     && !self.dyn()->tu.is_unsafe_ptr(expected)
                 // FIXME(builtin): Lib/builtin's string and FmtBuf still clear
                 // their `*u8` data with `&null` (string.k, fmt_buf.k finish);
@@ -1256,7 +1259,7 @@ pub class <T: type> LiteralTyping {
     /// the note, and its written type the fix-it `*T?`, the pointer that
     /// may be absent. `unsafe *T` is named in the note rather than offered:
     /// it drops the tracking, which is not a choice a fix-it should make.
-    priv fn _null_into_safe_pointer(self, n: *NullLiteralExpr, to: unsafe *Type) {
+    priv fn _null_into_safe_pointer(self, n: *NullLiteralExpr, to: *Type?) {
         var *e = n
         if e->is_poisoned() {
             return
@@ -1342,13 +1345,13 @@ pub class <T: type> LiteralTyping {
         return false
     }
 
-    fn type_list_literal(self, n: *ListLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
-        var ex = canon_unqual(self.dyn()->tu.strip_nullable(expected))
-        var elem_expected              = self.dyn()->tu.container_elem(ex)
-        var elem:         unsafe *Type = elem_expected
-        var hole:         *Expr?       = null
+    fn type_list_literal(self, n: *ListLiteralExpr, expected: *Type?) -> *Type? {
+        var ex: *Type? = canon_unqual(self.dyn()->tu.strip_nullable(expected))
+        var elem_expected: *Type? = self.dyn()->tu.container_elem(ex)
+        var elem:          *Type? = elem_expected
+        var hole:          *Expr? = null
         for var i: usize = 0; i < n->elements.size(); ++i {
-            var t = self.dyn()->type_of(n->elements[i], elem_expected)
+            var t: *Type? = self.dyn()->type_of(n->elements[i], elem_expected)
             if t == &null {
                 if hole == &null {
                     hole = n->elements[i]
@@ -1368,7 +1371,7 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            var j = self.dyn()->conv.join(elem, t)
+            var j: *Type? = self.dyn()->conv.join(elem, t)
             if j == &null {
                 self.dyn()->fail(
                     n->elements[i],
@@ -1380,7 +1383,7 @@ pub class <T: type> LiteralTyping {
                 return &null
             }
 
-            elem = j
+            elem = unwrap!(j)
         }
 
         if hole != &null {
@@ -1403,7 +1406,7 @@ pub class <T: type> LiteralTyping {
 
         // `[T; N]`: the literal IS the array, element for element.
         if ex != &null && isa<FixedArrayType>(ex) && !cast<FixedArrayType>(ex)->is_incomplete {
-            var at = cast<FixedArrayType>(ex)
+            var *at = cast<FixedArrayType>(ex)
             if count == 0 {
                 self.dyn()->fail(
                     n,
@@ -1498,27 +1501,27 @@ pub class <T: type> LiteralTyping {
     priv fn _bind_literal_build(self,
                                 n:  *Expr,
                                 k:  WellKnownType,
-                                ct: unsafe *Type,
-                                a:  unsafe *Type,
-                                b:  unsafe *Type) -> bool {
+                                ct: *Type?,
+                                a:  *Type?,
+                                b:  *Type?) -> bool {
         if !self.dyn()->sc->well_known->two_word() || ct == &null || a == &null {
             return true
         }
 
-        var lc = LiteralCalls{}
-        var unsafe *recv = canon_unqual(self.dyn()->tu.strip_nullable(ct))
-        var cap: [ArgInfo]
-        var ci             = ArgInfo()
+        var lc              = LiteralCalls{}
+        var recv: *Type?    = canon_unqual(self.dyn()->tu.strip_nullable(ct))
+        var cap:  [ArgInfo]
+        var ci              = ArgInfo()
         ci.ty    = self.dyn()->tu.builtin(BuiltinKind::USize)
         ci.range = n->range
         cap.push(ci)
         self._bind_member(
             n,
-            recv,
+            unwrap!(recv),
             "reserve",
             &cap,
             unsafe &lc.reserve,
-            unsafe &lc.reserve_inst,
+            &lc.reserve_inst,
         )
 
         var elems: [ArgInfo]
@@ -1535,11 +1538,11 @@ pub class <T: type> LiteralTyping {
 
         if !self._bind_member(
             n,
-            recv,
+            unwrap!(recv),
             if (k == WellKnownType::Vector) => ("push") else => "insert",
             &elems,
             unsafe &lc.add,
-            unsafe &lc.add_inst,
+            &lc.add_inst,
         ) {
             self.dyn()->missing_lang_item(n, to_string(k))
             return false
@@ -1552,7 +1555,7 @@ pub class <T: type> LiteralTyping {
     /// The member `name` of `recv` that takes `args`, with its instance.
     priv fn _bind_member(self,
                          at:         *Expr,
-                         recv:       unsafe *Type,
+                         recv:       *Type,
                          const name: string,
                          args:       *[ArgInfo],
                          out:        unsafe *(*Decl?),
@@ -1643,9 +1646,9 @@ pub class <T: type> LiteralTyping {
         var ok                = true
         var out: [FormatHole]
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var *e = n->parts[i]
-            var t  = self.dyn()->type_of(e, &null)
-            var hs = n->hole_spec(i)
+            var *e        = n->parts[i]
+            var t: *Type? = self.dyn()->type_of(e, &null)
+            var hs        = n->hole_spec(i)
             if e->is_poisoned() {
                 ok = false
                 continue
@@ -1679,7 +1682,7 @@ pub class <T: type> LiteralTyping {
 
             var repr: *Decl? = null
             var conv: *Decl? = null
-            if !self._classify_hole(e, t, &h, &repr, &conv) {
+            if !self._classify_hole(e, unwrap!(t), &h, unsafe &repr, unsafe &conv) {
                 ok = false
                 continue
             }
@@ -1692,7 +1695,7 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            if !self._parse_spec(n, hs.spec, h.kind, t, &h.spec) {
+            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), unsafe &h.spec) {
                 ok = false
                 continue
             }
@@ -1829,7 +1832,7 @@ pub class <T: type> LiteralTyping {
                            h:    *FormatHole,
                            repr: unsafe *(*Decl?),
                            conv: unsafe *(*Decl?)) -> bool {
-        var v = self.dyn()->tu.as_value(t)
+        var v: *Type? = self.dyn()->tu.as_value(t)
         if v == &null {
             return false
         }
@@ -1931,9 +1934,10 @@ pub class <T: type> LiteralTyping {
 
         if en != &null && !unwrap!(en)->is_adt {
             // A plain enum prints its discriminant until the synthesized repr exists.
-            var under: unsafe *Type = &null
-            if en->underlying != &null && en->underlying->canonical != &null {
-                under = canon_unqual(en->underlying->canonical)
+            var under: *Type? = null
+            var en_u:  *Type? = en->underlying
+            if en_u != &null && unwrap!(en_u)->canonical != &null {
+                under = canon_unqual(unwrap!(en_u)->canonical)
             }
 
             if under == &null {
@@ -1953,10 +1957,10 @@ pub class <T: type> LiteralTyping {
     /// members and extensions alike, in that order of preference. Through
     /// ExprTyper's MemberLookup, whose extension index is built once at
     /// construction.
-    priv fn _string_conv(self, v: unsafe *Type, repr: unsafe *(*Decl?), conv: unsafe *(*Decl?)) {
-        var s = self.dyn()->tu.string_type()
+    priv fn _string_conv(self, v: *Type, repr: unsafe *(*Decl?), conv: unsafe *(*Decl?)) {
+        var s: *Type? = self.dyn()->tu.string_type()
         // A bounds-checked parameter's members are its bounds' requirements.
-        var scopes: [unsafe *Type]
+        var scopes: [*Type]
         if self.dyn()->tu.checked_head(v) != &null {
             scopes = Substitution(self.dyn()->sc).bound_ifaces(v)
         } else {
@@ -2010,12 +2014,12 @@ pub class <T: type> LiteralTyping {
         }
     }
 
-    priv fn _returns(self, f: *FunctionDecl, t: unsafe *Type) -> bool {
-        if f->return_type == &null || f->return_type->canonical == &null {
+    priv fn _returns(self, f: *FunctionDecl, t: *Type?) -> bool {
+        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return false
         }
 
-        return canon_unqual(f->return_type->canonical) == canon_unqual(t)
+        return canon_unqual(unwrap!(f->return_type)->canonical) == canon_unqual(t)
     }
 
     /// A lang record's method by NAME, spelled into that record's own TU.
@@ -2366,8 +2370,8 @@ pub class <T: type> LiteralTyping {
     /// copying one is not an initialization C++ has. A variable's
     /// initializer and an aggregate initializer's field value both land
     /// here; true when `value` was rejected.
-    fn reject_array_copy(self, value: *Expr, t: unsafe *Type) -> bool {
-        var unsafe *c = canon_unqual(t)
+    fn reject_array_copy(self, value: *Expr, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
         if c == &null || !isa<FixedArrayType>(c) {
             return false
         }
@@ -2386,21 +2390,21 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    fn type_set_literal(self, n: *SetLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
+    fn type_set_literal(self, n: *SetLiteralExpr, expected: *Type?) -> *Type? {
         // `{}` parses as a set; against a map target it is the empty map.
-        var target = self.dyn()->tu.strip_nullable(expected)
+        var target: *Type? = self.dyn()->tu.strip_nullable(expected)
         if n->elements.size() == 0 && target != &null && self.dyn()->tu.is_map_like(target) {
             return canon_unqual(target)
         }
 
-        var elem_expected = self.dyn()->tu.container_elem(
+        var elem_expected: *Type? = self.dyn()->tu.container_elem(
             self.dyn()->tu.strip_nullable(expected),
         )
 
-        var elem: unsafe *Type = elem_expected
-        var hole: *Expr?       = null
+        var elem: *Type? = elem_expected
+        var hole: *Expr? = null
         for var i: usize = 0; i < n->elements.size(); ++i {
-            var t = self.dyn()->type_of(n->elements[i], elem_expected)
+            var t: *Type? = self.dyn()->type_of(n->elements[i], elem_expected)
             if t == &null {
                 if hole == &null {
                     hole = n->elements[i]
@@ -2414,7 +2418,7 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            var j = self.dyn()->conv.join(elem, t)
+            var j: *Type? = self.dyn()->conv.join(elem, t)
             if j == &null {
                 self.dyn()->fail(
                     n->elements[i],
@@ -2426,7 +2430,7 @@ pub class <T: type> LiteralTyping {
                 return &null
             }
 
-            elem = j
+            elem = unwrap!(j)
         }
 
         if hole != &null {
@@ -2461,22 +2465,22 @@ pub class <T: type> LiteralTyping {
         return st
     }
 
-    fn type_map_literal(self, n: *MapLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
-        var ek: unsafe *Type = &null
-        var ev: unsafe *Type = &null
+    fn type_map_literal(self, n: *MapLiteralExpr, expected: *Type?) -> *Type? {
+        var ek: *Type? = null
+        var ev: *Type? = null
         self.dyn()->tu.map_key_value(
             self.dyn()->tu.strip_nullable(expected),
             unsafe &ek,
             unsafe &ev,
         )
 
-        var k:    unsafe *Type = ek
-        var v:    unsafe *Type = ev
-        var hole: *Expr?       = null
+        var k:    *Type? = ek
+        var v:    *Type? = ev
+        var hole: *Expr? = null
         for var i: usize = 0; i < n->entries.size(); ++i {
-            var unsafe *en = n->entries.get(i)
-            var        kt  = self.dyn()->type_of(en->key, ek)
-            var        vt  = self.dyn()->type_of(en->value, ev)
+            var unsafe *en        = n->entries.get(i)
+            var        kt: *Type? = self.dyn()->type_of(en->key, ek)
+            var        vt: *Type? = self.dyn()->type_of(en->value, ev)
             if kt == &null && hole == &null {
                 hole = en->key
             }
@@ -2546,7 +2550,7 @@ pub class <T: type> LiteralTyping {
         // ListLiteralLowering builds the entries as `(K, V)` tuples: mint the
         // Tuple2 instance here, while instances are still being registered.
         if n->entries.size() > 0 {
-            var kv: [unsafe *Type]
+            var kv: [*Type]
             kv.push(k)
             kv.push(v)
             self.dyn()->tu.tuple_of(unsafe &kv)
@@ -2580,8 +2584,8 @@ pub class <T: type> LiteralTyping {
         self.dyn()->poison_only(n)
     }
 
-    fn type_tuple_literal(self, n: *TupleLiteralExpr, expected: unsafe *Type) -> unsafe *Type {
-        var ex = canon_unqual(self.dyn()->tu.strip_nullable(expected))
+    fn type_tuple_literal(self, n: *TupleLiteralExpr, expected: *Type?) -> *Type? {
+        var ex: *Type? = canon_unqual(self.dyn()->tu.strip_nullable(expected))
         // An expected tuple of the same arity types each element; any other
         // expectation is left for the conversion check at the use.
         var have_expected = ex != &null
@@ -2595,8 +2599,8 @@ pub class <T: type> LiteralTyping {
         // `(*const K, *V)`), and TupleLowering builds it as one.
         var converted = have_expected
         for var i: usize = 0; i < n->elements.size(); ++i {
-            var e_exp: unsafe *Type = if (have_expected) => (ex_elems[i]) else => &null
-            var t                   = self.dyn()->type_of(n->elements[i], e_exp)
+            var e_exp: *Type? = if (have_expected) => (ex_elems[i]) else => &null
+            var t:     *Type? = self.dyn()->type_of(n->elements[i], e_exp)
             if t == &null {
                 if hole == &null {
                     hole = n->elements[i]
@@ -2613,7 +2617,7 @@ pub class <T: type> LiteralTyping {
             // conversion the lattice decides over the parameters (`*K` to
             // `*const K`) retypes the literal.
             if converted
-                && e_exp->is_dependent()
+                && unwrap!(e_exp)->is_dependent()
                 && self.dyn()->conv.implicit(n->elements[i]->type_, e_exp) == ImplicitRank::None {
                 converted = false
             }
@@ -2623,8 +2627,10 @@ pub class <T: type> LiteralTyping {
             // not of a reference type that no `(A, T)` target accepts, and a
             // field read through `const self` is a tuple of K, not of
             // `const K`: `Tuple2<const K, const V>` converts to no `(K, V)`.
-            var ec = canon_unqual(t)
-            if ec != &null && (isa<CXXLValueRefType>(ec) || isa<CXXRValueRefType>(ec)) {
+            var ec: *Type? = canon_unqual(t)
+            if ec != &null
+                && (isa_and_present<CXXLValueRefType>(ec)
+                    || isa_and_present<CXXRValueRefType>(ec)) {
                 ec = canon_unqual(self.dyn()->tu.as_value(ec))
             }
 
@@ -2644,7 +2650,7 @@ pub class <T: type> LiteralTyping {
             return ex
         }
 
-        var t = self.dyn()->tu.tuple_of(&elems)
+        var t: *Type? = self.dyn()->tu.tuple_of(&elems)
         if t == &null {
             self.dyn()->missing_lang_item(n, tuple_record_name(elems.size()))
             return &null

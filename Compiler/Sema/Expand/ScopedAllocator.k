@@ -195,7 +195,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// The allocator type the attribute names: its one positional argument,
     /// read as a type. Null when the arguments are anything else (none,
     /// several, a keyword argument, an expression that is no type).
-    pub static fn allocator_type(sc: *SemaContext, e: unsafe *AnnotationEntry) -> unsafe *Type {
+    pub static fn allocator_type(sc: *SemaContext, e: unsafe *AnnotationEntry) -> *Type? {
         if e->args.size() != 1 {
             return &null
         }
@@ -270,7 +270,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
                 continue
             }
 
-            var unsafe *ct = dyn_cast<ChainType>(f->type_)
+            var *ct? = dyn_cast_if_present<ChainType>(f->type_)
             if ct == &null || ct->segments.size() != 1 {
                 continue
             }
@@ -532,7 +532,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// `var <fresh> = AllocatorScope<A>()` for attribute `e`; null when its
     /// arguments are not one type.
     priv fn _guard(self, e: unsafe *AnnotationEntry) -> *Stmt? {
-        var unsafe *a = ScopedAllocatorExpand::allocator_type(self.sc, e)
+        var *a? = ScopedAllocatorExpand::allocator_type(self.sc, e)
 
         if a == &null {
             return &null
@@ -663,7 +663,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var unsafe *ga = self.sc->ctx->alloc_array<ChainType::GenericArg>(1)
         ga[0].name       = &null
         ga[0].name_range = SourceRange::invalid()
-        ga[0].ty         = ScopedAllocatorExpand::allocator_type(self.sc, e)
+        ga[0].ty         = unwrap!(ScopedAllocatorExpand::allocator_type(self.sc, e))
 
         var unsafe *seg = self.sc->ctx->alloc_array<ChainType::ChainSegment>(1)
         seg[0].name          = head
@@ -673,7 +673,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         seg[0].sep           = ChainType::SegmentSeparator::None
         seg[0].seg_kind      = ChainType::SegmentKind::GenericApp
         seg[0].generic_args.from_raw(ga, 1)
-        var unsafe *ct = ChainType::create(self.sc->ctx, spot)
+        var *ct = ChainType::create(self.sc->ctx, spot)
         ct->segments.from_raw(seg, 1)
 
         var *f = FieldDecl::create(
@@ -681,7 +681,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             at,
             self._synth.ident(at, name),
             StorageClass::Var,
-            unsafe (ct as unsafe *Type),
+            ct,
             0,
         )
 

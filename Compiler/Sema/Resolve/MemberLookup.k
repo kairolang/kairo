@@ -84,12 +84,14 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     canon_quals,
     canon_unqual,
+    type_word,
 }
 import AST::Node::Casting::{
     cast,
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Types::{
@@ -154,16 +156,16 @@ pub fn extension_file_visible(sc:   *SemaContext?,
         return true
     }
 
-    if e == &null || e->target == &null || e->target->canonical == &null {
+    if e == &null || e->target == &null || unwrap!(e->target)->canonical == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(e->target->canonical)
-    if !isa<RecordType>(c) {
+    var *c? = canon_unqual(unwrap!(e->target)->canonical)
+    if !isa_and_present<RecordType>(c) {
         return false
     }
 
-    var *rd? = cast<RecordType>(c)->decl
+    var *rd? = cast<RecordType>(unwrap!(c))->decl
     if rd != &null && decl_is_instance(rd) && decl_instantiated_from(rd) != &null {
         rd = decl_instantiated_from(rd)
     }
@@ -180,8 +182,8 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
         return ""
     }
 
-    var unsafe *ct  = dyn_cast<ChainType>(e->target)
-    var        *ec? = NameLookup::ctx_of(unsafe (e as *Decl))
+    var *ct? = dyn_cast_if_present<ChainType>(e->target)
+    var *ec? = NameLookup::ctx_of(unsafe (e as *Decl))
     if ct == &null || ec == &null || ct->segments.size() == 0 {
         return ""
     }
@@ -305,7 +307,7 @@ pub class MemberLookup {
                 return
             }
 
-            if e->target->canonical == &null { // errored, or a TU whose T has not run.
+            if unwrap!(e->target)->canonical == &null { // errored, or a TU whose T has not run.
                 if self.sc != &null && !self.sc->sees_extension_file(fid) {
                     self._hidden_unresolved.push(e)
                 }
@@ -313,16 +315,16 @@ pub class MemberLookup {
                 return
             }
 
-            var unsafe *c = canon_unqual(e->target->canonical)
+            var *c? = canon_unqual(unwrap!(e->target)->canonical)
             // The filter is here, once, so every reader of the index (member
             // and operator lookup, conformance, Substitution's associated
             // types) follows the same visibility rule.
             var seen = self.sc == &null || extension_visible(self.sc, e, fid)
-            if isa<RecordType>(c) {
+            if isa_and_present<RecordType>(c) {
                 // Keyed by DECL: `extend <T> Vec<T>` contributes to every
                 // Vec<X> at name level. RecordType::decl for a dependent
                 // target is the primary (#12), which is the key we want.
-                var *key_decl? = cast<RecordType>(c)->decl
+                var *key_decl? = cast<RecordType>(unwrap!(c))->decl
                 var key = (if (key_decl != null) => (unwrap!(key_decl) as usize) else => (0 as usize)) as u64
                 if seen {
                     var list: *[*Declarations::ExtensionDecl] = &self._ext_by_decl[key]
@@ -371,10 +373,10 @@ pub class MemberLookup {
     /// and types are both 8-aligned): `extend <T> [T]?` then reaches every
     /// `[X]?` at name level, as `extend <T> [T]` reaches every `[X]` through
     /// _ext_by_decl, and which instance runs is overload resolution's.
-    priv static fn _type_key(c: unsafe *Type) -> u64 {
+    priv static fn _type_key(c: *Type?) -> u64 {
         if c != &null && isa<NullableType>(c) && cast<NullableType>(c)->inner != &null {
-            var unsafe *inner = cast<NullableType>(c)->inner
-            var unsafe *ic = canon_unqual(
+            var *inner = cast<NullableType>(c)->inner
+            var *ic? = canon_unqual(
                 if (inner->canonical != &null) => (inner->canonical) else => inner,
             )
 
@@ -388,12 +390,12 @@ pub class MemberLookup {
             }
         }
 
-        return c as usize as u64
+        return type_word(c) as u64
     }
 
     /// The `extend` blocks of non-record canonical `c` this TU sees (the
     /// language server lists a primitive's statics from them), or null.
-    pub fn extensions_of_type(self, c: unsafe *Type) -> unsafe *[*Declarations::ExtensionDecl] {
+    pub fn extensions_of_type(self, c: *Type?) -> unsafe *[*Declarations::ExtensionDecl] {
         self.index_extensions()
         var it = self._ext_by_type.find(MemberLookup::_type_key(c))
         if it == self._ext_by_type.end() {
@@ -405,9 +407,9 @@ pub class MemberLookup {
 
     /// An extension of `c` this TU does not see that declares `name`, or
     /// null: the lookup's miss is then "import it", not "no such member".
-    fn hidden_extension(self, c_in: unsafe *Type, name: DeclName) -> *Declarations::ExtensionDecl? {
+    fn hidden_extension(self, c_in: *Type, name: DeclName) -> *Declarations::ExtensionDecl? {
         self.index_extensions()
-        var unsafe *c = canon_unqual(c_in)
+        var *c? = canon_unqual(c_in)
         if c == &null {
             return &null
         }
@@ -465,7 +467,7 @@ pub class MemberLookup {
     /// for `c`, appended to `out`: what ConformanceChecking matches a
     /// requirement against when lookup (which skips that extension) found
     /// no witness, so the miss says "import it" rather than "no member".
-    fn hidden_extension_members(self, c: unsafe *Type, name: DeclName, out: unsafe *[*Decl]) {
+    fn hidden_extension_members(self, c: *Type, name: DeclName, out: unsafe *[*Decl]) {
         var *e? = self.hidden_extension(c, name)
         if e == &null || out == &null {
             return
@@ -493,8 +495,8 @@ pub class MemberLookup {
     /// true if anything was found. A const vector has vector's
     /// members; which of them may be called on a const object is decided
     /// where the call is typed, by the receiver's conversion.
-    pub fn lookup(self, c_in: unsafe *Type, name: DeclName, out: unsafe *[*Decl]) -> bool {
-        var unsafe *c = canon_unqual(c_in)
+    pub fn lookup(self, c_in: *Type?, name: DeclName, out: unsafe *[*Decl]) -> bool {
+        var *c? = canon_unqual(c_in)
         if c == &null {
             return false
         }
@@ -661,7 +663,7 @@ pub class MemberLookup {
                          const spelling: string,
                          out:            unsafe *[*Decl],
                          seen:           unsafe *llvm::DenseSet<u64>,
-                         of:             unsafe *Type = &null) {
+                         of:             *Type? = null) {
         if d == &null {
             return
         }
@@ -952,7 +954,7 @@ pub class MemberLookup {
     ///
     /// Appends only scopes not already in `out`, so callers accumulate over
     /// every operand / argument into one list.
-    fn associated_scopes(self, t: unsafe *Type, out: unsafe *[*DeclContext]) {
+    fn associated_scopes(self, t: *Type, out: unsafe *[*DeclContext]) {
         // Deduped through a set seeded with what `out` already holds: a
         // type in `std` brings every reopening of the namespace (hundreds,
         // one ModuleDecl per header), and the linear _has_dc made each call
@@ -966,15 +968,15 @@ pub class MemberLookup {
     }
 
     priv fn _associated_scopes(self,
-                               t:    unsafe *Type,
+                               t:    *Type,
                                out:  unsafe *[*DeclContext],
                                seen: unsafe *llvm::DenseSet<u64>) {
-        var unsafe *c = self._peel(t)
+        var *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
             return
         }
 
-        var unsafe *rt = cast<RecordType>(c)
+        var *rt = cast<RecordType>(c)
         self._enclosing_modules(rt->decl, &*out, seen)
         for var i: usize = 0; i < rt->args.size(); ++i {
             self._associated_scopes(rt->args[i], out, seen)
@@ -987,8 +989,8 @@ pub class MemberLookup {
     /// wherever the type is used. An operator is the one thing a file declares
     /// FOR its types, and without this a free `op *` beside a file-scope type
     /// is unreachable from every file, its own included.
-    fn declaring_scope(self, t: unsafe *Type, out: unsafe *[*DeclContext]) {
-        var unsafe *c = self._peel(t)
+    fn declaring_scope(self, t: *Type, out: unsafe *[*DeclContext]) {
+        var *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
             return
         }
@@ -1052,8 +1054,8 @@ pub class MemberLookup {
     /// (cxx_lref(qualified(CONST, T))) peels to T in one call. Separate
     /// from _peel because the member step must NOT peel pointers or
     /// nullables, which belong to the separator (`.` vs `->`, `?.`).
-    fn peel_ref(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = t
+    fn peel_ref(self, t: *Type?) -> *Type? {
+        var *c? = t
         while c != &null {
             if isa<CXXLValueRefType>(c) {
                 c = cast<CXXLValueRefType>(c)->referee
@@ -1078,8 +1080,8 @@ pub class MemberLookup {
 
     /// The cv of the object an expression of type `t` names: `t`'s own,
     /// read through a C++ reference (`const T&` names a const object).
-    fn object_quals(self, t: unsafe *Type) -> u8 {
-        var unsafe *c = t
+    fn object_quals(self, t: *Type?) -> u8 {
+        var *c? = t
         while c != &null {
             if isa<CXXLValueRefType>(c) {
                 c = cast<CXXLValueRefType>(c)->referee
@@ -1097,8 +1099,8 @@ pub class MemberLookup {
         return canon_quals(c)
     }
 
-    priv fn _peel(self, t: unsafe *Type) -> unsafe *Type {
-        var unsafe *c = t
+    priv fn _peel(self, t: *Type) -> *Type {
+        var *c = t
         while c != &null {
             if isa<PointerType>(c) {
                 c = cast<PointerType>(c)->pointee
@@ -1110,9 +1112,9 @@ pub class MemberLookup {
                 continue
             }
 
-            var unsafe *r = self.peel_ref(c)
+            var *r? = self.peel_ref(c)
             if r != c {
-                c = r
+                c = unwrap!(r)
                 continue
             }
 
@@ -1211,7 +1213,9 @@ pub class MemberLookup {
             if e != &null
                 && e->base != &null
                 && e->base->canonical != &null
-                && isa<GenericParamType>(canon_unqual(e->base->canonical)) {
+                && isa_and_present<GenericParamType>(
+                    canon_unqual(e->base->canonical),
+                ) {
                 return true
             }
         }
@@ -1225,12 +1229,12 @@ pub class MemberLookup {
                        const spelling: string,
                        out:            unsafe *[*Decl],
                        seen:           unsafe *llvm::DenseSet<u64>,
-                       of:             unsafe *Type = &null) {
+                       of:             *Type? = null) {
         if e == &null || e->base == &null {
             return
         }
 
-        var unsafe *c = canon_unqual(e->base->canonical)
+        var *c? = canon_unqual(e->base->canonical)
         if c == &null { // dependent base: M2's problem.
             return
         }
@@ -1244,7 +1248,7 @@ pub class MemberLookup {
             // else that is no record ConformanceChecking diagnoses.
             var pbs = TypeUtil(self.sc).param_edge_bases(of, e)
             for var i: usize = 0; i < pbs.size(); ++i {
-                var unsafe *bt = canon_unqual(pbs[i])
+                var *bt? = canon_unqual(pbs[i])
                 if bt == &null || !isa<RecordType>(bt) {
                     continue
                 }

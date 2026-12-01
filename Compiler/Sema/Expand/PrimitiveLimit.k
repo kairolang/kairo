@@ -206,7 +206,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return
         }
 
-        var unsafe *ct = cast<ChainType>(a->ty)
+        var *ct = cast<ChainType>(a->ty)
         if ct->segments.size() != 2 {
             return
         }
@@ -280,9 +280,9 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return self._float(range, b, k)
         }
 
-        var        width          = builtin_info(b)->bits
-        var        storage: usize = 0
-        var unsafe *bt            = self.sc->builtin(b)
+        var width          = builtin_info(b)->bits
+        var storage: usize = 0
+        var *bt?           = self.sc->builtin(b)
         if bt != &null {
             storage = bt->size_bits
             if b == BuiltinKind::USize || b == BuiltinKind::ISize {

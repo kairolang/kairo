@@ -81,12 +81,12 @@ pub fn niche_word_values(b: BuiltinKind) -> u64 {
 }
 
 /// The builtin kind `t` canonicalizes to, when it is an integer.
-pub fn niche_int_kind(t: unsafe *Type, out: *BuiltinKind) -> bool {
+pub fn niche_int_kind(t: *Type?, out: *BuiltinKind) -> bool {
     if t == &null || t->canonical == &null {
         return false
     }
 
-    var unsafe *c = canon_unqual(t->canonical)
+    var *c? = canon_unqual(t->canonical)
     if c == &null || !isa<BuiltinType>(c) {
         return false
     }
@@ -103,7 +103,7 @@ pub fn niche_int_kind(t: unsafe *Type, out: *BuiltinKind) -> bool {
 /// A plain enum's underlying word: its `derives` type, else u32.
 pub fn enum_niche_kind(en: *EnumDecl) -> BuiltinKind {
     var b = BuiltinKind::U32
-    if en->underlying != &null && !en->underlying->is_poisoned() {
+    if en->underlying != &null && !unwrap!(en->underlying)->is_poisoned() {
         var k = BuiltinKind::U32
         if niche_int_kind(en->underlying, &k) {
             b = k
@@ -160,9 +160,9 @@ pub fn enum_niche_count(en: *EnumDecl) -> u64 {
 /// may override), and TypeExport's stand-in reads it before that pass has
 /// run, so the two cannot drift.
 pub fn adt_declared_tag_kind(en: *EnumDecl) -> BuiltinKind {
-    var unsafe *u = en->underlying
+    var *u? = en->underlying
     if u != &null && !u->is_poisoned() && u->canonical != &null {
-        var unsafe *c = canon_unqual(u->canonical)
+        var *c? = canon_unqual(u->canonical)
         if c != &null
             && isa<BuiltinType>(c)
             && builtin_info(cast<BuiltinType>(c)->builtin)->is_integer() {
@@ -184,12 +184,12 @@ pub fn adt_tag_kind(en: *EnumDecl?) -> BuiltinKind {
         return b
     }
 
-    var unsafe *tt = unwrap!(en->adt_tag_field)->type_
+    var *tt? = unwrap!(en->adt_tag_field)->type_
     if tt == &null || tt->canonical == &null {
         return b
     }
 
-    var unsafe *c = canon_unqual(tt->canonical)
+    var *c? = canon_unqual(tt->canonical)
     if c == &null || !isa<RecordType>(c) {
         return b
     }

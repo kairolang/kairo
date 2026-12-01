@@ -81,6 +81,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     ClassDecl,
@@ -289,7 +290,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            var unsafe *rt = dyn_cast<RecordType>(
+            var *rt? = dyn_cast_if_present<RecordType>(
                 canon_unqual(e->base->canonical),
             )
 
@@ -325,11 +326,11 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// Some argument of the base instance `rt` is `root` itself or a type
     /// parameter: the shape a dyn method can cast `self` down to.
-    priv fn _crtp_args(self, root: *ClassDecl, rt: unsafe *RecordType) -> bool {
+    priv fn _crtp_args(self, root: *ClassDecl, rt: *RecordType) -> bool {
         var *want? = NameLookup::representative(unsafe (root as *Decl))
 
         for var i: usize = 0; i < rt->args.size(); ++i {
-            var unsafe *a = canon_unqual(rt->args[i])
+            var *a? = canon_unqual(rt->args[i])
             if a == &null {
                 continue
             }
@@ -338,7 +339,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 return true
             }
 
-            var unsafe *ar = dyn_cast<RecordType>(a)
+            var *ar? = dyn_cast<RecordType>(a)
             if ar != &null && NameLookup::representative(decl_pattern(ar->decl)) == want {
                 return true
             }
@@ -361,14 +362,14 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            var unsafe *rt = canon_unqual(m->return_type->canonical)
-            var unsafe *nt = dyn_cast<NullableType>(rt)
+            var *rt? = canon_unqual(unwrap!(m->return_type)->canonical)
+            var *nt? = dyn_cast_if_present<NullableType>(rt)
             if nt != &null {
                 rt = canon_unqual(nt->inner)
             }
 
-            var unsafe *pt = dyn_cast<PointerType>(rt)
-            if pt == &null || (!isa<GenericParamType>(canon_unqual(pt->pointee))) {
+            var *pt? = dyn_cast_if_present<PointerType>(rt)
+            if pt == &null || (!isa_and_present<GenericParamType>(canon_unqual(pt->pointee))) {
                 continue
             }
 
@@ -508,11 +509,11 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         for var i: usize = 1; i < m->params.size(); ++i {
             var *mp = m->params[i]
             var *bp = pick->params[i]
-            if (!self._cxx_same(mp->type_->canonical, bp->type_->canonical))
+            if (!self._cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical))
                 || mp->mode != bp->mode {
                 w.second(
-                    mp->type_->range,
-                    f"'{self._tu.str(bp->type_->canonical)}' in the base",
+                    unwrap!(mp->type_)->range,
+                    f"'{self._tu.str(unwrap!(bp->type_)->canonical)}' in the base",
                 )
             }
         }
@@ -529,14 +530,14 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             for var i: usize = 1; i < m->params.size(); ++i {
                 var *mp = m->params[i]
                 var *bp = pick->params[i]
-                if self._cxx_same(mp->type_->canonical, bp->type_->canonical) {
+                if self._cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical) {
                     continue
                 }
 
-                var core = self._core_spelling(mp->type_)
+                var core = self._core_spelling(unwrap!(mp->type_))
                 w.fix(
-                    mp->type_->range,
-                    self._spell_like(bp->type_->canonical, core),
+                    unwrap!(mp->type_)->range,
+                    self._spell_like(unwrap!(bp->type_)->canonical, core),
                     "take the base hook's parameter type",
                 )
             }
@@ -572,7 +573,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
 
             if pa->mode != pb->mode
-                || (!self._cxx_same(pa->type_->canonical, pb->type_->canonical)) {
+                || (!self._cxx_same(unwrap!(pa->type_)->canonical, unwrap!(pb->type_)->canonical)) {
                 return false
             }
         }
@@ -586,7 +587,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             var *pa = a->params[i]
             var *pb = b->params[i]
             if pa->mode != pb->mode
-                || (!self._cxx_same(pa->type_->canonical, pb->type_->canonical)) {
+                || (!self._cxx_same(unwrap!(pa->type_)->canonical, unwrap!(pb->type_)->canonical)) {
                 return false
             }
         }
@@ -600,18 +601,18 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// level with the pointees' qualifiers. A parameter's own top-level
     /// `const` is no part of a C++ signature. `*T?` is a Null in C++,
     /// never a `T*`: it stays apart (RedeclMerge::_cxx_same, the same rule).
-    priv fn _cxx_same(self, a_in: unsafe *Type, b_in: unsafe *Type) -> bool {
-        var unsafe *a = canon_unqual(a_in)
-        var unsafe *b = canon_unqual(b_in)
-        var        n  = 0u32
+    priv fn _cxx_same(self, a_in: *Type?, b_in: *Type?) -> bool {
+        var *a? = canon_unqual(a_in)
+        var *b? = canon_unqual(b_in)
+        var n   = 0u32
         while a != &null && b != &null && n < 16 {
             n = n + 1
             if a == b {
                 return true
             }
 
-            var unsafe *pa = dyn_cast<PointerType>(a)
-            var unsafe *pb = dyn_cast<PointerType>(b)
+            var *pa? = dyn_cast<PointerType>(a)
+            var *pb? = dyn_cast<PointerType>(b)
             if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
                 return false
             }
@@ -633,8 +634,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     priv fn _qual_only(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
         var differs = false
         for var i: usize = 1; i < a->params.size(); ++i {
-            var unsafe *ta = a->params[i]->type_->canonical
-            var unsafe *tb = b->params[i]->type_->canonical
+            var *ta? = unwrap!(a->params[i]->type_)->canonical
+            var *tb? = unwrap!(b->params[i]->type_)->canonical
             if self._cxx_same(ta, tb) {
                 continue
             }
@@ -644,10 +645,10 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
 
             differs = true
-            var        da: u32 = 0
-            var        db: u32 = 0
-            var unsafe *ca     = self._core(ta, &da)
-            var unsafe *cb     = self._core(tb, &db)
+            var da:  u32 = 0
+            var db:  u32 = 0
+            var *ca?     = self._core(ta, &da)
+            var *cb?     = self._core(tb, &db)
             if ca == &null || ca != cb || da != db || da == 0 {
                 return false
             }
@@ -658,18 +659,18 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
     /// `t` with pointers, nullables and cv stripped; `depth` counts the
     /// pointers.
-    priv fn _core(self, t: unsafe *Type, depth: *u32) -> unsafe *Type {
-        var unsafe *u = canon_unqual(t)
-        var        n  = 0u32
+    priv fn _core(self, t: *Type?, depth: *u32) -> *Type? {
+        var *u? = canon_unqual(t)
+        var n   = 0u32
         while u != &null && n < 16 {
             n = n + 1
-            var unsafe *nt = dyn_cast<NullableType>(u)
+            var *nt? = dyn_cast<NullableType>(u)
             if nt != &null {
                 u = canon_unqual(nt->inner)
                 continue
             }
 
-            var unsafe *pt = dyn_cast<PointerType>(u)
+            var *pt? = dyn_cast<PointerType>(u)
             if pt != &null {
                 (*depth) = (*depth) + 1
                 u        = canon_unqual(pt->pointee)
@@ -685,18 +686,18 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// The spelling of the innermost written type of `written` (`MatchCase`
     /// in `*MatchCase?`): the name as the derived file spells it, which the
     /// base's spelling (`Statements::MatchCase`) may not resolve to here.
-    priv fn _core_spelling(self, written: unsafe *Type) -> string {
-        var unsafe *w = written
-        var        n  = 0u32
+    priv fn _core_spelling(self, written: *Type) -> string {
+        var *w = written
+        var n  = 0u32
         while w != &null && n < 16 {
             n = n + 1
-            var unsafe *nt = dyn_cast<NullableType>(w)
+            var *nt? = dyn_cast<NullableType>(w)
             if nt != &null && nt->inner != &null {
                 w = nt->inner
                 continue
             }
 
-            var unsafe *pt = dyn_cast<PointerType>(w)
+            var *pt? = dyn_cast<PointerType>(w)
             if pt != &null && pt->pointee != &null {
                 w = pt->pointee
                 continue
@@ -725,14 +726,14 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     /// The canonical `t` spelled around `core` (its innermost record).
-    priv fn _spell_like(self, t: unsafe *Type, const core: string) -> string {
-        var unsafe *u  = canon_unqual(t)
-        var unsafe *nt = dyn_cast<NullableType>(u)
+    priv fn _spell_like(self, t: *Type?, const core: string) -> string {
+        var *u?  = canon_unqual(t)
+        var *nt? = dyn_cast_if_present<NullableType>(u)
         if nt != &null {
             return self._spell_like(nt->inner, core) + "?"
         }
 
-        var unsafe *pt = dyn_cast<PointerType>(u)
+        var *pt? = dyn_cast_if_present<PointerType>(u)
         if pt != &null {
             var pre = if (pt->is_unsafe) => ("unsafe *") else => "*"
             if canon_has_const(pt->pointee) {
@@ -740,7 +741,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
 
             var inner = self._spell_like(canon_unqual(pt->pointee), core)
-            if isa<NullableType>(canon_unqual(pt->pointee)) {
+            if isa_and_present<NullableType>(canon_unqual(pt->pointee)) {
                 return pre + "(" + inner + ")"
             }
 
@@ -756,19 +757,19 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         var *p = f->params[0]
         return p != &null
             && p->type_ != &null
-            && p->type_->canonical != &null
-            && canon_has_const(p->type_->canonical)
+            && unwrap!(p->type_)->canonical != &null
+            && canon_has_const(unwrap!(p->type_)->canonical)
     }
 
     /// Some parameter type of `f` is unresolved or names a type parameter.
     priv fn _dependent_sig(self, f: *FunctionDecl) -> bool {
         for var i: usize = 1; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->type_ == &null || p->type_->canonical == &null || p->is_pack {
+            if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null || p->is_pack {
                 return true
             }
 
-            if p->type_->canonical->is_dependent() {
+            if unwrap!(unwrap!(p->type_)->canonical)->is_dependent() {
                 return true
             }
         }
