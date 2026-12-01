@@ -784,7 +784,7 @@ pub class <T: type> TypeParse {
                 break
             }
 
-            var *elem? = self.parse_type(false, true)
+            var elem: *Type? = self.parse_type(false, true)
             if elem == &null || is_recovery(elem) {
                 // no stop_at_newline we're mid-tuple, newlines are legal
                 if self._sync_type_progress(SyncCtx::Comma) {
@@ -794,7 +794,7 @@ pub class <T: type> TypeParse {
                 continue
             }
 
-            vals.push_back(elem)
+            vals.push_back(unwrap!(elem))
         }
 
         var full_range = start_range | self.dyn()->prev().range
@@ -1739,7 +1739,7 @@ pub class <T: type> TypeParse {
 
             var ty: *Type? = self.parse_type()
             if ty != &null && !is_recovery(ty) {
-                out->push_back(ty)
+                out->push_back(unwrap!(ty))
                 if self.dyn()->check(TokenKind::OpComma) {
                     self.dyn()->advance(T::SkipNL::After)
                     continue
@@ -1880,7 +1880,7 @@ pub class <T: type> TypeParse {
                 self.dyn()->_consume_mode()
             }
 
-            var *param_ty? = self.parse_type(false, true)
+            var param_ty: *Type? = self.parse_type(false, true)
             if param_ty == &null || is_recovery(param_ty) {
                 if self._sync_type_progress(SyncCtx::Paren) {
                     return
@@ -1889,7 +1889,7 @@ pub class <T: type> TypeParse {
                 continue
             }
 
-            out->push_back(param_ty)
+            out->push_back(unwrap!(param_ty))
             modes->push_back(m)
 
             if self.dyn()->check(TokenKind::OpComma) {
@@ -2261,8 +2261,8 @@ pub class <T: type> TypeParse {
             // parse_type via the gen_arg fall-through, so this only catches
             // identifier-led value exprs. a clean name parse emits no
             // diagnostics, so the rollback is side-effect free.
-            var saved = self.dyn()->tentative_begin()
-            var *ty?  = self.parse_type(false, true, true)
+            var saved        = self.dyn()->tentative_begin()
+            var ty:   *Type? = self.parse_type(false, true, true)
             if ty == &null {
                 self.dyn()->diag->report(
                     DiagID::S049E,

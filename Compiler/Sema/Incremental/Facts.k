@@ -586,7 +586,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     pub var  ctx:  *ASTContext
     pub var  psym: *PreprocessorSymbolTable?
     priv var _tu:  TypeUtil
-    priv var _out: unsafe *FileFacts         = &null
+    priv var _out: *FileFacts?               = null
     priv var _ids: llvm::DenseMap<u64, u32>
     priv var _idv: [string]
     /// DeclIds of the records the type strings of the entry being built
@@ -603,7 +603,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         self._tu  = TypeUtil(sc)
     }
 
-    pub fn run(self, out: unsafe *FileFacts) {
+    pub fn run(self, out: *FileFacts?) {
         var *tu? = self.sc->tu
         if tu == &null || out == &null {
             return
@@ -803,7 +803,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         s += "]}"
-        self._out->scopes.push(s)
+        unwrap!(self._out)->scopes.push(s)
         var pn = ""
         for var i: usize = 0; i < names.size(); ++i {
             if i > 0 {
@@ -813,7 +813,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             pn += names[i]
         }
 
-        self._out->plain_scopes.push(scope.copy() + "\t" + ext + "\t" + pn)
+        unwrap!(self._out)->plain_scopes.push(scope.copy() + "\t" + ext + "\t" + pn)
     }
 
     /// Extensions are in no table (an `extend` has no name), so they are
@@ -1129,8 +1129,8 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             prefs += last
         }
 
-        self._out->decls.push(row.copy() + "]}")
-        self._out->plain_decls.push(
+        unwrap!(self._out)->decls.push(row.copy() + "]}")
+        unwrap!(self._out)->plain_decls.push(
             id.copy() + "\t" + scope + "\t" + name + "\t" + ih + "\t" + body + "\t" + ext + "\t" + prefs,
         )
 
@@ -1155,7 +1155,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         self._rows.try_emplace(kairo::sref(k), (1 as u8))
-        self._out->rows.push(k)
+        unwrap!(self._out)->rows.push(k)
     }
 
     /// A value of a type is a read of the type's layout: its size, whether
@@ -1351,7 +1351,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
                          g:        *GlobalDisambigTable,
                          psym:     *PreprocessorSymbolTable?,
                          overlays: *llvm::DenseMap<u64, *TranslationUnit>,
-                         out:      unsafe *FileDeps) {
+                         out:      *FileDeps?) {
     if tu == &null || out == &null {
         return
     }

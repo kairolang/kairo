@@ -323,13 +323,13 @@ pub class ResolutionTrace {
         self.member_results[loc_id as u64] = r
     }
 
-    fn member_result_for(self, loc_id: u32) -> unsafe *MemberResult {
+    fn member_result_for(self, loc_id: u32) -> *MemberResult? {
         var it = self.member_results.find(loc_id as u64)
         if it == self.member_results.end() {
             return &null
         }
 
-        return unsafe &it->second
+        return &it->second
     }
 
     fn empty(self) -> bool {

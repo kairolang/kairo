@@ -1792,7 +1792,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 if ty == &null {
                     self._out_pany[at] = 1
                 } else {
-                    pset_add(unsafe &self._tu, unsafe &self._out_pty[at], ty)
+                    pset_add(&self._tu, unsafe &self._out_pty[at], ty)
                 }
             }
         }
@@ -2805,7 +2805,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var tys: [*Type]
         if known {
             for var i: usize = 0; i < set.size(); ++i {
-                pset_add(unsafe &self._tu, unsafe &tys, set[i])
+                pset_add(&self._tu, unsafe &tys, set[i])
             }
         } else {
             for var i: usize = 0; i < cm.parts.size() && i < cm.ptys.size(); ++i {
@@ -2814,7 +2814,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 }
 
                 for var k: usize = 0; k < cm.ptys[i].size(); ++k {
-                    pset_add(unsafe &self._tu, unsafe &tys, cm.ptys[i][k])
+                    pset_add(&self._tu, unsafe &tys, cm.ptys[i][k])
                 }
             }
         }
@@ -2902,8 +2902,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if !any {
-            pset_add(unsafe &self._tu, unsafe &one, c)
-            pset_add(unsafe &self._tu, unsafe &fr.types, c)
+            pset_add(&self._tu, unsafe &one, c)
+            pset_add(&self._tu, unsafe &fr.types, c)
         }
 
         if filter == &null && bind != &null {
@@ -3163,9 +3163,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
             var *t? = if (unwrap!(unwrap!(b->decl)->type_)->canonical != &null) => (unwrap!(unwrap!(b->decl)->type_)->canonical)
                             else => unwrap!(b->decl)->type_
-            var tf         = LifecycleFacts()
-            var rd: *Decl? = null
-            var unsafe *facts = self._uncopyable_facts(t, unsafe &tf, &rd)
+            var tf             = LifecycleFacts()
+            var rd:     *Decl? = null
+            var *facts?        = self._uncopyable_facts(t, &tf, &rd)
 
             if facts == &null {
                 continue
@@ -3255,9 +3255,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var *t? = if (unwrap!(vd->type_)->canonical != &null) => (unwrap!(vd->type_)->canonical)
                         else => vd->type_
-        var        tf            = LifecycleFacts()
-        var        rd:    *Decl? = null
-        var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(t, &tf, &rd)
         if facts == &null {
             return out
         }
@@ -4797,10 +4797,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var *h? = panic_home(f)
                 if f->where_lead == &null && h != &null && h->has_panic_set() {
                     known = panic_call_set(
-                        unsafe &self._tu,
+                        &self._tu,
                         f,
                         n,
-                        panic_call_receiver(unsafe &self._tu, n, f),
+                        panic_call_receiver(&self._tu, n, f),
                         unsafe &set,
                     ) == PanicKnown::Set
                 }
@@ -5258,7 +5258,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var *n?    = self._pass_call
         var *f?    = self._pass_fn
-        var *recv? = panic_call_receiver(unsafe &self._tu, n, f)
+        var *recv? = panic_call_receiver(&self._tu, n, f)
         var d      = Deduction(self.sc, &null)
         // An extension's own parameters are the receiver's arguments its
         // target names; a constructor's record is the type it builds.
@@ -5271,7 +5271,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             d.bind_from_record(n->type_)
         }
 
-        if !panic_bind_call(unsafe &self._tu, unsafe &d, f, n, recv) {
+        if !panic_bind_call(&self._tu, &d, f, n, recv) {
             return p->type_
         }
 
@@ -5574,7 +5574,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var is_tup = self._tu.is_tuple(c)
                 var tf     = lifecycle_of(self.sc)->facts_of_type(c)
                 var unsafe *facts = if (is_tup) => (unsafe &tf)
-                                    else => lifecycle_of(self.sc)->facts_of(rd)
+                                    else => unsafe (lifecycle_of(self.sc)->facts_of(rd) as unsafe *LifecycleFacts)
                 // A definite No only. An instance has facts of its own (ClassLifecycle, Instances); only a pattern reads Unknown.
                 if facts->movable == LifecycleTri::No {
                     var b = self.sc->diag->report(
@@ -5910,7 +5910,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *facts = lifecycle_of(self.sc)->facts_of(rd)
+        var *facts = lifecycle_of(self.sc)->facts_of(rd)
         if facts->copyable != LifecycleTri::No {
             return self._dropped_copy_place(e, c, rd, how)
         }
@@ -6160,8 +6160,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// tuple's are its elements' (`tf` holds them).
     priv fn _uncopyable_facts(self,
                               t:  *Type?,
-                              tf: unsafe *LifecycleFacts,
-                              rd: *(*Decl?)) -> unsafe *LifecycleFacts {
+                              tf: *LifecycleFacts,
+                              rd: *(*Decl?)) -> *LifecycleFacts? {
         var *c? = self._tu.as_value(t)
         var *r? = self._tu.record_decl(c)
         if c == &null || r == &null || c->is_dependent() {
@@ -6169,7 +6169,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         *rd = r
-        var facts: unsafe *LifecycleFacts = &null
+        var facts: *LifecycleFacts? = null
         if self._tu.is_tuple(c) {
             *tf   = lifecycle_of(self.sc)->facts_of_type(c)
             facts = tf
@@ -6193,9 +6193,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                      offer:     bool                 = true,
                      bb:        *VariableDecl? = null,
                      later:     *Expr?         = null) -> bool {
-        var tf         = LifecycleFacts()
-        var rd: *Decl? = null
-        var unsafe *facts = self._uncopyable_facts(e->type_, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(e->type_, &tf, &rd)
 
         if facts == &null {
             return false
@@ -6435,9 +6435,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var k = n->iter_kind
         var *t? = if (unwrap!(bd->type_)->canonical != &null) => (unwrap!(bd->type_)->canonical)
                         else => bd->type_
-        var        tf            = LifecycleFacts()
-        var        rd:    *Decl? = null
-        var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(t, &tf, &rd)
         if facts == &null {
             self._deprecated_copy(
                 bn->range,
@@ -6558,7 +6558,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var csym        = sym.copy() + "="
         var tf          = LifecycleFacts()
         var rd:  *Decl? = null
-        if self._uncopyable_facts(bo->lhs->type_, unsafe &tf, &rd) == &null {
+        if self._uncopyable_facts(bo->lhs->type_, &tf, &rd) == &null {
             self._deprecated_copy(
                 bo->lhs->range,
                 bo->lhs->type_,
@@ -6628,7 +6628,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var tf         = LifecycleFacts()
         var rd: *Decl? = null
-        if self._uncopyable_facts(inner, unsafe &tf, &rd) == &null {
+        if self._uncopyable_facts(inner, &tf, &rd) == &null {
             return
         }
 
@@ -6732,7 +6732,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var tf         = LifecycleFacts()
         var rd: *Decl? = null
-        if self._uncopyable_facts(pay, unsafe &tf, &rd) == &null {
+        if self._uncopyable_facts(pay, &tf, &rd) == &null {
             return
         }
 
@@ -6813,9 +6813,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// On `b`, reported at `at`: why `t` cannot be copied, the read that
     /// follows the copy (`read`, or null) and where `t` is declared.
     priv fn _payload_copy_notes(self, b: *DiagBuilder, at: *Expr, t: *Type?, read: *Expr?) {
-        var        tf            = LifecycleFacts()
-        var        rd:    *Decl? = null
-        var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(t, &tf, &rd)
         if facts != &null && facts->why_not_copyable.size() > 0 {
             b->note(
                 at->range.start,
@@ -7068,9 +7068,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Unknown included): the record's own facts, or a declared `@copy`
     /// whose `requires` the instance does not meet (_dropped_copy_place).
     priv fn _why_no_copy(self, t: *Type?) -> string {
-        var        tf            = LifecycleFacts()
-        var        rd:    *Decl? = null
-        var unsafe *facts        = self._uncopyable_facts(t, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(t, &tf, &rd)
         if facts != &null {
             return facts->why_not_copyable.copy()
         }
@@ -7156,9 +7156,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var        tf            = LifecycleFacts()
-        var        rd:    *Decl? = null
-        var unsafe *facts        = self._uncopyable_facts(elem, unsafe &tf, &rd)
+        var tf             = LifecycleFacts()
+        var rd:     *Decl? = null
+        var *facts?        = self._uncopyable_facts(elem, &tf, &rd)
         if facts == &null {
             self._deprecated_copy(
                 e->range,

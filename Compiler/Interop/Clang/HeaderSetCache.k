@@ -349,7 +349,7 @@ pub class HeaderSetCache {
 
             p       = @create CodegenPCH()
             p->path = f"{HeaderSet::vfs_root()}/pch/codegen-{self._codegen.size()}.pch"
-            self._codegen.try_emplace(kairo::sref(key), p)
+            self._codegen.try_emplace(kairo::sref(key), unwrap!(p))
         }
 
         // Outside the lock: a 50 ms parse must not stall request()/find()

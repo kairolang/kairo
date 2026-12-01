@@ -339,7 +339,7 @@ pub fn extension_bounds_fail(sc:       *SemaContext,
     }
 
     var cc = ConformanceChecking(sc)
-    return cc.extension_clause_false(f, unsafe &ded).known
+    return cc.extension_clause_false(f, &ded).known
 }
 
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
@@ -687,7 +687,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < vps.size(); ++i {
-            var v = self._vp(vps[i], unsafe &d, 0)
+            var v = self._vp(vps[i], &d, 0)
             if !v.known || v.v != 0 {
                 continue
             }
@@ -967,7 +967,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// conformance or `derives` test (_constraint_vp). Anything
     /// else is unknown (InstantiationRegistry::requires_holds is the same
     /// shape for a partial's clause).
-    priv fn _vp(self, e: *Expr?, d: unsafe *Deduction, depth: u32) -> PartialPredValue {
+    priv fn _vp(self, e: *Expr?, d: *Deduction, depth: u32) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null || depth > 64 {
             return out
@@ -1215,7 +1215,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// `t` with `d`'s bindings, canonical, or null while still dependent.
-    priv fn _subst(self, t: *Type?, d: unsafe *Deduction) -> *Type? {
+    priv fn _subst(self, t: *Type?, d: *Deduction) -> *Type? {
         if t == &null || t->canonical == &null {
             return &null
         }
@@ -2883,7 +2883,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // instance by C++ (its trailing clause, Speller::member_requires),
             // so its body never runs as this instance: a reuse in it is no
             // use after move (vector.k's resize(n, value) on [Mv]).
-            if self._requires_false_at(ms[k], unsafe &d) {
+            if self._requires_false_at(ms[k], &d) {
                 continue
             }
 
@@ -2902,7 +2902,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var d = Deduction(self.sc, &null)
         d.bind_from_record(rt)
-        if self._requires_false_at(m, unsafe &d) {
+        if self._requires_false_at(m, &d) {
             return true
         }
 
@@ -2911,7 +2911,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// True when one of `f`'s `requires` value predicates is known false
     /// under `d`; an undecidable one does not count.
-    priv fn _requires_false_at(self, f: *Declarations::FunctionDecl, d: unsafe *Deduction) -> bool {
+    priv fn _requires_false_at(self, f: *Declarations::FunctionDecl, d: *Deduction) -> bool {
         return self._requires_blocker(f, d).known
     }
 
@@ -2933,7 +2933,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var d = Deduction(self.sc, &null)
         d.bind_from_record(c)
-        if self._requires_blocker(f, unsafe &d).known {
+        if self._requires_blocker(f, &d).known {
             return true
         }
 
@@ -2942,9 +2942,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// _requires_false_at, and the type whose missing copy (or move) made
     /// the clause false, when one predicate names it.
-    priv fn _requires_blocker(self,
-                              f: *Declarations::FunctionDecl,
-                              d: unsafe *Deduction) -> PredFalse {
+    priv fn _requires_blocker(self, f: *Declarations::FunctionDecl, d: *Deduction) -> PredFalse {
         var out = PredFalse{}
         if f->requires_clause == &null || f->generic_params.size() > 0 {
             return out
@@ -2968,7 +2966,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (`(!__builtin_is_complete<T>()) || __builtin_is_constructible<T,
     /// const T>()`, vector.k): at a concrete, complete T the first side is
     /// false and the second decides.
-    priv fn _pred_false(self, p: *Expr?, d: unsafe *Deduction, depth: u32) -> PredFalse {
+    priv fn _pred_false(self, p: *Expr?, d: *Deduction, depth: u32) -> PredFalse {
         var out = PredFalse{}
         if p == &null || depth > 64 {
             return out
@@ -3019,7 +3017,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (a body, not the record's own definition, the case the predicate
     /// guards); an imported record may be only declared, so it stays
     /// unknown.
-    priv fn _complete_pred_true(self, p: *Expr, d: unsafe *Deduction) -> bool {
+    priv fn _complete_pred_true(self, p: *Expr, d: *Deduction) -> bool {
         var *c? = dyn_cast_if_present<CallExpr>(self.tu.strip_parens(p))
         if c == &null || c->args.size() != 0 {
             return false
@@ -3083,7 +3081,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var d = Deduction(self.sc, &null)
             d.bind_from_record(c)
-            var why = self._requires_blocker(m, unsafe &d)
+            var why = self._requires_blocker(m, &d)
             if why.known {
                 out.ctor    = m
                 out.element = why.blocker
@@ -3108,7 +3106,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     ///
     /// ### Returns
     /// X then, else null.
-    priv fn _transfer_pred_false(self, p: *Expr?, d: unsafe *Deduction) -> *Type? {
+    priv fn _transfer_pred_false(self, p: *Expr?, d: *Deduction) -> *Type? {
         var *c? = dyn_cast_if_present<CallExpr>(self.tu.strip_parens(p))
         if c == &null || c->args.size() != 0 {
             return &null
@@ -3710,7 +3708,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var vps: [*Expr]
         self._value_preds(req, &vps)
         for var i: usize = 0; i < vps.size(); ++i {
-            if !self._pred_false(vps[i], unsafe &d, 0).known {
+            if !self._pred_false(vps[i], &d, 0).known {
                 continue
             }
 
@@ -3724,12 +3722,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             b.note(
                 DiagCode(DiagID::SC300N),
                 vps[i]->range.start,
-                self._why_false(
-                    vps[i],
-                    unsafe &d,
-                    0,
-                    self._bindings_text(prim, unsafe &d),
-                ),
+                self._why_false(vps[i], &d, 0, self._bindings_text(prim, &d)),
             )->child_first(vps[i]->range)
 
             if chain != &null {
@@ -3750,9 +3743,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// conjunct holds or cannot be decided. OverloadResolution asks it of
     /// each viable generic candidate: a known-false clause makes the
     /// candidate not viable.
-    pub fn clause_false(self,
-                        f: *Declarations::FunctionDecl?,
-                        d: unsafe *Deduction) -> ClauseFalse {
+    pub fn clause_false(self, f: *Declarations::FunctionDecl?, d: *Deduction) -> ClauseFalse {
         if f == &null {
             return ClauseFalse{}
         }
@@ -3765,7 +3756,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// bounds are the candidate's as well, on the receiver's arguments.
     pub fn extension_clause_false(self,
                                   f: *Declarations::FunctionDecl?,
-                                  d: unsafe *Deduction) -> ClauseFalse {
+                                  d: *Deduction) -> ClauseFalse {
         var *x? = self._ext_clause_of(f)
         if x == &null {
             return ClauseFalse{}
@@ -3793,7 +3784,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _first_false(self,
                          f:   *Declarations::FunctionDecl?,
                          req: *Expr?,
-                         d:   unsafe *Deduction) -> ClauseFalse {
+                         d:   *Deduction) -> ClauseFalse {
         var out         = ClauseFalse{}
         var cs: [*Expr]
         conjuncts(req, &cs)
@@ -4242,13 +4233,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `P impl I` / `P derives B` under `d`: known when P's argument and the
     /// bound are concrete. A conformance is decided by the same table the
     /// bounds are (conforms), a `derives` by the argument's bases.
-    priv fn _constraint_vp(self, c: *ConstraintExpr, d: unsafe *Deduction) -> PartialPredValue {
+    priv fn _constraint_vp(self, c: *ConstraintExpr, d: *Deduction) -> PartialPredValue {
         return self._constraint_vp_at(c, d, 0)
     }
 
     priv fn _constraint_vp_at(self,
                               c:     *ConstraintExpr,
-                              d:     unsafe *Deduction,
+                              d:     *Deduction,
                               depth: u32) -> PartialPredValue {
         var out = PartialPredValue{}
         var *x? = self._constraint_arg(c, d)
@@ -4305,10 +4296,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// that holds is decided: conformance is structural, so an instance may
     /// meet one that no declaration lists. A generic interface is not
     /// decided, since the edges are matched by declaration, not arguments.
-    priv fn _open_record_conforms(self,
-                                  c:     *ConstraintExpr,
-                                  d:     unsafe *Deduction,
-                                  depth: u32) -> bool {
+    priv fn _open_record_conforms(self, c: *ConstraintExpr, d: *Deduction, depth: u32) -> bool {
         if depth > 8 || c->is_derives() {
             return false
         }
@@ -4380,7 +4368,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             if self._clause_holds_at(
                 decl_requires_clause(unsafe (ext as *Decl)),
-                unsafe &ed,
+                &ed,
                 depth + 1,
             ) {
                 return true
@@ -4391,7 +4379,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// Every conjunct of `req` known true under `d`; no clause holds.
-    priv fn _clause_holds_at(self, req: *Expr?, d: unsafe *Deduction, depth: u32) -> bool {
+    priv fn _clause_holds_at(self, req: *Expr?, d: *Deduction, depth: u32) -> bool {
         var cs: [*Expr]
         conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
@@ -4419,16 +4407,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// import, not a cast. False when the clause has no such conformance.
     pub fn report_hidden_tie(self,
                              f:  *Declarations::FunctionDecl?,
-                             d:  unsafe *Deduction,
+                             d:  *Deduction,
                              at: SourceRange) -> bool {
         return self._hidden_tie_in(self._clause_of(f), d, at, 0)
     }
 
-    priv fn _hidden_tie_in(self,
-                           e0:    *Expr?,
-                           d:     unsafe *Deduction,
-                           at:    SourceRange,
-                           depth: u32) -> bool {
+    priv fn _hidden_tie_in(self, e0: *Expr?, d: *Deduction, at: SourceRange, depth: u32) -> bool {
         var *e? = self.tu.strip_parens(e0)
         if e == &null || depth > 16 {
             return false
@@ -4509,7 +4493,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// The parameter of an enclosing generic that `d` binds the parameter
     /// conjunct `c` constrains to (an open type: the call is in a generic
     /// body and its argument has that parameter's type), or null.
-    priv fn _open_param(self, c: *ConstraintExpr, d: unsafe *Deduction) -> *GenericParamType? {
+    priv fn _open_param(self, c: *ConstraintExpr, d: *Deduction) -> *GenericParamType? {
         var *id? = dyn_cast_if_present<NamedIdentExpr>(
             self.tu.strip_parens(c->lhs),
         )
@@ -4555,7 +4539,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// its bounds (generics.mdx), so this is what the body may rely on;
     /// false means only that no bound promises it, since an instance may
     /// still meet it.
-    priv fn _open_bound_holds(self, c: *ConstraintExpr, d: unsafe *Deduction) -> bool {
+    priv fn _open_bound_holds(self, c: *ConstraintExpr, d: *Deduction) -> bool {
         var *g? = self._open_param(c, d)
         if g == &null {
             return false
@@ -4663,7 +4647,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// parameter's bounds grant is decided.
     pub fn open_conjuncts(self,
                           f:   *Declarations::FunctionDecl?,
-                          d:   unsafe *Deduction,
+                          d:   *Deduction,
                           out: unsafe *[*Expr]) {
         var cs: [*Expr]
         conjuncts(self._clause_of(f), &cs)
@@ -4688,7 +4672,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// tests; null when no conjunct qualifies.
     pub fn ungranted_conjunct(self,
                               req:  *Expr,
-                              d:    unsafe *Deduction,
+                              d:    *Deduction,
                               open: unsafe *(*GenericParamType?)) -> *Expr? {
         var cs: [*Expr]
         conjuncts(req, &cs)
@@ -4714,7 +4698,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// such operand. `open` receives the first open parameter met.
     priv fn _ungranted(self,
                        e0:    *Expr,
-                       d:     unsafe *Deduction,
+                       d:     *Deduction,
                        open:  unsafe *(*GenericParamType?),
                        depth: u32) -> bool {
         var *e? = self.tu.strip_parens(e0)
@@ -4776,9 +4760,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// constraints only then: one it cannot decide here (an open parameter,
     /// the `sizeof` of a class) may be false where C++ decides it, and C++
     /// would then call the other candidate.
-    pub fn clause_decided_true(self,
-                               f: *Declarations::FunctionDecl?,
-                               d: unsafe *Deduction) -> bool {
+    pub fn clause_decided_true(self, f: *Declarations::FunctionDecl?, d: *Deduction) -> bool {
         var cs: [*Expr]
         conjuncts(self._clause_of(f), &cs)
         conjuncts(self._ext_clause_of(f), &cs)
@@ -4794,7 +4776,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// `d` binds one of `f`'s generic parameters to a dependent type: the
     /// call is in a generic body and an argument's type is open there.
-    priv fn _binds_open(self, f: *Declarations::FunctionDecl, d: unsafe *Deduction) -> bool {
+    priv fn _binds_open(self, f: *Declarations::FunctionDecl, d: *Deduction) -> bool {
         var *fd = unsafe (f as *Decl)
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *x? = d->lookup(fd, i as u32)
@@ -4812,7 +4794,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// Conjunct `c` under `d`.
-    priv fn _conjunct_vp(self, c: *Expr, d: unsafe *Deduction) -> PartialPredValue {
+    priv fn _conjunct_vp(self, c: *Expr, d: *Deduction) -> PartialPredValue {
         var *e? = self.tu.strip_parens(c)
         if isa_and_present<ConstraintExpr>(e) {
             return self._constraint_vp(cast<ConstraintExpr>(unwrap!(e)), d)
@@ -4827,7 +4809,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _tests_open(self,
                         f:     *Declarations::FunctionDecl?,
                         e0:    *Expr,
-                        d:     unsafe *Deduction,
+                        d:     *Deduction,
                         depth: u32) -> bool {
         var *e? = self.tu.strip_parens(e0)
         if e == &null || depth > 16 {
@@ -4859,7 +4841,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// other predicate cannot.
     pub fn open_conjunct_text(self,
                               c:      *Expr,
-                              d:      unsafe *Deduction,
+                              d:      *Deduction,
                               bound:  *string,
                               hidden: *bool) -> string {
         var *e? = self.tu.strip_parens(c)
@@ -4917,7 +4899,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// `T = i32, U = *A`: `owner`'s parameters as `d` binds them, those
     /// it binds.
-    priv fn _bindings_text(self, owner: *Decl?, d: unsafe *Deduction) -> string {
+    priv fn _bindings_text(self, owner: *Decl?, d: *Deduction) -> string {
         var s   = ""
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
@@ -4948,7 +4930,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The concrete argument `d` binds to the parameter conjunct `c`
     /// constrains, or null (a pack, an unbound or dependent argument).
-    priv fn _constraint_arg(self, c: *ConstraintExpr, d: unsafe *Deduction) -> *Type? {
+    priv fn _constraint_arg(self, c: *ConstraintExpr, d: *Deduction) -> *Type? {
         var *id? = dyn_cast_if_present<NamedIdentExpr>(
             self.tu.strip_parens(c->lhs),
         )
@@ -5020,7 +5002,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// Why `e` holds under `d`, when it is a conformance or a conjunction
     /// of them (the operand of a false `!`), or "".
-    priv fn _why_true(self, e0: *Expr, d: unsafe *Deduction, depth: u32) -> string {
+    priv fn _why_true(self, e0: *Expr, d: *Deduction, depth: u32) -> string {
         var *e? = self.tu.strip_parens(e0)
         if e == &null || depth >= 16 {
             return ""
@@ -5061,11 +5043,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// names the argument and the bound, a negated one says it holds, a
     /// disjunction gives both sides; anything else is false at the
     /// arguments it names.
-    priv fn _why_false(self,
-                       e0:         *Expr,
-                       d:          unsafe *Deduction,
-                       depth:      u32,
-                       const args: string) -> string {
+    priv fn _why_false(self, e0: *Expr, d: *Deduction, depth: u32, const args: string) -> string {
         var *e? = self.tu.strip_parens(e0)
         if e != &null && depth < 16 && isa<ConstraintExpr>(e) {
             var *c  = cast<ConstraintExpr>(e)
@@ -6609,7 +6587,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// bound and the bound's interface, both at `x`.
     pub fn unmet_extension_blocker(self, f: *Declarations::FunctionDecl, x: *Type?) -> ImplBlocker {
         var out = ImplBlocker{}
-        out.bound = self._extension_bound_rows(f, x, &null, unsafe &out)
+        out.bound = self._extension_bound_rows(f, x, &null, &out)
         return out
     }
 
@@ -6620,7 +6598,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                   f:    *Declarations::FunctionDecl,
                                   x:    *Type?,
                                   out:  unsafe *[*ConformanceRow],
-                                  fail: unsafe *ImplBlocker) -> *ConstraintExpr? {
+                                  fail: *ImplBlocker?) -> *ConstraintExpr? {
         var *ext? = decl_extension_of(unsafe (f as *Decl))
         if ext == &null || x == &null || x->is_dependent() {
             return &null

@@ -431,7 +431,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var set: [*Type]
-        if panic_set_of_fn(unsafe &self.tu, f, unsafe &set) != PanicKnown::Set {
+        if panic_set_of_fn(&self.tu, f, unsafe &set) != PanicKnown::Set {
             return &null
         }
 
@@ -623,7 +623,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         var set: [*Type]
         if c->panic_set.size() > 0 {
-            if !canonical_set(unsafe &self.tu, &c->panic_set, unsafe &set) {
+            if !canonical_set(&self.tu, &c->panic_set, unsafe &set) {
                 return &null
             }
         } else if c->panic_state == PanicSetState::Final {
@@ -1350,9 +1350,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         // returns `Panic<i32, A>`, a requirement through `T impl Src<E>`
         // its result at E. PanicEffectChecking reported a call it cannot
         // bind, and the lowerings do not run after an error.
-        var *recv? = panic_call_receiver(unsafe &self.tu, c, f)
+        var *recv? = panic_call_receiver(&self.tu, c, f)
         if panic_dep(rc) {
-            var *x? = panic_call_type(unsafe &self.tu, f, c, recv, rc)
+            var *x? = panic_call_type(&self.tu, f, c, recv, rc)
             if x == &null {
                 kairo::std::ice_fail(
                     "PanicLowering: a call whose callee's panic result names a parameter it does not bind; PanicEffectChecking reports it",
@@ -1367,7 +1367,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var set: [*Type]
         r.call = c
         r.rc   = rc
-        r.fails = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &set) == PanicKnown::Set
+        r.fails = panic_call_set(&self.tu, f, c, recv, unsafe &set) == PanicKnown::Set
         return r
     }
 
@@ -1959,7 +1959,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 self._cxx_binders.push(unwrap!(a->decl))
             }
 
-            self._arm_body(a, &null, res, &stmts)
+            self._arm_body(unsafe (a as *PanicArm), &null, res, &stmts)
             var ca = CatchArm{}
             ca.filter  = a->filter
             ca.binding = &null
@@ -2084,7 +2084,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         if left && bare >= 0 {
-            tail = self._bare_arm(at, h, unsafe &(arms)[bare as usize], res)
+            tail = self._bare_arm(at, h, &(arms)[bare as usize], res)
         } else if left {
             var stmts: [*Stmt]
             self._deliver(at, h, unsafe &stmts)
@@ -2094,8 +2094,15 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var k = typed.size()
         while k > 0 {
             k -= 1
-            var unsafe *a   = unsafe &(arms)[typed[k]]
-            var        *arm = self._typed_arm(at, h, a, caught[k], res)
+            var unsafe *a = unsafe &(arms)[typed[k]]
+            var *arm = self._typed_arm(
+                at,
+                h,
+                unsafe (a as *PanicArm),
+                caught[k],
+                res,
+            )
+
             if tail == &null {
                 tail = arm
                 continue
@@ -2126,7 +2133,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _typed_arm(self,
                        at:  SourceRange,
                        h:   *VariableDecl,
-                       a:   unsafe *PanicArm,
+                       a:   *PanicArm,
                        e:   *Type,
                        res: *VariableDecl?) -> *CompoundStmt {
         var stmts: [*Stmt]
@@ -2159,7 +2166,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _bare_arm(self,
                       at:  SourceRange,
                       h:   *VariableDecl,
-                      a:   unsafe *PanicArm,
+                      a:   *PanicArm,
                       res: *VariableDecl?) -> *CompoundStmt {
         var stmts:  [*Stmt]
         var *holder         = h
@@ -2201,7 +2208,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// closed: a statement body as it is, a value put into the result slot,
     /// an arm that leaves as its statement.
     priv fn _arm_body(self,
-                      a:          unsafe *PanicArm,
+                      a:          *PanicArm,
                       holder:     *VariableDecl?,
                       res:        *VariableDecl?,
                       @inout out: [*Stmt]) {

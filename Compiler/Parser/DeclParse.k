@@ -823,7 +823,7 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            var *d? = self.parse_decl()
+            var d: *Decl? = self.parse_decl()
             if d == &null {
                 break
             }
@@ -843,7 +843,7 @@ pub class <T: type> DeclParse {
 
             d->set_visibility(vis_kind, start)
 
-            members.push_back(d)
+            members.push_back(unwrap!(d))
         }
 
         self._close_vis_group(vg, start, &members)
@@ -972,12 +972,12 @@ pub class <T: type> DeclParse {
             }
 
             // nested types etc.
-            var *nested? = self._dispatch_decl()
+            var nested: *Decl? = self._dispatch_decl()
             if nested != &null {
                 self.dyn()->apply_annotations_to_decl(nested, unsafe &m_annot)
                 nested->set_visibility(vis_kind, start)
                 owner->add_decl(nested)
-                members.push_back(nested)
+                members.push_back(unwrap!(nested))
                 continue
             }
 
@@ -1093,7 +1093,7 @@ pub class <T: type> DeclParse {
                 return false
             }
 
-            out.push_back(ty)
+            out.push_back(unwrap!(ty))
 
             // A nested `>>` may have been split, leaving us owing one `>`.
             if self.dyn()->pay_close() {
@@ -1303,7 +1303,10 @@ pub class <T: type> DeclParse {
 
         var idx: u32 = 0
         while !self.dyn()->is_eof() {
-            var *gp? = self._parse_one_generic_param(idx)
+            var gp: *Declarations::GenericParamDecl? = self._parse_one_generic_param(
+                idx,
+            )
+
             if gp == &null {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 // honor a pending close-angle during recovery too
@@ -1322,7 +1325,7 @@ pub class <T: type> DeclParse {
                 return false
             }
 
-            out.push_back(gp)
+            out.push_back(unwrap!(gp))
             ++idx
 
             // A bound type on this param (`T: Vec<U>`) may have consumed a
@@ -5129,7 +5132,10 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            var *v? = self._parse_enum_variant(vidx)
+            var v: *Declarations::EnumVariantDecl? = self._parse_enum_variant(
+                vidx,
+            )
+
             if v == &null {
                 self._sync_decl_progress(Self::DeclSyncCtx::TypeBody)
                 continue
@@ -5144,7 +5150,7 @@ pub class <T: type> DeclParse {
                 any_adt = true
             }
 
-            variants.push_back(v)
+            variants.push_back(unwrap!(v))
             ++vidx
 
             if self.dyn()->check(TokenKind::OpComma) {
@@ -6095,7 +6101,7 @@ pub class <T: type> DeclParse {
                     ).first(d->range)->emit()
                 }
 
-                decls.push_back(d)
+                decls.push_back(unwrap!(d))
             }
 
             if self.dyn()->check(TokenKind::OpRBrace) {
@@ -6307,11 +6313,11 @@ pub class <T: type> DeclParse {
                     )
 
                     if self._starts_decl_here(k) {
-                        var *d? = self.parse_decl()
+                        var d: *Decl? = self.parse_decl()
                         if d == &null {
                             self.dyn()->_index_skip_stmt()
                         } else {
-                            out->push_back(d)
+                            out->push_back(unwrap!(d))
                         }
                     } else {
                         self.dyn()->_index_skip_stmt()
@@ -6425,12 +6431,12 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            var *d? = self.parse_decl()
+            var d: *Decl? = self.parse_decl()
             if d == &null {
                 break
             }
 
-            decls.push_back(d)
+            decls.push_back(unwrap!(d))
         }
 
         if self.dyn()->check(TokenKind::OpRBrace) {

@@ -307,17 +307,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    fn cur_frame(self) -> unsafe *TyperFrame {
+    fn cur_frame(self) -> *TyperFrame? {
         var frames: *[TyperFrame] = &self.dyn()->frames
         if frames->is_empty() {
             return &null
         }
 
-        return unsafe &(*frames)[frames->size() - 1]
+        return &(*frames)[frames->size() - 1]
     }
 
     fn frame_inferred_return(self) -> *Type? {
-        var unsafe *fr = self.cur_frame()
+        var fr: *TyperFrame? = self.cur_frame()
         if fr == &null {
             return &null
         }
@@ -334,7 +334,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return true
         }
 
-        var unsafe *fr = self.cur_frame()
+        var fr: *TyperFrame? = self.cur_frame()
         if fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe() {
             return true
         }
@@ -1179,7 +1179,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.push_fn_frame(n, declared)
             var saved_unsafe_e = self.dyn()->unsafe_depth
             self.dyn()->unsafe_depth = 0
-            var *want?        = self.cur_frame()->declared
+            var *want?        = unwrap!(self.cur_frame())->declared
             var bt:    *Type? = self.dyn()->type_of(n->body_expr, want)
             self.dyn()->reject_slice_literal(
                 unwrap!(n->body_expr),
@@ -1879,7 +1879,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     priv fn _type_return(self, n: *Statements::ReturnStmt) -> *Statements::ReturnStmt {
-        var unsafe *fr = self.cur_frame()
+        var fr: *TyperFrame? = self.cur_frame()
         if fr == &null {
             if n->value != &null {
                 self.dyn()->type_of(n->value, &null)
@@ -1937,8 +1937,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // nothing reused the block.
         fr = self.cur_frame()
         self.dyn()->reject_slice_literal(unwrap!(n->value), "returned from a function")
-        if fr->declared != &null {
-            if self.dyn()->tu.is_never(fr->declared) {
+        if unwrap!(fr)->declared != &null {
+            if self.dyn()->tu.is_never(unwrap!(fr)->declared) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC049E,
                     n->range.start,
@@ -1947,7 +1947,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 return n
             }
 
-            if self.dyn()->tu.is_void(fr->declared) {
+            if self.dyn()->tu.is_void(unwrap!(fr)->declared) {
                 if t != &null && !self.dyn()->tu.is_void(t) {
                     self.dyn()->sc->diag->report(
                         DiagID::SC050E,
@@ -1959,8 +1959,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 return n
             }
 
-            self.dyn()->check_convertible(n->value, fr->declared)
-            check_ref_return_value(self.dyn()->sc, n, fr->fn_decl, fr->declared)
+            self.dyn()->check_convertible(n->value, unwrap!(fr)->declared)
+            check_ref_return_value(self.dyn()->sc, n, unwrap!(fr)->fn_decl, unwrap!(fr)->declared)
             return n
         }
 
@@ -1970,17 +1970,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        var j = self.dyn()->conv.join(fr->inferred, t)
+        var j = self.dyn()->conv.join(unwrap!(fr)->inferred, t)
         if j == &null {
             self.dyn()->sc->diag->report(
                 DiagID::SC039E,
                 n->range.start,
-                f"this 'return' has type '{self.dyn()->tu.str(t)}', which does not unify with an earlier return of type '{self.dyn()->tu.str(fr->inferred)}'",
+                f"this 'return' has type '{self.dyn()->tu.str(t)}', which does not unify with an earlier return of type '{self.dyn()->tu.str(unwrap!(fr)->inferred)}'",
             ).first(n->range)->emit()
             return n
         }
 
-        fr->inferred = j
+        unwrap!(fr)->inferred = j
         return n
     }
 
@@ -3103,7 +3103,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `for x in xs` over a type pack: one copy of the body per element,
         // each with its own type, so `x` is typed as the pack (dependent,
         // like any generic body) and C++ unrolls it (EmitIR::_pack_for).
-        var *pk? = self._type_pack_ref(n->iterable)
+        var pk: *ParamDecl? = self._type_pack_ref(n->iterable)
         if pk != &null && !n->is_eval {
             n->iter_kind = Statements::IterKind::Pack
             n->iter_elem = canon_unqual(unwrap!(pk->type_)->canonical)
@@ -4322,7 +4322,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        var unsafe *fr = self.cur_frame()
+        var fr: *TyperFrame? = self.cur_frame()
         if fr == &null || fr->closure != &null || !fr->is_generator {
             if n->value != &null {
                 self.dyn()->type_of(n->value, &null)

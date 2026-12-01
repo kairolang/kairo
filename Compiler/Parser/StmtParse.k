@@ -223,13 +223,13 @@ pub class <T: type> StmtParse {
                 continue
             }
 
-            var before = self.dyn()->c_idx
-            var *s?    = self.parse_stmt()
+            var before        = self.dyn()->c_idx
+            var s:     *Stmt? = self.parse_stmt()
             if s == &null {
                 break // EOF mid-statement
             }
 
-            stmts.push_back(s)
+            stmts.push_back(unwrap!(s))
             self.dyn()->_attach_trailing(s)
             self._consume_terminator()
 

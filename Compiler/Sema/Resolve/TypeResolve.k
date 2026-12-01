@@ -1812,7 +1812,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var pset: [*Type]
         if n->is_panic() {
             var tu = TypeUtil(self.sc)
-            canonical_set(unsafe &tu, &n->panic_set, unsafe &pset)
+            canonical_set(&tu, &n->panic_set, unsafe &pset)
         }
 
         // A convention makes the type raw (FunctionPointerType::call_conv).

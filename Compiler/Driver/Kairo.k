@@ -187,7 +187,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     finally {
         if ci != &null {
-            @destroy ci
+            var dci: *CompilerInstance = unwrap!(ci)
+            @destroy dci
         }
     }
 

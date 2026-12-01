@@ -663,12 +663,12 @@ pub class OvlResult {
 /// arguments said "it takes 0 generic argument(s), and 1 were
 /// written" (CallTyping::_call_candidates).
 pub class OvlCallScope {
-    priv var _ovl:         unsafe *OverloadResolution
+    priv var _ovl:         *OverloadResolution
     priv var _call_syntax: bool
     priv var _explicit:    [*Type]
     priv var _recv_cat:    Expr::ValueCategory
 
-    fn OvlCallScope(self, ovl: unsafe *OverloadResolution) {
+    fn OvlCallScope(self, ovl: *OverloadResolution) {
         self._ovl         = ovl
         self._call_syntax = ovl->call_syntax
         self._explicit    = ovl->explicit_args.copy()
@@ -695,9 +695,9 @@ pub class OverloadResolution {
     /// The callee of the call being resolved (`x.bump` of `x.bump()`), so a
     /// failure on a borrowing binder's constness can say why it is const
     /// (BinderBorrow). Set by CallTyping around its resolution only.
-    pub var call_callee: *Expr?             = null
+    pub var call_callee: *Expr?       = null
     pub var sc:          *SemaContext
-    pub var conv:        unsafe *Conversion
+    pub var conv:        *Conversion?
     pub var tu:          TypeUtil
 
     /// Every list literal's element shapes, for this TU. Append-only, and
@@ -720,7 +720,7 @@ pub class OverloadResolution {
         self.conv = &null
     }
 
-    fn OverloadResolution(self, sc: *SemaContext, conv: unsafe *Conversion) {
+    fn OverloadResolution(self, sc: *SemaContext, conv: *Conversion) {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)
@@ -1241,7 +1241,7 @@ pub class OverloadResolution {
                     && !unwrap!(c->f)->is_imported()
                     && ConformanceChecking(self.sc).report_hidden_tie(
                         c->f,
-                        unsafe &c->ded,
+                        &c->ded,
                         at,
                     ) {
                     out.outcome = OvlOutcome::Ambiguous
@@ -1309,14 +1309,14 @@ pub class OverloadResolution {
             var r    = ClauseFalse{}
             var what = "its 'requires' clause"
             if c->generic && c->ded.is_complete(c->f) {
-                r = cc.clause_false(c->f, unsafe &c->ded)
+                r = cc.clause_false(c->f, &c->ded)
             }
 
             // An extension's bounds are the candidate's too: a member of
             // `extend <T impl I> Box<T>` does not exist for a `Box<X>`
             // whose X is not an I.
             if !r.known {
-                r    = cc.extension_clause_false(c->f, unsafe &c->ded)
+                r    = cc.extension_clause_false(c->f, &c->ded)
                 what = "the bound of its extension"
             }
 
@@ -1427,10 +1427,7 @@ pub class OverloadResolution {
             return true
         }
 
-        return !ConformanceChecking(self.sc).clause_decided_true(
-            c->f,
-            unsafe &c->ded,
-        )
+        return !ConformanceChecking(self.sc).clause_decided_true(c->f, &c->ded)
     }
 
     /// `a` and `b`, each at least as specialized as the other, have
@@ -2610,7 +2607,7 @@ pub class OverloadResolution {
                 continue
             }
 
-            self._judge(unsafe &c, args, has_receiver, receiver, qualifier)
+            self._judge(&c, args, has_receiver, receiver, qualifier)
             if c.viable() && unwrap!(f)->is_imported() {
                 self._enable_if(&c)
             }
@@ -3029,7 +3026,7 @@ pub class OverloadResolution {
     /// parameter or no bound declares the candidate. The first bound that
     /// does wins: two bounds reaching one requirement at different
     /// arguments is a conflict the bounds' own checking owns, not this call.
-    priv fn _bound_declaring(self, c: unsafe *Candidate, receiver: *Type) -> *Type? {
+    priv fn _bound_declaring(self, c: *Candidate, receiver: *Type) -> *Type? {
         var bs = Substitution(self.sc).bound_ifaces(receiver)
         for var i: usize = 0; i < bs.size(); ++i {
             var *di? = c->ded.declaring_instance(c->f, bs[i])
@@ -3041,7 +3038,7 @@ pub class OverloadResolution {
         return &null
     }
 
-    priv fn _judge_receiver(self, c: unsafe *Candidate, p: *ParamDecl, receiver: *Type?) {
+    priv fn _judge_receiver(self, c: *Candidate, p: *ParamDecl, receiver: *Type?) {
         if receiver == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return
         }
@@ -3099,7 +3096,7 @@ pub class OverloadResolution {
     }
 
     priv fn _judge(self,
-                   c:            unsafe *Candidate,
+                   c:            *Candidate,
                    args:         unsafe *[ArgInfo],
                    has_receiver: bool,
                    receiver:     *Type?,
@@ -3872,7 +3869,7 @@ pub class OverloadResolution {
     /// one unifies into `c->ded`, and this is a speculative probe that must
     /// leave the candidate exactly as it found it.
     priv fn _keyword_only_meant(self,
-                                c:        unsafe *Candidate,
+                                c:        *Candidate,
                                 a:        *ArgInfo,
                                 params:   unsafe *[*ParamDecl],
                                 pack_at:  usize,
@@ -3908,7 +3905,7 @@ pub class OverloadResolution {
     /// The parameter's canonical target type as the ranking loop derives it:
     /// top-level cv dropped, `Self` resolved through the receiver.
     priv fn _param_target(self,
-                          c:            unsafe *Candidate,
+                          c:            *Candidate,
                           const params: [*ParamDecl],
                           j:            usize,
                           receiver:     *Type?) -> *Type? {
@@ -3936,7 +3933,7 @@ pub class OverloadResolution {
     /// writes nothing, and MoveCheck owns what follows. No new ranking rule
     /// lives here; modes restate the reference rules in Kairo terms.
     priv fn _rank_arg(self,
-                      c:       unsafe *Candidate,
+                      c:       *Candidate,
                       a:       *ArgInfo,
                       pt:      *Type?,
                       is_pack: bool,
@@ -3992,11 +3989,11 @@ pub class OverloadResolution {
                 }
 
                 var *lref? = self.sc->types->cxx_lref(canon_unqual(ty))
-                return self.conv->ref_binding(lref, cat, cst, RefRel::Same)
+                return unwrap!(self.conv)->ref_binding(lref, cat, cst, RefRel::Same)
             }
 
             var *lref? = self.sc->types->cxx_lref(pt)
-            return self.conv->implicit_arg(ty, lref, cat, cst)
+            return unwrap!(self.conv)->implicit_arg(ty, lref, cat, cst)
         }
 
         // Pack element: the param's canonical is the pack's generic param
@@ -4065,7 +4062,7 @@ pub class OverloadResolution {
                 return self._rank_literal_arg(a, pt)
             }
 
-            return self.conv->implicit_arg(a->ty, pt, a->cat, a->is_const)
+            return unwrap!(self.conv)->implicit_arg(a->ty, pt, a->cat, a->is_const)
         }
 
         if a->lit != LitKind::None {
@@ -4168,17 +4165,17 @@ pub class OverloadResolution {
             cat = Expr::ValueCategory::LValue
         }
 
-        var r = self.conv->implicit_arg(a->ty, pt, cat, a->is_const)
+        var r = unwrap!(self.conv)->implicit_arg(a->ty, pt, cat, a->is_const)
         // A C/C++ signature reads `size_t` at the target's width: `u32` into
         // `write(int, const void*, size_t)` widens there (Conversion::abi_widen).
         if r == ImplicitRank::None && c->f != &null && unwrap!(c->f)->is_imported() {
-            r = self.conv->abi_widen(a->ty, pt)
+            r = unwrap!(self.conv)->abi_widen(a->ty, pt)
         }
 
         // A tuple literal converts element by element (ExprTyper's
         // check_convertible retypes it once the call is chosen): never
         // Exact, since its own type is not the parameter's.
-        if r == ImplicitRank::None && self.conv->tuple_literal_fits(a->expr, pt) {
+        if r == ImplicitRank::None && unwrap!(self.conv)->tuple_literal_fits(a->expr, pt) {
             r = ImplicitRank::Converted
         }
 
@@ -4208,7 +4205,7 @@ pub class OverloadResolution {
         var rel =      if (vr == ImplicitRank::Exact) => (RefRel::Same)
                   else if (vr == ImplicitRank::Converted) => (RefRel::Converts)
                   else => RefRel::None
-        return self.conv->ref_binding(
+        return unwrap!(self.conv)->ref_binding(
             pt,
             Expr::ValueCategory::RValue,
             false,
@@ -4433,7 +4430,7 @@ pub class OverloadResolution {
                 return &null
             }
 
-            e = self.conv->join(e, t)
+            e = unwrap!(self.conv)->join(e, t)
             if e == &null {
                 return &null
             }
@@ -4482,7 +4479,7 @@ pub class OverloadResolution {
         }
 
         if el->ty != &null {
-            return self.conv->implicit(el->ty, elem)
+            return unwrap!(self.conv)->implicit(el->ty, elem)
         }
 
         return ImplicitRank::None
@@ -4604,7 +4601,7 @@ pub class OverloadResolution {
                 return &null
             }
 
-            var *j? = self.conv->join(e, t)
+            var *j? = unwrap!(self.conv)->join(e, t)
             if j == &null {
                 return &null
             }
@@ -4700,7 +4697,7 @@ pub class OverloadResolution {
     /// then sees the substituted `const char *` slot and passes the bytes,
     /// as for a written C string parameter. A reference parameter is left
     /// alone: C++ deduces the ARRAY there, which Kairo cannot spell.
-    priv fn _foreign_deduce_arg(self, c: unsafe *Candidate, a: *ArgInfo, pt: *Type?) -> *Type? {
+    priv fn _foreign_deduce_arg(self, c: *Candidate, a: *ArgInfo, pt: *Type?) -> *Type? {
         if c->f == &null || (!unwrap!(c->f)->is_imported()) || a->marked {
             return a->ty
         }
@@ -4796,7 +4793,7 @@ pub class OverloadResolution {
         var *from? = if (a->ty != &null) => (self.tu.as_value(a->ty)) else => &null
         var lit = self.tu.c_string_literal(a->expr) != &null
         if from != &null && (!lit) {
-            var *cop? = self.conv->cxx_conversion_op(from, to)
+            var *cop? = unwrap!(self.conv)->cxx_conversion_op(from, to)
             if cop != &null {
                 return f"'operator {self.tu.str(to)}\x27"
             }
@@ -4902,7 +4899,7 @@ pub class OverloadResolution {
                     qv = cast<CXXRValueRefType>(unwrap!(qv))->referee
                 }
 
-                ok = self.conv->implicit_builtin(
+                ok = unwrap!(self.conv)->implicit_builtin(
                     canon_unqual(from),
                     canon_unqual(qv),
                 ) != ImplicitRank::None
@@ -5248,7 +5245,7 @@ pub class OverloadResolution {
             var *c          = &(*cs)[(*winners)[i]]
             var os: [*Expr]
             if c->generic && c->f != &null && !unwrap!(c->f)->is_imported() {
-                cc.open_conjuncts(c->f, unsafe &c->ded, unsafe &os)
+                cc.open_conjuncts(c->f, &c->ded, unsafe &os)
             }
 
             if os.size() > 0 {
@@ -5280,7 +5277,7 @@ pub class OverloadResolution {
                 var bound = ""
                 var t = cc.open_conjunct_text(
                     opens[i][k],
-                    unsafe &c->ded,
+                    &c->ded,
                     &bound,
                     &hid,
                 )

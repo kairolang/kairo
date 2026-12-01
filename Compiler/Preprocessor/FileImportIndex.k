@@ -336,7 +336,7 @@ pub class FileImportIndex {
             return
         }
 
-        self.named[alias as u64] = entry
+        self.named[alias as u64] = unwrap!(entry)
     }
 
     priv fn _sym_name(self, id: SymbolID) -> string {

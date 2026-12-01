@@ -162,13 +162,17 @@ import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameLookup::SemaLookupResult
+import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::BindingWriteScan::BindingWriteScan
 import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericArrayCopy::GenericArrayCopyScan
 import Sema::Type::Member::{
+    ChainInfo,
     SUB_RECV,
     SUB_SOFT,
 }
@@ -1108,7 +1112,7 @@ pub class <T: type> CallTyping {
             return
         }
 
-        var scan             = GenericArrayCopyScan(r->ded.bindings)
+        var scan: GenericArrayCopyScan = GenericArrayCopyScan(r->ded.bindings)
         var site:     *Expr? = null
         var copied           = ""
         var by_return        = false
@@ -1159,8 +1163,9 @@ pub class <T: type> CallTyping {
         }
 
         var fname = self.dyn()->sc->ctx->get_spelling(f->name)
-        var tname = if (unwrap!(scan.param)->param_name != &null) => (self.dyn()->sc->ctx->get_spelling(
-                        unwrap!(scan.param->param_name)->name,
+        var gp_param: *GenericParamType = unwrap!(scan.param)
+        var tname = if (gp_param->param_name != &null) => (self.dyn()->sc->ctx->get_spelling(
+                        unwrap!(gp_param->param_name)->name,
                     ))
                     else => "T"
         var arr = self.dyn()->tu.str(scan.array)
@@ -1307,7 +1312,9 @@ pub class <T: type> CallTyping {
             && f->is_imported()
             && has_opaque_ffi(rt)
             && self.dyn()->sc->foreign != &null {
-            var unsafe *dr = self.dyn()->sc->foreign->deduced_return(f)
+            var fsc: *SemaContext        = self.dyn()->sc
+            var fi:  *ForeignInstantiate = unwrap!(fsc->foreign)
+            var *dr?                     = fi->deduced_return(f)
             if dr != &null {
                 rt = dr
             }
@@ -1428,7 +1435,7 @@ pub class <T: type> CallTyping {
             req = decl_requires_clause(NameLookup::representative(fd))
         }
 
-        return self._forwarded_clause_ok(n, fd, req, unsafe &r->ded)
+        return self._forwarded_clause_ok(n, fd, req, &r->ded)
     }
 
     /// The bounds of the generic record `rec` a generic body constructs
@@ -1462,7 +1469,7 @@ pub class <T: type> CallTyping {
             at,
             unwrap!(pat),
             decl_requires_clause(pat),
-            unsafe &ded,
+            &ded,
         )
     }
 
@@ -1476,7 +1483,7 @@ pub class <T: type> CallTyping {
                                  at:    *Expr?,
                                  owner: *Decl,
                                  req:   *Expr?,
-                                 ded:   unsafe *Deduction) -> bool {
+                                 ded:   *Deduction) -> bool {
         if req == &null {
             return true
         }
@@ -1669,10 +1676,15 @@ pub class <T: type> CallTyping {
         var cands: [*Decl]
         if dc != &null {
             var scope: *DeclContext = dc
-            var cell = sc->lookup.in_context(scope, DeclName::ctor())
+            var cell: SemaLookupResult = sc->lookup.in_context(
+                scope,
+                DeclName::ctor(),
+            )
+
             if cell.found() {
-                for var i: usize = 0; i < cell.cell->size(); ++i {
-                    var cand: *Decl? = cell.cell->get(i)
+                var ocell: *OverloadCell = unwrap!(cell.cell)
+                for var i: usize = 0; i < ocell->size(); ++i {
+                    var cand: *Decl? = ocell->get(i)
                     cands.push(unwrap!(cand))
                 }
             }
@@ -1789,14 +1801,14 @@ pub class <T: type> CallTyping {
             }
 
             seen.push_back(unwrap!(rep))
-            var *f? = dyn_cast<FunctionDecl>((all)[i])
-            var *k? = self._unmet_pack_bound(f, x)
+            var *f?                  = dyn_cast<FunctionDecl>((all)[i])
+            var k:  *ConstraintExpr? = self._unmet_pack_bound(f, x)
             if k == &null {
                 return
             }
 
             fs.push_back(unwrap!(f))
-            unmet.push_back(k)
+            unmet.push_back(unwrap!(k))
         }
 
         if fs.size() == 0 {
@@ -2355,17 +2367,18 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var info = self.dyn()->chain_info(ce)
+            var info_or: *ChainInfo? = self.dyn()->chain_info(ce)
             // No method to settle a receiver subscript against (a `fn`
             // value called through a field, an unknown callee): it is read.
-            if info == &null {
+            if info_or == &null {
                 self.dyn()->settle_receiver_subscript(ce, &null)
                 self.dyn()->mark_unknown(n)
                 self._type_args_blind(n)
                 return &null
             }
 
-            var ccands: *[*Decl] = &info->callable_cands
+            var info:   *ChainInfo      = unwrap!(info_or)
+            var ccands: unsafe *[*Decl] = unsafe &info->callable_cands
             if ccands->size() == 0 {
                 self.dyn()->settle_receiver_subscript(ce, &null)
             }
@@ -2381,8 +2394,8 @@ pub class <T: type> CallTyping {
             }
 
             if ccands->size() > 0 {
-                var unsafe *last = ce->steps.get(ce->steps.size() - 1)
-                var        nm    = "<operator>"
+                var *last = unsafe (ce->steps.get(ce->steps.size() - 1) as *ChainExpr::Step)
+                var nm = "<operator>"
                 if last->name != &null {
                     nm = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
                 }
@@ -3694,14 +3707,15 @@ pub class <T: type> CallTyping {
         var cands: [*Decl]
         if dc != &null {
             var scope: *DeclContext = dc
-            var cell = self.dyn()->sc->lookup.in_context(
+            var cell: SemaLookupResult = self.dyn()->sc->lookup.in_context(
                 scope,
                 DeclName::ctor(),
             )
 
             if cell.found() {
-                for var i: usize = 0; i < cell.cell->size(); ++i {
-                    var cand: *Decl? = cell.cell->get(i)
+                var ocell: *OverloadCell = unwrap!(cell.cell)
+                for var i: usize = 0; i < ocell->size(); ++i {
+                    var cand: *Decl? = ocell->get(i)
                     cands.push(unwrap!(cand))
                 }
             }

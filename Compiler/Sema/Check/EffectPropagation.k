@@ -141,7 +141,7 @@ import Token::TokenKind::TokenKind
 /// PanicLowering forms from it list their types alike. A type with no id
 /// (dependent, a reference: never in a formed set) orders by spelling, then
 /// by address.
-pub fn pset_before(tu: unsafe *TypeUtil, a: *Type, b: *Type) -> bool {
+pub fn pset_before(tu: *TypeUtil, a: *Type, b: *Type) -> bool {
     if tu->sc != &null {
         var ps = PanicSets(tu->sc)
         var ia = ps.type_id(a)
@@ -180,7 +180,7 @@ pub fn pset_has(s: unsafe *[*Type], t: *Type?) -> bool {
 }
 
 /// Insert `t` into `s` where the order puts it; false when it was there.
-pub fn pset_add(tu: unsafe *TypeUtil, s: unsafe *[*Type], t_in: *Type?) -> bool {
+pub fn pset_add(tu: *TypeUtil, s: unsafe *[*Type], t_in: *Type?) -> bool {
     if t_in == &null {
         return false
     }
@@ -215,9 +215,7 @@ pub fn pset_add(tu: unsafe *TypeUtil, s: unsafe *[*Type], t_in: *Type?) -> bool 
 
 /// The canonical set of a written list (`panic(E1, E2)`): false when an
 /// element did not resolve, so the set is not known.
-pub fn canonical_set(tu:      unsafe *TypeUtil,
-                     written: *FrozenList<*Type>,
-                     out:     unsafe *[*Type]) -> bool {
+pub fn canonical_set(tu: *TypeUtil, written: *FrozenList<*Type>, out: unsafe *[*Type]) -> bool {
     for var i: usize = 0; i < written->size(); ++i {
         var *w = (*written)[i]
         if w == &null || w->canonical == &null || w->is_poisoned() {
@@ -341,7 +339,7 @@ pub fn panic_in_duck(d_in: *Decl) -> bool {
 /// Any constructor (a transfer one included) or the destructor: they never
 /// panic (PanicEffectChecking reports a `panic` on one), so
 /// a call of one adds nothing, whatever it was marked.
-pub fn panic_lifecycle_fn(tu: unsafe *TypeUtil, f: *Declarations::FunctionDecl?) -> bool {
+pub fn panic_lifecycle_fn(tu: *TypeUtil, f: *Declarations::FunctionDecl?) -> bool {
     if f == &null {
         return false
     }
@@ -367,7 +365,7 @@ pub fn panic_lifecycle_fn(tu: unsafe *TypeUtil, f: *Declarations::FunctionDecl?)
 }
 
 /// One function's own set, a `where` member's included (its body's).
-pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
+pub fn panic_set_of_member(tu:         *TypeUtil,
                            f_in:       *Declarations::FunctionDecl?,
                            @inout out: [*Type]) -> PanicKnown {
     if f_in == &null {
@@ -420,7 +418,7 @@ pub fn panic_set_of_member(tu:         unsafe *TypeUtil,
 /// The final set of `f_in` into `out`. A `where` group is one function
 /// to its callers, bound to its lead: its set is the union of its members'
 /// (Compiler/Spec/Panic.md#crashes-are-not-panics), each member's its own body's.
-pub fn panic_set_of_fn(tu:   unsafe *TypeUtil,
+pub fn panic_set_of_fn(tu:   *TypeUtil,
                        f_in: *Declarations::FunctionDecl?,
                        out:  unsafe *[*Type]) -> PanicKnown {
     if f_in == &null {
@@ -459,7 +457,7 @@ pub fn panic_dep(t: *Type?) -> bool {
 
 /// `t`'s value type: a pointer, a reference and a nullable stripped (a
 /// receiver read through `->`, `?.`).
-pub fn panic_recv_value(tu: unsafe *TypeUtil, t_in: *Type?) -> *Type? {
+pub fn panic_recv_value(tu: *TypeUtil, t_in: *Type?) -> *Type? {
     if t_in == &null {
         return &null
     }
@@ -495,7 +493,7 @@ pub fn panic_recv_value(tu: unsafe *TypeUtil, t_in: *Type?) -> *Type? {
 /// The receiver a call is made through: `r` of `r.m()` / `r->m()`, or the
 /// first argument of a `::`-qualified method call (`I::m(x)`). Null for a
 /// free call.
-pub fn panic_call_receiver(tu: unsafe *TypeUtil,
+pub fn panic_call_receiver(tu: *TypeUtil,
                            c:  *CallExpr?,
                            f:  *Declarations::FunctionDecl?) -> *Type? {
     if c == &null {
@@ -543,7 +541,7 @@ pub fn panic_call_receiver(tu: unsafe *TypeUtil,
 /// The record `r` is, or derives, whose pattern is `owner`, read through
 /// `r`'s arguments hop by hop (`class D derives Box<i32>`: a `d.get()`
 /// reaches Box's method at `Box<i32>`); null when none is.
-pub fn panic_base_at(tu: unsafe *TypeUtil, r_in: *Type?, owner: *Decl?, depth: u32) -> *Type? {
+pub fn panic_base_at(tu: *TypeUtil, r_in: *Type?, owner: *Decl?, depth: u32) -> *Type? {
     if r_in == &null || depth > 32 {
         return &null
     }
@@ -601,7 +599,7 @@ pub fn panic_base_at(tu: unsafe *TypeUtil, r_in: *Type?, owner: *Decl?, depth: u
 /// itself: a call inside the generic that names its own members at its own
 /// parameters (`self.m()` in `Box<T>`, `f(x)` recursing at `T`) reads the
 /// callee's set as written.
-pub fn panic_bind_self(tu: unsafe *TypeUtil, d: unsafe *Deduction, owner_in: *Decl?) {
+pub fn panic_bind_self(tu: *TypeUtil, d: *Deduction, owner_in: *Decl?) {
     if owner_in == &null {
         return
     }
@@ -640,8 +638,8 @@ pub fn panic_bind_self(tu: unsafe *TypeUtil, d: unsafe *Deduction, owner_in: *De
 /// chose: the instance's arguments, or the dependent arguments a call in a
 /// generic body records: ConformanceChecking::_bind_instance's order (an
 /// extension's parameters first).
-pub fn panic_bind_args(tu: unsafe *TypeUtil,
-                       d:  unsafe *Deduction,
+pub fn panic_bind_args(tu: *TypeUtil,
+                       d:  *Deduction,
                        f:  *Declarations::FunctionDecl,
                        c:  *CallExpr?) {
     if c == &null {
@@ -705,8 +703,8 @@ pub fn panic_bind_args(tu: unsafe *TypeUtil,
 /// Bind what `f`'s set may name, for the call `c` through receiver `recv`
 /// (either may be null): false when a requirement's declaring interface
 /// is not found (no bound, no qualifier declares it).
-pub fn panic_bind_call(tu:   unsafe *TypeUtil,
-                       d:    unsafe *Deduction,
+pub fn panic_bind_call(tu:   *TypeUtil,
+                       d:    *Deduction,
                        f:    *Declarations::FunctionDecl,
                        c:    *CallExpr?,
                        recv: *Type?) -> bool {
@@ -794,7 +792,7 @@ pub fn panic_bind_call(tu:   unsafe *TypeUtil,
 /// final set with every type parameter it names read at the call's
 /// arguments. A concrete set is `f`'s own. Unbound when a parameter
 /// it names is not bound here.
-pub fn panic_call_set(tu:   unsafe *TypeUtil,
+pub fn panic_call_set(tu:   *TypeUtil,
                       f:    *Declarations::FunctionDecl,
                       c:    *CallExpr?,
                       recv: *Type?,
@@ -821,7 +819,7 @@ pub fn panic_call_set(tu:   unsafe *TypeUtil,
     }
 
     var d = Deduction(tu->sc, &null)
-    if !panic_bind_call(tu, unsafe &d, f, c, recv) {
+    if !panic_bind_call(tu, &d, f, c, recv) {
         return PanicKnown::Unbound
     }
 
@@ -840,7 +838,7 @@ pub fn panic_call_set(tu:   unsafe *TypeUtil,
 /// `t` read through `f`'s call `c` (panic_call_set's bindings): a
 /// callee's dependent panic result as this call receives it, or null when
 /// a parameter it names is not bound here.
-pub fn panic_call_type(tu:   unsafe *TypeUtil,
+pub fn panic_call_type(tu:   *TypeUtil,
                        f:    *Declarations::FunctionDecl,
                        c:    *CallExpr,
                        recv: *Type?,
@@ -850,7 +848,7 @@ pub fn panic_call_type(tu:   unsafe *TypeUtil,
     }
 
     var d = Deduction(tu->sc, &null)
-    if !panic_bind_call(tu, unsafe &d, f, c, recv) {
+    if !panic_bind_call(tu, &d, f, c, recv) {
         return &null
     }
 
@@ -1161,7 +1159,7 @@ pub fn panic_overridden(tu: *TypeUtil,
 /// interface instance `Src<IOError>`): what a subset rule holds an
 /// override or a conformer to. `at` null, or a concrete set: the
 /// set as it is. Unknown when a parameter it names is not bound by `at`.
-pub fn panic_set_through(tu:  unsafe *TypeUtil,
+pub fn panic_set_through(tu:  *TypeUtil,
                          sup: *Declarations::FunctionDecl,
                          at:  *Type?,
                          out: unsafe *[*Type]) -> PanicKnown {
@@ -1455,12 +1453,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         var *f? = self._callee_fn(n)
         if f != &null {
-            self._call(
-                n->range,
-                f,
-                n,
-                panic_call_receiver(unsafe &self.tu, n, f),
-            )
+            self._call(n->range, f, n, panic_call_receiver(&self.tu, n, f))
 
             return true
         }
@@ -1532,7 +1525,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return &null
         }
 
-        return panic_recv_value(unsafe &self.tu, e->type_)
+        return panic_recv_value(&self.tu, e->type_)
     }
 
     priv fn _op(self, n: *Expr, d: *Decl?, recv: *Type?) {
@@ -1554,7 +1547,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                   c:    *CallExpr?,
                   recv: *Type?) {
         var s: [*Type]
-        var k          = panic_call_set(unsafe &self.tu, f, c, recv, unsafe &s)
+        var k          = panic_call_set(&self.tu, f, c, recv, unsafe &s)
         if k == PanicKnown::Unbound {
             self.unbound_at.push(at)
             self.unbound_fn.push(f)
@@ -1589,7 +1582,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         var left: [*Type]
         for var i: usize = 0; i < s->size(); ++i {
-            pset_add(unsafe &self.tu, unsafe &left, (*s)[i])
+            pset_add(&self.tu, unsafe &left, (*s)[i])
         }
 
         var all = left.copy()
@@ -1599,7 +1592,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             var *t            = &self.tries[self._open[k]]
             var next: [*Type]
             for var i: usize = 0; i < left.size(); ++i {
-                pset_add(unsafe &self.tu, unsafe &t->reach, left[i])
+                pset_add(&self.tu, unsafe &t->reach, left[i])
                 if t->bare {
                     continue
                 }
@@ -1615,7 +1608,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         for var i: usize = 0; i < left.size(); ++i {
-            pset_add(unsafe &self.tu, unsafe &self.escape, left[i])
+            pset_add(&self.tu, unsafe &self.escape, left[i])
         }
 
         if self.keep_sites {
@@ -1681,7 +1674,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
             var *c? = unwrap!(arm->filter)->canonical
             if c != &null {
-                pset_add(unsafe &self.tu, unsafe &t.types, c)
+                pset_add(&self.tu, unsafe &t.types, c)
             }
         }
 
@@ -1726,7 +1719,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
             var *c? = unwrap!(arm->filter)->canonical
             if c != &null {
-                pset_add(unsafe &self.tu, unsafe &t.types, c)
+                pset_add(&self.tu, unsafe &t.types, c)
             }
         }
 
@@ -1951,7 +1944,7 @@ pub class EffectTable {
                 var grew = false
                 var deep = false
                 for var k: usize = 0; k < w.escape.size(); ++k {
-                    if pset_add(unsafe &w.tu, unsafe &cur, w.escape[k]) {
+                    if pset_add(&w.tu, unsafe &cur, w.escape[k]) {
                         grew = true
                         if panic_type_depth(
                             w.escape[k],
@@ -2002,10 +1995,10 @@ pub class EffectTable {
 }
 
 /// The table `sc`'s driver solved, or null.
-pub fn effects_of(sc: *SemaContext?) -> unsafe *EffectTable {
+pub fn effects_of(sc: *SemaContext?) -> *EffectTable? {
     if sc == &null {
         return &null
     }
 
-    return unsafe (sc->effects as unsafe *EffectTable)
+    return unsafe ((sc->effects as unsafe *EffectTable) as *EffectTable?)
 }

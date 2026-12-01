@@ -34,6 +34,7 @@ ffi "c++" import "vector"
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
@@ -109,6 +110,7 @@ import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
     ImplicitRank,
@@ -1137,19 +1139,20 @@ pub class <T: type> LiteralTyping {
         )
 
         var file_tu: *TranslationUnit? = self.dyn()->sc->tu
-        var r = self.dyn()->sc->lookup.unqualified(
+        var r: SemaLookupResult = self.dyn()->sc->lookup.unqualified(
             unwrap!(file_tu),
             DeclName::ident(imm),
         )
 
         if r.found() {
-            for var i: usize = 0; i < r.cell->size(); ++i {
+            var ocell: *OverloadCell = unwrap!(r.cell)
+            for var i: usize = 0; i < ocell->size(); ++i {
                 var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
-                    r.cell->get(i),
+                    ocell->get(i),
                 )
 
                 if f != &null && unwrap!(f)->params.size() == 2 && unwrap!(f)->return_type != &null {
-                    n->udl_op = r.cell->get(i)
+                    n->udl_op = ocell->get(i)
                     var frt: *Type? = f->return_type
                     return unwrap!(frt)->canonical
                 }
@@ -1274,24 +1277,24 @@ pub class <T: type> LiteralTyping {
 
         b.first(n->range, "the null address")
         var why = f"a pointer that may be absent is '{ts}?', and a raw pointer that may hold '&null' is 'unsafe {ts}'"
-        var slot:    unsafe *NullTarget = &null
-        var targets: *[NullTarget]      = &self.dyn()->null_targets
-        var i                           = targets->size()
+        var slot:    *NullTarget?  = null
+        var targets: *[NullTarget] = &self.dyn()->null_targets
+        var i                      = targets->size()
         while i > 0 {
             i -= 1
             if self._value_of((*targets)[i].root, e) {
-                slot = unsafe &(*targets)[i]
+                slot = &(*targets)[i]
                 break
             }
         }
 
         var w: *Type? = if (slot != &null) => (slot->written) else => &null
         if w != &null && w->range.is_valid() {
-            var who = if (slot->owner == &null) => ("the slot")
-                      else => f"'{self.dyn()->tu.decl_name(slot->owner)}'"
-            var what = if (slot->owner != &null
+            var who = if (unwrap!(slot)->owner == &null) => ("the slot")
+                      else => f"'{self.dyn()->tu.decl_name(unwrap!(slot)->owner)}'"
+            var what = if (unwrap!(slot)->owner != &null
                            && isa_and_present<FunctionDecl>(
-                               slot->owner,
+                               unwrap!(slot)->owner,
                            )) => ("is declared to return")
                        else => "is declared"
             b.note(w->range.start, f"{who} {what} '{ts}' here; {why}")

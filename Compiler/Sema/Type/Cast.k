@@ -69,6 +69,7 @@ ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -127,6 +128,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::Type::Conversion::{
     ConvClass,
     ImplicitRank,
@@ -921,16 +923,17 @@ pub class <T: type> CastTyping {
             var dc:  *DeclContext? = NameLookup::context_of(body)
             if dc != &null {
                 var scope: *DeclContext = dc
-                var cell = self.dyn()->sc->lookup.in_context(
+                var cell: SemaLookupResult = self.dyn()->sc->lookup.in_context(
                     scope,
                     DeclName::ctor(),
                 )
 
                 if cell.found() {
+                    var ocell: *OverloadCell = unwrap!(cell.cell)
                     var ctors: [*Decl]
-                    for var i: usize = 0; i < cell.cell->size(); ++i {
+                    for var i: usize = 0; i < ocell->size(); ++i {
                         var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
-                            cell.cell->get(i),
+                            ocell->get(i),
                         )
 
                         // A @copy/@move ctor takes the target itself: never a
@@ -969,7 +972,7 @@ pub class <T: type> CastTyping {
                         }
 
                         if nreal == 1 && !f->ffi_explicit {
-                            var cand: *Decl? = cell.cell->get(i)
+                            var cand: *Decl? = ocell->get(i)
                             ctors.push(unwrap!(cand))
                         }
                     }

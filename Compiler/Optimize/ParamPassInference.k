@@ -832,7 +832,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        var unsafe *facts = lifecycle_of(self.sc)->facts_of(o)
+        var *facts = lifecycle_of(self.sc)->facts_of(o)
         return facts == &null || facts->polymorphic != LifecycleTri::No
     }
 

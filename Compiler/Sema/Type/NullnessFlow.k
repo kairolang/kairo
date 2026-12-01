@@ -579,7 +579,7 @@ pub fn null_join_state(a: Nullness, b: Nullness) -> Nullness {
 }
 
 /// The index of `place`'s fact in `env`, or -1.
-pub fn null_env_find(env: unsafe *NullEnv, place: unsafe *[*Decl]) -> i64 {
+pub fn null_env_find(env: *NullEnv, place: unsafe *[*Decl]) -> i64 {
     for var i: usize = 0; i < env->facts.size(); ++i {
         if null_place_eq(unsafe &env->facts[i].place, place) {
             return i as i64
@@ -591,7 +591,7 @@ pub fn null_env_find(env: unsafe *NullEnv, place: unsafe *[*Decl]) -> i64 {
 
 /// `env` with `f` as `f.place`'s fact, the old one replaced. Paths under
 /// it keep theirs: a test does not change them.
-pub fn null_env_put(env: unsafe *NullEnv, f: NullFact) {
+pub fn null_env_put(env: *NullEnv, f: NullFact) {
     var i = null_env_find(env, unsafe &f.place)
     if i >= 0 {
         env->facts[i as usize] = f
@@ -641,7 +641,7 @@ pub fn null_env_weaken_under(env:    *NullEnv,
 
 /// The env at a merge of `a` and `b`. A dead side contributes nothing. A
 /// place proven on one side only is Maybe after; a Maybe keeps its note.
-pub fn null_env_join(a: unsafe *NullEnv, b: unsafe *NullEnv) -> NullEnv {
+pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
     if a->dead {
         return (*b).copy()
     }
@@ -2330,7 +2330,7 @@ const NULL_READ_REFUSED: u8 = 2
 
 pub class NullnessFlow {
     pub var sc: *SemaContext
-    pub var tu: unsafe *TypeUtil = &null
+    pub var tu: *TypeUtil?   = null
     /// The state here. Mixins read and replace it around branches.
     pub var env: NullEnv
 
@@ -2355,7 +2355,7 @@ pub class NullnessFlow {
 
     fn NullnessFlow(self) { }
 
-    fn NullnessFlow(self, sc: *SemaContext, tu: unsafe *TypeUtil) {
+    fn NullnessFlow(self, sc: *SemaContext, tu: *TypeUtil) {
         self.sc = sc
         self.tu = tu
     }
@@ -2514,7 +2514,7 @@ pub class NullnessFlow {
             return f
         }
 
-        var i = null_env_find(unsafe &self.env, place)
+        var i = null_env_find(&self.env, place)
         if i >= 0 {
             return self.env.facts[i as usize].copy()
         }
@@ -2523,7 +2523,7 @@ pub class NullnessFlow {
     }
 
     /// The env merged with `other` (3.1).
-    fn join(self, a: unsafe *NullEnv, b: unsafe *NullEnv) -> NullEnv {
+    fn join(self, a: *NullEnv, b: *NullEnv) -> NullEnv {
         return null_env_join(a, b)
     }
 
@@ -2550,7 +2550,7 @@ pub class NullnessFlow {
         }
 
         null_env_weaken_under(&self.env, place, false, why, at)
-        if null_env_find(unsafe &self.env, place) < 0
+        if null_env_find(&self.env, place) < 0
             && null_flow_type_is_nullable(self._place_type(*place)) {
             var f = NullFact{}
             f.place  = (*place).copy()
@@ -3209,11 +3209,11 @@ pub class NullnessFlow {
             var no = yes.copy()
             no.state = Nullness::Null
             if nt.present {
-                null_env_put(unsafe &c.t, yes)
-                null_env_put(unsafe &c.f, no)
+                null_env_put(&c.t, yes)
+                null_env_put(&c.f, no)
             } else {
-                null_env_put(unsafe &c.t, no)
-                null_env_put(unsafe &c.f, yes)
+                null_env_put(&c.t, no)
+                null_env_put(&c.f, yes)
             }
 
             return c
@@ -3255,8 +3255,8 @@ pub class NullnessFlow {
                 return c
             }
 
-            self.put_state(unsafe &c.t, b->lhs, Nullness::NonNull, x->range)
-            self.put_state(unsafe &c.t, b->rhs, Nullness::NonNull, x->range)
+            self.put_state(&c.t, b->lhs, Nullness::NonNull, x->range)
+            self.put_state(&c.t, b->rhs, Nullness::NonNull, x->range)
             return c
         }
 
@@ -3265,7 +3265,7 @@ pub class NullnessFlow {
 
     /// `e`, when it is a nullable place, `state` in `env`, decided by the
     /// test at `at` (`===`'s true set; a `match` arm, Compiler/Spec/Nullables.md#match).
-    fn put_state(self, env: unsafe *NullEnv, e: *Expr, state: Nullness, at: SourceRange) {
+    fn put_state(self, env: *NullEnv, e: *Expr, state: Nullness, at: SourceRange) {
         if env->dead || !null_flow_is_nullable(e) {
             return
         }
@@ -3299,10 +3299,10 @@ pub class NullnessFlow {
             return
         }
 
-        var unsafe *from = unsafe (entry as unsafe *NullEnv)
-        var        i     = null_env_find(from, unsafe &place)
+        var *from = entry
+        var i     = null_env_find(from, unsafe &place)
         if i >= 0 {
-            null_env_put(unsafe &self.env, from->facts[i as usize].copy())
+            null_env_put(&self.env, from->facts[i as usize].copy())
             return
         }
 
@@ -3331,7 +3331,7 @@ pub class NullnessFlow {
         f.why    = NullWhy::Tested
         f.at     = at
         f.global = self._shared(place[0])
-        null_env_put(unsafe &self.env, f)
+        null_env_put(&self.env, f)
     }
 
     /// Record `e`'s sets (an `&&` / `||`, computed while it was typed).
@@ -3429,7 +3429,7 @@ pub class NullnessFlow {
 
         var l = self._loops.remove(self._loops.size() - 1)
         for var i: usize = 0; i < l.breaks.size(); ++i {
-            out = null_env_join(unsafe &out, unsafe &l.breaks[i])
+            out = null_env_join(&out, &l.breaks[i])
         }
 
         return out
@@ -3737,11 +3737,11 @@ pub class NullnessFlow {
             }
 
             if i == 0 && self._ptr_captured((place)[0]) {
-                s = s + "(*" + self.tu->decl_name((place)[0]) + ")"
+                s = s + "(*" + unwrap!(self.tu)->decl_name((place)[0]) + ")"
                 continue
             }
 
-            s = s + self.tu->decl_name((place)[i])
+            s = s + unwrap!(self.tu)->decl_name((place)[i])
         }
 
         return s
@@ -3857,7 +3857,7 @@ pub class NullnessFlow {
         if f.place.size() > 1 {
             var *last = f.place[f.place.size() - 1]
             n.at  = last->range.start
-            n.msg = f"'{self.tu->decl_name(last)}' is declared nullable here"
+            n.msg = f"'{unwrap!(self.tu)->decl_name(last)}' is declared nullable here"
             return n
         }
 

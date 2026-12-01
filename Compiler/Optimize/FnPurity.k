@@ -1132,7 +1132,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        var unsafe *facts = lifecycle_of(self.sc)->facts_of(o)
+        var *facts = lifecycle_of(self.sc)->facts_of(o)
         return facts == &null || facts->polymorphic != LifecycleTri::No
     }
 
@@ -1232,8 +1232,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// parameter is destroyed by the caller; under the Microsoft one the
     /// callee destroys every parameter.
     priv fn _params_destroyed(self, f: *FunctionDecl) {
-        var unsafe *lc = lifecycle_of(self.sc)
-        var        *ci = self.sc->ctx->ci
+        var *lc = lifecycle_of(self.sc)
+        var *ci = self.sc->ctx->ci
         var ms_abi = ci != &null && ci->target.effective_triple.ends_with("-msvc")
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
@@ -1987,7 +1987,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        var unsafe *lc = lifecycle_of(self.sc)
+        var *lc = lifecycle_of(self.sc)
         if self._tu.is_tuple(c) {
             var tf = lc->facts_of_type_concrete(c, "FnPurityCheck")
             return tf.trivial_dtor != LifecycleTri::Yes

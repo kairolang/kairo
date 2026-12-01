@@ -413,7 +413,7 @@ pub class ExprTyper
     /// ChainInfo lives in _chain_arena, the map holds its address: callers
     /// keep a *ChainInfo across type_of() recursion that inserts more chains,
     /// and a DenseMap rehash moves its values.
-    priv var _chains:      llvm::DenseMap<u64, unsafe *ChainInfo>
+    priv var _chains:      llvm::DenseMap<u64, *ChainInfo>
     priv var _chain_arena: llvm::SpecificBumpPtrAllocator<ChainInfo>
     priv var _typeexp:     llvm::DenseMap<u64, *Type> ///< expr -> the type it denotes.
     priv var _modexp:      llvm::DenseSet<u64> ///< expr denotes a module.
@@ -435,11 +435,11 @@ pub class ExprTyper
         self.sc            = sc
         self.tu            = TypeUtil(sc)
         self.conv          = Conversion(sc)
-        self.ovl           = OverloadResolution(sc, unsafe &self.conv)
+        self.ovl           = OverloadResolution(sc, &self.conv)
         self.ml            = MemberLookup(sc)
         self.cb            = ChainBinding(sc)
-        self._scratch_ded  = Deduction(sc, unsafe &self.conv)
-        self.flow          = NullnessFlow(sc, unsafe &self.tu)
+        self._scratch_ded  = Deduction(sc, &self.conv)
+        self.flow          = NullnessFlow(sc, &self.tu)
         self.discr_enum    = &null
         self.variant_head  = &null
         self.null_compared = &null
@@ -1021,7 +1021,7 @@ pub class ExprTyper
                 return &null
             }
 
-            var unsafe *ci = self.new_chain_info_for_ident(n)
+            var *ci = self.new_chain_info_for_ident(n)
             for var i: usize = 0; i < unwrap!(n->candidate_cell)->size(); ++i {
                 ci->callable_cands.push(unwrap!(unwrap!(n->candidate_cell)->get(i)))
             }
@@ -1118,8 +1118,8 @@ pub class ExprTyper
                     return &null
                 }
 
-                var        *f  = cast<FunctionDecl>(unwrap!(d))
-                var unsafe *ci = self.new_chain_info_for_ident(n)
+                var *f  = cast<FunctionDecl>(unwrap!(d))
+                var *ci = self.new_chain_info_for_ident(n)
                 ci->callable_cands.push(unwrap!(d))
                 n->value_category = Expr::ValueCategory::RValue // as a value: the fn pointer.
                 if !f->is_method() && f->generic_params.size() == 0 {
@@ -1698,18 +1698,18 @@ pub class ExprTyper
 
     /// # chain side table
 
-    fn new_chain_info(self, n: *ChainExpr) -> unsafe *ChainInfo {
+    fn new_chain_info(self, n: *ChainExpr) -> *ChainInfo {
         return self._fresh_chain((n) as usize as u64)
     }
 
-    fn new_chain_info_for_ident(self, n: *NamedIdentExpr) -> unsafe *ChainInfo {
+    fn new_chain_info_for_ident(self, n: *NamedIdentExpr) -> *ChainInfo {
         return self._fresh_chain((n) as usize as u64)
     }
 
     /// A reset ChainInfo for `key` at a stable address. Re-typing an expr
     /// resets its existing record in place, as the by-value map did, so a
     /// pointer handed out earlier still names the live one.
-    priv fn _fresh_chain(self, key: u64) -> unsafe *ChainInfo {
+    priv fn _fresh_chain(self, key: u64) -> *ChainInfo {
         var unsafe **slot = unsafe &self._chains[key]
         if *slot != &null {
             **slot = ChainInfo()
@@ -1718,11 +1718,11 @@ pub class ExprTyper
 
         var unsafe *p = self._chain_arena.Allocate(1)
         __builtin_construct_at<ChainInfo>(unsafe (p as unsafe *u8))
-        *slot = p
-        return p
+        *slot = unsafe (p as *ChainInfo)
+        return unsafe (p as *ChainInfo)
     }
 
-    fn chain_info(self, n: *ChainExpr) -> unsafe *ChainInfo {
+    fn chain_info(self, n: *ChainExpr) -> *ChainInfo? {
         var it = self._chains.find((n) as usize as u64)
         if it == self._chains.end() {
             return &null
@@ -1732,7 +1732,7 @@ pub class ExprTyper
     }
 
     fn ded_scratch(self) -> *Deduction {
-        self._scratch_ded = Deduction(self.sc, unsafe &self.conv)
+        self._scratch_ded = Deduction(self.sc, &self.conv)
         return &self._scratch_ded
     }
 
@@ -1768,7 +1768,7 @@ pub class ExprTyper
         var pset: [*Type]
         if f->is_panic() {
             canonical_set(
-                unsafe &self.tu,
+                &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
                 unsafe &pset,
             )
@@ -1862,7 +1862,7 @@ pub class ExprTyper
         var pset:  [*Type]
         if f->is_panic() {
             canonical_set(
-                unsafe &self.tu,
+                &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
                 unsafe &pset0,
             )
@@ -2080,7 +2080,7 @@ pub class ExprTyper
             if child->type_ == &null
                 && ci != self._chains.end()
                 && ci->second->callable_cands.size() > 0 {
-                var unsafe *info = ci->second // before the insert below moves the buckets.
+                var *info = ci->second // before the insert below moves the buckets.
                 self._chains[e as usize as u64] = info
             }
         } else if self.reject_non_value(child) {
@@ -2139,7 +2139,7 @@ pub class ExprTyper
             self.sc->implicit_conv_targets[e as usize as u64] = unwrap!(canon_unqual(tv))
             var *inst? = self.conversion_instance(all[0], fu)
             if inst != &null {
-                self.sc->implicit_conv_instances[e as usize as u64] = inst
+                self.sc->implicit_conv_instances[e as usize as u64] = unwrap!(inst)
             }
         }
 

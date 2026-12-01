@@ -648,7 +648,7 @@ pub class Conversion {
                         decl_requires_clause(
                             NameLookup::representative(self.tu.pattern_of(rd)),
                         ),
-                        unsafe &s,
+                        &s,
                         out,
                     )
                 }
@@ -670,7 +670,7 @@ pub class Conversion {
     /// through `s` when it is given. The side that is replaced is a type
     /// the body knows only by its bounds; an equality of two types that
     /// are neither is no fact a body can use and is left out.
-    priv fn _same_from(self, req: *Expr?, s: unsafe *Substitution, out: unsafe *[*Type]) {
+    priv fn _same_from(self, req: *Expr?, s: *Substitution?, out: unsafe *[*Type]) {
         var *e? = self.tu.strip_parens(req)
         if e == &null {
             return
@@ -739,7 +739,7 @@ pub class Conversion {
         out->push(gone)
     }
 
-    priv fn _same_side(self, t: *Type?, s: unsafe *Substitution) -> *Type? {
+    priv fn _same_side(self, t: *Type?, s: *Substitution?) -> *Type? {
         if t == &null || t->canonical == &null {
             return &null
         }

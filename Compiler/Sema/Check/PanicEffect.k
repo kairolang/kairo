@@ -248,7 +248,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         // No barrier above us: this TU's sets are solved here, alone. A
         // callee in another TU is read as that TU left it.
-        var unsafe *tab = effects_of(self.sc)
+        var *tab? = effects_of(self.sc)
         if tab == &null || !tab->solved {
             self._local.add_tu(self.sc)
             self._local.solve()
@@ -407,16 +407,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                                 else => row->iface
                 var a: [*Type]
                 var b: [*Type]
-                if panic_set_of_fn(unsafe &self._tu, w, unsafe &a) != PanicKnown::Set {
+                if panic_set_of_fn(&self._tu, w, unsafe &a) != PanicKnown::Set {
                     continue
                 }
 
-                var kb = panic_set_through(
-                    unsafe &self._tu,
-                    q,
-                    through,
-                    unsafe &b,
-                )
+                var kb = panic_set_through(&self._tu, q, through, unsafe &b)
 
                 if kb == PanicKnown::Unknown {
                     continue
@@ -1174,7 +1169,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // size_t is uint64_t), or a hash collision. Here, so the error stops
         // the schedule before PanicLowering forms the result it cannot.
         var fs: [*Type]
-        if panic_set_of_fn(unsafe &self._tu, f, unsafe &fs) == PanicKnown::Set {
+        if panic_set_of_fn(&self._tu, f, unsafe &fs) == PanicKnown::Set {
             var args: [*Type]
             args.push(unwrap!(self.sc->builtin(BuiltinKind::Void)))
             for var i: usize = 0; i < fs.size(); ++i {
@@ -1407,12 +1402,12 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                     const what: string) {
         var a: [*Type]
         var b: [*Type]
-        var ka         = panic_set_of_fn(unsafe &self._tu, sub, unsafe &a)
+        var ka         = panic_set_of_fn(&self._tu, sub, unsafe &a)
         if ka != PanicKnown::Set {
             return
         }
 
-        var kb = panic_set_through(unsafe &self._tu, sup, through, unsafe &b)
+        var kb = panic_set_through(&self._tu, sup, through, unsafe &b)
         if kb == PanicKnown::Unknown {
             return
         }
@@ -1597,8 +1592,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         var a: [*Type]
         var b: [*Type]
-        var ka = panic_set_through(unsafe &self._tu, a_fn, a_at, unsafe &a)
-        var kb = panic_set_through(unsafe &self._tu, b_fn, b_at, unsafe &b)
+        var ka         = panic_set_through(&self._tu, a_fn, a_at, unsafe &a)
+        var kb         = panic_set_through(&self._tu, b_fn, b_at, unsafe &b)
         if ka == PanicKnown::Unknown
             || ka == PanicKnown::Unbound
             || kb == PanicKnown::Unknown
@@ -2021,11 +2016,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         if f != &null && f->is_panic() && kind == PanicBody::Fn {
             if f->has_panic_set() {
                 declared = true
-                if !canonical_set(
-                    unsafe &self._tu,
-                    &f->panic_set,
-                    unsafe &allowed,
-                ) {
+                if !canonical_set(&self._tu, &f->panic_set, unsafe &allowed) {
                     return
                 }
             } else {
@@ -2036,11 +2027,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         if c != &null && self._closure_panics(c) {
             if c->panic_set.size() > 0 {
                 declared = true
-                if !canonical_set(
-                    unsafe &self._tu,
-                    &c->panic_set,
-                    unsafe &allowed,
-                ) {
+                if !canonical_set(&self._tu, &c->panic_set, unsafe &allowed) {
                     return
                 }
             } else {

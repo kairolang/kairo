@@ -202,7 +202,7 @@ pub class ForeignRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        self._spec_of.try_emplace(shell, spec) // first one wins
+        self._spec_of.try_emplace(unwrap!(shell), spec) // first one wins
     }
 
     fn spec_of(self, shell: *Decl) -> unsafe *void {

@@ -81,7 +81,7 @@ import Sema::Type::TypeUtil::TypeUtil
 /// FROM. Substitution (Sema/Type/Substitution.k) owns the bindings and
 /// the rewrite; this adds the argument side.
 pub class Deduction derives Substitution {
-    pub var conv: unsafe *Conversion
+    pub var conv: *Conversion?
     /// Some bindings came from the receiver (bind_from_extension), not from
     /// an argument. OverloadResolution then ranks an argument against its
     /// parameter with them substituted in.
@@ -98,7 +98,7 @@ pub class Deduction derives Substitution {
 
     @move fn Deduction(self, other: Self) = default
 
-    fn Deduction(self, sc: *SemaContext, conv: unsafe *Conversion) {
+    fn Deduction(self, sc: *SemaContext, conv: *Conversion?) {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)
@@ -249,7 +249,7 @@ pub class Deduction derives Substitution {
                 return ImplicitRank::None
             }
 
-            return self.conv->implicit(arg, param)
+            return unwrap!(self.conv)->implicit(arg, param)
         }
 
         // P = cv T': A must carry every qualifier P does, and T' deduces

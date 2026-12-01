@@ -457,10 +457,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     /// `b`'s bounds read over `a`'s generic parameters equal `a`'s:
     /// one C++ template signature, so one set of constraints. Compared as
     /// (parameter, interface / base) pairs from the bound table.
-    priv fn _same_bounds(self,
-                         a:   *FunctionDecl,
-                         b:   *FunctionDecl,
-                         sub: unsafe *Substitution) -> bool {
+    priv fn _same_bounds(self, a: *FunctionDecl, b: *FunctionDecl, sub: *Substitution) -> bool {
         var ai: [u32]
         var at: [*Type]
         var bi: [u32]
@@ -490,7 +487,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
     priv fn _bounds_of(self,
                        f:          *FunctionDecl,
-                       sub:        unsafe *Substitution,
+                       sub:        *Substitution?,
                        @inout idx: [u32],
                        @inout tys: [*Type]) {
         var rep: *Decl? = NameLookup::representative(unsafe (f as *Decl))
@@ -557,7 +554,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
 
             if generic && !self._same_names(a, b) {
                 what = "generic parameter names"
-            } else if generic && !self._same_bounds(a, b, unsafe &sub) {
+            } else if generic && !self._same_bounds(a, b, &sub) {
                 what = "bounds"
             } else if self._ret(a) != rb {
                 what = "return type"

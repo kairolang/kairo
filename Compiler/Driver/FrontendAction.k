@@ -1418,7 +1418,7 @@ pub class FrontendAction {
         if workers > 1 {
             self._sema_parallel(
                 &groups,
-                unsafe &effects,
+                &effects,
                 rank_base,
                 fe->print_sema,
                 fe->print_lowered,
@@ -1440,7 +1440,7 @@ pub class FrontendAction {
                 slot.enter()
                 self._sema_group(
                     &members,
-                    unsafe &effects,
+                    &effects,
                     fe->print_sema,
                     fe->print_lowered,
                     sema_opts,
@@ -1849,7 +1849,7 @@ pub class FrontendAction {
             var slot = SemaSlot()
             slot.rank = group_rank(rank_base, g as u64)
             slot.enter()
-            self._sema_group(&members, unsafe &effects, false, false, sema_opts)
+            self._sema_group(&members, &effects, false, false, sema_opts)
 
             SemaSlot::leave()
         }
@@ -2705,7 +2705,7 @@ pub class FrontendAction {
     /// for a group of one is where the loop's `sem` would otherwise die.
     priv fn _sema_group(self,
                         fids:          *[u32],
-                        effects:       unsafe *EffectTable,
+                        effects:       *EffectTable,
                         print_sema:    bool,
                         print_lowered: bool,
                         sema_opts:     PrintOptions) {
@@ -2763,7 +2763,7 @@ pub class FrontendAction {
     /// driver's sink. Driver thread, groups in import order.
     priv fn _sema_finish(self,
                          const sems_in: [unsafe *Sema],
-                         effects:       unsafe *EffectTable,
+                         effects:       *EffectTable,
                          print_sema:    bool,
                          print_lowered: bool,
                          sema_opts:     PrintOptions) {
@@ -2889,7 +2889,7 @@ pub class FrontendAction {
                 var _ti   = TimeRegion("IncrFacts")
                 var facts = FileFacts{}
                 IncrFacts(&sem->sc, unwrap!(self._ci->pp())->get_symbol_table()).run(
-                    unsafe &facts,
+                    &facts,
                 )
 
                 self._incr.push(facts)
@@ -3109,7 +3109,7 @@ pub class FrontendAction {
     ///    member) stops there, and the driver finishes that group alone.
     priv fn _sema_parallel(self,
                            groups:        *ImportGroups,
-                           effects:       unsafe *EffectTable,
+                           effects:       *EffectTable,
                            rank_base:     u64,
                            print_sema:    bool,
                            print_lowered: bool,
@@ -4233,7 +4233,8 @@ pub class FrontendAction {
         finally {
             for var p: *InterfacePCH? in ifaces {
                 if p != &null {
-                    @destroy p
+                    var dp: *InterfacePCH = unwrap!(p)
+                    @destroy dp
                 }
             }
         }
@@ -5301,7 +5302,7 @@ pub class FrontendAction {
                     self._global_scope,
                     psym,
                     &overlays,
-                    unsafe &deps,
+                    &deps,
                 )
             }
 

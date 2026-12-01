@@ -2283,7 +2283,7 @@ pub class Substitution {
         }
 
         var work = llvm::SmallVector<*Type, 2>()
-        work.push_back(start)
+        work.push_back(unwrap!(start))
         var at: usize = 0
         while at < work.size() && work.size() < 256 {
             var *cur = work[at]
@@ -2316,7 +2316,7 @@ pub class Substitution {
                     continue
                 }
 
-                work.push_back(c)
+                work.push_back(unwrap!(c))
                 out.push(c)
             }
         }

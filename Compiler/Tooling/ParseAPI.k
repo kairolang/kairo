@@ -366,6 +366,9 @@ pub fn parse_file(ci: *CompilerInstance?, const path: Path, opts: ParseOptions) 
         return ParsedUnit::failure(u32::MAX, TUStage::Failed)
     }
 
+    // finally bodies read it through this: the guard's narrowing of `ci` doesn't reach them
+    var inst: *CompilerInstance = unwrap!(ci)
+
     if opts.fidelity == ParseFidelity::Verbatim {
         ci->diag()->report(
             DiagID::I008F,
@@ -388,7 +391,7 @@ pub fn parse_file(ci: *CompilerInstance?, const path: Path, opts: ParseOptions) 
 
     var prev_action = _apply_stop_at(ci, opts.stop_at)
     finally {
-        ci->invocation()->frontend.action = prev_action
+        inst->invocation()->frontend.action = prev_action
     }
 
     // Swap the engine's consumers for a collector so nothing prints. Restored
@@ -407,7 +410,7 @@ pub fn parse_file(ci: *CompilerInstance?, const path: Path, opts: ParseOptions) 
 
     finally {
         if opts.capture_diags {
-            ci->diag()->restore_consumers(saved)
+            inst->diag()->restore_consumers(saved)
         }
     }
 
@@ -665,6 +668,9 @@ pub fn reparse(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUn
         return ParsedUnit::failure(fid, TUStage::Failed)
     }
 
+    // finally bodies read it through this: the guard's narrowing of `ci` doesn't reach them
+    var inst: *CompilerInstance = unwrap!(ci)
+
     if fid == u32::MAX {
         return ParsedUnit::failure(fid, TUStage::Failed)
     }
@@ -702,7 +708,7 @@ pub fn reparse(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUn
 
     finally {
         if opts.capture_diags {
-            ci->diag()->restore_consumers(saved)
+            inst->diag()->restore_consumers(saved)
         }
     }
 

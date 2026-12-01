@@ -191,9 +191,9 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     pub var recs:  [*Decl]
     /// Parallel to recs: where the body needs it, for the note.
     pub var  at:  [SourceRange]
-    priv var _tu: unsafe *TypeUtil = &null
+    priv var _tu: *TypeUtil?    = null
 
-    fn EvalNeeds(self, tu: unsafe *TypeUtil) {
+    fn EvalNeeds(self, tu: *TypeUtil) {
         self._tu = tu
     }
 
@@ -251,7 +251,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 
         var *d? = d0
         if decl_is_instance(d) {
-            d = self._tu->pattern_of(d)
+            d = unwrap!(self._tu)->pattern_of(d)
         }
 
         var *dc? = unwrap!(d)->semantic_dc
@@ -2124,7 +2124,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         self._nd_done.push(item)
-        var n    = EvalNeeds(unsafe &self.tu)
+        var n    = EvalNeeds(&self.tu)
         var *dc? = item->semantic_dc
         if dc != &null && dc->is_type_scope() && dc->dc_kind != DeclContextKind::Extension {
             n.rec(dc->owner_decl(), item->range)
@@ -2210,7 +2210,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The items computed values in `t` name (a declaration's type).
     priv fn _type_items(self, t: *Type?, out: *[*Decl]) {
-        var n = EvalNeeds(unsafe &self.tu)
+        var n = EvalNeeds(&self.tu)
         n.rec_type(t, SourceRange::invalid())
         if t != &null && t->canonical != &null {
             n.values(t->canonical, SourceRange::invalid())
@@ -2296,7 +2296,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         // Method signatures name their types; only fields and bases lay
         // them out. Close enough: a by-value cycle through a signature is
         // no definition-order problem, so take fields and bases only.
-        var lay = EvalNeeds(unsafe &self.tu)
+        var lay = EvalNeeds(&self.tu)
         var fields: unsafe *FrozenList<*Declarations::FieldDecl> = &null
         if isa<Declarations::ClassDecl>(r) {
             fields = unsafe &cast<Declarations::ClassDecl>(r)->fields
@@ -2488,7 +2488,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var vps: [*Expr]
         EvalUsageChecking::_value_preds(decl_requires_clause(r), &vps)
         for var i: usize = 0; i < vps.size(); ++i {
-            var n = EvalNeeds(unsafe &self.tu)
+            var n = EvalNeeds(&self.tu)
             n.dispatch_expr(vps[i])
             var seeds: [*Decl]
             for var k: usize = 0; k < n.items.size(); ++k {
@@ -2639,7 +2639,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// bindings it reads: no constant at all (C++ would report an
     /// initializer that is not a constant expression).
     priv fn _check_var(self, v: *Declarations::VariableDecl) {
-        var n = EvalNeeds(unsafe &self.tu)
+        var n = EvalNeeds(&self.tu)
         n.dispatch_expr(v->init)
         var seeds: [*Decl]
         for var i: usize = 0; i < n.items.size(); ++i {

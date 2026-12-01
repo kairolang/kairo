@@ -689,7 +689,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             if is_record
                 && NameLookup::representative(d) == d
                 && decl_instantiated_from(d) == &null {
-                var unsafe *f = lifecycle_of(self.sc)->facts_of(d)
+                var *f = lifecycle_of(self.sc)->facts_of(d)
                 self._p.paint(Color::Tree, "  ")
                 self._p.paint(Color::Attr, "lifecycle ")
                 self._p.put(
@@ -1126,15 +1126,15 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             var unsafe *r = unsafe &tr->rows[i]
             match r->kind {
                 case TraceRowKind::ScopeOpen {
-                    self._trace_scope_open(r)
+                    self._trace_scope_open(unsafe (r as *TraceRow))
                 } case TraceRowKind::ScopeClose {
                     0
                 } case TraceRowKind::Declare {
-                    self._trace_declare(r)
+                    self._trace_declare(unsafe (r as *TraceRow))
                 } case TraceRowKind::Use {
-                    self._trace_use(r)
+                    self._trace_use(unsafe (r as *TraceRow))
                 } case TraceRowKind::Member {
-                    self._trace_member(r)
+                    self._trace_member(unsafe (r as *TraceRow))
                 }
             }
         }
@@ -1149,7 +1149,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
     }
 
-    priv fn _trace_scope_open(self, r: unsafe *TraceRow) {
+    priv fn _trace_scope_open(self, r: *TraceRow) {
         self._trace_indent(r->depth)
         self._p.paint(Color::Keyword, sema_dump_scope_kind_str(r->scope_kind))
         if r->owner != &null {
@@ -1172,7 +1172,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         self._p.newline()
     }
 
-    priv fn _trace_declare(self, r: unsafe *TraceRow) {
+    priv fn _trace_declare(self, r: *TraceRow) {
         self._trace_indent(r->depth)
         self._p.paint(Color::Attr, "declare ")
         self._p.paint(Color::Ident, self._pad(self._imm_name(r->name), 12))
@@ -1182,7 +1182,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         self._p.newline()
     }
 
-    priv fn _trace_use(self, r: unsafe *TraceRow) {
+    priv fn _trace_use(self, r: *TraceRow) {
         self._trace_indent(r->depth)
         self._p.paint(Color::Operator, "use     ")
         self._p.paint(Color::Ident, self._pad(self._imm_name(r->name), 12))
@@ -1250,7 +1250,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         return f"  [filled by clang, {lay->size_bytes} bytes, align {lay->align_bytes}]"
     }
 
-    priv fn _trace_member(self, r: unsafe *TraceRow) {
+    priv fn _trace_member(self, r: *TraceRow) {
         self._trace_indent(r->depth)
         self._p.paint(Color::Operator, "member  ")
 
@@ -1274,7 +1274,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         self._p.put(" ")
 
-        var unsafe *mr = self.sc->trace.member_result_for(r->at.start.id)
+        var *mr? = self.sc->trace.member_result_for(r->at.start.id)
         if mr == &null {
             // ChainBinding never ran: the honest pre-T reading.
             if r->sep == TraceSep::ColonColon {
@@ -1346,7 +1346,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// `local frame 2` / `scope Foo` / `import overlay`: _WHERE the answer
     /// came from, named the way the reader thinks about it.
-    priv fn _via_label(self, r: unsafe *TraceRow) -> string {
+    priv fn _via_label(self, r: *TraceRow) -> string {
         match r->via {
             case TraceVia::Local {
                 if r->frame == usize::MAX {
@@ -1369,7 +1369,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// The whole point of the section: name the decl this one hid, and say
     /// which source it lived in, so "why did it pick THAT one" has an answer
     /// on the same line.
-    priv fn _trace_shadow_note(self, r: unsafe *TraceRow) {
+    priv fn _trace_shadow_note(self, r: *TraceRow) {
         if r->shadowed == &null {
             return
         }
@@ -1447,7 +1447,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
     }
 
-    priv fn _trace_use_for(self, loc: SourceLocation) -> unsafe *TraceRow {
+    priv fn _trace_use_for(self, loc: SourceLocation) -> *TraceRow? {
         var *tr = &self.sc->trace
         if !tr->enabled {
             return &null
@@ -1458,7 +1458,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return &null
         }
 
-        return unsafe &tr->rows[((it->second) as usize)]
+        return &tr->rows[((it->second) as usize)]
     }
 
     /// # section 5 + 6: bindings and types (one walk)
@@ -1517,7 +1517,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         // on a BOUND node is itself information: the node was bound by
         // something other than N(b)'s use path (N(a)'s qualifier walk, or a
         // previous run over the same AST).
-        var unsafe *tr = self._trace_use_for(n->range.start)
+        var *tr? = self._trace_use_for(n->range.start)
 
         if n->is_bound() {
             self._n_bound += 1

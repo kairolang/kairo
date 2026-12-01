@@ -655,13 +655,7 @@ pub class RedeclMerge {
 
             for var x: usize = 0; x < ga.size(); ++x {
                 for var y: usize = 0; y < gb.size(); ++y {
-                    self._merge_ext_members(
-                        name,
-                        ga[x],
-                        gb[y],
-                        gen,
-                        unsafe &sub,
-                    )
+                    self._merge_ext_members(name, ga[x], gb[y], gen, &sub)
                 }
             }
         }
@@ -675,7 +669,7 @@ pub class RedeclMerge {
                                a:          *Declarations::FunctionDecl,
                                b:          *Declarations::FunctionDecl,
                                gen:        bool,
-                               sub:        unsafe *Substitution) {
+                               sub:        *Substitution) {
         if a->is_poisoned() || b->is_poisoned() {
             return
         }
@@ -724,7 +718,7 @@ pub class RedeclMerge {
     priv fn _ext_member_same(self,
                              a:   *Declarations::FunctionDecl,
                              b:   *Declarations::FunctionDecl,
-                             sub: unsafe *Substitution) -> bool {
+                             sub: *Substitution) -> bool {
         if a->generic_params.size() > 0 || b->generic_params.size() > 0 {
             return false
         }
@@ -1665,7 +1659,7 @@ pub class RedeclMerge {
             return false
         }
 
-        var sub = self._spec_substitution(p, s)
+        var *sub? = self._spec_substitution(p, s)
         if sub == &null {
             return false
         }
@@ -1702,7 +1696,7 @@ pub class RedeclMerge {
     /// resolved concrete type.
     priv fn _spec_substitution(self,
                                p: *Declarations::FunctionDecl,
-                               s: *Declarations::FunctionDecl) -> unsafe *Substitution {
+                               s: *Declarations::FunctionDecl) -> *Substitution? {
         for var i: usize = 0; i < p->generic_params.size(); ++i {
             var *gp = p->generic_params[i]
             var *a  = s->spec_args[i]
@@ -1729,7 +1723,7 @@ pub class RedeclMerge {
             }
         }
 
-        return unsafe &self._spec_sub
+        return &self._spec_sub
     }
 
     /// What `s`, already matching `p`'s parameters, disagrees with `p`
@@ -1776,7 +1770,7 @@ pub class RedeclMerge {
             return "its return type"
         }
 
-        var sub = self._spec_substitution(p, s)
+        var *sub? = self._spec_substitution(p, s)
         if sub == &null {
             return "its return type"
         }
@@ -2289,7 +2283,7 @@ pub class RedeclMerge {
                 continue
             }
 
-            if !self._param_bounds(cb, cur->generic_params[i], unsafe &sub, &bb) {
+            if !self._param_bounds(cb, cur->generic_params[i], &sub, &bb) {
                 continue
             }
 
@@ -2308,7 +2302,7 @@ pub class RedeclMerge {
     priv fn _param_bounds(self,
                           cs:         [const *ConstraintExpr;],
                           gp:         *Declarations::GenericParamDecl?,
-                          sub:        unsafe *Substitution,
+                          sub:        *Substitution?,
                           @inout out: [ParamBound]) -> bool {
         if gp == &null {
             return false

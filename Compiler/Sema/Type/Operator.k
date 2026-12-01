@@ -87,6 +87,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
@@ -168,6 +169,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::ConversionHop::ConversionHop
+import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::Type::BinderBorrow::{
     borrowed_binder_of,
     note_borrowed_binder,
@@ -693,10 +695,15 @@ pub class <T: type> OperatorTyping {
         // The use site. A member reached this way (an operator of the
         // enclosing type, from inside one of its methods) already came through
         // ml.lookup if it applies; only free functions are new here.
-        var r = self.dyn()->sc->lookup.unqualified(self._use_site_scope(), name)
+        var r: SemaLookupResult = self.dyn()->sc->lookup.unqualified(
+            self._use_site_scope(),
+            name,
+        )
+
         if r.found() {
-            for var i: usize = 0; i < r.cell->size(); ++i {
-                var d: *Decl?         = r.cell->get(i)
+            var ocell: *OverloadCell = unwrap!(r.cell)
+            for var i: usize = 0; i < ocell->size(); ++i {
+                var d: *Decl?         = ocell->get(i)
                 var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(d)
                 if f == &null || unwrap!(f)->is_method() {
                     continue
@@ -926,7 +933,7 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        var hop = ConversionHop()
+        var hop: ConversionHop = ConversionHop()
         if cands.size() == 0 && frees.size() == 0 && !copy_recv {
             hop = self._operand_hop(n, k0, recv, name)
             if hop.conv != &null {
@@ -3715,10 +3722,12 @@ pub class <T: type> OperatorTyping {
     /// write comes first. A closure in the constructor has a frame of its
     /// own, with no function, so its writes stay assignments.
     priv fn _ctor_field_write(self, n: *AssignOperatorExpr) -> bool {
-        var fr = self.dyn()->cur_frame()
-        if fr == &null || fr->fn_decl == &null {
+        var frame_or: *TyperFrame? = self.dyn()->cur_frame()
+        if frame_or == &null || unwrap!(frame_or)->fn_decl == &null {
             return false
         }
+
+        var fr: *TyperFrame = unwrap!(frame_or)
 
         var fd: *FunctionDecl? = fr->fn_decl
         if unwrap!(fd)->is_operator || !unwrap!(fd)->is_method() || unwrap!(fd)->adt_role != AdtRole::None {

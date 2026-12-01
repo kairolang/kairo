@@ -644,7 +644,8 @@ pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
     var ok = false
     finally {
         if source != &null {
-            source->end_tu()
+            var src: *KairoIncludeSource = unwrap!(source)
+            src->end_tu()
         }
     }
 

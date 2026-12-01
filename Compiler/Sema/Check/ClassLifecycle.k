@@ -460,7 +460,7 @@ pub class LifecycleFacts {
 /// holds and EnumLayoutLowering ICEs on one, so both read this one
 /// predicate: the gate then covers the ICE exactly. The category needs no
 /// test of its own: with copyable and movable known it is decided.
-pub fn lifecycle_open(f: unsafe *LifecycleFacts) -> bool {
+pub fn lifecycle_open(f: *LifecycleFacts) -> bool {
     return f->trivial_dtor == LifecycleTri::Unknown
         || f->trivially_copyable == LifecycleTri::Unknown
         || f->destructible == LifecycleTri::Unknown
@@ -498,13 +498,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// field, payload or base type with. Saved and restored around every
     /// computation (facts_of), since computing one instance recurses into
     /// its components' own.
-    priv var _sub: unsafe *Substitution = &null
+    priv var _sub: *Substitution? = null
     /// Facts live in _facts_arena, the map holds their address: facts_of
     /// hands out a *LifecycleFacts that _compute keeps writing while it
     /// recurses into bases and fields: each recursion inserts here, and a
     /// DenseMap rehash moves its values. Keyed by decl address, never a
     /// reserved key; never iterated.
-    priv var _facts:       llvm::DenseMap<u64, unsafe *LifecycleFacts>
+    priv var _facts:       llvm::DenseMap<u64, *LifecycleFacts>
     priv var _facts_arena: llvm::SpecificBumpPtrAllocator<LifecycleFacts>
     pub var  n_checked:    usize                                          = 0
     pub var  n_errored:    usize                                          = 0
@@ -633,7 +633,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// facts); a concrete Kairo instance has its own, its pattern's members
     /// over its arguments (file header, Instances). Anything else unfilled
     /// reads its pattern.
-    pub fn facts_of(self, d_in: *Decl?) -> unsafe *LifecycleFacts {
+    pub fn facts_of(self, d_in: *Decl?) -> *LifecycleFacts {
         var *d? = NameLookup::representative(d_in)
         MemberLookup::ensure_filled(self.sc, d)
         var inst:  *InstanceEntry? = null
@@ -659,8 +659,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         __builtin_construct_at<LifecycleFacts>(unsafe (f as unsafe *u8))
         // Published BEFORE _compute: its in_progress mark is how a cyclic
         // recursion back to `d` is caught.
-        self._facts[key] = f
-        var unsafe *saved = self._sub
+        self._facts[key] = unsafe (f as *LifecycleFacts)
+        var *saved? = self._sub
         self._sub = &null
         if inst != &null {
             var sub = Substitution(self.sc)
@@ -668,12 +668,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 self.sc->types->record(inst->decl, unsafe &inst->args),
             )
 
-            self._sub = unsafe &sub
-            self._compute(body, f)
+            self._sub = &sub
+            self._compute(body, unsafe (f as *LifecycleFacts))
         } else {
-            self._compute(d, f)
+            self._compute(d, unsafe (f as *LifecycleFacts))
             if MemberLookup::filled_by_clang(d) {
-                self._imported_elements(d, f)
+                self._imported_elements(d, unsafe (f as *LifecycleFacts))
             }
         }
 
@@ -685,7 +685,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             cast<ClassDecl>(unwrap!(d))->destructive = destructive_fact(f->destructive)
         }
 
-        return f
+        return unsafe (f as *LifecycleFacts)
     }
 
     /// An imported template's instance over an element that cannot be
@@ -707,7 +707,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// (`shared_ptr<Mv>` / `weak_ptr<Mv>` hold an `element_type *` and a
     /// control block), so it keeps clang's COPY, as a trivially copyable
     /// one (a span, a reference_wrapper) does: copying it copies no Mv.
-    priv fn _imported_elements(self, d: *Decl?, f: unsafe *LifecycleFacts) {
+    priv fn _imported_elements(self, d: *Decl?, f: *LifecycleFacts) {
         if self.sc->instances == &null || f->copyable != LifecycleTri::Yes {
             return
         }
@@ -944,7 +944,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *cd? = self._tu.record_decl(t)
             if cd == &null || !AttrFacts::is_relocatable(self._pattern(cd)) {
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "it has a destructor and is not marked '@relocatable'",
                 )
             }
@@ -961,15 +961,15 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var elems = self._tu.tuple_elems(t)
             for var i: usize = 0; i < elems.size(); ++i {
                 var ef = self.facts_of_type(elems[i])
-                self._absorb(unsafe &out, unsafe &ef, f"element {i}")
-                self._absorb_assign(unsafe &out, unsafe &ef, f"element {i}")
+                self._absorb(&out, &ef, f"element {i}")
+                self._absorb_assign(&out, &ef, f"element {i}")
             }
 
             // The record declares no transfer, so its category is the
             // weakest its elements allow, as a user record's fold is:
             // `(Mv, i32)` is MOVE and `var u = t` moves it.
-            out.category = self._folded_category(unsafe &out)
-            self._settle_non_transfer(unsafe &out)
+            out.category = self._folded_category(&out)
+            self._settle_non_transfer(&out)
             return out
         }
 
@@ -996,7 +996,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "it has a destructor and is not marked '@relocatable'",
                 )
 
@@ -1005,7 +1005,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "it has a destructor and is not marked '@relocatable'",
                 )
 
@@ -1014,7 +1014,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "it has a destructor and is not marked '@relocatable'",
                 )
 
@@ -1023,7 +1023,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "it has a destructor and is not marked '@relocatable'",
                 )
 
@@ -1049,7 +1049,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(
-                    unsafe &out,
+                    &out,
                     "a 'fn' value owns the closure it holds",
                 )
 
@@ -1155,7 +1155,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         return out
     }
 
-    priv fn _not_relocatable(self, f: unsafe *LifecycleFacts, const why: string) {
+    priv fn _not_relocatable(self, f: *LifecycleFacts, const why: string) {
         f->relocatable         = LifecycleTri::No
         f->why_not_relocatable = why.copy()
     }
@@ -1175,7 +1175,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// as they are.
     pub fn facts_of_type_concrete(self, t: *Type?, const caller: string) -> LifecycleFacts {
         var f = self.facts_of_type(t)
-        if !lifecycle_open(unsafe &f) {
+        if !lifecycle_open(&f) {
             return f
         }
 
@@ -1202,10 +1202,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// Fold a component's facts into its owner's. A reason is recorded only
     /// for a definite No, and only the first: an Unknown has no reason yet.
-    priv fn _absorb(self,
-                    f:          unsafe *LifecycleFacts,
-                    c:          unsafe *LifecycleFacts,
-                    const what: string) {
+    priv fn _absorb(self, f: *LifecycleFacts, c: *LifecycleFacts, const what: string) {
         f->trivially_copyable = lifecycle_and(
             f->trivially_copyable,
             c->trivially_copyable,
@@ -1297,7 +1294,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
     }
 
-    priv fn _compute(self, d: *Decl?, f: unsafe *LifecycleFacts) {
+    priv fn _compute(self, d: *Decl?, f: *LifecycleFacts) {
         if isa_and_present<EnumDecl>(d) {
             self._compute_enum(cast<EnumDecl>(unwrap!(d)), f)
             return
@@ -1519,8 +1516,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                             uf.polymorphic,
                         )
 
-                        self._absorb(f, unsafe &uf, "its base")
-                        self._absorb_assign(f, unsafe &uf, "its base")
+                        self._absorb(f, &uf, "its base")
+                        self._absorb_assign(f, &uf, "its base")
                         parts_destructive = lifecycle_and(
                             parts_destructive,
                             LifecycleTri::Unknown,
@@ -1534,7 +1531,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     continue
                 }
 
-                var unsafe *bf = self.facts_of(bd)
+                var *bf = self.facts_of(bd)
                 if bf->in_progress { // a cycle; TypeCycleCheck's.
                     continue
                 }
@@ -1593,13 +1590,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
             self._absorb(
                 f,
-                unsafe &ff,
+                &ff,
                 f"its field '{self.sc->ctx->get_spelling(fd->name)}'",
             )
 
             self._absorb_assign(
                 f,
-                unsafe &ff,
+                &ff,
                 f"its field '{self.sc->ctx->get_spelling(fd->name)}'",
             )
 
@@ -1743,7 +1740,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// An enum's facts (file header). A plain enum has no payload, so the
     /// LifecycleFacts defaults stand. An ADT declares no transfer ctor or
     /// destructor of its own, so everything it has comes from the payloads.
-    priv fn _compute_enum(self, en: *EnumDecl, f: unsafe *LifecycleFacts) {
+    priv fn _compute_enum(self, en: *EnumDecl, f: *LifecycleFacts) {
         f->in_progress = true
 
         for var i: usize = 0; i < en->variants.size(); ++i {
@@ -1775,7 +1772,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                         var ef = self.facts_of_type(pes[k])
                         self._absorb_payload(
                             f,
-                            unsafe &ef,
+                            &ef,
                             f"the payload field '{fname}: {self._tu.str(pes[k])}' of variant '{vname}'",
                         )
                     }
@@ -1786,7 +1783,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 var pf = self.facts_of_type(self._through(unwrap!(fd->type_)->canonical))
                 self._absorb_payload(
                     f,
-                    unsafe &pf,
+                    &pf,
                     f"the payload field '{fname}' of variant '{vname}'",
                 )
             }
@@ -1818,10 +1815,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     /// One payload field's facts `pf` folded into its ADT's `f`.
-    priv fn _absorb_payload(self,
-                            f:          unsafe *LifecycleFacts,
-                            pf:         unsafe *LifecycleFacts,
-                            const what: string) {
+    priv fn _absorb_payload(self, f: *LifecycleFacts, pf: *LifecycleFacts, const what: string) {
         if pf->in_progress { // a cycle; TypeCycleCheck's.
             return
         }
@@ -1861,7 +1855,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// while the folded bits say it copies nothing. A definite NON_TRANSFER
     /// is decided even beside an Unknown (the folding is Kleene AND);
     /// anything else open is Unknown.
-    priv fn _folded_category(self, f: unsafe *LifecycleFacts) -> LifecycleCategory {
+    priv fn _folded_category(self, f: *LifecycleFacts) -> LifecycleCategory {
         if f->copyable == LifecycleTri::Yes {
             return LifecycleCategory::Copy
         }
@@ -1883,7 +1877,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// the bit to the instance. Overrides clang too: std::mutex deletes both
     /// transfers yet reads trivially copyable there, and a later lowering
     /// that read that Yes would default a copy the type forbids.
-    priv fn _settle_non_transfer(self, f: unsafe *LifecycleFacts) {
+    priv fn _settle_non_transfer(self, f: *LifecycleFacts) {
         if f->category == LifecycleCategory::NonTransfer {
             f->trivially_copyable = LifecycleTri::No
         }
@@ -1913,7 +1907,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         self.n_checked += 1
 
-        var unsafe *df = self.facts_of(unsafe (n as *Decl))
+        var *df = self.facts_of(unsafe (n as *Decl))
         // Own work, not `trivial_dtor`: that absorbs the base's destructor,
         // which made every class deriving a non-trivial base an error, even
         // one adding nothing a base-typed `delete` would skip.
@@ -1939,7 +1933,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var unsafe *bf = self.facts_of(bd)
+            var *bf = self.facts_of(bd)
             if bf->virtual_dtor == LifecycleTri::Yes {
                 continue
             }
@@ -2069,7 +2063,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// reported it.
     priv fn _relocatable_failures(self,
                                   d:          *Decl?,
-                                  sub:        unsafe *Substitution,
+                                  sub:        *Substitution?,
                                   const dn:   string,
                                   @inout out: [LifecycleFailure]) {
         var at   = unwrap!(AttrFacts::find(d, LangAttrs::relocatable()))->range
@@ -2094,7 +2088,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     continue
                 }
 
-                var unsafe *bf = self.facts_of(bd)
+                var *bf = self.facts_of(bd)
                 if bf->in_progress || bf->relocatable != LifecycleTri::No {
                     continue
                 }
@@ -2173,8 +2167,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         // The record's own shape, which no instance changes.
-        var unsafe *f  = self.facts_of(d)
-        var        why = ""
+        var *f  = self.facts_of(d)
+        var why = ""
         if f->polymorphic == LifecycleTri::Yes {
             why = "it is polymorphic, and its bytes hold the address of its virtual table"
         } else if f->category == LifecycleCategory::NonTransfer {
@@ -2383,8 +2377,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The doc's rules about the lifecycle itself (Classes: Lifecycle
     /// Categories). One error per rule per class, at the offending member.
     priv fn _check_lifecycle_rules(self, n: *ClassDecl) {
-        var unsafe *f = self.facts_of(unsafe (n as *Decl))
-        var        dn = self.sc->ctx->get_spelling(n->name)
+        var *f = self.facts_of(unsafe (n as *Decl))
+        var dn = self.sc->ctx->get_spelling(n->name)
 
         // The first transfer ctor of each kind, and the first one that
         // repeats a kind already seen (with the one it repeats).
@@ -2610,7 +2604,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var unsafe *bf = self.facts_of(bd)
+            var *bf = self.facts_of(bd)
             // An Unknown is the pattern's; each instance is asked again (instance_failures).
             if f->category == LifecycleCategory::Unknown
                 || bf->category == LifecycleCategory::Unknown {
@@ -2666,7 +2660,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var unsafe *bf = self.facts_of(bd)
+            var *bf = self.facts_of(bd)
             if bf->in_progress { // a cycle; TypeCycleCheck's.
                 continue
             }
@@ -2710,7 +2704,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var why = self._untransferable(unsafe &ff, is_copy)
+            var why = self._untransferable(&ff, is_copy)
             if why.size() == 0 {
                 continue
             }
@@ -2738,7 +2732,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// Why a component with facts `c` cannot be transferred by a defaulted
     /// copy (`is_copy`) or move, or "" when it can or cannot be told yet.
-    priv fn _untransferable(self, c: unsafe *LifecycleFacts, is_copy: bool) -> string {
+    priv fn _untransferable(self, c: *LifecycleFacts, is_copy: bool) -> string {
         // An Unknown is the pattern's; each instance is asked again (instance_failures).
         if is_copy {
             if c->copyable != LifecycleTri::No {
@@ -2817,7 +2811,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
             self._relocatable_failures(
                 body,
-                unsafe &rsub,
+                &rsub,
                 self._tu.str(self.sc->types->record(e->decl, unsafe &e->args)),
                 &*out,
             )
@@ -2832,8 +2826,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return
         }
 
-        var unsafe *pf = self.facts_of(body) // the pattern's: what its declaration already decided.
-        var unsafe *f  = self.facts_of(e->decl) // the instance's own.
+        var *pf = self.facts_of(body)    // the pattern's: what its declaration already decided.
+        var *f  = self.facts_of(e->decl) // the instance's own.
         // The category the pattern left open, as the instance decides it.
         e->copy_denied = pf->category == LifecycleCategory::Unknown
             && (f->category == LifecycleCategory::Move
@@ -2902,12 +2896,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var unsafe *bf = self.facts_of(ib)
+            var *bf = self.facts_of(ib)
             if bf->in_progress {
                 continue
             }
 
-            var pbf: unsafe *LifecycleFacts = &null
+            var pbf: *LifecycleFacts? = null
             if pb != &null && !isa<InterfaceDecl>(pb) {
                 pbf = self.facts_of(pb)
             }
@@ -2996,7 +2990,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var unsafe *bf = self.facts_of(ib)
+            var *bf = self.facts_of(ib)
             if bf->in_progress {
                 continue
             }
@@ -3038,7 +3032,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
 
             var pff = self.facts_of_type(unwrap!(fd->type_)->canonical)
-            if self._untransferable(unsafe &pff, is_copy).size() > 0 { // the declaration's own SC129E.
+            if self._untransferable(&pff, is_copy).size() > 0 { // the declaration's own SC129E.
                 return
             }
 
@@ -3048,7 +3042,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            var why = self._untransferable(unsafe &ff, is_copy)
+            var why = self._untransferable(&ff, is_copy)
             if why.size() == 0 {
                 continue
             }
@@ -3103,10 +3097,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// Fold a part's assignability into its owner's, for an `op =` that
     /// assigns member by member (file header, Assignment). A reason is kept
     /// for a definite No only, the first, as _absorb keeps its own.
-    priv fn _absorb_assign(self,
-                           f:          unsafe *LifecycleFacts,
-                           c:          unsafe *LifecycleFacts,
-                           const what: string) {
+    priv fn _absorb_assign(self, f: *LifecycleFacts, c: *LifecycleFacts, const what: string) {
         var a = lifecycle_and(f->assignable, c->assignable)
         if a == LifecycleTri::No && f->assignable != LifecycleTri::No {
             f->why_not_assignable = f"{what} cannot be assigned"
@@ -3300,7 +3291,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return AssignForm::Deleted
         }
 
-        var unsafe *f = self.facts_of(d)
+        var *f = self.facts_of(d)
         if f->assignable == LifecycleTri::No {
             return AssignForm::Deleted
         }
@@ -3359,7 +3350,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return ImplicitTransfer::None
         }
 
-        var unsafe *f = self.facts_of(d)
+        var *f = self.facts_of(d)
         if f->category == LifecycleCategory::Move {
             return ImplicitTransfer::Move
         }
@@ -3459,7 +3450,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return true
         }
 
-        var unsafe *f = self.facts_of(rd)
+        var *f = self.facts_of(rd)
         if f->assignable != LifecycleTri::No {
             return true
         }
@@ -3732,12 +3723,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 /// THE ClassLifecycle of `sc`'s run: Sema owns it and publishes it on
 /// SemaContext::lifecycle, untyped there because this file imports that one.
 /// Every reader comes through here, so the facts are one memo per TU.
-pub fn lifecycle_of(sc: *SemaContext?) -> unsafe *ClassLifecycle {
+pub fn lifecycle_of(sc: *SemaContext?) -> *ClassLifecycle {
     if sc == &null || sc->lifecycle == &null {
         kairo::std::ice_fail("lifecycle facts read before Sema created them")
     }
 
-    return unsafe (sc->lifecycle as unsafe *ClassLifecycle)
+    return unsafe ((sc->lifecycle as unsafe *ClassLifecycle) as *ClassLifecycle)
 }
 
 /// `t` is a record whose category is MOVE, so passing a value of it moves

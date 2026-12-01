@@ -3033,7 +3033,7 @@ pub class <T: type> ExprParse {
                     // whatever we landed on
                     continue
                 } else {
-                    out->push_back(arg)
+                    out->push_back(unwrap!(arg))
                 }
             }
 
@@ -3995,7 +3995,7 @@ pub class <T: type> ExprParse {
                 continue
             }
 
-            elements.push_back(elem)
+            elements.push_back(unwrap!(elem))
         }
 
         // pops the `(`'s nl_push before `)`, as _parse_paren_expr does: left
@@ -4141,7 +4141,7 @@ pub class <T: type> ExprParse {
                 continue
             }
 
-            elements.push_back(elem)
+            elements.push_back(unwrap!(elem))
 
             if self.dyn()->check(TokenKind::OpComma) {
                 self.dyn()->advance(T::SkipNL::After)
@@ -4329,7 +4329,7 @@ pub class <T: type> ExprParse {
                 continue
             }
 
-            parts.push_back(hole_expr)
+            parts.push_back(unwrap!(hole_expr))
         }
 
         node->parts.from_buf(parts.data(), parts.size(), self.dyn()->ctx)
@@ -4419,7 +4419,7 @@ pub class <T: type> ExprParse {
                 continue
             }
 
-            elements.push_back(elem)
+            elements.push_back(unwrap!(elem))
         }
 
         // a `}` on its own line closes the literal. The element loop only skips

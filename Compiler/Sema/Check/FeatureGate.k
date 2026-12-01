@@ -571,7 +571,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *lc = lifecycle_of(self.sc)
+        var *lc = lifecycle_of(self.sc)
         if !lifecycle_open(lc->facts_of(d)) {
             return true
         }
@@ -604,7 +604,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                 }
 
                 var pf = lc->facts_of_type(unwrap!(fd->type_)->canonical)
-                if !lifecycle_open(unsafe &pf) {
+                if !lifecycle_open(&pf) {
                     continue
                 }
 

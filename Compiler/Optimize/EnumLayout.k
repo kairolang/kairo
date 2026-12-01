@@ -4197,7 +4197,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                     ldc:     *DeclContext,
                     methods: *ListBuilder<*Declarations::FunctionDecl>,
                     en:      *Declarations::EnumDecl) {
-        var unsafe *f = lifecycle_of(self.sc)->facts_of(en)
+        var *f = lifecycle_of(self.sc)->facts_of(en)
         // Nothing in a non-generic enum's own declaration waits on a
         // parameter. An Unknown comes from a payload whose facts do (an
         // instance of a generic record reads its pattern's until facts are
