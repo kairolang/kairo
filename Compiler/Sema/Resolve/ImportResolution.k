@@ -500,7 +500,7 @@ pub class ImportResolution {
             return
         }
 
-        self._fold_cell(id, overlay, visible, unwrap!(cell), fid)
+        self._fold_cell(id, overlay, visible, cell, fid)
     }
 
     /// One segment of a symbol path inside an already-resolved source file.
@@ -775,25 +775,25 @@ pub class ImportResolution {
                        id:            *ImportDecl,
                        overlay:       *ImportOverlay,
                        const visible: string,
-                       cell:          *OverloadCell,
+                       cell:          *OverloadCell?,
                        fid:           u32) {
         var t = OverlayTarget{}
         t.origin  = id
         t.src_fid = fid
-        t.vis     = self._cell_vis(cell)
+        t.vis     = self._cell_vis(unwrap!(cell))
 
         if self._is_function_cell(cell) {
             t.kind = OverlayTargetKind::FunctionSet
             t.cell = cell
-        } else if cell->size() > 1 && self._is_ffi_cell(cell) {
+        } else if unwrap!(cell)->size() > 1 && self._is_ffi_cell(unwrap!(cell)) {
             // A header cell holding more than one entity: two inline
             // namespaces declaring one name, or a tag a set saw unhidden.
             // Each is its own target, so hiding and the ambiguity count see
             // all of them instead of only the first.
-            self._fold_ffi_cell(overlay, visible, cell, t)
+            self._fold_ffi_cell(overlay, visible, unwrap!(cell), t)
             return
         } else {
-            t.decl = cell->get(0)
+            t.decl = unwrap!(cell)->get(0)
             // A module named through a symbol path is still a module handle,
             // not an entity: two files reopening it are one namespace, so it
             // must not count toward the ambiguity tally (Compiler/Spec/Imports.md#overlays-and-visibility).

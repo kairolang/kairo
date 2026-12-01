@@ -468,7 +468,7 @@ pub class <T: type> CastTyping {
 
             if Substitution(self.dyn()->sc).derives_from(sp, tp) {
                 // upcast: static, implicit already does it.
-                self._lint_widening(n, src, unwrap!(target), expected)
+                self._lint_widening(n, src, target, expected)
                 return target
             }
 
@@ -574,10 +574,10 @@ pub class <T: type> CastTyping {
             var cls = self.dyn()->conv.classify(sk, tk)
             match cls {
                 case ConvClass::I {
-                    self._lint_widening(n, src, unwrap!(target), expected)
+                    self._lint_widening(n, src, target, expected)
                     return target
                 } case ConvClass::W {
-                    self._lint_widening(n, src, unwrap!(target), expected)
+                    self._lint_widening(n, src, target, expected)
                     return target
                 } case ConvClass::E {
                     return target
@@ -742,7 +742,7 @@ pub class <T: type> CastTyping {
             && isa<FunctionPointerType>(tfn)
             && isa_and_present<FunctionPointerType>(canon_unqual(src))
             && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
-            self._lint_widening(n, src, unwrap!(target), expected)
+            self._lint_widening(n, src, target, expected)
             return target
         }
 
@@ -753,7 +753,7 @@ pub class <T: type> CastTyping {
         if self.dyn()->tu.nullable_inner(src) != &null
             && self.dyn()->tu.nullable_inner(target) != &null
             && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
-            self._lint_widening(n, src, unwrap!(target), expected)
+            self._lint_widening(n, src, target, expected)
             return target
         }
 
@@ -817,8 +817,8 @@ pub class <T: type> CastTyping {
                         self.dyn()->tu.strip_nullable(target),
                     )
 
-                    if self.dyn()->conv.conversion_yields(uf, unwrap!(eu), unwrap!(et))
-                        || (ei != eu && self.dyn()->conv.conversion_yields(uf, unwrap!(ei), unwrap!(et))) {
+                    if self.dyn()->conv.conversion_yields(uf, eu, et)
+                        || (ei != eu && self.dyn()->conv.conversion_yields(uf, ei, et)) {
                         exact.push(cands[i])
                     }
 
@@ -1108,11 +1108,7 @@ pub class <T: type> CastTyping {
             if decl_extension_of(uf) != &null {
                 var inner_u: *Type? = canon_unqual(inner)
                 var et_u:    *Type? = canon_unqual(et)
-                if self.dyn()->conv.conversion_yields(
-                    uf,
-                    unwrap!(inner_u),
-                    unwrap!(et_u),
-                ) {
+                if self.dyn()->conv.conversion_yields(uf, inner_u, et_u) {
                     return true
                 }
 
@@ -1447,7 +1443,7 @@ pub class <T: type> CastTyping {
     /// it picks the width the shift runs at; without it a u8 shift loses
     /// the high byte. Operator operands arrive with no expected type (see
     /// cast_operand_expected), so those never lint.
-    priv fn _lint_widening(self, n: *TypeCastExpr, src: *Type, target: *Type, expected: *Type?) {
+    priv fn _lint_widening(self, n: *TypeCastExpr, src: *Type, target: *Type?, expected: *Type?) {
         // A lifted cast judged `T`; its operand is the `T?`, which no
         // slot takes implicitly where the cast is needed at all.
         if n->null_lift {

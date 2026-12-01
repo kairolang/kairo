@@ -161,7 +161,7 @@ fn tree_dump(const u: Parsed) -> string {
     opts.color = false
 
     var out:  string = ""
-    var *prog        = unwrap!(u.tu)->program
+    var *prog        = unwrap!(unwrap!(u.tu)->program)
     for var i: usize = 0; i < prog->items.size(); ++i {
         var unsafe *item = prog->items.get(i)
         if item == &null {
@@ -572,7 +572,7 @@ fn verify(ci:             *CompilerInstance,
     }
 
     // 5. idempotent
-    var again = f2.run(v.tu->program)
+    var again = f2.run(unwrap!(v.tu->program))
     if again != out {
         *why = "not idempotent: formatting the output changes it again"
         var unsafe *dir = getenv(r"KFMT_REFUSED_DIR")
@@ -634,7 +634,7 @@ fn format_one_file(ci:          *CompilerInstance,
         return 2
     }
 
-    var out  = fmt.run(u.tu->program)
+    var out  = fmt.run(unwrap!(u.tu->program))
     var orig = fmt.source()
 
     if out == orig {

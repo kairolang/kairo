@@ -887,7 +887,7 @@ extend EmitPlan {
             return
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             if item.kind != TopLevelKind::Decl {

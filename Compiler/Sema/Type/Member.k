@@ -1243,7 +1243,7 @@ pub class <T: type> MemberTyping {
     /// pick again from the real object, CL001E on every write). Today the
     /// object's constness is the whole decision; whatever else chooses the
     /// form of a subscript belongs here too.
-    priv fn _subscript_receiver(self, recv: *Type, obj_q: u8) -> *Type? {
+    priv fn _subscript_receiver(self, recv: *Type?, obj_q: u8) -> *Type? {
         return self._with_object_const(recv, obj_q)
     }
 
@@ -1889,7 +1889,7 @@ pub class <T: type> MemberTyping {
             return
         }
 
-        var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(unwrap!(recv), obj_q)
+        var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(recv, obj_q)
         var *t? = self._type_subscript_op(s, unwrap!(bt), recv, obj, unsafe &gets, "op []")
         if t == &null {
             if !s->is_poisoned() {
@@ -2037,7 +2037,8 @@ pub class <T: type> MemberTyping {
 
                 // An array's slice view is a fresh value; the view's own
                 // element type already carries the array's const.
-                var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(unwrap!(recv), obj_q)
+                var obj: *Type? = if (array_range) => (recv)
+                                  else => self._subscript_receiver(recv, obj_q)
                 if sets.size() > 0 {
                     return self._type_split_subscript(
                         n,

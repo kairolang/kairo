@@ -362,13 +362,13 @@ pub class <T: type> CallTyping {
         }
 
         var unsafe *n = cast_present<IfExpr>(x)
-        if !self._lvalue_arm(n->then_expr, unwrap!(join), any_const)
-            || !self._lvalue_arm(n->else_expr, unwrap!(join), any_const) {
+        if !self._lvalue_arm(n->then_expr, join, any_const)
+            || !self._lvalue_arm(n->else_expr, join, any_const) {
             return false
         }
 
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            if !self._lvalue_arm(n->else_ifs.get(i)->body, unwrap!(join), any_const) {
+            if !self._lvalue_arm(n->else_ifs.get(i)->body, join, any_const) {
                 return false
             }
         }
@@ -376,7 +376,7 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    priv fn _lvalue_arm(self, arm: *Expr, join: *Type, any_const: *bool) -> bool {
+    priv fn _lvalue_arm(self, arm: *Expr, join: *Type?, any_const: *bool) -> bool {
         var y: *Expr? = self.dyn()->tu.strip_parens(arm)
         if y == &null || y->type_ == &null {
             return false
@@ -2303,7 +2303,7 @@ pub class <T: type> CallTyping {
                     return &null
                 }
 
-                return self._ctor_call(n, unwrap!(rec))
+                return self._ctor_call(n, rec)
             }
 
             if isa_and_present<GenericParamDecl>(d) {
@@ -2390,7 +2390,7 @@ pub class <T: type> CallTyping {
                     return &null
                 }
 
-                return self._ctor_call(n, unwrap!(rec))
+                return self._ctor_call(n, rec)
             }
 
             if ccands->size() > 0 {
@@ -2438,7 +2438,7 @@ pub class <T: type> CallTyping {
                     // chain's receiver is its referee (MemberTyping peels
                     // it), and so is the form compared and resolved here,
                     // or `[T]&` never unifies with an `extend <T> [T]`.
-                    var rb: *Expr? = self.dyn()->tu.strip_parens(ce->base)
+                    var rb:  *Expr? = self.dyn()->tu.strip_parens(ce->base)
                     var rbt: *Type? = null
                     if rb != &null {
                         rbt = peel_ref(rb->type_)
@@ -3343,7 +3343,7 @@ pub class <T: type> CallTyping {
                     }
                 }
 
-                self._read_args(args, fargs, unsafe &read, false)
+                self._read_args(args, fargs, &read, false)
             }
 
             return true
@@ -3379,7 +3379,7 @@ pub class <T: type> CallTyping {
             need.push(idx[j])
         }
 
-        return self._read_args(args, fargs, unsafe &need, must)
+        return self._read_args(args, fargs, &need, must)
     }
 
     /// Read the nullable places `which` of `args` as their values
@@ -3387,9 +3387,9 @@ pub class <T: type> CallTyping {
     /// (`fargs[i + 1]` is `args[i]`); an unproven one is the nullness
     /// error when `must`, else left as it is. False when one was reported.
     priv fn _read_args(self,
-                       args:  unsafe *[ArgInfo],
+                       args:  *[ArgInfo],
                        fargs: unsafe *[ArgInfo],
-                       which: unsafe *[usize],
+                       which: *[usize],
                        must:  bool) -> bool {
         var ok = true
         for var j: usize = 0; j < which->size(); ++j {
@@ -3647,15 +3647,15 @@ pub class <T: type> CallTyping {
         return unwrap!(td->aliased)->is_dependent() && unwrap!(td->aliased)->canonical == &null
     }
 
-    priv fn _ctor_call(self, n: *CallExpr, rec: *Type) -> *Type? {
+    priv fn _ctor_call(self, n: *CallExpr, rec: *Type?) -> *Type? {
         // `T::Node(args)`: only a constructor the associated type's bounds
         // promise (see ControlTyping::_assoc_init).
         if isa_and_present<AssocType>(canon_unqual(rec)) {
-            return self._assoc_ctor_call(n, rec)
+            return self._assoc_ctor_call(n, unwrap!(rec))
         }
 
         var d:  *Decl? = self.dyn()->tu.record_decl(rec)
-        var dep        = rec->is_dependent()
+        var dep        = unwrap!(rec)->is_dependent()
         if d == &null && dep {
             self.dyn()->mark_unknown(n)
             self._type_args_blind(n)
@@ -3772,7 +3772,7 @@ pub class <T: type> CallTyping {
                 true,
                 n->range,
                 self.dyn()->tu.decl_name(d),
-                rec,
+                unwrap!(rec),
             )
         } else {
             var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
@@ -3995,10 +3995,19 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var info = self.dyn()->chain_info(unwrap!(ce))
-        if info == &null || info->receiver == &null || !info->has_receiver {
+        var info_or: *ChainInfo? = self.dyn()->chain_info(unwrap!(ce))
+        if info_or == &null {
             return false
         }
+
+        // typed locals: a narrowed read in this generic body reaches the
+        // backend as the nullable wrapper
+        var info: *ChainInfo = unwrap!(info_or)
+        if info->receiver == &null || !info->has_receiver {
+            return false
+        }
+
+        var recv: *Type = unwrap!(info->receiver)
 
         var nm: string = self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name)
         if nm != "len" && nm != "length" && nm != "count" {
@@ -4010,11 +4019,7 @@ pub class <T: type> CallTyping {
         var im: u32 = self.dyn()->sc->imm_table()->intern_ident_copy("size")
 
         var cands: [*Decl]
-        self.dyn()->ml.lookup(
-            info->receiver,
-            DeclName::ident(im),
-            unsafe &cands,
-        )
+        self.dyn()->ml.lookup(recv, DeclName::ident(im), unsafe &cands)
 
         var found = false
         for var i: usize = 0; i < cands.size() && !found; ++i {
@@ -4032,7 +4037,7 @@ pub class <T: type> CallTyping {
         }
 
         var at:  SourceRange = unwrap!(st->name)->range
-        var rec: string      = self.dyn()->tu.str(canon_unqual(info->receiver))
+        var rec: string      = self.dyn()->tu.str(canon_unqual(recv))
         var b = self.dyn()->sc->diag->report(
             DiagID::SC062E,
             at.start,

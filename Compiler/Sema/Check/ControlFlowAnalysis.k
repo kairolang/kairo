@@ -436,7 +436,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
             return
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         var rules  = ScriptRules(self.sc)
         if rules.is_script() {
             self._script_top_level(items, &rules)

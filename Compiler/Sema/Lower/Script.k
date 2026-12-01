@@ -498,7 +498,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
             return
         }
 
-        var *items = &t->program->items
+        var *items = &unwrap!(t->program)->items
 
         // Is this a script at all? A file of declarations and bindings only
         // (a library, or a program with `fn main`) is left exactly as it is.

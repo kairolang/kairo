@@ -406,7 +406,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         if sop != &null {
             var *sb = cast<SubscriptExpr>(unwrap!(self._tu.strip_parens(n->lhs)))->base
             if self._check_outer(
-                unwrap!(sb->type_),
+                sb->type_,
                 sb,
                 sb->range | n->range,
                 self._not_const(sop) + ", writes an element of",
@@ -418,7 +418,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             if cop != &null
                 && cop->mutates_receiver()
                 && self._check_outer(
-                    unwrap!(n->lhs->type_),
+                    n->lhs->type_,
                     n->lhs,
                     n->range,
                     self._not_const(cop) + ", is applied to",
@@ -498,7 +498,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         self._check_outer(
-            unwrap!(self._receiver_type(ch)),
+            self._receiver_type(ch),
             callee,
             n->range,
             self._not_const(f) + ", is called on",
@@ -540,7 +540,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
             var pname = self._tu.decl_name(p)
             self._check_outer(
-                unwrap!(place->type_),
+                place->type_,
                 place,
                 arg->range,
                 f"the '@inout' parameter '{pname}' of '{fname}' is given",
@@ -617,7 +617,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// a pointer it holds (a pointer parameter) is not followed. True when
     /// reported.
     priv fn _check_outer(self,
-                         recv_t:    *Type,
+                         recv_t:    *Type?,
                          place:     *Expr?,
                          at:        SourceRange,
                          const how: string) -> bool {
@@ -664,7 +664,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             on = "a part of " + noun
         }
 
-        var tn = self._tu.str(canon_unqual(recv_t->canonical))
+        var tn = self._tu.str(canon_unqual(unwrap!(recv_t)->canonical))
         var b = self.sc->diag->report(
             DiagID::SC368E,
             at.start,

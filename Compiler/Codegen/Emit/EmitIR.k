@@ -357,7 +357,7 @@ pub class EmitIR {
             kairo::std::ice_fail("EmitIR: no TU")
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
 
         // Every consteval body first, foreign then own: a constant
         // expression may call a consteval function only where it is already

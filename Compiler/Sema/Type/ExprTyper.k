@@ -285,7 +285,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
             return
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             match item.get_kind() {
@@ -497,7 +497,7 @@ pub class ExprTyper
         self.ml.index_extensions()
         self.cb.prepare()
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             if self.stop {
                 break
@@ -2161,7 +2161,7 @@ pub class ExprTyper
         }
 
         var args: [*Type?]
-        if !self.conv.extension_binds(f, unwrap!(canon_unqual(from)), unsafe &args) {
+        if !self.conv.extension_binds(f, canon_unqual(from), unsafe &args) {
             return &null
         }
 

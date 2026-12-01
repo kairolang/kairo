@@ -165,7 +165,7 @@ pub class ASTPrinter {
             return d.p.out.copy()
         }
 
-        var *prog = tu->program
+        var *prog = unwrap!(tu->program)
         var n     = prog->items.size()
         for var i: usize = 0; i < n; ++i {
             var unsafe *item = prog->items.get(i)

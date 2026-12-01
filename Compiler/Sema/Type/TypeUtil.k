@@ -697,11 +697,16 @@ pub class TypeUtil {
     /// The record an `extend` extends, its pattern for a generic one; null
     /// when the target is no record (or did not resolve).
     pub fn extended_record(self, ext: *Declarations::ExtensionDecl?) -> *Decl? {
-        if ext == &null || ext->target == &null || ext->target->canonical == &null {
+        if ext == &null {
             return &null
         }
 
-        return self.pattern_of(self.record_decl(ext->target->canonical))
+        var *t? = ext->target
+        if t == &null || t->canonical == &null {
+            return &null
+        }
+
+        return self.pattern_of(self.record_decl(t->canonical))
     }
 
     /// The interfaces a bounded generic parameter `t` promises, as their
@@ -1232,7 +1237,7 @@ pub class TypeUtil {
     }
 
     /// How a diagnostic names checked head `t`: `T`, or `T::Item`.
-    fn head_spelling(self, t: *Type) -> string {
+    fn head_spelling(self, t: *Type?) -> string {
         var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return self.str(c)

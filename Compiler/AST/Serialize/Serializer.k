@@ -269,8 +269,8 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
     ar->decl_arena_list(&tu->dc_decls)
 
     // The program: its top-level items, in source order.
-    var *prog       = tu->program
-    var have: usize = 0
+    var *prog?       = tu->program
+    var have:  usize = 0
     if prog != &null {
         have = prog->items.size()
     }
@@ -287,39 +287,39 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         for var i: usize = 0; i < items; ++i {
             var kind = TopLevelKind::Decl
             if !ar->reading() {
-                kind = prog->items.get(i)->get_kind()
+                kind = unwrap!(prog)->items.get(i)->get_kind()
             }
 
             ar->en<TopLevelKind>(&kind)
             if kind == TopLevelKind::Decl {
                 var d: *Decl? = null
                 if !ar->reading() {
-                    d = prog->items.get(i)->as_decl()
+                    d = unwrap!(prog)->items.get(i)->as_decl()
                 }
 
                 ar->decl<Decl>(&d)
                 if ar->reading() {
-                    prog->add_item(TopLevelItem::from_decl(d))
+                    unwrap!(prog)->add_item(TopLevelItem::from_decl(d))
                 }
             } else if kind == TopLevelKind::Stmt {
                 var s: *Stmt? = null
                 if !ar->reading() {
-                    s = prog->items.get(i)->as_stmt()
+                    s = unwrap!(prog)->items.get(i)->as_stmt()
                 }
 
                 ar->stmt<Stmt>(&s)
                 if ar->reading() {
-                    prog->add_item(TopLevelItem::from_stmt(unwrap!(s)))
+                    unwrap!(prog)->add_item(TopLevelItem::from_stmt(unwrap!(s)))
                 }
             } else {
                 var e: *Expr? = null
                 if !ar->reading() {
-                    e = prog->items.get(i)->as_expr()
+                    e = unwrap!(prog)->items.get(i)->as_expr()
                 }
 
                 ar->expr<Expr>(&e)
                 if ar->reading() {
-                    prog->add_item(TopLevelItem::from_expr(unwrap!(e)))
+                    unwrap!(prog)->add_item(TopLevelItem::from_expr(unwrap!(e)))
                 }
             }
         }

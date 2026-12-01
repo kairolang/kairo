@@ -1845,7 +1845,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 } else if unwrap!(dflt)->is_dependent() {
                     continue
                 } else {
-                    var *row? = self.conforms(unwrap!(dflt), iface)
+                    var *row? = self.conforms(dflt, iface)
                     ok = row != &null && row->ok
                 }
 
@@ -5923,8 +5923,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the same witness). A row that is not ok is never recorded either: it
     /// was one TU's view (or one moment's: the extension index skips a TU
     /// whose types have not been resolved yet), not a fact of the program.
-    fn conforms(self, x: *Type, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
-        var *hit? = self.sc->instances->row_find(x, iface)
+    fn conforms(self, x: *Type?, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
+        var *hit? = self.sc->instances->row_find(unwrap!(x), iface)
         if hit != &null && self._usable(hit) {
             return hit
         }
@@ -5964,7 +5964,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var at:  *Type?  = null
             var *ta?         = dyn_cast<Declarations::TypeAliasDecl>(decls[i])
             if ta != &null {
-                w = self._assoc_implementation(x, iface, ta, unsafe &at)
+                w = self._assoc_implementation(unwrap!(x), iface, ta, unsafe &at)
                 // The supplied type must meet the associated type's own
                 // bounds (`type Item impl Display`).
                 if w != &null
@@ -5972,7 +5972,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     && !self._assoc_bounds_met(
                         at,
                         ta,
-                        x,
+                        unwrap!(x),
                         if (srcs[i] != &null) => (srcs[i]) else => iface,
                         &arows,
                     ) {
@@ -5989,7 +5989,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 w = self._implementation(x, srcs[i], k, m)
                 // A `priv` / `prot` member meets a requirement only for an
                 // `impl` declared in its own file (_witness_access_ok).
-                if w != &null && !self._witness_access_ok(w, x, idecl) {
+                if w != &null && !self._witness_access_ok(w, unwrap!(x), idecl) {
                     if self._hidden == &null {
                         self._hidden = w
                     }
@@ -6008,7 +6008,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 // A constructor slot's witness may be the record itself (its
                 // implicit default constructor), which has no extension.
                 var *wf? = dyn_cast_if_present<Declarations::FunctionDecl>(w)
-                if w == &null || wf != &null && !self._ext_args(wf, x, &ea) {
+                if w == &null || wf != &null && !self._ext_args(wf, unwrap!(x), &ea) {
                     row.ok = false
                 }
             }
@@ -6042,8 +6042,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return self.sc->instances->row_detached(&row)
         }
 
-        row.covered_by = self._covering(x, iface, &row)
-        if !x->is_dependent() {
+        row.covered_by = self._covering(unwrap!(x), iface, &row)
+        if !unwrap!(x)->is_dependent() {
             for var i: usize = 0; i < row.witnesses.size(); ++i {
                 var *wf? = dyn_cast_if_present<Declarations::FunctionDecl>(
                     row.witnesses[i],
@@ -6172,7 +6172,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        var *items = &htu->program->items
+        var *items = &unwrap!(htu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             if item.kind != TopLevelKind::Decl {
@@ -6670,7 +6670,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// null. Every candidate member lookup finds is a decl the row could
     /// forward to; the one whose signature is `m`'s exactly wins.
     priv fn _implementation(self,
-                            x:     *Type,
+                            x:     *Type?,
                             iface: *Type,
                             idecl: *Declarations::InterfaceDecl?,
                             m:     *Declarations::FunctionDecl?) -> *Decl? {
@@ -6694,7 +6694,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if !self._signature_matches(f, m, x, iface, idecl) {
+            if !self._signature_matches(f, m, unwrap!(x), iface, idecl) {
                 continue
             }
 
@@ -6726,14 +6726,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // mismatch instead of "import its module here".
         if self._hidden == &null {
             var hid: [*Decl]
-            self.ml.hidden_extension_members(x, self._name_of(m), unsafe &hid)
+            self.ml.hidden_extension_members(unwrap!(x), self._name_of(m), unsafe &hid)
             for var j: usize = 0; j < hid.size(); ++j {
                 var *hf? = dyn_cast<Declarations::FunctionDecl>(hid[j])
                 if hf == &null || hf->is_poisoned() {
                     continue
                 }
 
-                if self._signature_matches(hf, m, x, iface, idecl) {
+                if self._signature_matches(hf, m, unwrap!(x), iface, idecl) {
                     self._hidden = NameLookup::representative(
                         unsafe (hf as *Decl),
                     )
@@ -6770,7 +6770,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// A Kairo record never takes this path: its declared operator of
     /// another shape is a real mismatch.
     priv fn _native_implementation(self,
-                                   x:     *Type,
+                                   x:     *Type?,
                                    iface: *Type,
                                    idecl: *Declarations::InterfaceDecl?,
                                    m:     *Declarations::FunctionDecl) -> *Decl? {
@@ -6815,13 +6815,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if self._as_conformer(mp->type_, x, iface, idecl, m, m) != c {
+            if self._as_conformer(mp->type_, unwrap!(x), iface, idecl, m, m) != c {
                 return &null
             }
         }
 
         var *got? = self._canon(
-            self._as_conformer(m->return_type, x, iface, idecl, m, m),
+            self._as_conformer(m->return_type, unwrap!(x), iface, idecl, m, m),
         )
 
         if self.tu.is_builtin(want, BuiltinKind::Void) {
@@ -6931,7 +6931,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `std::unordered_map` key keys a `{K: V}` with no Kairo code. Whether
     /// `std::hash<X>` is enabled is C++'s to check, at the witness.
     priv fn _is_std_hash_slot(self,
-                              x:     *Type,
+                              x:     *Type?,
                               idecl: *Declarations::InterfaceDecl?,
                               m:     *Declarations::FunctionDecl) -> bool {
         var *hd? = self.sc->well_known->get(WellKnownType::Hash)
@@ -6972,7 +6972,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// bound with no `copy` written. The requirement stands as the witness,
     /// as the Hash lang item's `hash` does on a pointer.
     priv fn _is_copyable_slot(self,
-                              x:     *Type,
+                              x:     *Type?,
                               idecl: *Declarations::InterfaceDecl?,
                               m:     *Declarations::FunctionDecl) -> bool {
         if !self._is_copy_requirement(idecl, m) {
@@ -7100,7 +7100,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var *r? = self.conforms(unwrap!(canon_unqual(t)), bt)
+            var *r? = self.conforms(canon_unqual(t), bt)
             if r != &null && !r->ok {
                 return false
             }
@@ -7124,7 +7124,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// builtin has no constructor to call (`i32()` is SC037E), and so
     /// meets none.
     priv fn _ctor_implementation(self,
-                                 x:     *Type,
+                                 x:     *Type?,
                                  iface: *Type,
                                  idecl: *Declarations::InterfaceDecl?,
                                  m:     *Declarations::FunctionDecl) -> *Decl? {

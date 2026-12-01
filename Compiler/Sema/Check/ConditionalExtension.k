@@ -77,7 +77,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
             return
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             match item.get_kind() {

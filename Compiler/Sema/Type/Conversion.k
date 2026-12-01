@@ -1108,7 +1108,7 @@ pub class Conversion {
     /// `[i32]` yields `Box<i32>`). An extension is asked whether it applies
     /// to `fu` at all first: its members are indexed by the target's
     /// primary, so `extend Wrap<i32>` is a candidate on every `Wrap<X>`.
-    fn conversion_yields(self, f: *FunctionDecl?, fu: *Type, tq: *Type) -> bool {
+    fn conversion_yields(self, f: *FunctionDecl?, fu: *Type?, tq: *Type?) -> bool {
         if f == &null || f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
             return false
         }
@@ -1116,7 +1116,7 @@ pub class Conversion {
         var *rt?  = canon_unqual(unwrap!(f->return_type)->canonical)
         var *ext? = decl_extension_of(f)
         if ext == &null {
-            if !isa<RecordType>(fu) {
+            if !isa<RecordType>(unwrap!(fu)) {
                 return rt == tq
             }
 
@@ -1144,7 +1144,7 @@ pub class Conversion {
     /// of the extension `f` is declared in, one per parameter, into
     /// `binds`. False when the extension does not apply to `fu`, or when
     /// its target leaves a parameter unfixed.
-    fn extension_binds(self, f: *FunctionDecl, fu: *Type, binds: unsafe *[*Type?]) -> bool {
+    fn extension_binds(self, f: *FunctionDecl, fu: *Type?, binds: unsafe *[*Type?]) -> bool {
         var *ext? = decl_extension_of(f)
         if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return false
@@ -1152,7 +1152,7 @@ pub class Conversion {
 
         // A dependent source (`Wrap<T>` in a generic body) fixes nothing:
         // which extension applies is the instance's to say.
-        if fu->is_dependent() {
+        if unwrap!(fu)->is_dependent() {
             return false
         }
 

@@ -220,7 +220,7 @@ extend EmitPlan {
     }
 
     priv fn _collect_own_globals(self) {
-        var *prog = unwrap!(self._cg->tu)->program
+        var *prog = unwrap!(unwrap!(self._cg->tu)->program)
         for var i: usize = 0; i < prog->items.size(); ++i {
             var item = *prog->items.get(i)
             if item.kind != TopLevelKind::Stmt {
@@ -297,7 +297,7 @@ extend EmitPlan {
             self._ice(x->range, "EmitPlan: extension with no owning TU")
         }
 
-        var *items = &unwrap!(tu)->program->items
+        var *items = &unwrap!(unwrap!(tu)->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
             if item.kind != TopLevelKind::Decl {

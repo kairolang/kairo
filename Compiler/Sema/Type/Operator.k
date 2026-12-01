@@ -2588,7 +2588,7 @@ pub class <T: type> OperatorTyping {
             ri = rp
         }
 
-        if self._identity_eq(n, unwrap!(canon_unqual(li)), unwrap!(canon_unqual(ri))) {
+        if self._identity_eq(n, canon_unqual(li), canon_unqual(ri)) {
             return self.dyn()->tu.builtin(BuiltinKind::Bool)
         }
 
@@ -2642,7 +2642,7 @@ pub class <T: type> OperatorTyping {
     /// the same answers `a == b` gets on two values (a user `op ==`, one
     /// derived from `op <=>`, an ADT's tag compare, builtin equality),
     /// recorded on `n`. False after reporting an error.
-    priv fn _identity_eq(self, n: *BinaryOperatorExpr, li: *Type, ri: *Type) -> bool {
+    priv fn _identity_eq(self, n: *BinaryOperatorExpr, li: *Type?, ri: *Type?) -> bool {
         var lb = self.dyn()->tu.kind_of(li) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(ri) != BuiltinKind::COUNT
         if lb && rb {
@@ -2688,7 +2688,7 @@ pub class <T: type> OperatorTyping {
         }
 
         // Derived from `op <=>`, Kairo's rule (see type_binary).
-        if !self._is_imported_record(li) && !self._is_imported_record(ri) {
+        if !self._is_imported_record(unwrap!(li)) && !self._is_imported_record(unwrap!(ri)) {
             ut = self._identity_op(
                 n,
                 TokenKind::OpLessEqualGreater,
@@ -2708,8 +2708,8 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        if self._is_plain_record(li) || self._is_plain_record(ri) {
-            var *rec = if (self._is_plain_record(li)) => (li) else => ri
+        if self._is_plain_record(unwrap!(li)) || self._is_plain_record(unwrap!(ri)) {
+            var *rec = if (self._is_plain_record(unwrap!(li))) => (unwrap!(li)) else => unwrap!(ri)
             self.dyn()->fail(
                 n,
                 DiagID::SC066E,
@@ -2719,15 +2719,15 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        if li == ri && self._adt_of(li) != &null {
+        if li == ri && self._adt_of(unwrap!(li)) != &null {
             n->tag_eq = true
             return true
         }
 
         // A bounds-checked parameter's `==` is only ever its bounds' (D0),
         // and they were asked above: `T === T` unifying is no comparison.
-        var gq: *Decl? = self.dyn()->tu.op_checked_head(li)
-        var *gt        = li
+        var gq:  *Decl? = self.dyn()->tu.op_checked_head(li)
+        var *gt?        = li
         if gq == &null {
             gq = self.dyn()->tu.op_checked_head(ri)
             gt = ri
@@ -2767,8 +2767,8 @@ pub class <T: type> OperatorTyping {
     priv fn _identity_op(self,
                          n:           *BinaryOperatorExpr,
                          k:           TokenKind,
-                         li:          *Type,
-                         ri:          *Type,
+                         li:          *Type?,
+                         ri:          *Type?,
                          const label: string,
                          found:       *bool) -> *Type? {
         *found = false
@@ -2789,11 +2789,11 @@ pub class <T: type> OperatorTyping {
 
         *found = true
         var margs: [ArgInfo]
-        var ra               = self._typed_arg(n->rhs, ri)
+        var ra               = self._typed_arg(n->rhs, unwrap!(ri))
         ra.cat = Expr::ValueCategory::LValue // the narrowed read is the place's value.
         margs.push(ra.copy())
         var fargs: [ArgInfo]
-        var la               = self._typed_arg(n->lhs, li)
+        var la               = self._typed_arg(n->lhs, unwrap!(li))
         la.cat = Expr::ValueCategory::LValue
         fargs.push(la)
         fargs.push(ra)
@@ -4350,7 +4350,7 @@ pub class <T: type> OperatorTyping {
         var l_rec = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var r_rec = self.dyn()->tu.kind_of(rt) == BuiltinKind::COUNT
         if l_rec || r_rec {
-            var *t? = self._type_compound(n, k, base, unwrap!(lt), unwrap!(rt))
+            var *t? = self._type_compound(n, k, base, lt, rt)
             if t != &null || n->is_poisoned() || n->is_instantiation_dependent() {
                 return t
             }
@@ -4439,8 +4439,8 @@ pub class <T: type> OperatorTyping {
                            n:    *AssignOperatorExpr,
                            k:    TokenKind,
                            base: TokenKind,
-                           lt:   *Type,
-                           rt:   *Type) -> *Type? {
+                           lt:   *Type?,
+                           rt:   *Type?) -> *Type? {
         var l_rec   = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT
         var foreign = l_rec && decl_is_imported(self.dyn()->tu.record_decl(lt))
 
@@ -4496,7 +4496,7 @@ pub class <T: type> OperatorTyping {
                     n,
                     unwrap!(cg),
                     true,
-                    self._compound_msg(n, lt, base),
+                    self._compound_msg(n, unwrap!(lt), base),
                 )
 
                 return &null

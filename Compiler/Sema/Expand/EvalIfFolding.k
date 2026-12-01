@@ -257,7 +257,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
             return
         }
 
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             if self.stop {
                 break

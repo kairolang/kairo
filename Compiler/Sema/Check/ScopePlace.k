@@ -213,9 +213,9 @@ pub fn pointer_target(tu: *TypeUtil, d: *Decl?, place: *bool) -> *Expr? {
         return null
     }
 
-    var t: *Type = unwrap!(vi->type_)
+    var t: *Type? = vi->type_
     if v->type_ != &null && unwrap!(v->type_)->canonical != &null {
-        t = unwrap!(unwrap!(v->type_)->canonical)
+        t = unwrap!(v->type_)->canonical
     }
 
     if t == &null || tu->pointee(t) == &null {

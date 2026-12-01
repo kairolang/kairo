@@ -273,6 +273,6 @@ pub class ScriptRules {
             return &null
         }
 
-        return unsafe &t->program->items
+        return unsafe &unwrap!(t->program)->items
     }
 }

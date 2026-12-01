@@ -1121,7 +1121,7 @@ pub class ASTParse
         self._collect_symbols(tu_dc, tu_dc, u32::MAX)
 
         // top-level DeclStmt-wrapped decls (script-style `var x = 5`).
-        var *prog = self.tu->program
+        var *prog? = self.tu->program
         if prog != &null {
             for var i: usize = 0; i < prog->items.size(); ++i {
                 var unsafe *item = prog->items.get(i)

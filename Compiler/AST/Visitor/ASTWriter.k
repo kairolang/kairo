@@ -2716,7 +2716,7 @@ pub class <D: type> ASTWriter {
     /// the Program; rebuild it (splice-aware) and the imports/attrs lists.
     fn run(self, tu: *TranslationUnit) {
         if tu->program != &null {
-            self.dyn()->rebuild_toplevel_items(&tu->program->items)
+            self.dyn()->rebuild_toplevel_items(&unwrap!(tu->program)->items)
             self._resync_tu_decls(tu)
         }
 
@@ -2737,7 +2737,7 @@ pub class <D: type> ASTWriter {
         var *dc = unsafe (tu as *DeclContext)
         var buf = ArenaList<*Decl>()
         buf.set_allocator(unsafe &self.ctx->ast_alloc)
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind != TopLevelKind::Decl {

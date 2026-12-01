@@ -263,7 +263,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // bindings' initializers (each deferred one runs at its line in main;
         // a constant one cannot panic).
         if self._script {
-            var *items = &tu->program->items
+            var *items = &unwrap!(tu->program)->items
             for var i: usize = 0; i < items->size(); ++i {
                 var item = *items->get(i)
                 var w    = PanicWalk(self.sc)

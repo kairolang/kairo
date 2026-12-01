@@ -221,7 +221,7 @@ pub class AttrFacts {
     /// `e` is a flag attribute written bare. `@packed(x)` and
     /// `@relocatable(x)` are SC144E and must not act, so a flag with
     /// arguments reads as absent.
-    pub static fn bare(e: unsafe *AnnotationEntry) -> bool {
+    pub static fn bare(e: *AnnotationEntry?) -> bool {
         return e != &null && e->args.size() == 0
     }
 

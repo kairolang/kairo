@@ -94,7 +94,7 @@ pub class RequiresDesugar {
         // Walk through `module` blocks and the other wrappers (scope_decls).
         // A bound on a generic declared in `module m { }` must be hoisted
         // too, or ConstraintExtraction never sees it.
-        var *items         = &tu->program->items
+        var *items         = &unwrap!(tu->program)->items
         var decls: [*Decl]
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)

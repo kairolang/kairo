@@ -255,7 +255,7 @@ pub class TranslationUnit derives DeclContext {
     pub var ctx:         *ASTContext
     pub var fid:         u32
     pub var module_path: ModulePath
-    pub var program:     *Program
+    pub var program:     *Program?
     pub var imports:     ArenaList<*Decl>
     pub var macros:      ArenaList<*Decl>
     pub var tu_attrs:    ArenaList<*Decl>

@@ -1337,7 +1337,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self.sc->kept_move_sites.clear()
         self._hand_log_e = []
         self._hand_log_d = []
-        var *items = &tu->program->items
+        var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             if self.stop {
                 break
