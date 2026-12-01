@@ -1,4 +1,3 @@
-// XFAIL: *
 // Defect (compiler): an f-string hole that reads a mutable global is read after a later hole's call has run, so
 // `f"{G}{bump()}{G}"` shows the value after every call instead of the value at that hole. Compiler/Spec/FormatStrings.md
 // (The rewrite) binds holes "in source order" and language/primitives.mdx (Strings) says the holes of an f-string

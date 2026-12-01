@@ -229,6 +229,284 @@ pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
     }
 }
 
+/// The hoisting rule, one copy for every lowering that writes Kairo's
+/// left-to-right order into the tree (SequenceLowering, and FStringLowering
+/// for the holes of an f-string), and the facts about state it reads.
+/// enter_fn / leave_fn bracket each function: whether a local is state
+/// free depends on the function's own address-of and closure uses.
+pub class SeqPlan {
+    pub var tu:    TypeUtil
+    pub var synth: LowerSynth
+    /// The locals of the function being lowered whose value something
+    /// other than a plain write can change (SeqAddrScan): a read of one is a
+    /// state read.
+    priv var _escaped: [*Decl]
+
+    fn SeqPlan(self, sc: *SemaContext) {
+        self.tu    = TypeUtil(sc)
+        self.synth = LowerSynth(sc)
+    }
+
+    /// The escaped locals of `n` in force; returns the ones it replaces,
+    /// for leave_fn.
+    pub fn enter_fn(self, n: *FunctionDecl) -> [*Decl] {
+        var saved = self._escaped.copy()
+        var scan  = SeqAddrScan()
+        scan.dyn()->dispatch_decl(n)
+        self._escaped = move(scan.out)
+        return saved
+    }
+
+    pub fn leave_fn(self, saved: [*Decl]) {
+        self._escaped = saved
+    }
+
+    /// `ops` in evaluation order; `hoist` gets, per operand, whether it is
+    /// bound ahead of the node. False when nothing is: with at most one
+    /// operand that has an effect and no state read ahead of it, C++'s
+    /// unspecified order cannot be observed. Otherwise every operand before
+    /// the last effectful one that has an effect or reads state (the effect
+    /// could change what it reads) is bound in order; the last effectful
+    /// operand and everything after it stay where they are, which keeps a
+    /// lone constructing argument's prvalue elided. An operand `forced`
+    /// marks counts as an effect whatever its expression is (an f-string's
+    /// converted hole, a temporary _pin_borrowed binds); `forced` is
+    /// parallel to `ops` when given.
+    pub fn plan(self, ops: *[*Expr], hoist: *[u8], places: *[u8], forced: *[u8]? = null) -> bool {
+        var n             = ops->size()
+        var last          = usize::MAX
+        var impure: usize = 0
+        for var i: usize = 0; i < n; ++i {
+            hoist->push(0)
+            var *e = (*ops)[i]
+            if e == &null {
+                return false
+            }
+
+            if self._effect(e, forced, i) {
+                last = i
+                impure += 1
+            }
+        }
+
+        if last == usize::MAX {
+            return false
+        }
+
+        var any = false
+        for var i: usize = 0; i < last; ++i {
+            var *e = (*ops)[i]
+            var st = if ((*places)[i] != 0) => (self.place_moves(e)) else => self.reads_state(e)
+            var h = self._effect(e, forced, i) || st
+            (*hoist)[i] = h as u8
+            if h {
+                any = true
+            }
+        }
+
+        return any
+    }
+
+    priv fn _effect(self, e: *Expr, forced: *[u8]?, i: usize) -> bool {
+        return !self.synth.pure_read(e)
+            || forced != &null && i < forced->size() && (*forced)[i] != 0
+    }
+
+    /// Pure `e` reads a place an effect elsewhere in the expression could
+    /// change: anything but a literal, an eval constant, or a local whose
+    /// value only its own writes change (_escaped), its fields and its
+    /// array elements included.
+    pub fn reads_state(self, e_in: *Expr?) -> bool {
+        var *e? = self.tu.strip_parens(e_in)
+        if e == &null {
+            return false
+        }
+
+        match e->kind {
+            case ExprKind::IntegerLiteralExpr {
+                return false
+            } case ExprKind::FloatingLiteralExpr {
+                return false
+            } case ExprKind::CharacterLiteralExpr {
+                return false
+            } case ExprKind::BooleanLiteralExpr {
+                return false
+            } case ExprKind::NullLiteralExpr {
+                return false
+            } case ExprKind::StringLiteralExpr {
+                return false
+            } case ExprKind::SizeOfExpr {
+                return false
+            } case ExprKind::AlignOfExpr {
+                return false
+            } case ExprKind::TypeTraitExpr {
+                return false
+            } case ExprKind::NamedIdentExpr {
+                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
+                if d == &null {
+                    return true
+                }
+
+                if isa<FunctionDecl>(d) || isa<EnumVariantDecl>(d) {
+                    return false
+                }
+
+                var *vd? = dyn_cast<VariableDecl>(d)
+                if vd != &null && vd->is_eval() {
+                    return false
+                }
+
+                return !self.state_free_local(d)
+            } case ExprKind::TypeCastExpr {
+                return self.reads_state(
+                    cast<Expressions::TypeCastExpr>(e)->operand,
+                )
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(e)
+                if u->op_token.kind == TokenKind::OpStar { // through a pointer: anything may change it.
+                    return true
+                }
+
+                if u->op_token.kind == TokenKind::OpAmp { // an address is not a read.
+                    return false
+                }
+
+                return self.reads_state(u->operand)
+            } case ExprKind::BinaryOperatorExpr {
+                var *b = cast<Expressions::BinaryOperatorExpr>(e)
+                return self.reads_state(b->lhs) || self.reads_state(b->rhs)
+            } case ExprKind::ChainExpr {
+                // A field of a value local; through a pointer (which `.`
+                // reaches too) it is memory anything may write.
+                var *c = cast<ChainExpr>(e)
+                for var i: usize = 0; i < c->steps.size(); ++i {
+                    if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
+                        return true
+                    }
+                }
+
+                if self.pointer_typed(c->base) || c->steps.size() > 1 {
+                    return true
+                }
+
+                return self.reads_state(c->base)
+            } case ExprKind::SubscriptExpr {
+                var *s = cast<Expressions::SubscriptExpr>(e)
+                if s->base->type_ == &null || !isa<FixedArrayType>(canon_unqual(s->base->type_)) {
+                    return true
+                }
+
+                return self.reads_state(s->base) || self.reads_state(s->index)
+            } case ExprKind::CallExpr {
+                // A pure accessor (PureAccessors) reads its object and only
+                // that: as stateful as the object, and anything it reaches
+                // through a pointer is memory anything may write.
+                var *r? = self.synth.accessor_receiver(e)
+                if r == &null {
+                    return true
+                }
+
+                return self.pointer_typed(r) || self.reads_state(r)
+            } default {
+                return true
+            }
+        }
+    }
+
+    /// Pure place `e` (bound by address, not read) may name another object
+    /// once an effect has run: only through a pointer or an index it reads.
+    /// A variable's address is fixed, global or not.
+    pub fn place_moves(self, e_in: *Expr?) -> bool {
+        var *e? = self.tu.strip_parens(e_in)
+        if e == &null {
+            return false
+        }
+
+        if isa<NamedIdentExpr>(e) {
+            return false
+        }
+
+        if isa<ChainExpr>(e) {
+            // `.` reaches through a pointer base as well (`self.x` is
+            // `this->x`): then the pointer's value is read.
+            var *c = cast<ChainExpr>(e)
+            for var i: usize = 0; i < c->steps.size(); ++i {
+                var unsafe *st = c->steps.get(i)
+                if st->access_kind != ChainExpr::AccessKind::Dot
+                    && st->access_kind != ChainExpr::AccessKind::Arrow {
+                    return true
+                }
+            }
+
+            if self.pointer_typed(c->base) || c->steps.size() > 1 {
+                return self.reads_state(c->base) || c->steps.size() > 1
+            }
+
+            return self.place_moves(c->base)
+        }
+
+        if isa<Expressions::SubscriptExpr>(e) {
+            var *s = cast<Expressions::SubscriptExpr>(e)
+            if self.reads_state(s->index) {
+                return true
+            }
+
+            if s->base->type_ != &null && isa<FixedArrayType>(canon_unqual(s->base->type_)) {
+                return self.place_moves(s->base)
+            }
+
+            return self.reads_state(s->base)
+        }
+
+        if isa<Expressions::UnaryOperatorExpr>(e) {
+            var *u = cast<Expressions::UnaryOperatorExpr>(e)
+            if u->op_token.kind == TokenKind::OpStar {
+                return self.reads_state(u->operand)
+            }
+        }
+
+        return true
+    }
+
+    pub fn pointer_typed(self, e: *Expr?) -> bool {
+        if e == &null || e->type_ == &null {
+            return true
+        }
+
+        var unsafe *c = canon_unqual(e->type_)
+        return c == &null
+            || isa<PointerType>(c)
+            || isa<CXXLValueRefType>(c)
+            || isa<CXXRValueRefType>(c)
+    }
+
+    /// `d` is a local or parameter of the function being lowered that no
+    /// pointer, `inout` argument or closure can reach.
+    pub fn state_free_local(self, d: *Decl) -> bool {
+        if (!isa<ParamDecl>(d)) && !isa<VariableDecl>(d) {
+            return false
+        }
+
+        // As EmitIR::_is_local: no semantic scope is a body's own local.
+        var *dc? = d->semantic_dc
+        if dc != &null
+            && !isa<ParamDecl>(d)
+            && !dc->is_function()
+            && dc->dc_kind != DeclContextKind::Block
+            && dc->dc_kind != DeclContextKind::Lambda {
+            return false
+        }
+
+        for var i: usize = 0; i < self._escaped.size(); ++i {
+            if self._escaped[i] == d {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
 pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
@@ -242,6 +520,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
+        self.plan  = SeqPlan(sc)
     }
 
     fn run(self) {
@@ -257,10 +536,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// # the rewrite
 
-    /// The locals of the function being lowered whose value something
-    /// other than a plain write can change (SeqAddrScan): a read of one is a
-    /// state read.
-    priv var _escaped: [*Decl]
+    /// The hoisting rule and the state facts it reads (SeqPlan).
+    pub var plan: SeqPlan
     /// The expression that is a whole statement: an assignment there needs
     /// no address of its result.
     priv var _stmt_top: *Expr? = null
@@ -277,12 +554,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     priv var _hdr_arm: u32 = 0
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
-        var saved = self._escaped.copy()
-        var scan  = SeqAddrScan()
-        scan.dyn()->dispatch_decl(n)
-        self._escaped = move(scan.out)
+        var saved = self.plan.enter_fn(n)
         var out = ASTWriter<SequenceLowering>::transform_function_decl(self, n)
-        self._escaped = saved
+        self.plan.leave_fn(saved)
         return out
     }
 
@@ -706,7 +980,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             ops.push(unwrap!(recv->base))
             places.push(
                 (unwrap!(recv->base)->is_lvalue()
-                    && (!self._pointer_typed(recv->base) || self._lref_typed(recv->base))) as u8,
+                    && (!self.plan.pointer_typed(recv->base) || self._lref_typed(recv->base))) as u8,
             )
         }
 
@@ -721,8 +995,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             )
         }
 
-        var hoist: [u8]
-        var planned = self._plan(unsafe &ops, unsafe &hoist, unsafe &places)
+        var hoist:  [u8]
+        var planned      = self.plan.plan(&ops, &hoist, &places)
         if n->recv_last && ops.size() == 2 && hoist.size() == 2 {
             planned = self._plan_recv_last(ops, &hoist, places)
         }
@@ -813,8 +1087,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var late_fx  = !self.synth.pure_read(late)
         var early_fx = !self.synth.pure_read(early)
         var late_st = late_fx
-            || (if ((places)[0] != 0) => (self._place_moves(late)) else => self._reads_state(late))
-        var early_st = early_fx || self._reads_state(early)
+            || (if ((places)[0] != 0) => (self.plan.place_moves(late))
+                else => self.plan.reads_state(late))
+        var early_st = early_fx || self.plan.reads_state(early)
         var need     = late_fx && early_st || early_fx && late_st
         (hoist)[0] = 0
         (hoist)[1] = (need && early->type_ != &null) as u8
@@ -851,7 +1126,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         places.push(0)
         places.push(0)
         var hoist: [u8]
-        if !self._plan(unsafe &ops, unsafe &hoist, unsafe &places) {
+        if !self.plan.plan(&ops, &hoist, &places) {
             return out
         }
 
@@ -919,7 +1194,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         places.push(1)
         places.push(0)
         var hoist: [u8]
-        if !self._plan(unsafe &ops, unsafe &hoist, unsafe &places)
+        if !self.plan.plan(&ops, &hoist, &places)
             && !SequenceLowering::target_first(n, &self.synth) {
             return out
         }
@@ -1013,7 +1288,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         places.push(0)
         var hoist: [u8]
-        if !self._plan(unsafe &ops, unsafe &hoist, unsafe &places) {
+        if !self.plan.plan(&ops, &hoist, &places) {
             return out
         }
 
@@ -1077,7 +1352,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 continue
             }
 
-            if self.synth.pure_read(f->value) && !self._reads_state(f->value) {
+            if self.synth.pure_read(f->value) && !self.plan.reads_state(f->value) {
                 continue
             }
 
@@ -1090,205 +1365,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// # the hoisting rule
-
-    /// `ops` in evaluation order; `hoist` gets, per operand, whether it is
-    /// bound ahead of the node. False when nothing is: with at most one
-    /// operand that has an effect and no state read ahead of it, C++'s
-    /// unspecified order cannot be observed. Otherwise every operand before
-    /// the last effectful one that has an effect or reads state (the effect
-    /// could change what it reads) is bound in order; the last effectful
-    /// operand and everything after it stay where they are, which keeps a
-    /// lone constructing argument's prvalue elided.
-    priv fn _plan(self, ops: unsafe *[*Expr], hoist: unsafe *[u8], places: unsafe *[u8]) -> bool {
-        var n             = ops->size()
-        var last          = usize::MAX
-        var impure: usize = 0
-        for var i: usize = 0; i < n; ++i {
-            hoist->push(0)
-            var *e = (*ops)[i]
-            if e == &null {
-                return false
-            }
-
-            if !self.synth.pure_read(e) {
-                last = i
-                impure += 1
-            }
-        }
-
-        if last == usize::MAX {
-            return false
-        }
-
-        var any = false
-        for var i: usize = 0; i < last; ++i {
-            var *e = (*ops)[i]
-            var st = if ((*places)[i] != 0) => (self._place_moves(e)) else => self._reads_state(e)
-            var h = !self.synth.pure_read(e) || st
-            (*hoist)[i] = h as u8
-            if h {
-                any = true
-            }
-        }
-
-        return any
-    }
-
-    /// Pure `e` reads a place an effect elsewhere in the expression could
-    /// change: anything but a literal, an eval constant, or a local whose
-    /// value only its own writes change (_escaped), its fields and its
-    /// array elements included.
-    priv fn _reads_state(self, e_in: *Expr?) -> bool {
-        var *e? = self.tu.strip_parens(e_in)
-        if e == &null {
-            return false
-        }
-
-        match e->kind {
-            case ExprKind::IntegerLiteralExpr {
-                return false
-            } case ExprKind::FloatingLiteralExpr {
-                return false
-            } case ExprKind::CharacterLiteralExpr {
-                return false
-            } case ExprKind::BooleanLiteralExpr {
-                return false
-            } case ExprKind::NullLiteralExpr {
-                return false
-            } case ExprKind::StringLiteralExpr {
-                return false
-            } case ExprKind::SizeOfExpr {
-                return false
-            } case ExprKind::AlignOfExpr {
-                return false
-            } case ExprKind::TypeTraitExpr {
-                return false
-            } case ExprKind::NamedIdentExpr {
-                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-                if d == &null {
-                    return true
-                }
-
-                if isa<FunctionDecl>(d) || isa<EnumVariantDecl>(d) {
-                    return false
-                }
-
-                var *vd? = dyn_cast<VariableDecl>(d)
-                if vd != &null && vd->is_eval() {
-                    return false
-                }
-
-                return !self._state_free_local(d)
-            } case ExprKind::TypeCastExpr {
-                return self._reads_state(
-                    cast<Expressions::TypeCastExpr>(e)->operand,
-                )
-            } case ExprKind::UnaryOperatorExpr {
-                var *u = cast<Expressions::UnaryOperatorExpr>(e)
-                if u->op_token.kind == TokenKind::OpStar { // through a pointer: anything may change it.
-                    return true
-                }
-
-                if u->op_token.kind == TokenKind::OpAmp { // an address is not a read.
-                    return false
-                }
-
-                return self._reads_state(u->operand)
-            } case ExprKind::BinaryOperatorExpr {
-                var *b = cast<Expressions::BinaryOperatorExpr>(e)
-                return self._reads_state(b->lhs) || self._reads_state(b->rhs)
-            } case ExprKind::ChainExpr {
-                // A field of a value local; through a pointer (which `.`
-                // reaches too) it is memory anything may write.
-                var *c = cast<ChainExpr>(e)
-                for var i: usize = 0; i < c->steps.size(); ++i {
-                    if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
-                        return true
-                    }
-                }
-
-                if self._pointer_typed(c->base) || c->steps.size() > 1 {
-                    return true
-                }
-
-                return self._reads_state(c->base)
-            } case ExprKind::SubscriptExpr {
-                var *s = cast<Expressions::SubscriptExpr>(e)
-                if s->base->type_ == &null || !isa<FixedArrayType>(canon_unqual(s->base->type_)) {
-                    return true
-                }
-
-                return self._reads_state(s->base) || self._reads_state(s->index)
-            } case ExprKind::CallExpr {
-                // A pure accessor (PureAccessors) reads its object and only
-                // that: as stateful as the object, and anything it reaches
-                // through a pointer is memory anything may write.
-                var *r? = self.synth.accessor_receiver(e)
-                if r == &null {
-                    return true
-                }
-
-                return self._pointer_typed(r) || self._reads_state(r)
-            } default {
-                return true
-            }
-        }
-    }
-
-    /// Pure place `e` (bound by address, not read) may name another object
-    /// once an effect has run: only through a pointer or an index it reads.
-    /// A variable's address is fixed, global or not.
-    priv fn _place_moves(self, e_in: *Expr?) -> bool {
-        var *e? = self.tu.strip_parens(e_in)
-        if e == &null {
-            return false
-        }
-
-        if isa<NamedIdentExpr>(e) {
-            return false
-        }
-
-        if isa<ChainExpr>(e) {
-            // `.` reaches through a pointer base as well (`self.x` is
-            // `this->x`): then the pointer's value is read.
-            var *c = cast<ChainExpr>(e)
-            for var i: usize = 0; i < c->steps.size(); ++i {
-                var unsafe *st = c->steps.get(i)
-                if st->access_kind != ChainExpr::AccessKind::Dot
-                    && st->access_kind != ChainExpr::AccessKind::Arrow {
-                    return true
-                }
-            }
-
-            if self._pointer_typed(c->base) || c->steps.size() > 1 {
-                return self._reads_state(c->base) || c->steps.size() > 1
-            }
-
-            return self._place_moves(c->base)
-        }
-
-        if isa<Expressions::SubscriptExpr>(e) {
-            var *s = cast<Expressions::SubscriptExpr>(e)
-            if self._reads_state(s->index) {
-                return true
-            }
-
-            if s->base->type_ != &null && isa<FixedArrayType>(canon_unqual(s->base->type_)) {
-                return self._place_moves(s->base)
-            }
-
-            return self._reads_state(s->base)
-        }
-
-        if isa<Expressions::UnaryOperatorExpr>(e) {
-            var *u = cast<Expressions::UnaryOperatorExpr>(e)
-            if u->op_token.kind == TokenKind::OpStar {
-                return self._reads_state(u->operand)
-            }
-        }
-
-        return true
-    }
 
     /// `e` is typed as an imported `T&` (a call returning one).
     priv fn _lref_typed(self, e: *Expr?) -> bool {
@@ -1377,44 +1453,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return lrs
     }
 
-    priv fn _pointer_typed(self, e: *Expr?) -> bool {
-        if e == &null || e->type_ == &null {
-            return true
-        }
-
-        var unsafe *c = canon_unqual(e->type_)
-        return c == &null
-            || isa<PointerType>(c)
-            || isa<CXXLValueRefType>(c)
-            || isa<CXXRValueRefType>(c)
-    }
-
-    /// `d` is a local or parameter of the function being lowered that no
-    /// pointer, `inout` argument or closure can reach.
-    priv fn _state_free_local(self, d: *Decl) -> bool {
-        if (!isa<ParamDecl>(d)) && !isa<VariableDecl>(d) {
-            return false
-        }
-
-        // As EmitIR::_is_local: no semantic scope is a body's own local.
-        var *dc? = d->semantic_dc
-        if dc != &null
-            && !isa<ParamDecl>(d)
-            && !dc->is_function()
-            && dc->dc_kind != DeclContextKind::Block
-            && dc->dc_kind != DeclContextKind::Lambda {
-            return false
-        }
-
-        for var i: usize = 0; i < self._escaped.size(); ++i {
-            if self._escaped[i] == d {
-                return false
-            }
-        }
-
-        return true
-    }
-
     /// Operand `e` bound ahead of its node, in `stmts`; returns what reads
     /// it. A `place` (an assignment's target, a receiver, an array a
     /// subscript indexes, an `inout` argument) is bound by reference, so it
@@ -1440,7 +1478,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // the rest of the statement runs through the pointer. The prvalue is
         // bound first, by value (elided), so it lives to the end of the block
         // the bindings open; the chain then reads off that local.
-        if e->type_ != &null && self._pointer_typed(e) {
+        if e->type_ != &null && self.plan.pointer_typed(e) {
             self._extend_receiver_temp(e, stmts)
         }
 
@@ -1453,7 +1491,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 unwrap!(bc->base),
                 stmts,
                 false,
-                unwrap!(bc->base)->is_lvalue() && !self._pointer_typed(bc->base),
+                unwrap!(bc->base)->is_lvalue() && !self.plan.pointer_typed(bc->base),
             )
 
             return e
@@ -1608,7 +1646,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var *b? = ch->base
         // A deeper chain first (`make().a().first(1)`): its own base is the temporary.
-        if self._pointer_typed(b) && unwrap!(b)->type_ != &null {
+        if self.plan.pointer_typed(b) && unwrap!(b)->type_ != &null {
             self._extend_receiver_temp(b, stmts)
             return
         }

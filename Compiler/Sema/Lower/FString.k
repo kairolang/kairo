@@ -26,8 +26,11 @@
 ///   \par Order
 ///     A hole that is impure, converted, a string, or an address-printed
 ///     prvalue is bound to a `__kairo_argN` local first, in source order; a
-///     pure primitive is read in place. So `f"{a()}{b()}"` calls a, then b,
-///     and `f"{v}"` on a prvalue record has an address to print.
+///     pure primitive is read in place unless SequenceLowering's rule
+///     (SeqPlan::plan, the holes as operands) binds it: it reads state and a
+///     later hole has an effect, so `f"{G}{bump()}"` reads `G` first. So
+///     `f"{a()}{b()}"` calls a, then b, and `f"{v}"` on a prvalue record has
+///     an address to print.
 ///
 ///   \par Deferred holes
 ///     A hole whose value's type is a generic body's (FormatHole::deferred:
@@ -76,7 +79,10 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
 }
-import AST::Node::Declarations::VariableDecl
+import AST::Node::Declarations::{
+    FunctionDecl,
+    VariableDecl,
+}
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
@@ -101,6 +107,7 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Lower::Sequence::SeqPlan
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -112,12 +119,21 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
+    priv var plan:  SeqPlan
 
     fn FStringLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
+        self.plan  = SeqPlan(sc)
+    }
+
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
+        var saved = self.plan.enter_fn(n)
+        var out   = ASTWriter<FStringLowering>::transform_function_decl(self, n)
+        self.plan.leave_fn(saved)
+        return out
     }
 
     fn run(self) {
@@ -193,6 +209,21 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var lens:  [*VariableDecl] // the string locals whose `len` joins the bound.
         var bound: u64             = 0
 
+        // Which holes evaluation order binds, the holes as one node's
+        // operands: a deferred or converted hole runs a call of its own.
+        var ops:    [*Expr]
+        var places: [u8]
+        var forced: [u8]
+        for var i: usize = 0; i < n->parts.size(); ++i {
+            var h = n->fmt_holes.get(i)
+            ops.push(n->parts[i])
+            places.push(0)
+            forced.push((h->deferred || h->conv != &null) as u8)
+        }
+
+        var early: [u8]
+        self.plan.plan(&ops, &early, &places, &forced)
+
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
             var unsafe *h          = n->fmt_holes.get(i)
@@ -263,7 +294,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 )
             } else {
                 arg = e
-                if !LowerSynth::pure(e) {
+                if i < early.size() && early[i] != 0 || !LowerSynth::pure(e) {
                     var *vd = self.synth.local(
                         at,
                         "arg",
