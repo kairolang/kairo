@@ -146,11 +146,11 @@ extend EmitIR {
         }
 
         r += " };"
-        self._cg->sink->spell(at, r)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, r)
+        self._cg->out()->brk()
 
         // S_pre, against the slots.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             oh.copy() + inl + "auto " + q + "::" + LowerTargets::ctor_pre(
                 m->ci_index,
@@ -158,7 +158,7 @@ extend EmitIR {
         )
 
         self._ci_pre = true
-        self._cg->sink->synth_at_start(pre_blk->range, clang::tok::l_brace)
+        self._cg->out()->synth_at_start(pre_blk->range, clang::tok::l_brace)
         // The base initializers lead S_pre and belong to the slot
         // constructor's mem-initializers, below.
         var lead = self._lead_base_inits(pre_blk->body)
@@ -169,14 +169,14 @@ extend EmitIR {
         // Cast, not `return __kairo_s;`: since C++23 a returned rvalue
         // reference parameter is an xvalue (P2266), which the `&` return
         // type cannot bind.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             pre_blk->range,
             "return static_cast<" + ci + "&>(" + sa + ");",
         )
 
-        self._cg->sink->synth_at_end(pre_blk->range, clang::tok::r_brace)
+        self._cg->out()->synth_at_end(pre_blk->range, clang::tok::r_brace)
         self._ci_pre = false
-        self._cg->sink->brk()
+        self._cg->out()->brk()
 
         // The object, built from the slots; then S_post in it. Its bases
         // first, as C++ builds them: from the leading `Base::Base(self,
@@ -184,13 +184,13 @@ extend EmitIR {
         // takes by reference too. S_pre runs once they are built, in the
         // first slot field's initializer.
         var h = oh.copy() + inl + q + "::" + leaf + "(" + ci + "&& " + sa + ps + ")"
-        self._cg->sink->spell(at, h)
+        self._cg->out()->spell(at, h)
         h = ""
         var run_pre = "this->" + LowerTargets::ctor_pre(
             m->ci_index,
         ) + "(static_cast<" + ci + "&&>(" + sa + ")" + args + ")"
         var pre_run = false
-        var first   = !self._mem_inits(m, owner, unsafe &pre_blk->body, false)
+        var first   = !self._mem_inits(m, owner, &pre_blk->body, false)
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
             var *f? = dyn_cast<FieldDecl>(m->ci_slots[i])
             if f == &null || !m->ci_dense[i] {
@@ -224,12 +224,12 @@ extend EmitIR {
         }
 
         if h.size() > 0 {
-            self._cg->sink->spell(at, h)
+            self._cg->out()->spell(at, h)
         }
 
-        self._cg->sink->synth_at_start(post_blk->range, clang::tok::l_brace)
+        self._cg->out()->synth_at_start(post_blk->range, clang::tok::l_brace)
         if !pre_run {
-            self._cg->sink->spell(post_blk->range, run_pre + ";")
+            self._cg->out()->spell(post_blk->range, run_pre + ";")
         }
 
         // A `var` field S_pre assigned on some paths only kept its default;
@@ -241,7 +241,7 @@ extend EmitIR {
             }
 
             var nm = self._slot_name(i)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 post_blk->range,
                 "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
                     unsafe (f as *Decl),
@@ -253,8 +253,8 @@ extend EmitIR {
             self.emit(post_blk->body[i])
         }
 
-        self._cg->sink->synth_at_end(post_blk->range, clang::tok::r_brace)
-        self._cg->sink->brk()
+        self._cg->out()->synth_at_end(post_blk->range, clang::tok::r_brace)
+        self._cg->out()->brk()
 
         self._cur_fn   = saved_fn
         self._cur_ext  = saved_ext
@@ -281,13 +281,13 @@ extend EmitIR {
         // made (Speller::ctor_bound_asserts): this is the constructor a
         // caller names, so the assertion sits in its body.
         // Spelled at the body, where a diagnostic on it points.
-        self._cg->sink->spell(at, pub_h)
+        self._cg->out()->spell(at, pub_h)
         var cba = self._spell.ctor_bound_asserts(m)
         for var i: usize = 0; i < cba.size(); ++i {
-            self._cg->sink->spell(blk->range, cba[i])
+            self._cg->out()->spell(blk->range, cba[i])
         }
 
-        self._cg->sink->spell(at, "}")
+        self._cg->out()->spell(at, "}")
         self._close_ns(m->range, wrap)
     }
 
@@ -384,20 +384,20 @@ extend EmitIR {
         }
 
         var ts = self._spell._type(t)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static_cast<" + ts + "&&>(::" + LowerTargets::dm_temp() + "<" + ts + ">{{{",
         )
 
         self._value(e, t)
-        self._cg->sink->spell(at, "}}}.s.b.v)")
+        self._cg->out()->spell(at, "}}}.s.b.v)")
     }
 
     /// `var n = e` in S_pre, for a local S_post reads: its slot, built.
     /// `var n: T` alone is `T{}`, the default every local gets (_var_init).
     prot fn _slot_local_init(self, v: *VariableDecl) {
         var si = self._slot_of(v, false)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             v->name.range,
             LowerTargets::ctor_slot_arg() + "." + self._slot_name(
                 si,
@@ -405,7 +405,7 @@ extend EmitIR {
         )
 
         if v->init == &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 v->name.range,
                 self._spell._type(v->type_) + "{}",
             )
@@ -413,7 +413,7 @@ extend EmitIR {
             self._slot_value(v->init, v->type_, v->name.range)
         }
 
-        self._cg->sink->spell(v->name.range, ")")
+        self._cg->out()->spell(v->name.range, ")")
     }
 
     /// The field `e` names when it is exactly `self.f`, else null.
@@ -527,7 +527,7 @@ extend EmitIR {
     prot fn _mem_inits(self,
                        m:     *FunctionDecl,
                        owner: *Decl?,
-                       stmts: unsafe *FrozenList<*Stmt>,
+                       stmts: *FrozenList<*Stmt>,
                        colon: bool) -> bool {
         var k = self._lead_base_inits(*stmts)
         if k == 0 {
@@ -543,13 +543,13 @@ extend EmitIR {
             var *n  = cast<CallExpr>(cast<ExpressionStmt>((*stmts)[i])->expr)
 
             var lead = if (i > 0) => (", ") else => (if (colon) => (" : ") else => ": ")
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 lead + self._base_init_type(owner, unwrap!(f), n->range) + "(",
             )
 
             self._args(n, f, false, n->instance, true)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
         }
 
         self._cur_fn  = saved_fn

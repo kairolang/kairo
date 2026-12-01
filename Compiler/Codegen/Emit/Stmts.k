@@ -156,7 +156,7 @@ extend EmitIR {
                 self._stmt_node = n->expr
                 self.emit(n->expr)
                 self._stmt_node = saved_stmt
-                self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+                self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             } case StmtKind::DeclStmt {
                 self._decl(cast<DeclStmt>(s))
             } case StmtKind::ConditionalStmt {
@@ -167,7 +167,7 @@ extend EmitIR {
                 self._ef_loops -= 1
             } case StmtKind::LoopStmt {
                 var *n = cast<LoopStmt>(s)
-                self._cg->sink->spell(n->range, "for (;;)")
+                self._cg->out()->spell(n->range, "for (;;)")
                 self._ef_loops += 1
                 self.emit_block(n->body)
                 self._ef_loops -= 1
@@ -186,9 +186,9 @@ extend EmitIR {
 
                 // An `eval for`'s own break ends the `&&` fold (Compiler/Spec/Eval.md#eval-for).
                 if self._ef_depth > 0 && self._ef_loops == 0 {
-                    self._cg->sink->spell(n->range, "return false;")
+                    self._cg->out()->spell(n->range, "return false;")
                 } else {
-                    self._cg->sink->spell(n->range, "break;")
+                    self._cg->out()->spell(n->range, "break;")
                 }
             } case StmtKind::ContinueStmt {
                 var *n = cast<ContinueStmt>(s)
@@ -200,9 +200,9 @@ extend EmitIR {
                 }
 
                 if self._ef_depth > 0 && self._ef_loops == 0 {
-                    self._cg->sink->spell(n->range, "return true;")
+                    self._cg->out()->spell(n->range, "return true;")
                 } else {
-                    self._cg->sink->spell(n->range, "continue;")
+                    self._cg->out()->spell(n->range, "continue;")
                 }
             } case StmtKind::UnsafeBlockStmt {
                 self.emit_block(cast<UnsafeBlockStmt>(s)->body)
@@ -264,7 +264,7 @@ extend EmitIR {
             } case StmtKind::LabelIntrinsicStmt {
                 var *n = cast<LabelIntrinsicStmt>(s)
                 self._name(n->name)
-                self._cg->sink->spell(n->range, ":;")
+                self._cg->out()->spell(n->range, ":;")
             } case StmtKind::JumpIntrinsicStmt {
                 var *n = cast<JumpIntrinsicStmt>(s)
                 // Out of an `eval for` copy (a lambda no goto leaves): stop
@@ -277,11 +277,11 @@ extend EmitIR {
                         )
                     }
 
-                    self._cg->sink->spell(n->range, "return false;")
+                    self._cg->out()->spell(n->range, "return false;")
                 } else {
-                    self._cg->sink->spell(n->range, "goto")
+                    self._cg->out()->spell(n->range, "goto")
                     self._name(n->target)
-                    self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+                    self._cg->out()->synth_at_end(n->range, clang::tok::semi)
                 }
             } case StmtKind::SwitchDispatchStmt {
                 self._switch_dispatch(cast<SwitchDispatchStmt>(s))
@@ -309,29 +309,29 @@ extend EmitIR {
     /// exception (PanicLowering typed it), or the type alone when the arm
     /// binds nothing.
     priv fn _cxx_try(self, n: *TryCatchStmt) {
-        self._cg->sink->spell(n->range, "try")
+        self._cg->out()->spell(n->range, "try")
         self.emit_block(n->try_body)
         for var i: usize = 0; i < n->arms.size(); ++i {
             var unsafe *a = n->arms.get(i)
-            self._cg->sink->spell(a->range, "catch (")
+            self._cg->out()->spell(a->range, "catch (")
             // Not _var_decl: a handler's parameter has no initializer, and a
             // local without one is value-initialized there.
             var *vd? = dyn_cast_if_present<VariableDecl>(a->decl)
             if vd != &null {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     vd->name.range,
                     self._spell._type(vd->type_),
                 )
 
                 self._local_ref(unsafe (vd as *Decl), vd->name)
             } else {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     a->range,
                     self._spell._type(a->filter->canonical) + "&",
                 )
             }
 
-            self._cg->sink->spell(a->range, ")")
+            self._cg->out()->spell(a->range, ")")
             self.emit_block(a->body)
         }
     }
@@ -341,9 +341,9 @@ extend EmitIR {
             kairo::std::ice_fail("EmitIR: null block reached codegen")
         }
 
-        self._cg->sink->synth_at_start(n->range, clang::tok::l_brace)
+        self._cg->out()->synth_at_start(n->range, clang::tok::l_brace)
         self._stmts(n, 0)
-        self._cg->sink->synth_at_end(n->range, clang::tok::r_brace)
+        self._cg->out()->synth_at_end(n->range, clang::tok::r_brace)
     }
 
     /// The `return` keyword borrows the statement's first six bytes; correct
@@ -395,7 +395,7 @@ extend EmitIR {
     priv fn _return(self, n: *ReturnStmt) {
         // In a closure: the lambda's own return, to the closure's type.
         if self._closure != &null {
-            self._cg->sink->synth(self._return_kw_at(n), clang::tok::kw_return)
+            self._cg->out()->synth(self._return_kw_at(n), clang::tok::kw_return)
             var unsafe *crt = unwrap!(self._closure)->return_type
             if unwrap!(self._closure)->panic_result != &null {
                 crt = unwrap!(self._closure)->panic_result
@@ -407,7 +407,7 @@ extend EmitIR {
                 self._ret_move = &null
             }
 
-            self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             return
         }
 
@@ -427,14 +427,14 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(n->range, "return true;")
+            self._cg->out()->spell(n->range, "return true;")
             return
         }
 
         // Out of an `eval for` copy: the function's return slot, then stop
         // the fold; the code after the expansion returns (Compiler/Spec/Eval.md#eval-for).
         if self._ef_depth > 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "{ " + LowerTargets::eval_for_ret_flag() + " = true;",
             )
@@ -442,7 +442,7 @@ extend EmitIR {
             if n->value != &null {
                 // Built in place, once: a copy's `return` stops every fold
                 // out to the function, so no slot is filled twice.
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_init() + "(",
                 )
@@ -457,16 +457,16 @@ extend EmitIR {
                 }
 
                 self._slot_value(n->value, vrt, n->range)
-                self._cg->sink->spell(n->range, ");")
+                self._cg->out()->spell(n->range, ");")
             }
 
-            self._cg->sink->spell(n->range, "return false; }")
+            self._cg->out()->spell(n->range, "return false; }")
             return
         }
 
         // An eval generator's `return` hands back what it yielded.
         if self._cur_fn != &null && self._cur_fn->is_generator && self._cur_fn->is_eval() {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "return " + LowerTargets::eval_yield_buf() + ";",
             )
@@ -484,8 +484,8 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(n->range, "co_return")
-            self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+            self._cg->out()->spell(n->range, "co_return")
+            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             return
         }
 
@@ -493,12 +493,12 @@ extend EmitIR {
         // a bare `return;` is ill-formed: C++'s implicit 0 is only for
         // falling off the end.
         if n->value == &null && self._in_void_main() {
-            self._cg->sink->spell(n->range, "return 0")
-            self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+            self._cg->out()->spell(n->range, "return 0")
+            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             return
         }
 
-        self._cg->sink->synth(self._return_kw_at(n), clang::tok::kw_return)
+        self._cg->out()->synth(self._return_kw_at(n), clang::tok::kw_return)
         if n->value != &null {
             var rt: unsafe *Type = &null
             if self._cur_fn != &null {
@@ -526,7 +526,7 @@ extend EmitIR {
             self._ret_move = &null
         }
 
-        self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+        self._cg->out()->synth_at_end(n->range, clang::tok::semi)
     }
 
     /// `v` under its parens when it is a plain name, else null: the value
@@ -563,13 +563,13 @@ extend EmitIR {
 
         // An eval generator pushes into its buffer (Compiler/Spec/Eval.md#eval-for).
         if unwrap!(self._cur_fn)->is_eval() {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 LowerTargets::eval_yield_buf() + "." + LowerTargets::eval_buf_push() + "(",
             )
 
             self._value(n->value, self._yield_elem(unwrap!(self._cur_fn)))
-            self._cg->sink->spell(n->range, ");")
+            self._cg->out()->spell(n->range, ");")
             return
         }
 
@@ -598,9 +598,9 @@ extend EmitIR {
             var sink = LowerTargets::gen_sink()
             if clv {
                 var tv = LowerTargets::yield_value_tmp()
-                self._cg->sink->spell(n->range, "{ auto " + tv + " = (")
+                self._cg->out()->spell(n->range, "{ auto " + tv + " = (")
                 self._value(n->value, elem)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "); if (!" + sink + "(" + tv + ")) " + self._push_stop() + " }",
                 )
@@ -608,25 +608,25 @@ extend EmitIR {
                 return
             }
 
-            self._cg->sink->spell(n->range, "if (!" + sink + "(")
+            self._cg->out()->spell(n->range, "if (!" + sink + "(")
             self._value(n->value, elem)
-            self._cg->sink->spell(n->range, ")) " + self._push_stop())
+            self._cg->out()->spell(n->range, ")) " + self._push_stop())
             return
         }
 
         if clv {
             var yv = LowerTargets::yield_value_tmp()
-            self._cg->sink->spell(n->range, "{ auto " + yv + " = (")
+            self._cg->out()->spell(n->range, "{ auto " + yv + " = (")
             self._value(n->value, elem)
-            self._cg->sink->spell(n->range, "); co_yield(" + yv + "); }")
+            self._cg->out()->spell(n->range, "); co_yield(" + yv + "); }")
             return
         }
 
-        self._cg->sink->spell(n->range, "co_yield")
-        self._cg->sink->spell(n->range, "(")
+        self._cg->out()->spell(n->range, "co_yield")
+        self._cg->out()->spell(n->range, "(")
         self._value(n->value, elem)
-        self._cg->sink->spell(n->range, ")")
-        self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+        self._cg->out()->spell(n->range, ")")
+        self._cg->out()->synth_at_end(n->range, clang::tok::semi)
     }
 
     /// `e` is a lowered `x[i]` through a place `op []` C++ sees as a
@@ -693,21 +693,24 @@ extend EmitIR {
     /// is that instance's error. The message must be a literal in C++, so it
     /// is spelled from the source text, not emitted as a `string` value.
     priv fn _static_assert(self, n: *StaticAssertStmt) {
-        self._cg->sink->spell(n->range, "static_assert(")
+        self._cg->out()->spell(n->range, "static_assert(")
         self.emit(n->condition)
         // StringLowering has already replaced the message with a `string`
         // construction, so its source text is what is read.
         if n->message != &null && unwrap!(n->message)->range.is_valid() {
             var t = self._cg->ctx->sm->get_text(unwrap!(n->message)->range)
             if t.size() >= 3 && t.data()[0] == 0x22 {
-                self._cg->sink->spell(n->range, ", " + t)
+                self._cg->out()->spell(n->range, ", " + t)
             } else if t.size() >= 4 && t.data()[0] == 0x72 && t.data()[1] == 0x22 {
                 var inner = t.subslice(2, t.size() - 3)
-                self._cg->sink->spell(n->range, ", " + Speller::c_string(inner))
+                self._cg->out()->spell(
+                    n->range,
+                    ", " + Speller::c_string(inner),
+                )
             }
         }
 
-        self._cg->sink->spell(n->range, ");")
+        self._cg->out()->spell(n->range, ");")
     }
 
     /// `assert c, msg?` (Compiler/Spec/Panic.md#crashes-are-not-panics): a crash-family check, so
@@ -727,9 +730,9 @@ extend EmitIR {
         var exit = LowerTargets::rt_crash_exit()
         if n->message == &null || _literal_message(n->message) {
             var lit = Speller::c_string(at + sm->get_text(n->range))
-            self._cg->sink->spell(n->range, "if (!(")
+            self._cg->out()->spell(n->range, "if (!(")
             self.emit(n->condition)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 ")) ::" + exit + "(reinterpret_cast<const unsigned char*>(" + lit + "), sizeof(" + lit + ") - 1, " + f"{ABORT_EXIT_CODE}" + ");",
             )
@@ -746,9 +749,9 @@ extend EmitIR {
         var tw = self._cg->tu != &null
             && unwrap!(self._cg->tu)->global_scope != &null
             && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
-        self._cg->sink->spell(n->range, "if (!(")
+        self._cg->out()->spell(n->range, "if (!(")
         self.emit(n->condition)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->range,
             ")) [&]() __attribute__((cold, noinline)) noexcept { const auto& __kairo_am = (",
         )
@@ -768,7 +771,7 @@ extend EmitIR {
         body += "if (__kairo_ak > " + cap + " - __kairo_an) { __kairo_ak = " + cap + " - __kairo_an; } "
         body += "__builtin_memcpy(__kairo_ab + __kairo_an, __kairo_ad, __kairo_ak); __kairo_an += __kairo_ak; } "
         body += "::" + exit + "(__kairo_ab, __kairo_an, " + f"{ABORT_EXIT_CODE}" + "); }();"
-        self._cg->sink->spell(n->range, body)
+        self._cg->out()->spell(n->range, body)
     }
 
     /// The weight written on one branch of `n`, as a BranchHint: the `if`'s
@@ -840,7 +843,7 @@ extend EmitIR {
         // An `eval if` EvalIfFolding could not fold (a function body only):
         // C++ chooses, and discards the other branch in a template.
         var kw = if (n->is_eval) => ("if constexpr") else => "if"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             SourceRange::from_bounds(n->range.start, 2 as u32),
             if (own) => (kw) else => kw + " (",
         )
@@ -852,10 +855,10 @@ extend EmitIR {
         var unpred = self._unpredictable(n)
         if unpred {
             if own {
-                self._cg->sink->spell(n->cond->range, "(")
+                self._cg->out()->spell(n->cond->range, "(")
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->cond->range,
                 LowerTargets::clang_unpredictable() + "(",
             )
@@ -871,21 +874,21 @@ extend EmitIR {
         self.emit(n->cond)
         self._if_cond = saved_cond
         if unpred {
-            self._cg->sink->spell(n->cond->range, ")")
+            self._cg->out()->spell(n->cond->range, ")")
             if own {
-                self._cg->sink->spell(n->cond->range, ")")
+                self._cg->out()->spell(n->cond->range, ")")
             }
         }
 
         if !own {
-            self._cg->sink->spell(n->cond->range, ")")
+            self._cg->out()->spell(n->cond->range, ")")
         }
 
         // `@likely if` / `@unlikely if`: C++'s attribute on the then-branch,
         // which clang turns into the branch's weights.
         var hint = self._hint_attr(self._branch_hint(n, false))
         if hint.size() > 0 {
-            self._cg->sink->spell(n->cond->range, hint)
+            self._cg->out()->spell(n->cond->range, hint)
         }
 
         self.emit_block(n->then_)
@@ -898,7 +901,7 @@ extend EmitIR {
                 eh += " " + ea
             }
 
-            self._cg->sink->spell(unwrap!(n->else_)->range, eh)
+            self._cg->out()->spell(unwrap!(n->else_)->range, eh)
             self.emit(n->else_) // a ConditionalStmt (else-if) or a CompoundStmt.
         }
     }

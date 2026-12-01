@@ -154,13 +154,13 @@ extend EmitIR {
         var it = self._spell._type(cast<NullableType>(wn)->inner, subst)
         var hv = LowerTargets::panic_wrap_src()
         var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             "[](auto&& " + hv + ")" + nx + " -> " + nt + " { if (" + hv + "." + LowerTargets::nullable_is_null() + "()) { return " + nt + "(); } return " + nt + "(static_cast<" + it + ">(" + hv + "." + LowerTargets::nullable_value() + "())); }(",
         )
 
         self.emit(e)
-        self._cg->sink->spell(e->range, ")")
+        self._cg->out()->spell(e->range, ")")
         return true
     }
 
@@ -309,7 +309,7 @@ extend EmitIR {
         if ht != &null {
             var nt = self._spell._type(want)
             var hv = LowerTargets::panic_wrap_src()
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 e->range,
                 "[](auto&& " + hv + ")" + nx + " -> " + nt + " { if (" + hv + "." + LowerTargets::nullable_is_null() + "()) { return " + nt + "(); } return ",
             )
@@ -321,9 +321,9 @@ extend EmitIR {
                 hv + "." + LowerTargets::nullable_value() + "()",
             )
 
-            self._cg->sink->spell(e->range, "; }(")
+            self._cg->out()->spell(e->range, "; }(")
             self.emit(e)
-            self._cg->sink->spell(e->range, ")")
+            self._cg->out()->spell(e->range, ")")
             return true
         }
 
@@ -458,7 +458,7 @@ extend EmitIR {
 
         var wspell = self._spell._type(want)
         if w->is_raw {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 e->range,
                 "static_cast<" + wspell + ">(" + adapt + ")",
             )
@@ -466,7 +466,7 @@ extend EmitIR {
             return true
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             "static_cast<" + wspell + ">(::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
                 h,
@@ -536,7 +536,7 @@ extend EmitIR {
             return false
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
                 if (open) => (h) else => w,
@@ -544,7 +544,7 @@ extend EmitIR {
         )
 
         self.emit(e)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             ", ::" + LowerTargets::fn_value_spec() + "{})",
         )
@@ -772,7 +772,7 @@ extend EmitIR {
         var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
         var fv = "::" + LowerTargets::fn_value()
         var wn = LowerTargets::panic_wrapped()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             unwrap!(e)->range,
             fv.copy() + "<" + self._spell.fn_signature(
                 w,
@@ -782,12 +782,12 @@ extend EmitIR {
         )
 
         if src.size() > 0 {
-            self._cg->sink->spell(unwrap!(e)->range, src)
+            self._cg->out()->spell(unwrap!(e)->range, src)
         } else {
             self.emit(unwrap!(e))
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             unwrap!(e)->range,
             ")](" + ps + ") mutable" + nx + " -> " + rw + " { return ::" + LowerTargets::panic_call_as() + "<" + rw + ">(" + wn + fa + "); }))",
         )
@@ -831,9 +831,9 @@ extend EmitIR {
                       fa->extent_param,
                   ))
                   else => f"{fa->size_bits}"
-        self._cg->sink->spell(e->range, self._spell._type(want, subst) + "(&(")
+        self._cg->out()->spell(e->range, self._spell._type(want, subst) + "(&(")
         self.emit(e)
-        self._cg->sink->spell(e->range, ")[0], " + ext + ")")
+        self._cg->out()->spell(e->range, ")[0], " + ext + ")")
         return true
     }
 
@@ -913,7 +913,7 @@ extend EmitIR {
             return false
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             "([](auto const& " + s + ") noexcept { return " + self._spell._type(
                 want,
@@ -922,7 +922,7 @@ extend EmitIR {
         )
 
         self.emit(e)
-        self._cg->sink->spell(e->range, "))")
+        self._cg->out()->spell(e->range, "))")
         return true
     }
 
@@ -939,13 +939,13 @@ extend EmitIR {
         if kind == "static_cast" && self._spell.names_hidden_member(t) {
             var unsafe *tc = canon_unqual(t->canonical)
             if tc != &null && isa<CXXRValueRefType>(tc) && e->is_lvalue() {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     e->range,
                     "([]<class T>(T& " + LowerTargets::forward_param() + ") -> T&& { return static_cast<T&&>(" + LowerTargets::forward_param() + "); }(",
                 )
 
                 self.emit(e)
-                self._cg->sink->spell(e->range, "))")
+                self._cg->out()->spell(e->range, "))")
             } else {
                 self.emit(e)
             }
@@ -953,13 +953,13 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             kind.copy() + "<" + self._spell._type(t, subst) + ">(",
         )
 
         self.emit(e)
-        self._cg->sink->spell(e->range, ")")
+        self._cg->out()->spell(e->range, ")")
     }
 
     priv fn _type_is_builtin_int(self, t: unsafe *Type) -> bool {
@@ -1046,13 +1046,13 @@ extend EmitIR {
             && n->target->canonical != &null
             && isa<CXXRValueRefType>(n->target->canonical) {
             if n->instance_move {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "::" + LowerTargets::instance_move() + "(",
                 )
 
                 self.emit(n->operand)
-                self._cg->sink->spell(n->range, ")")
+                self._cg->out()->spell(n->range, ")")
                 return
             }
 
@@ -1152,13 +1152,13 @@ extend EmitIR {
             && self._type_is_pointer(n->target)
             && self._scalar_pointee(n->target)
             && !self._is_null_literal(n->operand) {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->operand->range,
                 "(" + self._spell._type(n->target, &null) + ")(",
             )
 
             self.emit(n->operand)
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
             return
         }
 
@@ -1180,13 +1180,13 @@ extend EmitIR {
             && self._type_is_pointer(n->target)
             && !self._scalar_pointee(n->target)
             && !self._is_null_literal(n->operand) {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->operand->range,
                 "(" + self._spell._type(n->target, &null) + ")(",
             )
 
             self.emit(n->operand)
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
             return
         }
 
@@ -1210,13 +1210,13 @@ extend EmitIR {
             var bridge = self._record_pointee(n->operand->type_)
                 && self._record_pointee(n->target)
                 && !n->base_adjust
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->operand->range,
                 "(" + self._spell._type(n->target, &null) + ")(",
             )
 
             if bridge {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->operand->range,
                     "(const volatile void *)(",
                 )
@@ -1224,10 +1224,10 @@ extend EmitIR {
 
             self.emit(n->operand)
             if bridge {
-                self._cg->sink->spell(n->operand->range, ")")
+                self._cg->out()->spell(n->operand->range, ")")
             }
 
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
             return
         }
 
@@ -1257,7 +1257,7 @@ extend EmitIR {
                 && self._is_plain_enum(n->operand->type_)
                 && self._type_is_builtin_int(inner)
             if into_enum || from_enum {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->operand->range,
                     "static_cast<" + self._spell._type(
                         n->target,
@@ -1266,7 +1266,7 @@ extend EmitIR {
                 )
 
                 self.emit(n->operand)
-                self._cg->sink->spell(n->operand->range, "))")
+                self._cg->out()->spell(n->operand->range, "))")
                 return
             }
         }
@@ -1377,29 +1377,32 @@ extend EmitIR {
                  else => "static_cast<" + it + ">(-1)"
         var wrap = inner != n->target
         if wrap {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->operand->range,
                 "static_cast<" + self._spell._type(n->target, &null) + ">(",
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->operand->range,
             "[](" + ft + " " + x + ") noexcept -> " + it + " { return " + x + " != " + x + " ? static_cast<" + it + ">(0) : " + x + " >= " + hi + " ? " + mx + " : " + x + " <= " + lo + " ? " + mn + " : static_cast<" + it + ">(" + x + "); }(",
         )
 
         if wide {
-            self._cg->sink->spell(n->operand->range, "static_cast<" + ft + ">(")
+            self._cg->out()->spell(
+                n->operand->range,
+                "static_cast<" + ft + ">(",
+            )
         }
 
         self.emit(n->operand)
         if wide {
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
         }
 
-        self._cg->sink->spell(n->operand->range, ")")
+        self._cg->out()->spell(n->operand->range, ")")
         if wrap {
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
         }
 
         return true
@@ -1458,7 +1461,7 @@ extend EmitIR {
         var x    = LowerTargets::fp_to_int_param()
         var wrap = inner != n->target
         if wrap {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->operand->range,
                 "static_cast<" + self._spell._type(n->target, &null) + ">(",
             )
@@ -1515,9 +1518,9 @@ extend EmitIR {
         )
 
         self.emit(n->operand)
-        self._cg->sink->spell(n->operand->range, ")")
+        self._cg->out()->spell(n->operand->range, ")")
         if wrap {
-            self._cg->sink->spell(n->operand->range, ")")
+            self._cg->out()->spell(n->operand->range, ")")
         }
 
         return true
@@ -1532,8 +1535,8 @@ extend EmitIR {
         while i < n {
             var c = text.data()[i]
             if (c == ('<' as u8) || c == ('>' as u8)) && i + 1 < n && text.data()[i + 1] == c {
-                self._cg->sink->spell(at->range, seg)
-                self._cg->sink->shift(at->range, c == ('<' as u8))
+                self._cg->out()->spell(at->range, seg)
+                self._cg->out()->shift(at->range, c == ('<' as u8))
                 seg = ""
                 i += 2
                 continue
@@ -1543,7 +1546,7 @@ extend EmitIR {
             i += 1
         }
 
-        self._cg->sink->spell(at->range, seg)
+        self._cg->out()->spell(at->range, seg)
     }
 
     /// The builtin `t` is, through sugar and cv, or null.
@@ -1610,13 +1613,13 @@ extend EmitIR {
         var ptr = self._spell._type(nt->inner, &null)
         var v   = LowerTargets::checked_downcast_value()
         var nx  = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->range,
             "[](" + ptr + " " + v + ")" + nx + " -> " + big + " { return " + v + " ? " + big + "(" + v + ") : " + big + "(); }(dynamic_cast<" + ptr + ">(",
         )
 
         self.emit(n->operand)
-        self._cg->sink->spell(n->range, "))")
+        self._cg->out()->spell(n->range, "))")
     }
 
     /// True when some pointee level of `src` carries a qualifier the same

@@ -255,7 +255,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # one match
 
     priv var _n:       usize                         = 0
-    priv var _t:       unsafe *DecisionTree          = &null
+    priv var _t:       *DecisionTree
     priv var _cases:   unsafe *FrozenList<MatchCase> = &null
     priv var _at:      SourceRange
     priv var _value:   bool                          = false
@@ -405,7 +405,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return &null
         }
 
-        self._t     = unsafe (decision as unsafe *DecisionTree)
+        self._t     = unsafe ((decision as unsafe *DecisionTree) as *DecisionTree)
         self._cases = cases
         self._at    = at
         self._value = value
@@ -655,7 +655,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// Every occurrence the tree reads has a C++ path, and every enum it
     /// tests by tag has its record. See the file header.
     priv fn _renderable(self) -> bool {
-        var unsafe *t = self._t
+        var *t = self._t
         for var i: usize = 0; i < t->nodes.size(); ++i {
             var n = t->nodes[i]
             if n.kind == DKind::Switch || n.kind == DKind::Test {
@@ -746,7 +746,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// Which arms are reached, which read their binders through slots, and
     /// which guards more than one path shares.
     priv fn _plan_arms(self) {
-        var unsafe *t = self._t
+        var *t = self._t
         for var i: usize = 0; i < t->nodes.size(); ++i {
             var n = t->nodes[i]
             if n.kind != DKind::Leaf && n.kind != DKind::Guard {
@@ -1325,8 +1325,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// One leaf: the arm itself. One test between two leaves: a ternary.
     /// Null when neither applies.
     priv fn _short_value(self) -> *Expr? {
-        var unsafe *t   = self._t
-        var        root = t->nodes[t->root as usize]
+        var *t   = self._t
+        var root = t->nodes[t->root as usize]
         if root.kind == DKind::Leaf {
             if self._arms[root.arm as usize].slots {
                 return &null

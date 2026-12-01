@@ -1407,8 +1407,10 @@ pub class Lexer {
                     return false
                 }
 
+                // the sign is only legal right after e/E/p/P: `1e5-2` is 1e5, `-`, 2
                 p += d.len
-                ctx.last = Self::NumberCtx::LastWasState::Digit
+                ctx.allows_sign_next = false
+                ctx.last             = Self::NumberCtx::LastWasState::Digit
                 continue
             }
 

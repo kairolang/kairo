@@ -36,7 +36,7 @@ import Token::TokenKind::TokenKind
 pub class WrapForms {
     /// `using T = ...; if constexpr (T is a non-bool integer) { using U = ...;`
     /// opened inside the lambda; `a` names the bound operand T is read off.
-    pub static fn open(s: unsafe *EmitSink, at: SourceRange, const a: string, d: u32) {
+    pub static fn open(s: *EmitSink, at: SourceRange, const a: string, d: u32) {
         var tt = LowerTargets::wrap_tmp("T", d)
         var uu = LowerTargets::wrap_tmp("U", d)
         s->spell(at, "using " + tt + " = __remove_cvref(decltype(" + a + ")); ")
@@ -58,7 +58,7 @@ pub class WrapForms {
 
     /// The integer arm's value of op `k` on bound operands `a` and `b` (the
     /// lambda's T and U at depth `d`), returned.
-    pub static fn int_arm(s:       unsafe *EmitSink,
+    pub static fn int_arm(s:       *EmitSink,
                           at:      SourceRange,
                           k:       TokenKind,
                           const a: string,
@@ -169,7 +169,7 @@ pub class WrapForms {
     }
 
     /// T's own op `k` on `a` and `b`, as text (shifts are punctuators).
-    pub static fn native(s:       unsafe *EmitSink,
+    pub static fn native(s:       *EmitSink,
                          at:      SourceRange,
                          k:       TokenKind,
                          const a: string,
@@ -290,7 +290,7 @@ pub class WrapForms {
     /// operator takes on the receiver's type, `ret` naming the result
     /// (`Ordering` for `<=>`). A compound assignment is the binary form
     /// stored back, as a value-less `(void)` expression.
-    pub static fn witness_op(s:         unsafe *EmitSink,
+    pub static fn witness_op(s:         *EmitSink,
                              at:        SourceRange,
                              k:         TokenKind,
                              arity:     usize,

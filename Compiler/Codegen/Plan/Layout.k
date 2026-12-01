@@ -400,8 +400,8 @@ extend EmitPlan {
 
         var row = VpNames()
         var *rec? = self.adt_record(who)
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
+        var methods: *FrozenList<*Declarations::FunctionDecl>? = null
         match unwrap!(rec)->kind {
             case DeclKind::ClassDecl {
                 var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
@@ -412,14 +412,14 @@ extend EmitPlan {
                     }
                 }
 
-                fields  = unsafe &n->fields
-                methods = unsafe &n->methods
+                fields  = &n->fields
+                methods = &n->methods
             } case DeclKind::StructDecl {
-                fields  = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->fields
-                methods = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->methods
+                fields  = &cast<Declarations::StructDecl>(unwrap!(rec))->fields
+                methods = &cast<Declarations::StructDecl>(unwrap!(rec))->methods
             } case DeclKind::UnionDecl {
-                fields  = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
-                methods = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
+                fields  = &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
+                methods = &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
             } default { }
         }
 
@@ -431,8 +431,8 @@ extend EmitPlan {
                 }
             }
 
-            for var i: usize = 0; i < methods->size(); ++i {
-                var *m = *methods->get(i)
+            for var i: usize = 0; i < unwrap!(methods)->size(); ++i {
+                var *m = *unwrap!(methods)->get(i)
                 if m == &null {
                     continue
                 }

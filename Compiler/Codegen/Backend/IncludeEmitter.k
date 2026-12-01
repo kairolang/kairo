@@ -155,19 +155,19 @@ pub class IncludedDecls {
     /// Whether `e` was already admitted, without offering it: the read-only
     /// probe a TU compiled against the interface PCH makes (InterfacePCH),
     /// from any worker. The keys are admit()'s.
-    fn has(self, plan: unsafe *EmitPlan, e: unsafe *PlanEntry) -> bool {
+    fn has(self, plan: *EmitPlan, e: *PlanEntry) -> bool {
         if e->witness != &null {
             var k = if (e->tier == PlanTier::Definitions) => ("wdef ")
                     else => (if (e->is_concept) => ("wcon ") else => "wfwd ")
-            k += e->witness->key
+            k += unwrap!(e->witness)->key
             return self._scopes.find(kairo::sref(k)) != self._scopes.end()
         }
 
         if e->scope != &null {
             var k = if (e->tier == PlanTier::Definitions) => ("def ") else => "fwd "
-            k += plan->spell()->ns_join(e->scope->ns)
+            k += plan->spell()->ns_join(unwrap!(e->scope)->ns)
             k += "::"
-            k += e->scope->name
+            k += unwrap!(e->scope)->name
             return self._scopes.find(kairo::sref(k)) != self._scopes.end()
         }
 
@@ -185,7 +185,7 @@ pub class IncludedDecls {
     /// What the host TU already has, handed to the emitter that writes the
     /// next stream: the helper blocks, the type-id specializations and the
     /// long compile-time strings it must not write again.
-    fn give(self, ie: unsafe *InterfaceEmitter) {
+    fn give(self, ie: *InterfaceEmitter) {
         ie->written = self.written
         for var k: usize = 0; k < self.tid_seen.size(); ++k {
             ie->tid_seen.push(self.tid_seen[k])
@@ -197,7 +197,7 @@ pub class IncludedDecls {
     }
 
     /// The other direction: what `ie` wrote is the host TU's now.
-    fn take(self, ie: unsafe *InterfaceEmitter) {
+    fn take(self, ie: *InterfaceEmitter) {
         self.written = ie->written
         self.tid_seen.clear()
         for var k: usize = 0; k < ie->tid_seen.size(); ++k {
@@ -211,21 +211,21 @@ pub class IncludedDecls {
     }
 
     /// True the first time `e` is offered: it is new to the host TU.
-    fn admit(self, plan: unsafe *EmitPlan, e: unsafe *PlanEntry) -> bool {
+    fn admit(self, plan: *EmitPlan, e: *PlanEntry) -> bool {
         if e->witness != &null {
             // One primary or specialization per key, whichever include wrote it.
             var k = if (e->tier == PlanTier::Definitions) => ("wdef ")
                     else => (if (e->is_concept) => ("wcon ") else => "wfwd ")
-            k += e->witness->key
+            k += unwrap!(e->witness)->key
             return self._scopes.try_emplace(kairo::sref(k), 1 as u8).second
         }
 
         if e->scope != &null {
             // Tiers 0 and 1 only: the declaration and the definition.
             var k = if (e->tier == PlanTier::Definitions) => ("def ") else => "fwd "
-            k += plan->spell()->ns_join(e->scope->ns)
+            k += plan->spell()->ns_join(unwrap!(e->scope)->ns)
             k += "::"
-            k += e->scope->name
+            k += unwrap!(e->scope)->name
             return self._scopes.try_emplace(kairo::sref(k), 1 as u8).second
         }
 
@@ -264,7 +264,7 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
 /// `hs`'s direct includes as lines, as a Kairo TU gets a set it cannot
 /// take as its PCH (CodegenBackend::run): by resolved path, the `ffi "c"`
 /// ones inside extern "C".
-priv fn _set_lines(hs: unsafe *HeaderSet, seen: unsafe *IncludedDecls, @inout lines: [string]) {
+priv fn _set_lines(hs: unsafe *HeaderSet, seen: *IncludedDecls, @inout lines: [string]) {
     for var e: usize = 0; e < hs->includes.size(); ++e {
         if hs->includes[e].from_path.size() != 0 { // direct includes; the rest follow.
             continue
@@ -357,11 +357,11 @@ pub class IncludeEmitter {
                 psym:      *PreprocessorSymbolTable?,
                 instances: unsafe *InstantiationRegistry,
                 out:       unsafe *[clang::Token],
-                keep:      unsafe *[unsafe *TokenSink],
+                keep:      unsafe *[*TokenSink],
                 lines:     unsafe *[string],
-                seen:      unsafe *IncludedDecls,
+                seen:      *IncludedDecls,
                 program:   bool = false,
-                pre:       unsafe *EmitPlan = &null) -> bool {
+                pre:       *EmitPlan? = null) -> bool {
         var unsafe *pp  = unsafe &ci->getPreprocessor()
         var unsafe *csm = unsafe &ci->getSourceManager()
         var        live = locmap->clang_fid_of(kfid)
@@ -370,7 +370,7 @@ pub class IncludeEmitter {
             return false
         }
 
-        var unsafe *sink = unsafe (@create TokenSink(
+        var *sink = @create TokenSink(
             pp,
             csm,
             locmap,
@@ -378,7 +378,7 @@ pub class IncludeEmitter {
             kfid,
             ksize,
             unsafe &ctx->codegen_alloc,
-        ) as unsafe *TokenSink)
+        )
 
         keep->push(sink)
         sink->agree_on = self.agree
@@ -393,13 +393,13 @@ pub class IncludeEmitter {
         // the emission, and its entries put back after.
         var cg_own = CodegenContext(ctx, sink, psym, instances)
         var plan_own = EmitPlan(
-            unsafe &cg_own,
+            &cg_own,
             if (program) => (PlanMode::Preamble) else => PlanMode::Include,
         )
 
-        var unsafe *cgp  = unsafe &cg_own
-        var unsafe *plan = unsafe &plan_own
-        var        lease = PlanLease(pre, sink, ctx)
+        var *cgp  = &cg_own
+        var *plan = &plan_own
+        var lease = PlanLease(pre, sink, ctx)
         if pre != &null {
             cgp  = pre->cg()
             plan = pre
@@ -442,7 +442,7 @@ pub class IncludeEmitter {
                 continue
             }
 
-            if seen->admit(plan, unsafe &plan->entries[i]) {
+            if seen->admit(plan, &plan->entries[i]) {
                 fresh.push(plan->entries[i])
             }
         }
@@ -451,8 +451,8 @@ pub class IncludeEmitter {
 
         var ir = EmitIR(cgp)
         var ie = InterfaceEmitter(cgp, plan)
-        ie.ir = unsafe &ir
-        seen->give(unsafe &ie)
+        ie.ir = &ir
+        seen->give(&ie)
         // The C++ view's throwing half needs the host's exceptions on: clang
         // rejects a `throw` in a template it only defines.
         // Not the interface PCH's: it is spelled as a Kairo TU's own stream
@@ -484,7 +484,7 @@ pub class IncludeEmitter {
             }
         }
 
-        seen->take(unsafe &ie)
+        seen->take(&ie)
 
         var bodies = llvm::SmallVector<*FunctionDecl, 2>()
         var all    = plan->include_bodies()

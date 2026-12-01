@@ -362,7 +362,7 @@ extend EmitIR {
     /// The loop `w` over generator local `vd`, in push form (file header).
     priv fn _push_for(self, vd: *VariableDecl, w: *WhileLoopStmt) {
         var at = w->range
-        var s  = self._cg->sink
+        var *s = self._cg->out()
         var *c = cast<CallExpr>(unwrap!(self._strip(vd->init)))
         var unsafe *yt = dyn_cast<RecordType>(
             canon_unqual(vd->type_->canonical),
@@ -452,7 +452,7 @@ extend EmitIR {
     /// stop the generator. In a push form itself the value is "the
     /// sequence ended" (true).
     prot fn _push_return(self, n: *ReturnStmt) {
-        var s = self._cg->sink
+        var *s = self._cg->out()
         s->spell(n->range, "{ " + LowerTargets::gen_ret_flag() + " = true;")
         if self._twin {
             s->spell(n->range, LowerTargets::gen_ret_val() + " = true;")
@@ -505,7 +505,7 @@ extend EmitIR {
         }
 
         head += ps + self._push_sink(n) + ") noexcept"
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
         self._push_twin_body(n, ext)
     }
 
@@ -536,7 +536,7 @@ extend EmitIR {
         }
 
         head += ps + self._push_sink(m) + ")" + tail
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
         self._push_twin_body(m, &null)
     }
 

@@ -1449,8 +1449,8 @@ pub class TokenSink derives EmitSink {
         return self._pending.size()
     }
 
-    fn get_pending(self, i: usize) -> unsafe *PendingArenaTok {
-        return self._pending.get(i)
+    fn get_pending(self, i: usize) -> *PendingArenaTok {
+        return unsafe (self._pending.get(i) as *PendingArenaTok)
     }
 
     fn is_divergent(self, tok_index: usize) -> bool {

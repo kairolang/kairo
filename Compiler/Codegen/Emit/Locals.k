@@ -221,27 +221,27 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 st.copy() + " " + store + "{{." + LowerTargets::union_local_none() + " = 0}, false}",
             )
         } else {
-            self._cg->sink->spell(at, st.copy() + " " + store + "{")
+            self._cg->out()->spell(at, st.copy() + " " + store + "{")
             if m == LocalDtor::Flagged {
-                self._cg->sink->spell(at, "{")
+                self._cg->out()->spell(at, "{")
             }
 
             if n->init == &null {
-                self._cg->sink->spell(at, "{}")
+                self._cg->out()->spell(at, "{}")
             } else {
                 self._value(n->init, n->type_)
             }
 
             if m == LocalDtor::Flagged {
-                self._cg->sink->spell(at, "}, true")
+                self._cg->out()->spell(at, "}, true")
             }
 
-            self._cg->sink->spell(at, "}")
+            self._cg->out()->spell(at, "}")
         }
 
         if m != LocalDtor::Elided {
@@ -259,7 +259,7 @@ extend EmitIR {
                 ) + "}"
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "; __attribute__((cleanup(" + LowerTargets::union_local_run() + "))) ::" + LowerTargets::union_local_hook() + " " + LowerTargets::union_local_hook_var(
                     nm,
@@ -409,7 +409,7 @@ extend EmitIR {
     /// `live` first; nothing for a trivially destroyed local.
     prot fn _finally_site(self, n: *CallExpr) {
         if n->finalize == FinalizeKind::NoEffect {
-            self._cg->sink->spell(n->range, "(void)0")
+            self._cg->out()->spell(n->range, "(void)0")
             return
         }
 
@@ -430,7 +430,7 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->range,
             self._ul_store[r].copy() + "." + LowerTargets::union_local_end() + "()",
         )
@@ -454,7 +454,7 @@ extend EmitIR {
                 return
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "(" + LowerTargets::value_param_guard_var(
                     self._spell.tok_name(pd->name, self._owning_fid()),
@@ -462,7 +462,7 @@ extend EmitIR {
             )
 
             self._cast(n)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -480,13 +480,13 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->range,
             "(" + self._ul_store[r] + ".live = false, ",
         )
 
         self._cast(n)
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
     }
 
     /// `p`, a parameter of `f`, has a guard in `f`'s body: the body
@@ -515,7 +515,7 @@ extend EmitIR {
                 Speller::fid_of(unsafe (f as *Decl)),
             )
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "::" + LowerTargets::value_param_guard() + "<" + self._spell._type(
                     p->type_,
@@ -552,14 +552,14 @@ extend EmitIR {
         }
 
         s += "::new (static_cast<void*>(&" + obj + "), ::" + LowerTargets::union_local_place() + "{}) decltype(" + obj + ")("
-        self._cg->sink->spell(n->range, s)
+        self._cg->out()->spell(n->range, s)
         self._value(n->rhs, n->lhs->type_)
         var t = ")"
         if self._ul_decl[r]->dtor_mode == LocalDtor::Flagged {
             t += ", " + st + ".live = true"
         }
 
-        self._cg->sink->spell(n->range, t + ", void())")
+        self._cg->out()->spell(n->range, t + ", void())")
     }
 
     prot fn _decl(self, n: *DeclStmt) {
@@ -613,7 +613,7 @@ extend EmitIR {
             }
         }
 
-        self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+        self._cg->out()->synth_at_end(n->range, clang::tok::semi)
     }
 
     /// `[const|static|constexpr] TYPE name [= init]`; no trailing `;`.
@@ -635,7 +635,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->name.range,
                 "::" + LowerTargets::raw_slot() + "<" + self._spell._type(
                     n->type_,
@@ -656,15 +656,15 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->name.range,
                 if (n->place_ref) => ("auto&&") else => "auto",
             )
 
             self._local_ref(unsafe (n as *Decl), n->name)
-            self._cg->sink->spell(n->name.range, " = (")
+            self._cg->out()->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
-            self._cg->sink->spell(n->name.range, ")")
+            self._cg->out()->spell(n->name.range, ")")
             return
         }
 
@@ -672,7 +672,7 @@ extend EmitIR {
         // (VariableDecl::borrow_inst, snap_inst): a copy or a reference to
         // const, per instance.
         if (n->borrow_inst || n->snap_inst) && n->init != &null && n->type_ != &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->name.range,
                 "::" + LowerTargets::binder_type() + "<" + self._spell._type(
                     n->type_,
@@ -680,9 +680,9 @@ extend EmitIR {
             )
 
             self._local_ref(unsafe (n as *Decl), n->name)
-            self._cg->sink->spell(n->name.range, " = (")
+            self._cg->out()->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
-            self._cg->sink->spell(n->name.range, ")")
+            self._cg->out()->spell(n->name.range, ")")
             return
         }
 
@@ -701,7 +701,7 @@ extend EmitIR {
         )
 
         if la.size() > 0 {
-            self._cg->sink->spell(n->name.range, la)
+            self._cg->out()->spell(n->name.range, la)
         }
 
         // `const p: *T` freezes the pointer: its `const` follows the `*`
@@ -710,12 +710,12 @@ extend EmitIR {
         match n->storage {
             case StorageClass::Const {
                 if !ptr_const {
-                    self._cg->sink->kw_const(n->name)
+                    self._cg->out()->kw_const(n->name)
                 }
             } case StorageClass::Static {
-                self._cg->sink->kw_static(n->name)
+                self._cg->out()->kw_static(n->name)
             } case StorageClass::Eval {
-                self._cg->sink->kw_constexpr(n->name)
+                self._cg->out()->kw_constexpr(n->name)
             } default { }
         }
 
@@ -723,13 +723,13 @@ extend EmitIR {
         // per thread that keeps its value across calls (variables.mdx).
         // Left as plain `static`, every thread would share it.
         if n->is_thread {
-            self._cg->sink->kw_thread_local(n->name)
+            self._cg->out()->kw_thread_local(n->name)
         }
 
         // `static const x` (either order): the const is the binding's, so
         // C++ gets `static const T x`, which is what a const local would add.
         if n->const_binding {
-            self._cg->sink->kw_const(n->name)
+            self._cg->out()->kw_const(n->name)
         }
 
         var c: unsafe *Type = &null
@@ -748,11 +748,11 @@ extend EmitIR {
             var nm = self._local_name(unsafe (n as *Decl))
             var ds = if (ptr_const) => (self._spell.const_decl(n->type_, nm))
                      else => self._spell.decl(n->type_, nm)
-            self._cg->sink->spell(n->name.range, ds)
+            self._cg->out()->spell(n->name.range, ds)
         } else {
             // Deduced from a duck chain: `auto` is the type, the instance's.
             if n->type_ == &null && n->init != &null && self._duck_rooted_expr(n->init) {
-                self._cg->sink->kw_auto(n->name)
+                self._cg->out()->kw_auto(n->name)
             } else if n->type_ == &null {
                 var nm = self._cg->ctx->get_spelling(n->name)
                 self._cg->ctx->diag_sink.report(
@@ -760,7 +760,7 @@ extend EmitIR {
                     n->name.range.start,
                     f"internal: '{nm}' reached codegen with no inferred type; This is a compiler bug; please report it with the source that triggered it",
                 ).first(n->name.range)->emit()
-                self._cg->sink->kw_auto(n->name)
+                self._cg->out()->kw_auto(n->name)
             } else if n->type_->range.is_valid() && !self._spell.names_hidden_member(n->type_) {
                 self.emit(n->type_)
             } else {
@@ -769,11 +769,11 @@ extend EmitIR {
                 self._spell.auto_hidden = true
                 var ts = self._spell._type(n->type_)
                 self._spell.auto_hidden = false
-                self._cg->sink->spell(n->name.range, ts)
+                self._cg->out()->spell(n->name.range, ts)
             }
 
             if ptr_const {
-                self._cg->sink->kw_const(n->name)
+                self._cg->out()->kw_const(n->name)
             }
 
             self._local_ref(unsafe (n as *Decl), n->name)
@@ -794,7 +794,7 @@ extend EmitIR {
         var *d = unsafe (n as *Decl)
         var at = Speller::at(d)
         var nm = self._spell.leaf(d)
-        self._cg->sink->spell(at, "struct " + nm + " {")
+        self._cg->out()->spell(at, "struct " + nm + " {")
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *f = n->fields[i]
             if f == &null {
@@ -808,7 +808,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 f->name.range,
                 self._spell.decl(f->type_, self._spell.leaf(f)) + ";",
             )
@@ -830,11 +830,11 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(Speller::at(m), "~" + nm + "()")
+            self._cg->out()->spell(Speller::at(m), "~" + nm + "()")
             self._body(m, &null)
         }
 
-        self._cg->sink->spell(at, "}")
+        self._cg->out()->spell(at, "}")
     }
 
     /// `= init` for a variable whose declarator is already out; `c` is its
@@ -845,12 +845,12 @@ extend EmitIR {
         // element-wise, a record through its default constructor. A bare
         // `T x;` would leave a local scalar indeterminate.
         if n->init == &null {
-            self._cg->sink->synth_at_end(n->name.range, clang::tok::l_brace)
-            self._cg->sink->synth_at_end(n->name.range, clang::tok::r_brace)
+            self._cg->out()->synth_at_end(n->name.range, clang::tok::l_brace)
+            self._cg->out()->synth_at_end(n->name.range, clang::tok::r_brace)
             return
         }
 
-        self._cg->sink->synth_at_end(n->name.range, clang::tok::equal)
+        self._cg->out()->synth_at_end(n->name.range, clang::tok::equal)
         var *il? = dyn_cast_if_present<InitListExpr>(n->init)
         if il != &null && c != &null && c->kind == TypeKind::FixedArrayType {
             self._init_list(il, true) // a declarator's initializer: the one place bare braces are legal.
@@ -895,12 +895,12 @@ extend EmitIR {
         // the variable's context, which no record can befriend: it becomes
         // the body of a thunk its file's records do befriend
         // (GlobalInitReach, FileFriends::globals), and the variable calls it.
-        if GlobalInitReach::needs_thunk(unsafe &self._spell, n) {
-            self._cg->sink->spell(at, self._spell.ginit_decl(n) + " { return")
+        if GlobalInitReach::needs_thunk(&self._spell, n) {
+            self._cg->out()->spell(at, self._spell.ginit_decl(n) + " { return")
             self._value(n->init, n->type_)
-            self._cg->sink->spell(at, "; }")
-            self._cg->sink->brk()
-            self._cg->sink->spell(
+            self._cg->out()->spell(at, "; }")
+            self._cg->out()->brk()
+            self._cg->out()->spell(
                 at,
                 head + self._spell.global_var(n) + " = " + LowerTargets::global_init_thunk(
                     self._spell.leaf(d),
@@ -908,23 +908,23 @@ extend EmitIR {
             )
 
             self._cur_global = saved
-            self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
             self._close_ns(n->range, wrap)
             return
         }
 
-        self._cg->sink->spell(at, head + self._spell.global_var(n))
+        self._cg->out()->spell(at, head + self._spell.global_var(n))
         var saved_ns = self._ns_init
         self._ns_init = true
         self._var_init(n, c)
         self._ns_init    = saved_ns
         self._cur_global = saved
-        self._cg->sink->synth_at_end(n->range, clang::tok::semi)
+        self._cg->out()->synth_at_end(n->range, clang::tok::semi)
         // Compiler/Spec/Eval.md#deferred-conditions: an `eval if` was decided on this constant's value as
         // Sema read it; clang computing another fails here, not silently.
         var pin = decl_fold_pin(d)
         if pin.size() > 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "static_assert(" + self._spell.leaf(
                     d,
@@ -957,6 +957,6 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->create_ident(t.range, self._local_name(d))
+        self._cg->out()->create_ident(t.range, self._local_name(d))
     }
 }

@@ -91,7 +91,7 @@ pub class EmitOptions {
 pub class CodegenContext {
     pub var ctx:  *ASTContext
     pub var tu:   *TranslationUnit?
-    pub var sink: unsafe *EmitSink
+    pub var sink: *EmitSink?
     /// PP symbol table: `module_base` segments are PP SymbolIDs, and the C++
     /// namespace path is rendered from them (Compiler/Spec/Pipeline.md invariant 20).
     pub var psym: *PreprocessorSymbolTable?
@@ -114,9 +114,14 @@ pub class CodegenContext {
         self.phase     = CodegenPhase::Ready
     }
 
+    /// The sink of a context that emits; a planning context has none.
+    pub fn out(self) -> *EmitSink {
+        return unwrap!(self.sink)
+    }
+
     pub fn CodegenContext(self,
                           ctx:       *ASTContext,
-                          sink:      unsafe *EmitSink,
+                          sink:      *EmitSink?,
                           psym:      *PreprocessorSymbolTable?,
                           instances: unsafe *InstantiationRegistry) {
         self.ctx       = ctx

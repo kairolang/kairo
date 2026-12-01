@@ -146,7 +146,7 @@ extend EmitIR {
             cxx_v += text
         }
 
-        self._cg->sink->create_char(n->token.range, &cxx_v)
+        self._cg->out()->create_char(n->token.range, &cxx_v)
     }
 
     /// # Expressions
@@ -178,9 +178,9 @@ extend EmitIR {
             } case ExprKind::CharacterLiteralExpr {
                 self._char_lit(cast<CharacterLiteralExpr>(e))
             } case ExprKind::BooleanLiteralExpr {
-                self._cg->sink->spell(e->range, (if (cast<BooleanLiteralExpr>(e)->value) => ("true") else => "false"))
+                self._cg->out()->spell(e->range, (if (cast<BooleanLiteralExpr>(e)->value) => ("true") else => "false"))
             } case ExprKind::NullLiteralExpr {
-                self._cg->sink->spell(e->range, "nullptr")
+                self._cg->out()->spell(e->range, "nullptr")
             } case ExprKind::StringLiteralExpr {
                 self._string(cast<StringLiteralExpr>(e))
             } case ExprKind::NamedIdentExpr {
@@ -190,9 +190,9 @@ extend EmitIR {
             } case ExprKind::CallExpr {
                 self._call(cast<CallExpr>(e))
             } case ExprKind::ParenExpr {
-                self._cg->sink->spell(e->range, "(")
+                self._cg->out()->spell(e->range, "(")
                 self.emit(cast<ParenExpr>(e)->inner)
-                self._cg->sink->spell(e->range, ")")
+                self._cg->out()->spell(e->range, ")")
             } case ExprKind::UnaryOperatorExpr {
                 var *un = cast<UnaryOperatorExpr>(e)
                 var uw  = self._duck_unary(un)
@@ -244,12 +244,12 @@ extend EmitIR {
             } case ExprKind::IfExpr {
                 self._if_expr(cast<IfExpr>(e))
             } case ExprKind::SizeOfExpr {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     e->range,
                     "sizeof(" + self._spell._type(cast<SizeOfExpr>(e)->type_arg) + ")",
                 )
             } case ExprKind::AlignOfExpr {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     e->range,
                     "alignof(" + self._spell._type(
                         cast<AlignOfExpr>(e)->type_arg,
@@ -257,7 +257,7 @@ extend EmitIR {
                 )
             } case ExprKind::TypeTraitExpr {
                 var *tt = cast<TypeTraitExpr>(e)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     e->range,
                     type_trait_cxx(tt->fact) + "(" + self._spell._type(
                         tt->type_arg,
@@ -267,7 +267,7 @@ extend EmitIR {
                 // `@cxx::delete p` / `@cxx::delete [] p`: C++'s own delete. A
                 // bare Kairo `delete p` is S091E and never reaches here.
                 var *n = cast<DeleteExpr>(e)
-                self._cg->sink->spell(e->range, (if (n->is_array) => ("delete[] ") else => "delete "))
+                self._cg->out()->spell(e->range, (if (n->is_array) => ("delete[] ") else => "delete "))
                 self.emit(n->operand)
             } case ExprKind::CxxNewExpr {
                 self._cxx_new(cast<CxxNewExpr>(e))
@@ -319,9 +319,9 @@ extend EmitIR {
             // `eval e`: computed by C++ at compile time, in place (Compiler/Spec/Eval.md
             // §0); EvalUsageChecking made sure `e` can be.
             case ExprKind::EvalExpr {
-                self._cg->sink->spell(e->range, "[&]() consteval { return (")
+                self._cg->out()->spell(e->range, "[&]() consteval { return (")
                 self.emit(cast<EvalExpr>(e)->operand)
-                self._cg->sink->spell(e->range, "); }()")
+                self._cg->out()->spell(e->range, "); }()")
             }
 
             // `xs...` (or `...xs`): C++'s own pack expansion, in an argument
@@ -343,9 +343,9 @@ extend EmitIR {
                 if self._ns_init {
                     self._ns_stmt_expr(cast<StmtExpr>(e))
                 } else {
-                    self._cg->sink->spell(e->range, "(")
+                    self._cg->out()->spell(e->range, "(")
                     self.emit_block(cast<StmtExpr>(e)->body)
-                    self._cg->sink->spell(e->range, ")")
+                    self._cg->out()->spell(e->range, ")")
                 }
             } case ExprKind::SetLiteralExpr {
                 self._ice(
@@ -399,7 +399,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(e->range, "(" + t + ")")
+            self._cg->out()->spell(e->range, "(" + t + ")")
             return
         }
 
@@ -438,7 +438,7 @@ extend EmitIR {
         }
 
         var subj = self._spell.tparam_name(unwrap!(gp), Speller::rep(unwrap!(gp)->owner))
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             e->range,
             "(" + self._spell.concept_name(idecl) + self._spell.witness_args(
                 subj,
@@ -473,18 +473,18 @@ extend EmitIR {
                 canon_unqual(unwrap!(p)->type_->canonical),
             )
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "static_cast<" + self._spell.pack_param_name(g) + "&&>(",
             )
 
             self.emit(n->operand)
-            self._cg->sink->spell(n->range, ")...")
+            self._cg->out()->spell(n->range, ")...")
             return
         }
 
         self.emit(n->operand)
-        self._cg->sink->spell(n->range, "...")
+        self._cg->out()->spell(n->range, "...")
     }
 
     /// A closure is a C++ lambda (Compiler/Spec/Codegen.md#emitir, Closures), wrapped in the
@@ -595,16 +595,16 @@ extend EmitIR {
         var bare = n == self._dc_bare
         if bare {
             self._dc_bare = &null
-            self._cg->sink->spell(n->range, head)
+            self._cg->out()->spell(n->range, head)
         } else if caps.size() == 0 {
-            self._cg->sink->spell(n->range, wrap + "(+" + head)
+            self._cg->out()->spell(n->range, wrap + "(+" + head)
         } else if small {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 wrap + "::" + LowerTargets::fn_value_small() + "(" + head,
             )
         } else {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 wrap + "::" + LowerTargets::fn_value_own() + "(new auto(" + head,
             )
@@ -632,9 +632,9 @@ extend EmitIR {
         }
 
         if caps.size() == 0 || small {
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
         } else {
-            self._cg->sink->spell(n->range, "))")
+            self._cg->out()->spell(n->range, "))")
         }
     }
 
@@ -688,16 +688,16 @@ extend EmitIR {
         var wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
             fp,
         ) + ">"
-        self._cg->sink->spell(n->name.range, "auto " + cl + " = ")
+        self._cg->out()->spell(n->name.range, "auto " + cl + " = ")
         self._dc_bare = c
         self.emit(c)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->name.range,
             "; " + (if (n->storage == StorageClass::Const) => ("const ") else => "") + "auto ",
         )
 
         self._local_ref(unsafe (n as *Decl), n->name)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->name.range,
             " = " + wrap + "::" + LowerTargets::fn_value_small() + "(" + cl + ")",
         )
@@ -908,7 +908,7 @@ extend EmitIR {
     /// `@cxx::new [T; n]` -> `(new T[n])`. Parenthesized so a postfix after
     /// it applies to the pointer.
     priv fn _cxx_new(self, n: *CxxNewExpr) {
-        var s = self._cg->sink
+        var *s = self._cg->out()
         if n->is_array() {
             s->spell(
                 n->range,
@@ -956,9 +956,9 @@ extend EmitIR {
         // one (an lvalue of the element, constant-evaluable).
         var unsafe *fa = checked_array_index(n)
         self.emit(n->base)
-        self._cg->sink->spell(n->range, "[")
+        self._cg->out()->spell(n->range, "[")
         if fa != &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::index_check() + "(",
             )
@@ -970,35 +970,35 @@ extend EmitIR {
                           fa->extent_param,
                       ))
                       else => f"{fa->size_bits}"
-            self._cg->sink->spell(n->range, ", " + ext + ")")
+            self._cg->out()->spell(n->range, ", " + ext + ")")
         }
 
-        self._cg->sink->spell(n->range, "]")
+        self._cg->out()->spell(n->range, "]")
     }
 
     priv fn _if_expr(self, n: *IfExpr) {
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
         // recorded on the node.
-        self._cg->sink->spell(n->range, "(")
+        self._cg->out()->spell(n->range, "(")
         self.emit(n->condition)
-        self._cg->sink->spell(n->range, "?")
+        self._cg->out()->spell(n->range, "?")
         self._if_arm(n->then_expr, n->type_)
-        self._cg->sink->spell(n->range, ":")
+        self._cg->out()->spell(n->range, ":")
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
             var unsafe *arm = n->else_ifs.get(i)
-            self._cg->sink->spell(arm->range, "(")
+            self._cg->out()->spell(arm->range, "(")
             self.emit(arm->condition)
-            self._cg->sink->spell(arm->range, "?")
+            self._cg->out()->spell(arm->range, "?")
             self._if_arm(arm->body, n->type_)
-            self._cg->sink->spell(arm->range, ":")
+            self._cg->out()->spell(arm->range, ":")
         }
 
         self._if_arm(n->else_expr, n->type_)
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
         }
 
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
     }
 
     /// One arm of an if-expression, converted to the join type `t`. An arm
@@ -1017,7 +1017,7 @@ extend EmitIR {
         }
 
         var cap = if (self._ns_init) => ("[]") else => "[&]"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             unwrap!(e)->range,
             cap + "() -> " + self._spell._type(t) + " { ",
         )
@@ -1026,7 +1026,7 @@ extend EmitIR {
         self._ns_init = false
         self.emit(unwrap!(e))
         self._ns_init = saved
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             unwrap!(e)->range,
             "; " + LowerTargets::clang_unreachable() + "(); }()",
         )
@@ -1061,7 +1061,7 @@ extend EmitIR {
             }
 
             var all = if (n->which == PanicOp::FwdAll) => ("true") else => "false"
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::panic_fwd() + "<" + self._spell._type(
                     n->type_,
@@ -1069,7 +1069,7 @@ extend EmitIR {
             )
 
             self.emit(unwrap!(n->operand))
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -1082,9 +1082,9 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->sink->spell(n->range, "new (&")
+                self._cg->out()->spell(n->range, "new (&")
                 self.emit(unwrap!(n->slot))
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "." + LowerTargets::raw_box_member() + ") ::" + LowerTargets::raw_box() + "<" + self._spell._type(
                         unwrap!(n->slot)->type_,
@@ -1092,7 +1092,7 @@ extend EmitIR {
                 )
 
                 self._value(n->operand, unwrap!(n->slot)->type_)
-                self._cg->sink->spell(n->range, "}")
+                self._cg->out()->spell(n->range, "}")
             } case PanicOp::SlotTake {
                 if n->slot == &null {
                     self._ice(
@@ -1102,7 +1102,7 @@ extend EmitIR {
                 }
 
                 self.emit(unwrap!(n->slot))
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "." + LowerTargets::raw_take() + "()",
                 )
@@ -1119,7 +1119,7 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "::" + LowerTargets::panic_api_ns() + "::" + LowerTargets::panic_api_is() + "<" + self._spell._type(
                         n->elem,
@@ -1127,7 +1127,7 @@ extend EmitIR {
                 )
 
                 self.emit(unwrap!(n->operand))
-                self._cg->sink->spell(n->range, ")")
+                self._cg->out()->spell(n->range, ")")
             } case PanicOp::ErrorRef {
                 if n->operand == &null || n->elem == &null {
                     self._ice(
@@ -1136,7 +1136,7 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "::" + LowerTargets::panic_api_ns() + "::" + LowerTargets::panic_api_error() + "<" + self._spell._type(
                         n->elem,
@@ -1144,7 +1144,7 @@ extend EmitIR {
                 )
 
                 self.emit(unwrap!(n->operand))
-                self._cg->sink->spell(n->range, ")")
+                self._cg->out()->spell(n->range, ")")
             } default {
                 0
             }
@@ -1167,6 +1167,6 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->spell(t->range, self._spell._type(t))
+        self._cg->out()->spell(t->range, self._spell._type(t))
     }
 }

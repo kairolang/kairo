@@ -1043,7 +1043,7 @@ pub class EnumLayoutQuery {
     /// the compiler minted for an ADT or a tuple. Null for anything else.
     /// _plain_record_size and record_fields share it, so the size a lint
     /// reports is the size the static_asserts pin.
-    priv fn _plain_fields(self, d_in: *Decl?) -> unsafe *FrozenList<*Declarations::FieldDecl> {
+    priv fn _plain_fields(self, d_in: *Decl?) -> *FrozenList<*Declarations::FieldDecl>? {
         var *d? = NameLookup::representative(d_in)
         if d == &null || decl_is_imported(d) || decl_is_instance(d) {
             return &null
@@ -1053,8 +1053,8 @@ pub class EnumLayoutQuery {
             return &null
         }
 
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
+        var methods: *FrozenList<*Declarations::FunctionDecl>? = null
         var *sd? = dyn_cast<Declarations::StructDecl>(d)
         var *cd? = dyn_cast<Declarations::ClassDecl>(d)
         if sd != &null {
@@ -1062,15 +1062,15 @@ pub class EnumLayoutQuery {
                 return &null
             }
 
-            fields  = unsafe &sd->fields
-            methods = unsafe &sd->methods
+            fields  = &sd->fields
+            methods = &sd->methods
         } else if cd != &null {
             if cd->derives_list.size() > 0 {
                 return &null
             }
 
-            fields  = unsafe &cd->fields
-            methods = unsafe &cd->methods
+            fields  = &cd->fields
+            methods = &cd->methods
         } else {
             return &null
         }
@@ -1098,7 +1098,7 @@ pub class EnumLayoutQuery {
                          out:    unsafe *[*Declarations::FieldDecl],
                          sizes:  unsafe *[u64],
                          aligns: unsafe *[u64]) -> bool {
-        var unsafe *fields = self._plain_fields(d)
+        var *fields? = self._plain_fields(d)
         if fields == &null {
             return false
         }
@@ -1150,7 +1150,7 @@ pub class EnumLayoutQuery {
     /// anything else is not answered. What reads this pins it: an ADT
     /// instance's predicted size is a static_assert beside it.
     priv fn _plain_record_size(self, d_in: *Decl?, size: unsafe *u64, align: unsafe *u64) -> bool {
-        var unsafe *fields = self._plain_fields(d_in)
+        var *fields? = self._plain_fields(d_in)
         if fields == &null {
             return false
         }
@@ -1240,8 +1240,8 @@ pub class EnumLayoutQuery {
             return false
         }
 
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
+        var methods: *FrozenList<*Declarations::FunctionDecl>? = null
         var *sd? = dyn_cast<Declarations::StructDecl>(pat)
         var *cd? = dyn_cast<Declarations::ClassDecl>(pat)
         if sd != &null {
@@ -1249,15 +1249,15 @@ pub class EnumLayoutQuery {
                 return false
             }
 
-            fields  = unsafe &sd->fields
-            methods = unsafe &sd->methods
+            fields  = &sd->fields
+            methods = &sd->methods
         } else if cd != &null {
             if cd->derives_list.size() > 0 {
                 return false
             }
 
-            fields  = unsafe &cd->fields
-            methods = unsafe &cd->methods
+            fields  = &cd->fields
+            methods = &cd->methods
         } else {
             return false
         }
@@ -1525,8 +1525,8 @@ pub class EnumLayoutQuery {
             var was  = tx.twin_quiet(true)
             var memo = TwinMemo()
             var unc  = false
-            var q = self._twin_type(unsafe &tx, c, unsafe &memo, 0, unsafe &unc)
-            var ok = (!q.isNull()) && tx.twin_measure(q, size, align)
+            var q    = self._twin_type(&tx, c, &memo, 0, unsafe &unc)
+            var ok   = (!q.isNull()) && tx.twin_measure(q, size, align)
             tx.twin_quiet(was)
             if ok {
                 return true
@@ -1542,9 +1542,9 @@ pub class EnumLayoutQuery {
     /// when the result is a record whose POD bit is not certain (see
     /// _twin_record); null on anything else.
     priv fn _twin_type(self,
-                       tx:    unsafe *TypeExport,
+                       tx:    *TypeExport,
                        t:     unsafe *Type,
-                       memo:  unsafe *TwinMemo,
+                       memo:  *TwinMemo,
                        depth: u32,
                        unc:   unsafe *bool) -> clang::QualType {
         *unc = false
@@ -1634,7 +1634,7 @@ pub class EnumLayoutQuery {
     }
 
     /// A non-POD blob of `c`'s size and alignment (an ADT, a `T?`).
-    priv fn _twin_blob(self, tx: unsafe *TypeExport, c: unsafe *Type) -> clang::QualType {
+    priv fn _twin_blob(self, tx: *TypeExport, c: unsafe *Type) -> clang::QualType {
         var s: u64 = 0
         var a: u64 = 0
         if !self.size_of(c, unsafe &s, unsafe &a) {
@@ -1669,9 +1669,9 @@ pub class EnumLayoutQuery {
     /// read: this record as a base, or as a member of a packed record. The
     /// record's own size never depends on its own POD bit.
     priv fn _twin_record(self,
-                         tx:    unsafe *TypeExport,
+                         tx:    *TypeExport,
                          c:     unsafe *Type,
-                         memo:  unsafe *TwinMemo,
+                         memo:  *TwinMemo,
                          depth: u32,
                          unc:   unsafe *bool) -> clang::QualType {
         for var i: usize = 0; i < memo->keys.size(); ++i {
@@ -1832,12 +1832,12 @@ pub class EnumLayoutQuery {
     /// emitted class, _anon_union_field): a union of its members, none
     /// with an initializer, each public.
     priv fn _twin_anon_union(self,
-                             tx:         unsafe *TypeExport,
+                             tx:         *TypeExport,
                              pat:        *Decl,
                              const args: FrozenList<unsafe *Type>,
                              inst:       bool,
                              f:          *Declarations::FieldDecl,
-                             memo:       unsafe *TwinMemo,
+                             memo:       *TwinMemo,
                              depth:      u32,
                              unc:        unsafe *bool) -> clang::QualType {
         *unc = false

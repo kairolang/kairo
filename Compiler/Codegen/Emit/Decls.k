@@ -321,7 +321,7 @@ extend EmitIR {
         var n: u32 = 0
         var ns     = self._spell.ns_segments(d)
         if ns.size() > 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "namespace " + self._spell.ns_join(ns) + " {",
             )
@@ -330,7 +330,7 @@ extend EmitIR {
         }
 
         if Speller::is_anon(d) && decl_extension_of(d) == &null {
-            self._cg->sink->spell(at, "namespace {")
+            self._cg->out()->spell(at, "namespace {")
             n += 1
         }
 
@@ -339,11 +339,11 @@ extend EmitIR {
 
     prot fn _close_ns(self, at: SourceRange, n: u32) {
         for var i: u32 = 0; i < n; ++i {
-            self._cg->sink->spell(at, "}")
+            self._cg->out()->spell(at, "}")
         }
 
         if n > 0 {
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
     }
 
@@ -449,7 +449,7 @@ extend EmitIR {
             head += " noexcept"
         }
 
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
 
         self._body(n, ext)
         self._push_twin_free(n, ext, at)
@@ -498,8 +498,8 @@ extend EmitIR {
         // No `noexcept`: a C declaration of the same function (an `ffi "c"`
         // one, a header's) has none, and the two must agree.
         s += self._params_text(n, &null) + ") { return " + qual + "(" + args + "); } }"
-        self._cg->sink->spell(at, s)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
     }
 
     /// `RET Owner::name(params) [const|noexcept] { body }`, inside the owner's wrapper.
@@ -567,7 +567,7 @@ extend EmitIR {
                 hat = SourceRange::from_bounds(m->range.start, 1 as u32)
             }
 
-            self._cg->sink->spell(hat, head)
+            self._cg->out()->spell(hat, head)
             head = self._spell.leaf(owner)
         } else if nm.data()[0] == ('~' as u8) || is_conv {
             // A destructor or conversion definition takes no return type, and
@@ -600,9 +600,9 @@ extend EmitIR {
         // _method_decl), which C++ requires of an out-of-line definition.
         var mreq = self._spell.member_requires(m, owner)
         head += mreq
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
         if is_ctor {
-            self._mem_inits(m, owner, unsafe &unwrap!(m->body_block)->body, true)
+            self._mem_inits(m, owner, &unwrap!(m->body_block)->body, true)
         }
 
         self._req_in_head = mreq.size() > 0
@@ -809,7 +809,7 @@ extend EmitIR {
                            else => cond_u[i].copy()
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "if constexpr (" + cond + ") { return " + calls[i] + "; }",
                 )
@@ -867,7 +867,7 @@ extend EmitIR {
             args += "static_cast<decltype(" + nm + ")&&>(" + nm + ")"
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             head + " { return " + self._spell.leaf(unsafe (m as *Decl)) + "(" + args + "); }",
         )
@@ -969,9 +969,9 @@ extend EmitIR {
             head += " noexcept"
         }
 
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
         self._body(f, &null)
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// `inline constexpr T const R::k = R::__kairo_init_k();` for the eval
@@ -1002,11 +1002,11 @@ extend EmitIR {
             var s = self._spell.owner_template_head(owner) + "inline constexpr const "
             s += self._spell.decl(f->type_, nm)
             s += " = " + q + "::" + self._spell.leaf(m) + "();"
-            self._cg->sink->spell(at, s)
+            self._cg->out()->spell(at, s)
             // Compiler/Spec/Eval.md#deferred-conditions: the value an `eval if` was decided on (_global_var).
             var pin = decl_fold_pin(f)
             if pin.size() > 0 {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "static_assert(" + nm + " == " + pin + ", \"EVAL.md 4.2b: an eval if was decided on this constant; Kairo's type facts and clang disagree on its value\");",
                 )
@@ -1091,7 +1091,7 @@ extend EmitIR {
 
         var blk: *CompoundStmt = unwrap!(b)
 
-        self._cg->sink->synth_at_start(blk->range, clang::tok::l_brace)
+        self._cg->out()->synth_at_start(blk->range, clang::tok::l_brace)
         self._param_guards(f, blk->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""
@@ -1099,7 +1099,7 @@ extend EmitIR {
             pro += self._spell.type_specifier(
                 ext->target,
             ) + "* " + LowerTargets::ext_receiver_name() + " = &" + LowerTargets::ext_self() + ";"
-            self._cg->sink->spell(blk->range, pro)
+            self._cg->out()->spell(blk->range, pro)
         }
 
         // The value predicates of the function's `requires` (Compiler/Spec/Eval.md#evaluation-model,
@@ -1111,9 +1111,9 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < vps.size(); ++i {
-            self._cg->sink->spell(vps[i]->range, "static_assert(")
+            self._cg->out()->spell(vps[i]->range, "static_assert(")
             self.emit(vps[i])
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 vps[i]->range,
                 ", \"requires clause of '" + self._spell.leaf(f) + "' not satisfied\");",
             )
@@ -1124,7 +1124,7 @@ extend EmitIR {
         if self._is_ctor(f) {
             var cba = self._spell.ctor_bound_asserts(f)
             for var i: usize = 0; i < cba.size(); ++i {
-                self._cg->sink->spell(blk->range, cba[i])
+                self._cg->out()->spell(blk->range, cba[i])
             }
         }
 
@@ -1144,7 +1144,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 blk->range,
                 "::" + LowerTargets::eval_buf() + "<" + self._spell._type(
                     et,
@@ -1182,18 +1182,18 @@ extend EmitIR {
         // A push form (Emit/Push.k) that reaches its end ran the whole
         // sequence.
         if self._twin {
-            self._cg->sink->spell(blk->range, "return true;")
+            self._cg->out()->spell(blk->range, "return true;")
         } else if egen {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 blk->range,
                 "return " + LowerTargets::eval_yield_buf() + ";",
             )
         } else if f->is_generator && !f->has_yield {
-            self._cg->sink->spell(blk->range, "co_return;")
+            self._cg->out()->spell(blk->range, "co_return;")
         }
 
         self._ef_gens = saved_gens
-        self._cg->sink->synth_at_end(blk->range, clang::tok::r_brace)
+        self._cg->out()->synth_at_end(blk->range, clang::tok::r_brace)
         self._ul_leave(ul_mark)
         self._cur_fn  = saved_fn
         self._cur_ext = saved_ext
@@ -1247,7 +1247,7 @@ extend EmitIR {
         var k  = if (which == 1) => ("0") else => "1"
         var kw = if (which == 1) => ("sizeof") else => "alignof"
         var nm = self._spell.leaf(unsafe (f as *Decl))
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             b->range,
             "if constexpr (requires { " + p + "->" + lv + "(); }) { return " + p + "->" + lv + "()[" + k + "]; }" + " else { static_assert(!__is_polymorphic(" + t + "), \"" + nm + ": T is polymorphic but has no virtual destructor, so the size of what p points at is unknown\");" + " return " + kw + "(" + t + "); }",
         )

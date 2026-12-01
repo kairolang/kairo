@@ -95,7 +95,7 @@ import std
 /// headers' text.
 pub class InterfacePCHAction derives clang::ASTFrontendAction {
     priv var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
-    pub var  owner: unsafe *InterfacePCH                   = &null
+    pub var  owner: *InterfacePCH?                         = null
 
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
             -> cxx::std::unique_ptr<clang::ASTConsumer>
@@ -138,13 +138,13 @@ pub class InterfacePCH {
     priv var _ctxs:   [*ASTContext]
     priv var _fids:   [FileID]
     priv var _ksizes: [u32]
-    priv var _plans:  [unsafe *EmitPlan]
+    priv var _plans:  [*EmitPlan]
     priv var _psym:   *PreprocessorSymbolTable?     = null
     priv var _insts:  unsafe *InstantiationRegistry = &null
     priv var _locmap: unsafe *ClangLocMap           = &null
     /// The sinks own what their tokens' locations and literals point into:
     /// alive until the parse is over.
-    priv var _keep:  [unsafe *TokenSink]
+    priv var _keep:  [*TokenSink]
     priv var _lines: [string]
 
     fn InterfacePCH(self) {
@@ -173,7 +173,7 @@ pub class InterfacePCH {
     priv fn _free_sinks(self) {
         for var i: usize = 0; i < self._keep.size(); ++i {
             if self._keep[i] != &null {
-                @destroy unsafe (self._keep[i] as *TokenSink)
+                @destroy self._keep[i]
             }
         }
 
@@ -184,11 +184,11 @@ pub class InterfacePCH {
     /// its Preamble plan already run (or null to plan in the stream): plans
     /// are most of the stream's own cost and need nothing serial, so the
     /// driver runs them on the pool first and the TU's compile reuses them.
-    pub fn add(self, ctx: *ASTContext, fid: FileID, ksize: u32, plan: unsafe *EmitPlan) {
+    pub fn add(self, ctx: *ASTContext, fid: FileID, ksize: u32, plan: *EmitPlan?) {
         self._ctxs.push(ctx)
         self._fids.push(fid)
         self._ksizes.push(ksize)
-        self._plans.push(plan)
+        self._plans.push(unwrap!(plan))
     }
 
     /// builds the PCH over every add()ed TU.
@@ -316,7 +316,7 @@ pub class InterfacePCH {
 
         var act = InterfacePCHAction()
         act._buf  = self.pch
-        act.owner = unsafe &self
+        act.owner = &self
         var began = false
         var ran   = begin_and_execute(&act, ci, input, &began)
         if !began {
@@ -353,7 +353,7 @@ pub class InterfacePCH {
                 unsafe &toks,
                 unsafe &self._keep,
                 unsafe &self._lines,
-                unsafe &self.seen,
+                &self.seen,
                 true,
                 self._plans[i],
             ) {
@@ -376,7 +376,7 @@ pub class InterfacePCH {
             self.agree->block_base = self._locmap->block_base()
             self.agree->block_n    = self._locmap->mapped_count() as u32
             for var i: usize = 0; i < self._keep.size(); ++i {
-                var unsafe *s = self._keep[i]
+                var *s = self._keep[i]
                 agree_fill_from(self.agree, s)
                 for var k: usize = 0; k < s->agree_sites.size(); ++k {
                     self._agree_sites.push(s->agree_sites[k])
@@ -391,7 +391,7 @@ pub class InterfacePCH {
         var *ppo = &ci.getPreprocessorOpts()
         var *pp  = &ci.getPreprocessor()
         var hdrs = llvm::SmallVector<string, 2>()
-        for var s: unsafe *TokenSink in self._keep {
+        for var s: *TokenSink in self._keep {
             for var h in s->system_headers {
                 var dup = false
                 for var x in hdrs {
@@ -416,7 +416,7 @@ pub class InterfacePCH {
         }
 
         // The stream's end, on the last TU's last byte as a TU's own is.
-        var unsafe *last = self._keep[self._keep.size() - 1]
+        var *last = self._keep[self._keep.size() - 1]
         last->eof()
         toks.push(*last->get_token(last->token_count() - 1))
         self.tokens = toks.size()
@@ -451,7 +451,7 @@ override fn InterfacePCHAction::CreateASTConsumer(self, @inout ci: clang::Compil
                 false,
             ),
         ),
-        self.owner->agree,
+        unwrap!(self.owner)->agree,
     )
 }
 
@@ -465,5 +465,5 @@ override fn InterfacePCHAction::BeginSourceFileAction(self,
         return false
     }
 
-    return self.owner->inject(&ci)
+    return unwrap!(self.owner)->inject(&ci)
 }

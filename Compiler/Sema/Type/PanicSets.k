@@ -430,7 +430,7 @@ pub class PanicTypeIds derives PackSetOrder {
         }
 
         var cg = CodegenContext(tu->ctx, &null, self.psym, &null)
-        var sp = Speller(unsafe &cg)
+        var sp = Speller(&cg)
         return sp.qual_name(d)
     }
 

@@ -335,25 +335,25 @@ extend InterfaceEmitter {
     priv fn _ctor_slot_helpers(self, header: bool) {
         var at = self._tu_at()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::ctor_slot_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::ctor_slot_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> using " + LowerTargets::lref() + " = T&;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         var sl = LowerTargets::ctor_slot()
         var sz = builtin_info(BuiltinKind::USize)->cxx.copy()
         var t  = "template <class T> struct " + sl + " {"
@@ -379,20 +379,20 @@ extend InterfaceEmitter {
         t += " constexpr T& " + LowerTargets::ctor_slot_get() + "() noexcept { return __v(); }"
         t += " constexpr T&& " + LowerTargets::ctor_slot_take() + "() noexcept { if (::" + dm + "<T>) { " + st + " = false; } return static_cast<T&&>(__v()); }"
         t += " };"
-        self._cg->sink->spell(at, t)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, t)
+        self._cg->out()->brk()
         // A prvalue handed to `init` / `put` (EmitIR::_slot_value): built in
         // place, as `T u = e` would be, in storage whose destructor runs
         // only for a type whose moved-from object must be destroyed. A
         // named union, since an aggregate's anonymous union with a
         // non-trivial member has a deleted destructor; constexpr
         // throughout, as an eval constructor's slots are.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + LowerTargets::dm_temp() + " { struct __b { T v; }; union __u { __b b; constexpr ~__u() {} } s; constexpr ~" + LowerTargets::dm_temp() + "() { if (!::" + dm + "<T>) { s.b.~__b(); } } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // An array field's slot. `init(T u)` would take a decayed pointer and
         // an array has no `=`, so this one builds its elements from the
         // array's, moved from a prvalue (a list literal) or copied from an
@@ -431,10 +431,10 @@ extend InterfaceEmitter {
         a += " constexpr __a& " + LowerTargets::ctor_slot_get() + "() noexcept { return __v(); }"
         a += " constexpr __a&& " + LowerTargets::ctor_slot_take() + "() noexcept { return static_cast<__a&&>(__v()); }"
         a += " };"
-        self._cg->sink->spell(at, a)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, a)
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -482,34 +482,34 @@ extend InterfaceEmitter {
         var at = self._tu_at()
         var fv = LowerTargets::fn_value()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::fn_value_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::fn_value_guard(),
             )
         }
 
-        self._cg->sink->spell(at, "template <class S> class " + fv + ";")
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->spell(at, "template <class S> class " + fv + ";")
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "struct " + LowerTargets::fn_value_spec() + " {};",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // A raw `unsafe fn`: the plain function pointer, as one name.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class S> using " + LowerTargets::raw_fn() + " = S*;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // The call path is a Kairo frame: noexcept unless -funwind, as the
         // closures it holds are.
         var nx = (if (self._cg->opts.unwind) => ("") else => " noexcept")
@@ -627,10 +627,10 @@ extend InterfaceEmitter {
                         else => "")
         t += " operator __ptr() const noexcept { if (__c == &__pcall) { return __s.f; }" + raw_back + " if (__c) { " + LowerTargets::clang_trap() + "(); } return nullptr; }"
         t += " };"
-        self._cg->sink->spell(at, t)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, t)
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -654,15 +654,15 @@ extend InterfaceEmitter {
         // and C++ wants every declaration to say so.
         var ce = (if (m->is_eval()) => ("consteval ")
                   else => (if (m->is_constexpr()) => ("constexpr ") else => ""))
-        self._cg->sink->spell(at, "struct " + ci + ";")
-        self._cg->sink->spell(
+        self._cg->out()->spell(at, "struct " + ci + ";")
+        self._cg->out()->spell(
             at,
             ce.copy() + "auto " + LowerTargets::ctor_pre(
                 m->ci_index,
             ) + "(" + ci + "&& " + sa + ps + ") -> " + ci + "&;",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             ce + self._spell->leaf(owner) + "(" + ci + "&& " + sa + ps + ");",
         )
@@ -860,11 +860,11 @@ extend InterfaceEmitter {
         }
 
         s += ";"
-        self._cg->sink->spell(f->name.range, s)
+        self._cg->out()->spell(f->name.range, s)
         // Compiler/Spec/Eval.md#deferred-conditions: the value an `eval if` was decided on (EmitIR::_global_var).
         var pin = DeclFacts::decl_fold_pin(f)
         if pin.size() > 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 f->name.range,
                 "static_assert(" + nm + " == " + pin + ", \"EVAL.md 4.2b: an eval if was decided on this constant; Kairo's type facts and clang disagree on its value\");",
             )

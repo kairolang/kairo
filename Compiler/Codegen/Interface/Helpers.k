@@ -57,39 +57,39 @@ extend InterfaceEmitter {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
         var at = self._tu_at()
         var ti = LowerTargets::type_id_trait()
-        self._cg->sink->spell(at, "template <class E> struct " + ti + ";")
-        self._cg->sink->spell(
+        self._cg->out()->spell(at, "template <class E> struct " + ti + ";")
+        self._cg->out()->spell(
             at,
             "template <class E> inline constexpr " + u + " " + LowerTargets::type_id() + " = " + ti + "<E>::value;",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "struct " + LowerTargets::unit_type() + " {};",
         )
 
         var vs = LowerTargets::void_unit_trait()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + vs + " { using type = T; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <> struct " + vs + "<void> { using type = " + LowerTargets::unit_type() + "; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> using " + LowerTargets::void_unit() + " = typename " + vs + "<T>::type;",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class... P> constexpr " + u + " " + LowerTargets::max_align() + "(" + u + " f) noexcept { " + u + " a = f; ((a = (alignof(P) > a) ? static_cast<" + u + ">(alignof(P)) : a), ...); return a; }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         self._raw_slot_helpers(self._plan->mode() == PlanMode::Header)
         self._fwd_helpers(unwrap!(en))
         self._pset_helpers()
@@ -115,78 +115,82 @@ extend InterfaceEmitter {
         var al  = LowerTargets::panic_set_alias()
         var tid = "::" + LowerTargets::type_id()
         var tp  = "template <class, class...> class P"
-        self._cg->sink->spell(at, "template <class... E> struct " + tl + " {};")
-        self._cg->sink->spell(
+        self._cg->out()->spell(
+            at,
+            "template <class... E> struct " + tl + " {};",
+        )
+
+        self._cg->out()->spell(
             at,
             "template <class H, class L> struct " + cn + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class H, class... R> struct " + cn + "<H, " + tl + "<R...>> { using type = " + tl + "<H, R...>; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, class L> struct " + ins + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <int C, class X, class H, class... R> struct " + ia + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X> struct " + ins + "<X, " + tl + "<>> { using type = " + tl + "<X>; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, class H, class... R> struct " + ia + "<-1, X, H, R...> { using type = " + tl + "<X, H, R...>; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, class H, class... R> struct " + ia + "<0, X, H, R...> { " + "static_assert(__is_same(X, H), \"two types with one panic type id cannot be in one panic set\"); using type = " + tl + "<H, R...>; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, class H, class... R> struct " + ia + "<1, X, H, R...> { using type = typename " + cn + "<H, typename " + ins + "<X, " + tl + "<R...>>::type>::type; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, class H, class... R> struct " + ins + "<X, " + tl + "<H, R...>> : " + ia + "<(" + tid + "<X> < " + tid + "<H>) ? -1 : ((" + tid + "<X> == " + tid + "<H>) ? 0 : 1), X, H, R...> {};",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class L, class... E> struct " + so + " { using type = L; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class L, class X, class... E> struct " + so + "<L, X, E...> : " + so + "<typename " + ins + "<X, L>::type, E...> {};",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <" + tp + ", class T, class L> struct " + ap + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <" + tp + ", class T, class... E> struct " + ap + "<P, T, " + tl + "<E...>> { using type = P<T, E...>; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <" + tp + ", class T, class... E> using " + al + " = typename " + ap + "<P, T, typename " + so + "<" + tl + "<>, E...>::type>::type;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// `__kairo_raw<T>` (Compiler/Spec/Panic.md#paniclowering): storage for a T that the path
@@ -206,14 +210,14 @@ extend InterfaceEmitter {
         self.written.set(HelperBlock::RawSlot)
         var at = self._tu_at()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::raw_slot_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::raw_slot_guard(),
             )
@@ -224,20 +228,20 @@ extend InterfaceEmitter {
         var bv = LowerTargets::raw_box_value()
         var rs = LowerTargets::raw_slot()
         var nx = self._adt_noexcept()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + bx + " { static void* operator new(decltype(sizeof(0)), void* p) noexcept { return p; } T " + bv + "; };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> union " + rs + " { " + bx + "<T> " + bm + "; " + rs + "() noexcept {} ~" + rs + "() noexcept {} " + rs + "(const " + rs + "&) = delete; " + "T " + LowerTargets::raw_take() + "()" + nx + " { T r(static_cast<T&&>(" + bm + "." + bv + ")); " + bm + ".~" + bx + "<T>(); return r; } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -254,31 +258,31 @@ extend InterfaceEmitter {
         self.written.set(HelperBlock::DmTrait)
         var at = self._tu_at()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::dm_trait_guard(),
             )
 
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::dm_trait_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> inline constexpr bool " + LowerTargets::dm_trait() + " = false;",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> inline constexpr bool " + LowerTargets::value_form_trait() + " = false;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -311,12 +315,12 @@ extend InterfaceEmitter {
         self.written.set(HelperBlock::ValueParam)
         var at = self._tu_at()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::value_param_helpers_guard(),
             )
 
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::value_param_helpers_guard(),
             )
@@ -333,83 +337,83 @@ extend InterfaceEmitter {
         var cx = "constexpr "
         if header {
             cx = LowerTargets::constexpr_dtor() + " "
-            self._cg->sink->directive(at, "#if __cplusplus >= 202002L")
-            self._cg->sink->directive(
+            self._cg->out()->directive(at, "#if __cplusplus >= 202002L")
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::constexpr_dtor() + " constexpr",
             )
 
-            self._cg->sink->directive(at, "#else")
-            self._cg->sink->directive(
+            self._cg->out()->directive(at, "#else")
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::constexpr_dtor(),
             )
 
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> union " + ps + "_dm { T v; char none; " + cx + "~" + ps + "_dm() {} constexpr operator T&&() && noexcept { return static_cast<T&&>(v); } };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <bool B, class T> struct " + vp + "_ { using t = T; using a = T; };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + vp + "_<true, T> { using t = T&&; using a = " + ps + "_dm<T>; };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> using " + vp + " = typename " + vp + "_<(" + dm + "<T> && !" + vf + "<T>), T>::t;",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> using " + ps + " = typename " + vp + "_<(" + dm + "<T> && !" + vf + "<T>), T>::a;",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + pc + " { T* p; bool live; " + cx + "~" + pc + "() { if (live) { T __d(static_cast<T&&>(*p)); } } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         var fo = LowerTargets::fn_value_of()
         if header {
-            self._cg->sink->directive(at, "#if __cplusplus >= 202002L")
+            self._cg->out()->directive(at, "#if __cplusplus >= 202002L")
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <auto F, class S> struct " + fo + ";",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <auto F, class R, class... A> struct " + fo + "<F, R(A...)> { static R call(A... a) { return F(static_cast<A&&>(a)...); } static constexpr auto get() noexcept -> R (*)(A...) { if constexpr (requires { static_cast<R (*)(A...)>(F); }) { return static_cast<R (*)(A...)>(F); } else { return &call; } } };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <auto F, class R, class... A> struct " + fo + "<F, R(A...) noexcept> { static R call(A... a) noexcept { return F(static_cast<A&&>(a)...); } static constexpr auto get() noexcept -> R (*)(A...) noexcept { if constexpr (requires { static_cast<R (*)(A...) noexcept>(F); }) { return static_cast<R (*)(A...) noexcept>(F); } else { return &call; } } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -433,12 +437,12 @@ extend InterfaceEmitter {
         self.written.set(HelperBlock::UnionLocal)
         var at = self._tu_at()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::union_local_guard(),
             )
 
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::union_local_guard(),
             )
@@ -455,32 +459,32 @@ extend InterfaceEmitter {
         var ds = LowerTargets::union_local_destroy()
         // The destroy takes an array as well (a generic body's T may be
         // one): elements last to first, as C++ destroys an array.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "struct " + pt + " {}; inline void* operator new(decltype(sizeof(0)), void* p, " + pt + ") noexcept { return p; } inline void operator delete(void*, void*, " + pt + ") noexcept {} " + "template <class T> inline void " + ds + "(T& x) noexcept { x.~T(); } template <class T, decltype(sizeof(0)) N> inline void " + ds + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = N; i > 0; --i) { " + ds + "(a[i - 1]); } }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> union " + ul + " { T " + ob + "; char " + LowerTargets::union_local_none() + "; ~" + ul + "() {} void " + en + "() noexcept { " + ds + "(" + ob + "); } static void " + dr + "(void* p) noexcept { " + ds + "(static_cast<" + ul + "*>(p)->" + ob + "); } };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + uf + " { " + ul + "<T> s; bool live; void " + en + "() noexcept { live = false; " + ds + "(s." + ob + "); } void " + kl + "() noexcept { if (live) { live = false; " + ds + "(s." + ob + "); } } static void " + dr + "(void* p) noexcept { static_cast<" + uf + "*>(p)->" + kl + "(); } };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "struct " + uh + " { void* p; void (*d)(void*) noexcept; }; inline void " + LowerTargets::union_local_run() + "(" + uh + "* h) noexcept { h->d(h->p); }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -547,45 +551,45 @@ extend InterfaceEmitter {
         var npos = "static_cast<" + u + ">(-1)"
         var tp   = "template <class, class...> class P"
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class X, " + tp + ", class U, class... F> constexpr " + u + " " + px + "(P<U, F...>*) noexcept { " + u + " k = 0, i = " + npos + "; ((__is_same(X, F) ? (void)(i = k) : (void)0, ++k), ...); return i; }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // One element: built into R's element of its type when the tag is
         // its id (the last element is the tag without a test).
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class R, " + u + " K, " + tp + ", class T, class... E> R " + fk + "(P<T, E...>& s)" + nx + " { " + "using X = " + LowerTargets::clang_pack_element() + "<K, E...>; " + "constexpr " + u + " J = " + px + "<X>(static_cast<R*>(nullptr)); " + "if constexpr (J == " + npos + ") { if constexpr (K + 1 < sizeof...(E)) { return " + fk + "<R, K + 1>(s); } else { " + LowerTargets::clang_unreachable() + "(); } } " + "else { if constexpr (K + 1 < sizeof...(E)) { if (static_cast<" + u + ">(s." + tag + ") != " + tid + "<X>) { return " + fk + "<R, K + 1>(s); } } " + "return R(" + vt + "<" + f"{errpos}" + ">{}, " + vt + "<J>{}, s." + site + ", [&]()" + nx + " -> typename R::template " + ert + "<X> { " + "return { static_cast<X&&>(s." + erm + ".template " + get + "<K>()." + erf + ") }; }); } }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         var bits = "(sizeof(R) == sizeof(S) && R::" + off + " == S::" + off + " && __is_trivially_copyable(R) && __is_trivially_copyable(S)" + " && (!A || __is_same(" + nv + "<T>, decltype(static_cast<R*>(nullptr)->" + okm + "." + okf + "))))"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class R, bool A, " + tp + ", class T, class... E> R " + fw + "(P<T, E...>& s)" + nx + " { " + "using S = P<T, E...>; " + "if constexpr (__is_same(R, S)) { return static_cast<S&&>(s); } " + "else if constexpr " + bits + " { return " + LowerTargets::clang_bit_cast() + "(R, s); } " + "else { if constexpr (A) { if (s." + tag + " == S::" + tt + "::" + okn + ") { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { " + "return { static_cast<" + nv + "<T>&&>(s." + okm + "." + okf + ") }; }); } } " + "if constexpr (sizeof...(E) == 0) { " + LowerTargets::clang_unreachable() + "(); } else { return " + fk + "<R, 0>(s); } } }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class R, bool A, " + tp + ", class T, class... E> R " + fw + "(P<T, E...>&& s)" + nx + " { return " + fw + "<R, A>(s); }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // A `fn` value converted to a `fn` type whose set is wider
         // (conversion by subset): the call's result as R: a panic result
         // forwarded whole, a plain value (or nothing) as Ok. `F&&`: a
         // witness forwarding to a structural conformer passes a
         // temporary lambda; the wrapper's held value is an lvalue.
         var pc = LowerTargets::panic_call_as()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class R, class F, class... A> R " + pc + "(F&& f, A&&... a)" + nx + " { " + "using V = decltype(f(static_cast<A&&>(a)...)); " + "if constexpr (requires { V::" + off + "; } && requires (V& v) { v." + site + "; }) { return " + fw + "<R, true>(f(static_cast<A&&>(a)...)); } " + "else if constexpr (__is_same(V, void)) { f(static_cast<A&&>(a)...); return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return {}; }); } " + "else { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return { f(static_cast<A&&>(a)...) }; }); } }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// `struct __kairo_panic_site`, the record of the panic site table, once
@@ -597,26 +601,26 @@ extend InterfaceEmitter {
 
         var u = builtin_info(BuiltinKind::U32)->cxx.copy()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 self._tu_at(),
                 "#ifndef " + LowerTargets::panic_site_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 self._tu_at(),
                 "#define " + LowerTargets::panic_site_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._tu_at(),
             "struct " + LowerTargets::panic_site_type() + " { " + u + " id; " + u + " line; " + u + " col; const char* file; };",
         )
 
         if header {
-            self._cg->sink->directive(self._tu_at(), "#endif")
+            self._cg->out()->directive(self._tu_at(), "#endif")
         }
 
         self.written.set(HelperBlock::SiteType)
@@ -701,14 +705,14 @@ extend InterfaceEmitter {
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::panic_api_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::panic_api_guard(),
             )
@@ -719,7 +723,7 @@ extend InterfaceEmitter {
         // program with no site links. Mach-O: section$start/end. Any other
         // format has none here yet: no site is ever found.
         if fmt == ObjectFormat::Elf || fmt == ObjectFormat::Unresolved {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "extern \"C\" { [[gnu::weak]] extern const " + st + " " + LowerTargets::panic_sites_start() + "[]; " + "[[gnu::weak]] extern const " + st + " " + LowerTargets::panic_sites_stop() + "[]; }",
             )
@@ -727,12 +731,12 @@ extend InterfaceEmitter {
             b0 = LowerTargets::panic_sites_start()
             b1 = LowerTargets::panic_sites_stop()
         } else if fmt == ObjectFormat::MachO {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "extern const " + st + " " + b0 + "[] __asm(\"" + LowerTargets::panic_sites_start_macho() + "\");",
             )
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "extern const " + st + " " + b1 + "[] __asm(\"" + LowerTargets::panic_sites_stop_macho() + "\");",
             )
@@ -741,13 +745,13 @@ extend InterfaceEmitter {
             b1 = "nullptr"
         }
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class E> struct " + LowerTargets::panic_msg_trait() + ";",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
 
         var cnt = "unsigned long"
         var s   = "namespace " + api + " { "
@@ -777,17 +781,17 @@ extend InterfaceEmitter {
         s += "template <class X, class T, class... E> const X& " + LowerTargets::panic_api_error() + "(const " + pt + "& p) noexcept { " + "constexpr " + u + " J = " + px + "<X>(static_cast<" + pt + "*>(nullptr)); " + nin + "return p." + erm + ".template " + get + "<J>()." + erf + "; } "
         s += "template <class T, class... E> " + ss + " " + LowerTargets::panic_api_site() + "(const " + pt + "& p) noexcept { return " + im + "::site_of(p." + site + "); } "
         s += "}"
-        self._cg->sink->spell(at, s)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
 
         // The throwing half.
         var throwing = header || self.cxx_exceptions
         if throwing {
             if header {
-                self._cg->sink->directive(at, "#if __cpp_exceptions")
+                self._cg->out()->directive(at, "#if __cpp_exceptions")
             }
 
-            self._cg->sink->system_header(at, "exception")
+            self._cg->out()->system_header(at, "exception")
             var eb  = LowerTargets::panic_api_error_base()
             var et  = LowerTargets::panic_api_error_type()
             var w   = LowerTargets::panic_api_text()
@@ -843,24 +847,24 @@ extend InterfaceEmitter {
             t += "template <class T, class... E> T " + LowerTargets::panic_api_value_or_throw() + "(" + pt + "&& p) { return " + th + "::template value<true>(p); } "
             t += "template <class T, class... E> T " + LowerTargets::panic_api_value_or_throw() + "(const " + pt + "& p) { return " + th + "::template value<false>(const_cast<" + pt + "&>(p)); } "
             t += "}"
-            self._cg->sink->spell(at, t)
-            self._cg->sink->brk()
+            self._cg->out()->spell(at, t)
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(at, "#endif")
+                self._cg->out()->directive(at, "#endif")
             }
         }
 
         // A Panic instance is what a duck call must not return (Compiler/Spec/Generics.md#duck-regime,
         // EmitIR::_call): the trait's one true case, after its primary.
         self._nopanic_helpers()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T, class... E> struct " + LowerTargets::nopanic_trait() + "<" + pt + "> { static constexpr bool value = true; };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -892,58 +896,58 @@ extend InterfaceEmitter {
         var ip     = LowerTargets::nopanic_trait()
         var header = self._plan->mode() == PlanMode::Header
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::nopanic_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::nopanic_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + ip + " { static constexpr bool value = false; };",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + ip + "<T&> : " + ip + "<T> {};",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + ip + "<T&&> : " + ip + "<T> {};",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + ip + "<const T> : " + ip + "<T> {};",
         )
 
-        self._cg->sink->spell(at, "struct " + tg + " {};")
-        self._cg->sink->spell(
+        self._cg->out()->spell(at, "struct " + tg + " {};")
+        self._cg->out()->spell(
             at,
             "constexpr " + tg + " " + LowerTargets::nopanic_call() + "() noexcept { return {}; }",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> constexpr void " + LowerTargets::nopanic_of() + "() noexcept { " + "static_assert(!" + ip + "<T>::value, \"a call through a '<T: type>' parameter that may panic is not yet supported (C++-checked generics)\"); }",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class T> constexpr T operator,(" + tg + ", T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"a call through a '<T: type>' parameter that may panic is not yet supported (C++-checked generics)\"); " + "return static_cast<T&&>(v); }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -954,7 +958,7 @@ extend InterfaceEmitter {
     /// after the scope's definition. A generic target's member is a
     /// template, which no specialization of one type can name: left out
     /// (what() falls back to the type name).
-    priv fn _scope_panic_msg(self, sc: unsafe *ExtScope) {
+    priv fn _scope_panic_msg(self, sc: *ExtScope) {
         for var i: usize = 0; i < sc->members.size(); ++i {
             var *m = sc->members[i]
             if !m->is_operator
@@ -985,14 +989,14 @@ extend InterfaceEmitter {
             var pm = LowerTargets::panic_msg_trait()
             // A template, so its body (which returns a `string`) is compiled
             // where it is used: the string may still be incomplete here.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "template <class E> struct " + pm + "; template <> struct " + pm + "<" + ty + "> { template <class X = " + ty + "> static auto " + LowerTargets::panic_msg_get() + "(const X& e) noexcept { return " + self._scope_qual(
                     sc,
                 ) + "::" + LowerTargets::op_panic() + "(e); } };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
     }
 
@@ -1038,45 +1042,45 @@ extend InterfaceEmitter {
         var ts = LowerTargets::niche_trait_test()
         var np = LowerTargets::niche_ctor_tag()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::niche_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::niche_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "struct " + np + " { explicit " + np + "() = default; };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + nt + " { static constexpr " + w + " " + c + " = 0; };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> struct " + nt + "<T*> { static constexpr " + w + " " + c + " = 1; static constexpr T* " + pt + "(" + w + ") noexcept { return nullptr; } static constexpr bool " + ts + "(T* const& v, " + w + ") noexcept { return v == nullptr; } };",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class T> requires requires { T::" + LowerTargets::niche_count() + "; } struct " + nt + "<T> { static constexpr " + w + " " + c + " = T::" + LowerTargets::niche_count() + "; static constexpr T " + pt + "(" + w + " i) noexcept { return T(::" + np + "{}, i); } " + "static constexpr bool " + ts + "(const T& v, " + w + " i) noexcept { return T::" + LowerTargets::niche_test() + "(v, i); } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -1150,7 +1154,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
-            var unsafe *x = self._plan->entries[i].scope
+            var *x? = self._plan->entries[i].scope
             if x == &null || x->target != Spell::Speller::rep(sd) {
                 continue
             }

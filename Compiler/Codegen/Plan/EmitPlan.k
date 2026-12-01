@@ -275,10 +275,10 @@ pub class PlanEntry {
     pub var is_home: bool = false
     /// Tiers 0 and 1: the extension scope this entry declares or defines,
     /// or null. `decl` is then the scope's anchor, for position only.
-    pub var scope: unsafe *ExtScope = &null
+    pub var scope: *ExtScope? = null
     /// Tiers 0 and 1: the witness piece this entry declares or defines
     /// (Compiler/Spec/Witnesses.md#emission), or null. `decl` is then its InterfaceDecl.
-    pub var witness: unsafe *WitnessPiece = &null
+    pub var witness: *WitnessPiece? = null
     /// Tier 0 only, with `witness` a primary: this entry defines its
     /// concept, not its forward declaration.
     pub var is_concept: bool = false
@@ -385,10 +385,10 @@ var _HDR_CYCLE_PATH: [string] = Vector<string>()
 var _HDR_CYCLE_SCC:  [u32]    = Vector<u32>()
 
 pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
-    prot var _cg:    unsafe *CodegenContext
+    prot var _cg:    *CodegenContext
     prot var _spell: Speller
-    prot var _mode:  PlanMode               = PlanMode::Preamble
-    prot var _home:  u32                    = 0
+    prot var _mode:  PlanMode        = PlanMode::Preamble
+    prot var _home:  u32             = 0
 
     prot var _set:  [*Decl]
     prot var _need: [PlanNeed]
@@ -543,7 +543,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// namespace (Speller::is_anon reads written visibility only).
     pub var legacy_roots: bool = false
 
-    pub fn EmitPlan(self, cg: unsafe *CodegenContext, mode: PlanMode = PlanMode::Preamble) {
+    pub fn EmitPlan(self, cg: *CodegenContext, mode: PlanMode = PlanMode::Preamble) {
         self._cg    = cg
         self._spell = Speller(cg)
         self._mode  = mode
@@ -567,12 +567,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         return unsafe &self._insts
     }
 
-    fn spell(self) -> unsafe *Speller {
-        return unsafe &self._spell
+    fn spell(self) -> *Speller {
+        return &self._spell
     }
 
     /// The context the plan was made on; its sink is the emitter's to set.
-    fn cg(self) -> unsafe *CodegenContext {
+    fn cg(self) -> *CodegenContext {
         return self._cg
     }
 
@@ -693,7 +693,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._cg->instances,
         )
 
-        var hplan = EmitPlan(unsafe &hcg, PlanMode::Header)
+        var hplan = EmitPlan(&hcg, PlanMode::Header)
         hplan.legacy_roots    = true
         hplan._escaping_probe = true
         hplan.run()
@@ -783,15 +783,15 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             var kd    = "struct"
             if e->scope != &null {
                 // The anchor is an ExtensionDecl, which has no name of its own.
-                for var k: usize = 0; k < e->scope->ns.size(); ++k {
+                for var k: usize = 0; k < unwrap!(e->scope)->ns.size(); ++k {
                     nm += "::"
-                    nm += if (k == 0) => (Speller::kairo_top_of(e->scope->ns[k]))
-                          else => e->scope->ns[k].copy()
+                    nm += if (k == 0) => (Speller::kairo_top_of(unwrap!(e->scope)->ns[k]))
+                          else => unwrap!(e->scope)->ns[k].copy()
                 }
 
                 nm += "::"
-                nm += e->scope->name
-                extra = f" extension scope, {e->scope->members.size()} members"
+                nm += unwrap!(e->scope)->name
+                extra = f" extension scope, {unwrap!(e->scope)->members.size()} members"
             } else {
                 nm = self._spell.qual_name(e->decl)
                 if e->inst != &null {
@@ -1283,16 +1283,16 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 ///          A null plan leases nothing: the fill planned on its own context,
 ///          which dies with it.
 pub class PlanLease {
-    priv var _plan:  unsafe *EmitPlan = &null
+    priv var _plan:  *EmitPlan?  = null
     priv var _saved: [PlanEntry]
 
-    fn PlanLease(self, plan: unsafe *EmitPlan, sink: unsafe *EmitSink, ctx: *ASTContext) {
+    fn PlanLease(self, plan: *EmitPlan?, sink: *EmitSink?, ctx: *ASTContext) {
         self._plan = plan
         if plan == &null {
             return
         }
 
-        var unsafe *cg = plan->cg()
+        var *cg = plan->cg()
         eval if defined!(DEBUG) {
             if cg->sink != &null {
                 kairo::std::ice_fail(
@@ -1302,9 +1302,9 @@ pub class PlanLease {
         }
 
         cg->require_phase(CodegenPhase::Planned)
-        cg->sink      = sink
-        sink->ice_ctx = ctx
-        self._saved   = plan->entries.copy()
+        cg->sink = sink
+        unwrap!(sink)->ice_ctx = ctx
+        self._saved = plan->entries.copy()
     }
 
     // Not transferable: op finally restores the plan, and a copy would
@@ -1356,7 +1356,7 @@ pub class LayoutSpine {
         return false
     }
 
-    fn fields(self, list: unsafe *FrozenList<*Declarations::FieldDecl>) -> bool {
+    fn fields(self, list: *FrozenList<*Declarations::FieldDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *f = *list->get(i)
             if f == &null {
@@ -1366,7 +1366,7 @@ pub class LayoutSpine {
             // An anonymous union's members are laid out inside this record,
             // so they order it exactly as its own fields do.
             if f->is_anonymous_union {
-                if self.fields(unsafe &unwrap!(self._plan->anon_union_of(f))->fields) {
+                if self.fields(&unwrap!(self._plan->anon_union_of(f))->fields) {
                     return true
                 }
 
@@ -1442,7 +1442,7 @@ pub class LayoutSpine {
                 // would. Its type names the struct, never the ADT.
                 var *ps? = dyn_cast_if_present<Declarations::StructDecl>(d)
                 if ps != &null && ps->is_adt_payload {
-                    return self.fields(unsafe &ps->fields)
+                    return self.fields(&ps->fields)
                 }
 
                 // An imported C++ template may store an argument inline

@@ -112,15 +112,15 @@ extend EmitIR {
 
         var has_val = rt != &null && rt->canonical != &null && !self.tu_is_void(rt->canonical)
 
-        self._cg->sink->spell(at, "{")
+        self._cg->out()->spell(at, "{")
         if outer {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "bool " + LowerTargets::eval_for_ret_flag() + " = false;",
             )
 
             if has_val {
-                self._cg->sink->spell(at, self._ef_slot_decl(rt))
+                self._cg->out()->spell(at, self._ef_slot_decl(rt))
             }
         }
 
@@ -131,18 +131,18 @@ extend EmitIR {
             gk = self._ef_gens
             self._ef_gens += 1
             var gn = LowerTargets::eval_for_gen_n(gk)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "static constexpr " + sz + " " + gn + " = (",
             )
 
             self.emit(unwrap!(n->iterable))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 ")." + LowerTargets::eval_buf_count() + ";",
             )
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "static constexpr auto " + LowerTargets::eval_for_gen(
                     gk,
@@ -150,7 +150,7 @@ extend EmitIR {
             )
 
             self.emit(unwrap!(n->iterable))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "); for (" + sz + " k = 0; k < " + gn + "; ++k) a." + LowerTargets::eval_arr_values() + "[k] = b." + LowerTargets::eval_buf_data() + "[k]; return a; }();",
             )
@@ -158,7 +158,7 @@ extend EmitIR {
 
         var K = LowerTargets::eval_for_pack(self._ef_depth)
         var I = LowerTargets::eval_for_index(self._ef_depth)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "[&]<" + sz + "... " + K + ">(::" + LowerTargets::eval_iseq() + "<" + sz + ", " + K + "...>) { (... && [&]<" + sz + " " + I + ">() -> bool {",
         )
@@ -166,29 +166,29 @@ extend EmitIR {
         // The binding: a constant in each copy.
         var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
                  else => LowerTargets::eval_for_unused()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "[[maybe_unused]] constexpr " + et + " " + nm + " = ",
         )
 
         if is_range {
-            self._cg->sink->spell(at, "static_cast<" + et + ">((")
+            self._cg->out()->spell(at, "static_cast<" + et + ">((")
             self.emit(unwrap!(n->ev_lo))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 ") + static_cast<" + et + ">(" + I + "));",
             )
         } else if is_gen {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 LowerTargets::eval_for_gen(
                     gk,
                 ) + "." + LowerTargets::eval_arr_values() + "[" + I + "];",
             )
         } else {
-            self._cg->sink->spell(at, "(")
+            self._cg->out()->spell(at, "(")
             self.emit(unwrap!(n->iterable))
-            self._cg->sink->spell(at, ")[" + I + "];")
+            self._cg->out()->spell(at, ")[" + I + "];")
         }
 
         var sd = self._ef_depth
@@ -202,22 +202,22 @@ extend EmitIR {
         self._ef_depth = sd
         self._ef_loops = sl
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "return true; }.template operator()<" + K + ">()); }(" + LowerTargets::make_index_seq() + "<::" + LowerTargets::eval_iseq() + ", " + sz + ", ",
         )
 
         if is_range {
-            self._cg->sink->spell(at, "static_cast<" + sz + ">((")
+            self._cg->out()->spell(at, "static_cast<" + sz + ">((")
             self.emit(unwrap!(n->ev_hi))
-            self._cg->sink->spell(at, ") - (")
+            self._cg->out()->spell(at, ") - (")
             self.emit(unwrap!(n->ev_lo))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 ")" + (if (n->ev_incl) => (" + 1") else => "") + ")",
             )
         } else if is_gen {
-            self._cg->sink->spell(at, LowerTargets::eval_for_gen_n(gk))
+            self._cg->out()->spell(at, LowerTargets::eval_for_gen_n(gk))
         } else {
             var unsafe *arr = dyn_cast<FixedArrayType>(
                 canon_unqual(unwrap!(n->iterable)->type_),
@@ -234,29 +234,29 @@ extend EmitIR {
                           arr->extent_param,
                       ))
                       else => f"{arr->size_bits}"
-            self._cg->sink->spell(at, ext)
+            self._cg->out()->spell(at, ext)
         }
 
-        self._cg->sink->spell(at, ">{});")
+        self._cg->out()->spell(at, ">{});")
 
         var flag = LowerTargets::eval_for_ret_flag()
         if outer {
             if has_val {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "if (" + flag + ") { return " + LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_take() + "(); }",
                 )
             } else {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "if (" + flag + ") { " + self._bare_return() + " }",
                 )
             }
         } else {
-            self._cg->sink->spell(at, "if (" + flag + ") { return false; }")
+            self._cg->out()->spell(at, "if (" + flag + ") { return false; }")
         }
 
-        self._cg->sink->spell(at, "}")
+        self._cg->out()->spell(at, "}")
     }
 
     /// `for x in xs` over a type pack (`...xs: T`): the body once per
@@ -278,7 +278,7 @@ extend EmitIR {
     /// through.
     prot fn _cxx_dependent_for(self, n: *RangedForStmt) {
         var at   = n->range
-        var s    = self._cg->sink
+        var *s   = self._cg->out()
         var nb   = n->bindings.size()
         var el   = LowerTargets::range_elem()
         var head = "auto&& " + el
@@ -340,9 +340,9 @@ extend EmitIR {
     /// static_assert a bound that is no integer. `..=` runs to `hi` without
     /// stepping past it, as IterLowering::_range does.
     prot fn _inst_range_for(self, n: *RangedForStmt) {
-        var        at       = n->range
-        var unsafe *s       = self._cg->sink
-        var        x: *Expr = unwrap!(n->iterable)
+        var at       = n->range
+        var *s       = self._cg->out()
+        var x: *Expr = unwrap!(n->iterable)
         while isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
@@ -470,21 +470,21 @@ extend EmitIR {
 
         var has_val = rt != &null && rt->canonical != &null && !self.tu_is_void(rt->canonical)
 
-        self._cg->sink->spell(at, "{")
+        self._cg->out()->spell(at, "{")
         if outer {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "bool " + LowerTargets::eval_for_ret_flag() + " = false;",
             )
 
             if has_val {
-                self._cg->sink->spell(at, self._ef_slot_decl(rt))
+                self._cg->out()->spell(at, self._ef_slot_decl(rt))
             }
         }
 
         var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
                  else => LowerTargets::eval_for_unused()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "(void)(... && [&]([[maybe_unused]] auto& " + nm + ") -> bool {",
         )
@@ -511,28 +511,28 @@ extend EmitIR {
         self._ef_loops = sl
         self._pe_gp.pop()
         self._pe_name.pop()
-        self._cg->sink->spell(at, "return true; }(")
+        self._cg->out()->spell(at, "return true; }(")
         self.emit(unwrap!(n->iterable))
-        self._cg->sink->spell(at, "));")
+        self._cg->out()->spell(at, "));")
 
         var flag = LowerTargets::eval_for_ret_flag()
         if outer {
             if has_val {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "if (" + flag + ") { return " + LowerTargets::eval_for_ret_val() + "." + LowerTargets::ctor_slot_take() + "(); }",
                 )
             } else {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "if (" + flag + ") { " + self._bare_return() + " }",
                 )
             }
         } else {
-            self._cg->sink->spell(at, "if (" + flag + ") { return false; }")
+            self._cg->out()->spell(at, "if (" + flag + ") { return false; }")
         }
 
-        self._cg->sink->spell(at, "}")
+        self._cg->out()->spell(at, "}")
     }
 
     /// The function's return slot for a `return` out of an expansion copy:
@@ -550,14 +550,14 @@ extend EmitIR {
 
     prot fn _while(self, n: *WhileLoopStmt) {
         var own = isa<BinaryOperatorExpr>(n->cond) // `(a == b)` brings its own parens; a second pair is C786W.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             SourceRange::from_bounds(n->range.start, 5 as u32),
             if (own) => ("while") else => "while (",
         )
 
         self.emit(n->cond)
         if !own {
-            self._cg->sink->spell(n->cond->range, ")")
+            self._cg->out()->spell(n->cond->range, ")")
         }
 
         self.emit_block(n->body)
@@ -567,33 +567,33 @@ extend EmitIR {
     /// MatchLowering's dispatch. The cases hold only gotos, so a user
     /// `break` never meets this switch. `...` is clang's case range.
     prot fn _switch_dispatch(self, n: *SwitchDispatchStmt) {
-        self._cg->sink->spell(n->range, "switch (")
+        self._cg->out()->spell(n->range, "switch (")
         self.emit(n->value)
-        self._cg->sink->spell(n->range, ") {")
+        self._cg->out()->spell(n->range, ") {")
         for var i: usize = 0; i < n->cases.size(); ++i {
             var unsafe *c = n->cases.get(i)
-            self._cg->sink->spell(n->range, "case")
+            self._cg->out()->spell(n->range, "case")
             self.emit(unwrap!(c->lo))
             if c->hi != &null {
-                self._cg->sink->spell(n->range, " ... ")
+                self._cg->out()->spell(n->range, " ... ")
                 self.emit(unwrap!(c->hi))
             }
 
-            self._cg->sink->spell(n->range, ": goto")
+            self._cg->out()->spell(n->range, ": goto")
             self._name(c->target)
-            self._cg->sink->spell(n->range, ";")
+            self._cg->out()->spell(n->range, ";")
         }
 
-        self._cg->sink->spell(n->range, "default:")
+        self._cg->out()->spell(n->range, "default:")
         if n->default_stmt != &null {
             self.emit(n->default_stmt)
         } else {
-            self._cg->sink->spell(n->range, "goto")
+            self._cg->out()->spell(n->range, "goto")
             self._name(n->default_target)
-            self._cg->sink->spell(n->range, ";")
+            self._cg->out()->spell(n->range, ";")
         }
 
-        self._cg->sink->spell(n->range, "}")
+        self._cg->out()->spell(n->range, "}")
     }
 
     prot fn _for(self, n: *IndexedForStmt) {
@@ -604,7 +604,7 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             SourceRange::from_bounds(n->range.start, 3 as u32),
             "for (",
         )
@@ -624,12 +624,12 @@ extend EmitIR {
             self._in_for_init = false
         }
 
-        self._cg->sink->spell(n->range, ";")
+        self._cg->out()->spell(n->range, ";")
         if n->cond != &null {
             self.emit(n->cond)
         }
 
-        self._cg->sink->spell(n->range, ";")
+        self._cg->out()->spell(n->range, ";")
         if n->update != &null {
             var *saved_stmt? = self._stmt_node
             self._stmt_node = n->update
@@ -637,7 +637,7 @@ extend EmitIR {
             self._stmt_node = saved_stmt
         }
 
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
         self.emit_block(n->body)
     }
 }

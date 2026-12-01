@@ -79,7 +79,7 @@ pub class TokenFiller {
     @move fn TokenFiller(self, other: Self) = default
 
     virtual fn op finally(self) { }
-    virtual fn fill(self, sink: unsafe *TokenSink) -> bool {
+    virtual fn fill(self, sink: *TokenSink) -> bool {
         return false // abstract; Backend overrides
     }
 }
@@ -117,7 +117,7 @@ pub fn sema_agree_reports(want: i32, quiet: bool) -> bool {
 /// token's location is final, and before clang lexes it. A parse of
 /// several sinks (the interface PCH's) adds each in turn: record
 /// `t->call_count()` before the call is the sink's first.
-pub fn agree_fill_from(t: unsafe *kairo::SemaAgreeTable, sink: unsafe *TokenSink) {
+pub fn agree_fill_from(t: unsafe *kairo::SemaAgreeTable, sink: *TokenSink) {
     var base = t->call_count() as u32
     for var i: usize = 0; i < sink->agree_sites.size(); ++i {
         var s        = sink->agree_sites[i]
@@ -244,7 +244,7 @@ pub class KairoInject {
     pub var kfid:   FileID                      ///< Kairo fid of the TU being emitted
     pub var ksize:  u32                 = 0     ///< byte size of the Kairo file
     pub var arena:  *ArenaAllocator             ///< donor for the sink's lists (TU node arena)
-    pub var sink:   unsafe *TokenSink   = &null ///< owned; alive past ExecuteAction (arena text!)
+    pub var sink:   *TokenSink?         = null  ///< owned; alive past ExecuteAction (arena text!)
     pub var filled: bool                = false ///< fill() result, readable post-run
     /// The Sema agreement pass's table for this run (Native/ClangSemaAgree.hh),
     /// or null when the pass is off. Owned. The fill's records go into it
@@ -301,7 +301,7 @@ pub class KairoInject {
 
         // The sink translates every location through the map, not a per-file
         // delta: preamble tokens borrow spans from OTHER registered fids.
-        self.sink = unsafe (@create TokenSink(
+        self.sink = @create TokenSink(
             unsafe &*pp,
             unsafe &*csm,
             self.locmap,
@@ -309,7 +309,7 @@ pub class KairoInject {
             self.kfid,
             self.ksize,
             unsafe &*self.arena,
-        ) as unsafe *TokenSink)
+        )
 
         self.sink->agree_on = self.agree != &null
         // fill() runs on whichever worker runs this TU, beside other TUs'
@@ -343,7 +343,7 @@ pub class KairoInject {
 
         self.sink->finish()
         self._agree_fill()
-        self.sink->drain_into_pp()
+        unwrap!(self.sink)->drain_into_pp()
         ktime_clang_mark_fill_end()
         return true
     }
@@ -379,7 +379,7 @@ pub class KairoInject {
 
         self.agree->block_base = self.locmap->block_base()
         self.agree->block_n    = self.locmap->mapped_count() as u32
-        agree_fill_from(self.agree, self.sink)
+        agree_fill_from(self.agree, unwrap!(self.sink))
     }
 
     /// What the walk found, as `out`: one AgreeFinding per disagreement,
@@ -436,7 +436,7 @@ pub class KairoInject {
 
     fn op finally (self) {
         if self.sink != &null {
-            @destroy unsafe (self.sink as *TokenSink)
+            @destroy self.sink
             self.sink = &null
         }
 

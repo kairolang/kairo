@@ -1152,7 +1152,7 @@ pub class FrontendAction {
                     self._global_scope->instances(),
                 )
 
-                var tsp = Speller(unsafe &tcg)
+                var tsp = Speller(&tcg)
                 tops.push(tsp.top_segment(tctx->tu))
             }
 
@@ -1521,7 +1521,7 @@ pub class FrontendAction {
                     self._global_scope->instances(),
                 )
 
-                var plan = EmitPlan(unsafe &cg, PlanMode::Preamble)
+                var plan = EmitPlan(&cg, PlanMode::Preamble)
                 plan.run()
                 plan.dump(self._ci->sm()->get_filename(fid))
 
@@ -1539,7 +1539,7 @@ pub class FrontendAction {
                     self._global_scope->instances(),
                 )
 
-                var hplan = EmitPlan(unsafe &hcg, PlanMode::Header)
+                var hplan = EmitPlan(&hcg, PlanMode::Header)
                 hplan.run()
                 hplan.dump(self._ci->sm()->get_filename(fid))
             }
@@ -1598,7 +1598,7 @@ pub class FrontendAction {
                         self._global_scope->instances(),
                     )
 
-                    var bplan = EmitPlan(unsafe &bcg, PlanMode::Header)
+                    var bplan = EmitPlan(&bcg, PlanMode::Header)
                     bplan.run()
                     if bplan.note_borrowed() {
                         grew = true
@@ -1626,7 +1626,7 @@ pub class FrontendAction {
                     self._global_scope->instances(),
                 )
 
-                var bplan = EmitPlan(unsafe &bcg, PlanMode::Header)
+                var bplan = EmitPlan(&bcg, PlanMode::Header)
                 bplan.run()
                 var incs = bplan.header_includes(0 as u8)
                 for var k: usize = 0; k < incs.size(); ++k {
@@ -1659,15 +1659,15 @@ pub class FrontendAction {
                     var ts = TextSink(self._ci->sm(), self._ci->tcm())
                     var tcg = CodegenContext(
                         ctx,
-                        unsafe &ts,
+                        &ts,
                         self._ci->pp()->get_symbol_table(),
                         self._global_scope->instances(),
                     )
 
-                    var tplan = EmitPlan(unsafe &tcg, PlanMode::Preamble)
+                    var tplan = EmitPlan(&tcg, PlanMode::Preamble)
                     tplan.run()
                     tcg.advance_phase(CodegenPhase::Planned)
-                    InterfaceEmitter(unsafe &tcg, unsafe &tplan).run()
+                    InterfaceEmitter(&tcg, &tplan).run()
                     io::println(
                         f"============== CXX PREAMBLE fid {fid}: {self._ci->sm()->get_filename(fid)} ==============",
                     )
@@ -3508,7 +3508,7 @@ pub class FrontendAction {
                 }
 
                 var scg   = CodegenContext(sctx, &null, psym0, inst0)
-                var sprep = EmitPlan(unsafe &scg, PlanMode::Header)
+                var sprep = EmitPlan(&scg, PlanMode::Header)
                 sprep.prepare_shared()
             }
         }
@@ -3637,15 +3637,15 @@ pub class FrontendAction {
         crun.psym      = psym
         crun.instances = insts
         crun.merged    = merged
-        var jobs: [unsafe *CodegenJob]
+        var jobs: [*CodegenJob]
         var all_sets             = llvm::SmallVector<unsafe *HeaderSet, 2>()
         var used_stems: [string]
         for var fid: u32 in own {
             var *ctx? = self._global_scope->get_context(fid)
             if ctx == &null {
-                for var j: unsafe *CodegenJob in jobs {
+                for var j: *CodegenJob? in jobs {
                     if j != &null {
-                        @destroy unsafe (j as *CodegenJob)
+                        @destroy j
                     }
                 }
 
@@ -3665,7 +3665,7 @@ pub class FrontendAction {
             var to_single = !single_obj.is_empty() && fid == self._file_id && !self.discovered
             if !to_single {
                 var ocg  = CodegenContext(ctx, &null, psym, insts)
-                var sp   = Speller(unsafe &ocg)
+                var sp   = Speller(&ocg)
                 var segs = sp.module_segments(ctx->tu)
                 var rel  = ""
                 for var i: usize = 0; i < segs.size(); ++i {
@@ -3714,7 +3714,7 @@ pub class FrontendAction {
                 }
             }
 
-            var unsafe *job = unsafe (@create CodegenJob() as unsafe *CodegenJob)
+            var *job = @create CodegenJob()
             job->fid   = fid
             job->ctx   = ctx
             job->ksize = ksize
@@ -3807,7 +3807,7 @@ pub class FrontendAction {
             // (EmitPlan::prepare_shared): filled here, one TU at a time, so the
             // fills below only read what they share.
             var pcg  = CodegenContext(ctx, &null, psym, insts)
-            var prep = EmitPlan(unsafe &pcg, PlanMode::Header)
+            var prep = EmitPlan(&pcg, PlanMode::Header)
             prep.prepare_shared()
         }
 
@@ -3840,7 +3840,7 @@ pub class FrontendAction {
                 }
 
                 var gcg = CodegenContext(gctx, &null, psym, insts)
-                var gsp = Speller(unsafe &gcg)
+                var gsp = Speller(&gcg)
                 rkeys.push(
                     "0" + self._module_key(
                         &gsp,
@@ -3895,10 +3895,10 @@ pub class FrontendAction {
 
             EmitPlan::set_graph(gmods, gedges, prelude)
 
-            var plans: [unsafe *EmitPlan]
-            for var j: unsafe *CodegenJob in jobs {
+            var plans: [*EmitPlan]
+            for var j: *CodegenJob in jobs {
                 var kcg = CodegenContext(j->ctx, &null, psym, insts)
-                var ksp = Speller(unsafe &kcg)
+                var ksp = Speller(&kcg)
                 jkeys.push(
                     self._module_key(&ksp, j->ctx->tu, Path(j->path).filename()),
                 )
@@ -3908,7 +3908,7 @@ pub class FrontendAction {
             // plans are thrown away (their tier 3 was ordered by the old homes).
             {
                 var *cr = &crun
-                for var j: unsafe *CodegenJob in jobs {
+                for var j: *CodegenJob in jobs {
                     self._ci->pool()->enqueue(
                         kairo::SmallFunction<64>(
                             fn () |j, cr| { j->make_plan(cr) },
@@ -3920,18 +3920,18 @@ pub class FrontendAction {
                 self._ci->pool()->wait_group(CODEGEN_GROUP)
             }
 
-            for var j: unsafe *CodegenJob in jobs {
-                plans.push(j->plan)
+            for var j: *CodegenJob in jobs {
+                plans.push(unwrap!(j->plan))
             }
 
             EmitPlan::assign_homes(plans, jkeys)
-            for var j: unsafe *CodegenJob in jobs {
+            for var j: *CodegenJob in jobs {
                 if j->plan != &null {
-                    @destroy unsafe (j->plan as *EmitPlan)
+                    @destroy unwrap!(j->plan)
                 }
 
                 if j->pcg != &null {
-                    @destroy unsafe (j->pcg as *CodegenContext)
+                    @destroy unwrap!(j->pcg)
                 }
 
                 j->plan = &null
@@ -3959,9 +3959,9 @@ pub class FrontendAction {
         var flavour_on: [u8]
         flavour_on.push(0 as u8)
         flavour_on.push(0 as u8)
-        for var j: unsafe *CodegenJob in jobs {
+        for var j: *CodegenJob in jobs {
             var fcg = CodegenContext(j->ctx, &null, psym, insts)
-            var fsp = Speller(unsafe &fcg)
+            var fsp = Speller(&fcg)
             flavours.push(fsp.interface_flavour(j->ctx->tu))
         }
 
@@ -4105,7 +4105,7 @@ pub class FrontendAction {
             {
                 var *cr  = &crun
                 var locs = ocache.with_locs
-                for var j: unsafe *CodegenJob in jobs {
+                for var j: *CodegenJob in jobs {
                     self._ci->pool()->enqueue(
                         kairo::SmallFunction<64>(
                             fn () |j, cr, locs| { j->hash_stream(cr, locs) },
@@ -4118,7 +4118,7 @@ pub class FrontendAction {
             }
 
             for var ji: usize = 0; ji < jobs.size(); ++ji {
-                var unsafe *j = jobs[ji]
+                var *j = jobs[ji]
                 var writer = if (j->iface_on) => (iface_first[flavours[ji] as usize].copy())
                              else => ""
                 // The flavour's first TU carries the findings of PCH bodies
@@ -4219,8 +4219,8 @@ pub class FrontendAction {
             }
         }
 
-        var todo: [unsafe *CodegenJob]
-        for var j: unsafe *CodegenJob in jobs {
+        var todo: [*CodegenJob]
+        for var j: *CodegenJob in jobs {
             if !j->reused {
                 todo.push(j)
             }
@@ -4238,11 +4238,11 @@ pub class FrontendAction {
         // bodies parsed once, chained on the header PCH, so each TU parses
         // only what its object defines. A flavour none of whose TUs compiles
         // this run builds none.
-        var ifaces: [unsafe *InterfacePCH]
+        var ifaces: [*InterfacePCH]
         finally {
-            for var p: unsafe *InterfacePCH in ifaces {
+            for var p: *InterfacePCH? in ifaces {
                 if p != &null {
-                    @destroy unsafe (p as *InterfacePCH)
+                    @destroy p
                 }
             }
         }
@@ -4252,8 +4252,8 @@ pub class FrontendAction {
                 continue
             }
 
-            var mine:  [unsafe *CodegenJob]
-            var needed                      = false
+            var mine:  [*CodegenJob]
+            var needed               = false
             for var i: usize in iface_order {
                 if flavours[i] != flavour {
                     continue
@@ -4274,7 +4274,7 @@ pub class FrontendAction {
             {
                 var _tp = TimeRegion("InterfacePlans")
                 var *cr = &crun
-                for var j: unsafe *CodegenJob in mine {
+                for var j: *CodegenJob in mine {
                     self._ci->pool()->enqueue(
                         kairo::SmallFunction<64>(
                             fn () |j, cr| { j->make_plan(cr) },
@@ -4286,10 +4286,10 @@ pub class FrontendAction {
                 self._ci->pool()->wait_group(CODEGEN_GROUP)
             }
 
-            var unsafe *iface = unsafe (@create InterfacePCH() as unsafe *InterfacePCH)
+            var *iface = @create InterfacePCH()
             ifaces.push(iface)
             iface->path = HeaderSet::vfs_root() + f"/pch/interface-{flavour}.pch"
-            for var j: unsafe *CodegenJob in mine {
+            for var j: *CodegenJob in mine {
                 iface->add(j->ctx, j->fid, j->ksize, j->plan)
             }
 
@@ -4348,7 +4348,7 @@ pub class FrontendAction {
 
             crun.mounts.add_pch(iface->path, unsafe &iface->pch->Data)
             iface->mounted = true
-            for var j: unsafe *CodegenJob in mine {
+            for var j: *CodegenJob in mine {
                 j->iface = iface
             }
         }
@@ -4389,14 +4389,14 @@ pub class FrontendAction {
         {
             var _tr = TimeRegion("Backend")
             if workers <= 1 {
-                for var j: unsafe *CodegenJob in todo {
+                for var j: *CodegenJob in todo {
                     j->run(&crun)
                     progress_tick(PROGRESS_CODEGEN, j->path)
                 }
             } else {
                 var q = CodegenQueue()
                 q.run = &crun
-                for var j: unsafe *CodegenJob in todo {
+                for var j: *CodegenJob in todo {
                     q.add(j)
                 }
 
@@ -4438,7 +4438,7 @@ pub class FrontendAction {
         // independent of which worker finished first. Every TU ran, a failed
         // one included, so every sink is drained before the verdict.
         var all_ok = true
-        for var job: unsafe *CodegenJob in jobs {
+        for var job: *CodegenJob in jobs {
             // Stored only when clang said nothing: a stored object's record
             // holds no diagnostics to replay (Incremental.md#diagnostics), so
             // a TU clang warned about compiles again, and says it again,
@@ -4537,9 +4537,9 @@ pub class FrontendAction {
             self._agree_summary(jobs)
         }
 
-        for var j: unsafe *CodegenJob in jobs {
+        for var j: *CodegenJob? in jobs {
             if j != &null {
-                @destroy unsafe (j as *CodegenJob)
+                @destroy j
             }
         }
 
@@ -4565,7 +4565,7 @@ pub class FrontendAction {
     /// counting what the Sema agreement pass found over `jobs`, by kind. It counts a TU whose
     /// object was reused (its stored findings) as one that compiled, and
     /// does not depend on whether the findings were reported or on -w.
-    priv fn _agree_summary(self, const jobs: [unsafe *CodegenJob]) {
+    priv fn _agree_summary(self, const jobs: [*CodegenJob]) {
         if self._ci->invocation()->codegen.sema_agreement == 0 {
             io::eprintln("kairo: sema agreement: off")
             return
@@ -4575,7 +4575,7 @@ pub class FrontendAction {
         var counts: [usize]
         var total:  usize    = 0
         var files:  usize    = 0
-        for var j: unsafe *CodegenJob in jobs {
+        for var j: *CodegenJob in jobs {
             if j->agree_found.size() > 0 {
                 files += 1
             }
@@ -4705,7 +4705,7 @@ pub class FrontendAction {
             self._global_scope->instances(),
         )
 
-        var plan = EmitPlan(unsafe &cg, PlanMode::Preamble)
+        var plan = EmitPlan(&cg, PlanMode::Preamble)
         plan.run()
         return plan.is_empty()
     }

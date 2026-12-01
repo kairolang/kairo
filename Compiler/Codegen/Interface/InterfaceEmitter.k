@@ -201,9 +201,9 @@ extend HelperBlock impl FlagBit<u32> {
 }
 
 pub class InterfaceEmitter {
-    prot var _cg:    unsafe *CodegenContext
-    prot var _plan:  unsafe *EmitPlan
-    prot var _spell: unsafe *Speller
+    prot var _cg:    *CodegenContext
+    prot var _plan:  *EmitPlan
+    prot var _spell: *Speller
     /// Header mode: the module's own ffi includes, as directive lines, from
     /// EmitCXXHeader (which may see the HeaderSet; this file may not).
     priv var _ffi_lines: [string]
@@ -230,7 +230,7 @@ pub class InterfaceEmitter {
     /// Compiler/Spec/Eval.md#value-nodes): tier 1 hands it each early item to define in place, and
     /// it skips them later. Null (`--print-cxx`'s preamble dump): a local
     /// one defines them.
-    pub var ir: unsafe *EmitIR = &null
+    pub var ir: *EmitIR? = null
 
     /// Header mode: this header sits in an include cycle (EmitPlan::
     /// header_cycle), so run() writes its declarations only (EmitCXXHeader
@@ -258,7 +258,7 @@ pub class InterfaceEmitter {
     /// (_vp_fwd_decls), each once.
     prot var _vp_declared: [*Decl]
 
-    pub fn InterfaceEmitter(self, cg: unsafe *CodegenContext, plan: unsafe *EmitPlan) {
+    pub fn InterfaceEmitter(self, cg: *CodegenContext, plan: *EmitPlan) {
         self._cg    = cg
         self._plan  = plan
         self._spell = plan->spell()
@@ -348,7 +348,7 @@ pub class InterfaceEmitter {
         // a header that needs it may follow one that defined the guard
         // without it.
         if self._needs_new() {
-            self._cg->sink->system_header(
+            self._cg->out()->system_header(
                 self._tu_at(),
                 LowerTargets::cxx_new_header(),
             )
@@ -360,16 +360,16 @@ pub class InterfaceEmitter {
         // headers, and __kairo_tmp is a DEFINITION. An include's token
         // stream cannot be guarded; HelperBlock::Helpers stands in for the macro.
         if !self.written.has(HelperBlock::Helpers) {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::lower_helpers_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::lower_helpers_guard(),
                 )
@@ -377,71 +377,71 @@ pub class InterfaceEmitter {
 
             // The array-prvalue alias, once per TU, ahead of every body that
             // can name it.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T, decltype(sizeof(0)) N> using " + LowerTargets::array_alias() + " = T[N];",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // The materialized-temporary helper: the one place it is spelled.
             // A forwarding reference binds the prvalue, so the address is the
             // temporary's, which lives to the end of the full-expression.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> auto* " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::clang_addressof() + "(t); }",
             )
 
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // The non-deduced spelling of a type (Functions.k, _forwarder).
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> struct " + LowerTargets::nondeduced() + " { using type = T; };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // An ADT's variant tags: `E(::__kairo_vt<I>{}, ...)` picks variant I's
             // constructor. The explicit default constructor keeps a bare `{}`
             // from converting into a tag.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <" + builtin_info(
                     BuiltinKind::U32,
                 )->cxx + " I> struct " + LowerTargets::adt_variant_tag() + " { explicit " + LowerTargets::adt_variant_tag() + "() = default; };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // Construction and destruction in place. `new (p) T(...)` finds T's
             // own placement operator new first (an ADT payload declares one),
             // which needs no <new>, so it is never `::new`.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T, class... A> inline void " + LowerTargets::construct_at() + "(T* p, A&&... a) { new (p) T(static_cast<A&&>(a)...); }",
             )
 
-            self._cg->sink->brk()
-            self._cg->sink->spell(
+            self._cg->out()->brk()
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> inline void " + LowerTargets::destroy_at() + "(T* p) noexcept { p->~T(); }",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // An integer division's zero-divisor crash (EmitIR::_div_form).
             // Cold and noreturn: the check is one predicted branch, and in a
             // constant expression the call makes it non-constant, so an eval
             // division by zero is a compile error.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::div_zero_fn() + "() noexcept;",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
 
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
         }
 
@@ -458,16 +458,16 @@ pub class InterfaceEmitter {
         // body returns. `__kairo_at` names the yielded value's address as
         // the loop's generator local does.
         if !self.written.has(HelperBlock::GenEach) && self._plan->declares_generator() {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::gen_each_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::gen_each_guard(),
                 )
@@ -475,23 +475,23 @@ pub class InterfaceEmitter {
 
             var ge = LowerTargets::gen_each()
             var ai = LowerTargets::attr_always_inline()
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> struct " + ge + " { bool (*c)(void*, T&) noexcept; void* x; template <class F> static bool th(void* p, T& v) noexcept { return (*static_cast<F*>(p))(v); } " + ai + "bool operator()(T& v) const noexcept { return c(x, v); } " + ai + "bool operator()(T&& v) const noexcept { return c(x, v); } };",
             )
 
-            self._cg->sink->brk()
-            self._cg->sink->spell(
+            self._cg->out()->brk()
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> struct " + LowerTargets::gen_at() + " { T* p; " + ai + "T* current() const noexcept { return p; } };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::GenEach)
         }
 
@@ -503,15 +503,15 @@ pub class InterfaceEmitter {
         var slots = !self.written.has(HelperBlock::CtorSlots) && self._needs_ctor_slots()
         var vparam = self._plan->needs_value_param
         if !self.written.has(HelperBlock::DmTrait) && (slots || vparam || self._needs_dm_trait()) {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._dm_trait_helper(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         if !self.written.has(HelperBlock::ValueParam) && vparam {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._value_param_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         // A constructor that initializes a field in place (_ctor_slot_helpers).
@@ -519,37 +519,37 @@ pub class InterfaceEmitter {
         // apart from the helpers above, which an earlier header may have
         // defined without these.
         if slots {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._ctor_slot_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::CtorSlots)
         }
 
         // A deferred f-string hole's put (EmitPlan::needs_fmt_dyn), guarded
         // on its own for the same reason.
         if !self.written.has(HelperBlock::FmtDyn) && self._plan->needs_fmt_dyn {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::fmt_dyn_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::fmt_dyn_guard(),
                 )
             }
 
-            self._cg->sink->spell(self._tu_at(), self._fmt_dyn_helper())
-            self._cg->sink->brk()
+            self._cg->out()->spell(self._tu_at(), self._fmt_dyn_helper())
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::FmtDyn)
         }
 
@@ -557,100 +557,100 @@ pub class InterfaceEmitter {
         // needs_instance_move), guarded on their own for the same reason:
         // the same test the instance check reads as "cannot be copied".
         if !self.written.has(HelperBlock::InstanceMove) && self._plan->needs_instance_move {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::instance_move_guard(),
                 )
 
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::instance_move_guard(),
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> constexpr decltype(auto) " + LowerTargets::instance_move() + "(T& v) noexcept { if constexpr (__is_constructible(T, T&)) { return static_cast<T&>(v); } else { return static_cast<T&&>(v); } }",
             )
 
-            self._cg->sink->brk()
-            self._cg->sink->spell(
+            self._cg->out()->brk()
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> using " + LowerTargets::binder_type() + " = __type_pack_element<__is_constructible(T, T&) ? 0 : 1, T, const T&>;",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::InstanceMove)
         }
 
         // A fixed array's bounds check (EmitPlan::needs_index_check),
         // guarded on its own for the same reason.
         if !self.written.has(HelperBlock::IndexCheck) && self._plan->needs_index_check {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._index_check_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::IndexCheck)
         }
 
         // The may_alias pointee of an `unsafe *T` (EmitPlan::
         // needs_may_alias), guarded on its own for the same reason.
         if !self.written.has(HelperBlock::MayAlias) && self._plan->needs_may_alias {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::may_alias_guard(),
                 )
 
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::may_alias_guard(),
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T> struct " + LowerTargets::may_alias() + " { typedef T __attribute__((may_alias)) t; };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::MayAlias)
         }
 
         // A Kairo `fn` value (EmitPlan::needs_fn_value), guarded on its own
         // for the same reason.
         if !self.written.has(HelperBlock::FnValue) && self._plan->needs_fn_value {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._fn_value_helper(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::FnValue)
         }
 
         // `eval for` and eval generators (Compiler/Spec/Eval.md#eval-for), only where one is:
         // every other TU's text is unchanged.
         if !self.written.has(HelperBlock::EvalHelpers) && self._needs_eval_helpers() {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::eval_helpers_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::eval_helpers_guard(),
                 )
@@ -662,17 +662,17 @@ pub class InterfaceEmitter {
             // the constant escapes), and the literal array its values are
             // copied into. Plain text, needing no header.
             var sz = "decltype(sizeof(0))"
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T, T... I> struct " + LowerTargets::eval_iseq() + " {};",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             var eb = LowerTargets::eval_buf()
             var bp = LowerTargets::eval_buf_data()  // EmitIR reads these three.
             var bn = LowerTargets::eval_buf_count()
             var bu = LowerTargets::eval_buf_push()
-            self._cg->sink->spell(self._tu_at(),
+            self._cg->out()->spell(self._tu_at(),
                 "template <class T> struct " + eb + " { T* " + bp + " = nullptr; " + sz + " " + bn + " = 0; " + sz + " cap = 0; " +
                 "constexpr " + eb + "() = default; " +
                 "constexpr " + eb + "(" + eb + "&& o) : " + bp + "(o." + bp + "), " + bn + "(o." + bn + "), cap(o.cap) { o." + bp + " = nullptr; o." + bn + " = 0; o.cap = 0; } " +
@@ -683,27 +683,27 @@ pub class InterfaceEmitter {
                 "constexpr void " + bu + "(T v) { if (" + bn + " == cap) { " + sz + " c = cap ? cap * 2 : 8; T* q = ::new T[c]; " +
                 "for (" + sz + " i = 0; i < " + bn + "; ++i) q[i] = " + bp + "[i]; ::delete[] " + bp + "; " + bp + " = q; cap = c; } " + bp + "[" + bn + "++] = v; } " +
                 "constexpr ~" + eb + "() { ::delete[] " + bp + "; } };")
-            self._cg->sink->brk()
-            self._cg->sink->spell(
+            self._cg->out()->brk()
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <class T, " + sz + " N> struct " + LowerTargets::eval_arr() + " { T " + LowerTargets::eval_arr_values() + "[N ? N : 1]; };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             // A string literal C++ reads at compile time (Compiler/Spec/Eval.md#strings-at-compile-time): its
             // bytes and a NUL, keyed on the bytes, so one literal is one
             // object wherever it is spelled.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <unsigned char... C> inline constexpr unsigned char " + LowerTargets::eval_str() + "[sizeof...(C) + 1] = {C..., 0};",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::EvalHelpers)
         }
 
@@ -716,34 +716,34 @@ pub class InterfaceEmitter {
         // plain enum's specialization of it follows the enum, and an ADT's
         // record answers it.
         if !self.written.has(HelperBlock::NicheHelpers) && self._needs_niche_helpers() {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._niche_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::NicheHelpers)
         }
 
         // What a record's C++ operator new / delete call (_cxx_alloc_ops),
         // ahead of the first record C++-facing text defines.
         if !self.written.has(HelperBlock::CxxAlloc) && self._needs_cxx_alloc() {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._cxx_alloc_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::CxxAlloc)
         }
 
         // A pack-expanded variant's payload union (_pack_union), wherever an
         // ADT with one is defined.
         if !self.written.has(HelperBlock::PackUnion) && self._needs_pack_union() {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::adt_pack_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::adt_pack_guard(),
                 )
@@ -751,26 +751,26 @@ pub class InterfaceEmitter {
 
             self._pack_union()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::PackUnion)
         }
 
         // The Panic lang item's layout helpers (_panic_helpers), wherever an
         // ADT with its knobs is defined.
         if !self.written.has(HelperBlock::PanicHelpers) && self._panic_enum_defined() != &null {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::panic_helpers_guard(),
                 )
             }
 
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::panic_helpers_guard(),
                 )
@@ -778,42 +778,42 @@ pub class InterfaceEmitter {
 
             self._panic_helpers(self._panic_enum_defined())
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::PanicHelpers)
         }
 
         // A `try`'s raw slot with no Panic lang item defined here (a C++
         // exception arm's value, EmitPlan::needs_raw_slot).
         if !self.written.has(HelperBlock::RawSlot) && self._plan->needs_raw_slot {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._raw_slot_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         // Union storage for locals a site ends early (EmitPlan::needs_union_local).
         if !self.written.has(HelperBlock::UnionLocal) && self._plan->needs_union_local {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._union_local_helpers(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         // The duck-call wrapper's tag (EmitPlan::needs_nopanic).
         if !self.written.has(HelperBlock::Nopanic) && self._plan->needs_nopanic {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._nopanic_helpers()
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         // The record type of the TU's panic site table (EmitIR::_panic_sites,
         // Compiler/Spec/Panic.md#site-ids), when it has sites. The C++ view reads the table too
         // (_panic_api writes it then).
         if !self.written.has(HelperBlock::SiteType) && unwrap!(self._cg->tu)->panic_sites.size() > 0 {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._site_type(header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
         }
 
         // A record of `main`'s file befriends it as `::main`, a qualified
@@ -821,12 +821,12 @@ pub class InterfaceEmitter {
         // definition's own head, at global scope (EmitIR::_free_fn).
         if self._plan->main_friend != &null {
             var *mf? = self._plan->main_friend
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._fwd_at(unwrap!(mf)),
                 self._main_decl_text(unwrap!(mf), false),
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
 
         var i: usize = 0
@@ -858,48 +858,60 @@ pub class InterfaceEmitter {
                 } // included.
 
                 if f->scope != &null {
-                    self._cg->sink->spell(
+                    self._cg->out()->spell(
                         self._at(f->decl),
-                        "struct " + f->scope->name + ";",
+                        "struct " + unwrap!(f->scope)->name + ";",
                     )
                 } else if f->witness != &null && f->is_concept {
                     // Guarded in a header, as the primary is: a definition.
                     var g = LowerTargets::concept_guard(
-                        Speller::_path_ident(f->witness->key),
+                        Speller::_path_ident(unwrap!(f->witness)->key),
                     )
 
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
+                        self._cg->out()->directive(
+                            self._tu_at(),
+                            "#ifndef " + g,
+                        )
                     }
 
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#define " + g)
+                        self._cg->out()->directive(
+                            self._tu_at(),
+                            "#define " + g,
+                        )
                     }
 
                     EmitWitness(self._cg, self._spell).concept_def(f->witness)
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#endif")
+                        self._cg->out()->directive(self._tu_at(), "#endif")
                     }
-                } else if f->witness != &null && f->witness->std_hash {
+                } else if f->witness != &null && unwrap!(f->witness)->std_hash {
                     // A class definition, so guarded in a header as a concept is.
                     var g = LowerTargets::witness_guard(
-                        "decl_" + Speller::_path_ident(f->witness->key),
+                        "decl_" + Speller::_path_ident(unwrap!(f->witness)->key),
                     )
 
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
+                        self._cg->out()->directive(
+                            self._tu_at(),
+                            "#ifndef " + g,
+                        )
                     }
 
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#define " + g)
+                        self._cg->out()->directive(
+                            self._tu_at(),
+                            "#define " + g,
+                        )
                     }
 
-                    EmitWitness(self._cg, self._spell).fwd(f->witness)
+                    EmitWitness(self._cg, self._spell).fwd(unwrap!(f->witness))
                     if header {
-                        self._cg->sink->directive(self._tu_at(), "#endif")
+                        self._cg->out()->directive(self._tu_at(), "#endif")
                     }
                 } else if f->witness != &null {
-                    EmitWitness(self._cg, self._spell).fwd(f->witness)
+                    EmitWitness(self._cg, self._spell).fwd(unwrap!(f->witness))
                 } else if !self._plan->value_param_record(f->decl, &null) {
                     // A template over a class-typed value parameter (Compiler/Spec/Eval.md
                     // 7e) cannot be declared before that class is complete:
@@ -916,9 +928,9 @@ pub class InterfaceEmitter {
         // The C++ view of a panic result (_panic_api), after the forward
         // declarations: its templates name the Panic lang item.
         if !self.written.has(HelperBlock::PanicApi) && self._panic_enum_defined() != &null {
-            self._cg->sink->unanchored(true)
+            self._cg->out()->unanchored(true)
             self._panic_api(unwrap!(self._panic_enum_defined()), header)
-            self._cg->sink->unanchored(false)
+            self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::PanicApi)
         }
 
@@ -1069,10 +1081,10 @@ pub class InterfaceEmitter {
             }
 
             if e->scope != &null {
-                var opened = self._ns_open(e->decl, e->scope->ns, false)
-                self._scope_def(e->scope)
+                var opened = self._ns_open(e->decl, unwrap!(e->scope)->ns, false)
+                self._scope_def(unwrap!(e->scope))
                 self._ns_close(opened)
-                self._scope_panic_msg(e->scope)
+                self._scope_panic_msg(unwrap!(e->scope))
                 continue
             }
 
@@ -1080,31 +1092,33 @@ pub class InterfaceEmitter {
                 // Written by every header that reaches it, so guarded there
                 // as a tuple record is: two headers in one C++ TU.
                 var g = LowerTargets::witness_guard(
-                    Speller::_path_ident(e->witness->key),
+                    Speller::_path_ident(unwrap!(e->witness)->key),
                 )
 
                 if header {
-                    self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
+                    self._cg->out()->directive(self._tu_at(), "#ifndef " + g)
                 }
 
                 if header {
-                    self._cg->sink->directive(self._tu_at(), "#define " + g)
+                    self._cg->out()->directive(self._tu_at(), "#define " + g)
                 }
 
-                if e->witness->std_hash {
+                if unwrap!(e->witness)->std_hash {
                     var sns     = Speller::std_ns()
                     var sopened = self._ns_open(e->decl, sns, false)
-                    EmitWitness(self._cg, self._spell).def(e->witness)
+                    EmitWitness(self._cg, self._spell).def(unwrap!(e->witness))
                     self._ns_close(sopened)
                 } else {
                     self._wrapped(
                         e->decl,
-                        fn () { EmitWitness(self._cg, self._spell).def(e->witness) },
+                        fn () {
+                            EmitWitness(self._cg, self._spell).def(unwrap!(e->witness))
+                        },
                     )
                 }
 
                 if header {
-                    self._cg->sink->directive(self._tu_at(), "#endif")
+                    self._cg->out()->directive(self._tu_at(), "#endif")
                 }
 
                 continue
@@ -1119,14 +1133,14 @@ pub class InterfaceEmitter {
             var *tup? = dyn_cast_if_present<Declarations::StructDecl>(e->decl)
             var guard = header && (tup != &null && tup->tuple_arity > 0)
             if guard {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::tuple_guard(
                         unwrap!(tup)->tuple_arity as usize,
                     ),
                 )
 
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::tuple_guard(
                         unwrap!(tup)->tuple_arity as usize,
@@ -1143,7 +1157,7 @@ pub class InterfaceEmitter {
             )
 
             if guard {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
 
             // The destructive-move trait's specializations: at global scope,
@@ -1259,7 +1273,7 @@ pub class InterfaceEmitter {
     /// tail_unit_path).
     priv fn _header_prologue(self) {
         var at = self._tu_at()
-        self._cg->sink->directive(at, "#pragma once")
+        self._cg->out()->directive(at, "#pragma once")
         var group: u32 = 0
         if self.split_cycle {
             group = EmitPlan::header_cycle(
@@ -1270,26 +1284,26 @@ pub class InterfaceEmitter {
         if self.cycle_tail && group != 0 {
             var own  = self._spell->header_path(self._cg->tu)
             var open = EmitPlan::cycle_open_macro(group)
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + EmitPlan::cycle_macro(own),
             )
 
-            self._cg->sink->directive(at, "#ifndef " + open)
-            self._cg->sink->directive(at, "#define " + open)
-            self._cg->sink->directive(
+            self._cg->out()->directive(at, "#ifndef " + open)
+            self._cg->out()->directive(at, "#define " + open)
+            self._cg->out()->directive(
                 at,
                 "#define " + EmitPlan::cycle_root_macro(own),
             )
 
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
 
         self._abi_guard(at)
         // The module's ffi headers first: its declarations and its inline
         // bodies name what they declare, exactly as the module's own TU did.
         for var i: usize = 0; i < self._ffi_lines.size(); ++i {
-            self._cg->sink->directive(at, self._ffi_lines[i])
+            self._cg->out()->directive(at, self._ffi_lines[i])
         }
 
         var incs = self._plan->header_includes(
@@ -1307,7 +1321,7 @@ pub class InterfaceEmitter {
                 p = EmitPlan::decl_unit_path(p)
             }
 
-            self._cg->sink->directive(at, "#include \"" + p + "\"")
+            self._cg->out()->directive(at, "#include \"" + p + "\"")
         }
     }
 
@@ -1315,9 +1329,9 @@ pub class InterfaceEmitter {
     /// `p` is being entered (EmitPlan::cycle_macro).
     fn include_cycle_header(self, const p: string) {
         var at = self._tu_at()
-        self._cg->sink->directive(at, "#ifndef " + EmitPlan::cycle_macro(p))
-        self._cg->sink->directive(at, "#include \"" + p + "\"")
-        self._cg->sink->directive(at, "#endif")
+        self._cg->out()->directive(at, "#ifndef " + EmitPlan::cycle_macro(p))
+        self._cg->out()->directive(at, "#include \"" + p + "\"")
+        self._cg->out()->directive(at, "#endif")
     }
 
     /// A header that defines a `@relocatable` record refuses a compiler
@@ -1339,17 +1353,17 @@ pub class InterfaceEmitter {
             return
         }
 
-        self._cg->sink->directive(
+        self._cg->out()->directive(
             at,
             "#if !defined(__clang__) || !__has_cpp_attribute(clang::trivial_abi)",
         )
 
-        self._cg->sink->directive(
+        self._cg->out()->directive(
             at,
             "#error \"Kairo headers require the Kairo Clang toolchain (trivial_abi)\"",
         )
 
-        self._cg->sink->directive(at, "#endif")
+        self._cg->out()->directive(at, "#endif")
     }
 
     /// `d`, or a record nested in it, is `@relocatable`.
@@ -1407,12 +1421,12 @@ pub class InterfaceEmitter {
             var s = "namespace "
             s += self._spell->ns_join(ns)
             s += " {"
-            self._cg->sink->spell(at, s)
+            self._cg->out()->spell(at, s)
             n += 1
         }
 
         if anon {
-            self._cg->sink->spell(at, "namespace {")
+            self._cg->out()->spell(at, "namespace {")
             n += 1
         }
 
@@ -1423,11 +1437,11 @@ pub class InterfaceEmitter {
         // Closing braces anchored on nothing better than the TU: the wrapper
         // has no bytes of its own.
         for var i: u32 = 0; i < n; ++i {
-            self._cg->sink->spell(self._tu_at(), "}")
+            self._cg->out()->spell(self._tu_at(), "}")
         }
 
         if n > 0 {
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
     }
 
@@ -1498,10 +1512,10 @@ pub class InterfaceEmitter {
     /// A plan entry's namespace: an extension scope's own, else its decl's.
     priv fn _entry_ns(self, e: *PlanEntry) -> [string] {
         if e->scope != &null {
-            return copy_strings(e->scope->ns)
+            return copy_strings(unwrap!(e->scope)->ns)
         }
 
-        if e->witness != &null && e->witness->std_hash {
+        if e->witness != &null && unwrap!(e->witness)->std_hash {
             return Speller::std_ns()
         }
 
@@ -1519,7 +1533,7 @@ pub class InterfaceEmitter {
         return Speller::is_anon(e->decl)
     }
 
-    prot fn _scope_qual(self, s: unsafe *ExtScope) -> string {
+    prot fn _scope_qual(self, s: *ExtScope) -> string {
         var q = ""
         for var i: usize = 0; i < s->ns.size(); ++i {
             q += "::"
@@ -1570,18 +1584,18 @@ pub class InterfaceEmitter {
         }
 
         if want == VIS_PUB() {
-            self._cg->sink->spell(at, "public:")
+            self._cg->out()->spell(at, "public:")
         }
 
         if want == VIS_PROT() {
-            self._cg->sink->spell(at, "protected:")
+            self._cg->out()->spell(at, "protected:")
         }
 
         if want == VIS_PRIV() {
-            self._cg->sink->spell(at, "private:")
+            self._cg->out()->spell(at, "private:")
         }
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         return want
     }
 

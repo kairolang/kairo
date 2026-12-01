@@ -393,7 +393,7 @@ extend EmitPlan {
     /// Point {...} }` beside a file-scope `extend Point` is two scopes in two
     /// namespaces, and both are friends under invariant 18, and the set is still
     /// closed at the file.
-    fn friend_scopes_of(self, d: *Decl, @inout out: [unsafe *ExtScope]) {
+    fn friend_scopes_of(self, d: *Decl, @inout out: [*ExtScope]) {
         var *c?   = self.layout_decl(d)
         var *key? = self._scope_key(d)
         for var i: usize = 0; i < self._scopes.size(); ++i {
@@ -415,14 +415,14 @@ extend EmitPlan {
                 at -= 1
             }
 
-            out.push(s)
+            out.push(unsafe (s as *ExtScope))
             var k = out.size() - 1
             while k > at {
                 (out)[k] = (out)[k - 1]
                 k -= 1
             }
 
-            (out)[at] = s
+            (out)[at] = unsafe (s as *ExtScope)
         }
     }
 
@@ -535,7 +535,7 @@ extend EmitPlan {
     /// (_ff_fn_kind); a generic friend's parameters are spelled under names of
     /// their own (Speller::rename_tparams), so they never redeclare the
     /// record's.
-    fn file_friends(self, d_in: *Decl?, out: unsafe *FileFriends) {
+    fn file_friends(self, d_in: *Decl?, out: *FileFriends) {
         var *d? = Speller::rep(d_in)
         if !self.needs_friends(d) {
             return
@@ -593,7 +593,7 @@ extend EmitPlan {
                               ds->decl,
                           ))
                           else => &null
-                if v == &null || !GlobalInitReach::needs_thunk(unsafe &self._spell, v) {
+                if v == &null || !GlobalInitReach::needs_thunk(&self._spell, v) {
                     continue
                 }
 
@@ -618,7 +618,7 @@ extend EmitPlan {
                    d:    *Decl?,
                    mine: *Decl?,
                    ns:   unsafe *[string],
-                   out:  unsafe *FileFriends) {
+                   out:  *FileFriends) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *x = *dc->dc_decls.get(i)
             if x != &null {
@@ -632,7 +632,7 @@ extend EmitPlan {
                      d:    *Decl?,
                      mine: *Decl?,
                      ns:   unsafe *[string],
-                     out:  unsafe *FileFriends) {
+                     out:  *FileFriends) {
         if x->is_poisoned() {
             return
         }
@@ -740,7 +740,7 @@ extend EmitPlan {
     priv fn _ff_add_fn(self,
                        f:   *Declarations::FunctionDecl,
                        ns:  unsafe *[string],
-                       out: unsafe *FileFriends) {
+                       out: *FileFriends) {
         var k = self._ff_fn_kind(f, ns)
         if k == 0 {
             return
@@ -756,7 +756,7 @@ extend EmitPlan {
         out->far.push((k == 2) as u8)
     }
 
-    priv fn _ff_record(self, r: *Decl?, out: unsafe *FileFriends) {
+    priv fn _ff_record(self, r: *Decl?, out: *FileFriends) {
         for var i: usize = 0; i < out->records.size(); ++i {
             if out->records[i] == r {
                 return
@@ -893,7 +893,7 @@ extend EmitPlan {
     }
 
     /// Interface `t`'s decl and everything it derives, once each.
-    priv fn _ff_iface(self, t: unsafe *Type, out: unsafe *FileFriends, depth: u32) {
+    priv fn _ff_iface(self, t: unsafe *Type, out: *FileFriends, depth: u32) {
         if t == &null || t->canonical == &null || depth > 32 {
             return
         }
@@ -929,7 +929,7 @@ extend EmitPlan {
         }
     }
 
-    priv fn _ff_ifaces_in(self, cand: *Decl?, d: *Decl?, out: unsafe *FileFriends) {
+    priv fn _ff_ifaces_in(self, cand: *Decl?, d: *Decl?, out: *FileFriends) {
         if cand == &null {
             return
         }
@@ -984,7 +984,7 @@ extend EmitPlan {
     /// need not be), each witness primary, and `main` at global scope.
     fn _admit_friends(self, d: *Decl?) {
         var ff = FileFriends()
-        self.file_friends(d, unsafe &ff)
+        self.file_friends(d, &ff)
         if !ff.needed {
             return
         }

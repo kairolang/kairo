@@ -226,7 +226,7 @@ pub class EmitIR {
     /// left out here, as a kcc include leaves out what an earlier one wrote.
     /// Shared and read-only during the fan-out.
     pub var  pch_bodies: unsafe *llvm::DenseSet<u64> = &null
-    prot var _cg:        unsafe *CodegenContext
+    prot var _cg:        *CodegenContext
     prot var _spell:     Speller
     /// The function whose body is being emitted. Decides what `self` means.
     prot var _cur_fn: *FunctionDecl? = null
@@ -341,7 +341,7 @@ pub class EmitIR {
     /// since clang drops the hint when anything wraps it.
     prot var _if_cond: *Expr? = null
 
-    fn EmitIR(self, cg: unsafe *CodegenContext) {
+    fn EmitIR(self, cg: *CodegenContext) {
         self._cg    = cg
         self._spell = Speller(cg)
     }
@@ -350,7 +350,7 @@ pub class EmitIR {
 
     /// Every body this TU defines: its own decls in source order, then every
     /// foreign template and `inline` body visible here.
-    fn emit_tu(self, plan: unsafe *EmitPlan) {
+    fn emit_tu(self, plan: *EmitPlan) {
         self._cg->require_phase(CodegenPhase::Planned)
         var *tu? = self._cg->tu
         if tu == &null {
@@ -534,36 +534,36 @@ pub class EmitIR {
             GlobalAllocFn::AllocZeroed,
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             pre.copy() + p + s_alloc + "(" + sz + " size, " + sz + " align) noexcept { return " + m_alloc + "(size, align); }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             pre.copy() + "void " + s_free + "(" + p + "ptr, " + sz + " size, " + sz + " align) noexcept { " + m_free + "(ptr, size, align); }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             pre.copy() + "bool " + s_rsz + "(" + p + "ptr, " + sz + " old_size, " + sz + " new_size, " + sz + " align) noexcept { return " + m_rsz + "(ptr, old_size, new_size, align); }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             pre.copy() + p + s_real + "(" + p + "ptr, " + sz + " old_size, " + sz + " new_size, " + sz + " align) noexcept { return " + m_real + "(ptr, old_size, new_size, align); }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             pre + p + s_zero + "(" + sz + " size, " + sz + " align) noexcept { return " + m_zero + "(size, align); }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// Records `f`'s calling convention, if it has one, for the ABI note.
@@ -622,12 +622,12 @@ pub class EmitIR {
 
         var magic = self._abi_magic_cxx()
         if flags != 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "[[gnu::used, gnu::section(\"" + sec + "\")]] static const unsigned char " + LowerTargets::abi_alloc_note_symbol() + "[] = { " + magic + f"{ABI_NOTE_KIND_ALLOC}" + ", " + f"{flags}" + " };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
 
         if self._cc_bits == 0 {
@@ -635,12 +635,12 @@ pub class EmitIR {
         }
 
         var major: u32 = (kairo::llvm_version_major() as u32)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "[[gnu::used, gnu::section(\"" + sec + "\")]] static const unsigned char " + LowerTargets::abi_note_symbol() + "[] = { " + magic + f"{ABI_NOTE_KIND_CONV}" + ", " + f"{self._cc_bits}" + ", " + f"{major}" + " };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// LinkABI's magic as the head of a C++ initializer, each byte in
@@ -686,7 +686,7 @@ pub class EmitIR {
             var r   = tu->panic_sites[i]
             var lc  = sm->get_line_col(r.at)
             var lit = Speller::c_string(sm->get_filename(r.at))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "[[gnu::used, gnu::section(\"" + sec + "\")]] static const ::" + st + " " + LowerTargets::panic_site_record(
                     r.key,
@@ -694,7 +694,7 @@ pub class EmitIR {
             )
         }
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// Whether the interface PCH this TU loads already defines `d`'s body.
@@ -816,7 +816,7 @@ pub class EmitIR {
     /// inline body is part of the interface by declaration. The list is the
     /// plan's, the same one it walked for dependencies, so nothing emitted
     /// here goes unplanned, and each body comes once.
-    fn emit_visible(self, plan: unsafe *EmitPlan) {
+    fn emit_visible(self, plan: *EmitPlan) {
         self.emit_bodies(plan->visible_bodies(), plan->visible_eval_vars())
     }
 

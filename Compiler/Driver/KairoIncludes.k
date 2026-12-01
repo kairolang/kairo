@@ -64,7 +64,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
 
     priv var _locmap: unsafe *ClangLocMap             = &null ///< owned; this host TU's
     priv var _bound:  unsafe *clang::CompilerInstance = &null
-    priv var _sinks:  [unsafe *TokenSink]                     ///< owned; this host TU's
+    priv var _sinks:  [*TokenSink]                            ///< owned; this host TU's
     priv var _seen:   IncludedDecls                           ///< this host TU's
     /// The records of `agree`, on the Kairo side and in its order, and for
     /// each the context of the file whose stream wrote it.
@@ -160,7 +160,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
             out,
             unsafe &self._sinks,
             unsafe &self.include_lines,
-            unsafe &self._seen,
+            &self._seen,
         ) {
             self.error = em.error.copy()
             return false
@@ -169,7 +169,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         // The stream's records join the host TU's table before clang lexes
         // the stream: the walk runs as its declarations are parsed.
         if self.agree != &null && self._sinks.size() > before {
-            var unsafe *s = self._sinks[self._sinks.size() - 1]
+            var *s = self._sinks[self._sinks.size() - 1]
             self.agree->block_base = self._locmap->block_base()
             self.agree->block_n    = self._locmap->mapped_count() as u32
             agree_fill_from(self.agree, s)
@@ -219,7 +219,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
 
         for var i: usize = 0; i < self._sinks.size(); ++i {
             if self._sinks[i] != &null {
-                @destroy unsafe (self._sinks[i] as *TokenSink)
+                @destroy self._sinks[i]
             }
         }
 

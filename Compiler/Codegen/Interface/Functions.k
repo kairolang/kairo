@@ -308,7 +308,7 @@ extend InterfaceEmitter {
                 at,
             )
 
-            self._cg->sink->spell(at, s)
+            self._cg->out()->spell(at, s)
         }
 
         return acc
@@ -319,7 +319,7 @@ extend InterfaceEmitter {
     /// `extern` declaration precedes its definition, and a `pub const` has to
     /// be reachable from every module that imports it.
     priv fn _global_var_decl(self, v: *Declarations::VariableDecl) {
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(v),
             "extern " + self._spell->global_var(v) + ";",
         )
@@ -346,14 +346,14 @@ extend InterfaceEmitter {
                     unwrap!(p->default_thunk),
                 )
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     self._at(f),
                     self._free_fn_text(th, &null),
                 )
             }
         }
 
-        self._cg->sink->spell(self._at(f), self._free_fn_text(f, ext))
+        self._cg->out()->spell(self._at(f), self._free_fn_text(f, ext))
     }
 
     /// A function declaration. With `ext`, an extension member: a static
@@ -422,9 +422,9 @@ extend InterfaceEmitter {
     /// the operator forwarders. Inside the scope's namespace wrapper. All
     /// members are public: Kairo's visibility is AccessCheck's, not C++
     /// access control's, and the struct must be one text everywhere.
-    priv fn _scope_def(self, sc: unsafe *ExtScope) {
+    priv fn _scope_def(self, sc: *ExtScope) {
         var at = self._at(sc->anchor)
-        self._cg->sink->spell(at, "struct " + sc->name + " {")
+        self._cg->out()->spell(at, "struct " + sc->name + " {")
         // Specializations after every primary (as _record_def's members).
         var n = sc->members.size()
         for var k: usize = 0; k < n * 2; ++k {
@@ -433,14 +433,14 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(m),
                 self._free_fn_text(m, sc->exts[k % n]),
             )
         }
 
-        self._cg->sink->spell(at, "};")
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, "};")
+        self._cg->out()->brk()
         for var i: usize = 0; i < sc->members.size(); ++i {
             var *m = sc->members[i]
             if !m->is_operator {
@@ -514,7 +514,7 @@ extend InterfaceEmitter {
     /// `@move` operand moves on and an `@inout` one stays an lvalue; the
     /// postfix dummy is passed as is.
     priv fn _forwarder(self,
-                       sc:  unsafe *ExtScope,
+                       sc:  *ExtScope,
                        f:   *Declarations::FunctionDecl,
                        ext: *Declarations::ExtensionDecl?) {
         var _op = self._spell->ext_forwarder_name(f)
@@ -620,7 +620,7 @@ extend InterfaceEmitter {
         s += " { return " + self._scope_qual(sc) + "::" + self._spell->leaf(
             unsafe (f as *Decl),
         ) + targs + "(" + call + "); }"
-        self._cg->sink->spell(self._at(f), s)
+        self._cg->out()->spell(self._at(f), s)
     }
 
     /// `scope`: the record whose body the declaration is in, or null
@@ -810,7 +810,7 @@ extend InterfaceEmitter {
                 && f->panic_result != &null
                 && (f->panic_result->is_dependent()
                     || f->panic_result->is_instantiation_dependent()) {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     self._at(d),
                     "static_assert(__is_same(" + self._spell->_type(
                         f->panic_result,
@@ -891,21 +891,21 @@ extend InterfaceEmitter {
             s += ";"
         }
 
-        self._cg->sink->spell(self._at(d), s)
-        self._cg->sink->brk()
+        self._cg->out()->spell(self._at(d), s)
+        self._cg->out()->brk()
         self._instance_layout_asserts(d, unwrap!(ie))
         self._instance_spec_assert(d, ie, e->is_home)
         var mas = self._spell->mixin_bound_asserts(d, ie)
         for var i: usize = 0; i < mas.size(); ++i {
-            self._cg->sink->spell(self._at(d), mas[i])
-            self._cg->sink->brk()
+            self._cg->out()->spell(self._at(d), mas[i])
+            self._cg->out()->brk()
         }
 
         if e->is_home && !isa_and_present<Declarations::FunctionDecl>(d) {
             var bas = self._spell->bound_asserts(d, ie)
             for var i: usize = 0; i < bas.size(); ++i {
-                self._cg->sink->spell(self._at(d), bas[i])
-                self._cg->sink->brk()
+                self._cg->out()->spell(self._at(d), bas[i])
+                self._cg->out()->brk()
             }
         }
 
@@ -988,12 +988,12 @@ extend InterfaceEmitter {
         }
 
         var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(d),
             "static_assert(" + x + "::" + LowerTargets::spec_tag() + " == " + f"{want}" + "u, \"C++ selected another specialization than Kairo\");",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// Where an instance of a class whose trait answer C++ computes
@@ -1014,12 +1014,12 @@ extend InterfaceEmitter {
         var want = if (self._dm_fact(ie->decl) == Declarations::DestructiveFact::Yes) => ("true")
                    else => "false"
         var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(d),
             "static_assert(::" + LowerTargets::dm_trait() + "<" + x + "> == " + want + ", \"C++ and Kairo disagree on whether a moved-from object needs its destructor\");",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// A type-id-tagged instance's elements (the Panic lang item, Compiler/Spec/Panic.md
@@ -1066,17 +1066,17 @@ extend InterfaceEmitter {
             self.tid_seen.push(key)
             var g = LowerTargets::type_id_guard(key)
             if header {
-                self._cg->sink->directive(self._at(d), "#ifndef " + g)
+                self._cg->out()->directive(self._at(d), "#ifndef " + g)
             }
 
             if header {
-                self._cg->sink->directive(self._at(d), "#define " + g)
+                self._cg->out()->directive(self._at(d), "#define " + g)
             }
 
             // Its Kairo name too, what the C++ view's what() prints (Compiler/Spec/Panic.md
             // §4.6): one text per element, so every TU's specialization agrees.
             var nm = if (i >= ie->type_names.size()) => ("") else => ie->type_names[i].copy()
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 "template <> struct " + LowerTargets::type_id_trait() + "<" + self._spell->_type(
                     ie->args[p + i],
@@ -1088,7 +1088,7 @@ extend InterfaceEmitter {
             )
 
             if header {
-                self._cg->sink->directive(self._at(d), "#endif")
+                self._cg->out()->directive(self._at(d), "#endif")
             }
         }
     }
@@ -1108,12 +1108,12 @@ extend InterfaceEmitter {
 
         var x = self._spell->qual_name(d) + self._spell->args_str(ie->args)
         if ie->adt_size != 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 "static_assert(sizeof(" + x + ") == " + f"{ie->adt_size}" + ");",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
 
         if ie->adt_shape != (AdtShape::NicheFilled as u8) {
@@ -1125,12 +1125,12 @@ extend InterfaceEmitter {
             self._spell->leaf(pv),
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(d),
             "static_assert(sizeof(" + x + ") == sizeof(" + ps + ") && __is_standard_layout(" + x + "));",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     priv fn _ret_subst(self, f: *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {

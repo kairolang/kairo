@@ -212,9 +212,9 @@ extend EmitIR {
             )
         }
 
-        var        at = n->range
-        var unsafe *s = self._cg->sink
-        var        d  = self._bind_depth
+        var at = n->range
+        var *s = self._cg->out()
+        var d  = self._bind_depth
         self._bind_depth += 1
         var        o   = LowerTargets::wrap_tmp("p", d)
         var        old = LowerTargets::wrap_tmp("o", d)
@@ -284,7 +284,7 @@ extend EmitIR {
     }
 
     prot fn _sc(self, at: SourceRange, const ty: string) {
-        self._cg->sink->spell(at, "static_cast<" + ty + ">(")
+        self._cg->out()->spell(at, "static_cast<" + ty + ">(")
     }
 
     /// A statement expression in a namespace-scope initializer (`var c =
@@ -300,23 +300,23 @@ extend EmitIR {
             self._ice(e->range, "EmitIR: statement expression with no block")
         }
 
-        self._cg->sink->spell(e->range, "[]() { ")
+        self._cg->out()->spell(e->range, "[]() { ")
         var saved = self._ns_init
         self._ns_init = false
         var n = b->body.size()
         for var i: usize = 0; i < n; ++i {
             var *s = b->body[i]
             if i + 1 == n && s != &null && s->kind == StmtKind::ExpressionStmt {
-                self._cg->sink->spell(s->range, "return ")
+                self._cg->out()->spell(s->range, "return ")
                 self.emit(cast<ExpressionStmt>(s)->expr)
-                self._cg->sink->spell(s->range, ";")
+                self._cg->out()->spell(s->range, ";")
             } else {
                 self.emit(s)
             }
         }
 
         self._ns_init = saved
-        self._cg->sink->spell(e->range, " }()")
+        self._cg->out()->spell(e->range, " }()")
     }
 
     /// A binding form's brackets: a statement expression, or at namespace
@@ -324,23 +324,23 @@ extend EmitIR {
     /// returned (_form_value).
     prot fn _form_open(self, at: SourceRange) {
         if self._ns_init {
-            self._cg->sink->spell(at, "[]() { ")
+            self._cg->out()->spell(at, "[]() { ")
         } else {
-            self._cg->sink->spell(at, "({ ")
+            self._cg->out()->spell(at, "({ ")
         }
     }
 
     prot fn _form_value(self, at: SourceRange) {
         if self._ns_init {
-            self._cg->sink->spell(at, "return ")
+            self._cg->out()->spell(at, "return ")
         }
     }
 
     prot fn _form_close(self, at: SourceRange) {
         if self._ns_init {
-            self._cg->sink->spell(at, " }()")
+            self._cg->out()->spell(at, " }()")
         } else {
-            self._cg->sink->spell(at, " })")
+            self._cg->out()->spell(at, " })")
         }
     }
 
@@ -353,9 +353,9 @@ extend EmitIR {
             return
         }
 
-        var        ts = self._spell._type(Speller::strip_ref(t))
-        var        u  = self._spell.wrap_carrier(t)
-        var unsafe *s = self._cg->sink
+        var ts = self._spell._type(Speller::strip_ref(t))
+        var u  = self._spell.wrap_carrier(t)
+        var *s = self._cg->out()
         if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
             self._shift_form(at, k, a, b, t, false)
             return
@@ -412,9 +412,9 @@ extend EmitIR {
                         b:      fn(),
                         t:      unsafe *Type,
                         proven: bool) {
-        var        ts = self._spell._type(Speller::strip_ref(t))
-        var        u  = self._spell.wrap_carrier(t)
-        var unsafe *s = self._cg->sink
+        var ts    = self._spell._type(Speller::strip_ref(t))
+        var u     = self._spell.wrap_carrier(t)
+        var *s    = self._cg->out()
         var arith = k == TokenKind::OpGreaterGreater && self._signed_int(t)
         if !proven {
             self._warn_unproven_shift(at, t)
@@ -520,10 +520,10 @@ extend EmitIR {
         var u  = self._spell.wrap_carrier(t)
         var d  = self._bind_depth
         self._bind_depth += 1
-        var        ta  = LowerTargets::wrap_tmp("a", d)
-        var        tb  = LowerTargets::wrap_tmp("b", d)
-        var unsafe *s  = self._cg->sink
-        var        sym = if (rem) => ("%") else => "/"
+        var ta  = LowerTargets::wrap_tmp("a", d)
+        var tb  = LowerTargets::wrap_tmp("b", d)
+        var *s  = self._cg->out()
+        var sym = if (rem) => ("%") else => "/"
         self._form_open(at)
         s->spell(at, ts.copy() + " " + ta + " = (")
         a()
@@ -580,9 +580,9 @@ extend EmitIR {
     /// `place OP= v` on an f256 / f512: `place = place OP v`, the place
     /// evaluated once (bound, `auto&`, unless a local), then v.
     prot fn _wide_compound(self, n: *AssignOperatorExpr, k: TokenKind) {
-        var unsafe *s  = self._cg->sink
-        var        at  = n->range
-        var        sym = "+"
+        var *s  = self._cg->out()
+        var at  = n->range
+        var sym = "+"
         if k == TokenKind::OpMinus {
             sym = "-"
         } else if k == TokenKind::OpStar {
@@ -634,7 +634,7 @@ extend EmitIR {
     prot fn _compound_form(self, n: *AssignOperatorExpr, k: TokenKind) {
         var unsafe *t    = n->lhs->type_
         var        at    = n->range
-        var unsafe *s    = self._cg->sink
+        var        *s    = self._cg->out()
         var        shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
         if self._is_local_place(n->lhs) {
             s->spell(at, "(")
@@ -737,7 +737,7 @@ extend EmitIR {
     prot fn _incdec_form(self, n: *UnaryOperatorExpr) {
         var unsafe *t = n->operand->type_
         var        at = n->range
-        var unsafe *s = self._cg->sink
+        var        *s = self._cg->out()
         var k = if (n->op_token.kind == TokenKind::OpPlusPlus) => (TokenKind::OpPlus)
                 else => TokenKind::OpMinus
         var ts   = self._spell._type(Speller::strip_ref(t))

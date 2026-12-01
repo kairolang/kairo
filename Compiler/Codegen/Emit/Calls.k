@@ -129,9 +129,9 @@ extend EmitIR {
 
         var *rf? = dyn_cast_if_present<FunctionDecl>(rd)
         if rf != &null && rf->cxx_ref_return {
-            self._cg->sink->spell(n->range, "(&")
+            self._cg->out()->spell(n->range, "(&")
             self._call_inner(n)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -143,14 +143,14 @@ extend EmitIR {
         // template picks the put at each instance. Its callee is a
         // placeholder bound to nothing; the arguments go as written.
         if n->fmt_dyn {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 "::" + LowerTargets::fmt_dyn(),
             )
 
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             return
         }
 
@@ -177,10 +177,10 @@ extend EmitIR {
                 dset += self._spell.args_str(wa)
             }
 
-            self._cg->sink->spell(n->callee->range, dset)
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->spell(n->callee->range, dset)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             if dw {
                 self._nopanic_close(n->range)
             }
@@ -208,10 +208,10 @@ extend EmitIR {
                 self._nopanic_open_of(n->range, dty)
             }
 
-            self._cg->sink->spell(n->callee->range, dty)
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->spell(n->callee->range, dty)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             if dnw {
                 self._nopanic_close(n->range)
             }
@@ -236,23 +236,23 @@ extend EmitIR {
             // (C532W). The value's own type says it never returns; say so.
             var never = self._returns_never(fv)
             if never {
-                self._cg->sink->spell(n->range, "(")
+                self._cg->out()->spell(n->range, "(")
             }
 
             // A local bound to a small closure is called as the lambda
             // it was made from (_direct_closure).
             var dc = self._direct_callee(n->callee)
             if dc.size() > 0 {
-                self._cg->sink->spell(n->callee->range, dc)
+                self._cg->out()->spell(n->callee->range, dc)
             } else {
                 self.emit(n->callee)
             }
 
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._fn_value_args(n, fv)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             if never {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     ", " + LowerTargets::clang_unreachable() + "())",
                 )
@@ -268,9 +268,9 @@ extend EmitIR {
         var *fop? = dyn_cast_if_present<FunctionDecl>(n->functor_op)
         if fop != &null {
             self.emit(n->callee)
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, fop, true, n->instance)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             return
         }
 
@@ -299,13 +299,13 @@ extend EmitIR {
 
                 self.emit(n->callee)
                 self._arg_dep_step = &null
-                self._cg->sink->synth_at_end(
+                self._cg->out()->synth_at_end(
                     n->callee->range,
                     clang::tok::l_paren,
                 )
 
                 self._args(n, &null, true, &null)
-                self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+                self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
                 if nw {
                     self._nopanic_close(n->range)
                 }
@@ -359,13 +359,13 @@ extend EmitIR {
         if f != &null
             && (f->lowers_to_expect || xf != &null && xf->lowers_to_expect)
             && n->args.size() == 2 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 "static_cast<bool>(" + LowerTargets::clang_expect() + "(",
             )
 
             self._args(n, f, false, inst)
-            self._cg->sink->spell(n->range, "))")
+            self._cg->out()->spell(n->range, "))")
             return
         }
 
@@ -378,14 +378,14 @@ extend EmitIR {
             && (f->lowers_to_unpredictable || xf != &null && xf->lowers_to_unpredictable)
             && n->args.size() == 1 {
             var bare = self._if_cond == n
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 if (bare) => (LowerTargets::clang_unpredictable() + "(")
                 else => "static_cast<bool>(" + LowerTargets::clang_unpredictable() + "(",
             )
 
             self._args(n, f, false, inst)
-            self._cg->sink->spell(n->range, if (bare) => (")") else => "))")
+            self._cg->out()->spell(n->range, if (bare) => (")") else => "))")
             return
         }
 
@@ -398,9 +398,9 @@ extend EmitIR {
             && (f->lowers_to_assume || xf != &null && xf->lowers_to_assume)
             && n->args.size() == 1 {
             if self._cg->opts.check_assume {
-                self._cg->sink->spell(n->callee->range, "((")
+                self._cg->out()->spell(n->callee->range, "((")
                 self._args(n, f, false, inst)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     ") ? static_cast<void>(0) : " + LowerTargets::clang_trap() + "())",
                 )
@@ -408,13 +408,13 @@ extend EmitIR {
                 return
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 LowerTargets::clang_assume() + "(",
             )
 
             self._args(n, f, false, inst)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -432,15 +432,15 @@ extend EmitIR {
             && f->params.size() == 2
             && f->op_token.size() == 1
             && self._infix_operator(f->op_token[0].kind) {
-            self._cg->sink->spell(n->range, "(")
+            self._cg->out()->spell(n->range, "(")
             self._arg(n->args[0], f->params[0], inst, f)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 " " + self._cg->ctx->get_spelling(f->op_token[0]) + " ",
             )
 
             self._arg(n->args[1], f->params[1], inst, f)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -470,9 +470,9 @@ extend EmitIR {
             && last != &null
             && n->witness_iface == &null
             && !self._is_extension_member(callee) {
-            self._cg->sink->spell(n->args[0]->range, "(")
+            self._cg->out()->spell(n->args[0]->range, "(")
             self._arg(n->args[0], f->params[0], inst, f)
-            self._cg->sink->spell(n->args[0]->range, ").")
+            self._cg->out()->spell(n->args[0]->range, ").")
             var unsafe *qt = n->qualifier
             if qt == &null
                 && Speller::template_params(
@@ -494,14 +494,14 @@ extend EmitIR {
                     s += self._spell.leaf(callee)
                 }
 
-                self._cg->sink->spell(n->callee->range, s)
+                self._cg->out()->spell(n->callee->range, s)
             } else {
                 self.emit(n->callee)
             }
 
-            self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, f, bound, inst, true)
-            self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
             // Named through a base that is a type parameter (`A::begin(self)`),
             // the call is each instance's argument's member by design, and
             // clang choosing an override of `f` there is no disagreement.
@@ -531,7 +531,7 @@ extend EmitIR {
                 ctor_head = "__typeof__(" + ctor_head + ")"
             }
 
-            self._cg->sink->spell(n->callee->range, ctor_head)
+            self._cg->out()->spell(n->callee->range, ctor_head)
         } else if n->witness_iface != &null {
             // `::ring::Scalable_witness<T>::scale(`: the receiver is argument
             // zero already, in the form the witness member takes it.
@@ -549,7 +549,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 self._witness_member(n->witness_iface, n->witness_self, unwrap!(f), ta),
             )
@@ -582,7 +582,7 @@ extend EmitIR {
                 s += self._spell.leaf(callee)
             }
 
-            self._cg->sink->spell(n->callee->range, s)
+            self._cg->out()->spell(n->callee->range, s)
         } else if f != &null
             && f->is_operator
             && !f->is_method()
@@ -596,7 +596,7 @@ extend EmitIR {
             // Spelling Kairo's would round-trip them, and C++ `char` comes
             // back as `i8`'s `signed char`: a std::string iterator's `==`
             // named `operator==<signed char*>`.
-            self._cg->sink->spell(n->callee->range, self._spell.leaf(callee))
+            self._cg->out()->spell(n->callee->range, self._spell.leaf(callee))
         } else if f != &null
             && f->generic_params.size() > 0
             && decl_is_imported(callee)
@@ -617,12 +617,12 @@ extend EmitIR {
                 s += self._spell.args_str(wa)
             }
 
-            self._cg->sink->spell(n->callee->range, s)
+            self._cg->out()->spell(n->callee->range, s)
         } else if inst != &null
             && Speller::template_params(callee).size() > 0
             && self._plain_callee(n->callee) {
             // A generic extension member's instance is `<ext args..., member args...>`.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 self._spell.qual_name(callee) + self._spell.args_str(inst->args),
             )
@@ -642,7 +642,7 @@ extend EmitIR {
                 da.push(n->dep_args[i])
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->callee->range,
                 self._spell.qual_name(callee) + self._spell.args_str(da),
             )
@@ -680,9 +680,9 @@ extend EmitIR {
             self.emit(n->callee)
         }
 
-        self._cg->sink->synth_at_end(n->callee->range, clang::tok::l_paren)
+        self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
         self._args(n, f, bound, inst)
-        self._cg->sink->synth_at_end(n->range, clang::tok::r_paren)
+        self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
         self._agree(n, f)
     }
 
@@ -692,7 +692,7 @@ extend EmitIR {
     /// instance picks, and one through a witness, whose C++ callee is the
     /// witness's member and not the requirement Sema bound.
     priv fn _agree(self, n: *CallExpr, f: *FunctionDecl?) {
-        if !self._cg->sink->agree_on || f == &null || n->witness_iface != &null {
+        if !self._cg->out()->agree_on || f == &null || n->witness_iface != &null {
             return
         }
 
@@ -723,9 +723,9 @@ extend EmitIR {
             nr = d->op_token[0].range
         }
 
-        self._cg->sink->agree_call(n->range, d->range, nr)
+        self._cg->out()->agree_call(n->range, d->range, nr)
         if n->via_adl && !self._cg->opts.agree_no_adl {
-            self._cg->sink->agree_adl()
+            self._cg->out()->agree_adl()
         }
 
         // Declared more than once (a prototype and its definition, an
@@ -734,9 +734,9 @@ extend EmitIR {
         var unsafe *g = d->next_in_chain()
         for var i: u32 = 0; g != &null && (g as usize) != (d as usize) && i < 16; ++i {
             if !g->is_operator {
-                self._cg->sink->agree_alt(g->name.range)
+                self._cg->out()->agree_alt(g->name.range)
             } else if g->op_token.size() > 0 {
-                self._cg->sink->agree_alt(g->op_token[0].range)
+                self._cg->out()->agree_alt(g->op_token[0].range)
             }
 
             g = g->next_in_chain()
@@ -793,13 +793,13 @@ extend EmitIR {
                                    const ta: string) {
         var is_ptr    = self._chain_prefix(ch, ch->steps.size() - 1)
         var sep_arrow = is_ptr || last->access_kind == ChainExpr::AccessKind::Arrow // `op ->`, as _chain_prefix
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             last->range,
             (if (sep_arrow) => ("->") else => ".") + "template ",
         )
 
         self._name(unwrap!(last->name)->name)
-        self._cg->sink->spell(last->range, ta)
+        self._cg->out()->spell(last->range, ta)
     }
 
     /// `(::__kairo_nopanic(), ` before a site whose callee only a `<T: type>`
@@ -809,30 +809,30 @@ extend EmitIR {
     /// clang places a member-access error on. Only the `,` sits on the
     /// site's first byte: it is the expression a failed instance is "requested" at.
     prot fn _nopanic_open(self, at: SourceRange) {
-        self._cg->sink->unanchored(true)
-        self._cg->sink->spell(at, "(::" + LowerTargets::nopanic_call() + "()")
-        self._cg->sink->unanchored(false)
-        self._cg->sink->synth_at_start(at, clang::tok::comma)
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(at, "(::" + LowerTargets::nopanic_call() + "()")
+        self._cg->out()->unanchored(false)
+        self._cg->out()->synth_at_start(at, clang::tok::comma)
     }
 
     /// As _nopanic_open for a construction of `ty`: the check names the
     /// type, so the wrapper's comma is the builtin one and the construction
     /// stays a prvalue, never moved (a RAII guard's move may be deleted).
     priv fn _nopanic_open_of(self, at: SourceRange, const ty: string) {
-        self._cg->sink->unanchored(true)
-        self._cg->sink->spell(
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(
             at,
             "(::" + LowerTargets::nopanic_of() + "<" + ty + ">()",
         )
 
-        self._cg->sink->unanchored(false)
-        self._cg->sink->synth_at_start(at, clang::tok::comma)
+        self._cg->out()->unanchored(false)
+        self._cg->out()->synth_at_start(at, clang::tok::comma)
     }
 
     prot fn _nopanic_close(self, at: SourceRange) {
-        self._cg->sink->unanchored(true)
-        self._cg->sink->spell(at, ")")
-        self._cg->sink->unanchored(false)
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(at, ")")
+        self._cg->out()->unanchored(false)
     }
 
     /// A member of a concrete C++ instance (`out.push_back(x)` on a
@@ -1049,14 +1049,14 @@ extend EmitIR {
 
     /// The generic-argument list written on a callee's name: a bare name's,
     /// or a chain's last step's; null for any other callee.
-    priv fn _written_list(self, c: *Expr) -> unsafe *FrozenList<ChainType::GenericArg> {
+    priv fn _written_list(self, c: *Expr) -> *FrozenList<ChainType::GenericArg>? {
         if isa<NamedIdentExpr>(c) {
-            return unsafe &cast<NamedIdentExpr>(c)->generic_args
+            return &cast<NamedIdentExpr>(c)->generic_args
         }
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            return unsafe &ch->steps.get(ch->steps.size() - 1)->generic_args
+            return &ch->steps.get(ch->steps.size() - 1)->generic_args
         }
 
         return &null
@@ -1121,14 +1121,14 @@ extend EmitIR {
     /// `ns::f<A>`), as canonicals in order; empty when none were written.
     prot fn _written_targs(self, c: *Expr) -> [unsafe *Type] {
         var out: [unsafe *Type]
-        var gl:  unsafe *FrozenList<ChainType::GenericArg> = &null
+        var gl:  *FrozenList<ChainType::GenericArg>? = null
         if isa<NamedIdentExpr>(c) {
-            gl = unsafe &cast<NamedIdentExpr>(c)->generic_args
+            gl = &cast<NamedIdentExpr>(c)->generic_args
         }
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            gl = unsafe &ch->steps.get(ch->steps.size() - 1)->generic_args
+            gl = &ch->steps.get(ch->steps.size() - 1)->generic_args
         }
 
         if gl == &null {
@@ -1228,7 +1228,7 @@ extend EmitIR {
 
             var first: usize = if (skip_object) => (1) else => 0
             if i > first {
-                self._cg->sink->synth_at_end(
+                self._cg->out()->synth_at_end(
                     n->args[i - 1]->range,
                     clang::tok::comma,
                 )
@@ -1251,7 +1251,7 @@ extend EmitIR {
 
             var alias = self._alias_ptr_spelling(f, p, a)
             if alias.size() > 0 {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     a->range,
                     "reinterpret_cast<" + alias + ">(",
                 )
@@ -1259,7 +1259,7 @@ extend EmitIR {
 
             var size_alias = self._size_alias_spelling(f, p, a)
             if size_alias.size() > 0 {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     a->range,
                     "static_cast<" + size_alias + ">(",
                 )
@@ -1267,11 +1267,11 @@ extend EmitIR {
 
             self._arg(a, p, inst, f)
             if size_alias.size() > 0 {
-                self._cg->sink->spell(a->range, ")")
+                self._cg->out()->spell(a->range, ")")
             }
 
             if alias.size() > 0 {
-                self._cg->sink->spell(a->range, ")")
+                self._cg->out()->spell(a->range, ")")
             }
         }
 
@@ -1279,7 +1279,7 @@ extend EmitIR {
         // body is the last argument.
         if self._push_call == n {
             var first: usize = if (skip_object) => (1) else => 0
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 (if (n->args.size() > first) => (", ") else => "") + self._push_arg,
             )
@@ -1428,13 +1428,13 @@ extend EmitIR {
         }
 
         var rr = if (p->mode == ParamMode::Move) => ("&&") else => ""
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             a->range,
             "static_cast<" + self._spell._type(els[k]) + rr + ">(",
         )
 
         self.emit(a)
-        self._cg->sink->spell(a->range, ")")
+        self._cg->out()->spell(a->range, ")")
     }
 
     /// `f` is the function `p` is a parameter of, null when the callee is
@@ -1495,13 +1495,13 @@ extend EmitIR {
                     }
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     a->range,
                     "static_cast<" + self._spell._type(mt, inst) + "&&>(",
                 )
 
                 self.emit(a)
-                self._cg->sink->spell(a->range, ")")
+                self._cg->out()->spell(a->range, ")")
                 return
             }
 
@@ -1598,13 +1598,13 @@ extend EmitIR {
                 return false
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 a->range,
                 "static_cast<" + self._spell._type(canon_unqual(a->type_)) + ">(",
             )
 
             self._plain_value(a, pt, inst)
-            self._cg->sink->spell(a->range, ")")
+            self._cg->out()->spell(a->range, ")")
             return true
         }
 
@@ -1629,7 +1629,7 @@ extend EmitIR {
                 return true
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 a->range,
                 "::" + LowerTargets::value_pass() + "<" + ts + ">(",
             )
@@ -1640,7 +1640,7 @@ extend EmitIR {
                 self._plain_value(unwrap!(tc)->operand, pt, inst)
             }
 
-            self._cg->sink->spell(a->range, ")")
+            self._cg->out()->spell(a->range, ")")
             return true
         }
 
@@ -1661,9 +1661,9 @@ extend EmitIR {
             return false
         }
 
-        self._cg->sink->spell(a->range, "static_cast<" + ts + ">(")
+        self._cg->out()->spell(a->range, "static_cast<" + ts + ">(")
         self.emit(a)
-        self._cg->sink->spell(a->range, ")")
+        self._cg->out()->spell(a->range, ")")
         return true
     }
 
@@ -1836,7 +1836,7 @@ extend EmitIR {
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if i > 0 {
-                self._cg->sink->synth_at_end(
+                self._cg->out()->synth_at_end(
                     n->args[i - 1]->range,
                     clang::tok::comma,
                 )
@@ -1861,13 +1861,13 @@ extend EmitIR {
             }
 
             if m == ParamMode::Move && a->is_lvalue() {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     a->range,
                     "static_cast<" + self._spell._type(pt) + "&&>(",
                 )
 
                 self.emit(a)
-                self._cg->sink->spell(a->range, ")")
+                self._cg->out()->spell(a->range, ")")
                 continue
             }
 

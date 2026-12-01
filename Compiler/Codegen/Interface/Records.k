@@ -94,7 +94,7 @@ extend InterfaceEmitter {
                     s += "struct "
                     s += self._spell->leaf(d)
                     s += ";"
-                    self._cg->sink->spell(self._fwd_at(d), s)
+                    self._cg->out()->spell(self._fwd_at(d), s)
                     return
                 }
 
@@ -103,7 +103,7 @@ extend InterfaceEmitter {
                 s += " : "
                 s += self._enum_underlying(en)
                 s += ";"
-                self._cg->sink->spell(self._fwd_at(d), s)
+                self._cg->out()->spell(self._fwd_at(d), s)
                 return
             } default {
                 self._ice(self._at(d), "InterfaceEmitter: not a type decl")
@@ -115,7 +115,7 @@ extend InterfaceEmitter {
         s += ";"
         // On the decl's first byte, not its name: the name's byte goes to
         // the definition's name token (TokenSink::_claim).
-        self._cg->sink->spell(self._fwd_at(d), s)
+        self._cg->out()->spell(self._fwd_at(d), s)
     }
 
     /// The tier-0 forward declarations of templates over a class-typed
@@ -259,7 +259,7 @@ extend InterfaceEmitter {
         // would give it a layout it does not have. Sema has refused every
         // by-value use (TypeCycleCheck, TypeUtil::why_no_default).
         if DeclFacts::decl_only_forward(d) {
-            self._cg->sink->spell(at, s + name + ";")
+            self._cg->out()->spell(at, s + name + ";")
             return
         }
 
@@ -290,7 +290,7 @@ extend InterfaceEmitter {
 
         s += " {"
         self._copy_var_primary(d)
-        self._cg->sink->spell(at, s)
+        self._cg->out()->spell(at, s)
         // Which body this is, for the pin beside each instance (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
         var tag = self._spec_tag(d)
         if tag >= 0 {
@@ -299,7 +299,7 @@ extend InterfaceEmitter {
                 line = "public: " + line + " private:"
             }
 
-            self._cg->sink->spell(at, line)
+            self._cg->out()->spell(at, line)
         }
 
         if AttrFacts::is_relocatable(d) {
@@ -310,7 +310,7 @@ extend InterfaceEmitter {
                 line = "public: " + line + " private:"
             }
 
-            self._cg->sink->spell(at, line)
+            self._cg->out()->spell(at, line)
         }
 
         self._body_predicate_asserts(d)
@@ -318,7 +318,7 @@ extend InterfaceEmitter {
         // which must not depend on the TU including <new>: this placement
         // form, found in the class before any global one, is what it calls.
         if isa<Declarations::StructDecl>(d) && cast<Declarations::StructDecl>(d)->is_adt_payload {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "static void* operator new(" + builtin_info(
                     BuiltinKind::USize,
@@ -329,12 +329,12 @@ extend InterfaceEmitter {
             // allocator (_cxx_alloc_ops). Public in a class, whose C++
             // default is private, and back: what follows assumes it.
             if is_class && self._plan->mode() != PlanMode::Preamble {
-                self._cg->sink->spell(at, "public:")
+                self._cg->out()->spell(at, "public:")
             }
 
             self._cxx_alloc_ops(d, name, at)
             if is_class && self._plan->mode() != PlanMode::Preamble {
-                self._cg->sink->spell(at, "private:")
+                self._cg->out()->spell(at, "private:")
             }
         }
 
@@ -421,7 +421,7 @@ extend InterfaceEmitter {
                     &null,
                     d,
                 ) + ";"
-                self._cg->sink->spell(self._at(nd), us)
+                self._cg->out()->spell(self._at(nd), us)
             }
         }
 
@@ -506,7 +506,7 @@ extend InterfaceEmitter {
             }
 
             fs += ";"
-            self._cg->sink->spell(f->name.range, fs)
+            self._cg->out()->spell(f->name.range, fs)
         }
 
         // Two passes: an explicit specialization is declared after every
@@ -543,7 +543,7 @@ extend InterfaceEmitter {
                 mat = self._fwd_at(unsafe (m as *Decl))
             }
 
-            self._cg->sink->spell(mat, self._method_decl(m, d))
+            self._cg->out()->spell(mat, self._method_decl(m, d))
         }
 
         cur_access = self._subscript_forwarders(d, methods, cur_access, at)
@@ -601,12 +601,12 @@ extend InterfaceEmitter {
         cur_access = self._dm_member(d, cur_access, at)
         self._friends(d)
 
-        self._cg->sink->spell(at, "};")
+        self._cg->out()->spell(at, "};")
         self._copy_var_instances(d)
         // `null_t`'s one value, `::builtin::null` to a C++ host. Inline, so
         // every TU that includes the record has it and none owns it.
         if isa<Declarations::StructDecl>(d) && cast<Declarations::StructDecl>(d)->is_null_type {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "inline constexpr " + self._spell->leaf(
                     d,
@@ -614,7 +614,7 @@ extend InterfaceEmitter {
             )
         }
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// `virtual const size_t* __kairo_layout() const noexcept`, in every class
@@ -629,7 +629,7 @@ extend InterfaceEmitter {
         var sz = "decltype(sizeof(0))"
         var me = self._spell->leaf(d)
         var ov = if (Speller::layout_overrides(d)) => (" override") else => ""
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "virtual const " + sz + "* " + LowerTargets::layout_virtual() + "() const noexcept" + ov + " { static constexpr " + sz + " l[2] = { sizeof(" + me + "), alignof(" + me + ") }; return l; }",
         )
@@ -704,7 +704,7 @@ extend InterfaceEmitter {
                 }
 
                 cur = self._access(cur, want, false, at)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     at,
                     "using " + self._spell->_type(e->base) + "::" + nm + ";",
                 )
@@ -794,7 +794,7 @@ extend InterfaceEmitter {
                 }
 
                 cur = self._access(cur, want, false, at)
-                self._cg->sink->spell(at, "using " + bs + "::" + nm + ";")
+                self._cg->out()->spell(at, "using " + bs + "::" + nm + ";")
             }
         }
 
@@ -1011,10 +1011,10 @@ extend InterfaceEmitter {
     /// implements, and `main`. That is C++'s spelling of Kairo's `priv`:
     /// the class and every function of its file.
     prot fn _friends(self, d: *Decl) {
-        var fs: [unsafe *ExtScope]
+        var fs: [*ExtScope]
         self._plan->friend_scopes_of(d, &fs)
         for var i: usize = 0; i < fs.size(); ++i {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(unsafe (fs[i]->anchor as *Decl?)),
                 "friend struct " + self._scope_qual(fs[i]) + ";",
             )
@@ -1028,7 +1028,7 @@ extend InterfaceEmitter {
         }
 
         var ff = FileFriends()
-        self._plan->file_friends(d, unsafe &ff)
+        self._plan->file_friends(d, &ff)
         if !ff.needed {
             return
         }
@@ -1040,7 +1040,7 @@ extend InterfaceEmitter {
             if Speller::template_params(r).size() == 0 {
                 // The friend-type form: no class-key to disagree with the
                 // definition's (a mismatch is in the mangling on MSVC).
-                self._cg->sink->spell(at, "friend " + q + ";")
+                self._cg->out()->spell(at, "friend " + q + ";")
                 continue
             }
 
@@ -1051,11 +1051,11 @@ extend InterfaceEmitter {
             self._spell->rename_tparams = r
             var head = self._spell->template_head(r)
             self._spell->rename_tparams = &null
-            self._cg->sink->spell(at, head + "friend " + key + " " + q + ";")
+            self._cg->out()->spell(at, head + "friend " + key + " " + q + ";")
         }
 
         for var i: usize = 0; i < ff.scopes.size(); ++i {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "friend struct " + self._spell->ext_scope_name(ff.scopes[i]) + ";",
             )
@@ -1071,7 +1071,7 @@ extend InterfaceEmitter {
             }
 
             self._spell->rename_tparams = &null
-            self._cg->sink->spell(at, ft)
+            self._cg->out()->spell(at, ft)
         }
 
         for var i: usize = 0; i < ff.ifaces.size(); ++i {
@@ -1082,23 +1082,23 @@ extend InterfaceEmitter {
                 h += ", class " + LowerTargets::friend_tparam(k + 1)
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 h + "> friend struct " + self._spell->witness_name(iface) + ";",
             )
         }
 
         for var i: usize = 0; i < ff.globals.size(); ++i {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "friend " + self._spell->ginit_decl(ff.globals[i]) + ";",
             )
         }
 
         if ff.main != &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
-                "friend " + self._main_decl_text(ff.main, true),
+                "friend " + self._main_decl_text(unwrap!(ff.main), true),
             )
         }
     }
@@ -1230,16 +1230,16 @@ extend InterfaceEmitter {
             return
         }
 
-        var unsafe *pir   = self.ir
-        var        own_ir = EmitIR(self._cg)
+        var *pir?  = self.ir
+        var own_ir = EmitIR(self._cg)
         if pir == &null {
-            pir = unsafe &own_ir
+            pir = &own_ir
         }
 
         for var i: usize = 0; i < bps.size(); ++i {
-            self._cg->sink->spell(bps[i]->range, "static_assert(")
+            self._cg->out()->spell(bps[i]->range, "static_assert(")
             pir->emit(bps[i])
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 bps[i]->range,
                 ", \"requires clause of '" + self._spell->leaf(d) + "' not satisfied\");",
             )
@@ -1360,7 +1360,7 @@ extend InterfaceEmitter {
         }
 
         var acc = self._access(cur_access, VIS_PUB(), false, at)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static constexpr bool " + LowerTargets::dm_trait_member() + "() noexcept { return " + v + "; }",
         )
@@ -1423,30 +1423,30 @@ extend InterfaceEmitter {
         self._wrapped(
             d,
             fn () {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     self._at(d),
                     "class " + self._spell->leaf(d) + ";",
                 )
             },
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(d),
             "template <> inline constexpr bool " + LowerTargets::dm_trait() + "<" + self._spell->qual_name(
                 d,
             ) + "> = true;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if AttrFacts::is_relocatable(d) {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 "template <> inline constexpr bool " + LowerTargets::value_form_trait() + "<" + self._spell->qual_name(
                     d,
                 ) + "> = true;",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
     }
 
@@ -1486,13 +1486,13 @@ extend InterfaceEmitter {
         // A `@relocatable` record keeps the by-value form as a parameter
         // (`::__kairo_vf`), said beside the trait and as early.
         if AttrFacts::is_relocatable(d) && !self._dm_ahead(unwrap!(d)) && (gen || !spec) {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 (if (gen) => (self._spell->record_head(d))
                  else => "template <> ") + "inline constexpr bool " + LowerTargets::value_form_trait() + "<" + x + "> = true;",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
 
         if !gen {
@@ -1528,12 +1528,12 @@ extend InterfaceEmitter {
         }
 
         var head = if (gen) => (self._spell->record_head(d)) else => "template <> "
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(d),
             head + "inline constexpr bool " + dm + "<" + x + "> = " + v + ";",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// A record family's trait needs the preamble's primary in this stream:

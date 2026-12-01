@@ -476,26 +476,8 @@ pub class CxxMoveWalk {
         }
 
         var b = CxxMoveWalk::Body()
-        b.fn_   = def
-        b.depth = depth
-        if idx < 0 {
-            b.this_root = true
-        } else {
-            if (idx as u32) >= def->getNumParams() {
-                return none
-            }
-
-            var unsafe *p = def->getParamDecl(idx as u32)
-            var        t  = p->getType()
-            if Self::ptr_ref(t) {
-                b.ptrs.insert(p) // `T*&`: the reference names the pointer.
-            } else if t->isReferenceType() {
-                b.objs.insert(p)
-            } else if t->isPointerType() {
-                b.ptrs.insert(p)
-            } else {
-                return none
-            }
+        if !Self::root(&b, def, idx, depth) {
+            return none
         }
 
         var unsafe *ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(def)
@@ -525,6 +507,38 @@ pub class CxxMoveWalk {
         }
 
         return none
+    }
+
+    /// Starts `b` on `def`'s body with parameter `idx` (-1: the implicit
+    /// object) as the object; false when that parameter cannot reach one.
+    priv static fn root(@inout b: CxxMoveWalk::Body,
+                        def:      unsafe *const clang::FunctionDecl,
+                        idx:      i32,
+                        depth:    u32) -> bool {
+        b.fn_   = def
+        b.depth = depth
+        if idx < 0 {
+            b.this_root = true
+            return true
+        }
+
+        if (idx as u32) >= def->getNumParams() {
+            return false
+        }
+
+        var unsafe *p = def->getParamDecl(idx as u32)
+        var        t  = p->getType()
+        if Self::ptr_ref(t) {
+            b.ptrs.insert(p) // `T*&`: the reference names the pointer.
+        } else if t->isReferenceType() {
+            b.objs.insert(p)
+        } else if t->isPointerType() {
+            b.ptrs.insert(p)
+        } else {
+            return false
+        }
+
+        return true
     }
 
     priv static fn strip(e_in: unsafe *const clang::Expr) -> unsafe *const clang::Expr {
@@ -672,6 +686,112 @@ pub class CxxMoveWalk {
                 && call->getNumArgs() == 1
                 && call->getType()->isPointerType() {
                 return self.obj(&b, call->getArg(0))
+            }
+
+            // `o.get()`, `first(p)`: what the callee returns points into what
+            // it was given. Read from its body, since most calls that return a
+            // pointer hand back something else (`reserveForParamAndGetAddress`
+            // returns its argument's address, not the vector's).
+            if Self::mutable_ptr(
+                call->getCallReturnType(self.S->getASTContext()),
+            ) {
+                return self.call_returns_into(&b, call)
+            }
+        }
+
+        return false
+    }
+
+    /// `call` returns a pointer into the object: it is given the object as
+    /// its receiver or as a reference or pointer argument, and its body
+    /// returns a pointer into that parameter.
+    priv fn call_returns_into(self,
+                              @inout b: CxxMoveWalk::Body,
+                              call:     unsafe *const clang::CallExpr) -> bool {
+        var unsafe *fd = call->getDirectCallee()
+        if fd == &null || b.depth >= self.max_depth {
+            return false
+        }
+
+        const      depth = b.depth + 1
+        var unsafe *mc   = llvm::dyn_cast<clang::CXXMemberCallExpr>(call)
+        if mc != &null {
+            var unsafe *me = llvm::dyn_cast<clang::MemberExpr>(
+                mc->getCallee()->IgnoreParens(),
+            )
+
+            if me != &null
+                && (if me->isArrow() => self.ptr(&b, me->getBase())
+                    else => self.obj(&b, me->getBase()))
+                && self.returns_into(fd, -1, depth) {
+                return true
+            }
+        }
+
+        var off: u32 = 0
+        if llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(fd) {
+            if call->getNumArgs() > 0
+                && self.obj(&b, call->getArg(0))
+                && self.returns_into(fd, -1, depth) {
+                return true
+            }
+
+            off = 1
+        }
+
+        for var i: u32 = off; i < call->getNumArgs(); ++i {
+            const j: u32 = i - off
+            if j >= fd->getNumParams() {
+                break
+            }
+
+            var pt = fd->getParamDecl(j)->getType()
+            const given = if pt->isReferenceType() && !Self::ptr_ref(pt) => self.obj(
+                              &b,
+                              call->getArg(i),
+                          )
+                          else => (Self::ptr_ref(pt) || pt->isPointerType())
+                              && self.ptr(&b, call->getArg(i))
+            if given && self.returns_into(fd, j as i32, depth) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The body of `fd` returns a pointer into what parameter `idx` (-1: the
+    /// implicit object) refers to. No body to read: no.
+    priv fn returns_into(self,
+                         fd:    unsafe *const clang::FunctionDecl,
+                         idx:   i32,
+                         depth: u32) -> bool {
+        var        failed = false
+        var unsafe *def   = self.body_of(fd, &failed)
+        if def == &null {
+            return false
+        }
+
+        var r = CxxMoveWalk::Body()
+        return Self::root(&r, def, idx, depth) && self.returns(&r, def->getBody())
+    }
+
+    /// Some `return` under `s` yields a pointer into the root of `r`; a
+    /// lambda's returns are its own.
+    priv fn returns(self, @inout r: CxxMoveWalk::Body, s: unsafe *const clang::Stmt) -> bool {
+        if s == &null || llvm::isa<clang::LambdaExpr>(s) {
+            return false
+        }
+
+        var unsafe *rs = llvm::dyn_cast<clang::ReturnStmt>(s)
+        if rs != &null {
+            return rs->getRetValue() != &null && self.ptr(&r, rs->getRetValue())
+        }
+
+        self.aliases(&r, s)
+        for child in s->children() {
+            if self.returns(&r, child) {
+                return true
             }
         }
 
@@ -1074,6 +1194,30 @@ pub class CxxMoveWalk {
         }
     }
 
+    /// A local alias of the object declared by `s`: `T& r = p;`, `T* q = p;`.
+    priv fn aliases(self, @inout b: CxxMoveWalk::Body, s: unsafe *const clang::Stmt) {
+        var unsafe *ds = llvm::dyn_cast<clang::DeclStmt>(s)
+        if ds == &null {
+            return
+        }
+
+        for d in ds->decls() {
+            var unsafe *v = llvm::dyn_cast<clang::VarDecl>(d)
+            if v == &null || v->getInit() == &null {
+                continue
+            }
+
+            var vt = v->getType()
+            if vt->isReferenceType() && self.obj(&b, v->getInit()) {
+                b.objs.insert(v)
+            }
+
+            if vt->isPointerType() && self.ptr(&b, v->getInit()) {
+                b.ptrs.insert(v)
+            }
+        }
+    }
+
     priv fn walk(self, @inout b: CxxMoveWalk::Body, s: unsafe *const clang::Stmt) {
         if s == &null || b.moved.kind == 1 {
             return
@@ -1093,25 +1237,7 @@ pub class CxxMoveWalk {
             }
         }
 
-        var unsafe *ds = llvm::dyn_cast<clang::DeclStmt>(s)
-        if ds != &null {
-            for d in ds->decls() {
-                var unsafe *v = llvm::dyn_cast<clang::VarDecl>(d)
-                if v == &null || v->getInit() == &null {
-                    continue
-                }
-
-                // A local alias of the object: `T& r = p;`, `T* q = p;`.
-                var vt = v->getType()
-                if vt->isReferenceType() && self.obj(&b, v->getInit()) {
-                    b.objs.insert(v)
-                }
-
-                if vt->isPointerType() && self.ptr(&b, v->getInit()) {
-                    b.ptrs.insert(v)
-                }
-            }
-        }
+        self.aliases(&b, s)
 
         var unsafe *l = llvm::dyn_cast<clang::LambdaExpr>(s)
         if l != &null {

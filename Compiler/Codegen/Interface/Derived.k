@@ -74,7 +74,7 @@ extend InterfaceEmitter {
             return
         }
 
-        self._cg->sink->unanchored(true)
+        self._cg->out()->unanchored(true)
         for var i: usize = 0; i < n; ++i {
             var        h    = self._plan->big_strs[i].hash
             var        len  = self._plan->big_strs[i].len
@@ -99,11 +99,11 @@ extend InterfaceEmitter {
             self.estr_seen.push(h)
             var g = LowerTargets::eval_str_hashed_guard(h, len)
             if header {
-                self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
+                self._cg->out()->directive(self._tu_at(), "#ifndef " + g)
             }
 
             if header {
-                self._cg->sink->directive(self._tu_at(), "#define " + g)
+                self._cg->out()->directive(self._tu_at(), "#define " + g)
             }
 
             var s = "inline constexpr unsigned char " + LowerTargets::eval_str_hashed(
@@ -115,14 +115,14 @@ extend InterfaceEmitter {
             }
 
             s += "0};"
-            self._cg->sink->spell(self._tu_at(), s)
-            self._cg->sink->brk()
+            self._cg->out()->spell(self._tu_at(), s)
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
         }
 
-        self._cg->sink->unanchored(false)
+        self._cg->out()->unanchored(false)
     }
 
     /// `inline constexpr ::__kairo_slit_t<len + 1> __kairo_slit_<len>_<hash>
@@ -151,25 +151,25 @@ extend InterfaceEmitter {
         if !typed {
             self.estr_seen.push(LowerTargets::lit_str_type_key())
             if header {
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#ifndef " + LowerTargets::lit_str_type_guard(),
                 )
 
-                self._cg->sink->directive(
+                self._cg->out()->directive(
                     self._tu_at(),
                     "#define " + LowerTargets::lit_str_type_guard(),
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._tu_at(),
                 "template <" + sz + " N> struct " + LowerTargets::lit_str_type() + " { " + sz + " cp; unsigned char " + LowerTargets::lit_str_bytes() + "[N]; };",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
             if header {
-                self._cg->sink->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
             }
         }
 
@@ -182,8 +182,8 @@ extend InterfaceEmitter {
 
         var g = LowerTargets::lit_str_guard(h, len)
         if header {
-            self._cg->sink->directive(self._tu_at(), "#ifndef " + g)
-            self._cg->sink->directive(self._tu_at(), "#define " + g)
+            self._cg->out()->directive(self._tu_at(), "#ifndef " + g)
+            self._cg->out()->directive(self._tu_at(), "#define " + g)
         }
 
         var s = "inline constexpr ::" + LowerTargets::lit_str_type() + "<" + f"{len + 1}" + "> " + LowerTargets::lit_str(
@@ -195,10 +195,10 @@ extend InterfaceEmitter {
         }
 
         s += "0}};"
-        self._cg->sink->spell(self._tu_at(), s)
-        self._cg->sink->brk()
+        self._cg->out()->spell(self._tu_at(), s)
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(self._tu_at(), "#endif")
+            self._cg->out()->directive(self._tu_at(), "#endif")
         }
     }
 
@@ -418,7 +418,7 @@ extend InterfaceEmitter {
                 }
 
                 acc = self._access(acc, self._cxx_vis(m), false, at)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     mat,
                     "bool operator" + syms[j] + "(" + param + ")" + quals + " { return " + call + " " + syms[j] + " 0; }",
                 )
@@ -482,22 +482,22 @@ extend InterfaceEmitter {
         var xreq = self._spell->member_requires(x, d)
         match form {
             case Declarations::AssignForm::Default {
-                self._cg->sink->spell(xat, bare + xreq + " = default;")
+                self._cg->out()->spell(xat, bare + xreq + " = default;")
             } case Declarations::AssignForm::Deleted {
-                self._cg->sink->spell(xat, bare + " = delete;")
+                self._cg->out()->spell(xat, bare + " = delete;")
             } case Declarations::AssignForm::Body {
-                self._cg->sink->spell(xat, named + xreq + self._rebuild(d, unwrap!(x)))
+                self._cg->out()->spell(xat, named + xreq + self._rebuild(d, unwrap!(x)))
             } case Declarations::AssignForm::Constrained {
                 // Exactly one is viable in an instance, as with a generic
                 // ADT's special members; the deleted one leaves an instance
                 // that fails the constraint unassignable by name.
                 var ok = self._rebuild_constraint(d)
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     xat,
                     named + " requires (" + ok + ")" + self._rebuild(d, unwrap!(x)),
                 )
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     xat,
                     bare + " requires (!(" + ok + ")) = delete;",
                 )
@@ -618,23 +618,23 @@ extend InterfaceEmitter {
                 move = " requires (!(" + ok + "))"
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 dat,
                 nm.copy() + "(const " + nm + "&)" + copy + " = default;",
             )
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 dat,
                 nm.copy() + "& operator=(const " + nm + "&)" + copy + " = default;",
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             dat,
             nm.copy() + "(" + nm + "&&)" + move + " = default;",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             dat,
             nm.copy() + "& operator=(" + nm + "&&)" + move + " = default;",
         )
@@ -668,7 +668,7 @@ extend InterfaceEmitter {
     prot fn _copy_var_primary(self, d: *Decl) {
         var vt = self._copy_var(d)
         if vt.size() > 0 {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 "template <class> inline constexpr bool " + vt + " = true;",
             )
@@ -690,7 +690,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(d),
                 "template <> inline constexpr bool " + vt + "<" + self._spell->qual_name(
                     d,
@@ -745,12 +745,12 @@ extend InterfaceEmitter {
         if oe != &null && oe->adt_payload_offset != &null {
             // max(floor, alignof(payloads)): never weaker than the members'
             // own, which an `alignas` may not be.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 fat,
                 "union alignas(" + self._spell->leaf(oe->adt_payload_offset) + ") {",
             )
         } else {
-            self._cg->sink->spell(fat, "union {")
+            self._cg->out()->spell(fat, "union {")
         }
 
         for var i: usize = 0; i < unwrap!(u)->fields.size(); ++i {
@@ -762,7 +762,7 @@ extend InterfaceEmitter {
             var *mps? = self._member_payload(m)
             if mps != &null && mps->adt_pack_param != &null {
                 // One payload per element of the pack (_pack_union).
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     self._at(unsafe (m as *Decl)),
                     "::" + LowerTargets::adt_pack_union() + "<" + self._pack_payload(
                         mps,
@@ -781,10 +781,10 @@ extend InterfaceEmitter {
             )
 
             ms += ";"
-            self._cg->sink->spell(self._at(unsafe (m as *Decl)), ms)
+            self._cg->out()->spell(self._at(unsafe (m as *Decl)), ms)
         }
 
-        self._cg->sink->spell(fat, "};")
+        self._cg->out()->spell(fat, "};")
     }
 
     /// The payload member of a pack-expanded variant (Compiler/Spec/Panic.md#the-result-type):
@@ -809,14 +809,14 @@ extend InterfaceEmitter {
         var tc  = "(__is_trivially_copyable(H) && (__is_trivially_copyable(R) && ...))"
         var td  = "(__is_trivially_destructible(H) && (__is_trivially_destructible(R) && ...))"
         var at  = self._tu_at()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <class... P> union " + pu + " { " + pu + "() noexcept {} void " + ds + "(" + u + ") noexcept {} " + "template <class O> void " + cf + "(" + u + ", O&&) noexcept {} };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         var s = "template <class H, class... R> union " + pu + "<H, R...> { H " + hd + "; " + pu + "<R...> " + rs + "; " + pu + "() noexcept {} " + "template <class F> " + pu + "(" + vt + "<0>, F&& f) noexcept : " + hd + "(static_cast<F&&>(f)()) {} " + "template <" + u + " K, class F> requires (K > 0) " + pu + "(" + vt + "<K>, F&& f) noexcept : " + rs + "(" + vt + "<K - 1>{}, static_cast<F&&>(f)) {} " + pu + "(const " + pu + "&) requires " + tc + " = default; " + pu + "(const " + pu + "&) noexcept requires (!" + tc + ") {} " + pu + "(" + pu + "&&) requires " + tc + " = default; " + pu + "(" + pu + "&&) noexcept requires (!" + tc + ") {} " + pu + "& operator=(const " + pu + "&) requires " + tc + " = default; " + pu + "& operator=(" + pu + "&&) requires " + tc + " = default; " + "~" + pu + "() requires " + td + " = default; " + "~" + pu + "() noexcept requires (!" + td + ") {} " + "template <" + u + " K> auto& " + get + "() noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "template <" + u + " K> const auto& " + get + "() const noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "void " + ds + "(" + u + " k) noexcept { if (k == 0) { " + hd + ".~H(); } else { " + rs + "." + ds + "(k - 1); } } " + "template <class O> void " + cf + "(" + u + " k, O&& o) noexcept { if (k == 0) { new (&" + hd + ") H(static_cast<O&&>(o)." + hd + "); } " + "else { " + rs + "." + cf + "(k - 1, static_cast<O&&>(o)." + rs + "); } } };"
-        self._cg->sink->spell(at, s)
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, s)
+        self._cg->out()->brk()
     }
 }

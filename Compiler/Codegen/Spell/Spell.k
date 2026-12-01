@@ -211,7 +211,7 @@ class NsTops {
 var _NS_TOPS: NsTops = NsTops()
 
 pub class Speller {
-    prot var _cg: unsafe *CodegenContext
+    prot var _cg: *CodegenContext
 
     /// While EmitWitness spells a witness member: the interface whose bare
     /// `Self` (an argument-less record of it) is spelled `self_spelling`:
@@ -270,11 +270,9 @@ pub class Speller {
     /// Never set while emitting.
     pub var kairo_top: bool = false
 
-    fn Speller(self) {
-        self._cg = &null
-    }
+    fn Speller(self) { }
 
-    pub fn Speller(self, cg: unsafe *CodegenContext) {
+    pub fn Speller(self, cg: *CodegenContext) {
         self._cg = cg
     }
 

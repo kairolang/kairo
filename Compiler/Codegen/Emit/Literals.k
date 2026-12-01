@@ -123,7 +123,7 @@ extend EmitIR {
         // read-only object, which InterfaceEmitter defined at global scope
         // ahead of every body (EmitPlan::big_strs collected it).
         if n->lit_header {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::lit_str(
                     LowerTargets::eval_str_hash(p, len),
@@ -139,7 +139,7 @@ extend EmitIR {
             // InterfaceEmitter defined at global scope ahead of every body
             // (EmitPlan::big_strs collected it from this body).
             if len > LowerTargets::eval_str_inline_max() {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     "::" + LowerTargets::eval_str_hashed(
                         LowerTargets::eval_str_hash(p, len),
@@ -160,13 +160,13 @@ extend EmitIR {
             }
 
             t += ">"
-            self._cg->sink->spell(n->range, t)
+            self._cg->out()->spell(n->range, t)
             return
         }
 
         var s     = c_string_literal(p, len)
         var cxx_v = s.copy()
-        self._cg->sink->create_str(n->token, &cxx_v)
+        self._cg->out()->create_str(n->token, &cxx_v)
     }
 
     /// Same rule for a numeric constant: a minted IntData carries no source
@@ -209,7 +209,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 t.range,
                 self._int_text(n->type_, hi, n->get_value_lo(), false),
             )
@@ -250,7 +250,7 @@ extend EmitIR {
         }
 
         if d == &null {
-            self._cg->sink->synth(t, clang::tok::numeric_constant)
+            self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
         }
 
@@ -268,7 +268,7 @@ extend EmitIR {
         // A Kairo suffix (`0xFFu8`).
         var suffixed = d->has_flag(Immediate::IntFlags::HasSuffix) || is_byte
         if suffixed && n->type_ != &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 t.range,
                 self._int_text(n->type_, 0, d->value_lo, false),
             )
@@ -282,11 +282,11 @@ extend EmitIR {
             || d->value_lo >> 63 != 0
             || !self._int_bytes_are_cxx(d) {
             var cxx_v = self._int_text(&null, 0, d->value_lo, false)
-            self._cg->sink->create_int(t.range, &cxx_v)
+            self._cg->out()->create_int(t.range, &cxx_v)
             return
         }
 
-        self._cg->sink->synth(t, clang::tok::numeric_constant)
+        self._cg->out()->synth(t, clang::tok::numeric_constant)
     }
 
     /// Whether a literal's own bytes are a C++ integer literal: no `_`
@@ -442,7 +442,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->sink->spell(t.range, text)
+            self._cg->out()->spell(t.range, text)
             return
         }
 
@@ -470,7 +470,7 @@ extend EmitIR {
         }
 
         if d == &null || !d->body.is_valid() {
-            self._cg->sink->synth(t, clang::tok::numeric_constant)
+            self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
         }
 
@@ -510,7 +510,7 @@ extend EmitIR {
 
         var suffixed = d->has_flag(Immediate::FloatFlags::HasSuffix)
         if !wrapped && !suffixed && !sep && (k == BuiltinKind::F64 || k == BuiltinKind::COUNT) {
-            self._cg->sink->synth(t, clang::tok::numeric_constant)
+            self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
         }
 
@@ -541,13 +541,13 @@ extend EmitIR {
                 digits += "Q"
             } case BuiltinKind::BF16 {
                 digits += "f"
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     t.range,
                     f"static_cast<{self._spell._type(n->type_)}>(",
                 )
 
-                self._cg->sink->create_int(t.range, &digits)
-                self._cg->sink->spell(t.range, ")")
+                self._cg->out()->create_int(t.range, &digits)
+                self._cg->out()->spell(t.range, ")")
                 return
             } case BuiltinKind::F256 {
                 self._wide_float_lit(t.range, n->type_, &digits)
@@ -564,7 +564,7 @@ extend EmitIR {
             } default { }
         }
 
-        self._cg->sink->create_int(t.range, &digits)
+        self._cg->out()->create_int(t.range, &digits)
     }
 
     /// An f256 / f512 literal: no C++ literal has the precision, so the
@@ -574,7 +574,7 @@ extend EmitIR {
     priv fn _wide_float_lit(self, at: SourceRange, ty: unsafe *Type, digits: *string) {
         var text = self._spell._type(ty) + "::lit_(\"" + *digits + "\", "
         text += f"{digits->size()})"
-        self._cg->sink->spell(at, text)
+        self._cg->out()->spell(at, text)
     }
 
     /// An f8e4m3 / f8e5m2 literal: its class's `from_bits(b)`, the
@@ -598,7 +598,7 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->spell(at, self._spell._type(ty) + f"::from_bits({b})")
+        self._cg->out()->spell(at, self._spell._type(ty) + f"::from_bits({b})")
     }
 
     /// A braced-init-list of array type. `bare` is the declarator form:
@@ -628,13 +628,13 @@ extend EmitIR {
         var unsafe *elem = at->element
 
         if bare {
-            self._cg->sink->spell(n->range, "{")
+            self._cg->out()->spell(n->range, "{")
         } else {
             var ext = if (at->extent_param != &null) => (self._spell._type(
                           at->extent_param,
                       ))
                       else => f"{at->size_bits}"
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::array_alias() + "<" + self._spell._type(
                     elem,
@@ -644,7 +644,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < n->elements.size(); ++i {
             if i > 0 {
-                self._cg->sink->spell(n->range, ",")
+                self._cg->out()->spell(n->range, ",")
             }
 
             var *el = n->elements[i]
@@ -655,7 +655,7 @@ extend EmitIR {
             }
         }
 
-        self._cg->sink->spell(n->range, "}")
+        self._cg->out()->spell(n->range, "}")
     }
 
     /// `T{ .a = x, .b = y }` in declaration order. Designated init needs an
@@ -683,7 +683,7 @@ extend EmitIR {
         // `T::Node { }`: ControlTyping admits it with no fields only, through
         // a constructor bound; C++ value-initializes the witness's member type.
         if c->kind == TypeKind::AssocType {
-            self._cg->sink->spell(e->range, self._spell._type(e->type_) + "{}")
+            self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{}")
             return
         }
 
@@ -700,7 +700,7 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->spell(e->range, self._spell._type(e->type_) + "{")
+        self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{")
         // Declaration order: C++ designated initializers may not reorder.
         var lfields = decl_fields(layout)
         var first   = true
@@ -718,11 +718,11 @@ extend EmitIR {
                 }
 
                 if !first {
-                    self._cg->sink->spell(f->range, ",")
+                    self._cg->out()->spell(f->range, ",")
                 }
 
                 first = false
-                self._cg->sink->spell(f->range, "." + fname + " =")
+                self._cg->out()->spell(f->range, "." + fname + " =")
                 // An array member takes bare braces, as a declarator does
                 // (_var_decl): C++ cannot initialize one from the
                 // `__kairo_array<T, N>{...}` prvalue _value would spell.
@@ -740,7 +740,7 @@ extend EmitIR {
             }
         }
 
-        self._cg->sink->spell(e->range, "}")
+        self._cg->out()->spell(e->range, "}")
     }
 
     /// An ADT variant built in place: the enum's tagged constructor,
@@ -779,7 +779,7 @@ extend EmitIR {
         var t  = self._spell._type(n->type_)
         var tag = "::" + LowerTargets::adt_variant_tag() + "<" + f"{n->variant}" + ">{}"
         if v->payload.size() == 0 {
-            self._cg->sink->spell(n->range, t + "(" + tag + ")")
+            self._cg->out()->spell(n->range, t + "(" + tag + ")")
             return
         }
 
@@ -787,9 +787,9 @@ extend EmitIR {
         // to right even when it calls a constructor, so the payload's order
         // is the lambda form's (SequenceLowering's contract).
         if v->adt_ctor == AdtCtorForm::Fields || v->adt_ctor == AdtCtorForm::Both && n->field_ctor {
-            self._cg->sink->spell(n->range, t + "{" + tag)
+            self._cg->out()->spell(n->range, t + "{" + tag)
             for var i: usize = 0; i < n->fields.size(); ++i {
-                self._cg->sink->spell(n->range, ",")
+                self._cg->out()->spell(n->range, ",")
                 // One field of a builtin type that names no parameter: the
                 // generic ADT's lambda form `(tag, F&&)` is the better match
                 // for an argument C++ sees at another type (the literal `7`
@@ -808,7 +808,7 @@ extend EmitIR {
                 }
             }
 
-            self._cg->sink->spell(n->range, "}")
+            self._cg->out()->spell(n->range, "}")
             return
         }
 
@@ -851,14 +851,14 @@ extend EmitIR {
         // noexcept unless -funwind, as the constructor it is passed to is
         // (InterfaceEmitter::_adt_noexcept): the lambda is a Kairo frame.
         var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             n->range,
             t + "(" + tag + ", [&]()" + nx + " -> " + pt + " { return {",
         )
 
         for var i: usize = 0; i < n->fields.size(); ++i {
             if i > 0 {
-                self._cg->sink->spell(n->range, ",")
+                self._cg->out()->spell(n->range, ",")
             }
 
             var *fd = v->payload[i]
@@ -880,7 +880,7 @@ extend EmitIR {
             }
         }
 
-        self._cg->sink->spell(n->range, "}; })")
+        self._cg->out()->spell(n->range, "}; })")
     }
 
     /// The declaration whose members an instance's C++ has: the partial

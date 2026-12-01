@@ -2087,7 +2087,11 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return
         }
 
-        var rows = decision_rows(self.sc, unsafe (d as unsafe *DecisionTree))
+        var rows = decision_rows(
+            self.sc,
+            unsafe ((d as unsafe *DecisionTree) as *DecisionTree),
+        )
+
         for var i: usize = 0; i < rows.size(); ++i {
             self._p.paint(Color::Tree, "      ")
             self._p.paint(Color::Dim, rows[i])

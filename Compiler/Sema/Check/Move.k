@@ -178,6 +178,7 @@ import AST::DeclFacts::{
     decl_name,
     fn_keeps_value_params,
     param_is_plain_value,
+    peel_ref,
     place_has_const_root,
     type_may_be_destructive,
     value_param_rule,
@@ -205,6 +206,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     RecordType,
     canon_has_const,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -4732,7 +4734,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 hand_p.push(unwrap!(p))
             }
 
-            self._pass(e, p, mode)
+            self._pass(e, p, mode, f)
             self._pass_call = saved_pc
             self._pass_fn   = saved_pf
             if p != &null {
@@ -5161,7 +5163,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// MOVE argument binds as an xvalue (CallTyping::arg_info). A C++
     /// `const T&` / `T&` borrows. A COPY argument is copied, or against a
     /// forwarding reference deduces `T&`; _transfer passes over it.
-    priv fn _pass(self, e: *Expr, p: *ParamDecl?, mode: ParamMode) {
+    priv fn _pass(self, e: *Expr, p: *ParamDecl?, mode: ParamMode, callee: *FunctionDecl? = null) {
         if mode == ParamMode::Move {
             self._move_arg(e)
             return
@@ -5183,6 +5185,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if p != &null && self._lref_param(p) {
+            self._mark_addr(e)
+            return
+        }
+
+        // An lvalue at a forwarding reference `S&&` deduces `S = U&`
+        // ([temp.deduct.call]/3) and binds as a `U&`. Read as a borrow only
+        // when the callee hands that same parameter back by reference
+        // (`_Stream&& operator<<(_Stream&&, const T&)`, so `out << s` leaves
+        // `out` usable); any other forwarding callee (`std::move`) moves.
+        if e->value_category == Expr::ValueCategory::LValue && self._returns_forwarded(callee, p) {
             self._mark_addr(e)
             return
         }
@@ -5454,7 +5466,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         ops.push(rhs)
         for var i: usize = 0; i < ops.size() && i < view.size(); ++i {
             if ops[i] != &null {
-                self._pass(ops[i], view[i], view[i]->mode)
+                self._pass(ops[i], view[i], view[i]->mode, f)
             }
         }
 
@@ -5506,6 +5518,28 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var unsafe *t = if (p->type_->canonical != &null) => (p->type_->canonical) else => p->type_
         return isa<CXXRValueRefType>(canon_unqual(t))
+    }
+
+    /// `p` is a C++ forwarding reference (`S&&` on an unqualified template
+    /// parameter `S`) and `f` returns `S&` or `S&&`: the argument comes back.
+    priv fn _returns_forwarded(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
+        if f == &null || p == &null || f->return_type == &null || !self._rref_param(p) {
+            return false
+        }
+
+        var unsafe *s  = peel_ref(canon_unqual(self._canon(p->type_)))
+        var unsafe *rt = canon_unqual(self._canon(f->return_type))
+        var unsafe *r  = peel_ref(rt)
+        if r == rt
+            || canon_quals(s) != 0
+            || !isa<GenericParamType>(canon_unqual(s))
+            || !isa<GenericParamType>(canon_unqual(r)) {
+            return false
+        }
+
+        var unsafe *a = cast<GenericParamType>(canon_unqual(s))
+        var unsafe *b = cast<GenericParamType>(canon_unqual(r))
+        return a == b || a->owner == b->owner && a->param_index == b->param_index
     }
 
     /// `obj.m(...)` / `p->m(...)` bind the receiver; `Type::m(obj, ...)` does not.

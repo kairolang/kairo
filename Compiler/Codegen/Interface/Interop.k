@@ -103,7 +103,7 @@ extend InterfaceEmitter {
             var tag  = vt.copy() + f"<{i}>" + "{}"
             var head = "template <class " + mk + " = void> static " + nm + " " + names[i] + "("
             if v->adt_member == &null {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     v->name.range,
                     head + ")" + nx + " { return " + nm + "(" + tag + "); }",
                 )
@@ -154,7 +154,7 @@ extend InterfaceEmitter {
                 body = nm.copy() + "(" + tag + ", [&]()" + nx + " -> " + p + " { return { " + vals + " }; })"
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 v->name.range,
                 head + ps + ")" + nx + " { return " + body + "; }",
             )
@@ -267,7 +267,7 @@ extend InterfaceEmitter {
         }
 
         for var i: usize = 0; i < forms.size(); ++i {
-            self._cg->sink->spell(at, forms[i])
+            self._cg->out()->spell(at, forms[i])
         }
     }
 
@@ -283,58 +283,58 @@ extend InterfaceEmitter {
         var at = self._tu_at()
         var z  = LowerTargets::cxx_size_t()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::cxx_alloc_guard(),
             )
         }
 
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::cxx_alloc_guard(),
             )
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "namespace " + cxx_std_name() + " { enum class " + LowerTargets::cxx_align_val_t() + " : " + z + "; struct " + LowerTargets::cxx_nothrow_t() + "; }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "extern \"C\" unsigned char* " + LowerTargets::global_alloc_symbol(
                 GlobalAllocFn::Alloc,
             ) + "(" + z + " size, " + z + " align) noexcept;",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "extern \"C\" void " + LowerTargets::global_alloc_symbol(
                 GlobalAllocFn::Free,
             ) + "(unsigned char* ptr, " + z + " size, " + z + " align) noexcept;",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash_exit() + "(const unsigned char* msg, " + z + " len, int code) noexcept;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         // The default OOM hook's message and status (alloc_raw.k default_oom).
         // The message has no byte a C string literal must escape.
         var oom = LowerTargets::oom_message()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "inline void* " + LowerTargets::cxx_alloc_got() + "(unsigned char* p, bool nothrow) noexcept { " + "if (" + LowerTargets::clang_expect() + "(p == nullptr, 0) && !nothrow) ::" + LowerTargets::rt_crash_exit() + "(reinterpret_cast<const unsigned char*>(\"" + oom + "\"), " + f"{oom.size()}" + ", " + f"{ABORT_EXIT_CODE}" + "); " + "return p; }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 
@@ -351,12 +351,12 @@ extend InterfaceEmitter {
         var at = self._tu_at()
         var z  = LowerTargets::cxx_size_t()
         if header {
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#ifndef " + LowerTargets::index_check_guard(),
             )
 
-            self._cg->sink->directive(
+            self._cg->out()->directive(
                 at,
                 "#define " + LowerTargets::index_check_guard(),
             )
@@ -364,12 +364,12 @@ extend InterfaceEmitter {
 
         // crash.h declares the same function; this matches it, noexcept
         // included, so either may come first.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash() + "(const unsigned char* msg, " + z + " len) noexcept;",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         var lead = "for (const char* p = \"index \"; *p; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
         var mid = "for (const char* p = \" is out of bounds for length \"; *p; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
         // Digits by subtracting powers of ten, with no division: a target
@@ -382,20 +382,20 @@ extend InterfaceEmitter {
             fail_body = "(void)i; (void)neg; (void)n; __builtin_trap();"
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "[[gnu::cold, gnu::noinline]] __attribute__((noreturn)) inline void " + LowerTargets::index_fail() + "(" + z + " i, bool neg, " + z + " n) noexcept { " + fail_body + " }",
         )
 
-        self._cg->sink->brk()
-        self._cg->sink->spell(
+        self._cg->out()->brk()
+        self._cg->out()->spell(
             at,
             "template <class I> [[gnu::always_inline]] constexpr I " + LowerTargets::index_check() + "(I i, " + z + " n) noexcept { " + "if constexpr (__is_signed(I)) { if (__builtin_expect(i < 0 || static_cast<__make_unsigned(I)>(i) >= n, 0)) { ::" + LowerTargets::index_fail() + "(static_cast<" + z + ">(i), i < 0, n); } } " + "else { if (__builtin_expect(i >= n, 0)) { ::" + LowerTargets::index_fail() + "(static_cast<" + z + ">(i), false, n); } } " + "return i; }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
         if header {
-            self._cg->sink->directive(at, "#endif")
+            self._cg->out()->directive(at, "#endif")
         }
     }
 

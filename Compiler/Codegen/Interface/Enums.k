@@ -162,7 +162,7 @@ extend InterfaceEmitter {
         s += " : "
         s += self._enum_underlying(en)
         s += " {"
-        self._cg->sink->spell(at, s)
+        self._cg->out()->spell(at, s)
         // With no discriminant anywhere every value is its position, which
         // is C++'s own numbering, so the names go out bare. That is also the
         // only form an enum the compiler mints can take: it is built after
@@ -203,11 +203,11 @@ extend InterfaceEmitter {
             }
 
             vs += ","
-            self._cg->sink->spell(v->name.range, vs)
+            self._cg->out()->spell(v->name.range, vs)
         }
 
-        self._cg->sink->spell(at, "};")
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, "};")
+        self._cg->out()->brk()
     }
 
     /// An ADT enum: the record EnumLayoutLowering built for it, written
@@ -227,7 +227,7 @@ extend InterfaceEmitter {
             return
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             self._spell->template_head(d) + "struct " + nm + " {",
         )
@@ -257,7 +257,7 @@ extend InterfaceEmitter {
             var *pps? = dyn_cast<Declarations::StructDecl>(nd)
             var *pk?  = if (pps != &null) => (pps->adt_pack_param) else => &null
             if pk != &null {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     self._at(nd),
                     "template <class " + LowerTargets::adt_pack_elem() + ">",
                 )
@@ -305,7 +305,7 @@ extend InterfaceEmitter {
             if f->storage == Declarations::StorageClass::Eval {
                 if f == en->adt_payload_offset {
                     var u = builtin_info(BuiltinKind::U32)->cxx.copy()
-                    self._cg->sink->spell(
+                    self._cg->out()->spell(
                         f->name.range,
                         "static constexpr " + u + " " + fnm + " = " + self._payload_offset_init(
                             en,
@@ -316,7 +316,7 @@ extend InterfaceEmitter {
                     continue
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     f->name.range,
                     "static constexpr bool " + fnm + " = " + self._adt_flag(
                         lay,
@@ -328,7 +328,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 f->name.range,
                 self._spell->decl(f->type_, fnm, &null, d) + ";",
             )
@@ -349,7 +349,7 @@ extend InterfaceEmitter {
             }
 
             cur_access = self._access(cur_access, self._cxx_vis(m), false, at)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 self._at(unsafe (m as *Decl)),
                 self._adt_member(en, m, nm, generic),
             )
@@ -374,25 +374,25 @@ extend InterfaceEmitter {
             tget = tmn + "." + LowerTargets::adt_tag_field()
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static constexpr " + w + " " + LowerTargets::niche_count() + " = " + f"{adt_tag_niche_count(en)}" + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             nm.copy() + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept : " + tset + " {}",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return static_cast<" + w + ">(v." + tget + ") == " + nv + " + i; }",
         )
 
         self._friends(d)
 
-        self._cg->sink->spell(at, "};")
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, "};")
+        self._cg->out()->brk()
 
         // The niche-filled form of a generic ADT, as a partial specialization
         // constrained on exactly what EnumLayoutQuery::niche_verdict asks:
@@ -461,7 +461,7 @@ extend InterfaceEmitter {
         var w    = builtin_info(BuiltinKind::U64)->cxx.copy()
         var dl   = adt_niche_dataless(en)
         var tt   = LowerTargets::adt_tag_type()
-        self._cg->sink->spell(at, head)
+        self._cg->out()->spell(at, head)
 
         var *dc = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
@@ -477,7 +477,7 @@ extend InterfaceEmitter {
             self._type_def(unwrap!(Speller::rep(nd)))
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             self._spell->leaf(self._payload_struct_of(pv)) + " " + mem + ";",
         )
@@ -490,7 +490,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 f->name.range,
                 "static constexpr bool " + self._spell->leaf(
                     unsafe (f as *Decl),
@@ -507,7 +507,7 @@ extend InterfaceEmitter {
 
             var mat = self._at(unsafe (m as *Decl))
             if Declarations::adt_role_is_nullable(m->adt_role) {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     mat,
                     self._niche_nullable_member(en, m, nm, nt, mem, fnm, ft),
                 )
@@ -521,7 +521,7 @@ extend InterfaceEmitter {
                     if m->adt_variant == p {
                         // The field constructor every concrete site calls,
                         // and the lambda one a generic body's site calls.
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             "constexpr " + nm + "(" + vt + ", " + self._spell->decl(
                                 fld->type_,
@@ -531,47 +531,47 @@ extend InterfaceEmitter {
                             ) + ")" + nx + " : " + mem + "{" + fnm + "} {}",
                         )
 
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             "template <class F> constexpr " + nm + "(" + vt + ", F&& f)" + nx + " : " + mem + "(static_cast<F&&>(f)()) {}",
                         )
                     } else {
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             "constexpr " + nm + "(" + vt + ")" + nx + " : " + mem + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{adt_niche_pattern_of(en, m->adt_variant)}" + ")} {}",
                         )
                     }
                 } case Declarations::AdtRole::CopyCtor {
                     if m->adt_form == Declarations::AdtForm::Trivial {
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             nm.copy() + "(const " + nm + "&) = default;",
                         )
                     }
                 } case Declarations::AdtRole::MoveCtor {
                     if m->adt_form == Declarations::AdtForm::Trivial {
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             nm.copy() + "(" + nm + "&&) = default;",
                         )
                     }
                 } case Declarations::AdtRole::CopyAssign {
                     if m->adt_form == Declarations::AdtForm::Trivial {
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             nm.copy() + "& operator=(const " + nm + "&) = default;",
                         )
                     }
                 } case Declarations::AdtRole::MoveAssign {
                     if m->adt_form == Declarations::AdtForm::Trivial {
-                        self._cg->sink->spell(
+                        self._cg->out()->spell(
                             mat,
                             nm.copy() + "& operator=(" + nm + "&&) = default;",
                         )
                     }
                 } case Declarations::AdtRole::Dtor {
                     if m->adt_form == Declarations::AdtForm::Trivial {
-                        self._cg->sink->spell(mat, "~" + nm + "() = default;")
+                        self._cg->out()->spell(mat, "~" + nm + "() = default;")
                     }
                 } case Declarations::AdtRole::Which {
                     var s = "constexpr " + tt + " " + LowerTargets::adt_which() + "() const" + nx + " { return "
@@ -586,7 +586,7 @@ extend InterfaceEmitter {
                         ) + " : "
                     }
 
-                    self._cg->sink->spell(
+                    self._cg->out()->spell(
                         mat,
                         s + tt + "::" + self._tag_leaf(en, pv) + "; }",
                     )
@@ -607,33 +607,33 @@ extend InterfaceEmitter {
         )
 
         self._cxx_alloc_ops(d, nm, at)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static constexpr " + w + " " + LowerTargets::niche_count() + " = " + nt + LowerTargets::niche_trait_count() + " - " + f"{dl}" + ";",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "constexpr " + nm + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept : " + mem + "{" + nt + LowerTargets::niche_trait_pattern() + "(" + f"{dl}" + " + i)} {}",
         )
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "static constexpr bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + nt + LowerTargets::niche_trait_test() + "(v." + mem + "." + fnm + ", " + f"{dl}" + " + i); }",
         )
 
         self._friends(d)
-        self._cg->sink->spell(at, "};")
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, "};")
+        self._cg->out()->brk()
         if !spec {
             // Pinned: no tag means the record is its payload struct.
             var ps = self._spell->leaf(self._payload_struct_of(pv))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "static_assert(sizeof(" + nm + ") == sizeof(" + nm + "::" + ps + ") && __is_standard_layout(" + nm + "));",
             )
 
-            self._cg->sink->brk()
+            self._cg->out()->brk()
         }
     }
 
@@ -720,12 +720,12 @@ extend InterfaceEmitter {
         var e  = self._spell->qual_name(en)
         var w  = builtin_info(BuiltinKind::U64)->cxx.copy()
         var nv = f"{en->variants.size()}"
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             "template <> struct " + LowerTargets::niche_trait() + "<" + e + "> { static constexpr " + w + " " + LowerTargets::niche_trait_count() + " = " + f"{enum_niche_count(en)}" + "; static constexpr " + e + " " + LowerTargets::niche_trait_pattern() + "(" + w + " i) noexcept { return static_cast<" + e + ">(" + nv + " + i); } static constexpr bool " + LowerTargets::niche_trait_test() + "(const " + e + "& v, " + w + " i) noexcept { return v == static_cast<" + e + ">(" + nv + " + i); } };",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// A flag's initializer: its type trait over every payload struct,

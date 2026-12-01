@@ -1353,7 +1353,7 @@ pub class TypeExport {
         }
 
         var cg = CodegenContext(tu->ctx, &null, self.psym, self.instances)
-        var sp = Speller(unsafe &cg)
+        var sp = Speller(&cg)
         if sp.owner_types(d).size() > 0 {
             return false
         }
@@ -1936,7 +1936,7 @@ pub class TypeExport {
             }
 
             var cg = CodegenContext(tu->ctx, &null, self.psym, self.instances)
-            *leaf = Speller(unsafe &cg).leaf(d)
+            *leaf = Speller(&cg).leaf(d)
             return unsafe (ord as unsafe *clang::DeclContext)
         }
 
@@ -2299,7 +2299,7 @@ pub class TypeExport {
         var params: llvm::SmallVector<unsafe *clang::NamedDecl, 8>
         var *tu_ctx = unwrap!(Speller::tu_of(prim))->ctx
         var cg      = CodegenContext(tu_ctx, &null, self.psym, self.instances)
-        var sp      = Speller(unsafe &cg)
+        var sp      = Speller(&cg)
         for var i: usize = 0; i < gps.size(); ++i {
             // A parameter named in a macro body is a TkMacroExpand token,
             // whose imm is not an index into the declaring file's table:

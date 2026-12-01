@@ -81,7 +81,7 @@ extend EmitPlan {
                 PlanTier::FwdDecls,
             )
 
-            e.scope = unsafe &self._scopes[i]
+            e.scope = &self._scopes[i]
             t0.push(e)
         }
 
@@ -98,7 +98,7 @@ extend EmitPlan {
                 PlanTier::FwdDecls,
             )
 
-            e.witness = unsafe &self._witnesses[i]
+            e.witness = &self._witnesses[i]
             e.own     = true // written wherever it is needed; one text everywhere (§7b.6).
             t0.push(e)
         }
@@ -134,7 +134,7 @@ extend EmitPlan {
                 PlanTier::FwdDecls,
             )
 
-            e.witness    = unsafe &self._witnesses[i]
+            e.witness    = &self._witnesses[i]
             e.is_concept = true
             e.own        = true
             cs.push(e)
@@ -164,7 +164,7 @@ extend EmitPlan {
                 PlanTier::FwdDecls,
             )
 
-            e.witness = unsafe &self._witnesses[i]
+            e.witness = &self._witnesses[i]
             e.own     = true
             self.entries.push(e)
         }
@@ -198,7 +198,7 @@ extend EmitPlan {
                 PlanTier::Definitions,
             )
 
-            e.scope = unsafe &self._scopes[i]
+            e.scope = &self._scopes[i]
             t1.push(e)
         }
 
@@ -209,7 +209,7 @@ extend EmitPlan {
                 PlanTier::Definitions,
             )
 
-            e.witness = unsafe &self._witnesses[i]
+            e.witness = &self._witnesses[i]
             e.own     = true
             t1.push(e)
         }
@@ -487,7 +487,7 @@ extend EmitPlan {
                     continue
                 }
 
-                if self._entry_needs(unsafe &(v)[i], unsafe &(v)[j]) {
+                if self._entry_needs(&(v)[i], &(v)[j]) {
                     needs[i * n + j] = (1)
                     c += 1
                 }
@@ -542,7 +542,7 @@ extend EmitPlan {
 
     /// True when entry `who` must follow entry `dep`. A scope follows its
     /// deps; nothing waits on a scope (a friend line needs only tier 0).
-    priv fn _entry_needs(self, who: unsafe *PlanEntry, dep: unsafe *PlanEntry) -> bool {
+    priv fn _entry_needs(self, who: *PlanEntry, dep: *PlanEntry) -> bool {
         if who->eval_item != &null || dep->eval_item != &null {
             if who->witness != &null
                 || who->scope != &null
@@ -555,19 +555,19 @@ extend EmitPlan {
         }
 
         if who->witness != &null {
-            var unsafe *w = who->witness
+            var *w? = who->witness
             if dep->witness != &null {
                 // A std::hash adapter's operator calls its row's specialization.
-                if w->std_hash && !dep->witness->std_hash && dep->witness->row == w->row {
+                if unwrap!(w)->std_hash && !unwrap!(dep->witness)->std_hash && unwrap!(dep->witness)->row == unwrap!(w)->row {
                     return true
                 }
 
-                if dep->witness->row != &null {
-                    return self._row_needs_row(w, dep->witness)
+                if unwrap!(dep->witness)->row != &null {
+                    return self._row_needs_row(unwrap!(w), unwrap!(dep->witness))
                 }
 
-                for var i: usize = 0; i < w->after.size(); ++i {
-                    if w->after[i] == dep->witness->iface {
+                for var i: usize = 0; i < unwrap!(w)->after.size(); ++i {
+                    if unwrap!(w)->after[i] == unwrap!(dep->witness)->iface {
                         return true
                     }
                 }
@@ -576,8 +576,8 @@ extend EmitPlan {
             }
 
             if dep->scope != &null {
-                for var i: usize = 0; i < w->scopes.size(); ++i {
-                    var unsafe *sp = unsafe &self._scopes[w->scopes[i]]
+                for var i: usize = 0; i < unwrap!(w)->scopes.size(); ++i {
+                    var *sp = &self._scopes[unwrap!(w)->scopes[i]]
                     if sp == dep->scope {
                         return true
                     }
@@ -586,8 +586,8 @@ extend EmitPlan {
                 return false
             }
 
-            for var i: usize = 0; i < w->deps.size(); ++i {
-                if w->deps[i] == dep->decl {
+            for var i: usize = 0; i < unwrap!(w)->deps.size(); ++i {
+                if unwrap!(w)->deps[i] == dep->decl {
                     return true
                 }
             }
@@ -604,8 +604,8 @@ extend EmitPlan {
         }
 
         if who->scope != &null {
-            for var i: usize = 0; i < who->scope->deps.size(); ++i {
-                if who->scope->deps[i] == dep->decl {
+            for var i: usize = 0; i < unwrap!(who->scope)->deps.size(); ++i {
+                if unwrap!(who->scope)->deps[i] == dep->decl {
                     return true
                 }
             }
@@ -633,7 +633,7 @@ extend EmitPlan {
     /// a type among the conformer's arguments, or a partial one over such a
     /// type's template. A generic row waits on no row and an argument is a
     /// smaller type than the record naming it, so the edges close no cycle.
-    priv fn _row_needs_row(self, who: unsafe *WitnessPiece, dep: unsafe *WitnessPiece) -> bool {
+    priv fn _row_needs_row(self, who: *WitnessPiece, dep: *WitnessPiece) -> bool {
         if who->row == &null || who->std_hash || dep->std_hash {
             return false
         }
@@ -854,20 +854,20 @@ extend EmitPlan {
             case DeclKind::ClassDecl {
                 var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 probe.bases(&n->derives_list)
-                probe.fields(unsafe &n->fields)
+                probe.fields(&n->fields)
                 probe.defaults(&n->methods)
             } case DeclKind::StructDecl {
                 var *sn = cast<Declarations::StructDecl>(unwrap!(rec))
-                probe.fields(unsafe &sn->fields)
+                probe.fields(&sn->fields)
                 probe.defaults(&sn->methods)
             } case DeclKind::UnionDecl {
-                probe.fields(unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields)
+                probe.fields(&cast<Declarations::UnionDecl>(unwrap!(rec))->fields)
             } case DeclKind::EnumDecl {
                 var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *vr = *n->variants.get(i)
                     if vr != &null {
-                        probe.fields(unsafe &vr->payload)
+                        probe.fields(&vr->payload)
                     }
                 }
             } default { }

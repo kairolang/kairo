@@ -38,7 +38,7 @@ pub class TokenStreamPrinter {
     /// # Shared: one token's spelling
 
     /// The text clang will see for token `i`.
-    static fn spelling(sink: unsafe *TokenSink, i: usize) -> string {
+    static fn spelling(sink: *TokenSink, i: usize) -> string {
         var unsafe *t = sink->get_token(i)
         // Only a literal's arena bytes are its spelling. A name, keyword or
         // punctuator went to the arena for a location alone (TokenSink::
@@ -116,7 +116,7 @@ pub class TokenStreamPrinter {
             || k == clang::tok::arrow
     }
 
-    priv static fn _is_word(sink: unsafe *TokenSink, i: usize) -> bool {
+    priv static fn _is_word(sink: *TokenSink, i: usize) -> bool {
         var unsafe *t = sink->get_token(i)
         // A divergent literal or name is a word; a punctuator moved to the
         // arena for its location (TokenSink::_claim) is still punctuation,
@@ -133,7 +133,7 @@ pub class TokenStreamPrinter {
     /// The token stream as C++ text. Statements and declarations break
     /// after `;`, blocks indent, `};` stays on one line. Not a formatter:
     /// good enough to read, never fed back to a compiler.
-    static fn print(sink: unsafe *TokenSink, const path: string) {
+    static fn print(sink: *TokenSink, const path: string) {
         io::println(f"// ============== CODEGEN C++: {path} ==============")
 
         var out                 = ""
@@ -244,7 +244,7 @@ pub class TokenStreamPrinter {
     ///   0006  numeric_constant  DIVERGENT  [0:30, 3)  "42"
     ///
     /// Columns: index, clang kind, family, Kairo span [fid:off, len), text.
-    static fn print_tokens(sink: unsafe *TokenSink, const path: string) {
+    static fn print_tokens(sink: *TokenSink, const path: string) {
         io::println(
             f"============== CODEGEN TOKEN STREAM: {path} ==============",
         )
@@ -267,7 +267,7 @@ pub class TokenStreamPrinter {
             var klen: u32 = (t->getLength())
             if sink->is_divergent(i) {
                 for var p: usize = 0; p < sink->pending_count(); ++p {
-                    var unsafe *pt = sink->get_pending(p)
+                    var *pt = sink->get_pending(p)
                     if pt->tok_index != i {
                         continue
                     }

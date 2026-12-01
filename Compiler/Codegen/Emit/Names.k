@@ -120,7 +120,7 @@ extend EmitIR {
         // field (named bare) only in S_pre, where the object does not exist.
         var si = self._slot_of(d, self._ci_pre)
         if si != usize::MAX {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 LowerTargets::ctor_slot_arg() + "." + self._slot_name(
                     si,
@@ -143,9 +143,9 @@ extend EmitIR {
                 return
             }
 
-            self._cg->sink->spell(n->range, "(*")
+            self._cg->out()->spell(n->range, "(*")
             self._self_ptr(n)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -156,7 +156,7 @@ extend EmitIR {
                 obj = "static_cast<decltype(" + obj + ")&&>(" + obj + ")"
             }
 
-            self._cg->sink->spell(n->range, obj)
+            self._cg->out()->spell(n->range, obj)
             return
         }
 
@@ -175,7 +175,7 @@ extend EmitIR {
         // reads are rewritten by ScriptLowering into a checked place, whose
         // inner name is the value and must stay so.
         if n->capture_ptr {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "(&" + self._spell.qual_name(d) + ")",
             )
@@ -191,20 +191,18 @@ extend EmitIR {
         // written ones (`<ext args..., member args...>`), so it is left out.
         var wa = ""
         if !self._is_extension_member(d) {
-            var unsafe *gl = unsafe &n->generic_args
+            var *gl = &n->generic_args
             wa = self._written_args_str(d, gl)
         }
 
-        self._cg->sink->spell(n->range, self._spell.qual_name(d) + wa)
+        self._cg->out()->spell(n->range, self._spell.qual_name(d) + wa)
     }
 
     /// `<A, B>` from the generic arguments `gl` a reference to `d` was
     /// written with, or "" when `d` is no generic function or none were
     /// written. For a reference with no instance only: one with an instance
     /// is spelled from it (every argument, the deduced ones too).
-    prot fn _written_args_str(self,
-                              d:  *Decl?,
-                              gl: unsafe *FrozenList<ChainType::GenericArg>) -> string {
+    prot fn _written_args_str(self, d: *Decl?, gl: *FrozenList<ChainType::GenericArg>?) -> string {
         var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null || f->generic_params.size() == 0 || gl == &null || gl->size() == 0 {
             return ""
@@ -277,7 +275,7 @@ extend EmitIR {
     /// `self` as C++ has it: `this` in a method, the receiver parameter in an
     /// extension member. Always the pointer.
     priv fn _self_ptr(self, n: *NamedIdentExpr) {
-        self._cg->sink->spell(n->range, (if (self._cur_ext != &null) => (LowerTargets::ext_receiver_name()) else => "this"))
+        self._cg->out()->spell(n->range, (if (self._cur_ext != &null) => (LowerTargets::ext_receiver_name()) else => "this"))
     }
 
     /// `::` steps collapse to the qualified name of the last scope-resolved
@@ -312,7 +310,7 @@ extend EmitIR {
             // MemberTyping left to each instance of a C++ class template over
             // a Kairo parameter. Spelled through the instance as written, and
             // clang looks it up per instantiation.
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->steps.get(k)->range,
                 self._spell._type(self._foreign_dependent_scope(n, k), &null),
             )
@@ -351,7 +349,7 @@ extend EmitIR {
             if k + 1 == n->steps.size() {
                 wa = self._written_args_str(
                     st->resolved_decl,
-                    unsafe &st->generic_args,
+                    &st->generic_args,
                 )
             }
 
@@ -359,7 +357,7 @@ extend EmitIR {
                 // `A::make` as a VALUE, A bounded: the witness's static
                 // member, as a `::` call spells it (_call); the requirement
                 // itself is no C++ function.
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     self._witness_member(
                         st->witness_iface,
@@ -371,7 +369,7 @@ extend EmitIR {
             } else if st->through != &null {
                 var tk = if (wa.size() > 0 && st->through->is_dependent()) => ("template ")
                          else => ""
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     self._spell._type(st->through, &null) + "::" + tk + self._spell.leaf(
                         st->resolved_decl,
@@ -379,14 +377,14 @@ extend EmitIR {
                 )
             } else if pr != &null && pr->outer != &null {
                 var tk = if (wa.size() > 0 && pt->is_dependent()) => ("template ") else => ""
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     self._spell._type(pt, &null) + "::" + tk + self._spell.leaf(
                         st->resolved_decl,
                     ) + wa,
                 )
             } else {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     self._spell.qual_name(st->resolved_decl) + wa,
                 )
@@ -426,7 +424,7 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st0->range,
                     LowerTargets::ctor_slot_arg() + "." + self._slot_name(
                         s0,
@@ -443,13 +441,13 @@ extend EmitIR {
                     // is whatever the instance returns, a value or (Kairo's
                     // `.` derefs either) a pointer, and C++ needs `.` or
                     // `->` to match. The lambda yields the object either way.
-                    self._cg->sink->spell(
+                    self._cg->out()->spell(
                         unwrap!(n->base)->range,
                         "([](auto&& __kv) -> decltype(auto) { if constexpr (__is_pointer(__remove_cvref(decltype(__kv)))) { return (*__kv); } else { return (__kv); } }(",
                     )
 
                     self.emit(unwrap!(n->base))
-                    self._cg->sink->spell(unwrap!(n->base)->range, "))")
+                    self._cg->out()->spell(unwrap!(n->base)->range, "))")
                 } else {
                     self.emit(unwrap!(n->base))
                 }
@@ -487,7 +485,7 @@ extend EmitIR {
                     onm = "operator " + self._spell._type(st->resolved_type)
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     (if (is_ptr) => ("->") else => ".") + onm,
                 )
@@ -531,7 +529,7 @@ extend EmitIR {
                          st,
                      ))
                      else => ""
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 st->range,
                 (if (sep_arrow) => ("->") else => ".") + bq,
             )
@@ -540,7 +538,7 @@ extend EmitIR {
             // A pack-expanded variant's member holds one payload per element:
             // element K is its getter's (EnumLayoutQuery::payload_ref).
             if st->pack_index >= 0 {
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     st->range,
                     ".template " + LowerTargets::adt_pack_get() + "<" + f"{st->pack_index}" + ">()",
                 )
@@ -919,7 +917,7 @@ extend EmitIR {
     }
 
     priv fn _dependent_member_named(self, st: unsafe *ChainExpr::Step, const sep: string) {
-        self._cg->sink->spell(st->range, sep)
+        self._cg->out()->spell(st->range, sep)
         if st->name == &null {
             self._ice(st->range, "EmitIR: a dependent member step with no name")
         }
@@ -929,7 +927,7 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->spell(st->range, "template ")
+        self._cg->out()->spell(st->range, "template ")
         self._name(unwrap!(st->name)->name)
         var s = "<"
         for var i: usize = 0; i < st->generic_args.size(); ++i {
@@ -949,7 +947,7 @@ extend EmitIR {
         }
 
         s += ">"
-        self._cg->sink->spell(st->range, s)
+        self._cg->out()->spell(st->range, s)
     }
 
     /// Index of the last `::` step before `upto`, or usize(-1).
@@ -985,7 +983,7 @@ extend EmitIR {
         // name (`why` printed as `io`). Unwrap the chain to the spelling.
         if (t.kind as u32) == (TokenKind::TkMacroExpand as u32) {
             var txt = TokenText::resolve(t, self._cg->ctx->tcm).text
-            self._cg->sink->create_ident(t.range, txt)
+            self._cg->out()->create_ident(t.range, txt)
             return
         }
 
@@ -999,7 +997,7 @@ extend EmitIR {
                 t.range.start,
                 f"'{kw}' is the name of a primitive type and cannot be emitted as the name of a declaration; choose another name",
             ).first(t.range)->emit()
-            self._cg->sink->create_ident(t.range, kw)
+            self._cg->out()->create_ident(t.range, kw)
             return
         }
 
@@ -1011,6 +1009,6 @@ extend EmitIR {
             )
         }
 
-        self._cg->sink->create_ident(t.range, spelled)
+        self._cg->out()->create_ident(t.range, spelled)
     }
 }

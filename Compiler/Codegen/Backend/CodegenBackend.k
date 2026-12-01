@@ -157,8 +157,8 @@ pub class CodegenBackend derives TokenFiller {
     priv var _path:      string ///< for the printer header
     priv var _sets:      [unsafe *HeaderSet] ///< header sets this TU's graph requested, the implicit PCH's first
     priv var _merged:    unsafe *CodegenPCH            = &null ///< all of _sets in one PCH; null or !ok -> per-set path
-    priv var _iface:     unsafe *InterfacePCH          = &null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
-    priv var _pre:       unsafe *EmitPlan              = &null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
+    priv var _iface:     *InterfacePCH?                = null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
+    priv var _pre:       *EmitPlan?                    = null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
     priv var _psym:      *PreprocessorSymbolTable ///< module_base segments -> namespace names
     priv var _instances: unsafe *InstantiationRegistry ///< tier 3 of the plan
     // The TU's own clang plumbing (set_clang): never shared with another TU.
@@ -213,12 +213,12 @@ pub class CodegenBackend derives TokenFiller {
     /// The build's interface PCH (InterfacePCH). When it built, this TU
     /// loads it instead of the header PCH (it chains on that one) and
     /// writes only what the PCH does not hold.
-    fn set_interface_pch(self, p: unsafe *InterfacePCH) {
+    fn set_interface_pch(self, p: *InterfacePCH?) {
         self._iface = p
     }
 
     /// This TU's plan, run ahead of the fan-out, or null to plan in fill().
-    fn set_plan(self, p: unsafe *EmitPlan) {
+    fn set_plan(self, p: *EmitPlan?) {
         self._pre = p
     }
 
@@ -239,7 +239,7 @@ pub class CodegenBackend derives TokenFiller {
     }
 
     /// Emitter dispatch over the TU's top-level items.
-    override fn fill(self, sink: unsafe *TokenSink) -> bool {
+    override fn fill(self, sink: *TokenSink) -> bool {
         // Runs inside ExecuteAction (BeginSourceFileAction), so this lands
         // under the driver's Clang region beside what clang itself spends.
         var _t = TimeRegion("IRGeneration")
@@ -264,10 +264,10 @@ pub class CodegenBackend derives TokenFiller {
             self._instances,
         )
 
-        var        plan_own = EmitPlan(unsafe &cg_own, PlanMode::Preamble)
-        var unsafe *cg      = unsafe &cg_own
-        var unsafe *plan    = unsafe &plan_own
-        var        lease    = PlanLease(self._pre, sink, self._ctx)
+        var plan_own = EmitPlan(&cg_own, PlanMode::Preamble)
+        var *cg      = &cg_own
+        var *plan    = &plan_own
+        var lease    = PlanLease(self._pre, sink, self._ctx)
         if self._pre != &null {
             cg   = self._pre->cg()
             plan = self._pre
@@ -284,9 +284,11 @@ pub class CodegenBackend derives TokenFiller {
         // the records it prunes (pch_defs), and, should the two ever
         // disagree, a stray entry, counted for -v, and harmless where it is
         // new to clang.
-        var unsafe *pch = if (self._iface != &null
-                              && self._iface->ok) => (unsafe &self._iface->seen)
-                          else => (&null as unsafe *IncludedDecls)
+        var pch: *IncludedDecls? = null
+        if self._iface != &null && self._iface->ok {
+            pch = &self._iface->seen
+        }
+
         var strays: usize = 0
         // The records whose definitions the PCH holds: the TU still writes
         // their dynamic statics (InterfaceEmitter::keep_pch_statics).
@@ -300,7 +302,7 @@ pub class CodegenBackend derives TokenFiller {
                         continue
                     }
 
-                    if pch->has(plan, e) {
+                    if pch->has(plan, unsafe (e as *PlanEntry)) {
                         if e->tier == PlanTier::Definitions
                             && e->scope == &null
                             && e->witness == &null {
@@ -325,9 +327,9 @@ pub class CodegenBackend derives TokenFiller {
         // through it (EmitPlan::early), and it skips them after.
         var ir = EmitIR(cg)
         var ie = InterfaceEmitter(cg, plan)
-        ie.ir = unsafe &ir
+        ie.ir = &ir
         if pch != &null {
-            pch->give(unsafe &ie)
+            pch->give(&ie)
             ir.pch_bodies = pch->body_set()
             for var i: usize = 0; i < pch_defs.size(); ++i {
                 ie.keep_pch_statics(pch_defs[i])
@@ -742,16 +744,16 @@ pub class CodegenJob {
     pub var sets:  [unsafe *HeaderSet]     ///< the implicit PCH's first (per-set fallback)
     /// The interface PCH of this TU's flavour (Speller::interface_flavour),
     /// or null: the whole stream, as before it.
-    pub var iface: unsafe *InterfacePCH = &null
+    pub var iface: *InterfacePCH? = null
     /// The TU's Preamble plan and its context, run on the pool before the
     /// interface PCH's stream (InterfacePCH::plan_all), which runs it first;
     /// the TU's fill() reuses it. Owned; null when no PCH is built.
-    pub var pcg:     unsafe *CodegenContext = &null
-    pub var plan:    unsafe *EmitPlan       = &null
+    pub var pcg:     *CodegenContext? = null
+    pub var plan:    *EmitPlan?       = null
     pub var kinds:   [EmitKind]
-    pub var outs:    [string]                       ///< one per kind
-    pub var written: [string]                       ///< the outs that were written, in kind order
-    pub var ok:      bool                   = false
+    pub var outs:    [string]                 ///< one per kind
+    pub var written: [string]                 ///< the outs that were written, in kind order
+    pub var ok:      bool             = false
     /// The TU's clang diagnostics, in Kairo terms. Drained by the driver.
     pub var sink: BufferedDiagSink
     /// The incremental cache (Driver/ObjectCache.k): the stream's hash
@@ -871,11 +873,11 @@ pub class CodegenJob {
 
     fn op finally(self) {
         if self.plan != &null {
-            @destroy unsafe (self.plan as *EmitPlan)
+            @destroy self.plan
         }
 
         if self.pcg != &null {
-            @destroy unsafe (self.pcg as *CodegenContext)
+            @destroy self.pcg
         }
     }
 
@@ -892,16 +894,16 @@ pub class CodegenJob {
     pub fn hash_stream(self, r: *CodegenRun, with_locs: bool) {
         self.diag_mark = self.ctx->diag_sink.size()
         var hs   = HashSink(self.ctx->sm, self.ctx->tcm, with_locs)
-        var cg   = CodegenContext(self.ctx, unsafe &hs, r->psym, r->instances)
-        var plan = EmitPlan(unsafe &cg, PlanMode::Preamble)
+        var cg   = CodegenContext(self.ctx, &hs, r->psym, r->instances)
+        var plan = EmitPlan(&cg, PlanMode::Preamble)
         plan.require_shared()
         plan.run()
         cg.advance_phase(CodegenPhase::Planned)
-        var ir = EmitIR(unsafe &cg)
-        var ie = InterfaceEmitter(unsafe &cg, unsafe &plan)
-        ie.ir = unsafe &ir
+        var ir = EmitIR(&cg)
+        var ie = InterfaceEmitter(&cg, &plan)
+        ie.ir = &ir
         ie.run()
-        ir.emit_tu(unsafe &plan)
+        ir.emit_tu(&plan)
         ie.emit_home_instantiations()
         cg.advance_phase(CodegenPhase::Emitted)
         self.stream       = hs.digest()
@@ -912,14 +914,14 @@ pub class CodegenJob {
     /// Any thread: plans read what Sema finished and prepare_shared filled,
     /// as the fan-out's do.
     pub fn make_plan(self, r: *CodegenRun) {
-        self.pcg = unsafe (@create CodegenContext(
+        self.pcg = @create CodegenContext(
             self.ctx,
             &null,
             r->psym,
             r->instances,
-        ) as unsafe *CodegenContext)
+        )
 
-        self.plan = unsafe (@create EmitPlan(self.pcg, PlanMode::Preamble) as unsafe *EmitPlan)
+        self.plan = @create EmitPlan(unwrap!(self.pcg), PlanMode::Preamble)
         self.plan->require_shared()
         self.plan->run()
         self.pcg->advance_phase(CodegenPhase::Planned)
@@ -960,11 +962,11 @@ pub class CodegenJob {
 /// CodegenJob, and the driver reads them in TU order after the join.
 pub class CodegenQueue {
     pub var  run:    *CodegenRun
-    priv var _jobs:  [unsafe *CodegenJob]
+    priv var _jobs:  [*CodegenJob]
     priv var _order: [usize]
     priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
-    pub fn add(self, j: unsafe *CodegenJob) {
+    pub fn add(self, j: *CodegenJob) {
         self._jobs.push(j)
     }
 
@@ -990,7 +992,7 @@ pub class CodegenQueue {
                 return
             }
 
-            var unsafe *job = self._jobs[self._order[(i)]]
+            var *job = self._jobs[self._order[(i)]]
             job->run(self.run)
             // Phase 2 is codegen (ProgressMeter::Phase); Codegen cannot import Driver/.
             ProgressMeter::tick(2, job->path.c_str())

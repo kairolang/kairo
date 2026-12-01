@@ -88,7 +88,7 @@ extend EmitPlan {
 
         // Every requirement it derives is its own member (InterfaceComposition),
         // and its concept conjoins no base's: no base primary is needed first.
-        var ms = EmitWitness(self._cg, unsafe &self._spell).members(
+        var ms = EmitWitness(self._cg, &self._spell).members(
             cast<Declarations::InterfaceDecl>(unwrap!(iface)),
         )
 
@@ -149,7 +149,7 @@ extend EmitPlan {
 
         var *iface? = Speller::rep(row->iface_decl)
         self._witness_primary(iface)
-        var ew = EmitWitness(self._cg, unsafe &self._spell)
+        var ew = EmitWitness(self._cg, &self._spell)
         // A generic declared row's partial specialization is this row's witness
         // already (§7b.3): admitting it, never a full one beside it, keeps one
         // definition per conformance. This holds only when it is emitted at all. Were the

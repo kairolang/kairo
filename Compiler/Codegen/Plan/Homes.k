@@ -281,7 +281,7 @@ extend EmitPlan {
     /// codegen (a library built separately), or that no plan
     /// admitted, keeps home_fid. Driver thread, plans finished,
     /// set_graph called.
-    pub static fn assign_homes(plans: [const unsafe *EmitPlan;], keys: [const string;]) {
+    pub static fn assign_homes(plans: [const *EmitPlan;], keys: [const string;]) {
         EmitPlan::_graph_step(GraphPhase::Graphed, GraphPhase::Homed)
         _HOMES.clear()
         // fid -> index into plans.
@@ -333,7 +333,7 @@ extend EmitPlan {
                 continue
             }
 
-            var unsafe *sema_home         = plans[hit->second as usize]
+            var        *sema_home         = plans[hit->second as usize]
             var unsafe *list              = unsafe &lists[n]
             var        cand:      [usize]
             for var k: usize = 0; k < list->size(); ++k {
@@ -354,8 +354,8 @@ extend EmitPlan {
                 }
             }
 
-            var unsafe *lp    = plans[least]
-            var        *prim? = Speller::rep(ie->primary)
+            var *lp    = plans[least]
+            var *prim? = Speller::rep(ie->primary)
             var pit = prims.find((if (prim != null) => (unwrap!(prim) as usize) else => (0 as usize)) as u64)
             var pn = prims.size() as u32
             if pit == prims.end() {

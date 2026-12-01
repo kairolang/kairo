@@ -283,12 +283,12 @@ extend EmitPlan {
     /// inside it).
     priv fn _decl_type_items(self, d: *Decl?, out: unsafe *[*Decl]) {
         var *rec? = self.adt_record(d)
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
+        var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
+        var methods: *FrozenList<*Declarations::FunctionDecl>? = null
         if isa_and_present<Declarations::ClassDecl>(rec) {
             var *c = cast<Declarations::ClassDecl>(unwrap!(rec))
-            fields  = unsafe &c->fields
-            methods = unsafe &c->methods
+            fields  = &c->fields
+            methods = &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var unsafe *e = c->derives_list.get(i)
                 if e != &null {
@@ -296,11 +296,11 @@ extend EmitPlan {
                 }
             }
         } else if isa_and_present<Declarations::StructDecl>(rec) {
-            fields  = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->fields
-            methods = unsafe &cast<Declarations::StructDecl>(unwrap!(rec))->methods
+            fields  = &cast<Declarations::StructDecl>(unwrap!(rec))->fields
+            methods = &cast<Declarations::StructDecl>(unwrap!(rec))->methods
         } else if isa_and_present<Declarations::UnionDecl>(rec) {
-            fields  = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
-            methods = unsafe &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
+            fields  = &cast<Declarations::UnionDecl>(unwrap!(rec))->fields
+            methods = &cast<Declarations::UnionDecl>(unwrap!(rec))->methods
         }
 
         if fields != &null {
@@ -379,7 +379,7 @@ extend EmitPlan {
         }
 
         var n = EarlyNeeds()
-        self._type_items_walk(t, unsafe &n, 0)
+        self._type_items_walk(t, &n, 0)
         for var i: usize = 0; i < n.items.size(); ++i {
             EarlyNeeds::_once(&*out, n.items[i])
         }
@@ -390,7 +390,7 @@ extend EmitPlan {
     /// computed value behind a pointer (`*Widget<Pt(2, 3)>`) is evaluated
     /// where the declaration is written all the same, though its
     /// record is not needed complete: only the items are read from `n`.
-    priv fn _type_items_walk(self, t: unsafe *Type, n: unsafe *EarlyNeeds, depth: u32) {
+    priv fn _type_items_walk(self, t: unsafe *Type, n: *EarlyNeeds, depth: u32) {
         if t == &null || depth > (16 as u32) {
             return
         }

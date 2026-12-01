@@ -360,7 +360,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return true
         }
 
-        n->decision = unsafe (self._compile(n->scrutinee, &n->cases, n->null_arm) as unsafe *void)
+        var *t? = self._compile(n->scrutinee, &n->cases, n->null_arm)
+        n->decision = if t? => unsafe (t as unsafe *void) else => &null
         return true
     }
 
@@ -369,7 +370,8 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
             return true
         }
 
-        n->decision = unsafe (self._compile(n->scrutinee, &n->cases, n->null_arm) as unsafe *void)
+        var *t? = self._compile(n->scrutinee, &n->cases, n->null_arm)
+        n->decision = if t? => unsafe (t as unsafe *void) else => &null
         return true
     }
 
@@ -383,7 +385,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     priv fn _compile(self,
                      scrutinee: *Expr?,
                      cases:     *FrozenList<MatchCase>,
-                     null_arm:  bool) -> unsafe *DecisionTree {
+                     null_arm:  bool) -> *DecisionTree? {
         self._bad = false
         if scrutinee == &null || scrutinee->type_ == &null || scrutinee->is_poisoned() {
             return &null
@@ -1885,7 +1887,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
 
     /// ## freeze
 
-    priv fn _freeze(self, root: u32, automaton: bool) -> unsafe *DecisionTree {
+    priv fn _freeze(self, root: u32, automaton: bool) -> *DecisionTree {
         var        *ctx = self.sc->ctx
         var unsafe *t   = ctx->alloc<DecisionTree>()
         var        nb   = ListBuilder<DNode>(ctx)
@@ -1915,13 +1917,13 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         t->root      = root
         t->row_count = (self._keys.size() as u32)
         t->automaton = automaton
-        return t
+        return unsafe (t as *DecisionTree)
     }
 }
 
 /// # --print-sema
 
-pub fn decision_occ(sc: *SemaContext, t: unsafe *DecisionTree, o: u32) -> string {
+pub fn decision_occ(sc: *SemaContext, t: *DecisionTree, o: u32) -> string {
     var tu = TypeUtil(sc)
     var d  = t->occs[o as usize]
     match d.kind {
@@ -1958,7 +1960,7 @@ pub fn decision_occ(sc: *SemaContext, t: unsafe *DecisionTree, o: u32) -> string
     }
 }
 
-pub fn decision_ctor(sc: *SemaContext, t: unsafe *DecisionTree, o: u32, e: DEdge) -> string {
+pub fn decision_ctor(sc: *SemaContext, t: *DecisionTree, o: u32, e: DEdge) -> string {
     var ps = PatternSpace(sc)
     var d  = ps.domain_of(t->occs[o as usize].type_)
     match e.kind {
@@ -1982,7 +1984,7 @@ pub fn decision_ctor(sc: *SemaContext, t: unsafe *DecisionTree, o: u32, e: DEdge
     }
 }
 
-pub fn decision_binds(sc: *SemaContext, t: unsafe *DecisionTree, n: DNode) -> string {
+pub fn decision_binds(sc: *SemaContext, t: *DecisionTree, n: DNode) -> string {
     if n.nbind == 0 {
         return ""
     }
@@ -2004,7 +2006,7 @@ pub fn decision_binds(sc: *SemaContext, t: unsafe *DecisionTree, n: DNode) -> st
     return s + "]"
 }
 
-pub fn decision_row(sc: *SemaContext, t: unsafe *DecisionTree, i: u32) -> string {
+pub fn decision_row(sc: *SemaContext, t: *DecisionTree, i: u32) -> string {
     var n    = t->nodes[i as usize]
     var head = f"n{i}: "
     match n.kind {
@@ -2062,7 +2064,7 @@ pub fn decision_row(sc: *SemaContext, t: unsafe *DecisionTree, i: u32) -> string
 /// discriminant takes UnmatchedPolicy.
 ///
 /// Root first, then every other node in index order.
-pub fn decision_rows(sc: *SemaContext, t: unsafe *DecisionTree) -> [string] {
+pub fn decision_rows(sc: *SemaContext, t: *DecisionTree?) -> [string] {
     var out: [string]
     if t == &null {
         return out

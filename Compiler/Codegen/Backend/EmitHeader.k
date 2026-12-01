@@ -117,7 +117,7 @@ pub class EmitCXXHeader {
                 self._instances,
             )
 
-            var pplan = EmitPlan(unsafe &pcg, PlanMode::Preamble)
+            var pplan = EmitPlan(&pcg, PlanMode::Preamble)
             pplan.run()
             if pplan.is_empty() {
                 return ""
@@ -132,19 +132,14 @@ pub class EmitCXXHeader {
             ts.home_path = self._ctx->sm->get_filename(tu->fid)
         }
 
-        var cg = CodegenContext(
-            self._ctx,
-            unsafe &ts,
-            self._psym,
-            self._instances,
-        )
+        var cg = CodegenContext(self._ctx, &ts, self._psym, self._instances)
 
-        var plan = EmitPlan(unsafe &cg, PlanMode::Header)
+        var plan = EmitPlan(&cg, PlanMode::Header)
         plan.run()
         cg.advance_phase(CodegenPhase::Planned)
-        var ir = EmitIR(unsafe &cg)
-        var ie = InterfaceEmitter(unsafe &cg, unsafe &plan)
-        ie.ir = unsafe &ir // the early items (EmitPlan::early), defined in tier 1.
+        var ir = EmitIR(&cg)
+        var ie = InterfaceEmitter(&cg, &plan)
+        ie.ir = &ir // the early items (EmitPlan::early), defined in tier 1.
         ie.set_ffi_lines(self._ffi_lines(tu))
         // A header in an include cycle is two files (EmitPlan::header_cycle):
         // whichever header of the cycle a C++ TU includes first, every
@@ -205,7 +200,7 @@ pub class EmitCXXHeader {
         // definition: C++ consumers need them for the reason Kairo importers
         // do: they are part of the interface. Out of line, so the class
         // definitions stay byte-identical to every TU's (Pipeline.md invariant 24).
-        ir.emit_visible(unsafe &plan)
+        ir.emit_visible(&plan)
         cg.advance_phase(CodegenPhase::Emitted)
         if ts.line_mode {
             ts.brk() // the last line is still buffered
@@ -294,7 +289,7 @@ pub class EmitCXXHeader {
     pub fn path_under(self, const dir: string) -> string {
         var *tu? = self._ctx->tu
         var cg   = CodegenContext(self._ctx, &null, self._psym, self._instances)
-        var sp   = Speller(unsafe &cg)
+        var sp   = Speller(&cg)
         return dir.copy() + "/" + sp.header_path(tu)
     }
 

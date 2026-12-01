@@ -220,9 +220,9 @@ extend EmitIR {
     priv fn _dep_binary(self, at: SourceRange, k: TokenKind, a: fn(), b: fn()) {
         var d = self._bind_depth
         self._bind_depth += 1
-        var        ta = LowerTargets::wrap_tmp("a", d)
-        var        tb = LowerTargets::wrap_tmp("b", d)
-        var unsafe *s = self._cg->sink
+        var ta = LowerTargets::wrap_tmp("a", d)
+        var tb = LowerTargets::wrap_tmp("b", d)
+        var *s = self._cg->out()
         self._form_open(at)
         s->spell(at, "auto&& " + ta + " = (")
         a()
@@ -232,10 +232,10 @@ extend EmitIR {
         s->spell(at, "); ")
         self._form_value(at)
         s->spell(at, "[&]() { ")
-        WrapForms::open(self._cg->sink, at, ta, d)
-        WrapForms::int_arm(self._cg->sink, at, k, ta, tb, d)
+        WrapForms::open(self._cg->out(), at, ta, d)
+        WrapForms::int_arm(self._cg->out(), at, k, ta, tb, d)
         s->spell(at, "} else { return ")
-        WrapForms::native(self._cg->sink, at, k, ta, tb)
+        WrapForms::native(self._cg->out(), at, k, ta, tb)
         s->spell(at, "; } }();")
         self._form_close(at)
         self._bind_depth = d
@@ -254,13 +254,13 @@ extend EmitIR {
                         postfix: bool) {
         var d = self._bind_depth
         self._bind_depth += 1
-        var        p        = LowerTargets::wrap_tmp("p", d)
-        var        tb       = LowerTargets::wrap_tmp("b", d)
-        var        o        = LowerTargets::wrap_tmp("o", d)
-        var unsafe *s       = self._cg->sink
-        var        stmt     = self._stmt_node == n
-        var        old      = postfix && !stmt
-        var        as_place = !old && !stmt && n->value_category == Expr::ValueCategory::LValue
+        var p        = LowerTargets::wrap_tmp("p", d)
+        var tb       = LowerTargets::wrap_tmp("b", d)
+        var o        = LowerTargets::wrap_tmp("o", d)
+        var *s       = self._cg->out()
+        var stmt     = self._stmt_node == n
+        var old      = postfix && !stmt
+        var as_place = !old && !stmt && n->value_category == Expr::ValueCategory::LValue
         // T's own operator in the non-integer arm is a duck instance's
         // user operator when T is `: type`, and its result is discarded
         // here: wrapped as a duck member call is.
@@ -284,7 +284,7 @@ extend EmitIR {
         }
 
         s->spell(at, "[&]() { ")
-        WrapForms::open(self._cg->sink, at, p, d)
+        WrapForms::open(self._cg->out(), at, p, d)
         var uu  = LowerTargets::wrap_tmp("U", d)
         var one = "static_cast<" + uu + ">(1)"
         if incdec {
@@ -306,7 +306,7 @@ extend EmitIR {
         } else {
             // The integer arm returns the new value; the lambda stores it.
             s->spell(at, p.copy() + " = [&]() { ")
-            WrapForms::int_arm(self._cg->sink, at, k, p, tb, d)
+            WrapForms::int_arm(self._cg->out(), at, k, p, tb, d)
             s->spell(at, "}(); } else { ")
             var cop = p.copy() + " " + OperatorFacts::cxx_symbol(
                 OperatorFacts::compound_of(k),
@@ -343,19 +343,19 @@ extend EmitIR {
         }
 
         if n->materialize {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "::" + LowerTargets::tmp_addr() + "(",
             )
 
             self.emit(n->operand)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
         var *neg_lit? = self._negated_int_lit(n)
         if neg_lit != &null {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 self._int_text(
                     neg_lit->type_,
@@ -422,17 +422,17 @@ extend EmitIR {
             // `~` promotes, so the arm casts it back).
             var d = self._bind_depth
             self._bind_depth += 1
-            var        ta = LowerTargets::wrap_tmp("a", d)
-            var        tt = LowerTargets::wrap_tmp("T", d)
-            var        uu = LowerTargets::wrap_tmp("U", d)
-            var unsafe *s = self._cg->sink
+            var ta = LowerTargets::wrap_tmp("a", d)
+            var tt = LowerTargets::wrap_tmp("T", d)
+            var uu = LowerTargets::wrap_tmp("U", d)
+            var *s = self._cg->out()
             self._form_open(n->range)
             s->spell(n->range, "auto&& " + ta + " = (")
             self.emit(n->operand)
             s->spell(n->range, "); ")
             self._form_value(n->range)
             s->spell(n->range, "[&]() { ")
-            WrapForms::open(self._cg->sink, n->range, ta, d)
+            WrapForms::open(self._cg->out(), n->range, ta, d)
             if k == TokenKind::OpMinus {
                 s->spell(
                     n->range,
@@ -460,14 +460,14 @@ extend EmitIR {
             self._sc(n->range, ts)
             if k == TokenKind::OpMinus {
                 self._sc(n->range, u)
-                self._cg->sink->spell(n->range, "0) - ")
+                self._cg->out()->spell(n->range, "0) - ")
             } else {
-                self._cg->sink->spell(n->range, "~")
+                self._cg->out()->spell(n->range, "~")
             }
 
             self._sc(n->range, u)
             self.emit(n->operand)
-            self._cg->sink->spell(n->range, "))")
+            self._cg->out()->spell(n->range, "))")
             return
         }
 
@@ -479,19 +479,19 @@ extend EmitIR {
             self._sc(n->range, self._spell._type(Speller::strip_ref(n->type_)))
         }
 
-        self._cg->sink->spell(n->range, "(")
+        self._cg->out()->spell(n->range, "(")
         if n->is_prefix() {
-            self._cg->sink->create(n->op_token)
+            self._cg->out()->create(n->op_token)
         }
 
         self.emit(n->operand)
         if n->is_postfix() {
-            self._cg->sink->create(n->op_token)
+            self._cg->out()->create(n->op_token)
         }
 
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
         if as_const {
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
         }
     }
 
@@ -502,7 +502,7 @@ extend EmitIR {
             var neg = if (n->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
             var ls  = self._spell._type(n->type_cmp_lhs)
             var rs  = self._spell._type(n->type_cmp_rhs)
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 "(" + neg + "__is_same(" + ls + ", " + rs + "))",
             )
@@ -605,7 +605,7 @@ extend EmitIR {
             // from, and C++ has no such `operator+`. The result is built
             // from `a` as it was passed: a temporary moves, so a MOVE type,
             // which has no copy, is not copied.
-            var unsafe *s = self._cg->sink
+            var *s = self._cg->out()
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
             s->spell(
                 n->range,
@@ -653,7 +653,7 @@ extend EmitIR {
             // (-1 / 0 / 1, Lib/builtin/base/ordering.k): each operand is
             // evaluated once and the lambda stays constant-evaluable.
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
-            var unsafe *s = self._cg->sink
+            var *s = self._cg->out()
             s->spell(
                 n->range,
                 "([](auto __kr) { return static_cast<" + self._spell._type(
@@ -668,11 +668,11 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->spell(n->range, "(")
+        self._cg->out()->spell(n->range, "(")
         self._operand(n->lhs, n->rhs)
-        self._cg->sink->create(n->op_token)
+        self._cg->out()->create(n->op_token)
         self._operand(n->rhs, n->lhs)
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
     }
 
     /// Operand `e` of a builtin binary operator whose other operand is
@@ -786,7 +786,7 @@ extend EmitIR {
                 return
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 n->range,
                 LowerTargets::ctor_slot_arg() + "." + self._slot_name(
                     esi,
@@ -794,9 +794,9 @@ extend EmitIR {
             )
 
             self.emit(unwrap!(sub)->index)
-            self._cg->sink->spell(n->range, ", ")
+            self._cg->out()->spell(n->range, ", ")
             self._value(n->rhs, n->lhs->type_)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -822,7 +822,7 @@ extend EmitIR {
                 var once = f->is_const() || self._array_extent(f->type_) != usize::MAX
                 var put_fn = "." + (if (once) => (LowerTargets::ctor_slot_init())
                                     else => LowerTargets::ctor_slot_put()) + "("
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     n->range,
                     LowerTargets::ctor_slot_arg() + "." + self._slot_name(si) + put_fn,
                 )
@@ -839,7 +839,7 @@ extend EmitIR {
                     self._slot_value(n->rhs, vt, n->range)
                 }
 
-                self._cg->sink->spell(n->range, ")")
+                self._cg->out()->spell(n->range, ")")
                 return
             }
         }
@@ -893,11 +893,11 @@ extend EmitIR {
             && want != &null
             && want->canonical != &null
             && isa<PointerType>(canon_unqual(want->canonical)) {
-            self._cg->sink->spell(n->range, "(")
+            self._cg->out()->spell(n->range, "(")
             self.emit(n->lhs)
-            self._cg->sink->create(n->op_token)
+            self._cg->out()->create(n->op_token)
             self.emit(n->rhs)
-            self._cg->sink->spell(n->range, ")")
+            self._cg->out()->spell(n->range, ")")
             return
         }
 
@@ -914,7 +914,7 @@ extend EmitIR {
             // `a |= b` on the instance's type: C++ has the compound operator
             // only if the type declares it (an enum never does), and Kairo
             // takes `a = a | b` from the plain one.
-            var unsafe *s = self._cg->sink
+            var *s = self._cg->out()
             s->spell(
                 n->range,
                 "([](auto& __ka, auto&& __kb) -> decltype(auto) { if constexpr (requires { __ka ",
@@ -937,10 +937,10 @@ extend EmitIR {
             return
         }
 
-        self._cg->sink->spell(n->range, "(")
+        self._cg->out()->spell(n->range, "(")
         self.emit(n->lhs)
-        self._cg->sink->create(n->op_token)
+        self._cg->out()->create(n->op_token)
         self._value(n->rhs, want)
-        self._cg->sink->spell(n->range, ")")
+        self._cg->out()->spell(n->range, ")")
     }
 }

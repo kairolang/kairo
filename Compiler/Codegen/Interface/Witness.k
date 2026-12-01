@@ -156,8 +156,8 @@ pub class WitnessPiece {
 }
 
 pub class EmitWitness {
-    priv var _cg:    unsafe *CodegenContext
-    priv var _spell: unsafe *Speller
+    priv var _cg:    *CodegenContext
+    priv var _spell: *Speller
     /// Substitutions for requirements inherited through a DEPENDENT generic
     /// instance (members_with): no registry entry exists for one, so they
     /// are minted here and live as long as this emitter, which outlives
@@ -167,7 +167,7 @@ pub class EmitWitness {
     priv var _dep_src:   [unsafe *Type]
     priv var _dep_ent:   [*InstanceEntry]
 
-    fn EmitWitness(self, cg: unsafe *CodegenContext, spell: unsafe *Speller) {
+    fn EmitWitness(self, cg: *CodegenContext, spell: *Speller) {
         self._cg    = cg
         self._spell = spell
     }
@@ -464,20 +464,20 @@ pub class EmitWitness {
     /// # text
 
     /// Tier 0: `template <class __kairo_Self, ...> struct I_witness;`.
-    fn fwd(self, p: unsafe *WitnessPiece) {
+    fn fwd(self, p: *WitnessPiece) {
         if p->std_hash {
             self._std_hash_decl(p)
             return
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(p),
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + ";",
         )
     }
 
     /// Tier 1: the primary, or a row's specialization.
-    fn def(self, p: unsafe *WitnessPiece) {
+    fn def(self, p: *WitnessPiece) {
         if p->std_hash {
             self._std_hash_def(p)
             return
@@ -494,9 +494,9 @@ pub class EmitWitness {
     /// Tier 0, inside `namespace std`: the adapter's class (WitnessPiece::
     /// std_hash). Its operator is defined out of line (_std_hash_def), so
     /// the class needs K declared only.
-    priv fn _std_hash_decl(self, p: unsafe *WitnessPiece) {
+    priv fn _std_hash_decl(self, p: *WitnessPiece) {
         var x = self._spell->_type(p->row->conformer)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(p),
             "template <> struct " + LowerTargets::cxx_std_hash_leaf() + "<" + x + "> { " + LowerTargets::cxx_size_t() + " operator()(const " + x + " & v) const noexcept; };",
         )
@@ -504,7 +504,7 @@ pub class EmitWitness {
 
     /// Tier 1, inside `namespace std`: the adapter's operator, the Kairo
     /// hash through the witness, the same call a `{K: V}` makes.
-    priv fn _std_hash_def(self, p: unsafe *WitnessPiece) {
+    priv fn _std_hash_def(self, p: *WitnessPiece) {
         var x = self._spell->_type(p->row->conformer)
         var w = self._spell->witness_name(p->iface) + self._spell->witness_args(
             x,
@@ -523,27 +523,27 @@ pub class EmitWitness {
             ) + " h(0); " + w + "::hash(&v, h); return static_cast<" + LowerTargets::cxx_size_t() + ">(h." + LowerTargets::hasher_finish() + "());"
         }
 
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             self._at(p),
             "inline " + LowerTargets::cxx_size_t() + " " + LowerTargets::cxx_std_hash_leaf() + "<" + x + ">::operator()(const " + x + " & v) const noexcept { " + body + " }",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// Tier 0: the concept. Ahead of every head that names it (a bounded
     /// record's forward declaration included) and of the primary's
     /// definition: it names only the declared witness, and its
     /// requires-parameters need their types declared, not complete.
-    fn concept_def(self, p: unsafe *WitnessPiece) {
-        self._concept(p)
+    fn concept_def(self, p: *WitnessPiece?) {
+        self._concept(unwrap!(p))
     }
 
-    priv fn _primary(self, p: unsafe *WitnessPiece) {
+    priv fn _primary(self, p: *WitnessPiece) {
         var *idecl = cast<InterfaceDecl>(unwrap!(p->iface))
         var at     = self._at(p)
         var me     = LowerTargets::witness_self()
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + " {",
         )
@@ -588,7 +588,7 @@ pub class EmitWitness {
             }
 
             var call = self._member_call(m, me, LowerTargets::witness_receiver_name(), (if (targs.size() > 0) => ("template " + leaf + targs) else => leaf))
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 Speller::at(unsafe (m as *Decl)),
                 decl.copy() + " " + gate + " { return " + call + "; }",
             )
@@ -607,14 +607,14 @@ pub class EmitWitness {
             }
         }
 
-        self._cg->sink->spell(at, "};")
+        self._cg->out()->spell(at, "};")
         // A const type conforms as its unqualified type does: `const i32`
         // is what `extend <T impl I> View<T>` binds T to on a
         // `View<const i32>`, and no conformance row names a const type. Its
         // witness is the unqualified type's, whose members take a `const
         // S *` receiver where the requirement is `const self`; a `self`
         // requirement takes `S *`, which a const object does not give.
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             self._head(p->iface) + " struct " + self._leaf_witness(p->iface) + self._self_params(
                 p->iface,
@@ -624,13 +624,13 @@ pub class EmitWitness {
             ) + " {};",
         )
 
-        self._cg->sink->brk()
+        self._cg->out()->brk()
     }
 
     /// `I_c<S, A...> = (bases' concepts) && requires (...) { each member; }`.
     /// True for every instance Kairo enumerated (ConformanceChecking proved
     /// its row); its job is the instantiations Kairo cannot see (§7b.7).
-    priv fn _concept(self, p: unsafe *WitnessPiece) {
+    priv fn _concept(self, p: *WitnessPiece) {
         var *idecl    = cast<InterfaceDecl>(unwrap!(p->iface))
         var me        = LowerTargets::witness_self()
         var self_args = self._self_params(p->iface)
@@ -776,17 +776,17 @@ pub class EmitWitness {
             conj = "true"
         }
 
-        self._cg->sink->spell(self._at(p), s + conj + ";")
-        self._cg->sink->brk()
+        self._cg->out()->spell(self._at(p), s + conj + ";")
+        self._cg->out()->brk()
     }
 
-    priv fn _specialization(self, p: unsafe *WitnessPiece) {
+    priv fn _specialization(self, p: *WitnessPiece) {
         var unsafe *row    = p->row
         var        *idecl  = cast<InterfaceDecl>(unwrap!(row->iface_decl))
         var        at      = self._at(p)
         var        *subst? = self._subst_of(row->iface)
         var        x       = self._spell->_type(row->conformer)
-        self._cg->sink->spell(
+        self._cg->out()->spell(
             at,
             self._spec_head(row) + "struct " + self._leaf_witness(
                 p->iface,
@@ -800,7 +800,7 @@ pub class EmitWitness {
         // `const __kairo_Self *` is the pointer to the array.
         var is_ptr = isa<PointerType>(canon_unqual(row->conformer))
         if is_ptr || isa<FixedArrayType>(canon_unqual(row->conformer)) {
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 at,
                 "using " + LowerTargets::witness_self() + " = " + x + ";",
             )
@@ -829,7 +829,7 @@ pub class EmitWitness {
                     )
                 }
 
-                self._cg->sink->spell(
+                self._cg->out()->spell(
                     Speller::at(unsafe (ta as *Decl)),
                     self._assoc_head(ta, row, i) + "using " + self._spell->leaf(
                         ta,
@@ -912,14 +912,14 @@ pub class EmitWitness {
                 ) + ">([&]()" + nx + " { return " + call + "; })"
             }
 
-            self._cg->sink->spell(
+            self._cg->out()->spell(
                 Speller::at(m),
                 decl + " { return " + call + "; }",
             )
         }
 
-        self._cg->sink->spell(at, "};")
-        self._cg->sink->brk()
+        self._cg->out()->spell(at, "};")
+        self._cg->out()->brk()
     }
 
     /// `template <class K> ` for generic associated type `ta` in `row`:
@@ -1153,9 +1153,9 @@ pub class EmitWitness {
     /// `m`, its receiver and operand as the member declares them.
     priv fn _native_member(self, m: *FunctionDecl, const decl: string, const ret: string) {
         var at = Speller::at(unsafe (m as *Decl))
-        self._cg->sink->spell(at, decl.copy() + " { return ")
+        self._cg->out()->spell(at, decl.copy() + " { return ")
         WrapForms::witness_op(
-            self._cg->sink,
+            self._cg->out(),
             at,
             m->op_token[0].kind,
             OperatorFacts::arity(m),
@@ -1164,7 +1164,7 @@ pub class EmitWitness {
             ret,
         )
 
-        self._cg->sink->spell(at, "; }")
+        self._cg->out()->spell(at, "; }")
     }
 
     /// The call of member `name` (already carrying any `template` keyword
@@ -1517,7 +1517,7 @@ pub class EmitWitness {
         return made
     }
 
-    priv fn _at(self, p: unsafe *WitnessPiece) -> SourceRange {
+    priv fn _at(self, p: *WitnessPiece) -> SourceRange {
         return Speller::at(p->iface)
     }
 }

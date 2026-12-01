@@ -442,12 +442,12 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 /// initializer is checked in the variable's own context, which nothing can
 /// befriend. Read off the typed tree, which every TU holding the file has.
 pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
-    pub var spell: unsafe *Speller = &null
-    pub var hit:   bool            = false
+    pub var spell: *Speller? = null
+    pub var hit:   bool      = false
 
     fn GlobalInitReach(self) { }
 
-    static fn needs_thunk(spell: unsafe *Speller, v: *VariableDecl?) -> bool {
+    static fn needs_thunk(spell: *Speller, v: *VariableDecl?) -> bool {
         if v == &null || v->init == &null || v->is_eval() || v->is_poisoned() {
             return false
         }
@@ -477,7 +477,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
             return
         }
 
-        if self.spell->cxx_access(d) != VIS_PUB() {
+        if unwrap!(self.spell)->cxx_access(d) != VIS_PUB() {
             self.hit  = true
             self.stop = true
         }
