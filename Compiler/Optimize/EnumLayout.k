@@ -152,6 +152,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
     decl_is_instance,
+    decl_layout,
     decl_pattern,
     decl_requires_clause,
     visibility_decl,
@@ -175,7 +176,6 @@ import AST::LangItems::{
     to_string,
 }
 import AST::Mixin::Annotation::VisibilityKind
-import AST::Mixin::FFILinkage::ForeignLayout
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -1215,15 +1215,7 @@ pub class EnumLayoutQuery {
             }
         }
 
-        var lay: unsafe *ForeignLayout = &null
-        if isa<Declarations::ClassDecl>(d) {
-            lay = unsafe &cast<Declarations::ClassDecl>(d)->layout
-        } else if isa<Declarations::StructDecl>(d) {
-            lay = unsafe &cast<Declarations::StructDecl>(d)->layout
-        } else if isa<Declarations::UnionDecl>(d) {
-            lay = unsafe &cast<Declarations::UnionDecl>(d)->layout
-        }
-
+        var unsafe *lay = decl_layout(d)
         if lay == &null || !lay->known || lay->align_bytes == 0 {
             return false
         }

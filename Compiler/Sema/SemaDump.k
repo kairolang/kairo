@@ -73,6 +73,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_instantiated,
     decl_instantiated_from,
+    decl_layout,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -86,7 +87,6 @@ import AST::LangItems::{
     WellKnownType,
     to_string,
 }
-import AST::Mixin::FFILinkage::ForeignLayout
 import AST::Node::Base::{
     AstPattern,
     Decl,
@@ -1238,29 +1238,8 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             return ""
         }
 
-        var lay: unsafe *ForeignLayout = &null
-        if isa_and_present<Declarations::ClassDecl>(d) {
-            var *n = cast<Declarations::ClassDecl>(unwrap!(d))
-            if !decl_instantiated(d) {
-                return ""
-            }
-
-            lay = unsafe &n->layout
-        } else if isa_and_present<Declarations::StructDecl>(d) {
-            var *n = cast<Declarations::StructDecl>(unwrap!(d))
-            if !decl_instantiated(d) {
-                return ""
-            }
-
-            lay = unsafe &n->layout
-        } else if isa_and_present<Declarations::UnionDecl>(d) {
-            var *n = cast<Declarations::UnionDecl>(unwrap!(d))
-            if !decl_instantiated(d) {
-                return ""
-            }
-
-            lay = unsafe &n->layout
-        } else {
+        var unsafe *lay = decl_layout(d)
+        if lay == &null || !decl_instantiated(d) {
             return ""
         }
 

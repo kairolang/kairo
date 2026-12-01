@@ -42,7 +42,10 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::entry_point_name
 import AST::Mixin::Annotation::VisibilityKind
-import AST::Mixin::FFILinkage::LinkageKind
+import AST::Mixin::FFILinkage::{
+    ForeignLayout,
+    LinkageKind,
+}
 import AST::Mixin::TemplateParams::ForeignFill
 import AST::Node::Base::{
     Decl,
@@ -1209,6 +1212,25 @@ pub fn decl_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
     }
 
     return create_empty_frozen_list<*Declarations::FieldDecl>()
+}
+
+/// The clang layout facts of a class, struct or union (ForeignLayout;
+/// `known` is false on one not imported or not complete), or null for
+/// every other kind.
+pub fn decl_layout(d: *Decl?) -> unsafe *ForeignLayout {
+    if isa_and_present<Declarations::ClassDecl>(d) {
+        return unsafe &cast<Declarations::ClassDecl>(unwrap!(d))->layout
+    }
+
+    if isa_and_present<Declarations::StructDecl>(d) {
+        return unsafe &cast<Declarations::StructDecl>(unwrap!(d))->layout
+    }
+
+    if isa_and_present<Declarations::UnionDecl>(d) {
+        return unsafe &cast<Declarations::UnionDecl>(unwrap!(d))->layout
+    }
+
+    return &null
 }
 
 /// The methods of a class, struct or union; empty for every other kind.

@@ -31,6 +31,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
     decl_is_instance,
+    decl_layout,
     decl_methods,
     decl_only_forward,
     decl_pattern,
@@ -2460,7 +2461,8 @@ pub class TypeUtil {
     /// state to assume, a record without such a constructor (none at all,
     /// or one deleted) is never built, and an enum with payloads has no
     /// variant to pick. Imported C++ types and dependent ones answer empty:
-    /// clang and instantiation decide them. One answer for every binding
+    /// clang and instantiation decide them, except a C++ record clang
+    /// already says has no usable default constructor. One answer for every binding
     /// that has no initializer: a local, a static (InitCheck) and a field a
     /// constructor must build (CtorInitCheck).
     fn why_no_default(self, t: unsafe *Type) -> string {
@@ -2535,6 +2537,13 @@ pub class TypeUtil {
         if en != &null {
             var en_nm = self.sc->ctx->get_spelling(en->name)
             return f"'{en_nm}' is an enum with payloads, so no variant is its default"
+        }
+
+        var        *xd? = self.record_decl(t)
+        var unsafe *xl  = decl_layout(xd)
+        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor {
+            var xn = self.decl_name(xd)
+            return f"'{xn}' has no default constructor"
         }
 
         var *rd? = self.default_record(t)

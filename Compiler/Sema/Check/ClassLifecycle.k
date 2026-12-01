@@ -222,6 +222,7 @@ import AST::DeclFacts::{
     decl_is_ctor,
     decl_is_imported,
     decl_is_instance,
+    decl_layout,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
@@ -229,7 +230,6 @@ import AST::LangItems::{
     LangAttrs,
     WellKnownType,
 }
-import AST::Mixin::FFILinkage::ForeignLayout
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -1435,7 +1435,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         // destructor. A deleted transfer leaves no transfer to be trivial:
         // the derived `op =` is deleted with it, and a deleted destructor
         // makes nothing trivially copyable or destroyed.
-        var unsafe *lay = self._layout(d)
+        var unsafe *lay = decl_layout(d)
         if lay != &null && lay->known {
             f->trivially_copyable = lifecycle_tri(lay->trivially_copyable)
             f->trivial_dtor       = lifecycle_tri(lay->trivial_dtor)
@@ -3699,22 +3699,6 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         return out
-    }
-
-    priv fn _layout(self, d: *Decl?) -> unsafe *ForeignLayout {
-        if isa_and_present<ClassDecl>(d) {
-            return unsafe &cast<ClassDecl>(unwrap!(d))->layout
-        }
-
-        if isa_and_present<StructDecl>(d) {
-            return unsafe &cast<StructDecl>(unwrap!(d))->layout
-        }
-
-        if isa_and_present<UnionDecl>(d) {
-            return unsafe &cast<UnionDecl>(unwrap!(d))->layout
-        }
-
-        return &null
     }
 
     /// The record decl a base edge names, or null (unresolved, dependent).

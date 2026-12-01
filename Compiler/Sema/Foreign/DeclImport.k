@@ -95,6 +95,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_clang,
     decl_generic_params_slot,
+    decl_layout,
     decl_set_ffi_tag_keyword,
     decl_set_imported,
     decl_set_instantiated_from,
@@ -2028,6 +2029,7 @@ pub class DeclImport {
             lay.trivially_copyable   = cxx_v->isTriviallyCopyable()
             lay.trivial_dtor         = cxx_v->hasTrivialDestructor()
             lay.trivial_default_ctor = cxx_v->hasTrivialDefaultConstructor()
+            lay.no_default_ctor      = self._no_default_ctor(cxx_v)
             // The Itanium rule on every target: the Microsoft ABI's own
             // (canPassInRegisters there) refuses a move-only record and
             // admits a small one with a destructor.
@@ -2046,13 +2048,40 @@ pub class DeclImport {
             lay.trivial_for_calls    = true
         }
 
-        if isa<Declarations::ClassDecl>(kd) {
-            cast<Declarations::ClassDecl>(kd)->layout = lay
-        } else if isa<Declarations::StructDecl>(kd) {
-            cast<Declarations::StructDecl>(kd)->layout = lay
-        } else if isa<Declarations::UnionDecl>(kd) {
-            cast<Declarations::UnionDecl>(kd)->layout = lay
+        var unsafe *dst = decl_layout(kd)
+        if dst != &null {
+            *dst = lay
         }
+    }
+
+    /// ForeignLayout::no_default_ctor. A constructor template may take no
+    /// arguments (`template <class... A> X(A&&...)`), so one leaves it
+    /// to clang, as does an implicit default constructor, declared yet or
+    /// not: clang may define it deleted (a const member) where `X{}` still
+    /// builds an aggregate.
+    priv fn _no_default_ctor(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        if rd->needsImplicitDefaultConstructor() || rd->isAggregate() {
+            return false
+        }
+
+        for d in rd->decls() {
+            var unsafe *ft = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)
+            if ft != &null && llvm::isa<clang::CXXConstructorDecl>(ft->getTemplatedDecl()) {
+                return false
+            }
+        }
+
+        for c in rd->ctors() {
+            if !c->isDefaultConstructor() {
+                continue
+            }
+
+            if c->isImplicit() || (!c->isDeleted() && c->getAccess() == clang::AS_public) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// ## templates

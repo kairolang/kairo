@@ -49,6 +49,11 @@ pub class ForeignLayout {
     pub var trivially_copyable:   bool = false
     pub var trivial_dtor:         bool = false
     pub var trivial_default_ctor: bool = false
+    /// Certainly not default-constructible: every constructor is
+    /// user-declared, none is a template, and none callable with no
+    /// arguments is public and not deleted. False when clang would have to
+    /// decide (an implicit default constructor it may define as deleted).
+    pub var no_default_ctor: bool = false
     /// Passed and returned as its bytes under the Itanium C++ ABI: no copy
     /// constructor, move constructor or destructor that is non-trivial for
     /// calls, which a `trivial_abi` record has with a destructor. The same
