@@ -1569,7 +1569,7 @@ pub class <T: type> CallTyping {
             return true
         }
 
-        var *ot?                    = open
+        var ot:  *Type?             = open
         var cgp: *GenericParamDecl? = self.dyn()->tu.op_checked_param(ot)
         if cgp == &null {
             return true
