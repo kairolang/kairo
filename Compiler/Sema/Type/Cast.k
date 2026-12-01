@@ -613,7 +613,7 @@ pub class <T: type> CastTyping {
                 f"cannot cast '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}'; a cast cannot fabricate a value for null",
             ).first(n->range)->note(
                 n->range.start,
-                "use 'x ?? default' to supply a fallback, or 'x!' to assert non-null",
+                "use 'x ?? default' to supply a fallback, or 'unwrap!(x)' to assert non-null",
             )->emit()
             n->poison()
             return &null

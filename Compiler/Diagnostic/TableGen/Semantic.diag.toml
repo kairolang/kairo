@@ -645,7 +645,7 @@ group = "casts"
 
     ## how to fix
 
-    use `x ?? default` to supply a fallback, or `x!` to assert non-null.
+    use `x ?? default` to supply a fallback, or `unwrap!(x)` to assert non-null.
     """
 
 [SC030]
