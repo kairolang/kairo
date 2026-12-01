@@ -40,7 +40,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::DeclFacts::decl_is_imported
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_is_imported,
+}
 import AST::LangItems::{
     LangAttrs,
     entry_point_name,
@@ -123,7 +126,12 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// # functions
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() || n->call_conv == 0 {
+        if n == &null || n->is_poisoned() {
+            return true
+        }
+
+        self._dispatch_in_extension(n)
+        if n->call_conv == 0 {
             return true
         }
 
@@ -187,7 +195,8 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     }
 
     /// The method set rule: `cd`'s overrides against the methods they
-    /// override. A plain virtual with no base has nothing to agree with.
+    /// override, keyword or not. A plain virtual with no base has nothing to
+    /// agree with.
     fn visit_class_decl(self, cd: *ClassDecl) -> bool {
         if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
             return true
@@ -199,27 +208,27 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
                 continue
             }
 
-            // A plain or `virtual` method that matches a base virtual
-            // overrides it too: recorded for codegen's `override`.
-            if m->abi != AbiKind::Override {
-                if m->abi != AbiKind::Static
-                    && m->is_method()
-                    && cd->derives_list.size() > 0
-                    && panic_overridden(unsafe &self._tu, cd, m) != &null {
-                    m->overrides_virtual = true
-                    m->overrides_cxx = self._root_is_imported(
-                        panic_overridden(unsafe &self._tu, cd, m),
-                    )
-                }
-
-                if m->abi != AbiKind::Virtual {
-                    continue
-                }
+            var keyword = m->abi == AbiKind::Override || m->abi == AbiKind::Virtual
+            var can_override = m->abi != AbiKind::Static
+                && m->is_method()
+                && cd->derives_list.size() > 0
+            if !keyword && !can_override {
+                continue
             }
 
             var *base? = panic_overridden(unsafe &self._tu, cd, m)
             if base == &null && m->abi == AbiKind::Override {
                 self._overrides_nothing(cd, m)
+                continue
+            }
+
+            // A plain or `virtual` method that matches a base virtual
+            // overrides it too: recorded for codegen's `override`.
+            if base != &null && can_override && m->abi != AbiKind::Override {
+                m->overrides_virtual = true
+            }
+
+            if !keyword && base == &null {
                 continue
             }
 
@@ -229,7 +238,9 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             // C++ sees the reference (FunctionDecl::cxx_ref_return). Here
             // because this is where an override meets the method it
             // overrides; the flag is read by the Lower passes and codegen.
-            if base != &null
+            // Only a written `virtual` / `override` takes it.
+            if keyword
+                && base != &null
                 && decl_is_imported(base)
                 && m->return_type != &null
                 && base->return_type != &null
@@ -296,18 +307,33 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// `override` on `m`, whose parameter list matches no base virtual of
     /// its name and arity as C++ declares them (SI8): a Kairo `x: D` is a
     /// by-value `D`, not the by-reference `const x: D` a base takes, so the
-    /// method overrides nothing. Reported only when such a base method
-    /// exists, the one the override was meant for; the fix is the base's
-    /// parameter form.
+    /// method overrides nothing. With such a base method, the one the
+    /// override was meant for, the fix is the base's parameter form; with
+    /// none, the error names what is missing. A base whose methods cannot
+    /// be read here (a type parameter, an imported class) leaves it
+    /// unreported: the instance or the backend decides.
     priv fn _overrides_nothing(self, cd: *ClassDecl, m: *FunctionDecl) {
-        var bt: unsafe *Type = &null
-        var *meant? = overridden_at(unsafe &self._tu, cd, m, unsafe &bt, true)
+        var bt:  unsafe *Type = &null
+        var open              = false
+        var *meant? = overridden_at(
+            unsafe &self._tu,
+            cd,
+            m,
+            unsafe &bt,
+            true,
+            unsafe &open,
+        )
+
+        var nm = self._tu.decl_name(unsafe (m as *Decl))
 
         if meant == &null {
+            if !open {
+                self._no_base_method(cd, m, nm)
+            }
+
             return
         }
 
-        var nm = self._tu.decl_name(unsafe (m as *Decl))
         // The receiver differs (`const self` over a plain-`self` virtual, or
         // the reverse): only the same one overrides (overridden_at).
         if m->is_const() != meant->is_const() {
@@ -343,6 +369,90 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         )
 
         b.child_first(meant->range)
+        b.emit()
+    }
+
+    /// `override` with no virtual of that name and parameter count in any
+    /// base: there is no vtable slot for it to replace.
+    priv fn _no_base_method(self, cd: *ClassDecl, m: *FunctionDecl, const nm: string) {
+        var cn = self._tu.decl_name(unsafe (cd as *Decl))
+        var n  = m->params.size()
+        for var p: usize = 0; p < m->params.size(); ++p {
+            var *x? = m->params[p]
+            if x != &null && x->is_self {
+                n -= 1
+            }
+        }
+
+        var params = if (n == 1) => ("1 parameter") else => f"{n} parameters"
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            m->range.start,
+            f"'{nm}' is marked 'override' but overrides nothing: no base of '{cn}' declares a 'virtual' method '{nm}' taking {params}",
+        )
+
+        b.first(m->range)
+        if cd->derives_list.size() == 0 {
+            b.note(cd->range.start, f"'{cn}' derives from no class")
+        } else {
+            b.note(
+                cd->range.start,
+                f"'{cn}' is declared here; none of its bases has a 'virtual' method of that name and parameter count",
+            )
+        }
+
+        b.child_first(cd->range)
+        b.emit()
+    }
+
+    /// `virtual` / `override` on a method an extension declares: an
+    /// extension member is never virtual and overrides nothing
+    /// (extends.mdx), so the keyword would have no effect.
+    priv fn _dispatch_in_extension(self, n: *FunctionDecl) {
+        if n->abi != AbiKind::Virtual && n->abi != AbiKind::Override {
+            return
+        }
+
+        var *ext? = decl_extension_of(n)
+        if ext == &null || decl_is_imported(n) {
+            return
+        }
+
+        var kw = if (n->abi == AbiKind::Virtual) => ("virtual") else => "override"
+        var nm = self._tu.decl_name(unsafe (n as *Decl))
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            n->range.start,
+            f"'{nm}' cannot be '{kw}': a method declared in an extension is never virtual and overrides nothing",
+        )
+
+        b.first(n->range)
+        // the written target resolves through its canonical type
+        var unsafe *tt = ext->target
+        var *td? = if (tt != &null && tt->canonical != &null) => (self._tu.record_decl(
+                       tt->canonical,
+                   ))
+                   else => &null
+
+        // only a class body takes a virtual method; a struct or enum has no
+        // methods in its body (extends.mdx)
+        if td != &null {
+            var tn = self._tu.decl_name(td)
+            if isa<ClassDecl>(td) {
+                b.note(
+                    td->range.start,
+                    f"declare '{nm}' in the body of '{tn}' to make it '{kw}'",
+                )
+            } else {
+                b.note(
+                    td->range.start,
+                    f"'{tn}' is declared here; it has no virtual methods",
+                )
+            }
+
+            b.child_first(td->range)
+        }
+
         b.emit()
     }
 

@@ -68,6 +68,7 @@ import AST::Context::ASTContext::ASTContext
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_is_imported,
 }
 import AST::ExprFacts::{
     CalleeOpt,
@@ -971,20 +972,26 @@ pub fn override_param_same(x:  *Declarations::ParamDecl,
 
 /// `loose`: name and arity only, the parameter types unread: the base
 /// method an `override` was meant for when no parameter list matches (SI8).
+/// `out_open` is set when some base's methods cannot be read here (a type
+/// parameter, an unresolved or imported base): a null result then does not
+/// prove that no base declares the method.
 pub fn overridden_at(tu:       unsafe *TypeUtil,
                      cd:       *Declarations::ClassDecl,
                      m:        *Declarations::FunctionDecl,
                      out_base: unsafe * unsafe *Type,
-                     loose:    bool) -> *Declarations::FunctionDecl? {
+                     loose:    bool,
+                     out_open: unsafe *bool) -> *Declarations::FunctionDecl? {
     // An operator has no name to spell (FunctionDecl::name): it is
     // matched by its symbol.
     var nm = if (m->is_operator) => (OperatorFacts::symbol(m))
              else => tu->decl_name(unsafe (m as *Decl))
+    *out_open = false
     var seen: [*Decl]
     var todo          = llvm::SmallVector<unsafe *Type, 2>()
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var unsafe *e = cd->derives_list.get(i)
         if e == &null || e->base == &null || e->base->canonical == &null {
+            *out_open = true
             continue
         }
 
@@ -993,6 +1000,7 @@ pub fn overridden_at(tu:       unsafe *TypeUtil,
         // body overrides are the ones its bound's class declares.
         var pb = tu->param_edge_bases(&null, e)
         for var j: usize = 0; j < pb.size(); ++j {
+            *out_open = true
             todo.push_back(canon_unqual(pb[j]))
         }
     }
@@ -1003,10 +1011,15 @@ pub fn overridden_at(tu:       unsafe *TypeUtil,
         k += 1
         var *bd0? = tu->record_decl(bt)
         if bd0 == &null {
+            *out_open = true
             continue
         }
 
         var *d? = NameLookup::representative(tu->pattern_of(bd0))
+        if decl_is_imported(d) {
+            *out_open = true
+        }
+
         var dup = false
         for var i: usize = 0; i < seen.size(); ++i {
             if seen[i] == d {
@@ -1104,6 +1117,7 @@ pub fn overridden_at(tu:       unsafe *TypeUtil,
         for var i: usize = 0; i < bc->derives_list.size(); ++i {
             var unsafe *e = bc->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
+                *out_open = true
                 continue
             }
 
@@ -1131,7 +1145,8 @@ pub fn panic_overridden_at(tu:       unsafe *TypeUtil,
                            cd:       *Declarations::ClassDecl,
                            m:        *Declarations::FunctionDecl,
                            out_base: unsafe * unsafe *Type) -> *Declarations::FunctionDecl? {
-    return overridden_at(tu, cd, m, out_base, false)
+    var open = false
+    return overridden_at(tu, cd, m, out_base, false, unsafe &open)
 }
 
 /// The method `m` overrides: the nearest base's virtual or override
