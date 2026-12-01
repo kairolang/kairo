@@ -65,7 +65,10 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
     StringLiteralExpr,
 }
-import AST::Node::Statements::FFILang
+import AST::Node::Statements::{
+    FFILang,
+    unsupported_ffi_lang_message,
+}
 import AST::Node::Types::{
     ChainType,
     NullableType,
@@ -6000,7 +6003,7 @@ pub class <T: type> DeclParse {
                 self.dyn()->diag->report(
                     DiagID::S064E,
                     start.start,
-                    f"unsupported FFI language, expected 'c' or 'c++'",
+                    unsupported_ffi_lang_message(),
                 ).first(start)->emit()
                 self._sync_decl(Self::DeclSyncCtx::TopLevel)
                 return (Declarations::ImportDecl::create_error(

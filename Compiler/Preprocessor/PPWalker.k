@@ -44,6 +44,7 @@ import AST::Node::Declarations::{
 import AST::Node::Statements::{
     FFILang,
     ffi_lang_of_literal,
+    unsupported_ffi_lang_message,
 }
 import Config::Invocation::CompilerInvocation
 import Config::Preprocessor::PreprocessorOptions
@@ -1548,6 +1549,19 @@ pub class PPWalker {
                 return
             }
 
+            // The parser never sees an import's tokens, so the language word
+            // is checked here, against the parser's table. Reported, then
+            // imported as C++ like the prefixes below: the header still
+            // resolves, so the names it declares do not cascade.
+            var lang = self._ffi_lang(lang_tok)
+            if !self._quiet && lang != FFILang::C && lang != FFILang::Cpp {
+                self._err(
+                    lang_tok.range,
+                    unsupported_ffi_lang_message(),
+                    DiagID::S064E,
+                )
+            }
+
             // Reported, then imported as written: the header still resolves,
             // so the names it declares do not cascade.
             self._check_ffi_prefix(lang_tok, StringOperand::Tag)
@@ -1821,13 +1835,19 @@ pub class PPWalker {
     /// classification's diagnostic; the PP only needs enough to make
     /// has_ffi_linkage() true and to carry the language to codegen.
     priv fn _ffi_lang_kind(self, lang_tok: Token) -> LinkageKind {
-        var        tt = TokenText::resolve(lang_tok, self._tcm)
-        var unsafe *s = tt.get_text()
-        if ffi_lang_of_literal(*s) == FFILang::C {
+        if self._ffi_lang(lang_tok) == FFILang::C {
             return LinkageKind::C
         }
 
         return LinkageKind::Cpp
+    }
+
+    /// the parser's classification (Statements::ffi_lang_of) of an ffi
+    /// language string token
+    priv fn _ffi_lang(self, lang_tok: Token) -> FFILang {
+        var        tt = TokenText::resolve(lang_tok, self._tcm)
+        var unsafe *s = tt.get_text()
+        return ffi_lang_of_literal(*s)
     }
 
     //  Macro definitions

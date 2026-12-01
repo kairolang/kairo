@@ -246,6 +246,13 @@ pub fn ffi_lang_of(const word: string) -> FFILang {
     return FFILang::None
 }
 
+/// S064E's text for a language word that names neither C nor C++. An ffi
+/// declaration (parser) and an ffi import (preprocessor) reject the same words,
+/// so both report it with this one text.
+pub fn unsupported_ffi_lang_message() -> string {
+    return "unsupported FFI language, expected 'c' or 'c++'"
+}
+
 /// ffi_lang_of for a string token's spelling, which keeps its quotes: the
 /// readers that see the token rather than the parsed literal (the
 /// preprocessor, FlagGates) classify the same word the parser does.

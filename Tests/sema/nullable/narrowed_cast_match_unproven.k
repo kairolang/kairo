@@ -132,7 +132,7 @@ fn main() -> i32 { return 0 }
 // BEGIN-GENERATED-CHECKS(DIAG) mode=diag -- regenerate with Tests/gen_checks.py, do not hand-edit
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
 // DIAG: {{.*}}:12:13: error [SC029E]: cannot cast 'i64?' to 'i64'; a cast cannot fabricate a value for null
-// DIAG-NEXT: {{.*}}:12:13: note [I900N]: use 'x ?? default' to supply a fallback, or 'x!' to assert non-null
+// DIAG-NEXT: {{.*}}:12:13: note [I900N]: use 'x ?? default' to supply a fallback, or 'unwrap!(x)' to assert non-null
 // DIAG: {{.*}}:17:13: error [SC027E]: no conversion from 'i32?' to 'i64'
 // DIAG: {{.*}}:25:13: error [SC027E]: no conversion from 'i32?' to 'i64'
 // DIAG: {{.*}}:31:13: error [SC027E]: no conversion from 'i32?' to 'i64'
