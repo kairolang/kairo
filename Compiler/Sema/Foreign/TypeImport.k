@@ -80,6 +80,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::IntConst
 import AST::Node::Types::{
     NullableType,
+    OpaqueFFIType,
     PointerType,
 }
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
@@ -436,11 +437,47 @@ pub class TypeImport {
         )
     }
 
+    /// cv goes outside the opaque (own_quals), as _map puts it outside a
+    /// mapped type. Spelled into the key, `const MP&` would get an
+    /// unqualified referee named `const ::MP`, which every reader of a
+    /// reference (cxx_lref_inout, the binding ranks) takes for a mutable
+    /// `MP&` no `MP` converts to.
     fn opaque(self, qt: clang::QualType) -> unsafe *Type {
-        var        sp = self.spelling(qt)
+        var        q  = TypeImport::own_quals(qt)
+        var        uq = if (q != 0) => (qt.getUnqualifiedType()) else => qt
+        var        sp = self.spelling(uq)
         var unsafe *t = self.store->opaque(TypeImport::opaque_key(sp.copy()))
-        self._note_opaque_origin(t, qt)
-        return t
+        self._note_opaque_origin(t, uq)
+        self._alias_sugared(t, uq)
+        return self.store->qualified(t, q)
+    }
+
+    /// Keyed by sugar (`::MP`), `t` stays its own node so a diagnostic
+    /// names the typedef, but it is aliased to the opaque of the canonical
+    /// type: that is what clang hands back from a fill or a deduction. `t`
+    /// is exported as that canonical type too, the only form TypeExport can
+    /// spell. Dependent sugar is left alone, its canonical type names
+    /// template parameters by position and spells nothing a fill could
+    /// match.
+    priv fn _alias_sugared(self, t: unsafe *Type, qt: clang::QualType) {
+        if t == &null || qt.isNull() || qt.isCanonical() {
+            return
+        }
+
+        if qt->isDependentType() || qt->isInstantiationDependentType() {
+            return
+        }
+
+        var cq = qt.getCanonicalType()
+        self._note_opaque_origin(t, cq)
+        var csp = TypeImport::opaque_key(self.spelling(cq))
+        if csp == cast<OpaqueFFIType>(t)->text() {
+            return
+        }
+
+        var unsafe *c = self.store->opaque(csp.copy())
+        self._note_opaque_origin(c, cq)
+        self.store->alias_opaque(t, c)
     }
 
     /// Remember `qt` as what opaque `t` is in this context, so TypeExport
@@ -448,11 +485,8 @@ pub class TypeImport {
     ///
     /// only a CANONICAL type: clang canonicalizes a template
     /// argument, so what a fill imports back is the canonical type,
-    /// and the opaque is keyed by spelling. A typedef'd member
-    /// pointer (`MP`) exported would come back as `int S::*`, a
-    /// different opaque, and the filled `push_back(const int
-    /// S::*&)` would then refuse the `MP` an unfilled instance
-    /// accepted. The vector arm already keys on the canonical type.
+    /// and the opaque is keyed by spelling. A typedef'd one (`MP`) is
+    /// noted with its canonical type (_alias_sugared) as `int S::*`.
     /// Not a tag: an opaque record or enum is one DeclImport never
     /// registered, and spelling it here would skip the refind and
     /// demanding-set retries a registered one gets. Not dependent:
@@ -506,8 +540,7 @@ pub class TypeImport {
 
     /// Canonical for a canonical clang type, cv included. clang keeps cv on
     /// the canonical QualType, so the bits are read here once and never
-    /// per arm. A function type carries no object cv, and an array type's
-    /// cv lives on its element (clang agrees), so neither is wrapped.
+    /// per arm.
     priv fn _map(self, qt: clang::QualType) -> unsafe *Type {
         if qt.isNull() {
             return &null
@@ -518,12 +551,19 @@ pub class TypeImport {
             return &null
         }
 
-        var unsafe *ty = qt.getTypePtr()
-        if ty->isFunctionType() || ty->isArrayType() {
-            return inner
+        return self.store->qualified(inner, TypeImport::own_quals(qt))
+    }
+
+    /// The cv Kairo wraps around `qt`'s own type: none for a function type,
+    /// which carries no object cv, or an array type, whose cv lives on its
+    /// element (clang agrees).
+    static fn own_quals(qt: clang::QualType) -> u8 {
+        var unsafe *ty = qt.getTypePtrOrNull()
+        if ty == &null || ty->isFunctionType() || ty->isArrayType() {
+            return 0
         }
 
-        return self.store->qualified(inner, TypeImport::quals_of(qt))
+        return TypeImport::quals_of(qt)
     }
 
     static fn quals_of(qt: clang::QualType) -> u8 {

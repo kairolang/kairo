@@ -93,6 +93,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -344,18 +345,8 @@ pub class CanonicalTypeStore {
             return &null
         }
 
-        // An enum's expanded pack is a set (decl_dedup_pack_args), so its
-        // duplicates are gone before the type has an identity.
-        var unsafe *args                   = args_in
-        var        deduped: [unsafe *Type]
-        if args_in != &null && args_in->size() > 1 && decl_pack_set_at(decl) != usize::MAX {
-            for var i: usize = 0; i < args_in->size(); ++i {
-                deduped.push((*args_in)[i])
-            }
-
-            decl_dedup_pack_args(decl, unsafe &deduped, self.pack_order)
-            args = unsafe &deduped // fewer, or reordered (PackSetOrder).
-        }
+        var key: [unsafe *Type]
+        var unsafe *args = self.key_args(decl, args_in, unsafe &key)
 
         var h = canon_hash_u64(0, (TypeKind::RecordType as u8))
         h = canon_hash_ptr(h, unsafe (decl as unsafe *void))
@@ -1229,6 +1220,7 @@ pub class CanonicalTypeStore {
         buf[n]     = (0)
         ot->sp     = unsafe (buf as kairo::std::ConstPtr<u8>)
         ot->sp_len = (n as u32)
+        ot->alias  = &null
         ot->init_annotations(unsafe &self._arena)
         ot->init_spans(unsafe &self._arena)
 
@@ -1236,6 +1228,90 @@ pub class CanonicalTypeStore {
         ty->canonical = ty
         self._insert(h, ty)
         return ty
+    }
+
+    /// Record `sugared` (an opaque keyed by a typedef's spelling) as naming
+    /// `target`, the opaque of its canonical type. First writer wins: a
+    /// second set that reads the same spelling as another canonical type
+    /// (two headers, two `MP`s) leaves the first alias alone, and a
+    /// target that is itself an alias is refused so a lookup is one step.
+    pub fn alias_opaque(self, sugared: unsafe *Type, target: unsafe *Type) {
+        if sugared == &null || target == &null || sugared == target {
+            return
+        }
+
+        if !isa<OpaqueFFIType>(sugared) || !isa<OpaqueFFIType>(target) {
+            return
+        }
+
+        var        lock = kairo::std::LockGuard(self._mu)
+        var unsafe *s   = cast<OpaqueFFIType>(sugared)
+        if s->alias != &null || cast<OpaqueFFIType>(target)->alias != &null {
+            return
+        }
+
+        cxx::std::atomic_thread_fence(cxx::std::memory_order_release)
+        s->alias = target
+    }
+
+    /// `t` with a typedef'd opaque (OpaqueFFIType::alias) read as the opaque
+    /// of its canonical type, `t` itself for any other type. `keep_cv`: a
+    /// cv-qualified one keeps its cv on the target; off, the answer is
+    /// unqualified, for comparing two types up to cv.
+    pub fn unaliased(self, t: unsafe *Type, keep_cv: bool) -> unsafe *Type {
+        var unsafe *u              = canon_unqual(t)
+        var        a: unsafe *Type = &null
+        if u != &null && isa<OpaqueFFIType>(u) {
+            a = cast<OpaqueFFIType>(u)->alias
+        }
+
+        if !keep_cv {
+            return if (a != &null) => (a) else => u
+        }
+
+        if a == &null {
+            return t
+        }
+
+        return self.qualified(a, canon_quals(t))
+    }
+
+    /// `args` as an instance's identity, for the record type (record_in)
+    /// and its registry entry alike:
+    ///   a typedef'd opaque is its target (unaliased), cv kept: C++ has
+    ///     one specialization for `vector<MP>` and `vector<int S::*>`, and
+    ///     a deduced `vector<MP>` has to be the one a header returns;
+    ///   an enum's expanded pack is a set (decl_dedup_pack_args), so its
+    ///     duplicates are gone before the type has an identity.
+    /// `args` itself when neither changes anything, else `scratch` holding
+    /// the key: fewer, reordered (PackSetOrder) or unaliased.
+    pub fn key_args(self,
+                    decl:    *Decl?,
+                    args:    unsafe *[unsafe *Type],
+                    scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
+        if args == &null {
+            return args
+        }
+
+        var set     = args->size() > 1 && decl_pack_set_at(decl) != usize::MAX
+        var aliased = false
+        for var i: usize = 0; i < args->size() && !aliased; ++i {
+            aliased = self.unaliased((*args)[i], true) != (*args)[i]
+        }
+
+        if !set && !aliased {
+            return args
+        }
+
+        for var i: usize = 0; i < args->size(); ++i {
+            scratch->push(self.unaliased((*args)[i], true))
+        }
+
+        if set {
+            decl_dedup_pack_args(decl, scratch, self.pack_order)
+        }
+
+        return scratch
     }
 
     /// # Identity

@@ -10,7 +10,6 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
-ffi "c++" import "map"
 ffi "c++" import "vector"
 
 import AST::Mixin::Annotation::VisibilityKind
@@ -78,21 +77,19 @@ pub class MacroEntry {
 
 pub class MacroTable {
     priv var _mu: kairo::std::SharedMutex
-    /// The outer key stays a std::map: ModulePath is a Kairo record (a vector
-    /// of segments), and a DenseMap key would need a DenseMapInfo
-    /// specialization (C++). The inner tables and _by_fid are keyed
-    /// `sym/fid as u64` (clear of DenseMap's two reserved keys) and are
-    /// iterated only to count or free, where hash order cannot show.
-    priv var _global: cxx::std::map<ModulePath, llvm::DenseMap<u64, *MacroEntry>>
+    /// Never iterated, only probed by scope, so hash order cannot show. The
+    /// inner tables and _by_fid are keyed `sym/fid as u64` (clear of
+    /// DenseMap's two reserved keys) and are iterated only to count or free.
+    priv var _global: {ModulePath: llvm::DenseMap<u64, *MacroEntry>}
     priv var _by_fid: llvm::DenseMap<u64, cxx::std::vector<*MacroEntry>> ///< owns; each vector in insertion order
 
     /// register at collection point. false = duplicate (scope, name).
     fn register_macro(self, entry: *MacroEntry) -> bool {
         var wlock = kairo::std::UniqueLock(self._mu)
 
-        var scope_it = self._global.find(entry->scope)
-        if scope_it != self._global.end() {
-            if !scope_it->second.try_emplace(entry->name_sym as u64, entry).second {
+        var *names? = self._global.get_mut(entry->scope)
+        if names != &null {
+            if !unwrap!(names)->try_emplace(entry->name_sym as u64, entry).second {
                 if entry != &null {
                     @destroy entry
                 }
@@ -101,8 +98,8 @@ pub class MacroTable {
             }
         } else {
             var m = llvm::DenseMap<u64, *MacroEntry>()
-            m[entry->name_sym as u64]         = entry
-            self._global[entry->scope.copy()] = m
+            m[entry->name_sym as u64] = entry
+            self._global.insert(entry->scope.copy(), m)
         }
 
         self._by_fid[entry->source_fid as u64].push_back(entry)
@@ -116,21 +113,14 @@ pub class MacroTable {
     ///   pub  -> always visible
     fn find(self, const scope: ModulePath, name: SymbolID, requesting_fid: u32) -> *MacroEntry? {
         var rlock = kairo::std::SharedLock(self._mu)
-
-        var scope_it = self._global.find(scope)
-        if scope_it == self._global.end() {
+        var *e?   = self._entry(scope, name)
+        if e == &null {
             return &null
         }
 
-        var it = scope_it->second.find(name as u64)
-        if it == scope_it->second.end() {
-            return &null
-        }
-
-        var *e = it->second
-        var gated = e->visibility == VisibilityKind::Private
-            || e->visibility == VisibilityKind::Protected
-        if gated && e->source_fid != requesting_fid {
+        var gated = unwrap!(e)->visibility == VisibilityKind::Private
+            || unwrap!(e)->visibility == VisibilityKind::Protected
+        if gated && unwrap!(e)->source_fid != requesting_fid {
             return &null // priv (and prot-as-priv) blocked cross-file
         }
 
@@ -138,34 +128,30 @@ pub class MacroTable {
     }
 
     fn find_ignoring_visibility(self, const scope: ModulePath, name: SymbolID) -> *MacroEntry? {
-        var rlock    = kairo::std::SharedLock(self._mu)
-        var scope_it = self._global.find(scope)
-        if scope_it == self._global.end() {
-            return &null
-        }
-
-        var it = scope_it->second.find(name as u64)
-        if it == scope_it->second.end() {
-            return &null
-        }
-
-        return it->second
+        var rlock = kairo::std::SharedLock(self._mu)
+        return self._entry(scope, name)
     }
 
     /// same-fid lookup with no visibility gate (a file always sees its own).
     fn find_same_fid(self, const scope: ModulePath, name: SymbolID, fid: u32) -> *MacroEntry? {
-        var rlock    = kairo::std::SharedLock(self._mu)
-        var scope_it = self._global.find(scope)
-        if scope_it == self._global.end() {
+        var rlock = kairo::std::SharedLock(self._mu)
+        var *e?   = self._entry(scope, name)
+        if e == &null || unwrap!(e)->source_fid != fid {
             return &null
         }
 
-        var it = scope_it->second.find(name as u64)
-        if it == scope_it->second.end() {
+        return e
+    }
+
+    /// (scope, name) as registered, no visibility gate; caller holds _mu.
+    priv fn _entry(self, const scope: ModulePath, name: SymbolID) -> *MacroEntry? {
+        var *names? = self._global.get(scope)
+        if names == &null {
             return &null
         }
 
-        if it->second->source_fid != fid {
+        var it = unwrap!(names)->find(name as u64)
+        if it == unwrap!(names)->end() {
             return &null
         }
 
@@ -174,13 +160,13 @@ pub class MacroTable {
 
     /// undef! builtin support.
     fn undef(self, const scope: ModulePath, name: SymbolID) -> bool {
-        var wlock    = kairo::std::UniqueLock(self._mu)
-        var scope_it = self._global.find(scope)
-        if scope_it == self._global.end() {
+        var wlock   = kairo::std::UniqueLock(self._mu)
+        var *names? = self._global.get_mut(scope)
+        if names == &null {
             return false
         }
 
-        return scope_it->second.erase(name as u64)
+        return unwrap!(names)->erase(name as u64)
         // entry stays owned by _by_fid; it just stops resolving.
     }
 
@@ -247,11 +233,11 @@ pub class MacroTable {
 
             // Unpublish before destroying: _global holds a borrowed pointer
             // and would otherwise resolve to freed memory.
-            var scope_it = self._global.find(e->scope)
-            if scope_it != self._global.end() {
-                var g = scope_it->second.find(e->name_sym as u64)
-                if g != scope_it->second.end() && g->second == e {
-                    scope_it->second.erase(g)
+            var *names? = self._global.get_mut(e->scope)
+            if names != &null {
+                var g = unwrap!(names)->find(e->name_sym as u64)
+                if g != unwrap!(names)->end() && g->second == e {
+                    unwrap!(names)->erase(g)
                 }
             }
 

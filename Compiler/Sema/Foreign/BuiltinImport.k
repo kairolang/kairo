@@ -56,7 +56,6 @@ ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/Type.h"
 ffi "c++" import "clang/Basic/Builtins.h"
 ffi "c++" import "vector"
-ffi "c++" import "utility"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::CanonicalTypeStore
@@ -237,11 +236,9 @@ pub class BuiltinImport {
         for var i: usize = 0; i < n; ++i {
             var nm = oracle->name_at(i)
             var at = ksm->get_range(fid, ((offs[i])), nm.size())
-            self._name_tok.insert(
-                cxx::std::pair<u32, Token>(
-                    oracle->id_at(i),
-                    t->ctx->make_token(at, TokenKind::LitIdentifier, nm),
-                ),
+            self._name_tok.try_emplace(
+                oracle->id_at(i),
+                t->ctx->make_token(at, TokenKind::LitIdentifier, nm),
             )
         }
 
@@ -281,7 +278,7 @@ pub class BuiltinImport {
         }
 
         var e = self._import(id, name)
-        self._done.insert(cxx::std::pair<u32, BuiltinEntry>(id, e.copy()))
+        self._done.try_emplace(id, e.copy())
         return e
     }
 

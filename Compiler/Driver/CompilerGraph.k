@@ -237,7 +237,7 @@ extend CompilerInstance {
 
             var r = self._pp->reach(kfids[i])
             for var j: usize = 0; j < kfids.size(); ++j {
-                if j != i && kfids[j] != kfids[i] && r.contains(kfids[j]) {
+                if j != i && kfids[j] != kfids[i] && kfids[j] in r {
                     reached.insert(kfids[j] as u64)
                 }
             }

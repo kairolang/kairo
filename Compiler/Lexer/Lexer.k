@@ -16,9 +16,7 @@ ffi "c++" import "Native/Shims.hh" // volatile_i64
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "stack"
-ffi "c++" import "array"
 ffi "c++" import "string"
-ffi "c++" import "utility"
 ffi "c++" import "vector"
 ffi "c++" import "chrono"
 
@@ -43,7 +41,10 @@ import Native::CharTable::{
     normalize_char32,
 }
 import Native::TimeReport::KTimeRecord
-import Native::UTF8Decode::DecodeResult
+import Native::UTF8Decode::{
+    DecodeResult,
+    NO_CHAR,
+}
 import Support::Ascii::is_illegal_ascii
 import Support::Assert::Assert
 import Support::EvalHash::{
@@ -718,7 +719,7 @@ pub class Lexer {
     inline static fn decode_at(const p:     kairo::std::ConstPtr<u8>,
                                const avail: usize) -> DecodeResult {
         if avail == 0 {
-            return DecodeResult { chr: '\x00', len: 0, ok: false }
+            return NO_CHAR
         }
 
         if p[0] < 0x80 {
@@ -744,7 +745,7 @@ pub class Lexer {
             // byte of a file (scan_text_body's triple-quote probe) does exactly
             // that.
             if fwd >= size {
-                return DecodeResult { chr: '\x00', len: 0, ok: false }
+                return NO_CHAR
             }
 
             data += fwd
@@ -752,22 +753,23 @@ pub class Lexer {
         }
 
         if size == 0 {
-            return DecodeResult { chr: '\x00', len: 0, ok: false }
+            return NO_CHAR
         }
 
         return Lexer::decode_at(data, size)
     }
 
+    /// Writes the next N characters into `res`, leaving the slots past the
+    /// end of input as they were: callers pass them filled with NO_CHAR. A
+    /// Kairo array is not returned by value, so the caller owns the array.
     priv inline fn <eval N: usize> peek_char32(self,
-                                               const max_unicode_len: u8 = 4) -> cxx::std::array<DecodeResult, N> {
-        var res = cxx::std::array<DecodeResult, N>()
-        res.fill(DecodeResult { chr: '\x00', len: 0, ok: false })
-
+                                               @inout res:            [DecodeResult; N],
+                                               const max_unicode_len: u8 = 4) {
         var data:   kairo::std::ConstPtr<u8> = self.current_data()
         var remain: usize                    = self.remaining_bytes()
 
         if remain == 0 {
-            return res
+            return
         }
 
         var consumed: usize = 0
@@ -785,7 +787,7 @@ pub class Lexer {
                 ++out_i
             }
 
-            return res
+            return
         }
 
         eval if defined!(__AVX512BW__) && defined!(__AVX512VL__) {
@@ -1000,8 +1002,6 @@ pub class Lexer {
             consumed += (d.len as usize)
             ++out_i
         }
-
-        return res
     }
 
 
@@ -1335,7 +1335,8 @@ pub class Lexer {
             ctx.is_tuple_index = prev_byte == ('.' as u8) || prev_byte == ('>' as u8)
         }
 
-        var chars = self.peek_char32<2>()
+        var chars: [DecodeResult; 2] = [NO_CHAR, NO_CHAR]
+        self.peek_char32<2>(&chars)
 
         if !is_dot && chars[0].len == 1 && chars[0].chr == '0' && chars[1].len == 1 {
             match chars[1].chr as u8 {
@@ -1614,7 +1615,8 @@ pub class Lexer {
     }
 
     priv inline fn lex_symbol(self, start: SourceLocation) -> Token {
-        const CHARS: cxx::std::array<DecodeResult, 4> = self.peek_char32<4>(1)
+        var CHARS: [DecodeResult; 4] = [NO_CHAR, NO_CHAR, NO_CHAR, NO_CHAR]
+        self.peek_char32<4>(&CHARS, 1)
 
         const C1: DecodeResult = CHARS[0]
         const C2: DecodeResult = CHARS[1]

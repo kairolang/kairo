@@ -240,7 +240,13 @@ pub class Substitution {
 
         var unsafe *prev = self.lookup(owner, index)
         if prev != &null {
+            // an opaque deduced once through a typedef and once from
+            // clang's canonical type is one binding, not a conflict
             return prev == ty
+                || self.sc->types->unaliased(prev, true) == self.sc->types->unaliased(
+                    ty,
+                    true,
+                )
                 || unified_through(self.sc, prev, &null) == unified_through(
                     self.sc,
                     ty,

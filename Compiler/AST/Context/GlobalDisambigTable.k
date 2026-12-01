@@ -112,6 +112,8 @@ pub class GlobalDisambigTable {
 
     fn GlobalDisambigTable(self) {
         self._by_fid.reserve(128)
+        // one key for an instance's record type and its entry
+        self._instances.types = &self._types
     }
 
     fn op finally (self) {

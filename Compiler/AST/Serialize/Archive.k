@@ -1953,6 +1953,14 @@ pub class ASTArchive {
         }
     }
 
+    /// sema_zero for a Kairo vector slot. A `<N: type>` body cannot call
+    /// `.size()` on one: its member calls are bound per instance by the
+    /// backend, which sees Vector's methods as extensions, not members.
+    /// Passing the slot here types the call once, in a checked body.
+    pub fn <T> sema_empty(self, const v: [T], const what: string) {
+        self.sema_zero(v.size() as u64, what)
+    }
+
     pub fn sema_false(self, v: bool, const what: string) {
         if self.reading() {
             return

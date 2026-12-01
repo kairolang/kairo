@@ -15,7 +15,8 @@
 ///                                specialization is being defined; see below;
 ///                                an opaque imported from a canonical,
 ///                                non-tag clang type in THIS context is that
-///                                type: ForeignRegistry::opaque_qt).
+///                                type: ForeignRegistry::opaque_qt; a
+///                                typedef'd one is its canonical type).
 ///       a Kairo record nested in another type, with a base, with a pack or
 ///       value parameter, an ADT with a pack-expanded variant
 ///                                no stand-in shape for it yet.

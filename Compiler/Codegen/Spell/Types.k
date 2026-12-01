@@ -231,8 +231,12 @@ extend Speller {
                 // `*` (`S *const &`); a prefix would make it the pointee's
                 // (`const S *&`), a reference clang refuses to bind to a
                 // `S *` element (vector<S *>::push_back's `const value_type&`).
+                // Same for an opaque: its text is a whole C++ type, and a
+                // prefix on `int ::S::*` qualifies the int, not the member
+                // pointer.
                 var unsafe *ic = q->inner->canonical
-                if ic != &null && ic->kind == TypeKind::PointerType {
+                if ic != &null
+                    && (ic->kind == TypeKind::PointerType || ic->kind == TypeKind::OpaqueFFIType) {
                     var after = ""
                     if (q->quals & QUAL_CONST) != 0 {
                         after += "const"

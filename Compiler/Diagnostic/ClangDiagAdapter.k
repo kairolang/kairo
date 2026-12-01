@@ -1055,7 +1055,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         var unsafe *csm = unsafe &info.getSourceManager()
-        var ctor_rec = ClangDiagAdapter::_std(
+        var ctor_rec = kairo::std::from_std_string<string>(
             c.ctor->getParent()->getNameAsString(),
         )
 
@@ -1074,7 +1074,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var        pname = "other"
         var        p_at  = SourceRange::invalid()
         if src != &null {
-            var nm = ClangDiagAdapter::_std(src->getNameAsString())
+            var nm = kairo::std::from_std_string<string>(src->getNameAsString())
             if !nm.is_empty() {
                 pname = nm.copy()
                 p_at  = self._param_in_decl(ctor_at, nm)
@@ -1087,13 +1087,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             ctor_at = p_at
         }
 
-        self._g.why_rec      = ClangDiagAdapter::_std(c.rec->getNameAsString())
+        self._g.why_rec = kairo::std::from_std_string<string>(
+            c.rec->getNameAsString(),
+        )
+
         self._g.why_ctor_rec = ctor_rec.copy()
         self._g.why_param    = pname.copy()
         self._g.why_ctor_at  = ctor_at
         self._g.why_param_at = p_at
         if c.field != &null {
-            self._g.why_field = ClangDiagAdapter::_std(
+            self._g.why_field = kairo::std::from_std_string<string>(
                 c.field->getNameAsString(),
             )
         }
@@ -1187,12 +1190,5 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         return SourceRange::invalid()
-    }
-
-    priv static fn _std(const s: cxx::std::string) -> string {
-        return string(
-            unsafe ((s.c_str() as unsafe *const u8) as *const u8),
-            s.size(),
-        )
     }
 }

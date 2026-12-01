@@ -47,6 +47,9 @@ pub struct DecodeResult {
     pub var ok:  bool ///< true iff `chr` was decoded from a well-formed sequence.
 }
 
+/// Nothing decoded: end of input, or a slot past it.
+pub eval NO_CHAR: DecodeResult = DecodeResult { chr: '\x00', len: 0, ok: false }
+
 /// Lookup table for UTF-8 byte sequence lengths, for all 256 byte values:
 /// how many bytes a character beginning with that leading byte occupies. 0
 /// marks a byte that can never lead a well-formed sequence (C0, C1,

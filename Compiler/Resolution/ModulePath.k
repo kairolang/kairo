@@ -17,7 +17,7 @@ import AST::ForeignReservedWords::is_cxx_keyword
 import Support::Ascii::is_ident_char
 import Token::IdentifierToken::IdentifierToken
 
-pub class ModulePath { // 256-bit class (32 bytes - max)
+pub class ModulePath impl Hash { // 256-bit class (32 bytes - max)
     pub var segments: [IdentifierToken] ///< each segment is an identifier token this does not include the "::" tokens
 
     pub fn ModulePath(self) = default
@@ -43,6 +43,29 @@ pub class ModulePath { // 256-bit class (32 bytes - max)
         }
 
         return self.segments.size() < other.segments.size()
+    }
+
+    /// Same segment names in the same order; token positions are not compared.
+    fn op == (const self, const other: ModulePath) -> bool {
+        if self.segments.size() != other.segments.size() {
+            return false
+        }
+
+        for i in (0 as usize)..(self.segments.size()) {
+            if self.segments[i].name != other.segments[i].name {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Hashes what == compares: the count, then each segment's name.
+    fn hash(const self, @inout h: Hasher) {
+        h.write_usize(self.segments.size())
+        for i in (0 as usize)..(self.segments.size()) {
+            h.write_u64(self.segments[i].name as u64)
+        }
     }
 }
 

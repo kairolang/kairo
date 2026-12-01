@@ -328,6 +328,12 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: unsafe *Types::OpaqueFFIType) {
             n->sp_len      = sp.size() as u32
         }
     }
+
+    eval if defined!(DEBUG) {
+        // set only on the canonical store's opaques, which a parsed tree
+        // never holds
+        ar->sema_null<Type>(n->alias, "OpaqueFFIType::alias")
+    }
 }
 
 fn io_type_expr(ar: *ASTArchive, n: unsafe *Types::TypeExpr) {

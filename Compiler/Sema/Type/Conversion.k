@@ -797,7 +797,7 @@ pub class Conversion {
         // and `i32 -> const i32` are both the identity.
         var unsafe *fu = canon_unqual(from)
         var unsafe *tq = canon_unqual(to)
-        if fu == tq {
+        if self.tu.same_unqual(fu, tq) {
             return ImplicitRank::Exact
         }
 
@@ -827,7 +827,7 @@ pub class Conversion {
                 return ImplicitRank::None
             }
 
-            if from_inner != &null && canon_unqual(to_inner) == fu {
+            if from_inner != &null && self.tu.same_unqual(canon_unqual(to_inner), fu) {
                 return ImplicitRank::Converted
             }
 
@@ -1516,7 +1516,7 @@ pub class Conversion {
 
         var unsafe *fpu = canon_unqual(fp)
         var unsafe *tpu = canon_unqual(tp)
-        if fpu == tpu {
+        if self.tu.same_unqual(fpu, tpu) {
             return true
         }
 
@@ -1563,7 +1563,7 @@ pub class Conversion {
             }
 
             var unsafe *rru = canon_unqual(rr)
-            if src == rru || self.implicit(src, rru) != ImplicitRank::None {
+            if self.tu.same_unqual(src, rru) || self.implicit(src, rru) != ImplicitRank::None {
                 return ImplicitRank::Converted
             }
 
@@ -1578,7 +1578,7 @@ pub class Conversion {
         }
 
         var unsafe *ru = canon_unqual(referee)
-        if src == ru {
+        if self.tu.same_unqual(src, ru) {
             return ImplicitRank::Exact
         }
 
@@ -1664,7 +1664,7 @@ pub class Conversion {
 
         var unsafe *su = canon_unqual(src)
         var unsafe *ru = canon_unqual(referee)
-        if su == ru {
+        if self.tu.same_unqual(su, ru) {
             return RefRel::Same
         }
 

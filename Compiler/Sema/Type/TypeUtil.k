@@ -275,6 +275,24 @@ pub class TypeUtil {
         return u != &null && isa<Types::OpaqueFFIType>(u) && u == self.nullptr_t_type()
     }
 
+    /// Two unqualified canonicals are one type: the same node, or two
+    /// opaques for one C++ type (`::MP` and `int ::S::*`,
+    /// CanonicalTypeStore::unaliased).
+    fn same_unqual(self, a: unsafe *Type, b: unsafe *Type) -> bool {
+        if a == b {
+            return true
+        }
+
+        if a == &null || b == &null {
+            return false
+        }
+
+        return self.sc->types->unaliased(a, false) == self.sc->types->unaliased(
+            b,
+            false,
+        )
+    }
+
     /// Requires PointerType::is_unsafe on canonical nodes (see spec).
     pub fn is_unsafe_ptr(self, t: unsafe *Type) -> bool {
         var unsafe *u = canon_unqual(t)

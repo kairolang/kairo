@@ -572,8 +572,7 @@ pub class CompilerInstance {
 
         if self._ptids != &null {
             if self._g_scope != &null {
-                self._g_scope->types()->pack_order     = &null
-                self._g_scope->instances()->pack_order = &null
+                self._g_scope->types()->pack_order = &null
             }
 
             kairo::std::destroy(self._ptids)
@@ -1195,7 +1194,6 @@ pub class CompilerInstance {
         )
 
         self._g_scope->types()->pack_order = unsafe (self._ptids as unsafe *PackSetOrder)
-        self._g_scope->instances()->pack_order = unsafe (self._ptids as unsafe *PackSetOrder)
     }
 
     /// Compiles all input files described by the invocation.

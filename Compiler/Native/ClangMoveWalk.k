@@ -79,7 +79,6 @@ ffi "c++" import "clang/AST/Stmt.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/SourceManager.h"
 ffi "c++" import "clang/Sema/Sema.h"
-ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/SmallPtrSet.h"
 ffi "c++" import "llvm/ADT/SmallString.h"
@@ -87,7 +86,6 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "string"
-ffi "c++" import "utility"
 
 /// The root list's element.
 type RootPath = string
@@ -225,13 +223,29 @@ pub class CxxLibRoots {
     }
 }
 
+/// One (function, parameter) the walk answers: a key of the cache and of
+/// the stack of pairs being answered.
+class CxxMoveKey impl Hash {
+    pub var fd:  unsafe *const clang::FunctionDecl = &null
+    pub var idx: i32                               = 0
+
+    fn op == (const self, const o: CxxMoveKey) -> bool {
+        return self.fd == o.fd && self.idx == o.idx
+    }
+
+    fn hash(const self, @inout h: Hasher) {
+        h.write_usize(unsafe (self.fd as usize))
+        h.write_u64(self.idx as u32)
+    }
+}
+
 /// The cache: (function, parameter) -> answer, for one build. Keys are
 /// clang decls of sets that stay pinned for the build (HeaderSet::ast()
 /// pins a set it is asked of), so a key never outlives its decl.
 pub class CxxMoveCache {
-    pub var done: llvm::DenseMap<cxx::std::pair<unsafe *const clang::FunctionDecl, i32>, CxxMoveAnswer>
-    pub var queries:      u32 = 0
-    pub var instantiated: u32 = 0
+    pub var done:         {CxxMoveKey: CxxMoveAnswer}
+    pub var queries:      u32                         = 0
+    pub var instantiated: u32                         = 0
 }
 
 pub class CxxMoveWalk {
@@ -241,8 +255,8 @@ pub class CxxMoveWalk {
     priv var roots:     unsafe *const CxxLibRoots = &null ///< null: no function is the library's.
     /// The (function, parameter) pairs being answered, outermost first, each
     /// with its place on that stack.
-    priv var active: llvm::DenseMap<cxx::std::pair<unsafe *const clang::FunctionDecl, i32>, u32>
-    priv var capped: bool = false ///< some answer below hit the depth limit: not cached.
+    priv var active: {CxxMoveKey: u32}
+    priv var capped: bool              = false ///< some answer below hit the depth limit: not cached.
     /// The outermost stack place a recursive call below re-entered: an
     /// answer computed above it is partial until that pair is answered.
     priv var low: u32 = ~(0 as u32)
@@ -322,22 +336,19 @@ pub class CxxMoveWalk {
             return none
         }
 
-        var key = cxx::std::pair<unsafe *const clang::FunctionDecl, i32>(
-            fd,
-            idx,
-        )
+        var key = CxxMoveKey { fd: fd, idx: idx }
 
-        var it = self.C->done.find(key)
-        if it != self.C->done.end() {
-            return it->second
+        var *hit? = self.C->done.get(key)
+        if hit != &null {
+            return *unwrap!(hit)
         }
 
         // A recursive call says nothing yet; the outer walk finishes it. What
         // the pairs in between answer depends on it, so they are not cached.
-        var at = self.active.find(key)
-        if at != self.active.end() {
-            if at->second < self.low {
-                self.low = at->second
+        var *at? = self.active.get(key)
+        if at != &null {
+            if *unwrap!(at) < self.low {
+                self.low = *unwrap!(at)
             }
 
             return none
@@ -350,7 +361,7 @@ pub class CxxMoveWalk {
         self.capped = false
         self.low    = ~(0 as u32)
         var a = self.compute(fd, idx, depth)
-        self.active.erase(key)
+        self.active.swap_remove(key)
         if !self.capped && self.low >= place {
             self.C->done[key] = a
         }

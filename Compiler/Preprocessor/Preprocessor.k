@@ -26,7 +26,6 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
-ffi "c++" import "set"
 ffi "c++" import "algorithm"
 
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
@@ -401,7 +400,7 @@ pub class PreProcessor {
     /// the scan preprocess() starts with, without the prelude or
     /// --force-include, and without walking anything. For ordering
     /// the batch's inputs before the first walk (CompilerInstance).
-    pub fn reach(self, entry_fid: u32) -> cxx::std::set<u32> {
+    pub fn reach(self, entry_fid: u32) -> {u32} {
         var scanner = DepScanner(
             self._sm,
             self._tcm,
@@ -429,12 +428,7 @@ pub class PreProcessor {
             self._reach_known.deps[fid] = graph.deps[fid].copy()
         }
 
-        var out = cxx::std::set<u32>()
-        for fid in graph.all_fids {
-            out.insert(fid)
-        }
-
-        return out
+        return graph.all_fids.copy()
     }
 
     /// true if `fid` has already been walked in this batch.

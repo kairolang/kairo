@@ -79,17 +79,15 @@ ffi "c++" import "memory"
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::{
+    CanonicalTypeStore,
     canon_hash_ptr,
     canon_hash_u64,
 }
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::DepLog::dep_log_current
 import AST::DeclFacts::{
-    PackSetOrder,
-    decl_dedup_pack_args,
     decl_generic_params,
     decl_is_imported,
-    decl_pack_set_at,
     decl_pattern,
     decl_requires_clause,
     decl_spec_args,
@@ -460,12 +458,12 @@ pub class InstanceEntry {
 }
 
 pub class InstantiationRegistry {
-    /// The same PackSetOrder the CanonicalTypeStore holds (one set order for
-    /// a type's identity and its entry). Set once by the driver.
-    pub var  pack_order: unsafe *PackSetOrder    = &null
-    priv var _arena:     ArenaAllocator          = ArenaAllocator(256 * 1024)
-    priv var _arena_mu:  kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
-    priv var _mu:        kairo::std::SharedMutex
+    /// The build's type store, whose key_args keys an entry as it keys the
+    /// record type, so the two agree. Set once, by the table owning both.
+    pub var  types:     *CanonicalTypeStore?    = null
+    priv var _arena:    ArenaAllocator          = ArenaAllocator(256 * 1024)
+    priv var _arena_mu: kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
+    priv var _mu:       kairo::std::SharedMutex
     /// bucket hash -> entries. Every hit is confirmed by a structural compare.
     /// Keys are _hash's, which keeps clear of DenseMap's reserved values.
     /// Its order means nothing (hashes of pointers), so nothing iterates
@@ -2291,22 +2289,17 @@ pub class InstantiationRegistry {
         return &null
     }
 
-    /// `args` with an expanded enum pack's duplicates gone
-    /// (decl_dedup_pack_args), in `scratch` when anything was dropped.
+    /// `args` keyed as the record type keys them (CanonicalTypeStore::key_args).
     priv fn _set_args(self,
                       primary: *Decl?,
                       args:    unsafe *[unsafe *Type],
                       scratch: unsafe *[unsafe *Type]) -> unsafe *[unsafe *Type] {
-        if args == &null || decl_pack_set_at(primary) == usize::MAX {
+        var *ts? = self.types
+        if ts == &null {
             return args
         }
 
-        for var i: usize = 0; i < args->size(); ++i {
-            scratch->push((*args)[i])
-        }
-
-        decl_dedup_pack_args(primary, scratch, self.pack_order)
-        return scratch // fewer, or reordered (PackSetOrder).
+        return ts->key_args(primary, args, scratch)
     }
 
     /// Under the lock (either mode).

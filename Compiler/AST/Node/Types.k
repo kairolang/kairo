@@ -933,6 +933,14 @@ pub class OpaqueFFIType derives Type {
     pub var name:   u32
     pub var sp:     kairo::std::ConstPtr<u8> = &null ///< the C++ spelling's bytes, NUL-terminated, owned by the canonical store's arena
     pub var sp_len: u32                      = 0
+    /// The opaque of the canonical type when this one is keyed by sugar
+    /// (`::MP` for `typedef int S::*MP`), null otherwise. clang hands back
+    /// the canonical type from anything it computes (a fill's members,
+    /// `std::move`'s return), so the two have to be one type to Sema while
+    /// diagnostics keep the name the header wrote. Never a chain: the
+    /// target is itself keyed by a canonical spelling. Set once, by
+    /// CanonicalTypeStore::alias_opaque.
+    pub var alias: unsafe *Type = &null
 
     /// The original C++ spelling, e.g. "std::FILE", independent of any file.
     pub fn text(self) -> string {
@@ -949,7 +957,8 @@ pub class OpaqueFFIType derives Type {
         node->range = range
         node->init_annotations(unsafe &ctx->ast_alloc)
         node->init_spans(unsafe &ctx->ast_alloc)
-        node->name = name
+        node->name  = name
+        node->alias = &null
         return node
     }
 
@@ -958,6 +967,7 @@ pub class OpaqueFFIType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::OpaqueFFIType
         node->range         = range
+        node->alias         = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         node->init_spans(unsafe &ctx->ast_alloc)
         return node

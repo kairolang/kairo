@@ -11,15 +11,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "llvm/ADT/STLExtras.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "system_error"
 ffi "c++" import "vector"
-ffi "c++" import "utility"
-ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Resolution::FileExtensions::{
     FileCategory,
@@ -27,6 +24,12 @@ import Resolution::FileExtensions::{
 }
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
+
+/// A child with the map key it is filed under, for sorting by name.
+struct NamedChild {
+    pub var name:  llvm::StringRef
+    pub var entry: unsafe *DirEntry = &null
+}
 
 pub class DirEntry {
     pub var name:      string
@@ -281,22 +284,20 @@ pub class DirEntry {
     fn sorted_children(self) -> [unsafe *DirEntry] {
         // Views of the map's own key bytes: stable while the map is not
         // written, which nothing here does.
-        var keyed: llvm::SmallVector<cxx::std::pair<llvm::StringRef, unsafe *DirEntry>, 16>
-        keyed.reserve(self.children.size())
+        var keyed: [NamedChild]
+        keyed.reserve(self.children.size() as usize)
         for var it = self.children.begin(); it != self.children.end(); ++it {
-            keyed.push_back(
-                cxx::std::pair<llvm::StringRef, unsafe *DirEntry>(
-                    it->getKey(),
-                    it->second,
-                ),
-            )
+            keyed.push(NamedChild { name: it->getKey(), entry: it->second })
         }
 
-        llvm::sort(keyed.begin(), keyed.end())
+        keyed.sort_by(
+            fn (a: *const NamedChild, b: *const NamedChild) || -> Ordering = a->name.compare(b->name) <=> 0,
+        )
+
         var out: [unsafe *DirEntry]
         out.reserve(keyed.size())
         for var i: usize = 0; i < keyed.size(); ++i {
-            out.push(keyed[i].second)
+            out.push(keyed[i].entry)
         }
 
         return out
