@@ -43,6 +43,7 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Statements::{
     FFILang,
+    ffi_import_lang_accepted,
     ffi_lang_of_literal,
     unsupported_ffi_lang_message,
 }
@@ -1553,8 +1554,7 @@ pub class PPWalker {
             // is checked here, against the parser's table. Reported, then
             // imported as C++ like the prefixes below: the header still
             // resolves, so the names it declares do not cascade.
-            var lang = self._ffi_lang(lang_tok)
-            if !self._quiet && lang != FFILang::C && lang != FFILang::Cpp {
+            if !self._quiet && !ffi_import_lang_accepted(self._ffi_lang_text(lang_tok)) {
                 self._err(
                     lang_tok.range,
                     unsupported_ffi_lang_message(),
@@ -1845,9 +1845,14 @@ pub class PPWalker {
     /// the parser's classification (Statements::ffi_lang_of) of an ffi
     /// language string token
     priv fn _ffi_lang(self, lang_tok: Token) -> FFILang {
+        return ffi_lang_of_literal(self._ffi_lang_text(lang_tok))
+    }
+
+    /// an ffi language string token's spelling, quotes kept
+    priv fn _ffi_lang_text(self, lang_tok: Token) -> string {
         var        tt = TokenText::resolve(lang_tok, self._tcm)
         var unsafe *s = tt.get_text()
-        return ffi_lang_of_literal(*s)
+        return s->copy()
     }
 
     //  Macro definitions

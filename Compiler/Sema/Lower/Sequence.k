@@ -1605,13 +1605,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// first. Every operand evaluated before one is bound ahead of it, in
     /// order, so nothing runs earlier than it did.
     priv fn _pin_borrowed(self, e: *Expr?, stmts: unsafe *ListBuilder<*Stmt>) {
+        if !self._pins(e, false) {
+            return
+        }
+
         var *n? = dyn_cast_if_present<Expressions::CallExpr>(
             self.tu.strip_parens(e),
         )
-
-        if n == &null || n->is_poisoned() || SequenceLowering::dependent_result(unwrap!(n)) {
-            return
-        }
 
         var recv = self._member_recv(unwrap!(n))
         var held = self._lref_params(unwrap!(n), recv != &null, true)
@@ -1678,7 +1678,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// Argument `a` (passed to a parameter that can keep a reference to it
     /// when `by_ref`) is, or holds in its own arguments, a temporary
-    /// _pin_borrowed binds.
+    /// _pin_borrowed binds. Only through a call whose result can hold a
+    /// reference (a pointer, a reference, a class value: `Twine(sref(s))`):
+    /// an `i32` result cannot outlive what its arguments borrow, and their
+    /// temporaries end after it is computed, with the local's own `;`.
     priv fn _pins(self, a: *Expr?, by_ref: bool) -> bool {
         if a == &null {
             return false
@@ -1693,6 +1696,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         )
 
         if c == &null || c->is_poisoned() || SequenceLowering::dependent_result(unwrap!(c)) {
+            return false
+        }
+
+        if c->type_ == &null
+            || !self.plan.pointer_typed(c) && !self.synth.is_class_value(canon_unqual(c->type_)) {
             return false
         }
 
