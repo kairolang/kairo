@@ -1144,7 +1144,7 @@ pub class TypeUtil {
     /// grants: an operator, a conversion, an interpolation or a pattern its
     /// bounds do not declare is an error at the definition
     /// (opaque_param_ops.k).
-    fn checked_param(self, t: *Type) -> *Declarations::GenericParamDecl? {
+    fn checked_param(self, t: *Type?) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, false)
     }
 
@@ -1154,11 +1154,11 @@ pub class TypeUtil {
     /// beside the interfaces', so a base that declares the operator binds
     /// it, and an operator no bound declares is the bound error at the
     /// definition rather than a deferral to clang.
-    fn op_checked_param(self, t: *Type) -> *Declarations::GenericParamDecl? {
+    fn op_checked_param(self, t: *Type?) -> *Declarations::GenericParamDecl? {
         return self._checked_param(t, true)
     }
 
-    priv fn _checked_param(self, t: *Type, with_bases: bool) -> *Declarations::GenericParamDecl? {
+    priv fn _checked_param(self, t: *Type?, with_bases: bool) -> *Declarations::GenericParamDecl? {
         var *c? = canon_unqual(t)
         if c == &null || !isa<Types::GenericParamType>(c) {
             return &null
@@ -1207,7 +1207,7 @@ pub class TypeUtil {
     /// forms). Null for anything else. Operators, conversions, formatting,
     /// null tests and patterns ask this, so `a == b` on `a: T::Item` is its
     /// bounds' `op ==` or an error, exactly as on a `T`.
-    fn checked_head(self, t: *Type) -> *Decl? {
+    fn checked_head(self, t: *Type?) -> *Decl? {
         var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc
@@ -1222,7 +1222,7 @@ pub class TypeUtil {
     /// as checked_head has it. ONE rule for every dependent head: its
     /// operators are its interface bounds' requirements, then its bases'
     /// members, or the bound error at the definition.
-    fn op_checked_head(self, t: *Type) -> *Decl? {
+    fn op_checked_head(self, t: *Type?) -> *Decl? {
         var *c? = canon_unqual(t)
         if c != &null && isa<AssocType>(c) {
             return cast<AssocType>(c)->assoc

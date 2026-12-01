@@ -3352,7 +3352,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var by_const = f->is_const()
         if form == Statements::IterYield::Tuple {
-            self._check_tuple_binders(n, unwrap!(f), hf, elem, by_const)
+            self._check_tuple_binders(n, unwrap!(f), hf, unwrap!(elem), by_const)
             return form
         }
 
@@ -3364,7 +3364,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var unsafe *b = n->bindings.get(i)
             if b != &null && !b->is_discard {
-                self._check_iter_binder(n, unwrap!(f), b, elem, form, by_const, ro)
+                self._check_iter_binder(n, unwrap!(f), b, unwrap!(elem), form, by_const, ro)
             }
         }
 
