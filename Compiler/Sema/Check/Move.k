@@ -3833,7 +3833,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._st = r.t
         if n->then_expr != &null {
             self.dispatch_expr(n->then_expr)
-            self._if_arm(n->then_expr)
+            self._if_arm(n->then_expr, "if")
         }
 
         acc = move_join(acc, self._st)
@@ -3845,7 +3845,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             self._st = ar.t
             if arm->body != &null {
                 self.dispatch_expr(arm->body)
-                self._if_arm(arm->body)
+                self._if_arm(arm->body, "if")
             }
 
             acc  = move_join(acc, self._st)
@@ -3855,7 +3855,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._st = rest
         if n->else_expr != &null {
             self.dispatch_expr(n->else_expr)
-            self._if_arm(n->else_expr)
+            self._if_arm(n->else_expr, "if")
         }
 
         self._st = move_join(acc, self._st)
@@ -3866,8 +3866,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// local or by-value parameter moves into the value, tracked as any
     /// transfer is; any other place (a field, an element, a dereference)
     /// is refused, since moving out of it would leave it moved-from where
-    /// nothing tracks it. A COPY arm is left to C++'s copy.
-    priv fn _if_arm(self, e: *Expr?) {
+    /// nothing tracks it. A COPY arm is left to C++'s copy. `kw` is the
+    /// expression's keyword: a `match` arm that is not one of its binders
+    /// is read the same way.
+    priv fn _if_arm(self, e: *Expr?, const kw: string) {
         if e == &null || e->is_poisoned() || !moves_on_pass(self.sc, e->type_) {
             return
         }
@@ -3878,13 +3880,19 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if self._returned_local(x) {
-            self._transfer(e, "into the value of the 'if' expression", e->type_)
+            self._transfer(
+                e,
+                f"into the value of the '{kw}' expression",
+                e->type_,
+            )
+
             return
         }
 
+        var art = if (kw == "if") => ("an") else => "a"
         self._no_copy(
             e,
-            "an 'if' expression copies this arm into its value, and moving out of it would leave the place moved-from",
+            f"{art} '{kw}' expression copies this arm into its value, and moving out of it would leave the place moved-from",
         )
     }
 
@@ -3958,8 +3966,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         if mc->expression != &null {
             self.dispatch_expr(mc->expression)
-            if value {
-                self._yield_binder(unwrap!(mc->expression))
+            if value && !self._yield_binder(unwrap!(mc->expression)) {
+                self._if_arm(mc->expression, "match")
             }
         }
     }
@@ -3968,29 +3976,32 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// moves is transferred out of the match (MatchLowering moves a binder
     /// that holds a value of its own); one that borrows moves only out of
     /// a match that owns its scrutinee (_take_payload), and is a copy its
-    /// type cannot make otherwise.
-    priv fn _yield_binder(self, e: *Expr) {
+    /// type cannot make otherwise. False when `e` is not one of the
+    /// match's binders: the arm is then an ordinary value arm (_if_arm).
+    priv fn _yield_binder(self, e: *Expr) -> bool {
         var *x? = self._tu.strip_parens(e)
         if x == &null || x->is_poisoned() || !isa<NamedIdentExpr>(x) {
-            return
+            return false
         }
 
         var *vd? = dyn_cast_if_present<VariableDecl>(
             cast<NamedIdentExpr>(x)->resolved_decl,
         )
 
-        if vd == &null
-            || self._match_binders.count(vd as usize as u64) == 0
-            || vd->borrow_inst
-            || !moves_on_pass(self.sc, e->type_) {
-            return
+        if vd == &null || self._match_binders.count(vd as usize as u64) == 0 {
+            return false
+        }
+
+        if vd->borrow_inst || !moves_on_pass(self.sc, e->type_) {
+            return true
         }
 
         if !vd->borrows && vd->storage != StorageClass::Const {
-            return
+            return true
         }
 
         self._transfer(e, "out of the match")
+        return true
     }
 
     /// The match over `s` owns it, so a binder may take its payload: a

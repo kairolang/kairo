@@ -40,11 +40,14 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_generic_params,
+    decl_in_generic_owner,
     decl_instantiated_from,
     decl_is_ctor,
     decl_is_imported,
     decl_is_instance,
     decl_only_forward,
+    decl_type_owner,
     param_is_type_pack,
     place_has_const_root,
 }
@@ -1001,6 +1004,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if n->is_poisoned() {
             return n
+        }
+
+        // Typed already, ahead of the walk, for a loop above it.
+        if n != self.dyn()->early_now {
+            var early: *[*FunctionDecl] = &self.dyn()->early_typed
+            for var i: usize = 0; i < early->size(); ++i {
+                if (*early)[i] == n {
+                    return n
+                }
+            }
         }
 
         // signature pieces first: defaults against their param types. A
@@ -3106,6 +3119,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self._by_value_abstract(n, elem)
         n->iter_yield = self._iter_yield_rule(n, elem)
+        if by_ptr {
+            self.type_generator_early(n)
+        }
+
         if n->iter_yield == Statements::IterYield::Pointer
             || n->iter_yield == Statements::IterYield::UnsafePointer {
             // The binders take the pointee: `for x` copies it, `for *x` is
@@ -3744,24 +3761,107 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// const by type or by root (EmitIR::_yield), a temporary for anything
     /// else. A write through `x` reaches neither the container nor a later
     /// read, so unless every `yield` names a mutable place `x` points to
-    /// const. Read off the generator's typed body: one this TU has not
-    /// typed yet (declared below the loop) is read as mutable.
+    /// const. Read off the generator's typed body (type_generator_early
+    /// types one declared below the loop first).
     priv fn _user_yields_readonly(self, n: *Statements::RangedForStmt) -> bool {
         if n->iter_kind != Statements::IterKind::User {
             return false
         }
 
-        var *f? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
-        if f == &null {
-            f = self._generator_called(unwrap!(n->iterable))
-        }
-
+        var *f? = self._loop_generator(n, false)
         if f == &null || f->body_kind != FnBodyKind::Block || f->body_block == &null {
             return false
         }
 
         var scan = YieldPlaceScan()
         return scan.any_readonly(f->body_block)
+    }
+
+    /// The function a user `for` iterates through: its `op in`, else the
+    /// generator its iterable is a direct call of (_generator_called).
+    priv fn _loop_generator(self, n: *Statements::RangedForStmt, written: bool) -> *FunctionDecl? {
+        var *f? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
+        if f == &null {
+            f = self._generator_called(unwrap!(n->iterable), written)
+        }
+
+        return f
+    }
+
+    /// A `for *x` over a generator declared below the loop in this TU: its
+    /// body is not typed yet, and its yields decide whether `x` points to
+    /// const before the loop body is typed. Typed now; the walk skips it
+    /// when it gets there. A generic one is typed per instance, and one
+    /// being typed right now (the loop is inside it) keeps the mutable `x`.
+    fn type_generator_early(self, n: *Statements::RangedForStmt) {
+        if n->iter_kind != Statements::IterKind::User {
+            return
+        }
+
+        var *f? = self._loop_generator(n, true)
+        if f == &null
+            || f->is_poisoned()
+            || f->has_yield
+            || f->body_kind != FnBodyKind::Block
+            || f->body_block == &null
+            || !self.dyn()->tu.is_generator_return(f->return_type) {
+            return
+        }
+
+        // A member of a generic record or of an extension may name the
+        // owner's parameters: left to the walk.
+        var *owner? = decl_type_owner(f)
+        if self.dyn()->tu.is_foreign(unwrap!(f))
+            || decl_is_instance(f)
+            || decl_generic_params(f).size() > 0
+            || decl_extension_of(f) != &null
+            || owner != &null
+                && (decl_generic_params(owner).size() > 0 || decl_in_generic_owner(owner)) {
+            return
+        }
+
+        var early: *[*FunctionDecl] = &self.dyn()->early_typed
+        for var i: usize = 0; i < early->size(); ++i {
+            if (*early)[i] == f {
+                return
+            }
+        }
+
+        var frames: *cxx::std::vector<TyperFrame> = &self.dyn()->frames
+        for var i: usize = 0; i < frames->size(); ++i {
+            if (*frames)[i].fn_decl == f {
+                return
+            }
+        }
+
+        // No yield typed (has_yield) and one with a value left untyped: the
+        // walk has not been there. A generator with no such yield has
+        // nothing to decide.
+        var scan = YieldPlaceScan()
+        scan.any_readonly(f->body_block)
+        if !scan.untyped {
+            return
+        }
+
+        // Expression-level state of whatever encloses the loop: the body
+        // typed here must neither see it nor leave its own behind.
+        var saved_now   = self.dyn()->early_now
+        var saved_discr = self.dyn()->discr_enum
+        var saved_head  = self.dyn()->variant_head
+        var saved_cmp   = self.dyn()->null_compared
+        var saved_store = self.dyn()->store_value
+        self.dyn()->discr_enum    = &null
+        self.dyn()->variant_head  = &null
+        self.dyn()->null_compared = &null
+        self.dyn()->store_value   = &null
+        early->push(unwrap!(f))
+        self.dyn()->early_now = f
+        self.dyn()->traverse_function_decl(unwrap!(f))
+        self.dyn()->early_now     = saved_now
+        self.dyn()->discr_enum    = saved_discr
+        self.dyn()->variant_head  = saved_head
+        self.dyn()->null_compared = saved_cmp
+        self.dyn()->store_value   = saved_store
     }
 
     /// A `[const T;]`: its elements are const whatever the slice binding is.
@@ -3802,14 +3902,24 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// The generator a `Yield<T>` iterable is a direct call of
-    /// (`for *x in b.squares()`), or null.
-    priv fn _generator_called(self, e: *Expr) -> *FunctionDecl? {
+    /// (`for *x in b.squares()`), or null. `written`: read off the declared
+    /// `-> yield T`, for one whose body (which sets is_generator) is not
+    /// typed yet.
+    priv fn _generator_called(self, e: *Expr, written: bool = false) -> *FunctionDecl? {
         var unsafe *d = callee_decl(
             dyn_cast_if_present<CallExpr>(self.dyn()->tu.strip_parens(e)),
         )
 
         var f: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(d)
-        return if (f != &null && unwrap!(f)->is_generator) => (f) else => &null
+        if f == &null {
+            return &null
+        }
+
+        var g = if (written) => (self.dyn()->tu.is_generator_return(
+                    f->return_type,
+                ))
+                else => f->is_generator
+        return if (g) => (f) else => &null
     }
 
     /// A const array or vector owns its elements, so what `for *x` points
@@ -4300,6 +4410,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 /// not typed yet says nothing.
 class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
     pub var readonly: bool = false
+    pub var untyped:  bool = false ///< a yield's value is not typed yet.
 
     fn YieldPlaceScan(self) { }
 
@@ -4310,7 +4421,15 @@ class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
 
     fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
         var *v = n->value
-        if v == &null || v->type_ == &null {
+        if v == &null {
+            return true
+        }
+
+        if v->type_ == &null {
+            if !v->is_poisoned() {
+                self.untyped = true
+            }
+
             return true
         }
 

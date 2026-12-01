@@ -376,6 +376,11 @@ pub class ExprTyper
 
     pub var frames:       cxx::std::vector<TyperFrame>
     pub var unsafe_depth: u32                          = 0
+    /// Generators typed ahead of the walk, for a `for *x` above them
+    /// (StmtTyping::type_generator_early): the walk skips each. `early_now`
+    /// is the one being typed that way, which its own traversal must not skip.
+    pub var early_typed: [*FunctionDecl]
+    pub var early_now:   *FunctionDecl?  = null
     /// The enum (representative) whose discriminant is being typed, or null.
     /// Inside it a variant of that enum names its VALUE, typed as the
     /// underlying integer (C++ [dcl.enum]/5), so `RW = Read | Write` is a

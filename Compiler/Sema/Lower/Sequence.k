@@ -775,11 +775,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             } case ExprKind::CallExpr {
                 var *n    = cast<Expressions::CallExpr>(e)
                 var quiet = true
-                var *ch?  = dyn_cast<ChainExpr>(n->callee)
-                var recv = ch != &null
-                    && ch->base != &null
-                    && ch->steps.size() > 0
-                    && ch->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon
+                var *ch?  = self._member_recv(n)
+                var recv  = ch != &null
                 if recv {
                     unwrap!(ch)->base = self._lift_header(unwrap!(ch)->base, out)
                     if self._record_prvalue(unwrap!(ch)->base) {
@@ -957,43 +954,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        // The receiver of `x.m(...)` is operand zero; an extension call's is
-        // argument zero, ExtensionLowering having moved it there.
-        var recv: *ChainExpr? = null
-        if n->callee != &null && isa<ChainExpr>(n->callee) {
-            var *ch = cast<ChainExpr>(n->callee)
-            if ch->base != &null
-                && ch->steps.size() > 0
-                && ch->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon {
-                recv = ch
-            }
-        }
-
+        var recv            = self._member_recv(n)
         var ops:    [*Expr]
         var places: [u8]
-        // The receiver object is a place; a pointer it is reached through
-        // is a value, read once.
-        // A receiver reached through an imported `T&` (`info.getSM().loc(x)`)
-        // is the referee itself, not a pointer: copied, it would snapshot a
-        // record that may not be copyable.
-        if recv != &null {
-            ops.push(unwrap!(recv->base))
-            places.push(
-                (unwrap!(recv->base)->is_lvalue()
-                    && (!self.plan.pointer_typed(recv->base) || self._lref_typed(recv->base))) as u8,
-            )
-        }
-
+        self._call_operands(n, recv, &ops, &places)
         var lrefs = self._lref_params(n, recv != &null)
-        for var i: usize = 0; i < n->args.size(); ++i {
-            ops.push(n->args[i])
-            places.push(
-                (n->args[i] != &null
-                    && n->args[i]->is_lvalue()
-                    && i < lrefs.size()
-                    && lrefs[i] != 0) as u8,
-            )
-        }
 
         var hoist:  [u8]
         var planned      = self.plan.plan(&ops, &hoist, &places)
@@ -1482,6 +1447,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._extend_receiver_temp(e, stmts)
         }
 
+        // A temporary `e` hands to a reference parameter (`Twine(sref(f".."))`:
+        // the string sref views, the StringRef Twine holds) would end at the
+        // `;` of the local `e` is bound to below, while that local still
+        // points into it. Bound first, each lives to the end of the block.
+        if !place && e->type_ != &null {
+            self._pin_borrowed(e, stmts)
+        }
+
         // A bit-field place: no reference binds it, so its OBJECT is bound
         // (a place, or the pointer it is reached through) and the field is
         // stepped to again from that.
@@ -1623,6 +1596,163 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         return use
+    }
+
+    /// `e`'s borrowed temporaries for _hoist: a record prvalue an argument
+    /// of the call `e` (any depth through arguments) passes to a parameter
+    /// that can keep a reference to it (_lref_params' `borrows`) is bound to
+    /// its own local in `stmts` and passed on as an rvalue, inner ones
+    /// first. Every operand evaluated before one is bound ahead of it, in
+    /// order, so nothing runs earlier than it did.
+    priv fn _pin_borrowed(self, e: *Expr?, stmts: unsafe *ListBuilder<*Stmt>) {
+        var *n? = dyn_cast_if_present<Expressions::CallExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if n == &null || n->is_poisoned() || SequenceLowering::dependent_result(unwrap!(n)) {
+            return
+        }
+
+        var recv = self._member_recv(unwrap!(n))
+        var held = self._lref_params(unwrap!(n), recv != &null, true)
+        var last = usize::MAX
+        for var i: usize = 0; i < n->args.size(); ++i {
+            if self._pins(n->args[i], i < held.size() && held[i] != 0) {
+                last = i
+            }
+        }
+
+        if last == usize::MAX {
+            return
+        }
+
+        // The operands up to the last pinned one, a pinned one counting as an
+        // effect: the plan binds what runs before it.
+        var ops:    [*Expr]
+        var places: [u8]
+        self._call_operands(unwrap!(n), recv, &ops, &places)
+        var k            = if (recv != &null) => (1 as usize) else => 0
+        var forced: [u8]
+        for var i: usize = 0; i < k + last + 1; ++i {
+            forced.push(
+                (i >= k && self._pins(ops[i], i - k < held.size() && held[i - k] != 0)) as u8,
+            )
+        }
+
+        ops.truncate(k + last + 1)
+        places.truncate(k + last + 1)
+        // A null operand stops the plan short: nothing is moved then.
+        var hoist: [u8]
+        self.plan.plan(&ops, &hoist, &places, &forced)
+        if hoist.size() != ops.size() {
+            return
+        }
+
+        if recv != &null && hoist[0] != 0 {
+            recv->base = self._hoist(unwrap!(recv->base), stmts, false, places[0] != 0)
+        }
+
+        var args = self.list_builder<*Expr>()
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *a = n->args[i]
+            if a == &null || i > last {
+                args.push(a)
+                continue
+            }
+
+            if forced[k + i] != 0 {
+                self._pin_borrowed(a, stmts)
+                if i < held.size() && held[i] != 0 && self._record_prvalue(a) {
+                    a                = self._moved(self._bind(a, &*stmts))
+                    self._bound_temp = true
+                }
+            } else if hoist[k + i] != 0 {
+                a = self._hoist(a, stmts, true, places[k + i] != 0)
+            }
+
+            args.push(a)
+        }
+
+        args.freeze_into(&n->args)
+    }
+
+    /// Argument `a` (passed to a parameter that can keep a reference to it
+    /// when `by_ref`) is, or holds in its own arguments, a temporary
+    /// _pin_borrowed binds.
+    priv fn _pins(self, a: *Expr?, by_ref: bool) -> bool {
+        if a == &null {
+            return false
+        }
+
+        if by_ref && self._record_prvalue(a) {
+            return true
+        }
+
+        var *c? = dyn_cast_if_present<Expressions::CallExpr>(
+            self.tu.strip_parens(a),
+        )
+
+        if c == &null || c->is_poisoned() || SequenceLowering::dependent_result(unwrap!(c)) {
+            return false
+        }
+
+        var held = self._lref_params(unwrap!(c), self._member_recv(unwrap!(c)) != &null, true)
+        for var i: usize = 0; i < c->args.size(); ++i {
+            if self._pins(c->args[i], i < held.size() && held[i] != 0) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `n`'s operands in evaluation order, and per operand whether it is a
+    /// place. The receiver of `x.m(...)` is operand zero; an extension
+    /// call's is argument zero, ExtensionLowering having moved it there.
+    /// The receiver object is a place; a pointer it is reached through is a
+    /// value, read once. A receiver reached through an imported `T&`
+    /// (`info.getSM().loc(x)`) is the referee itself, not a pointer: copied,
+    /// it would snapshot a record that may not be copyable. An lvalue
+    /// argument for an imported `T&` or an `inout` parameter is a place.
+    priv fn _call_operands(self,
+                           n:      *Expressions::CallExpr,
+                           recv:   *ChainExpr?,
+                           ops:    *[*Expr],
+                           places: *[u8]) {
+        if recv != &null {
+            ops->push(unwrap!(recv->base))
+            places->push(
+                (unwrap!(recv->base)->is_lvalue()
+                    && (!self.plan.pointer_typed(recv->base) || self._lref_typed(recv->base))) as u8,
+            )
+        }
+
+        var lrefs = self._lref_params(n, recv != &null)
+        for var i: usize = 0; i < n->args.size(); ++i {
+            ops->push(n->args[i])
+            places->push(
+                (n->args[i] != &null
+                    && n->args[i]->is_lvalue()
+                    && i < lrefs.size()
+                    && lrefs[i] != 0) as u8,
+            )
+        }
+    }
+
+    /// The receiver chain of `x.m(...)`, null for a free or `::` call.
+    priv fn _member_recv(self, n: *Expressions::CallExpr) -> *ChainExpr? {
+        if n->callee == &null || !isa<ChainExpr>(n->callee) {
+            return &null
+        }
+
+        var *ch = cast<ChainExpr>(n->callee)
+        if ch->base == &null
+            || ch->steps.size() == 0
+            || ch->steps.get(0)->access_kind == ChainExpr::AccessKind::ColonColon {
+            return &null
+        }
+
+        return ch
     }
 
     /// `e` is `R().m(..)` (or `R().m(..).n(..)`, any depth) whose innermost
