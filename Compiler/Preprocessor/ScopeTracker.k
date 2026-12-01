@@ -148,7 +148,7 @@ pub class ScopeTracker {
     ///   emitted with its expansion origin like every other body token,
     ///   and a node from a wrapped `fn` to its `}` stays in the invoking
     ///   file.
-    fn feed_stream(self, src: unsafe *TokenSource, vis: ModuleVisibility, take: fn()) {
+    fn feed_stream(self, src: *TokenSource, vis: ModuleVisibility, take: fn()) {
         var k = src->peek(0).kind
 
         if k == TokenKind::OpLBrace {
@@ -208,7 +208,7 @@ pub class ScopeTracker {
 
     /// stream twin of parse_module_path: ident (:: ident)*, UNBOUNDED.
     /// Consumes and emits each token. Stops before the trailing `{`.
-    priv fn _consume_module_path_stream(self, src: unsafe *TokenSource, take: fn()) -> ModulePath {
+    priv fn _consume_module_path_stream(self, src: *TokenSource, take: fn()) -> ModulePath {
         var path = ModulePath()
 
         while src->peek(0).kind == TokenKind::LitIdentifier {

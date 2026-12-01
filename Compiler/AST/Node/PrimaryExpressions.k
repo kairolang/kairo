@@ -568,7 +568,7 @@ pub class IntegerLiteralExpr derives Expr {
         return self.imm->value_hi
     }
 
-    fn get_big(self) -> unsafe *ImmBigInt {
+    fn get_big(self) -> *ImmBigInt? {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -648,8 +648,8 @@ pub class IntegerLiteralExpr derives Expr {
             return 0
         }
 
-        var w = self.imm->big->bit_width() as u32
-        if self.imm->big->is_pow2() {
+        var w = unwrap!(self.imm->big)->bit_width() as u32
+        if unwrap!(self.imm->big)->is_pow2() {
             w |= 0x80000000
         }
 
@@ -871,7 +871,7 @@ pub class FloatingLiteralExpr derives Expr {
         return self.imm->value_ieee as f64
     }
 
-    fn get_big_float(self) -> unsafe *ImmBigFloat {
+    fn get_big_float(self) -> *ImmBigFloat? {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(

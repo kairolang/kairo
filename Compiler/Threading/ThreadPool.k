@@ -69,7 +69,7 @@ pub class ThreadPool {
     type Thread = cxx::std::#thread
 
     priv var _count:  usize                          = 0
-    priv var _queues: [unsafe *PartitionQueue]
+    priv var _queues: [*PartitionQueue]
     priv var _groups: [kairo::std::Atomic<u64>; 256]
     priv var _active: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(true)
     priv var _live_workers: kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(
@@ -159,9 +159,7 @@ pub class ThreadPool {
 
         // Allocate all queues first before any thread can index into _queues
         for _ in (0 as usize)..n {
-            self._queues.push(
-                unsafe (@create PartitionQueue(DEFAULT_QUEUE_SIZE) as unsafe *PartitionQueue),
-            )
+            self._queues.push(@create PartitionQueue(DEFAULT_QUEUE_SIZE))
         }
 
         // Now spawn threads; all queues are guaranteed present. Each runs
@@ -384,7 +382,7 @@ pub class ThreadPool {
         }
 
         for *q in self._queues {
-            @destroy unsafe (*q as *PartitionQueue)
+            @destroy *q
         }
 
         self._queues.clear()
@@ -407,9 +405,9 @@ pub class ThreadPool {
     ///
     /// **Note:** This function runs indefinitely until `_active` is set to false.
     fn worker_loop(self, id: usize) {
-        var        task:      Task
-        var unsafe *q              = self._queues[id]
-        var        rng_state: u64  = (((id + 1) as u64)) * GOLDEN_RATIO_MIX
+        var task:      Task
+        var *q              = self._queues[id]
+        var rng_state: u64  = (((id + 1) as u64)) * GOLDEN_RATIO_MIX
 
         inline fn next_rand(state: *u64) -> usize {
             *state = *state ^ *state >> 12

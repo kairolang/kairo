@@ -232,7 +232,7 @@ pub module Immediate {
 
         pub var value_lo: u64
         pub var value_hi: u64
-        pub var big:      unsafe *ImmBigInt = &null
+        pub var big:      *ImmBigInt? = null
 
         pub var bits: u16
         pub var base: u8
@@ -285,7 +285,7 @@ pub module Immediate {
             self.value_hi = 0
 
             if self.big != &null {
-                @destroy unsafe (self.big as *ImmBigInt)
+                @destroy self.big
                 self.big = &null
             }
 
@@ -371,7 +371,7 @@ pub module Immediate {
                     // phase 3: use ImmBigInt
                     self.set_flag(IntFlags::IsBig)
 
-                    self.big = unsafe (@create ImmBigInt(256) as unsafe *ImmBigInt)
+                    self.big = @create ImmBigInt(256)
                     idx      = 0
 
                     while idx < body_len {
@@ -490,7 +490,7 @@ pub module Immediate {
 
         fn op finally (self) {
             if self.big != &null {
-                @destroy unsafe (self.big as *ImmBigInt)
+                @destroy self.big
                 self.big = &null
             }
         }
@@ -507,8 +507,8 @@ pub module Immediate {
         /// and write it through the accessors below.
         pub var flags: u8
 
-        pub var value_ieee: ImmFloat            = 0.0
-        pub var big_float:  unsafe *ImmBigFloat = &null
+        pub var value_ieee: ImmFloat      = 0.0
+        pub var big_float:  *ImmBigFloat? = null
 
         fn FloatData(self) {
             self.bits  = 0
@@ -551,7 +551,7 @@ pub module Immediate {
             self.value_ieee = 0.0
 
             if self.big_float != &null {
-                @destroy unsafe (self.big_float as *ImmBigFloat)
+                @destroy self.big_float
                 self.big_float = &null
             }
 
@@ -726,7 +726,7 @@ pub module Immediate {
 
             if needs_big {
                 self.set_flag(FloatFlags::UseBigFloat)
-                self.big_float           = unsafe (@create ImmBigFloat() as unsafe *ImmBigFloat)
+                self.big_float           = @create ImmBigFloat()
                 self.big_float->is_hex   = is_hex
                 self.big_float->exponent = exp_value
 
@@ -971,7 +971,7 @@ pub module Immediate {
 
         fn op finally (self) {
             if self.big_float != &null {
-                @destroy unsafe (self.big_float as *ImmBigFloat)
+                @destroy self.big_float
                 self.big_float = &null
             }
         }

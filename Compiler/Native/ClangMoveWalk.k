@@ -250,9 +250,9 @@ pub class CxxMoveCache {
 
 pub class CxxMoveWalk {
     priv var S:         unsafe *clang::Sema
-    priv var C:         unsafe *CxxMoveCache
+    priv var C:         *CxxMoveCache
     priv var max_depth: u32
-    priv var roots:     unsafe *const CxxLibRoots = &null ///< null: no function is the library's.
+    priv var roots:     *const CxxLibRoots? = null ///< null: no function is the library's.
     /// The (function, parameter) pairs being answered, outermost first, each
     /// with its place on that stack.
     priv var active: {CxxMoveKey: u32}
@@ -275,9 +275,9 @@ pub class CxxMoveWalk {
 
     pub fn CxxMoveWalk(self,
                        s:     unsafe *clang::Sema,
-                       c:     unsafe *CxxMoveCache,
+                       c:     *CxxMoveCache,
                        depth: u32,
-                       lib:   unsafe *const CxxLibRoots = &null) {
+                       lib:   *const CxxLibRoots? = null) {
         self.S         = s
         self.C         = c
         self.max_depth = depth

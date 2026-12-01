@@ -1528,8 +1528,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._ret_expr          = saved_ret
         self._leave_body(saved)
         if self._reuse_site.size() > 0 {
-            n->move_reuse_site.from_vec(unsafe &self._reuse_site, self.sc->ctx)
-            n->move_reuse_read.from_vec(unsafe &self._reuse_read, self.sc->ctx)
+            n->move_reuse_site.from_vec(const &self._reuse_site, self.sc->ctx)
+            n->move_reuse_read.from_vec(const &self._reuse_read, self.sc->ctx)
         }
 
         if self._inst_binders.size() > 0 && n->body_block != &null {
@@ -1537,8 +1537,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             scan.binders = self._inst_binders.copy()
             scan.dyn()->dispatch_stmt(n->body_block)
             if scan.sites.size() > 0 {
-                n->binder_write_site.from_vec(unsafe &scan.sites, self.sc->ctx)
-                n->binder_write_of.from_vec(unsafe &scan.of, self.sc->ctx)
+                n->binder_write_site.from_vec(const &scan.sites, self.sc->ctx)
+                n->binder_write_of.from_vec(const &scan.of, self.sc->ctx)
             }
         }
 
@@ -2200,9 +2200,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             outs.push(mo)
         }
 
-        n->move_out.from_vec(unsafe &outs, self.sc->ctx)
-        n->move_out_path.from_vec(unsafe &path, self.sc->ctx)
-        n->move_out_panic.from_vec(unsafe &ptys, self.sc->ctx)
+        n->move_out.from_vec(const &outs, self.sc->ctx)
+        n->move_out_path.from_vec(const &path, self.sc->ctx)
+        n->move_out_panic.from_vec(const &ptys, self.sc->ctx)
         n->move_out_state = MoveOutState::Body
     }
 

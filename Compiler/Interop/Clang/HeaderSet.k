@@ -452,7 +452,7 @@ pub class HeaderSet {
     }
 
     /// The backend the set was parsed with; null before its first parse.
-    pub fn backend(self) -> unsafe *ClangBackend {
+    pub fn backend(self) -> *ClangBackend? {
         if self._be_saved == &null && self.shared != &null {
             return self.shared->backend()
         }
@@ -487,7 +487,7 @@ pub class HeaderSet {
         true,
     )
 
-    priv var _be_saved:    unsafe *ClangBackend  = &null
+    priv var _be_saved:    *ClangBackend?        = null
     priv var _macros:      llvm::StringMap<bool> ///< release_unused's macro snapshot (names defined).
     priv var _macros_kept: bool                  = false
 
@@ -620,7 +620,7 @@ pub class HeaderSet {
         self.files    = Vector<HeaderFile>()
         self.includes = Vector<IncludeEdge>()
         self.diag_buf.push_suppress()
-        self._parse(self._be_saved) // its verdict is the first build's (`ok`), not this one's.
+        self._parse(unwrap!(self._be_saved)) // its verdict is the first build's (`ok`), not this one's.
         self.diag_buf.pop_suppress()
         self.files    = std::move(keep_files)
         self.includes = std::move(keep_inc)
@@ -972,7 +972,7 @@ pub class HeaderSet {
     /// The set's first build: Minted -> Building -> Built, on the one pool
     /// thread HeaderSetCache gave it. Readers wait for the build group, so
     /// nothing reads `ok`, `files` or `includes` before the Built store.
-    fn build(self, be: unsafe *ClangBackend) {
+    fn build(self, be: *ClangBackend) {
         self._transition(HeaderSetState::Minted, HeaderSetState::Building)
         self.ok = self._parse(be)
         self._transition(HeaderSetState::Building, HeaderSetState::Built)
@@ -986,7 +986,7 @@ pub class HeaderSet {
     /// every header with no error. build() and _revive's re-parse; the
     /// caller owns the state. An early false can leave `_ci` set to an
     /// instance with no SourceManager / target / AST (_teardown frees it).
-    priv fn _parse(self, be: unsafe *ClangBackend) -> bool {
+    priv fn _parse(self, be: *ClangBackend) -> bool {
         var _t = TimeRegion("HeaderSetBuild")
         self._be_saved = be
         be->startup() // idempotent, mutex-guarded.

@@ -547,7 +547,7 @@ extend CompilerInstance {
                     break
                 }
 
-                var r = self._pp->reach(f)
+                var r = unwrap!(self._pp)->reach(f)
                 for g in r {
                     // Each file once: inputs share most of their closures,
                     // and re-reading every file per input was quadratic.

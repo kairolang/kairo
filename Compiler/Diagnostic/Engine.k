@@ -246,7 +246,7 @@ pub class DiagEngine derives DiagEngineVBase {
     priv var _ice_flushed: bool              = false ///< flush_consumers_for_ice ran.
 
     priv var _poisoned:  [Self::PoisonEntry]
-    priv var _consumers: [unsafe *DiagConsumer]
+    priv var _consumers: [*DiagConsumer]
     /// Owns every DELIVERED diagnostic, so consumers can take a borrowed
     /// *Diagnostic in handle() without a lifetime question.
     ///
@@ -312,7 +312,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// ## Consumer registration
 
     /// Registers `consumer` to receive future diagnostics. Not owned.
-    pub fn add_consumer(self, consumer: unsafe *DiagConsumer) {
+    pub fn add_consumer(self, consumer: *DiagConsumer) {
         var lock = kairo::std::LockGuard(self._mu)
         self._consumers.push(consumer)
     }
@@ -324,7 +324,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// setup. Snapshot with this, install a collector, restore with
     /// restore_consumers(). Consumers are non-owning observers here,
     /// so moving the list around frees nothing.
-    pub fn take_consumers(self) -> [unsafe *DiagConsumer] {
+    pub fn take_consumers(self) -> [*DiagConsumer] {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = self._consumers.copy()
         self._consumers.clear()
@@ -333,13 +333,13 @@ pub class DiagEngine derives DiagEngineVBase {
 
     /// restores a list captured by take_consumers(), dropping whatever
     /// is currently attached.
-    pub fn restore_consumers(self, cs: [unsafe *DiagConsumer]) {
+    pub fn restore_consumers(self, cs: [*DiagConsumer]) {
         var lock = kairo::std::LockGuard(self._mu)
         self._consumers = cs
     }
 
     /// Unregisters `consumer`. Linear scan; expects a small consumer count.
-    pub fn remove_consumer(self, consumer: unsafe *DiagConsumer) {
+    pub fn remove_consumer(self, consumer: *DiagConsumer) {
         var lock       = kairo::std::LockGuard(self._mu)
         var j:   usize = 0
         for var i: usize = 0; i < self._consumers.size(); ++i {
@@ -1033,7 +1033,7 @@ pub class DiagEngine derives DiagEngineVBase {
 pub class DiagCapture {
     priv var _prev: unsafe *void = &null
 
-    pub fn DiagCapture(self, sink: unsafe *DiagEngineVBase) {
+    pub fn DiagCapture(self, sink: *DiagEngineVBase) {
         self._prev      = *diag_capture()
         *diag_capture() = unsafe (sink as unsafe *void)
     }

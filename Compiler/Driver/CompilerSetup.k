@@ -1706,20 +1706,14 @@ extend CompilerInstance {
         }
 
         if renders_through_basic(d->error_format) {
-            self._diag->remove_consumer(
-                unsafe (self._pretty as unsafe *PrettyDiagConsumer),
-            )
+            self._diag->remove_consumer(self._pretty)
 
-            self._diag->add_consumer(
-                unsafe (self._basic as unsafe *BasicDiagConsumer),
-            )
+            self._diag->add_consumer(self._basic)
 
             self._basic->set_json(d->error_format == ErrorFormat::Json)
             // Flag-parse diagnostics (U005W, -D shape errors) are already in
             // the pretty buffer; carry them over or basic mode never shows them.
-            self._pretty->drain_into(
-                unsafe (self._basic as unsafe *BasicDiagConsumer),
-            )
+            self._pretty->drain_into(self._basic)
         }
 
         self._basic->set_absolute_paths(d->absolute_paths)

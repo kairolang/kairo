@@ -44,9 +44,9 @@ pub class HeaderSetCache {
     /// stable; all() sorts by key on the way out.
     priv var _sets: llvm::StringMap<unsafe *HeaderSet>
     /// ordered set ids -> phase B's merged PCH of them (codegen_pch).
-    priv var _codegen: llvm::StringMap<unsafe *CodegenPCH>
+    priv var _codegen: llvm::StringMap<*CodegenPCH>
     priv var _mu:      kairo::std::Mutex
-    priv var _be:      unsafe *ClangBackend
+    priv var _be:      *ClangBackend
     priv var _pool:    *ThreadPool
     /// One clang parse for the build's header lists, not one per list.
     /// request() only records a list (a view); start_shared() parses their
@@ -54,7 +54,7 @@ pub class HeaderSetCache {
     priv var _shared_mode: bool                = true
     priv var _pending:     [unsafe *HeaderSet]
 
-    fn HeaderSetCache(self, be: unsafe *ClangBackend, pool: *ThreadPool, shared: bool) {
+    fn HeaderSetCache(self, be: *ClangBackend, pool: *ThreadPool, shared: bool) {
         self._be          = be
         self._pool        = pool
         self._shared_mode = shared
@@ -70,7 +70,7 @@ pub class HeaderSetCache {
         self._sets.clear()
         for var it = self._codegen.begin(); it != self._codegen.end(); ++it {
             if it->second != &null {
-                @destroy unsafe (it->second as *CodegenPCH)
+                @destroy it->second
             }
         }
 
@@ -128,7 +128,7 @@ pub class HeaderSetCache {
 
     /// Not priv: start_shared's pool task calls it through a captured pointer.
     priv fn _enqueue_build(self, set: unsafe *HeaderSet) {
-        var unsafe *be  = self._be
+        var        *be  = self._be
         var unsafe *rec = TimeReport::region("HeaderSets".c_str())
         self._pool->enqueue(
             kairo::SmallFunction<64>(
@@ -256,7 +256,7 @@ pub class HeaderSetCache {
         type ViewVec = [unsafe *HeaderSet]
         var unsafe *job = unsafe (@create ViewVec(views.copy()) as unsafe *[unsafe *HeaderSet])
 
-        var unsafe *be  = self._be
+        var        *be  = self._be
         var        *me  = &self
         var unsafe *rec = TimeReport::region("HeaderSets".c_str())
         self._pool->enqueue(
@@ -333,13 +333,13 @@ pub class HeaderSetCache {
     /// the driver joins CODEGEN_PCH_GROUP before asking, so a hit is always
     /// a finished build. The cache owns it because each codegen TU's VFS
     /// mounts its bytes without a copy, so they must outlive every TU.
-    pub fn codegen_pch(self, sets: [const unsafe *HeaderSet;]) -> unsafe *CodegenPCH {
+    pub fn codegen_pch(self, sets: [const unsafe *HeaderSet;]) -> *CodegenPCH {
         var key = ""
         for var i: usize = 0; i < sets.size(); ++i {
             key += f"{sets[i]->id}-"
         }
 
-        var p: unsafe *CodegenPCH = &null
+        var p: *CodegenPCH? = null
         {
             var lock = kairo::std::LockGuard(self._mu)
             var it   = self._codegen.find(kairo::sref(key))
@@ -347,7 +347,7 @@ pub class HeaderSetCache {
                 return it->second
             }
 
-            p       = unsafe (@create CodegenPCH() as unsafe *CodegenPCH)
+            p       = @create CodegenPCH()
             p->path = f"{HeaderSet::vfs_root()}/pch/codegen-{self._codegen.size()}.pch"
             self._codegen.try_emplace(kairo::sref(key), p)
         }

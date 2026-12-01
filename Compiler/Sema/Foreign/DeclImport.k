@@ -1848,17 +1848,17 @@ pub class DeclImport {
         self._collect_fields(t, def, &fields, ti)
         if isa<Declarations::StructDecl>(kd) {
             cast<Declarations::StructDecl>(kd)->fields.from_vec(
-                unsafe &fields,
+                const &fields,
                 t->ctx,
             )
         } else if isa<Declarations::UnionDecl>(kd) {
             cast<Declarations::UnionDecl>(kd)->fields.from_vec(
-                unsafe &fields,
+                const &fields,
                 t->ctx,
             )
         } else if isa<Declarations::ClassDecl>(kd) {
             cast<Declarations::ClassDecl>(kd)->fields.from_vec(
-                unsafe &fields,
+                const &fields,
                 t->ctx,
             )
         }
@@ -1907,9 +1907,9 @@ pub class DeclImport {
 
         if isa<Declarations::ClassDecl>(kd) {
             var *c = cast<Declarations::ClassDecl>(kd)
-            c->fields.from_vec(unsafe &fields, t->ctx)
-            c->methods.from_vec(unsafe &methods, t->ctx)
-            c->derives_list.from_vec(unsafe &bases, t->ctx)
+            c->fields.from_vec(const &fields, t->ctx)
+            c->methods.from_vec(const &methods, t->ctx)
+            c->derives_list.from_vec(const &bases, t->ctx)
             c->ffi_is_final = def->hasAttr<clang::FinalAttr>()
             // `using B::g;`: g's lookup in this class continues into B
             // (MemberLookup hides a base's name otherwise, as C++ does).
@@ -1941,12 +1941,12 @@ pub class DeclImport {
             }
         } else if isa<Declarations::StructDecl>(kd) {
             var *s = cast<Declarations::StructDecl>(kd)
-            s->fields.from_vec(unsafe &fields, t->ctx)
-            s->methods.from_vec(unsafe &methods, t->ctx)
+            s->fields.from_vec(const &fields, t->ctx)
+            s->methods.from_vec(const &methods, t->ctx)
         } else if isa<Declarations::UnionDecl>(kd) {
             var *u = cast<Declarations::UnionDecl>(kd)
-            u->fields.from_vec(unsafe &fields, t->ctx)
-            u->methods.from_vec(unsafe &methods, t->ctx)
+            u->fields.from_vec(const &fields, t->ctx)
+            u->methods.from_vec(const &methods, t->ctx)
         }
 
         self._layout(def, kd)
@@ -2212,17 +2212,17 @@ pub class DeclImport {
         // spec_args has no slot accessor: the one per-kind write left.
         if isa<Declarations::ClassDecl>(kd) {
             cast<Declarations::ClassDecl>(kd)->spec_args.from_vec(
-                unsafe &args,
+                const &args,
                 ctx,
             )
         } else if isa<Declarations::StructDecl>(kd) {
             cast<Declarations::StructDecl>(kd)->spec_args.from_vec(
-                unsafe &args,
+                const &args,
                 ctx,
             )
         } else if isa<Declarations::UnionDecl>(kd) {
             cast<Declarations::UnionDecl>(kd)->spec_args.from_vec(
-                unsafe &args,
+                const &args,
                 ctx,
             )
         }
@@ -2304,7 +2304,7 @@ pub class DeclImport {
             gps.push(gp)
         }
 
-        out.from_vec(unsafe &gps, t->ctx)
+        out.from_vec(const &gps, t->ctx)
     }
 
     /// ## enums
@@ -2341,7 +2341,7 @@ pub class DeclImport {
             vs.push(cast<Declarations::EnumVariantDecl>(kv))
         }
 
-        ke->variants.from_vec(unsafe &vs, t->ctx)
+        ke->variants.from_vec(const &vs, t->ctx)
         ke->is_adt = false
     }
 
@@ -2436,7 +2436,7 @@ pub class DeclImport {
             idx += 1
         }
 
-        kf->params.from_vec(unsafe &params, t->ctx)
+        kf->params.from_vec(const &params, t->ctx)
         kf->is_variadic    = false            // Kairo packs are generic; C `...` is its own flag:
         kf->ffi_c_variadic = fd->isVariadic()
 
@@ -2474,7 +2474,7 @@ pub class DeclImport {
                     toks.push(self._tok(t, at, k1, ""))
                 }
 
-                kf->op_token.from_vec(unsafe &toks, t->ctx)
+                kf->op_token.from_vec(const &toks, t->ctx)
             }
         }
 
@@ -2486,7 +2486,7 @@ pub class DeclImport {
                 self._tok(t, self.name_range_of(fd), TokenKind::KwAs, "as"),
             )
 
-            kf->op_token.from_vec(unsafe &toks, t->ctx)
+            kf->op_token.from_vec(const &toks, t->ctx)
         }
 
         if is_dtor {
@@ -2501,7 +2501,7 @@ pub class DeclImport {
                 ),
             )
 
-            kf->op_token.from_vec(unsafe &toks, t->ctx)
+            kf->op_token.from_vec(const &toks, t->ctx)
         }
 
         var mods = Declarations::FnModifier::None

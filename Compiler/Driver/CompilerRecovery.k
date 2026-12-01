@@ -110,7 +110,7 @@ extend CompilerInstance {
         // The builtin subtree: every file imports its root implicitly (the
         // prelude edge is stamped in Sema, after this), so a broken file
         // there reaches every file.
-        var *table = self.pp()->get_symbol_table()
+        var *table = unwrap!(self.pp())->get_symbol_table()
         var bsym   = table->intern(builtin_root_name())
         for var f: u32 in fids {
             if !broken.contains(f as u64) {

@@ -328,7 +328,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             self.sc->where_groups.push(order[i])
         }
 
-        lead->where_group.from_vec(unsafe &order, self.sc->ctx)
+        lead->where_group.from_vec(const &order, self.sc->ctx)
     }
 
     /// What may carry a guard, and what a group may not hold yet. One

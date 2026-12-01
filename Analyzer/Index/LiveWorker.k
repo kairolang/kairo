@@ -201,8 +201,8 @@ class LiveState {
 /// ### Returns
 /// whether any row of those owners is another than it was.
 fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [string]) -> bool {
-    var unsafe *fd            = live->file_diags()
-    var        before: string = ""
+    var *fd?           = live->file_diags()
+    var before: string = ""
     for var i: usize = 0; i < st->d_owner.size(); ++i {
         if all || st->d_owner[i].is_empty() || live_has(owners, st->d_owner[i]) {
             before += st->d_owner[i].copy() + "\n" + st->d_rows[i] + "\n"
@@ -240,7 +240,7 @@ fn live_render(st: *LiveState, live: *LiveCheck, all: bool, owners: *const [stri
 
     // A collector per step: it caches each file's text for its line map,
     // and a text may have changed since the last step.
-    var *col = @create DiagCollector(live->ci()->sm())
+    var *col = @create DiagCollector(unwrap!(live->ci())->sm())
     finally {
         @destroy col
     }
@@ -372,14 +372,14 @@ fn live_snapshot(st:    *LiveState,
     if live->ci() != &null {
         w.key(SK_CXX_FLAGS)
         w.begin_array()
-        for *a in live->ci()->cxx_driver_words() {
+        for *a in unwrap!(live->ci())->cxx_driver_words() {
             w.str(*a)
         }
 
         w.end_array()
         w.key(SK_C_FLAGS)
         w.begin_array()
-        for *a in live->ci()->c_driver_words() {
+        for *a in unwrap!(live->ci())->c_driver_words() {
             w.str(*a)
         }
 
@@ -788,10 +788,10 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
 
     // The files' own diagnostics, and what the parser said of one that was
     // refused (no file owns those).
-    var        diags: string = ""
-    var unsafe *fd           = live->file_diags()
+    var diags: string = ""
+    var *fd?          = live->file_diags()
     if (fd != &null) && (live->ci() != &null) {
-        var *col = @create DiagCollector(live->ci()->sm())
+        var *col = @create DiagCollector(unwrap!(live->ci())->sm())
         finally {
             @destroy col
         }
@@ -799,7 +799,7 @@ fn live_aside_copy(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *Li
         for var i: usize = 0; i < fd->diags.size(); ++i {
             var owner: string = fd->owners[i].copy()
             if owner.is_empty() && fd->diags[i]->has_loc {
-                owner = live->ci()->sm()->get_filename(fd->diags[i]->loc)
+                owner = unwrap!(live->ci())->sm()->get_filename(fd->diags[i]->loc)
             }
 
             if !live_has(const &r->aside_paths, owner) {

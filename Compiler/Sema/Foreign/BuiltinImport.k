@@ -470,7 +470,7 @@ pub class BuiltinImport {
             params.push(kp)
         }
 
-        fd->params.from_vec(unsafe &params, ctx)
+        fd->params.from_vec(const &params, ctx)
         fd->is_variadic         = false
         fd->ffi_c_variadic      = fpt->isVariadic()
         fd->return_type         = rt // null: void.

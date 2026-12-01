@@ -72,7 +72,7 @@ pub class CodegenPCH {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
     }
 
-    fn build(self, be: unsafe *ClangBackend, sets: [const unsafe *HeaderSet;]) {
+    fn build(self, be: *ClangBackend, sets: [const unsafe *HeaderSet;]) {
         var _t = TimeRegion("CodegenPCHBuild")
         self.ok = false
         if !be->ready() {
@@ -169,7 +169,7 @@ pub class CodegenPCH {
     /// this parse only says whether the merged text holds together.
     priv fn _parse(self,
                    ci:    unsafe *clang::CompilerInstance,
-                   be:    unsafe *ClangBackend,
+                   be:    *ClangBackend,
                    input: clang::FrontendInputFile) -> bool {
         if !setup_diagnostics(
             ci,

@@ -61,7 +61,7 @@ pub class ProgressMeter {
     /// for the caller's signature); `auto` means progress is on whenever
     /// stderr is a terminal, --verbose included.
     pub static fn configure(flag: unsafe *const c_char, quiet_auto: bool) -> bool {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         s->start = cxx::std::chrono::steady_clock::now()
         s->mode  = Self::Off
         // Writers that cannot import this module (the Logger's live echo)
@@ -114,7 +114,7 @@ pub class ProgressMeter {
     /// A phase of `total` units starts. Counters reset: a driver running
     /// several inputs begins each phase once per input.
     pub static fn begin(p: i32, total: usize) {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode == Self::Off {
             return
         }
@@ -142,7 +142,7 @@ pub class ProgressMeter {
     /// `n` units of phase `p` finished; `file` is the one that did (may be
     /// null). Called from any thread.
     pub static fn tick(p: i32, file: unsafe *const c_char, n: usize = 1) {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode == Self::Off {
             return
         }
@@ -166,7 +166,7 @@ pub class ProgressMeter {
     /// A TU finished stage `p` (IRGen, Opt or Emit) after `ns` of CPU time.
     /// A TU clang runs twice (a retry) counts once. Called from any thread.
     pub static fn stage(p: i32, ns: u64) {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode == Self::Off {
             return
         }
@@ -192,7 +192,7 @@ pub class ProgressMeter {
     /// `n` units of phase `p` were not done at all: the incremental cache
     /// already held their object. They count as done.
     pub static fn reuse(p: i32, n: usize) {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode == Self::Off || n == 0 {
             return
         }
@@ -208,7 +208,7 @@ pub class ProgressMeter {
     /// Phase `p` is over; its row leaves the pinned line. Link ends with its
     /// one unit done.
     pub static fn end(p: i32) {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode == Self::Off {
             return
         }
@@ -227,7 +227,7 @@ pub class ProgressMeter {
     /// Erase the pinned line and keep it off until release(). Every write to
     /// stderr that can happen while a phase runs sits between the two. Nests.
     pub static fn hold() {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode != Self::Pinned {
             return
         }
@@ -238,7 +238,7 @@ pub class ProgressMeter {
     }
 
     pub static fn release() {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode != Self::Pinned {
             return
         }
@@ -251,7 +251,7 @@ pub class ProgressMeter {
 
     /// The run is over (or is about to abort): erase the line, stop the thread.
     pub static fn finish() {
-        var unsafe *s = Self::st()
+        var *s = Self::st()
         if s->mode != Self::Pinned {
             return
         }
@@ -311,8 +311,8 @@ pub class ProgressMeter {
 
     // Leaked on purpose: a joinable thread member destroyed at exit would
     // terminate the process.
-    static fn st() -> unsafe *Self::State {
-        static s: unsafe *ProgressMeter::State = kairo::std::create<ProgressMeter::State>()
+    static fn st() -> *Self::State {
+        static s: *ProgressMeter::State = unsafe (kairo::std::create<ProgressMeter::State>() as *ProgressMeter::State)
         return s
     }
 
@@ -346,7 +346,7 @@ pub class ProgressMeter {
 
     /// The path relative to the working directory when it is under it, so a
     /// reader sees `Sema/Type/CallTyping.k` and not a checkout's prefix.
-    static fn display(s: unsafe *Self::State, path: unsafe *const c_char) -> string {
+    static fn display(s: *Self::State, path: unsafe *const c_char) -> string {
         if s->cwd.is_empty() {
             var ec = cxx::std::error_code()
             s->cwd = string(
@@ -369,7 +369,7 @@ pub class ProgressMeter {
     /// One `@progress` event: fixed key order, `file=` last and unquoted (it
     /// runs to the end of the line). The prefix cannot begin a diagnostic.
     /// Caller holds mu, so lines come out in `done` order.
-    static fn emit_line(s: unsafe *Self::State, p: i32, d: usize, file: unsafe *const c_char) {
+    static fn emit_line(s: *Self::State, p: i32, d: usize, file: unsafe *const c_char) {
         var l: string = "@progress phase="
         l += Self::name(p)
         l += " done="
@@ -404,7 +404,7 @@ pub class ProgressMeter {
 
     /// The time shown for phase `p`: CPU time for a stage, wall time since
     /// the phase began for Link.
-    static fn phase_ns(s: unsafe *Self::State, p: i32) -> u64 {
+    static fn phase_ns(s: *Self::State, p: i32) -> u64 {
         if p == Self::Link {
             return cxx::std::chrono::duration_cast<cxx::std::chrono::nanoseconds>(
                 cxx::std::chrono::steady_clock::now() - s->t0[p],
@@ -430,7 +430,7 @@ pub class ProgressMeter {
         return f[pos + 1..].copy()
     }
 
-    static fn compose(s: unsafe *Self::State) -> string {
+    static fn compose(s: *Self::State) -> string {
         var out   = string()
         var first = true
         for var p: i32 = 0; p < Self::PhaseCount; ++p {
@@ -510,7 +510,7 @@ pub class ProgressMeter {
         return out
     }
 
-    static fn erase_locked(s: unsafe *Self::State) {
+    static fn erase_locked(s: *Self::State) {
         if !s->drawn {
             return
         }
@@ -522,7 +522,7 @@ pub class ProgressMeter {
 
     /// Redraws every REDRAW_MS. The only thread that draws, so the line is
     /// written from one place.
-    static fn render_loop(s: unsafe *Self::State) {
+    static fn render_loop(s: *Self::State) {
         var lk = kairo::std::UniqueLock<kairo::std::Mutex>(&s->mu)
         while !s->stop {
             if s->held == 0 {

@@ -102,19 +102,19 @@ fn is_error(const d: ToolDiag) -> bool {
 /// `fid` through the preprocessor and parser alone: no dependency scan, no
 /// import graph. Imports stay unresolved, which formatting never needs, and a
 /// module whose files import each other (builtin) formats file by file.
-fn parse_fid(ci: unsafe *CompilerInstance, fid: u32) -> Parsed {
+fn parse_fid(ci: *CompilerInstance, fid: u32) -> Parsed {
     var u = Parsed{}
     u.fid = fid
 
-    var unsafe *collector = unsafe (@create ToolDiagConsumer(ci->sm()) as unsafe *ToolDiagConsumer)
-    var        saved      = ci->diag()->take_consumers()
+    var *collector = @create ToolDiagConsumer(ci->sm())
+    var saved      = ci->diag()->take_consumers()
     ci->diag()->add_consumer(collector)
     finally {
         ci->diag()->restore_consumers(saved)
-        @destroy unsafe (collector as *ToolDiagConsumer)
+        @destroy collector
     }
 
-    if ci->pp()->preprocess_one(fid, ModulePath()) {
+    if unwrap!(ci->pp())->preprocess_one(fid, ModulePath()) {
         u.ctx = ci->global_scope()->get_context(fid)
         if u.ctx != &null {
             ci->parse_one(fid)
@@ -506,7 +506,7 @@ fn first_diff(a: string, b: string) -> string {
 /// dump are `a` and `ta` (taken before the file was released: the output
 /// is parsed in the same instance, and a file that declares a `module` would
 /// otherwise meet its own macros twice). `why` gets the first failure.
-fn verify(ci:             unsafe *CompilerInstance,
+fn verify(ci:             *CompilerInstance,
           const name:     string,
           const a:        Sig,
           const ta:       string,
@@ -595,7 +595,7 @@ fn verify(ci:             unsafe *CompilerInstance,
 }
 
 /// 0 unchanged, 1 changed (reformatted, or would be), 2 refused or failed.
-fn format_one_file(ci:          unsafe *CompilerInstance,
+fn format_one_file(ci:          *CompilerInstance,
                    const name:  string,
                    mode:        FmtMode,
                    set:         Settings,
@@ -879,9 +879,9 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     // One instance for the whole walk.
-    var unsafe *ci = unsafe (@create CompilerInstance(n, argv) as unsafe *CompilerInstance)
+    var *ci = @create CompilerInstance(n, argv)
     finally {
-        @destroy unsafe (ci as *CompilerInstance)
+        @destroy ci
     }
 
     if !ci->args_ok() {

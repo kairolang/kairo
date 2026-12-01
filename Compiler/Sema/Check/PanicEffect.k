@@ -2083,9 +2083,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _judge_try(self, t: *PanicTry) {
         var n = if (t->stmt != &null) => (unwrap!(t->stmt)->arms.size()) else => unwrap!(t->expr)->catch_arms.size()
         if t->stmt != &null {
-            unwrap!(t->stmt)->reach.from_vec(unsafe &t->reach, self.sc->ctx)
+            unwrap!(t->stmt)->reach.from_vec(const &t->reach, self.sc->ctx)
         } else {
-            unwrap!(t->expr)->reach.from_vec(unsafe &t->reach, self.sc->ctx)
+            unwrap!(t->expr)->reach.from_vec(const &t->reach, self.sc->ctx)
         }
 
         self._type_bare_binder(t)
@@ -2219,7 +2219,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         var *home? = panic_home(f)
         unwrap!(home)->panic_arms.from_vec(const &ts, self.sc->ctx)
-        unwrap!(home)->panic_arm_at.from_vec(unsafe &rs, self.sc->ctx)
+        unwrap!(home)->panic_arm_at.from_vec(const &rs, self.sc->ctx)
     }
 
     /// A C++ exception arm (§3.5): marked for PanicLowering, which keeps it

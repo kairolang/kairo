@@ -1022,7 +1022,7 @@ priv fn _moved_parts(sc: *SemaContext, const r: LocalEndRow) -> FrozenList<*Fiel
     }
 
     var out = FrozenList<*FieldDecl?>::empty()
-    out.from_vec(unsafe &v, sc->ctx)
+    out.from_vec(const &v, sc->ctx)
     return out
 }
 

@@ -6022,7 +6022,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             ws.push(w)
-            ats.push(unwrap!(at))
+            ats.push(at)
             cnt.push(ea.size())
             for var k2: usize = 0; k2 < ea.size(); ++k2 {
                 eas.push(ea[k2])

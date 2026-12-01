@@ -375,7 +375,7 @@ pub class Command {
 
     /// linear scan by short, long, or key, which is fine for CLI-sized tables
     /// key fallback lets --opt=2 find a flag defined with long_=""
-    priv fn _find(self, const name: string) -> unsafe *FlagDef {
+    priv fn _find(self, const name: string) -> *FlagDef? {
         for var i: usize = 0; i < self._table.size(); ++i {
             var unsafe *def = unsafe &self._table[i]
             if def->kind == FlagKind::PathList {
@@ -387,15 +387,15 @@ pub class Command {
             }
 
             if def->short_ == name {
-                return def
+                return unsafe (def as *FlagDef)
             }
 
             if def->long_ == name {
-                return def
+                return unsafe (def as *FlagDef)
             }
 
             if def->long_.size() == 0 && def->key == name { // key as long fallback
-                return def
+                return unsafe (def as *FlagDef)
             }
         }
 
@@ -403,7 +403,7 @@ pub class Command {
     }
 
     /// find a Feature flag by feature key (without the 'f' / 'fno-' prefix)
-    priv fn _find_feature(self, const name: string) -> unsafe *FlagDef {
+    priv fn _find_feature(self, const name: string) -> *FlagDef? {
         for var i: usize = 0; i < self._table.size(); ++i {
             var unsafe *def = unsafe &self._table[i]
             if def->kind != FlagKind::Feature {
@@ -411,7 +411,7 @@ pub class Command {
             }
 
             if def->key == name {
-                return def
+                return unsafe (def as *FlagDef)
             }
         }
 
@@ -420,12 +420,12 @@ pub class Command {
 
     /// find a config flag by its bare key (without the 'c' CLI prefix)
     /// internally these are stored with key = "c:{name}"
-    priv fn _find_cfg(self, const name: string) -> unsafe *FlagDef {
+    priv fn _find_cfg(self, const name: string) -> *FlagDef? {
         var k = f"c:{name}"
         for var i: usize = 0; i < self._table.size(); ++i {
             var unsafe *def = unsafe &self._table[i]
             if def->key == k {
-                return def
+                return unsafe (def as *FlagDef)
             }
         }
 
@@ -433,8 +433,8 @@ pub class Command {
     }
 
     /// exact match, then longest-prefix split for joined values like -O2
-    priv fn _find_split(self, const name: string, @inout out_value: string) -> unsafe *FlagDef {
-        var unsafe *exact = self._find(name)
+    priv fn _find_split(self, const name: string, @inout out_value: string) -> *FlagDef? {
+        var *exact? = self._find(name)
         if exact != &null {
             (out_value) = ""
             return exact
@@ -449,9 +449,9 @@ pub class Command {
                 continue
             }
 
-            var        prefix = name.subslice(0, (split as usize))
-            var        suffix = name.subslice(split as usize, name.size())
-            var unsafe *def   = self._find(prefix)
+            var prefix = name.subslice(0, (split as usize))
+            var suffix = name.subslice(split as usize, name.size())
+            var *def?  = self._find(prefix)
             if def != &null && def->kind != FlagKind::Bool {
                 (out_value) = suffix.copy()
                 return def
@@ -740,7 +740,7 @@ pub class Command {
     /// `'-s' / '--long'` when both exist; cfg flags are `'--c<name>'` and
     /// features `'-f<name>'`. Rendering `-{short}` unconditionally printed a
     /// bare `'-'` for every long-only flag.
-    priv fn _flag_name(self, def: unsafe *FlagDef) -> string {
+    priv fn _flag_name(self, def: *FlagDef) -> string {
         if def->key.size() > 2
             && def->key.data()[0] == ('c' as u8)
             && def->key.data()[1] == (':' as u8) {
@@ -793,7 +793,7 @@ pub class Command {
     /// an explicit `--flag=value` on a Bool flag. Anything outside the
     /// accepted set is an error (U003E), so `--shared=bogus` cannot read as
     /// true.
-    priv fn _apply_bool_value(self, def: unsafe *FlagDef, const raw: string, result: *ParsedArgs) {
+    priv fn _apply_bool_value(self, def: *FlagDef, const raw: string, result: *ParsedArgs) {
         var *cell = result->_cell(def->key)
         if self._ieq_lower(raw, "true")
             || self._ieq_lower(raw, "1")
@@ -820,10 +820,7 @@ pub class Command {
     }
 
     /// `-fX=value`: a feature is a toggle pair, it takes no value.
-    priv fn _reject_feature_value(self,
-                                  def:       unsafe *FlagDef,
-                                  const raw: string,
-                                  result:    *ParsedArgs) {
+    priv fn _reject_feature_value(self, def: *FlagDef, const raw: string, result: *ParsedArgs) {
         var nm = self._flag_name(def)
         self._diag->report(
             DiagCode(DiagID::U003E),
@@ -832,7 +829,7 @@ pub class Command {
         result->ok = false
     }
 
-    priv fn _apply(self, def: unsafe *FlagDef, const raw: string, result: *ParsedArgs) {
+    priv fn _apply(self, def: *FlagDef, const raw: string, result: *ParsedArgs) {
         var *cell = result->_cell(def->key)
         if !self._tag_key.is_empty() && def->key == self._tag_key {
             self._tag_dirty = true
@@ -982,7 +979,7 @@ pub class Command {
     }
 
     /// set a Feature flag cell to enabled (1) or disabled (0)
-    priv fn _apply_feature(self, def: unsafe *FlagDef, enable: bool, result: *ParsedArgs) {
+    priv fn _apply_feature(self, def: *FlagDef, enable: bool, result: *ParsedArgs) {
         var *cell = result->_cell(def->key)
         cell->set_i32(if enable => 1 else => 0)
     }
@@ -1003,7 +1000,7 @@ pub class Command {
         var result = ParsedArgs()
         self._tag_dirty = false
         var gstate:  Self::GlobalState = Self::GlobalState::Normal
-        var pending: unsafe *FlagDef   = &null
+        var pending: *FlagDef?         = null
 
         eval if defined!(_WIN32) || defined!(_WIN64) {
             const _IS_WINDOWS: bool = true
@@ -1033,7 +1030,7 @@ pub class Command {
                 // a source file. Bare '-' stays a legal value (stdin); a value that
                 // really starts with '-' is spelled `--flag=-value`.
                 if elen > 1 && elem.data()[0] == ('-' as u8) {
-                    var pnm = self._flag_name(pending)
+                    var pnm = self._flag_name(unwrap!(pending))
                     self._diag->report(
                         DiagCode(DiagID::U004E),
                         f"flag {pnm} requires a value but none was provided",
@@ -1043,7 +1040,7 @@ pub class Command {
                     pending   = &null
                     // fall through: reprocess this element as a flag
                 } else {
-                    self._apply(pending, elem, &result)
+                    self._apply(unwrap!(pending), elem, &result)
                     gstate  = Self::GlobalState::Normal
                     pending = &null
                     i += 1
@@ -1097,8 +1094,8 @@ pub class Command {
                         j += 1
                     }
 
-                    var        name = elem.subslice(2, j - 2)
-                    var unsafe *def = self._find(name)
+                    var name  = elem.subslice(2, j - 2)
+                    var *def? = self._find(name)
 
                     // try config flag: --cmax-recursion-depth=128
                     if def == &null && name.size() > 1 && name.data()[0] == ('c' as u8) {
@@ -1141,13 +1138,13 @@ pub class Command {
                         j += 1
                     }
 
-                    var        name           = elem.subslice(1, j - 1)
-                    var        joined: string
-                    var unsafe *def           = self._find_split(name, &joined)
+                    var name           = elem.subslice(1, j - 1)
+                    var joined: string
+                    var *def?          = self._find_split(name, &joined)
 
                     // try feature flag: -funsafe  -fno-unsafe
                     if def == &null && name.size() > 4 && name.starts_with("fno-") {
-                        var unsafe *feat = self._find_feature(
+                        var *feat? = self._find_feature(
                             name.subslice(4, name.size()),
                         )
 
@@ -1170,7 +1167,7 @@ pub class Command {
                     }
 
                     if def == &null && name.size() > 1 && name.data()[0] == ('f' as u8) {
-                        var unsafe *feat = self._find_feature(
+                        var *feat? = self._find_feature(
                             name.subslice(1, name.size()),
                         )
 
@@ -1229,9 +1226,9 @@ pub class Command {
                 } else { // short cluster: '-abc' = -a -b -c
                     var j: usize = 1
                     while j < elen {
-                        var        e    = utf8_next(elem, j)
-                        var        ch   = elem[j..e].copy()
-                        var unsafe *def = self._find(ch)
+                        var e     = utf8_next(elem, j)
+                        var ch    = elem[j..e].copy()
+                        var *def? = self._find(ch)
 
                         if def == &null {
                             self._diag->report(

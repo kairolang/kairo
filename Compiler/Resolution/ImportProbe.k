@@ -178,13 +178,13 @@ pub class ModuleIdentityCollision {
 /// **Note:** the resolver uses raw pointers (`*T`) rather than managed handles.
 /// The resolver must outlive any references to returned paths.
 pub class ImportResolver {
-    priv var _roots:   [unsafe *SearchRoot]   ///< priority-sorted search roots (index 0 = cwd)
-    priv var _ext_cfg: unsafe *FileExtensions ///< file extension classification config; owned
+    priv var _roots:   [*SearchRoot]   ///< priority-sorted search roots (index 0 = cwd)
+    priv var _ext_cfg: *FileExtensions ///< file extension classification config; owned
 
     /// Transient roots for sibling-relative probing, keyed by absolute dir.
     /// Owned; built lazily (SearchRoot construction is a couple of stats, the
     /// walk is lazy) so importing files in N directories costs N of these.
-    priv var _sibling_roots: llvm::StringMap<unsafe *SearchRoot>
+    priv var _sibling_roots: llvm::StringMap<*SearchRoot>
 
     /// Directories already swept for module-name collisions, and the findings
     /// not yet drained. Reporting is deferred because discovery runs in the
@@ -246,7 +246,7 @@ pub class ImportResolver {
     /// keyed by directory: what a file inside such a library resolves its
     /// own imports against (resolve_module_rel, step 2a'). Owned, like
     /// _sibling_roots.
-    priv var _pinned_roots: llvm::StringMap<unsafe *SearchRoot>
+    priv var _pinned_roots: llvm::StringMap<*SearchRoot>
 
     /// Symlink-resolved spellings, cached: identity comparisons ask the same
     /// directories again and again.
@@ -347,13 +347,13 @@ pub class ImportResolver {
         ///
         /// ### Returns
         /// heap-allocated resolver; caller assumes ownership
-        pub fn create_ptr(self, pool: *ThreadPool? = null) -> unsafe *ImportResolver {
+        pub fn create_ptr(self, pool: *ThreadPool? = null) -> *ImportResolver {
             var cwd_path = Path::cwd()
             if self._cwd? {
                 cwd_path = unwrap!(self._cwd).copy()
             }
 
-            var unsafe *resolver = unsafe (@create ImportResolver() as unsafe *ImportResolver)
+            var *resolver = @create ImportResolver()
             resolver->_sm = self._sm
             resolver->build_index(cwd_path, self._includes)
             return resolver
@@ -362,7 +362,7 @@ pub class ImportResolver {
 
     /// direct constructor; prefer using `Builder` instead
     fn ImportResolver(self) {
-        self._ext_cfg = unsafe (@create FileExtensions() as unsafe *FileExtensions)
+        self._ext_cfg = @create FileExtensions()
     }
 
     /// registers the search roots
@@ -380,11 +380,11 @@ pub class ImportResolver {
         // stamps each root's fs_path and ext_cfg so it can probe lazily on first
         // access; there is no eager directory walk here anymore.
         if cwd.exists() && cwd.is_directory() {
-            var unsafe *root = unsafe (@create SearchRoot(
+            var *root = @create SearchRoot(
                 cwd,
                 0,
                 self._ext_cfg,
-            ) as unsafe *SearchRoot)
+            )
 
             self._roots.push(root)
         }
@@ -431,7 +431,7 @@ pub class ImportResolver {
             // `-I Lib/builtin` left builtin a discovered library without the
             // last-resort probe. Folded in place, so the search order the
             // user gave is kept.
-            var unsafe *prior = self._root_at_real(self._real(p->full_path()))
+            var *prior? = self._root_at_real(self._real(p->full_path()))
             if prior != &null {
                 if nm.size() > 0 {
                     self._check_root_name(*p, nm, sp, false, prior)
@@ -453,7 +453,7 @@ pub class ImportResolver {
                 sp     = copy_strings(nm)
             }
 
-            var unsafe *r = self._add_root(*p, priority, nm, sp, pinned)
+            var *r = self._add_root(*p, priority, nm, sp, pinned)
             // A pinned -I dir is a library like a pinned subdirectory, and
             // reached the same way: by its declared name only. Left
             // undiscovered, the last-resort probe of every root found its
@@ -480,7 +480,7 @@ pub class ImportResolver {
         // are not themselves searched for nested libraries.
         var registered = self._roots.size()
         for var ri: usize = 0; ri < registered; ++ri {
-            var unsafe *dir = self._roots[ri]->root
+            var *dir? = self._roots[ri]->root
             if dir == &null {
                 continue
             }
@@ -511,13 +511,7 @@ pub class ImportResolver {
                     continue
                 }
 
-                var unsafe *lib = self._add_root(
-                    cpath,
-                    priority,
-                    pin,
-                    pin,
-                    true,
-                )
+                var *lib = self._add_root(cpath, priority, pin, pin, true)
 
                 lib->discovered = true
                 priority += 1
@@ -549,15 +543,15 @@ pub class ImportResolver {
                       priority: u32,
                       const nm: [string],
                       const sp: [string],
-                      pinned:   bool) -> unsafe *SearchRoot {
+                      pinned:   bool) -> *SearchRoot {
         self._check_root_name(p, nm, sp, pinned, &null)
-        var unsafe *root = unsafe (@create SearchRoot(
+        var *root = @create SearchRoot(
             p.copy(),
             priority,
             self._ext_cfg,
             copy_strings(nm),
             copy_strings(sp),
-        ) as unsafe *SearchRoot)
+        )
 
         self._roots.push(root)
         return root
@@ -570,10 +564,10 @@ pub class ImportResolver {
                              const nm: [string],
                              const sp: [string],
                              pinned:   bool,
-                             skip:     unsafe *SearchRoot) {
+                             skip:     *SearchRoot?) {
         var real = self._real(p.full_path())
         for var k: usize = 0; nm.size() > 0 && k < self._roots.size(); ++k {
-            var unsafe *r = self._roots[k]
+            var *r = self._roots[k]
             if r == skip || r->name.size() == 0 {
                 continue
             }
@@ -599,7 +593,7 @@ pub class ImportResolver {
 
     /// The registered root over the directory whose real path is `real`,
     /// or null.
-    priv fn _root_at_real(self, const real: string) -> unsafe *SearchRoot {
+    priv fn _root_at_real(self, const real: string) -> *SearchRoot? {
         for var i: usize = 0; i < self._roots.size(); ++i {
             if self._roots[i]->real_dir == real {
                 return self._roots[i]
@@ -642,7 +636,7 @@ pub class ImportResolver {
     fn op finally (self) {
         for root in self._roots {
             if root != &null {
-                @destroy unsafe (root as *SearchRoot)
+                @destroy root
             }
         }
 
@@ -650,7 +644,7 @@ pub class ImportResolver {
 
         for var it = self._sibling_roots.begin(); it != self._sibling_roots.end(); ++it {
             if it->second != &null {
-                @destroy unsafe (it->second as *SearchRoot)
+                @destroy it->second
             }
         }
 
@@ -658,14 +652,14 @@ pub class ImportResolver {
 
         for var it = self._pinned_roots.begin(); it != self._pinned_roots.end(); ++it {
             if it->second != &null {
-                @destroy unsafe (it->second as *SearchRoot)
+                @destroy it->second
             }
         }
 
         self._pinned_roots.clear()
 
         if self._ext_cfg != &null {
-            @destroy unsafe (self._ext_cfg as *FileExtensions)
+            @destroy self._ext_cfg
         }
     }
 
@@ -715,14 +709,14 @@ pub class ImportResolver {
         //         file under a NAMED root never falls back into an unnamed
         //         search dir (the cwd, an unpinned -I): a library cannot
         //         depend on what happens to sit on one build's command line.
-        var own_root: unsafe *SearchRoot = &null
+        var own_root: *SearchRoot? = null
         if has_from {
             own_root = self.root_for_dir(from_dir)
         }
 
-        var root_hit                      = false
+        var root_hit                = false
         var root_path: Path
-        var hit_root:  unsafe *SearchRoot = &null // the root that answered, for the search-dir check
+        var hit_root:  *SearchRoot? = null  // the root that answered, for the search-dir check
 
         if own_root != &null {
             var h = self._probe_root(own_root, segments)
@@ -742,7 +736,7 @@ pub class ImportResolver {
         //      the path as written nor by the library's name (2b below), so
         //      compiling a file of such a library on its own would fail at
         //      its first intra-library import.
-        var lib_root: unsafe *SearchRoot = &null
+        var lib_root: *SearchRoot? = null
         if has_from {
             lib_root = self._pinned_root_for(from_dir)
         }
@@ -774,9 +768,9 @@ pub class ImportResolver {
         // `builtin::containers` but never as `builtin` (the spelling the
         // prelude uses), and `import std` never resolves at all.
         if !root_hit {
-            var cands: [unsafe *SearchRoot]
+            var cands: [*SearchRoot]
             for var ni: usize = 0; ni < self._roots.size(); ++ni {
-                var unsafe *r = self._roots[ni]
+                var *r = self._roots[ni]
                 if r->spelling.size() == 0 {
                     continue
                 }
@@ -796,8 +790,8 @@ pub class ImportResolver {
             // the roots whose name prefixes ONE import path: one or two in
             // every real build.
             for var a: usize = 1; a < cands.size(); ++a {
-                var unsafe *c = cands[a]
-                var        b  = a
+                var *c = cands[a]
+                var b  = a
                 while b > 0 && cands[b - 1]->spelling.size() < c->spelling.size() {
                     cands[b] = cands[b - 1]
                     b -= 1
@@ -808,7 +802,7 @@ pub class ImportResolver {
 
             var ci: usize = 0
             while ci < cands.size() && !root_hit {
-                var unsafe *r = cands[ci]
+                var *r = cands[ci]
                 ci += 1
 
                 var tail: [string]
@@ -817,13 +811,13 @@ pub class ImportResolver {
                 }
 
                 if tail.size() == 0 {
-                    var unsafe *snode = r->root
+                    var *snode? = r->root
                     if snode == &null {
                         continue
                     }
 
                     self._sweep_dir(snode)
-                    var unsafe *smod = snode->find_by_stem_and_category(
+                    var *smod? = snode->find_by_stem_and_category(
                         "module",
                         FileCategory::KairoSource,
                     )
@@ -852,7 +846,7 @@ pub class ImportResolver {
         var from_library = own_root != &null && own_root->name.size() > 0 || lib_root != &null
         var ri: usize = 0
         while ri < self._roots.size() && !root_hit {
-            var unsafe *r = self._roots[ri]
+            var *r = self._roots[ri]
             ri += 1
             if r == own_root { // already tried
                 continue
@@ -890,7 +884,7 @@ pub class ImportResolver {
         if root_hit && hit_root != &null && hit_root->name.size() == 0 {
             var oi: usize = 0
             while oi < self._roots.size() && !other_hit {
-                var unsafe *r = self._roots[oi]
+                var *r = self._roots[oi]
                 oi += 1
                 if r == hit_root || r->name.size() > 0 || r->discovered {
                     continue
@@ -1013,8 +1007,8 @@ pub class ImportResolver {
             // into a longer, wrong identity.
             var best_len: usize = 0
             for var i: usize = 0; i < self._roots.size(); ++i {
-                var unsafe *root = self._roots[i]
-                var        rel   = self._relative_to(file, root->base_path)
+                var *root = self._roots[i]
+                var rel   = self._relative_to(file, root->base_path)
                 if rel.size() == 0 {
                     continue
                 }
@@ -1083,10 +1077,10 @@ pub class ImportResolver {
     }
 
     struct LibraryHit {
-        var found: bool               = false
-        var dir:   string                     ///< the library's directory, as walked.
-        var name:  [string]                   ///< its name: the root's, or the pin's.
-        var root:  unsafe *SearchRoot = &null ///< the registered root, when it is one.
+        var found: bool         = false
+        var dir:   string               ///< the library's directory, as walked.
+        var name:  [string]             ///< its name: the root's, or the pin's.
+        var root:  *SearchRoot? = null  ///< the registered root, when it is one.
     }
 
     /// the library holding directory `start`: the nearest directory
@@ -1104,7 +1098,7 @@ pub class ImportResolver {
         var walk = start.copy()
         while walk.size() > 0 {
             for var i: usize = 0; i < self._roots.size(); ++i {
-                var unsafe *r = self._roots[i]
+                var *r = self._roots[i]
                 if r->name.size() > 0 && r->base_path.full_path() == walk {
                     out.found = true
                     out.dir   = walk.copy()
@@ -1158,7 +1152,7 @@ pub class ImportResolver {
         // is that library, already checked when it was registered. An
         // UNNAMED root that pins (the cwd inside a library) is not, and
         // falls through.
-        var unsafe *at = self._root_at_real(real)
+        var *at? = self._root_at_real(real)
         if at != &null && at->name.size() > 0 {
             return
         }
@@ -1166,7 +1160,7 @@ pub class ImportResolver {
         var key   = self._name_str(pin)
         var other = string()
         for var k: usize = 0; k < self._roots.size(); ++k {
-            var unsafe *r = self._roots[k]
+            var *r = self._roots[k]
             if r->name.size() == 0 || r->real_dir == real {
                 continue
             }
@@ -1265,7 +1259,7 @@ pub class ImportResolver {
     /// The transient root over the pinned library holding `dir`, when no
     /// registered root covers that library; null otherwise (no library, or
     /// a registered one, which root_for_dir already answers).
-    priv fn _pinned_root_for(self, const dir: Path) -> unsafe *SearchRoot {
+    priv fn _pinned_root_for(self, const dir: Path) -> *SearchRoot? {
         var lib = self._library_of(dir.full_path())
         if !lib.found || lib.root != &null {
             return &null
@@ -1275,13 +1269,13 @@ pub class ImportResolver {
             return self._pinned_roots[kairo::sref(lib.dir)]
         }
 
-        var unsafe *r = unsafe (@create SearchRoot(
+        var *r = @create SearchRoot(
             Path::from_known(lib.dir, FileType::directory_file),
             u32::MAX,
             self._ext_cfg,
             copy_strings(lib.name),
             copy_strings(lib.name),
-        ) as unsafe *SearchRoot)
+        )
 
         r->discovered                            = true
         self._pinned_roots[kairo::sref(lib.dir)] = r
@@ -1309,7 +1303,7 @@ pub class ImportResolver {
         }
 
         for var i: usize = 0; i < self._roots.size(); ++i {
-            var unsafe *r = self._roots[i]
+            var *r = self._roots[i]
             if r->name.size() == 0 {
                 continue
             }
@@ -1424,12 +1418,12 @@ pub class ImportResolver {
     /// "The importing file's own root": what its unqualified imports
     /// resolve against first, and the root whose name prefixes its
     /// own module path (Compiler/Spec/Imports.md#path-resolution).
-    pub fn root_for_dir(self, const dir: Path) -> unsafe *SearchRoot {
-        var lock                         = kairo::std::LockGuard(self._mu)
-        var best:     unsafe *SearchRoot = &null
-        var best_len: usize              = 0
+    pub fn root_for_dir(self, const dir: Path) -> *SearchRoot? {
+        var lock                   = kairo::std::LockGuard(self._mu)
+        var best:     *SearchRoot? = null
+        var best_len: usize        = 0
         for var i: usize = 0; i < self._roots.size(); ++i {
-            var unsafe *r = self._roots[i]
+            var *r = self._roots[i]
             if self._relative_to(dir, r->base_path).size() == 0 {
                 // _relative_to returns empty for "not under"; the root dir
                 // itself is handled by the full-path equality below.
@@ -1483,15 +1477,15 @@ pub class ImportResolver {
     /// the file still answering so the import does not cascade into "not
     /// found".
     /// Sweeps the containing directory for name collisions on the way.
-    priv fn _probe_root(self, root: unsafe *SearchRoot, const segments: [string]) -> Self::RootHit {
+    priv fn _probe_root(self, root: *SearchRoot?, const segments: [string]) -> Self::RootHit {
         var out = Self::RootHit{}
         if root == &null {
             return out
         }
 
-        var unsafe *node = root->root
+        var *node? = root->root
         for var i: usize = 0; i + 1 < segments.size(); ++i {
-            node = node->find_dir(segments[i])
+            node = unwrap!(node)->find_dir(segments[i])
             if node == &null {
                 return out
             }
@@ -1500,8 +1494,8 @@ pub class ImportResolver {
         var last = segments[segments.size() - 1].copy()
         self._sweep_dir(node)
 
-        var        mod_node: unsafe *DirEntry = &null
-        var unsafe *dir_node                  = node->find_dir(last)
+        var mod_node:  *DirEntry? = null
+        var *dir_node?            = unwrap!(node)->find_dir(last)
         if dir_node != &null {
             mod_node = dir_node->find_by_stem_and_category(
                 "module",
@@ -1513,7 +1507,7 @@ pub class ImportResolver {
             }
         }
 
-        var unsafe *file_node = node->find_by_stem_and_category(
+        var *file_node? = unwrap!(node)->find_by_stem_and_category(
             last,
             FileCategory::KairoSource,
         )
@@ -1522,7 +1516,7 @@ pub class ImportResolver {
             out.found = true
             out.path     = unwrap!(file_node->file_path).copy()
             out.file_dir = mod_node != &null
-            if out.file_dir {
+            if mod_node != &null {
                 out.dir_path = unwrap!(mod_node->file_path).copy()
             }
 
@@ -1538,7 +1532,7 @@ pub class ImportResolver {
     }
 
     /// Get-or-create the transient SearchRoot for an importing file's dir.
-    priv fn _sibling_root_for(self, const dir: Path) -> unsafe *SearchRoot {
+    priv fn _sibling_root_for(self, const dir: Path) -> *SearchRoot? {
         var key = dir.full_path()
         if self._sibling_roots.contains(kairo::sref(key)) {
             return self._sibling_roots[kairo::sref(key)]
@@ -1550,11 +1544,11 @@ pub class ImportResolver {
 
         // priority u32(-1): never competes with a real root, and is only ever
         // reached through resolve_module_rel.
-        var unsafe *r = unsafe (@create SearchRoot(
+        var *r = @create SearchRoot(
             dir.copy(),
             u32::MAX,
             self._ext_cfg,
-        ) as unsafe *SearchRoot)
+        )
 
         self._sibling_roots[kairo::sref(key)] = r
         return r
@@ -1576,7 +1570,7 @@ pub class ImportResolver {
     /// import, one layer down, so it gets found in the same pass that resolves
     /// the import. Directories nobody imports from are never scanned, so the
     /// lazy-probe design survives.
-    priv fn _sweep_dir(self, dir: unsafe *DirEntry) {
+    priv fn _sweep_dir(self, dir: *DirEntry?) {
         if dir == &null || !dir->is_dir {
             return
         }
@@ -1599,7 +1593,7 @@ pub class ImportResolver {
         var names: [string]
         var dirs            = llvm::StringMap<bool>() // name -> a directory claims it
         for var it = dir->children.begin(); it != dir->children.end(); ++it {
-            var unsafe *child = it->second
+            var *child = it->second
             if child == &null {
                 continue
             }

@@ -91,7 +91,10 @@ import Lexer::Immediate::{
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
-import Parser::LexicalScope::ScopeKind
+import Parser::LexicalScope::{
+    LocalBinding,
+    ScopeKind,
+}
 import Support::FlagSet::{
     FlagBit,
     FlagSet,
@@ -6279,16 +6282,20 @@ pub class <T: type> ExprParse {
 
     priv fn _generic_verdict(self, tok: Token) -> Self::GenericVerdict {
         // 1. lexical bindings shadow everything.
-        var b = self.dyn()->scope.lookup(self.dyn()->ctx->get_spelling(tok))
-        if b != &null {
+        var b0: *LocalBinding? = self.dyn()->scope.lookup(
+            self.dyn()->ctx->get_spelling(tok),
+        )
+
+        if b0 != &null {
+            var *b = unwrap!(b0)
             if b->is_tparam {
                 return Self::GenericVerdict::Generic
             }
 
             if b->decl != &null && isa<VariableDecl>(b->decl) {
-                var vd = cast<VariableDecl>(b->decl)
+                var *vd = cast<VariableDecl>(b->decl)
                 if vd->init != &null && isa_and_present<Expressions::ClosureExpr>(vd->init) {
-                    var cl = cast_present<Expressions::ClosureExpr>(vd->init)
+                    var *cl = cast_present<Expressions::ClosureExpr>(vd->init)
                     if !cl->generic_params.is_empty() {
                         return Self::GenericVerdict::Generic
                     }

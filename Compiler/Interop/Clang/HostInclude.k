@@ -304,7 +304,7 @@ pub class HostIncludeCheck {
 /// Records P012W hits for a C/C++ input's parse (ClangJobs): the include
 /// line's own file and span are its site, as no `ffi import` reached it.
 pub class HostIncludeCallbacks derives clang::PPCallbacks {
-    pub var check: unsafe *HostIncludeCheck     = &null
+    pub var check: *HostIncludeCheck?           = null
     pub var csm:   unsafe *clang::SourceManager = &null
 
     override fn InclusionDirective(self,
@@ -325,7 +325,7 @@ pub class HostIncludeCallbacks derives clang::PPCallbacks {
 
         var from = HostIncludeCheck::file_of(self.csm, hash_loc)
         var hit  = HostHeaderHit{}
-        var ok = self.check->judge(
+        var ok = unwrap!(self.check)->judge(
             string(
                 unsafe ((file_name.data() as unsafe *const u8) as *const u8),
                 file_name.size(),
@@ -351,6 +351,6 @@ pub class HostIncludeCallbacks derives clang::PPCallbacks {
             hit.site.length = e.second - b.second
         }
 
-        self.check->add(hit)
+        unwrap!(self.check)->add(hit)
     }
 }

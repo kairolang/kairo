@@ -251,7 +251,7 @@ extend CompilerInstance {
             var obj  = dir.copy() + "/kairo/" + stem + ".o"
             Path::make_parent_dirs(obj)
             var key = ""
-            var inv = self._backend->native_invocation(
+            var inv = unwrap!(self._backend)->native_invocation(
                 src->path,
                 obj,
                 src->type_name(),
@@ -310,7 +310,7 @@ extend CompilerInstance {
             self._rt_logs.push("")
         }
 
-        var unsafe *be = self._backend
+        var *be? = self._backend
         var unsafe *inv_p = unsafe (unwrap!(self._rt_invs.data_mut()) as unsafe *cxx::std::shared_ptr<clang::CompilerInvocation>)
         var unsafe *log_p = unsafe (unwrap!(self._rt_logs.data_mut()) as unsafe *string)
         var unsafe *ok_p  = unsafe (unwrap!(self._rt_oks.data_mut()) as unsafe *u8)
@@ -324,7 +324,7 @@ extend CompilerInstance {
                 kairo::SmallFunction<64>(
                     fn () |be, inv_p, log_p, ok_p, i, rec| {
                         var _kt = TimeReport::Worker(rec)
-                        if be->run_native(inv_p[i], &log_p[i]) {
+                        if unwrap!(be)->run_native(inv_p[i], &log_p[i]) {
                             ok_p[i] = (1)
                         }
                     },
@@ -385,12 +385,12 @@ extend CompilerInstance {
     /// FlagTranslator::to_driver spells for this invocation (ending in
     /// --cxx-flags, so those win), then the runtime root.
     priv fn _native_words(self, const k: InputKind) -> [string] {
-        return self._native_words_for(self._backend, k)
+        return self._native_words_for(unwrap!(self._backend), k)
     }
 
     /// _native_words against a given backend: --print-clang-args builds a
     /// throwaway one, the compile uses the build's.
-    prot fn _native_words_for(self, be: unsafe *ClangBackend, const k: InputKind) -> [string] {
+    prot fn _native_words_for(self, be: *ClangBackend, const k: InputKind) -> [string] {
         var w: [string]
         var cl          = self.invocation()->codegen.clang_cl()
         // IR and already-preprocessed input search no headers: the roots would
@@ -484,33 +484,33 @@ extend CompilerInstance {
         )
     }
 
-    priv fn _native_jobs(self) -> unsafe *ClangJobs {
+    priv fn _native_jobs(self) -> *ClangJobs? {
         if self._jobs == &null {
             var exe = Path::join_str(Path::parent_of(env::exe_path()), "clang")
-            self._jobs = unsafe (@create ClangJobs(self._backend, exe) as unsafe *ClangJobs)
-            self._jobs->host.host_dirs   = self._backend->host_after_dirs()
-            self._jobs->host.named_roots = self._backend->named_include_roots()
+            self._jobs = @create ClangJobs(unwrap!(self._backend), exe)
+            self._jobs->host.host_dirs   = unwrap!(self._backend)->host_after_dirs()
+            self._jobs->host.named_roots = unwrap!(self._backend)->named_include_roots()
             var psym: *PreprocessorSymbolTable? = null
             if self._pp != &null {
                 psym = self._pp->get_symbol_table()
             }
 
-            self._kincludes = unsafe (@create DriverIncludeSource(
+            self._kincludes = @create DriverIncludeSource(
                 self._sm,
                 self._g_scope,
                 psym,
                 !self.invocation()->frontend.stops_at_parse() || self.kairo_feeds_includes(),
-            ) as unsafe *DriverIncludeSource)
+            )
 
             var *cgo = &self.invocation()->codegen
             if cgo->sema_agreement != 0 {
-                self._kincludes->agree_start(
+                unwrap!(self._kincludes)->agree_start(
                     cgo->sema_agreement_repair != 0,
                     self.invocation()->frontend.verbose,
                 )
             }
 
-            self._jobs->includes = self._kincludes
+            unwrap!(self._jobs)->includes = self._kincludes
         }
 
         return self._jobs
@@ -530,26 +530,26 @@ extend CompilerInstance {
             cgo->test_sema_agreement_quiet,
         )
 
-        for var i: usize = 0; i < self._kincludes->agree_found.size(); ++i {
-            var *ctx = self._kincludes->agree_ctx[i]
+        for var i: usize = 0; i < unwrap!(self._kincludes)->agree_found.size(); ++i {
+            var *ctx = unwrap!(self._kincludes)->agree_ctx[i]
             if says && ctx != &null {
-                agree_emit(ctx, self._kincludes->agree_found[i])
+                agree_emit(ctx, unwrap!(self._kincludes)->agree_found[i])
                 ctx->diag_sink.drain_into(self._diag, self._sm)
             }
         }
 
-        self._kincludes->agree_found.clear()
-        self._kincludes->agree_ctx.clear()
+        unwrap!(self._kincludes)->agree_found.clear()
+        unwrap!(self._kincludes)->agree_ctx.clear()
     }
 
     /// One driver run for one input; a failure clang did not explain itself
     /// (an external tool, an empty plan) is reported here.
     priv fn _run_native(self, const k: InputKind, @inout words: [string]) -> bool {
-        var unsafe *jobs = self._native_jobs()
-        var        ok    = jobs->run(words)
-        jobs->diags.drain_into(self._diag, self._sm)
+        var *jobs? = self._native_jobs()
+        var ok     = unwrap!(jobs)->run(words)
+        unwrap!(jobs)->diags.drain_into(self._diag, self._sm)
 
-        jobs->host.report(self._diag, self._sm)
+        unwrap!(jobs)->host.report(self._diag, self._sm)
 
         self._report_include_agreement()
 
@@ -557,8 +557,11 @@ extend CompilerInstance {
             return true
         }
 
-        if !jobs->error.is_empty() {
-            self._diag->report(DiagID::U011E, f"{k.path}: {jobs->error}").emit()
+        if !unwrap!(jobs)->error.is_empty() {
+            self._diag->report(
+                DiagID::U011E,
+                f"{k.path}: {unwrap!(jobs)->error}",
+            ).emit()
         }
 
         return false

@@ -126,7 +126,7 @@ pub class VirtualFileManager {
         ///
         /// Null for virtual segments: register_virtual attaches a caller-owned
         /// buffer, so there is nothing here to free or reload.
-        pub var parent: unsafe *MappedFileBuffer = &null
+        pub var parent: *MappedFileBuffer? = null
 
         /// Bytes of global address space held at global_base, >= size.
         ///
@@ -169,7 +169,7 @@ pub class VirtualFileManager {
             // Owned since the parent moved into the segment; null for virtual
             // segments, where the bytes belong to the caller.
             if self.parent != &null {
-                @destroy unsafe (self.parent as *MappedFileBuffer)
+                @destroy self.parent
                 self.parent = &null
             }
         }
@@ -185,7 +185,7 @@ pub class VirtualFileManager {
         /// - `parent`: base mapped file buffer.
         /// - `offset`: starting offset within parent.
         /// - `length`: number of bytes to map.
-        fn attach(self, parent: unsafe *MappedFileBuffer, offset: usize, length: usize) {
+        fn attach(self, parent: *MappedFileBuffer, offset: usize, length: usize) {
             self.buffer.attach(parent, offset, length)
         }
     }
@@ -364,12 +364,12 @@ pub class VirtualFileManager {
             return ofid
         }
 
-        var unsafe *parent = unsafe (@create MappedFileBuffer() as unsafe *MappedFileBuffer)
+        var *parent = @create MappedFileBuffer()
 
         parent->load(unsafe &abs_full)
 
         if !parent->is_valid() {
-            @destroy unsafe (parent as *MappedFileBuffer)
+            @destroy parent
             kairo::Logger::error(
                 kairo::Logger::Stage::Driver,
                 f"VirtualFileManager::register_file: failed to map {abs_full}",
@@ -385,7 +385,7 @@ pub class VirtualFileManager {
         // projected end of this file in the global space, after alignment
         var aligned = self._global_offset + 0xFFF & ~(0xFFF as usize)
         if total > (U32_MAX as usize) || aligned + reserved + 1 > (U32_MAX as usize) {
-            @destroy unsafe (parent as *MappedFileBuffer)
+            @destroy parent
             self._diag->report(
                 DiagID::I102F,
                 f"cannot load '{abs_full}' ({total}B): total source size would exceed the 4GB address space limit",
@@ -534,7 +534,7 @@ pub class VirtualFileManager {
     ///
     /// ### Returns
     /// pointer to `MappedFileBuffer`, or `&null` if invalid.
-    pub fn get_buffer(self, fid: u32) -> unsafe *MappedFileBuffer {
+    pub fn get_buffer(self, fid: u32) -> *MappedFileBuffer? {
         if (fid as usize) >= self._segments.size() {
             return &null
         }
@@ -543,7 +543,7 @@ pub class VirtualFileManager {
             return &null
         }
 
-        return unsafe &self._segments[fid]->buffer
+        return &self._segments[fid]->buffer
     }
 
     /// retrieves metadata about a segment.
@@ -861,10 +861,10 @@ pub class VirtualFileManager {
         // Load the replacement BEFORE dropping the old mapping: on a failed
         // re-read (file deleted mid-edit, transient I/O error) the segment
         // keeps working with stale-but-valid bytes.
-        var unsafe *fresh = unsafe (@create MappedFileBuffer() as unsafe *MappedFileBuffer)
+        var *fresh = @create MappedFileBuffer()
         fresh->load(unsafe &abs_full)
         if !fresh->is_valid() {
-            @destroy unsafe (fresh as *MappedFileBuffer)
+            @destroy fresh
             kairo::Logger::warn(
                 kairo::Logger::Stage::Driver,
                 f"VirtualFileManager::invalidate: re-map failed for {abs_full}; keeping previous contents",
@@ -877,7 +877,7 @@ pub class VirtualFileManager {
 
         if total <= seg->reserved {
             if seg->parent != &null {
-                @destroy unsafe (seg->parent as *MappedFileBuffer)
+                @destroy unwrap!(seg->parent)
             }
 
             seg->parent = fresh
@@ -896,7 +896,7 @@ pub class VirtualFileManager {
         var reserved = self._reserve_for(total)
         var aligned  = self._global_offset + 0xFFF & ~(0xFFF as usize)
         if total > (U32_MAX as usize) || aligned + reserved + 1 > (U32_MAX as usize) {
-            @destroy unsafe (fresh as *MappedFileBuffer)
+            @destroy fresh
             self._diag->report(
                 DiagID::I102F,
                 f"cannot re-map '{abs_full}' ({total}B): total source size would exceed the 4GB address space limit",
@@ -912,7 +912,7 @@ pub class VirtualFileManager {
         seg->reserved = reserved
 
         if seg->parent != &null {
-            @destroy unsafe (seg->parent as *MappedFileBuffer)
+            @destroy unwrap!(seg->parent)
         }
 
         seg->parent = fresh
@@ -988,7 +988,7 @@ pub class VirtualFileManager {
         }
 
         if seg->parent != &null {
-            @destroy unsafe (seg->parent as *MappedFileBuffer)
+            @destroy unwrap!(seg->parent)
             seg->parent = &null
         }
 

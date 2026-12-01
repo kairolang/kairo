@@ -116,7 +116,7 @@ pub class MappedFileBuffer {
     ///
     /// does not take ownership of memory. used internally for segment-level
     /// slicing inside large mapped files.
-    pub fn attach(self, parent: unsafe *MappedFileBuffer, offset: usize, length: usize) {
+    pub fn attach(self, parent: *MappedFileBuffer?, offset: usize, length: usize) {
         if parent == &null || !parent->_region.is_valid() {
             self._region = MMapRegion()
             kairo::Logger::warn(

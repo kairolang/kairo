@@ -209,9 +209,9 @@ const CHAIN_OPEN:  u8 = 2
 pub class PPWalker {
     priv var _splices:          [*TokenBuffer<512>] ///< frame backing; freed in finalize
     priv var _opts:             PreprocessorOptions
-    priv var _src:              unsafe *TokenSource
-    priv var _imports:          unsafe *FileImportIndex
-    priv var _tracker:          unsafe *ScopeTracker
+    priv var _src:              *TokenSource
+    priv var _imports:          *FileImportIndex
+    priv var _tracker:          *ScopeTracker
     priv var _out:              *TokenBuffer<512>?
     priv var _ctx:              *ASTContext
     priv var _tu:               *TranslationUnit
@@ -278,7 +278,7 @@ pub class PPWalker {
     /// the set's synthesized `#include` line reports here, not at <injected>.
     priv var _ffi_locs: [SourceRange]
     /// Null in tooling runs with no clang: ffi imports then resolve to nothing.
-    priv var _headers: unsafe *HeaderSetCache = &null
+    priv var _headers: *HeaderSetCache? = null
 
     /// # Pass timing (--time-passes)
     ///
@@ -326,14 +326,14 @@ pub class PPWalker {
                 ctx:         *ASTContext,
                 tu:          *TranslationUnit,
                 macros:      *MacroTable,
-                resolver:    unsafe *ImportResolver,
+                resolver:    *ImportResolver,
                 sym:         *PreprocessorSymbolTable,
                 sm:          *SourceManager,
                 tcm:         *TokenCacheManager,
                 diag:        *DiagEngine,
                 const opts:  PreprocessorOptions,
                 module_base: ModulePath,
-                headers:     unsafe *HeaderSetCache = &null) {
+                headers:     *HeaderSetCache? = null) {
         self._fid     = fid
         self._headers = headers
         self._lexer   = lexer
@@ -347,31 +347,31 @@ pub class PPWalker {
         self._opts    = opts.copy()
         self._imm     = lexer->get_imm_tbl()
         self._out     = @create TokenBuffer<512>()
-        self._src = unsafe (@create TokenSource(
+        self._src = @create TokenSource(
             lexer,
             opts.max_token_count,
             diag,
-        ) as unsafe *TokenSource)
+        )
 
         self._src->set_preserve_comments(opts.preserve_comments)
         self._src->set_file_name(sm->get_filename(fid))
-        self._imports = unsafe (@create FileImportIndex(
+        self._imports = @create FileImportIndex(
             sym,
             sm,
             tcm,
-            unsafe (resolver as *ImportResolver),
+            resolver,
             macros,
             diag,
             fid,
-        ) as unsafe *FileImportIndex)
+        )
 
-        self._tracker = unsafe (@create ScopeTracker(
+        self._tracker = @create ScopeTracker(
             sym,
             sm,
             self._imm,
             tcm,
             module_base,
-        ) as unsafe *ScopeTracker)
+        )
 
         self._sink = self._out
     }
@@ -439,20 +439,11 @@ pub class PPWalker {
 
         self._splices.clear()
 
-        if self._src != &null {
-            @destroy unsafe (self._src as *TokenSource)
-            self._src = &null
-        }
+        @destroy self._src
 
-        if self._imports != &null {
-            @destroy unsafe (self._imports as *FileImportIndex)
-            self._imports = &null
-        }
+        @destroy self._imports
 
-        if self._tracker != &null {
-            @destroy unsafe (self._tracker as *ScopeTracker)
-            self._tracker = &null
-        }
+        @destroy self._tracker
     }
 
     /// # shared-grammar host surface (raw kinds; stream is pre-expansion)
@@ -460,7 +451,7 @@ pub class PPWalker {
     /// The shared grammars read this walk's stream through a StreamCursor:
     /// it reports into the walk's engine, and nothing while the walk is quiet.
     priv fn _silent_cursor(self) -> StreamCursor {
-        return StreamCursor(unsafe (self._src as *TokenSource), &null)
+        return StreamCursor(self._src, &null)
     }
 
     priv fn _cursor(self) -> StreamCursor {
@@ -469,7 +460,7 @@ pub class PPWalker {
             diag = self._diag
         }
 
-        return StreamCursor(unsafe (self._src as *TokenSource), diag)
+        return StreamCursor(self._src, diag)
     }
 
     /// An error of the walk's own grammar (ffi imports), reported as the
@@ -762,7 +753,7 @@ pub class PPWalker {
             var inv = self._detect_invocation()
             if inv.found {
                 var _tx = TimeRegion("Expand")
-                self._expand(unsafe &inv)
+                self._expand(&inv)
                 continue
             }
 
@@ -2277,7 +2268,7 @@ pub class PPWalker {
 
     priv fn _report_expand_err(self,
                                code:         DiagID,
-                               inv:          unsafe *Self::InvocationInfo,
+                               inv:          *Self::InvocationInfo,
                                const msg:    string,
                                const note:   string = "expanded from here",
                                const remark: string = "") {
@@ -2311,7 +2302,7 @@ pub class PPWalker {
         return
     }
 
-    priv fn _expand(self, inv: unsafe *Self::InvocationInfo) {
+    priv fn _expand(self, inv: *Self::InvocationInfo) {
         if self._opts.macro_debug {
             // --cmacro-trace-depth caps how deep the log follows nested expansion;
             // 0 (default) is unlimited, matching every other --cmax-* knob's convention.
@@ -2555,7 +2546,7 @@ pub class PPWalker {
 
             var inv = self._detect_invocation()
             if inv.found {
-                self._expand(unsafe &inv)
+                self._expand(&inv)
                 continue
             }
 
@@ -2569,7 +2560,7 @@ pub class PPWalker {
 
     priv fn _bind_and_substitute(self,
                                  e:   *MacroEntry,
-                                 inv: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
+                                 inv: *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
         // Args pre-expand in CALLER context: the callee's frame is not on the
         // stack yet, so square!(square!(x)) is legal. Cycle detection then only
         // fires on true body-recursion (boom!).
@@ -3229,7 +3220,7 @@ pub class PPWalker {
 
     //  Builtins
 
-    priv fn _try_builtin(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
+    priv fn _try_builtin(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
         // Builtins are unqualified. `foo::count!` must resolve as an ordinary
         // macro instead of being hijacked by the builtin dispatcher.
         if invoke->is_qualified {
@@ -3396,7 +3387,7 @@ pub class PPWalker {
         )->emit()
     }
 
-    priv fn _inv_site(self, inv: unsafe *Self::InvocationInfo) -> SourceRange {
+    priv fn _inv_site(self, inv: *Self::InvocationInfo) -> SourceRange {
         if inv->origin_site.is_valid() {
             return inv->origin_site
         }
@@ -3404,7 +3395,7 @@ pub class PPWalker {
         return inv->range
     }
 
-    priv fn _emit_poison(self, inv: unsafe *Self::InvocationInfo) {
+    priv fn _emit_poison(self, inv: *Self::InvocationInfo) {
         var tok = Token()
         tok.kind  = TokenKind::TkMacroExpand
         tok.range = self._inv_site(inv)
@@ -3416,8 +3407,7 @@ pub class PPWalker {
     ///
     /// `invoke.arg_toks` already excludes the outer `(` and `)`. There is no
     /// whole-file buffer and therefore no args_start/args_end arithmetic.
-    priv fn _parse_builtin_arguments(self,
-                                     invoke: unsafe *Self::InvocationInfo) -> [*TokenBuffer<512>] {
+    priv fn _parse_builtin_arguments(self, invoke: *Self::InvocationInfo) -> [*TokenBuffer<512>] {
         var args: [*TokenBuffer<512>]
 
         if !invoke->has_args {
@@ -3458,7 +3448,7 @@ pub class PPWalker {
     /// silently arity-1. User macros keep C semantics (split, then expand each
     /// arg) so expansion cannot change a call's arity.
     priv fn _parse_expanded_builtin_arguments(self,
-                                              invoke: unsafe *Self::InvocationInfo) -> [*TokenBuffer<512>] {
+                                              invoke: *Self::InvocationInfo) -> [*TokenBuffer<512>] {
         var args: [*TokenBuffer<512>]
 
         if !invoke->has_args {
@@ -3555,7 +3545,7 @@ pub class PPWalker {
 
     //  Source-location builtins
 
-    priv fn _builtin_file(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_file(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
 
         var loc      = self._sm->get_full_loc(invoke->name.range.start)
@@ -3573,7 +3563,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_line(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_line(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var loc  = self._sm->get_full_loc(invoke->name.range.start)
 
@@ -3582,7 +3572,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_column(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_column(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var loc  = self._sm->get_full_loc(invoke->name.range.start)
 
@@ -3591,8 +3581,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_module_path(self,
-                                 invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_module_path(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out  = @create TokenBuffer<512>()
         var *path = self._tracker->current_scope()
 
@@ -3614,7 +3603,7 @@ pub class PPWalker {
 
     //  Argument manipulation builtins
 
-    priv fn _builtin_count(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_count(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
 
         if !invoke->has_args {
@@ -3634,7 +3623,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_first(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_first(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3652,7 +3641,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_last(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_last(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3670,7 +3659,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_rest(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_rest(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3685,7 +3674,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_butlast(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_butlast(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3709,7 +3698,7 @@ pub class PPWalker {
     ///   paste!(get_, name) -> `get_name`
     /// Non-identifier results (numbers, operators) are not yet supported: they
     /// need owned imm payloads, which StringData/IntData do not have.
-    priv fn _builtin_paste(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_paste(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3777,7 +3766,7 @@ pub class PPWalker {
     ///  - SYNTHESIZED/discontiguous run (tokens from paste!, unique_id!,
     ///    spliced defaults, ...): canonical spellings joined with single
     ///    spaces. `body` stays invalid.
-    priv fn _builtin_stringify(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_stringify(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
 
         if !invoke->has_args || invoke->arg_toks.size() == 0 {
@@ -3868,8 +3857,7 @@ pub class PPWalker {
         return out
     }
 
-    priv fn _builtin_unstringify(self,
-                                 invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_unstringify(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
 
@@ -3996,7 +3984,7 @@ pub class PPWalker {
 
     //  Macro visibility builtins
 
-    priv fn _builtin_defined(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_defined(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out       = @create TokenBuffer<512>()
         var found: u64 = 0
         var args       = self._parse_builtin_arguments(invoke)
@@ -4065,7 +4053,7 @@ pub class PPWalker {
     /// `unreachable_unchecked!` tells the optimizer the path is dead;
     /// reaching it at run time is undefined behaviour.
     priv fn _builtin_sentinel(self,
-                              invoke:   unsafe *Self::InvocationInfo,
+                              invoke:   *Self::InvocationInfo,
                               kind:     TokenKind,
                               sentinel: MacroSentinel) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
@@ -4084,7 +4072,7 @@ pub class PPWalker {
     /// TokenSource must expose the serial of the currently active splice frame.
     /// A source location is not a valid substitute because the same source token
     /// can be duplicated and expanded more than once.
-    priv fn _builtin_unique_id(self, invoke: unsafe *Self::InvocationInfo) -> *(TokenBuffer<512>) {
+    priv fn _builtin_unique_id(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out         = @create TokenBuffer<512>()
         var range        = invoke->name.range
         var tag:  string = ""
@@ -4155,7 +4143,7 @@ pub class PPWalker {
     //  Diagnostic builtins
 
     priv fn _builtin_diag(self,
-                          invoke: unsafe *Self::InvocationInfo,
+                          invoke: *Self::InvocationInfo,
                           level:  DiagSeverity) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_builtin_arguments(invoke)

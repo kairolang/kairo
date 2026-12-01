@@ -1323,11 +1323,11 @@ pub class ForeignInstantiate {
         }
 
         if !self._lib.ready && hs->backend() != &null {
-            for *d in hs->backend()->library_roots(true) {
+            for *d in unwrap!(hs->backend())->library_roots(true) {
                 self._lib.add(true, kairo::sref(*d))
             }
 
-            for *d in hs->backend()->library_roots(false) {
+            for *d in unwrap!(hs->backend())->library_roots(false) {
                 self._lib.add(false, kairo::sref(*d))
             }
 
@@ -1336,9 +1336,9 @@ pub class ForeignInstantiate {
 
         var walk = CxxMoveWalk(
             csema,
-            unsafe &self._moves,
+            &self._moves,
             CXX_MOVE_DEPTH,
-            unsafe &self._lib,
+            const &self._lib,
         )
 
         var a = walk.top(fd, idx)

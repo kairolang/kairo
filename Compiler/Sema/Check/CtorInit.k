@@ -1243,7 +1243,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         f->ci_split = ((frontier + 1) as u32)
         f->ci_index = index
-        f->ci_slots.from_vec(unsafe &slots, self.sc->ctx)
+        f->ci_slots.from_vec(const &slots, self.sc->ctx)
         f->ci_dense.from_buf(
             unsafe (dense.data() as unsafe *bool),
             dense.size(),

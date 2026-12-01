@@ -57,19 +57,6 @@ pub class <T: type> FrozenList {
         self.items = l->freeze(arena)
     }
 
-    pub fn from_vec(self, v: unsafe *[T], ctx: *ASTContext) {
-        if v == &null || v->size() == 0 {
-            self.count = 0
-            self.items = &null
-            return
-        }
-
-        self.count = v->size()
-        self.items = ctx->alloc_array<T>(self.count)
-        for var i: usize = 0; i < self.count; ++i {
-            self.items[i] = (*v)[i]
-        }
-    }
 
     pub fn from_vec(self, v: *const [T], ctx: *ASTContext) {
         if v->is_empty() {

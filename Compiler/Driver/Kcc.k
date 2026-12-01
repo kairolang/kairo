@@ -413,9 +413,9 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         return EXIT_FAILURE
     }
 
-    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
+    var *ci = @create CompilerInstance(words.copy())
     finally {
-        @destroy unsafe (ci as *CompilerInstance)
+        @destroy ci
     }
 
     if ci->wants_help() {

@@ -153,8 +153,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         time_enable(true, want_tt)
     }
 
-    var ci:        unsafe *CompilerInstance = &null
-    var llvm_init: unsafe *llvm::InitLLVM   = &null
+    var ci:        *CompilerInstance?     = null
+    var llvm_init: unsafe *llvm::InitLLVM = &null
 
     {
         var _t_startup = TimeRegion("Startup")
@@ -167,7 +167,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
         {
             var _t_inst = TimeRegion("Instance")
-            ci = unsafe (@create CompilerInstance(argc, argv) as unsafe *CompilerInstance)
+            ci = @create CompilerInstance(argc, argv)
         }
     }
 
@@ -187,64 +187,64 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     finally {
         if ci != &null {
-            @destroy unsafe (ci as *CompilerInstance)
+            @destroy ci
         }
     }
 
     /// # Identity: help / version / explain
     ///   These exit before any compilation state is needed.
-    if ci->wants_help() {
-        ci->print_help()
+    if unwrap!(ci)->wants_help() {
+        unwrap!(ci)->print_help()
         return EXIT_OK
     }
 
-    if ci->wants_version() {
-        ci->print_version()
+    if unwrap!(ci)->wants_version() {
+        unwrap!(ci)->print_version()
         return EXIT_OK
     }
 
-    if ci->wants_explain() {
-        return ci->run_explain()
+    if unwrap!(ci)->wants_explain() {
+        return unwrap!(ci)->run_explain()
     }
 
     /// # Info queries: --print-targets, --print-cfg, etc.
     ///   Most are stubs until their subsystems exist. run_info_query() handles
     ///   the implemented subset (currently --print-cfg).
-    if ci->wants_info_query() {
-        return ci->run_info_query()
+    if unwrap!(ci)->wants_info_query() {
+        return unwrap!(ci)->run_info_query()
     }
 
     /// # Validate CLI args
-    if !ci->args_ok() {
-        ci->flush_errors()
-        return ci->failure_status()
+    if !unwrap!(ci)->args_ok() {
+        unwrap!(ci)->flush_errors()
+        return unwrap!(ci)->failure_status()
     }
 
     /// # --init: copy the project template and exit (Driver/CompilerInit.k)
-    if ci->wants_init() {
-        return ci->run_init()
+    if unwrap!(ci)->wants_init() {
+        return unwrap!(ci)->run_init()
     }
 
     // Before anything reads the current directory: initialize() takes
     // Path::cwd() and every relative input path resolves against it.
-    if !ci->apply_input_options() {
-        ci->flush_errors()
+    if !unwrap!(ci)->apply_input_options() {
+        unwrap!(ci)->flush_errors()
         return EXIT_FAILURE
     }
 
     // --incr-replay: the entry is checked by a live session of its own
     // (Tooling/IncrReplay.k), which makes its instances from the command
     // line; this one only parsed the flags.
-    if !ci->invocation()->frontend.incr_replay.is_empty() {
+    if !unwrap!(ci)->invocation()->frontend.incr_replay.is_empty() {
         return incr_replay_main(
             argc,
             argv,
-            ci->invocation()->frontend.incr_replay,
-            ci->invocation()->frontend.incr_replay_dump,
+            unwrap!(ci)->invocation()->frontend.incr_replay,
+            unwrap!(ci)->invocation()->frontend.incr_replay_dump,
         )
     }
 
-    var *fe_time   = &ci->invocation()->frontend
+    var *fe_time   = &unwrap!(ci)->invocation()->frontend
     var want_stats = fe_time->print_stats || !fe_time->stats_file.is_empty()
     if fe_time->time_passes || want_stats || !fe_time->time_trace.is_empty() {
         want_tp = true
@@ -254,7 +254,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     {
         var _t_init = TimeRegion("Initialize")
-        ci->initialize(Path::cwd())
+        unwrap!(ci)->initialize(Path::cwd())
     }
 
     /// # Layer 3: execute the FrontendAction pipeline
@@ -262,12 +262,12 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     /// The action strategy is encoded in CompilerInvocation::frontend.action.
     /// FrontendOptions::stops_at_* helpers gate each pipeline stage.
 
-    if !progress_configure(ci->invocation()->args.get_string("progress")) {
-        ci->diag()->report(
+    if !progress_configure(unwrap!(ci)->invocation()->args.get_string("progress")) {
+        unwrap!(ci)->diag()->report(
             DiagID::U001E,
             f"invalid --progress value '{ci->invocation()->args.get_string("progress")}'; expected one of: auto, always, never, lines",
         ).emit()
-        ci->flush_errors()
+        unwrap!(ci)->flush_errors()
         return EXIT_FAILURE
     }
 
@@ -275,8 +275,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     // runs here, and a deep left-leaning chain recurses past the main
     // thread's 8 MB.
     var result = BatchResult()
-    kairo::execute_on_big_stack(ci, unsafe &result, WORKER_STACK_BYTES)
-    ci->flush_errors()
+    kairo::execute_on_big_stack(unsafe (unwrap!(ci) as unsafe *CompilerInstance), unsafe &result, WORKER_STACK_BYTES)
+    unwrap!(ci)->flush_errors()
 
     // An unwritable report/trace path is an error, not a note: the run
     // exited 0 with no file, which a script cannot tell from success.
@@ -316,7 +316,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         }
     }
 
-    if ci->invocation()->frontend.verbose {
+    if unwrap!(ci)->invocation()->frontend.verbose {
         io::eprintln(f"compilation: {result.summary()}")
     }
 

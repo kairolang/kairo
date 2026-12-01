@@ -156,7 +156,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// output format is not known until the flags are parsed); when the
     /// driver then swaps in the basic/json consumer, dropping this buffer
     /// with it lost every parse-time warning under --error-format=basic.
-    pub fn drain_into(self, other: unsafe *DiagConsumer) {
+    pub fn drain_into(self, other: *DiagConsumer) {
         for var i: usize = 0; i < self._diags.size(); ++i {
             other->handle(self._diags[i])
         }
@@ -630,8 +630,8 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         // highlighted) and the caret row carries '-'/'+' change markers at the
         // edit columns. Caret, label-message rows, and every other line render
         // exactly as they would without a fix-it.
-        var has_primary_fix: bool          = false
-        var primary_fix:     unsafe *FixIt = &null
+        var has_primary_fix: bool    = false
+        var primary_fix:     *FixIt? = null
         for var di: usize = 0; di < group.diags.size(); ++di {
             var *dg = group.diags[di]
             for var fj: usize = 0; fj < dg->fixits.size(); ++fj {
@@ -643,7 +643,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                         group.key.file_id,
                         group.line_num as usize,
                     ) {
-                    primary_fix     = unsafe &*pf
+                    primary_fix     = &*pf
                     has_primary_fix = true
                 }
             }
@@ -659,11 +659,11 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var fix_ins_cells:  usize  = 0                ///< inserted text width ('+' markers)
         var shown_text:     string = line_text.copy() ///< the primary line as printed
         if has_primary_fix {
-            var fb = self._byte_span(primary_fix->range, line_text.size(), sm)
+            var fb = self._byte_span(unwrap!(primary_fix)->range, line_text.size(), sm)
             fix_start_col = fb.start_col
             var f_end_col = fb.end_col
             fix_mid_len = f_end_col - fix_start_col
-            var rep = primary_fix->replacement.copy()
+            var rep = unwrap!(primary_fix)->replacement.copy()
 
             fix_start_cell = self._cells(line_text, fix_start_col)
             fix_mid_cells  = self._cells(line_text, f_end_col) - fix_start_cell
@@ -738,7 +738,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     line_text,
                     fix_start_col,
                     fix_mid_len,
-                    primary_fix->replacement.copy(),
+                    unwrap!(primary_fix)->replacement.copy(),
                     color,
                     lang.copy(),
                 ) + NL

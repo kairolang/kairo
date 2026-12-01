@@ -148,7 +148,7 @@ fn codegen_main_path() -> string {
 /// once (CodegenJob) and every clang diagnostic flows into the TU's
 /// BufferedDiagSink with Kairo spans.
 pub class CodegenBackend derives TokenFiller {
-    priv var _be:        unsafe *ClangBackend
+    priv var _be:        *ClangBackend
     priv var _ctx:       *ASTContext
     priv var _kfid:      FileID
     priv var _arena:     *ArenaAllocator
@@ -156,7 +156,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _print:     u8                            = 0 ///< bit 0: print-cg, bit 1: print-ir
     priv var _path:      string ///< for the printer header
     priv var _sets:      [unsafe *HeaderSet] ///< header sets this TU's graph requested, the implicit PCH's first
-    priv var _merged:    unsafe *CodegenPCH            = &null ///< all of _sets in one PCH; null or !ok -> per-set path
+    priv var _merged:    *CodegenPCH?                  = null ///< all of _sets in one PCH; null or !ok -> per-set path
     priv var _iface:     *InterfacePCH?                = null ///< every TU's interface, chained on _merged; null or !ok -> the whole stream
     priv var _pre:       *EmitPlan?                    = null ///< this TU's Preamble plan, run ahead (InterfacePCH::plan_all), or null
     priv var _psym:      *PreprocessorSymbolTable ///< module_base segments -> namespace names
@@ -176,7 +176,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _agree_found: [AgreeFinding]
 
     fn CodegenBackend(self,
-                      be:        unsafe *ClangBackend,
+                      be:        *ClangBackend,
                       ctx:       *ASTContext,
                       kfid:      FileID,
                       arena:     *ArenaAllocator,
@@ -206,7 +206,7 @@ pub class CodegenBackend derives TokenFiller {
 
     /// The one PCH holding every set (HeaderSetCache::codegen_pch). When it
     /// built, it replaces the per-set path outright.
-    fn set_codegen_pch(self, p: unsafe *CodegenPCH) {
+    fn set_codegen_pch(self, p: *CodegenPCH?) {
         self._merged = p
     }
 
@@ -678,10 +678,10 @@ const CODEGEN_GROUP: u8 = 11
 /// fan-out: the backend, the plan's tables, the merged PCH and the
 /// bytes each TU's VFS mounts.
 pub class CodegenRun {
-    pub var be:        unsafe *ClangBackend
+    pub var be:        *ClangBackend
     pub var psym:      *PreprocessorSymbolTable
     pub var instances: unsafe *InstantiationRegistry
-    pub var merged:    unsafe *CodegenPCH            = &null
+    pub var merged:    *CodegenPCH?                  = null
     pub var mounts:    CodegenMounts
 
     /// Collects every byte the TUs' VFSs will hold, and marks what it found
@@ -788,8 +788,8 @@ pub class CodegenJob {
 
     pub fn run(self, r: *CodegenRun) {
         // The Kairo side of the TU's setup; CodegenBackend::run bills clang's.
-        var        t_setup = time_clock()
-        var unsafe *be     = r->be
+        var t_setup = time_clock()
+        var *be     = r->be
         // Per TU, as the CompilerInstance is: a ClangLocMap binds the one
         // SourceManager its rebind() saw, and the adapter asks it per
         // diagnostic.
@@ -928,10 +928,7 @@ pub class CodegenJob {
     }
 
     /// Every kind in one stream each, `ok` and `written` set from them.
-    priv fn _run_kinds(self,
-                       cg: *CodegenBackend,
-                       a:  unsafe *ClangDiagAdapter,
-                       be: unsafe *ClangBackend) {
+    priv fn _run_kinds(self, cg: *CodegenBackend, a: unsafe *ClangDiagAdapter, be: *ClangBackend) {
         a->BeginSourceFile(be->invocation()->getLangOpts(), &null)
         self.ok = true
         for var k: usize = 0; k < self.kinds.size(); ++k {

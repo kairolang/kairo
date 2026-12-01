@@ -257,7 +257,7 @@ import std::io
 pub class FrontendAction {
     pub var  path:          Path
     pub var  module_base:   ModulePath
-    priv var _ci:           unsafe *CompilerInstance ///< non-owning borrow from execute()
+    priv var _ci:           *CompilerInstance ///< non-owning borrow from execute()
     priv var _resolver:     *ImportResolver ///< non-owning borrow from execute()
     priv var _global_scope: *GlobalDisambigTable ///< non-owning borrow from CompilerInstance
     priv var _file_id:      u32
@@ -314,11 +314,11 @@ pub class FrontendAction {
         resolver:   *ImportResolver, // one single import resolver for the full
                                      // batch; shared among all actions and threads,
                                      // fully indexed before the first action runs
-        ci:         unsafe *CompilerInstance
+        ci:         *CompilerInstance?
     ) {
-        self.path          = path.copy()
-        self.module_base   = module_base.copy()
-        self._ci           = ci
+        self.path        = path.copy()
+        self.module_base = module_base.copy()
+        self._ci           = unwrap!(ci)
         self._resolver     = resolver
         self._global_scope = g_scope
         self._stage        = TUStage::Pending
@@ -445,8 +445,8 @@ pub class FrontendAction {
             && !self._ci->kairo_feeds_includes()
             && self._ci->headers() != &null {
             var _tr = TimeRegion("HeaderRelease")
-            self._ci->headers()->drain_all(self._ci->diag(), self._ci->sm())
-            self._ci->headers()->release_all()
+            unwrap!(self._ci->headers())->drain_all(self._ci->diag(), self._ci->sm())
+            unwrap!(self._ci->headers())->release_all()
         }
 
         if !self._codegen() {
@@ -603,14 +603,14 @@ pub class FrontendAction {
         // in the input's own tokens, and that needs its definition.
         var syntax_only = self._syntax_only()
         if syntax_only {
-            self._ci->pp()->drop_headers()
+            unwrap!(self._ci->pp())->drop_headers()
         }
 
-        var pp_res = self._ci->pp()->preprocess(self._file_id, self.module_base)
+        var pp_res = unwrap!(self._ci->pp())->preprocess(self._file_id, self.module_base)
         // The header lists this preprocess recorded are parsed as one set,
         // on the pool, overlapping the parse.
         if self._ci->headers() != &null {
-            self._ci->headers()->start_shared()
+            unwrap!(self._ci->headers())->start_shared()
         }
 
         // Only what no earlier input took: the rest is done (claim_fid). An
@@ -683,7 +683,7 @@ pub class FrontendAction {
     /// unmarked builtin file resolves `[T;]` against an empty lang-item table.
     priv fn _mark_builtin_tree(self, bfid: u32) {
         self._global_scope->mark_builtin_fid(bfid)
-        var bsym = self._ci->pp()->get_symbol_table()->intern(
+        var bsym = unwrap!(self._ci->pp())->get_symbol_table()->intern(
             builtin_root_name(),
         )
 
@@ -986,7 +986,7 @@ pub class FrontendAction {
 
         var psym: *PreprocessorSymbolTable? = null
         if self._ci->pp() != &null {
-            psym = self._ci->pp()->get_symbol_table()
+            psym = unwrap!(self._ci->pp())->get_symbol_table()
         }
 
         var *gs   = self._global_scope
@@ -1084,7 +1084,7 @@ pub class FrontendAction {
         // pool now, while the serial Sema below leaves it idle.
         self._ci->prestart_runtime()
 
-        var unsafe *hc = self._ci->headers()
+        var *hc? = self._ci->headers()
         if hc != &null {
             var _th = TimeRegion("Headers")
             {
@@ -1149,7 +1149,7 @@ pub class FrontendAction {
                 var tcg = CodegenContext(
                     tctx,
                     &null,
-                    self._ci->pp()->get_symbol_table(),
+                    unwrap!(self._ci->pp())->get_symbol_table(),
                     self._global_scope->instances(),
                 )
 
@@ -1181,8 +1181,8 @@ pub class FrontendAction {
         // mutex; it is normally long done by now. Timed apart from init so a
         // stall reads as what it is.
         {
-            var unsafe *be = self._ci->backend()
-            var unsafe *bi = self._ci->builtins()
+            var        *be? = self._ci->backend()
+            var unsafe *bi  = self._ci->builtins()
             if be != &null && bi != &null {
                 {
                     var _tj = TimeRegion("BuiltinStartupJoin")
@@ -1230,7 +1230,7 @@ pub class FrontendAction {
         // (_mark_builtin_tree); only injection is decided here.
         var bfid = self._global_scope->builtin_fid()
         if bfid != u32::MAX {
-            var bsym = self._ci->pp()->get_symbol_table()->intern(
+            var bsym = unwrap!(self._ci->pp())->get_symbol_table()->intern(
                 builtin_root_name(),
             )
 
@@ -1417,7 +1417,7 @@ pub class FrontendAction {
         progress_begin(PROGRESS_SEMA, groups.fids.size())
         if workers > 1 {
             self._sema_parallel(
-                unsafe &groups,
+                &groups,
                 unsafe &effects,
                 rank_base,
                 fe->print_sema,
@@ -1514,7 +1514,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                var *psym = self._ci->pp()->get_symbol_table()
+                var *psym = unwrap!(self._ci->pp())->get_symbol_table()
                 var cg = CodegenContext(
                     ctx,
                     &null,
@@ -1595,7 +1595,7 @@ pub class FrontendAction {
                     var bcg = CodegenContext(
                         bctx,
                         &null,
-                        self._ci->pp()->get_symbol_table(),
+                        unwrap!(self._ci->pp())->get_symbol_table(),
                         self._global_scope->instances(),
                     )
 
@@ -1623,7 +1623,7 @@ pub class FrontendAction {
                 var bcg = CodegenContext(
                     bctx,
                     &null,
-                    self._ci->pp()->get_symbol_table(),
+                    unwrap!(self._ci->pp())->get_symbol_table(),
                     self._global_scope->instances(),
                 )
 
@@ -1661,7 +1661,7 @@ pub class FrontendAction {
                     var tcg = CodegenContext(
                         ctx,
                         &ts,
-                        self._ci->pp()->get_symbol_table(),
+                        unwrap!(self._ci->pp())->get_symbol_table(),
                         self._global_scope->instances(),
                     )
 
@@ -1692,7 +1692,7 @@ pub class FrontendAction {
                 if !self._ci->diag()->has_errors() {
                     var h = EmitCXXHeader(
                         ctx,
-                        self._ci->pp()->get_symbol_table(),
+                        unwrap!(self._ci->pp())->get_symbol_table(),
                         self._global_scope->instances(),
                     )
 
@@ -1747,9 +1747,9 @@ pub class FrontendAction {
     /// points into one that is in.
     pub fn refresh(self, fids: [const u32;]) -> string {
         self.refresh_detail = ""
-        var        *fe       = &self._ci->invocation()->frontend
-        var        sema_opts = PrintOptions::diag()
-        var unsafe *hc       = self._ci->headers()
+        var *fe       = &self._ci->invocation()->frontend
+        var sema_opts = PrintOptions::diag()
+        var *hc?      = self._ci->headers()
         if hc != &null {
             hc->wait_all()
             for var fid: u32 in fids {
@@ -1906,7 +1906,7 @@ pub class FrontendAction {
                     var *re = self._rearmed[i]
                     var what = if (re->primary != &null) => (incr_decl_id(
                                    re->primary,
-                                   self._ci->pp()->get_symbol_table(),
+                                   unwrap!(self._ci->pp())->get_symbol_table(),
                                ))
                                else => "?"
                     self.refresh_detail = what + f" ({self._rearmed_was[i]})"
@@ -1955,7 +1955,7 @@ pub class FrontendAction {
             for var i: usize = 0; i < freg->adopted.size(); ++i {
                 var id = incr_decl_id(
                     freg->adopted[i],
-                    self._ci->pp()->get_symbol_table(),
+                    unwrap!(self._ci->pp())->get_symbol_table(),
                 )
 
                 var b = new_i.find(kairo::sref(id))
@@ -1996,7 +1996,7 @@ pub class FrontendAction {
                 var *re = self._rearmed[i]
                 var what = if (re->primary != &null) => (incr_decl_id(
                                re->primary,
-                               self._ci->pp()->get_symbol_table(),
+                               unwrap!(self._ci->pp())->get_symbol_table(),
                            ))
                            else => "?"
                 self.refresh_detail = what + f" ({self._rearmed_was[i]})"
@@ -2470,7 +2470,7 @@ pub class FrontendAction {
     /// PP put it in the graph for a file that writes `@create` / `@destroy`;
     /// u32::MAX when it is not there.
     priv fn _alloc_module_fid(self) -> u32 {
-        var *sym    = self._ci->pp()->get_symbol_table()
+        var *sym    = unwrap!(self._ci->pp())->get_symbol_table()
         var s_root  = sym->intern(builtin_root_name())
         var s_base  = sym->intern("base")
         var s_alloc = sym->intern("alloc")
@@ -2888,7 +2888,7 @@ pub class FrontendAction {
             if sem->sc.opts.log_deps && sem->sc.tu != &null {
                 var _ti   = TimeRegion("IncrFacts")
                 var facts = FileFacts{}
-                IncrFacts(&sem->sc, self._ci->pp()->get_symbol_table()).run(
+                IncrFacts(&sem->sc, unwrap!(self._ci->pp())->get_symbol_table()).run(
                     unsafe &facts,
                 )
 
@@ -3108,7 +3108,7 @@ pub class FrontendAction {
     ///    deferred to layouts, an out-of-line definition of another file's
     ///    member) stops there, and the driver finishes that group alone.
     priv fn _sema_parallel(self,
-                           groups:        unsafe *ImportGroups,
+                           groups:        *ImportGroups,
                            effects:       unsafe *EffectTable,
                            rank_base:     u64,
                            print_sema:    bool,
@@ -3125,11 +3125,11 @@ pub class FrontendAction {
             }
         }
 
-        var slots:   [unsafe *SemaSlot]
-        var maxdep:  [usize]            ///< 1 + the last group it imports; 0 for none.
+        var slots:   [*SemaSlot]
+        var maxdep:  [usize]     ///< 1 + the last group it imports; 0 for none.
         var barrier: [u8]
         for var g: usize = 0; g < m; ++g {
-            var unsafe *slot = unsafe (@create SemaSlot() as unsafe *SemaSlot)
+            var *slot = @create SemaSlot()
             slot->rank = group_rank(rank_base, g as u64)
             for var k: usize = (groups->starts[g]); k < (groups->starts[g + 1]); ++k {
                 slot->members.push(groups->fids[k])
@@ -3192,7 +3192,7 @@ pub class FrontendAction {
             }
 
             for var h: usize = r; h < m && h < next_barrier; ++h {
-                var unsafe *sh = slots[h]
+                var *sh = slots[h]
                 if sh->queued || !sh->front || maxdep[h] > r {
                     continue
                 }
@@ -3223,7 +3223,7 @@ pub class FrontendAction {
                 )
             }
 
-            var unsafe *slot = slots[r]
+            var *slot = slots[r]
             if !slot->queued {
                 slot->enter()
                 slot->sems = self._sema_make(slot->members)
@@ -3247,7 +3247,7 @@ pub class FrontendAction {
             // (Compiler/Spec/Performance.md#parallel-sema).
             var alone = barrier[r] != 0 || slot->partial
             for var h: usize = r + 1; alone && h < m; ++h {
-                var unsafe *sh = slots[h]
+                var *sh = slots[h]
                 if !(sh->queued && sh->front) {
                     continue
                 }
@@ -3291,7 +3291,7 @@ pub class FrontendAction {
         self._ci->pool()->wait_group(SEMA_GROUP)
         for var g: usize = 0; g < m; ++g {
             if slots[g] != &null {
-                @destroy unsafe (slots[g] as *SemaSlot)
+                @destroy slots[g]
             }
         }
     }
@@ -3303,7 +3303,7 @@ pub class FrontendAction {
     /// earlier group has finished, and with it every claim a one-thread run
     /// makes before this group's. A claimed report is a T error, and stops
     /// its TU after T as T's own gate would have (Sema::stop_if_types_errored).
-    priv fn _settle_once(self, slot: unsafe *SemaSlot) {
+    priv fn _settle_once(self, slot: *SemaSlot) {
         for var i: usize = 0; i < slot->sems.size(); ++i {
             slot->sems[i]->sc.once_log = &null
         }
@@ -3437,13 +3437,13 @@ pub class FrontendAction {
             }
         }
 
-        var unsafe *be = self._ci->backend()
+        var *be? = self._ci->backend()
         if be == &null || !be->ready() {
             return self._fatal(DiagID::I006F, "clang backend not ready")
         }
 
         var        *fe    = &self._ci->invocation()->frontend
-        var        *psym  = self._ci->pp()->get_symbol_table()
+        var        *psym  = unwrap!(self._ci->pp())->get_symbol_table()
         var unsafe *insts = self._global_scope->instances()
 
         // One object per Kairo TU with something to define. Foreign fids are C++
@@ -3480,7 +3480,7 @@ pub class FrontendAction {
         // workers run them. Run serially, one plan per TU on this thread,
         // they took seconds on a large graph. Verdicts are read back in order.
         {
-            var        *psym0 = self._ci->pp()->get_symbol_table()
+            var        *psym0 = unwrap!(self._ci->pp())->get_symbol_table()
             var unsafe *inst0 = self._global_scope->instances()
             for var f: u32 in cand {
                 var *sctx? = self._global_scope->get_context(f)
@@ -3597,17 +3597,17 @@ pub class FrontendAction {
         // order, as one PCH (CodegenPCH). Normally already built on the pool
         // during Sema (prebuild_codegen_pch); else built here, before the first
         // TU.
-        var graph_sets                    = self._graph_header_sets()
-        var merged:    unsafe *CodegenPCH = &null
+        var graph_sets              = self._graph_header_sets()
+        var merged:    *CodegenPCH? = null
         // Also for ONE set: the sets write no PCH of their own now.
         if graph_sets.size() > 0 && self._ci->headers() != &null {
-            self._ci->headers()->wait_all()
+            unwrap!(self._ci->headers())->wait_all()
             {
                 var _tw = TimeRegion("CodegenPCHWait")
-                self._ci->headers()->wait_codegen_pch()
+                unwrap!(self._ci->headers())->wait_codegen_pch()
             }
 
-            merged = self._ci->headers()->codegen_pch(graph_sets)
+            merged = unwrap!(self._ci->headers())->codegen_pch(graph_sets)
         }
 
         // Pre-pass, driver thread: every decision about a TU (its output paths,
@@ -4289,7 +4289,7 @@ pub class FrontendAction {
                 iface->agree_start(icg->sema_agreement_repair != 0, fe->verbose)
             }
 
-            iface->build(be, merged, &crun.mounts, psym, insts)
+            iface->build(unwrap!(be), merged, &crun.mounts, psym, insts)
             if fe->verbose && !iface->ok {
                 iface->diag.drain_into(self._ci->diag(), self._ci->sm())
             } else {
@@ -4710,7 +4710,7 @@ pub class FrontendAction {
         var cg = CodegenContext(
             ctx,
             &null,
-            self._ci->pp()->get_symbol_table(),
+            unwrap!(self._ci->pp())->get_symbol_table(),
             self._global_scope->instances(),
         )
 
@@ -4806,7 +4806,7 @@ pub class FrontendAction {
     }
 
     priv fn _dump_macros(self) {
-        var unsafe *pp = self._ci->pp()
+        var *pp? = self._ci->pp()
         if pp == &null {
             return
         }
@@ -5212,7 +5212,7 @@ pub class FrontendAction {
     /// bundled library), which its module path still names.
     priv fn _dump_incremental(self, const iface_path: string, const deps_path: string) {
         var _t     = TimeRegion("IncrDump")
-        var *psym  = self._ci->pp()->get_symbol_table()
+        var *psym  = unwrap!(self._ci->pp())->get_symbol_table()
         var root   = Path::cwd().path_data
         var prefix = root.copy() + "/"
 
@@ -5705,7 +5705,7 @@ pub class FrontendAction {
 
         if self._ci->headers() != &null {
             var hsets: [unsafe *HeaderSet]
-            self._ci->headers()->all(&hsets)
+            unwrap!(self._ci->headers())->all(&hsets)
             var live:   usize = 0
             var hbytes: usize = 0
             for var hs: unsafe *HeaderSet in hsets {

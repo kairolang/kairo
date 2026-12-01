@@ -339,7 +339,7 @@ fn replay_fg(live:       *LiveCheck,
 
     fflush(kairo::std_out())
     io::eprintln(f"== incr-replay {what} {n} {file}")
-    var unsafe *fd = live->file_diags()
+    var *fd? = live->file_diags()
     if fd != &null && live->ci() != &null {
         for var i: usize = 0; i < fd->diags.size(); ++i {
             // Its own, and what was reported for it before Sema (the
@@ -347,9 +347,9 @@ fn replay_fg(live:       *LiveCheck,
             var owner: string = fd->owners[i].copy()
             var early = owner.is_empty()
                 && fd->diags[i]->has_loc
-                && live->ci()->sm()->get_filename(fd->diags[i]->loc) == full
+                && unwrap!(live->ci())->sm()->get_filename(fd->diags[i]->loc) == full
             if owner == full || early {
-                io::eprint(f"{live->ci()->incr_render(fd->diags[i])}")
+                io::eprint(f"{unwrap!(live->ci())->incr_render(fd->diags[i])}")
             }
         }
     }
@@ -381,7 +381,7 @@ fn replay_aside(live: *LiveCheck, bufs: *ReplayBuffers, const edit: string, n: u
         // and none left over from an earlier step's path.
         live->dump_interface = ""
         if live->ci() != &null {
-            live->ci()->invocation()->frontend.dump_interface = ""
+            unwrap!(live->ci())->invocation()->frontend.dump_interface = ""
         }
 
         live->past_syntax = true
@@ -495,10 +495,10 @@ pub fn incr_replay_main(argc:         i32,
         return 1
     }
 
-    var        live   = LiveCheck(words)
-    var unsafe *watch = unsafe (@create ReplayObserver() as unsafe *ReplayObserver)
+    var live   = LiveCheck(words)
+    var *watch = @create ReplayObserver()
     finally {
-        @destroy unsafe (watch as *ReplayObserver)
+        @destroy watch
     }
 
     if observe {

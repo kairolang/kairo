@@ -115,7 +115,7 @@ pub class KairoIncludeSource {
 }
 
 /// The table the consumer of a host action walks with, null for none.
-fn host_agree_table(source: unsafe *KairoIncludeSource) -> unsafe *kairo::SemaAgreeTable {
+fn host_agree_table(source: *KairoIncludeSource?) -> unsafe *kairo::SemaAgreeTable {
     if source == &null {
         return &null
     }
@@ -127,7 +127,7 @@ fn host_agree_table(source: unsafe *KairoIncludeSource) -> unsafe *kairo::SemaAg
 /// and owns the token arrays, which the lexer reads through an
 /// ArrayRef until the include pops.
 pub class KairoIncludeHook {
-    pub var source: unsafe *KairoIncludeSource = &null
+    pub var source: *KairoIncludeSource? = null
     /// Serve no .k at all: every one entered is the sentinel, with no error
     /// here. For a header set's parse (Interop/Clang/HeaderSet.k), where a
     /// header that includes a .k is a Kairo error the set reports itself
@@ -136,7 +136,7 @@ pub class KairoIncludeHook {
     pub var refuse: bool = false
     /// Records the includes a host dir supplied in place of a named root
     /// (HostInclude.k), when set and active; the caller reports them.
-    pub var  host:     unsafe *HostIncludeCheck        = &null
+    pub var  host:     *HostIncludeCheck?              = null
     priv var _ci:      unsafe *clang::CompilerInstance = &null
     priv var _streams: [unsafe *[clang::Token]]                ///< owned
     /// Streams made on a file's first entry and held for its second, from
@@ -250,7 +250,7 @@ pub class KairoIncludeHook {
         // no line for an #include), so this entry stands down to the
         // sentinel and the headers come from a buffer entered beneath it,
         // which includes them and then this file again.
-        if why.is_empty() && !self.source->include_lines.is_empty() {
+        if why.is_empty() && !unwrap!(self.source)->include_lines.is_empty() {
             self._held_uids.push(uid)
             self._held.push(toks)
             // Absolute: a quoted include from a buffer has no directory of
@@ -261,7 +261,7 @@ pub class KairoIncludeHook {
                             real.size(),
                         ))
                         else => path
-            self._enter_headers(fid, again, self.source->include_lines)
+            self._enter_headers(fid, again, unwrap!(self.source)->include_lines)
             var unsafe *stand_in = unsafe (@create Vector<clang::Token>() as unsafe *[clang::Token])
             self._streams.push(stand_in)
             self._sentinel(stand_in, fid)
@@ -605,8 +605,8 @@ pub class KairoHostPCH derives clang::GeneratePCHAction {
 /// puts on this line and nowhere else (-masm=intel becomes
 /// `-mllvm -x86-asm-syntax=intel`).
 pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
-                                   source: unsafe *KairoIncludeSource,
-                                   host:   unsafe *HostIncludeCheck = &null) -> bool {
+                                   source: *KairoIncludeSource?,
+                                   host:   *HostIncludeCheck? = null) -> bool {
     var *fo = &ci->getFrontendOpts()
     var wrapped = ci->getLangOpts().HLSL != 0
         || fo->FixAndRecompile != 0

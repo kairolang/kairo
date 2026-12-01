@@ -178,10 +178,10 @@ pub class LiveCheck {
     pub var aside: bool = false
 
     priv var _words:  [string]
-    priv var _ci:     unsafe *CompilerInstance = &null
-    priv var _fd:     unsafe *FileDiagConsumer = &null
-    priv var _action: unsafe *FrontendAction   = &null
-    priv var _pre:    usize                    = 0 ///< console diagnostics from before the check
+    priv var _ci:     *CompilerInstance? = null
+    priv var _fd:     *FileDiagConsumer? = null
+    priv var _action: *FrontendAction?   = null
+    priv var _pre:    usize              = 0 ///< console diagnostics from before the check
     priv var _q:      [u32] ///< two_tier: files queued, in Sema's order
     priv var _edited: [u32] ///< two_tier: files edited since the queue was last empty
     /// The files the last refresh re-checked, by name (empty after a full
@@ -235,7 +235,7 @@ pub class LiveCheck {
         if self.in_place {
             why = "no live check"
             if self._ci != &null && self._action != &null {
-                if self._ci->imp()->reads_pin_of(path) {
+                if unwrap!(self._ci->imp())->reads_pin_of(path) {
                     // The import index named libraries by the old pin.
                     why = "a library's pin changed"
                 } else if self.two_tier {
@@ -282,7 +282,7 @@ pub class LiveCheck {
     priv fn _admit_bodies(self, group: [const u32;], n0: usize) -> string {
         var broken: [u32]
         var owned:  u32   = 0
-        if !self._ci->admit_bodies_in_place(
+        if !unwrap!(self._ci)->admit_bodies_in_place(
             self._ci->global_scope(),
             group,
             &broken,
@@ -295,13 +295,13 @@ pub class LiveCheck {
         // preprocessor, or one in a file that has no syntax error, belongs
         // to no body.
         var errors: u32 = 0
-        for var i: usize = n0; i < self._fd->diags.size(); ++i {
-            var *d = self._fd->diags[i]
+        for var i: usize = n0; i < unwrap!(self._fd)->diags.size(); ++i {
+            var *d = unwrap!(self._fd)->diags[i]
             if !d->has_loc {
                 return "a diagnostic from before Sema"
             }
 
-            var at   = self._ci->sm()->resolve(d->loc).fid as u32
+            var at   = unwrap!(self._ci)->sm()->resolve(d->loc).fid as u32
             var mine = false
             for var f: u32 in broken {
                 if f == at {
@@ -321,7 +321,7 @@ pub class LiveCheck {
             // The file's own from here: the next re-check of it forgets
             // them with the rest (_forget), and _plan does not read them as
             // a diagnostic nothing replaces.
-            self._fd->owners[i] = self._ci->sm()->get_filename(at)
+            unwrap!(self._fd)->owners[i] = unwrap!(self._ci)->sm()->get_filename(at)
         }
 
         if errors != owned {
@@ -335,7 +335,7 @@ pub class LiveCheck {
     /// The files of an import edge list, as fids, sorted.
     priv fn _imports_of(self, fid: u32) -> [u32] {
         var out:  [u32]
-        var *ctx?       = self._ci->global_scope()->get_context(fid)
+        var *ctx?       = unwrap!(self._ci)->global_scope()->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return out
         }
@@ -344,7 +344,7 @@ pub class LiveCheck {
             var unsafe *e = unwrap!(ctx->tu)->import_edges.get(i)
             // The prelude edge is the driver's (injected when Sema
             // starts), not the text's.
-            if e == &null || self._ci->is_foreign_fid(e->target_fid) {
+            if e == &null || unwrap!(self._ci)->is_foreign_fid(e->target_fid) {
                 continue
             }
 
@@ -368,27 +368,27 @@ pub class LiveCheck {
                   out_fid:    *u32,
                   set:        *[u32],
                   names:      *[string]) -> string {
-        if !renders_through_basic(self._ci->invocation()->diag.error_format) {
+        if !renders_through_basic(unwrap!(self._ci)->invocation()->diag.error_format) {
             return "the pretty renderer coalesces across files"
         }
 
-        if self._ci->invocation()->pp.prelude_path.size() > 0
-            || self._ci->invocation()->pp.force_includes.size() > 0 {
+        if unwrap!(self._ci)->invocation()->pp.prelude_path.size() > 0
+            || unwrap!(self._ci)->invocation()->pp.force_includes.size() > 0 {
             return "--prelude or --force-include"
         }
 
-        var fid = self._ci->sm()->find_fid(Path(path))
+        var fid = unwrap!(self._ci)->sm()->find_fid(Path(path))
         *out_fid = fid
         if fid == u32::MAX {
             return "not a checked file of the graph"
         }
 
-        var *ctx? = self._ci->global_scope()->get_context(fid)
+        var *ctx? = unwrap!(self._ci)->global_scope()->get_context(fid)
         if ctx == &null || ctx->tu == &null {
             return "not a checked file of the graph"
         }
 
-        if self._ci->is_foreign_fid(fid) {
+        if unwrap!(self._ci)->is_foreign_fid(fid) {
             return "a C or C++ header"
         }
 
@@ -409,7 +409,7 @@ pub class LiveCheck {
         // extension without importing it: it joins, with its importers.
         while !added.is_empty() {
             var extra: [u32]
-            self._action->refresh_extends(added, &extra)
+            unwrap!(self._action)->refresh_extends(added, &extra)
             added.clear()
             for var x: u32 in extra {
                 if in_set.contains(x as u64) {
@@ -423,13 +423,13 @@ pub class LiveCheck {
             }
         }
 
-        var blocked = self._action->refresh_blocker(*set)
+        var blocked = unwrap!(self._action)->refresh_blocker(*set)
         if !blocked.is_empty() {
             return blocked
         }
 
         for var f: u32 in *set {
-            if self._ci->global_scope()->is_builtin_fid(f) {
+            if unwrap!(self._ci)->global_scope()->is_builtin_fid(f) {
                 return "a builtin file"
             }
         }
@@ -438,22 +438,22 @@ pub class LiveCheck {
         // (the preprocessor's, the parser's) has no owner to replace it by.
         var is_name = llvm::StringMap<u32>()
         for var f: u32 in *set {
-            names->push(self._ci->sm()->get_filename(f))
+            names->push(unwrap!(self._ci)->sm()->get_filename(f))
             is_name.try_emplace(
                 kairo::sref((*names)[names->size() - 1]),
                 1 as u32,
             )
         }
 
-        for var i: usize = 0; i < self._fd->diags.size(); ++i {
-            var *d = self._fd->diags[i]
+        for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
+            var *d = unwrap!(self._fd)->diags[i]
             if !d->has_loc {
                 continue
             }
 
-            var at     = self._ci->sm()->get_filename(d->loc)
+            var at     = unwrap!(self._ci)->sm()->get_filename(d->loc)
             var inside = is_name.find(kairo::sref(at)) != is_name.end()
-            if self._fd->owners[i].is_empty() {
+            if unwrap!(self._fd)->owners[i].is_empty() {
                 if inside {
                     return "a diagnostic from before Sema"
                 }
@@ -465,7 +465,7 @@ pub class LiveCheck {
             // the set came out of an instance it was first to name. The
             // instance stays checked, so a re-check would not report it
             // again.
-            var owner: string = self._fd->owners[i].copy()
+            var owner: string = unwrap!(self._fd)->owners[i].copy()
             var mine = is_name.find(kairo::sref(owner)) != is_name.end()
             if mine && !inside {
                 return "a diagnostic from inside an instance"
@@ -479,8 +479,8 @@ pub class LiveCheck {
     /// as CompilerInstance::importers_of reads them).
     priv fn _importer_table(self) -> [[u32]] {
         var rev: [[u32]]
-        for var other: u32 in self._ci->global_scope()->all_fids() {
-            var *octx? = self._ci->global_scope()->get_context(other)
+        for var other: u32 in unwrap!(self._ci)->global_scope()->all_fids() {
+            var *octx? = unwrap!(self._ci)->global_scope()->get_context(other)
             if octx == &null || octx->tu == &null {
                 continue
             }
@@ -547,29 +547,29 @@ pub class LiveCheck {
         // The files' diagnostics go with their trees.
         var kd: [*Diagnostic]
         var ko: [string]
-        for var i: usize = 0; i < self._fd->diags.size(); ++i {
-            var owner: string = self._fd->owners[i].copy()
+        for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
+            var owner: string = unwrap!(self._fd)->owners[i].copy()
             if is_name.find(kairo::sref(owner)) == is_name.end() {
-                kd.push(self._fd->diags[i])
+                kd.push(unwrap!(self._fd)->diags[i])
                 ko.push(owner)
             }
         }
 
-        self._fd->diags  = kd.copy()
-        self._fd->owners = ko
+        unwrap!(self._fd)->diags  = kd.copy()
+        unwrap!(self._fd)->owners = ko
 
         // The engine forgets the files too: its duplicate filter, its
         // counts, and the poison scopes inside them.
-        var scopes      = self._ci->diag()->poison_scopes()
+        var scopes      = unwrap!(self._ci)->diag()->poison_scopes()
         var keep:  [u8]
         for var i: usize = 0; i < scopes.size(); ++i {
-            var at     = self._ci->sm()->get_filename(scopes[i].start)
+            var at     = unwrap!(self._ci)->sm()->get_filename(scopes[i].start)
             var inside = is_name.find(kairo::sref(at)) != is_name.end()
             keep.push(if (inside) => (0 as u8) else => (1 as u8))
         }
 
-        self._ci->diag()->begin_recheck(&kd, &keep)
-        return self._fd->diags.size()
+        unwrap!(self._ci)->diag()->begin_recheck(&kd, &keep)
+        return unwrap!(self._fd)->diags.size()
     }
 
     /// What a re-check of a group of files compares the re-read files with:
@@ -578,12 +578,12 @@ pub class LiveCheck {
     /// "" when every file is a checked file of the graph.
     priv fn _snapshot(self, files: [const u32;], out: *GroupSnapshot) -> string {
         for var f: u32 in files {
-            var *c? = self._ci->global_scope()->get_context(f)
+            var *c? = unwrap!(self._ci)->global_scope()->get_context(f)
             if c == &null || c->tu == &null {
                 return "not a checked file of the graph"
             }
 
-            out->headers.push(self._action->header_set_of(f))
+            out->headers.push(unwrap!(self._action)->header_set_of(f))
             out->imports.push(self._imports_of(f))
             out->mods.push(c->module_base.copy())
         }
@@ -616,7 +616,7 @@ pub class LiveCheck {
         }
 
         for var i: usize = 0; i < group.size(); ++i {
-            if !self._ci->pp()->preprocess_one(group[i], before->mods[i]) {
+            if !unwrap!(unwrap!(self._ci)->pp())->preprocess_one(group[i], before->mods[i]) {
                 return "the preprocessor refused a file"
             }
         }
@@ -624,23 +624,23 @@ pub class LiveCheck {
         // Every hoisted table before any full parse: a file's parser reads
         // those of the files it imports, in whatever order they come here.
         for var i: usize = 0; i < group.size(); ++i {
-            self._ci->index_one(group[i])
+            unwrap!(self._ci)->index_one(group[i])
         }
 
         for var i: usize = 0; i < group.size(); ++i {
-            if !self._ci->parse_one(group[i]) {
+            if !unwrap!(self._ci)->parse_one(group[i]) {
                 return "a file did not parse"
             }
 
-            var *nctx? = self._ci->global_scope()->get_context(group[i])
+            var *nctx? = unwrap!(self._ci)->global_scope()->get_context(group[i])
             if nctx == &null || nctx->tu == &null {
                 return "a file did not parse"
             }
 
-            nctx->diag_sink.drain_into(self._ci->diag(), nctx->sm)
+            nctx->diag_sink.drain_into(unwrap!(self._ci)->diag(), nctx->sm)
         }
 
-        if self._fd->diags.size() != n0 {
+        if unwrap!(self._fd)->diags.size() != n0 {
             if !(tiered && self.past_syntax) {
                 return "a diagnostic from before Sema"
             }
@@ -654,13 +654,13 @@ pub class LiveCheck {
         // Another list of C or C++ headers is another header set, which
         // this instance never parsed.
         for var i: usize = 0; i < group.size(); ++i {
-            if self._action->header_set_of(group[i]) != before->headers[i] {
+            if unwrap!(self._action)->header_set_of(group[i]) != before->headers[i] {
                 return "a C or C++ import was added or removed"
             }
 
             var now = self._imports_of(group[i])
             if now.size() != before->imports[i].size()
-                || self._ci->unresolved_import_count(group[i]) > 0 {
+                || unwrap!(self._ci)->unresolved_import_count(group[i]) > 0 {
                 return "an import was added or removed"
             }
 
@@ -671,9 +671,9 @@ pub class LiveCheck {
             }
         }
 
-        var moved = self._action->refresh(group)
+        var moved = unwrap!(self._action)->refresh(group)
         if !moved.is_empty() {
-            self.detail = self._action->refresh_detail.copy()
+            self.detail = unwrap!(self._action)->refresh_detail.copy()
             return moved
         }
 
@@ -703,7 +703,7 @@ pub class LiveCheck {
 
         // Out of the instantiation registry, while the old trees can
         // still say which declarations are theirs.
-        var rs = self._action->retract(set)
+        var rs = unwrap!(self._action)->retract(set)
         self.dropped_instances = rs.dropped
         self.rearmed_instances = rs.rearmed
         self.fills_owned       = rs.fills_owned
@@ -713,7 +713,7 @@ pub class LiveCheck {
         }
 
         if !self.dump_interface.is_empty() {
-            self._ci->invocation()->frontend.dump_interface = self.dump_interface.copy()
+            unwrap!(self._ci)->invocation()->frontend.dump_interface = self.dump_interface.copy()
         }
 
         no = self._recheck(set, names, const &before, fid, n0, false)
@@ -735,9 +735,9 @@ pub class LiveCheck {
             return
         }
 
-        var bad = self._action->verify_retired()
+        var bad = unwrap!(self._action)->verify_retired()
         io::eprintln(
-            f"[live] self-check: {bad} of the purged stores' entries name a replaced tree ({self._ci->retired.size()} replaced trees held, {self._ci->retired_bytes() / 1048576} MB)",
+            f"[live] self-check: {bad} of the purged stores' entries name a replaced tree ({unwrap!(self._ci)->retired.size()} replaced trees held, {unwrap!(self._ci)->retired_bytes() / 1048576} MB)",
         )
 
         self._mem_report("re-check done")
@@ -754,7 +754,7 @@ pub class LiveCheck {
     /// one: the use-after-free check, which the oracle runs under
     /// (a stale read then reads 0xDD.., not a new tree's node).
     priv fn _release_retired(self) {
-        if self._ci->retired.is_empty() || getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
+        if unwrap!(self._ci)->retired.is_empty() || getenv(r"KAIRO_LIVE_KEEP_RETIRED") != &null {
             return
         }
 
@@ -763,10 +763,10 @@ pub class LiveCheck {
         var dead   = kairo::AddrRanges()
         var own    = kairo::AddrRanges()
         own.label(kairo::std::to_std_string("a replaced tree's own"))
-        self._ci->retired_ranges(unsafe &dead, unsafe &own, dbg || poison)
-        var swept = self._action->sweep_retired(unsafe &dead)
-        var n     = self._ci->retired.size()
-        var bytes = self._ci->release_retired(poison)
+        unwrap!(self._ci)->retired_ranges(unsafe &dead, unsafe &own, dbg || poison)
+        var swept = unwrap!(self._action)->sweep_retired(unsafe &dead)
+        var n     = unwrap!(self._ci)->retired.size()
+        var bytes = unwrap!(self._ci)->release_retired(poison)
         self.freed_files += n
         self.freed_bytes += bytes
         // A core file's set is a quarter of the process: back to the
@@ -791,10 +791,10 @@ pub class LiveCheck {
         // Who points where: the kept trees and the two stores with an
         // arena of their own are named, the rest is "the heap".
         var where_ = kairo::AddrRanges()
-        for var f: u32 in self._ci->global_scope()->all_fids() {
-            var *c? = self._ci->global_scope()->get_context(f)
+        for var f: u32 in unwrap!(self._ci)->global_scope()->all_fids() {
+            var *c? = unwrap!(self._ci)->global_scope()->get_context(f)
             if c != &null {
-                var nm = "the tree of " + self._ci->sm()->get_filename(f)
+                var nm = "the tree of " + unwrap!(self._ci)->sm()->get_filename(f)
                 c->ranges_into(
                     unsafe &where_,
                     where_.label(kairo::std::to_std_string(nm)),
@@ -802,12 +802,12 @@ pub class LiveCheck {
             }
         }
 
-        self._ci->global_scope()->types()->ranges_into(
+        unwrap!(self._ci)->global_scope()->types()->ranges_into(
             unsafe &where_,
             where_.label(kairo::std::to_std_string("the canonical types")),
         )
 
-        self._ci->global_scope()->instances()->ranges_into(
+        unwrap!(self._ci)->global_scope()->instances()->ranges_into(
             unsafe &where_,
             where_.label(
                 kairo::std::to_std_string("the instantiation registry"),
@@ -821,37 +821,37 @@ pub class LiveCheck {
         )
 
         where_.add(
-            unsafe (self._action as unsafe *const void),
+            unsafe (unwrap!(self._action) as unsafe *const void),
             sizeof(FrontendAction),
             where_.label(kairo::std::to_std_string("the FrontendAction")),
         )
 
         where_.add(
-            unsafe (self._fd as unsafe *const void),
+            unsafe (unwrap!(self._fd) as unsafe *const void),
             sizeof(FileDiagConsumer),
             where_.label(kairo::std::to_std_string("the FileDiagConsumer")),
         )
 
         where_.add(
-            unsafe (self._ci->sm() as unsafe *const void),
+            unsafe (unwrap!(self._ci)->sm() as unsafe *const void),
             256,
             where_.label(kairo::std::to_std_string("the SourceManager")),
         )
 
         where_.add(
-            unsafe (self._ci->diag() as unsafe *const void),
+            unsafe (unwrap!(self._ci)->diag() as unsafe *const void),
             256,
             where_.label(kairo::std::to_std_string("the DiagEngine")),
         )
 
         where_.add(
-            unsafe (self._ci->pp() as unsafe *const void),
+            unsafe (unwrap!(self._ci->pp()) as unsafe *const void),
             256,
             where_.label(kairo::std::to_std_string("the Preprocessor")),
         )
 
         where_.add(
-            unsafe (self._ci->global_scope() as unsafe *const void),
+            unsafe (unwrap!(self._ci)->global_scope() as unsafe *const void),
             256,
             where_.label(kairo::std::to_std_string("the GlobalDisambigTable")),
         )
@@ -963,7 +963,7 @@ pub class LiveCheck {
     /// order, and takes them off the queue. `edited`: the file whose text
     /// changed (u32::MAX for a background slice).
     priv fn _tier_redo(self, target: u32, edited: u32) -> string {
-        var group  = self._action->order_of(self._closure(target))
+        var group  = unwrap!(self._action)->order_of(self._closure(target))
         var before = GroupSnapshot()
         var no     = self._snapshot(group, &before)
         if !no.is_empty() {
@@ -972,7 +972,7 @@ pub class LiveCheck {
 
         var names: [string]
         for var f: u32 in group {
-            names.push(self._ci->sm()->get_filename(f))
+            names.push(unwrap!(self._ci)->sm()->get_filename(f))
         }
 
         // KAIRO_LIVE_DEBUG: a step of more than one file is an import
@@ -990,7 +990,7 @@ pub class LiveCheck {
         // The parser watches function bodies for errors they keep to
         // themselves only under the flag (ASTParse::recover_bodies).
         if self.past_syntax {
-            self._ci->invocation()->frontend.check_past_syntax = true
+            unwrap!(self._ci)->invocation()->frontend.check_past_syntax = true
         }
 
         var n0 = self._forget(names)
@@ -1032,8 +1032,8 @@ pub class LiveCheck {
         }
 
         var t1 = _live_us()
-        self._action->tiered = true
-        var rs = self._action->retract(set)
+        unwrap!(self._action)->tiered = true
+        var rs = unwrap!(self._action)->retract(set)
         var t2 = _live_us()
         self.dropped_instances = rs.dropped
         self.rearmed_instances = rs.rearmed
@@ -1054,7 +1054,7 @@ pub class LiveCheck {
             }
         }
 
-        self._q = self._action->group_order_of(set)
+        self._q = unwrap!(self._action)->group_order_of(set)
         self._edited.push(fid)
         var t3  = _live_us()
         var out = self._tier_redo(fid, fid)
@@ -1071,13 +1071,13 @@ pub class LiveCheck {
     /// its end.
     priv fn _tier_end(self) -> string {
         if !self.dump_interface.is_empty() {
-            self._ci->invocation()->frontend.dump_interface = self.dump_interface.copy()
+            unwrap!(self._ci)->invocation()->frontend.dump_interface = self.dump_interface.copy()
         }
 
-        var why = self._action->tier_finish()
+        var why = unwrap!(self._action)->tier_finish()
         self._edited.clear()
         if !why.is_empty() {
-            self.detail = self._action->refresh_detail.copy()
+            self.detail = unwrap!(self._action)->refresh_detail.copy()
         }
 
         self._self_check()
@@ -1116,7 +1116,7 @@ pub class LiveCheck {
             // one step of the whole queue when it is the entry.
             var target = self._q[0]
             for var i: usize = 0; i < prefer.size(); ++i {
-                var pf = self._ci->sm()->find_fid(Path(prefer[i]))
+                var pf = unwrap!(self._ci)->sm()->find_fid(Path(prefer[i]))
                 if pf != u32::MAX && self._queued(pf) {
                     // With the queued files that were first to use an
                     // instance it names: they keep their place before it
@@ -1134,7 +1134,7 @@ pub class LiveCheck {
                     var ok = true
                     while ok && getenv(r"KAIRO_LIVE_PREFER_UNORDERED") == &null {
                         var first: [u32]
-                        ok = self._action->prefer_first_users(
+                        ok = unwrap!(self._action)->prefer_first_users(
                             want.copy(),
                             self._q.copy(),
                             self._edited.copy(),
@@ -1158,7 +1158,7 @@ pub class LiveCheck {
                         var how = if (ok) => (f"{want.size()} queued files are its")
                                   else => "an instance it names has no first user yet, the queue's order stands"
                         io::eprintln(
-                            f"[live] prefer {Path(prefer[i]).filename()}: {how}; next in order is {Path(self._ci->sm()->get_filename(self._q[0])).filename()}",
+                            f"[live] prefer {Path(prefer[i]).filename()}: {how}; next in order is {Path(unwrap!(self._ci)->sm()->get_filename(self._q[0])).filename()}",
                         )
                     }
 
@@ -1221,22 +1221,22 @@ pub class LiveCheck {
             if self._ov[k].gone || (edited && self._ov[k].disk) {
                 var text = ""
                 if !LinkFS::read(name, &text) {
-                    self._ci->detach_for_refresh(fid, &null, 0, false, false)
+                    unwrap!(self._ci)->detach_for_refresh(fid, &null, 0, false, false)
                     return false
                 }
 
                 next      = unsafe (@create string(text.copy()) as unsafe *string)
                 from_disk = true
             } else {
-                return self._ci->detach_for_refresh(fid, &null, 0, false, false)
+                return unwrap!(self._ci)->detach_for_refresh(fid, &null, 0, false, false)
             }
         } else {
             // The disk's own mapping.
-            return self._ci->detach_for_refresh(fid, &null, 0, true, false)
+            return unwrap!(self._ci)->detach_for_refresh(fid, &null, 0, true, false)
         }
 
         var unsafe *bytes = unsafe ((next->data() as unsafe *const u8) as kairo::std::ConstPtr<u8>)
-        var ok = self._ci->detach_for_refresh(
+        var ok = unwrap!(self._ci)->detach_for_refresh(
             fid,
             bytes,
             next->size(),
@@ -1270,8 +1270,8 @@ pub class LiveCheck {
     priv fn _count(self) {
         self.errors   = 0
         self.warnings = 0
-        for var i: usize = 0; i < self._fd->diags.size(); ++i {
-            var sev = self._fd->diags[i]->code.severity()
+        for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
+            var sev = unwrap!(self._fd)->diags[i]->code.severity()
             if sev == DiagSeverity::Error || sev == DiagSeverity::Fatal {
                 self.errors += 1
             } else if sev == DiagSeverity::Warning {
@@ -1337,7 +1337,7 @@ pub class LiveCheck {
 
         // The module.k files read for a library's name are inputs of the
         // result too, though no file of the graph is one of them.
-        for var f in self._ci->imp()->pin_files() {
+        for var f in unwrap!(self._ci->imp())->pin_files() {
             var held = false
             for var g in out {
                 held = held || g == f
@@ -1373,13 +1373,13 @@ pub class LiveCheck {
     }
 
     /// The live instance; null before check() and after a refused command.
-    pub fn ci(self) -> unsafe *CompilerInstance {
+    pub fn ci(self) -> *CompilerInstance? {
         return self._ci
     }
 
     /// Every diagnostic of the current result with its owning file. The
     /// objects die with the next check() / replace_file().
-    pub fn file_diags(self) -> unsafe *FileDiagConsumer {
+    pub fn file_diags(self) -> *FileDiagConsumer? {
         return self._fd
     }
 
@@ -1400,16 +1400,20 @@ pub class LiveCheck {
         // set up, the driver's own, then each file's in the order the files
         // were first drained.
         io::eprint(f"{self._ci->incr_diag_text(0, self._pre)}")
-        for var i: usize = 0; i < self._fd->diags.size(); ++i {
-            if self._fd->owners[i].is_empty() {
-                io::eprint(f"{self._ci->incr_render(self._fd->diags[i])}")
+        for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
+            if unwrap!(self._fd)->owners[i].is_empty() {
+                io::eprint(
+                    f"{self._ci->incr_render(unwrap!(self._fd)->diags[i])}",
+                )
             }
         }
 
-        for var k: usize = 0; k < self._fd->order.size(); ++k {
-            for var i: usize = 0; i < self._fd->diags.size(); ++i {
-                if self._fd->owners[i] == self._fd->order[k] {
-                    io::eprint(f"{self._ci->incr_render(self._fd->diags[i])}")
+        for var k: usize = 0; k < unwrap!(self._fd)->order.size(); ++k {
+            for var i: usize = 0; i < unwrap!(self._fd)->diags.size(); ++i {
+                if unwrap!(self._fd)->owners[i] == unwrap!(self._fd)->order[k] {
+                    io::eprint(
+                        f"{self._ci->incr_render(unwrap!(self._fd)->diags[i])}",
+                    )
                 }
             }
         }
@@ -1427,7 +1431,7 @@ pub class LiveCheck {
         }
 
         if self._action != &null {
-            @destroy unsafe (self._action as *FrontendAction)
+            @destroy self._action
             self._action = &null
         }
 
@@ -1435,7 +1439,7 @@ pub class LiveCheck {
         // release (FrontendAction::run does it before codegen), and the
         // instance's end does not free the sets' clang ASTs.
         if self._ci->headers() != &null {
-            self._ci->headers()->release_all()
+            unwrap!(self._ci->headers())->release_all()
         }
 
         // Every tree, token run and buffer the check made: nothing else
@@ -1446,12 +1450,12 @@ pub class LiveCheck {
         self._ci->release_retired(false)
         self._ci->diag()->clear_retained()
         if self._ci != &null {
-            @destroy unsafe (self._ci as *CompilerInstance)
+            @destroy self._ci
         }
 
         self._ci = &null
         if self._fd != &null {
-            @destroy unsafe (self._fd as *FileDiagConsumer)
+            @destroy self._fd
             self._fd = &null
         }
     }
@@ -1498,7 +1502,7 @@ pub class LiveCheck {
         self.warnings = 0
         self.files    = 0
         var words = copy_strings(self._words)
-        self._ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
+        self._ci = @create CompilerInstance(words.copy())
         if !self._ci->args_ok() {
             return false
         }
@@ -1526,52 +1530,52 @@ pub class LiveCheck {
             }
 
             var unsafe *bytes = unsafe ((self._ov[i].cur->data() as unsafe *const u8) as kairo::std::ConstPtr<u8>)
-            self._ci->sm()->stage_overlay(
+            unwrap!(self._ci)->sm()->stage_overlay(
                 Path(self._ov[i].path),
                 bytes,
                 self._ov[i].cur->size(),
             )
         }
 
-        self._ci->initialize(Path::cwd())
-        var inputs = copy_strings(self._ci->invocation()->input_files)
+        unwrap!(self._ci)->initialize(Path::cwd())
+        var inputs = copy_strings(unwrap!(self._ci)->invocation()->input_files)
         if inputs.is_empty() {
             return false
         }
 
         // What the instance reported while it was set up (a note about the
         // toolchain) is before the per-file list and is printed before it.
-        self._pre = self._ci->incr_diag_count()
-        self._fd  = unsafe (@create FileDiagConsumer() as unsafe *FileDiagConsumer)
-        self._ci->diag()->add_consumer(self._fd)
-        self._ci->invocation()->frontend.file_diags = unsafe (self._fd as unsafe *void)
+        self._pre = unwrap!(self._ci)->incr_diag_count()
+        self._fd = @create FileDiagConsumer()
+        unwrap!(self._ci)->diag()->add_consumer(self._fd)
+        unwrap!(self._ci)->invocation()->frontend.file_diags = unsafe (self._fd as unsafe *void)
         if !self.dump_interface.is_empty() {
-            self._ci->invocation()->frontend.dump_interface = self.dump_interface.copy()
+            unwrap!(self._ci)->invocation()->frontend.dump_interface = self.dump_interface.copy()
         }
 
-        self._ci->invocation()->frontend.sema_observer = self.observer
+        unwrap!(self._ci)->invocation()->frontend.sema_observer = self.observer
 
         // parse_file's steps, with the action kept: a refresh runs Sema
         // again through it.
-        self._ci->invocation()->frontend.live_check = true
+        unwrap!(self._ci)->invocation()->frontend.live_check = true
         // The interface facts of every file: a refresh compares a re-read
         // record's layout with the one it had (FrontendAction::refresh).
-        self._ci->invocation()->frontend.incremental_sema = true
-        _apply_stop_at(self._ci, TUStage::Sema)
-        var mp = entry_module_path(self._ci, Path(inputs[0]), self.as_module)
+        unwrap!(self._ci)->invocation()->frontend.incremental_sema = true
+        _apply_stop_at(unwrap!(self._ci), TUStage::Sema)
+        var mp = entry_module_path(unwrap!(self._ci), Path(inputs[0]), self.as_module)
 
-        self._action = unsafe (@create FrontendAction(
+        self._action = @create FrontendAction(
             Path(inputs[0]),
             mp,
-            &*self._ci->global_scope(),
-            unsafe (self._ci->imp() as *ImportResolver),
+            &*unwrap!(self._ci)->global_scope(),
+            unwrap!(self._ci->imp()),
             self._ci,
-        ) as unsafe *FrontendAction)
+        )
 
-        self._action->run()
-        self.errors   = self._ci->diag()->error_count()
-        self.warnings = self._ci->diag()->warn_count()
-        self.files    = self._action->fids().size()
+        unwrap!(self._action)->run()
+        self.errors   = unwrap!(self._ci)->diag()->error_count()
+        self.warnings = unwrap!(self._ci)->diag()->warn_count()
+        self.files    = unwrap!(self._action)->fids().size()
         return true
     }
 }

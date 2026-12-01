@@ -24,29 +24,29 @@ import Sysroot::Providers::Wasi::WasiProvider
 pub class ProviderSet {
     /// A new provider for `id` (the caller destroys it); null for an
     /// unknown id. `input` is --input, which only the user provider reads.
-    pub static fn make(const id: string, const input: string) -> unsafe *SysrootProvider {
+    pub static fn make(const id: string, const input: string) -> *SysrootProvider? {
         if id == "musl" {
-            return unsafe (@create MuslProvider() as unsafe *SysrootProvider)
+            return @create MuslProvider()
         }
 
         if id == "glibc" {
-            return unsafe (@create GlibcProvider() as unsafe *SysrootProvider)
+            return @create GlibcProvider()
         }
 
         if id == "mingw" {
-            return unsafe (@create MingwProvider() as unsafe *SysrootProvider)
+            return @create MingwProvider()
         }
 
         if id == "wasi" {
-            return unsafe (@create WasiProvider() as unsafe *SysrootProvider)
+            return @create WasiProvider()
         }
 
         if id == "bundle" {
-            return unsafe (@create BundleProvider() as unsafe *SysrootProvider)
+            return @create BundleProvider()
         }
 
         if id == "user" {
-            return unsafe (@create UserProvider(input.copy()) as unsafe *SysrootProvider)
+            return @create UserProvider(input.copy())
         }
 
         return &null

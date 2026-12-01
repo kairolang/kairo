@@ -28,18 +28,18 @@ import Support::FileIO::Path::Path
 /// A child with the map key it is filed under, for sorting by name.
 struct NamedChild {
     pub var name:  llvm::StringRef
-    pub var entry: unsafe *DirEntry = &null
+    pub var entry: *DirEntry?      = null
 }
 
 pub class DirEntry {
     pub var name:      string
-    pub var children:  llvm::StringMap<unsafe *DirEntry> ///< values are owned pointers: a rehash moves no DirEntry. Walked only via sorted_children (or to free).
+    pub var children:  llvm::StringMap<*DirEntry> ///< values are owned pointers: a rehash moves no DirEntry. Walked only via sorted_children (or to free).
     pub var file_path: Path?
     pub var ext:       string
     pub var category:  FileCategory
     pub var is_dir:    bool
     pub var fs_path:   Path? ///< this dir's own fs path; dirs only
-    pub var ext_cfg:   unsafe *FileExtensions ///< non-owning; propagated from SearchRoot
+    pub var ext_cfg:   *FileExtensions? ///< non-owning; propagated from SearchRoot
     pub var scanned:   bool ///< full readdir done (enumeration path only)
 
     /// Sets `fs_path` to a copy of `p`. The assignment is spelled here, in
@@ -51,7 +51,7 @@ pub class DirEntry {
 
     fn DirEntry(self, name: string, is_dir: bool = true) {
         self.name      = name.copy()
-        self.children  = llvm::StringMap<unsafe *DirEntry>()
+        self.children  = llvm::StringMap<*DirEntry>()
         self.file_path = null
         self.ext       = ""
         self.category  = FileCategory::Ignored
@@ -63,7 +63,7 @@ pub class DirEntry {
 
     fn DirEntry(self, name: string, path: Path, ext: string, category: FileCategory) {
         self.name      = name.copy()
-        self.children  = llvm::StringMap<unsafe *DirEntry>()
+        self.children  = llvm::StringMap<*DirEntry>()
         self.file_path = path
         self.ext       = ext.copy()
         self.category  = category
@@ -76,7 +76,7 @@ pub class DirEntry {
     fn op finally (self) {
         for *entry in self.children {
             if entry->second != &null {
-                @destroy unsafe (entry->second as *DirEntry)
+                @destroy entry->second
             }
         }
 
@@ -85,9 +85,9 @@ pub class DirEntry {
 
 
     /// Probe for a subdirectory named `name`. One stat. Memoized.
-    fn probe_child_dir(self, name: string) -> unsafe *DirEntry {
+    fn probe_child_dir(self, name: string) -> *DirEntry? {
         if self.children.contains(kairo::sref(name)) {
-            var unsafe *c = self.children[kairo::sref(name)]
+            var *c = self.children[kairo::sref(name)]
             return if c->is_dir => c else => &null
         }
 
@@ -107,7 +107,7 @@ pub class DirEntry {
             return &null
         }
 
-        var unsafe *child = unsafe (@create DirEntry(name.copy(), true) as unsafe *DirEntry)
+        var *child = @create DirEntry(name.copy(), true)
         child->fs_path                   = child_path
         child->ext_cfg                   = self.ext_cfg
         self.children[kairo::sref(name)] = child
@@ -115,14 +115,14 @@ pub class DirEntry {
     }
 
     /// Probe for a file with given stem+ext (ext without leading dot). One stat. Memoized.
-    fn probe_file(self, stem: string, ext: string) -> unsafe *DirEntry {
+    fn probe_file(self, stem: string, ext: string) -> *DirEntry? {
         var key = stem.copy()
         if ext.size() > 0 {
             key = stem.copy() + "." + ext
         }
 
         if self.children.contains(kairo::sref(key)) {
-            var unsafe *c = self.children[kairo::sref(key)]
+            var *c = self.children[kairo::sref(key)]
             return if (!c->is_dir) => c else => &null
         }
 
@@ -143,13 +143,13 @@ pub class DirEntry {
             return &null
         }
 
-        var category = self.ext_cfg->categorize(ext)
-        var unsafe *child = unsafe (@create DirEntry(
+        var category = unwrap!(self.ext_cfg)->categorize(ext)
+        var *child = @create DirEntry(
             stem,
             full_path,
             ext,
             category,
-        ) as unsafe *DirEntry)
+        )
 
         child->ext_cfg                  = self.ext_cfg
         self.children[kairo::sref(key)] = child
@@ -197,10 +197,10 @@ pub class DirEntry {
 
             if etype == FileType::directory_file {
                 if self.children.find(kairo::sref(name_raw)) == self.children.end() {
-                    var unsafe *c = unsafe (@create DirEntry(
+                    var *c = @create DirEntry(
                         name_raw.copy(),
                         true,
-                    ) as unsafe *DirEntry)
+                    )
 
                     c->fs_path = Path::from_known(full_raw, etype)
                     c->ext_cfg                           = self.ext_cfg
@@ -219,7 +219,7 @@ pub class DirEntry {
                     ext_ref.size(),
                 )
 
-                if self.ext_cfg->should_index(ext) {
+                if unwrap!(self.ext_cfg)->should_index(ext) {
                     var stem_ref = llvm::sys::path::stem(fname)
                     var stem = string::from_bytes_unchecked(
                         unsafe ((stem_ref.data() as unsafe *const u8) as *const u8),
@@ -227,19 +227,19 @@ pub class DirEntry {
                     )
 
                     var full = Path::from_known(full_raw, etype)
-                    var cat  = self.ext_cfg->categorize(ext)
+                    var cat  = unwrap!(self.ext_cfg)->categorize(ext)
                     var key  = stem.copy()
                     if !ext.is_empty() {
                         key = stem.copy() + "." + ext
                     }
 
                     if self.children.find(kairo::sref(key)) == self.children.end() {
-                        var unsafe *c = unsafe (@create DirEntry(
+                        var *c = @create DirEntry(
                             stem,
                             full,
                             ext,
                             cat,
-                        ) as unsafe *DirEntry)
+                        )
 
                         c->ext_cfg                      = self.ext_cfg
                         self.children[kairo::sref(key)] = c
@@ -249,13 +249,13 @@ pub class DirEntry {
         }
     }
 
-    fn find_dir(self, const name: string) -> unsafe *DirEntry {
+    fn find_dir(self, const name: string) -> *DirEntry? {
         return self.probe_child_dir(name.copy())
     }
 
-    fn find_by_stem_and_category(self, const stem: string, cat: FileCategory) -> unsafe *DirEntry {
+    fn find_by_stem_and_category(self, const stem: string, cat: FileCategory) -> *DirEntry? {
         if cat == FileCategory::KairoSource {
-            var unsafe *k = self.probe_file(stem.copy(), "k")
+            var *k? = self.probe_file(stem.copy(), "k")
             if k != &null && k->category == cat {
                 return k
             }
@@ -281,7 +281,7 @@ pub class DirEntry {
     /// "first match" or collected list taken straight off the map
     /// was platform-dependent. Name is the one order every host
     /// agrees on. Names are the map's keys, so they never tie.
-    fn sorted_children(self) -> [unsafe *DirEntry] {
+    fn sorted_children(self) -> [*DirEntry] {
         // Views of the map's own key bytes: stable while the map is not
         // written, which nothing here does.
         var keyed: [NamedChild]
@@ -294,10 +294,10 @@ pub class DirEntry {
             fn (a: *const NamedChild, b: *const NamedChild) || -> Ordering = a->name.compare(b->name) <=> 0,
         )
 
-        var out: [unsafe *DirEntry]
+        var out: [*DirEntry]
         out.reserve(keyed.size())
         for var i: usize = 0; i < keyed.size(); ++i {
-            out.push(keyed[i].entry)
+            out.push(unwrap!(keyed[i].entry))
         }
 
         return out

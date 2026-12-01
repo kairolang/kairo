@@ -488,18 +488,18 @@ pub class <T: type> DeclParse {
         match k {
             case TokenKind::KwFn {
                 if !allow_closure_fallback || lead.any {
-                    return self._parse_function(unsafe &lead)
+                    return self._parse_function(&lead)
                 }
 
                 if !self._fn_is_decl_head() {
                     return &null
                 }
 
-                return self._parse_function(unsafe &lead) // committed: it IS a decl
+                return self._parse_function(&lead) // committed: it IS a decl
             } case TokenKind::KwClass {
-                return self._parse_record(TokenKind::KwClass, unsafe &lead)
+                return self._parse_record(TokenKind::KwClass, &lead)
             } case TokenKind::KwStruct {
-                return self._parse_record(TokenKind::KwStruct, unsafe &lead)
+                return self._parse_record(TokenKind::KwStruct, &lead)
             } case TokenKind::KwEnum {
                 return self._parse_enum()
             } case TokenKind::KwInterface {
@@ -513,7 +513,7 @@ pub class <T: type> DeclParse {
 
                 return iface
             } case TokenKind::KwUnion {
-                return self._parse_record(TokenKind::KwUnion, unsafe &lead)
+                return self._parse_record(TokenKind::KwUnion, &lead)
             } case TokenKind::KwExtend {
                 return self._parse_extension()
             } case TokenKind::KwType {
@@ -913,7 +913,7 @@ pub class <T: type> DeclParse {
                     continue
                 }
 
-                var *m = self._parse_function(unsafe &lead)
+                var *m = self._parse_function(&lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
                     // struct/union bodies: constructors and operators only.
@@ -1888,7 +1888,7 @@ pub class <T: type> DeclParse {
         b.emit()
     }
 
-    priv fn _parse_function(self, lead: unsafe *Self::LeadMods) -> *Decl {
+    priv fn _parse_function(self, lead: *Self::LeadMods) -> *Decl {
         var start = if (lead->any) => (lead->range) else => self._cur_range()
 
         if !self.dyn()->enter_depth() {
@@ -4352,7 +4352,7 @@ pub class <T: type> DeclParse {
             if is_method_lead && allow_methods {
                 var lead = self._consume_leading_modifiers(false)
                 if self.dyn()->check(TokenKind::KwFn) {
-                    var *m = self._parse_function(unsafe &lead)
+                    var *m = self._parse_function(&lead)
                     if m != &null && isa<Declarations::FunctionDecl>(m) {
                         var *fm = cast<Declarations::FunctionDecl>(m)
                         self.dyn()->apply_annotations_to_decl(
@@ -4383,7 +4383,7 @@ pub class <T: type> DeclParse {
             if is_method_lead {
                 var mr   = self._cur_range()
                 var lead = self._consume_leading_modifiers(false)
-                var *m   = self._parse_function(unsafe &lead)
+                var *m   = self._parse_function(&lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
                     if fm->is_operator || self._is_ctor_of(fm, owner_name) {
@@ -4621,7 +4621,7 @@ pub class <T: type> DeclParse {
     /// (ImportResolution::_bind_ffi_forwards keys on the ffi linkage, not on
     /// the missing body). A struct or union body admits constructors and
     /// operators but no named method; only a class reads lead modifiers.
-    priv fn _parse_record(self, kw: TokenKind, lead: unsafe *Self::LeadMods) -> *Decl {
+    priv fn _parse_record(self, kw: TokenKind, lead: *Self::LeadMods) -> *Decl {
         var is_class = kw == TokenKind::KwClass
         var start = if (is_class && lead->any) => (lead->range) else => self._cur_range()
 

@@ -128,7 +128,7 @@ pub class PreProcessor {
     priv var _resolver: *ImportResolver
     priv var _gscope:   *GlobalDisambigTable ///< owns per-fid ASTContext/TU
     priv var _inv:      *CompilerInvocation
-    priv var _headers:  unsafe *HeaderSetCache   = &null ///< borrowed from CompilerInstance; handed to every walker.
+    priv var _headers:  *HeaderSetCache?         = null ///< borrowed from CompilerInstance; handed to every walker.
     priv var _opts:     PreprocessorOptions
     /// Fid sets/maps here are keyed `fid as u64`: a u32 key would reserve
     /// u32(-1)/(-2) as DenseMap's empty/tombstone keys. None is iterated
@@ -172,7 +172,7 @@ pub class PreProcessor {
                     gscope:     *GlobalDisambigTable,
                     inv:        *CompilerInvocation,
                     const opts: PreprocessorOptions = PreprocessorOptions(),
-                    headers:    unsafe *HeaderSetCache = &null) {
+                    headers:    *HeaderSetCache? = null) {
         self._headers  = headers
         self._sym      = @create PreprocessorSymbolTable()
         self._macros   = @create MacroTable()
@@ -417,7 +417,7 @@ pub class PreProcessor {
         // Kept apart from _scanned: an entry here has no module
         // path of its own, and preprocess() must still walk what only this
         // has seen.
-        scanner.set_known(unsafe &self._reach_known)
+        scanner.set_known(&self._reach_known)
         var graph = scanner.build_graph(entry_fid, ModulePath())
         for fid in graph.all_fids {
             if self._reach_known.all_fids.contains(fid) {
@@ -536,13 +536,13 @@ pub class PreProcessor {
             ctx->tu = tu
         }
 
-        var unsafe *walker = unsafe (@create PPWalker(
+        var *walker = @create PPWalker(
             fid,
             unwrap!(lexer),
             ctx,
             unwrap!(tu),
             self._macros,
-            unsafe (self._resolver as unsafe *ImportResolver),
+            self._resolver,
             self._sym,
             self._sm,
             self._tcm,
@@ -550,10 +550,10 @@ pub class PreProcessor {
             self._opts.copy(),
             mod_path,
             self._headers,
-        ) as unsafe *PPWalker)
+        )
 
         finally {
-            @destroy unsafe (walker as *PPWalker)
+            @destroy walker
         }
 
         if self._prelude_fid != u32::MAX && !self._prelude_files.contains(fid as u64) {
@@ -696,13 +696,13 @@ pub class PreProcessor {
                     ctx->tu = tu
                 }
 
-                var unsafe *walker = unsafe (@create PPWalker(
+                var *walker = @create PPWalker(
                     fid,
                     unwrap!(lexer),
                     ctx,
                     unwrap!(tu),
                     self._macros,
-                    unsafe (self._resolver as unsafe *ImportResolver),
+                    self._resolver,
                     self._sym,
                     self._sm,
                     self._tcm,
@@ -710,11 +710,11 @@ pub class PreProcessor {
                     self._opts.copy(),
                     mp,
                     self._headers,
-                ) as unsafe *PPWalker)
+                )
 
                 walker->set_replay(toks)
                 walker->collect_macros()
-                @destroy unsafe (walker as *PPWalker)
+                @destroy walker
                 var pf = PrelexedFile{}
                 pf.lexer                   = lexer
                 pf.tokens                  = toks
@@ -895,7 +895,7 @@ pub class PreProcessor {
 
         // What an earlier input of the batch scanned (every input reaches
         // builtin) is followed through the edges recorded then, not rescanned.
-        scanner.set_known(unsafe &self._scanned)
+        scanner.set_known(&self._scanned)
         var graph = scanner.build_graph(entry_fid, entry_path)
 
         if !graph.depth_exceeded_path.is_empty() {

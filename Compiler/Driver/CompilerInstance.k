@@ -267,12 +267,12 @@ pub class CompilerInstance {
     prot var _tcm:      *TokenCacheManager
     prot var _pretty:   *PrettyDiagConsumer
     prot var _basic:    *BasicDiagConsumer
-    prot var _cmd:      unsafe *Command            = &null
-    prot var _pp:       unsafe *PreProcessor       = &null
-    prot var _imp:      unsafe *ImportResolver     = &null
+    prot var _cmd:      *Command?                  = null
+    prot var _pp:       *PreProcessor?             = null
+    prot var _imp:      *ImportResolver?           = null
     prot var _g_scope:  *GlobalDisambigTable
-    prot var _backend:  unsafe *ClangBackend       = &null ///< shared clang backend; owned
-    priv var _headers:  unsafe *HeaderSetCache     = &null ///< phase-A C++ header parses; owned, destroyed BEFORE _backend
+    prot var _backend:  *ClangBackend?             = null ///< shared clang backend; owned
+    priv var _headers:  *HeaderSetCache?           = null ///< phase-A C++ header parses; owned, destroyed BEFORE _backend
     priv var _hindex:   unsafe *HeaderIndex        = &null ///< header set -> Kairo TUs; owned
     priv var _freg:     unsafe *ForeignRegistry    = &null ///< USR -> imported decl, build-wide; owned
     priv var _finst:    unsafe *ForeignInstantiate = &null ///< fills instances of imported templates from clang; owned
@@ -304,8 +304,8 @@ pub class CompilerInstance {
     prot var _header_inputs: usize = 0 ///< headers clang precompiles (one .pch each); set by _plan_outputs
     /// clang's driver, run in-process, for the C/C++ inputs (made on first
     /// use: a pure-Kairo build never builds a driver).
-    prot var _jobs:      unsafe *ClangJobs           = &null
-    prot var _kincludes: unsafe *DriverIncludeSource = &null ///< owned; _jobs borrows it
+    prot var _jobs:      *ClangJobs?           = null
+    prot var _kincludes: *DriverIncludeSource? = null ///< owned; _jobs borrows it
     /// Every fid an earlier input's FrontendAction took (claim_fid). Widened
     /// to u64: u32(-1) is DenseSet<u32>'s empty key.
     priv var _claimed: llvm::DenseSet<u64>
@@ -375,7 +375,7 @@ pub class CompilerInstance {
         // Kept for print_help() alone: it needs the flag table and argv[0] for
         // the USAGE line. It is never parsed; from_args below owns that, and
         // parsing here as well would double-report every flag error.
-        self._cmd = unsafe (@create Command(argc, argv, self._diag) as unsafe *Command)
+        self._cmd = @create Command(argc, argv, self._diag)
         register_kairo_flags(self._cmd)
         for var i: i32 = 0; i < argc; ++i {
             self.incr_words.push(
@@ -398,7 +398,7 @@ pub class CompilerInstance {
     /// flush_errors() behave as they do for `kairo`.
     fn CompilerInstance(self, words: [string]) {
         self._boot_diagnostics()
-        self._cmd = unsafe (@create Command(0, &null, self._diag) as unsafe *Command)
+        self._cmd = @create Command(0, &null, self._diag)
         register_kairo_flags(self._cmd)
         // A leading placeholder: setup() skips word 0, argv's program name.
         self.incr_words.push("kcc")
@@ -465,7 +465,7 @@ pub class CompilerInstance {
         self._pretty = @create PrettyDiagConsumer()
         self._basic  = @create BasicDiagConsumer()
         self._diag->add_consumer( // pretty is the default consumer
-            unsafe (self._pretty as unsafe *PrettyDiagConsumer),
+            self._pretty,
         )
     }
 
@@ -534,12 +534,12 @@ pub class CompilerInstance {
     fn op finally (self) {
         // The driver bridge borrows the backend: it goes first.
         if self._jobs != &null {
-            @destroy unsafe (self._jobs as *ClangJobs)
+            @destroy self._jobs
             self._jobs = &null
         }
 
         if self._kincludes != &null {
-            @destroy unsafe (self._kincludes as *DriverIncludeSource)
+            @destroy self._kincludes
             self._kincludes = &null
         }
 
@@ -555,7 +555,7 @@ pub class CompilerInstance {
                 self._headers->drain_all(self._diag, self._sm)
             }
 
-            @destroy unsafe (self._headers as *HeaderSetCache)
+            @destroy self._headers
             self._headers = &null
         }
 
@@ -594,17 +594,17 @@ pub class CompilerInstance {
         // drained before teardown.
         if self._backend != &null {
             self._pool->wait_group(CLANG_STARTUP_GROUP)
-            @destroy unsafe (self._backend as *ClangBackend)
+            @destroy self._backend
             self._backend = &null
         }
 
         if self._cmd != &null {
-            @destroy unsafe (self._cmd as *Command)
+            @destroy self._cmd
             self._cmd = &null
         }
 
         if self._pp != &null {
-            @destroy unsafe (self._pp as *PreProcessor)
+            @destroy self._pp
             self._pp = &null
         }
 
@@ -617,22 +617,18 @@ pub class CompilerInstance {
         }
 
         if self._imp != &null {
-            @destroy unsafe (self._imp as *ImportResolver)
+            @destroy self._imp
             self._imp = &null
         }
 
         if self._pretty != &null {
-            self._diag->remove_consumer(
-                unsafe (self._pretty as unsafe *PrettyDiagConsumer),
-            )
+            self._diag->remove_consumer(self._pretty)
 
             @destroy self._pretty
         }
 
         if self._basic != &null {
-            self._diag->remove_consumer(
-                unsafe (self._basic as unsafe *BasicDiagConsumer),
-            )
+            self._diag->remove_consumer(self._basic)
 
             @destroy self._basic
         }
@@ -703,19 +699,19 @@ pub class CompilerInstance {
         return Path(root).full_path()
     }
 
-    pub fn pp(self) -> unsafe *PreProcessor {
+    pub fn pp(self) -> *PreProcessor? {
         return self._pp
     }
 
-    pub fn imp(self) -> unsafe *ImportResolver {
+    pub fn imp(self) -> *ImportResolver? {
         return self._imp
     }
 
-    fn backend(self) -> unsafe *ClangBackend {
+    fn backend(self) -> *ClangBackend? {
         return self._backend
     }
 
-    pub fn headers(self) -> unsafe *HeaderSetCache {
+    pub fn headers(self) -> *HeaderSetCache? {
         return self._headers
     }
 
@@ -1120,9 +1116,9 @@ pub class CompilerInstance {
         // invocation.
         var bcfg = self._backend_config()
 
-        self._backend = unsafe (@create ClangBackend(self._sm, bcfg) as unsafe *ClangBackend)
+        self._backend = @create ClangBackend(self._sm, bcfg)
 
-        var unsafe *be  = self._backend
+        var        *be? = self._backend
         var unsafe *rec = TimeReport::region("ClangStartup".c_str())
         self._pool->enqueue(
             kairo::SmallFunction<64>(
@@ -1137,11 +1133,11 @@ pub class CompilerInstance {
         // C++ header import. Parse on the pool (HeaderSetCache), index on the
         // driver (HeaderIndex writes the SM, the TCM and the global table),
         // one USR -> decl identity for the build (ForeignRegistry).
-        self._headers = unsafe (@create HeaderSetCache(
-            self._backend,
+        self._headers = @create HeaderSetCache(
+            unwrap!(self._backend),
             self._pool,
             self.invocation()->frontend.shared_header_set,
-        ) as unsafe *HeaderSetCache)
+        )
 
         self._freg = unsafe (@create ForeignRegistry() as unsafe *ForeignRegistry)
         // `T?` crosses into and out of a header as `::builtin::Null<T>`
@@ -1151,7 +1147,7 @@ pub class CompilerInstance {
             self._sm,
             self._tcm,
             self._diag,
-            unsafe (self._imp as *ImportResolver),
+            unwrap!(self._imp),
             &*self.invocation(),
             self._g_scope,
             self._freg,
@@ -1165,17 +1161,17 @@ pub class CompilerInstance {
 
         self._builtins = unsafe (@create BuiltinImport() as unsafe *BuiltinImport) // init()ed on the driver, after header indexing.
 
-        self._pp = unsafe (@create PreProcessor(
+        self._pp = @create PreProcessor(
             self._sm,
             self._tcm,
-            unsafe (self._imp as *ImportResolver),
+            unwrap!(self._imp),
             self._pool,
             self._diag,
             self._g_scope,
             &*self.invocation(),
             self.invocation()->pp.copy(),
             self._headers,
-        ) as unsafe *PreProcessor)
+        )
 
         self._finst->psym = self._pp->get_symbol_table()
         // Panic<i32, B, A> IS Panic<i32, A, B> wherever a type is formed
@@ -1605,7 +1601,7 @@ pub class CompilerInstance {
             )
         }
 
-        self.incr.roots   = self._imp->root_dirs()
+        self.incr.roots   = unwrap!(self._imp)->root_dirs()
         self.incr.objects = objs
         self.incr.pthread = pth
         self.incr.diag    = text.copy()
@@ -1726,16 +1722,16 @@ pub class CompilerInstance {
 
             var in_mp    = self._input_module_path(path_str)
             var pathless = in_mp.segments.size() == 0
-            var unsafe *action = unsafe (@create FrontendAction(
+            var *action = @create FrontendAction(
                 Path(path_str),
                 in_mp,
                 self._g_scope,
-                unsafe (self._imp as *ImportResolver),
-                unsafe &self,
-            ) as unsafe *FrontendAction)
+                unwrap!(self._imp),
+                &self,
+            )
 
             finally {
-                @destroy unsafe (action as *FrontendAction)
+                @destroy action
             }
 
             action->discovered      = k->discovered
@@ -1810,7 +1806,7 @@ pub class CompilerInstance {
         if self._headers != &null {
             self._headers->drain_all(self._diag, self._sm)
 
-            self._headers->release_all()
+            unwrap!(self._headers)->release_all()
         }
 
         // The link runs after every TU and native compile, and before the

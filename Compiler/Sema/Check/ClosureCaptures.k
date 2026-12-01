@@ -374,7 +374,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             held.push(h)
         }
 
-        n->held.from_vec(unsafe &held, self.sc->ctx)
+        n->held.from_vec(const &held, self.sc->ctx)
         n->caps_resolved = true
     }
 

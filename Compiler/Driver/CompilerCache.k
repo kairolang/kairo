@@ -377,7 +377,7 @@ extend CompilerInstance {
 
         key += "\nhost-cpu " + inv->target.resolved_cpu()
 
-        for *w in FlagTranslator::codegen(&*inv, self._backend->triple(), ClangSpelling::Driver, &missing) {
+        for *w in FlagTranslator::codegen(&*inv, unwrap!(self._backend)->triple(), ClangSpelling::Driver, &missing) {
             key += "\n" + *w
         }
 
@@ -413,7 +413,7 @@ extend CompilerInstance {
 
         var h   = llvm::xxh3_64bits(kairo::sref(key))
         var hex = llvm::utohexstr(h)
-        return root + "/lib/" + self._backend->triple() + "-" + kairo::std::from_std_string<string>(
+        return root + "/lib/" + unwrap!(self._backend)->triple() + "-" + kairo::std::from_std_string<string>(
             hex,
         )
     }
@@ -537,16 +537,16 @@ extend CompilerInstance {
         }
 
         var entry = Path(tmp.copy() + "/kairo-lib.k") // after the write: a Path stats on construction
-        var unsafe *action = unsafe (@create FrontendAction(
+        var *action = @create FrontendAction(
             entry,
             ModulePath(),
             &*self._g_scope,
-            unsafe (self._imp as *ImportResolver),
-            unsafe &self,
-        ) as unsafe *FrontendAction)
+            unwrap!(self._imp),
+            &self,
+        )
 
         finally {
-            @destroy unsafe (action as *FrontendAction)
+            @destroy action
         }
 
         action->run()
@@ -575,7 +575,7 @@ extend CompilerInstance {
         // A MinGW link takes the library as an archive (LinkJob::lazy_archive).
         // Normalized first: kairo's spelling (x86_64-windows-gnu) has no
         // vendor, and llvm::Triple reads its second field as one.
-        var norm = llvm::Triple::normalize(kairo::sref(self._backend->triple()))
+        var norm = llvm::Triple::normalize(kairo::sref(unwrap!(self._backend)->triple()))
         if llvm::Triple(llvm::Twine(norm)).isWindowsGNUEnvironment() {
             if !LinkFS::write_archive(tmp.copy() + "/libkairo.a", objs) {
                 return false

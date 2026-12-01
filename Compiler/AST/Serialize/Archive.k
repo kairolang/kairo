@@ -1065,7 +1065,7 @@ pub class ASTArchive {
 
     //  token payloads
 
-    priv fn _io_big_int(self, b: unsafe *ImmBigInt) {
+    priv fn _io_big_int(self, b: *ImmBigInt) {
         var n = self.len_(b->limbs.size() as usize)
         if self.reading() {
             b->limbs.clear()
@@ -1096,10 +1096,10 @@ pub class ASTArchive {
         self.flag(&has_big)
         if has_big {
             if self.reading() {
-                d->big = unsafe (@create ImmBigInt(0 as usize) as unsafe *ImmBigInt)
+                d->big = @create ImmBigInt(0 as usize)
             }
 
-            self._io_big_int(d->big)
+            self._io_big_int(unwrap!(d->big))
         }
     }
 
@@ -1151,14 +1151,14 @@ pub class ASTArchive {
         self.flag(&has_big)
         if has_big {
             if self.reading() {
-                d->big_float = unsafe (@create ImmBigFloat() as unsafe *ImmBigFloat)
+                d->big_float = @create ImmBigFloat()
             }
 
-            self._io_big_int(unsafe &d->big_float->mantissa)
-            self.size_(&d->big_float->precision)
-            self.snum64(&d->big_float->exponent)
-            self.snum8(&d->big_float->sign)
-            self.flag(&d->big_float->is_hex)
+            self._io_big_int(&unwrap!(d->big_float)->mantissa)
+            self.size_(&unwrap!(d->big_float)->precision)
+            self.snum64(&unwrap!(d->big_float)->exponent)
+            self.snum8(&unwrap!(d->big_float)->sign)
+            self.flag(&unwrap!(d->big_float)->is_hex)
         }
     }
 

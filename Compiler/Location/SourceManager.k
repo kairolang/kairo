@@ -267,7 +267,7 @@ pub class SourceManager {
             return
         }
 
-        var unsafe *buf = self._vfile_mgr->get_buffer(fid)
+        var *buf? = self._vfile_mgr->get_buffer(fid)
         if buf == &null || !buf->is_valid() {
             kairo::Logger::error(
                 kairo::Logger::Stage::Driver,
@@ -277,7 +277,7 @@ pub class SourceManager {
             return
         }
 
-        self._files[fid as usize] = unsafe (@create SourceFile(path.copy(), unsafe (buf as *MappedFileBuffer)) as unsafe *SourceFile)
+        self._files[fid as usize] = unsafe (@create SourceFile(path.copy(), unwrap!(buf)) as unsafe *SourceFile)
     }
 
     /// `fid`'s bytes as a by-value view, or an empty one.
@@ -289,7 +289,7 @@ pub class SourceManager {
     ///
     /// **Note:** Caller must hold `_load_mu`.
     priv fn _bytes_of(self, fid: FileID) -> MemoryBuffer {
-        var unsafe *buf = self._vfile_mgr->get_buffer(fid)
+        var *buf? = self._vfile_mgr->get_buffer(fid)
         if buf == &null || !buf->is_valid() {
             return MemoryBuffer()
         }

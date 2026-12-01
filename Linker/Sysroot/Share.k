@@ -131,10 +131,10 @@ pub class SysRecipe {
 
     /// The raw value of `key` in `table` ("" = top level); null when
     /// the recipe has no such key.
-    pub fn value(self, const table: string, const key: string) -> unsafe *TomlValue {
+    pub fn value(self, const table: string, const key: string) -> *TomlValue? {
         for var i: usize = 0; i < self.raw_keys.size(); ++i {
             if self.raw_tables[i] == table && self.raw_keys[i] == key {
-                return unsafe &self.raw_vals[i]
+                return &self.raw_vals[i]
             }
         }
 
@@ -143,7 +143,7 @@ pub class SysRecipe {
 
     /// A string key, unexpanded; "" when absent or not a string.
     pub fn str(self, const table: string, const key: string) -> string {
-        var v = self.value(table, key)
+        var *v? = self.value(table, key)
         if v == &null || v->kind != 1 {
             return ""
         }
@@ -153,7 +153,7 @@ pub class SysRecipe {
 
     /// A bool key; `dflt` when absent or not a bool.
     pub fn flag(self, const table: string, const key: string, dflt: bool) -> bool {
-        var v = self.value(table, key)
+        var *v? = self.value(table, key)
         if v == &null || v->kind != 2 {
             return dflt
         }
@@ -163,7 +163,7 @@ pub class SysRecipe {
 
     /// A string-array key, unexpanded; empty when absent.
     pub fn list(self, const table: string, const key: string) -> [string] {
-        var v = self.value(table, key)
+        var *v? = self.value(table, key)
         if v == &null || v->kind != 3 {
             return []
         }
@@ -220,23 +220,23 @@ pub class SysRecipe {
     pub fn render_toml(self, t: *SysTarget) -> string {
         var text = ""
         for *key in self.keys_of("toml") {
-            var v   = self.value("toml", *key)
+            var *v? = self.value("toml", *key)
             var val = ""
-            if v->kind == 2 {
-                val = if (v->flag) => ("true") else => "false"
-            } else if v->kind == 3 {
+            if unwrap!(v)->kind == 2 {
+                val = if (unwrap!(v)->flag) => ("true") else => "false"
+            } else if unwrap!(v)->kind == 3 {
                 val = "["
-                for var i: usize = 0; i < v->list.size(); ++i {
+                for var i: usize = 0; i < unwrap!(v)->list.size(); ++i {
                     if i > 0 {
                         val += ", "
                     }
 
-                    val += "\x22" + self.expand(v->list[i], t) + "\x22"
+                    val += "\x22" + self.expand(unwrap!(v)->list[i], t) + "\x22"
                 }
 
                 val += "]"
             } else {
-                val = "\x22" + self.expand(v->text, t) + "\x22"
+                val = "\x22" + self.expand(unwrap!(v)->text, t) + "\x22"
             }
 
             var k = key->copy()

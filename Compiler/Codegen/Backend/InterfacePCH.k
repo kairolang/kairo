@@ -200,8 +200,8 @@ pub class InterfacePCH {
     /// - `mounts`: what the build's VFS holds (CodegenRun::mount), the
     ///   header PCH among it.
     pub fn build(self,
-                 be:     unsafe *ClangBackend,
-                 header: unsafe *CodegenPCH,
+                 be:     *ClangBackend,
+                 header: *CodegenPCH?,
                  mounts: *CodegenMounts,
                  psym:   *PreprocessorSymbolTable,
                  insts:  unsafe *InstantiationRegistry) {
@@ -301,7 +301,7 @@ pub class InterfacePCH {
 
     priv fn _parse(self,
                    ci:     unsafe *clang::CompilerInstance,
-                   be:     unsafe *ClangBackend,
+                   be:     *ClangBackend,
                    mounts: *CodegenMounts,
                    a:      unsafe *ClangDiagAdapter,
                    input:  clang::FrontendInputFile) -> bool {

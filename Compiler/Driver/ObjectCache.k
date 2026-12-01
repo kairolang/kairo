@@ -198,7 +198,7 @@ pub class ObjectCache {
     /// F for this backend and options, under `cache_dir`; false
     /// (nothing is cached) without a cache dir or a ready backend, or for
     /// an object format other than ELF, Mach-O and COFF.
-    pub fn setup(self, be: unsafe *ClangBackend, const cache_dir: string) -> bool {
+    pub fn setup(self, be: *ClangBackend?, const cache_dir: string) -> bool {
         self.on = false
         if cache_dir.is_empty() || be == &null || !be->ready() {
             return false
@@ -899,7 +899,7 @@ pub class ObjectCache {
     ///          object only through the headers they find (hashed by
     ///          content) or through debug info. With -g they stay, since the
     ///          object records them.
-    priv fn _fingerprint(self, be: unsafe *ClangBackend, args: *[string]) -> string {
+    priv fn _fingerprint(self, be: *ClangBackend, args: *[string]) -> string {
         var ver = string(
             unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
         )

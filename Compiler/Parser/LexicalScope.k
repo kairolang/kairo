@@ -90,8 +90,8 @@ pub class LocalBinding {
 /// a scope is usually transient, living only as long as `Sema` is traversing its
 /// corresponding AST block.
 pub class LexicalScope {
-    pub var kind:   ScopeKind            ///< determines lookup and shadowing rules.
-    pub var parent: unsafe *LexicalScope ///< enclosing scope, or null for global/module scope.
+    pub var kind:   ScopeKind      ///< determines lookup and shadowing rules.
+    pub var parent: *LexicalScope? ///< enclosing scope, or null for global/module scope.
     /// StringMap: lookups take the name's bytes as a StringRef, and every
     /// entry is its own allocation, so the *LocalBinding lookup_local hands
     /// out survives a later bind into the same scope.
@@ -104,7 +104,7 @@ pub class LexicalScope {
     /// - `kind`: the classification of this scope (Block, Function, etc).
     /// - `parent`: pointer to the outer scope.
     /// - `dc`: the nearest owning declaration context.
-    fn LexicalScope(self, kind: ScopeKind, parent: unsafe *LexicalScope, dc: *DeclContext?) {
+    fn LexicalScope(self, kind: ScopeKind, parent: *LexicalScope?, dc: *DeclContext?) {
         self.kind   = kind
         self.parent = parent
         self.dc     = dc
@@ -137,13 +137,13 @@ pub class LexicalScope {
     ///
     /// ### Returns
     /// pointer to the local binding record, or null if not found.
-    fn lookup_local(self, const name: string) -> unsafe *LocalBinding {
+    fn lookup_local(self, const name: string) -> *LocalBinding? {
         var it = self.bindings.find(kairo::sref(name))
         if it == self.bindings.end() {
             return &null
         }
 
-        return unsafe &it->second
+        return &it->second
     }
 }
 
@@ -167,7 +167,7 @@ pub class LexicalScope {
 /// symbols (like classes or functions) are typically resolved via a
 /// separate hoisted scope or by querying a `DeclContext` directly.
 pub class ScopeStack {
-    priv var _top: unsafe *LexicalScope
+    priv var _top: *LexicalScope?
     pub var  ctx:  *ASTContext
 
     fn ScopeStack(self) {
@@ -190,15 +190,15 @@ pub class ScopeStack {
     ///
     /// ### Returns
     /// a pointer to the newly allocated and activated scope.
-    fn push(self, kind: ScopeKind, dc: *DeclContext?) -> unsafe *LexicalScope {
+    fn push(self, kind: ScopeKind, dc: *DeclContext?) -> *LexicalScope {
         var unsafe *s = self.ctx->alloc_init_cleanup<LexicalScope>(
             kind,
             self._top,
             dc,
         )
 
-        self._top = s
-        return s
+        self._top = unsafe (s as *LexicalScope)
+        return unsafe (s as *LexicalScope)
     }
 
     /// deactivates the current scope and restores its parent as the top.
@@ -209,10 +209,10 @@ pub class ScopeStack {
             }
         }
 
-        self._top = self._top->parent
+        self._top = unwrap!(self._top)->parent
     }
 
-    fn top(self) -> unsafe *LexicalScope {
+    fn top(self) -> *LexicalScope? {
         return self._top
     }
 
@@ -229,7 +229,7 @@ pub class ScopeStack {
             }
         }
 
-        self._top->bind(name, decl, range)
+        unwrap!(self._top)->bind(name, decl, range)
     }
 
     /// searches the scope hierarchy from top to bottom for a name.
@@ -242,10 +242,10 @@ pub class ScopeStack {
     ///
     /// ### Returns
     /// the local binding record, or null if the name is not in scope.
-    fn lookup(self, const name: string) -> unsafe *LocalBinding {
-        var unsafe *s = self._top
+    fn lookup(self, const name: string) -> *LocalBinding? {
+        var *s? = self._top
         while s != &null {
-            var unsafe *b = s->lookup_local(name)
+            var *b? = s->lookup_local(name)
             if b != &null {
                 return b
             }

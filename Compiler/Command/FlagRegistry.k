@@ -363,7 +363,7 @@ priv fn _amt_mode_choices() -> [string] {
     return c
 }
 
-pub fn register_kairo_flags(cmd: unsafe *Command) {
+pub fn register_kairo_flags(cmd: *Command) {
     //  IDENTITY
 
     cmd->define<FlagKind::Bool>(

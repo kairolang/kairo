@@ -1912,7 +1912,7 @@ pub class EffectTable {
             }
 
             if e.ce != &null {
-                e.ce->panic_eff.from_vec(unsafe &empty, sc->ctx)
+                e.ce->panic_eff.from_vec(const &empty, sc->ctx)
                 e.ce->panic_state = Declarations::PanicSetState::Final
             }
         }
@@ -1988,7 +1988,7 @@ pub class EffectTable {
                         Declarations::PanicSetState::Final,
                     )
                 } else {
-                    unwrap!(e.ce)->panic_eff.from_vec(unsafe &cur, e.sc->ctx)
+                    unwrap!(e.ce)->panic_eff.from_vec(const &cur, e.sc->ctx)
                 }
             }
         }

@@ -212,7 +212,7 @@ pub class ParsedUnit {
 
 /// Defined at the bottom of this file; OwnedUnit's teardown calls it, and a
 /// class body cannot forward-reference a free function.
-pub fn release_all(ci: unsafe *CompilerInstance, from: TUStage) -> usize
+pub fn release_all(ci: *CompilerInstance, from: TUStage) -> usize
 
 /// a ParsedUnit that owns the CompilerInstance behind it.
 ///
@@ -226,7 +226,7 @@ pub fn release_all(ci: unsafe *CompilerInstance, from: TUStage) -> usize
 /// of scope.
 pub class OwnedUnit {
     pub var  unit: ParsedUnit
-    priv var _ci:  unsafe *CompilerInstance = &null
+    priv var _ci:  *CompilerInstance? = null
 
     fn OwnedUnit(self) = default
 
@@ -254,7 +254,7 @@ pub class OwnedUnit {
     /// Exists because the entry points below are free functions and
     /// cannot touch `_ci` directly. Passing a CI that something else
     /// also owns is a double-free.
-    fn adopt(self, ci: unsafe *CompilerInstance) {
+    fn adopt(self, ci: *CompilerInstance) {
         if self._ci == ci {
             return
         }
@@ -264,7 +264,7 @@ pub class OwnedUnit {
     }
 
     /// Borrowed. Valid until this OwnedUnit dies.
-    fn ci(self) -> unsafe *CompilerInstance {
+    fn ci(self) -> *CompilerInstance? {
         return self._ci
     }
 
@@ -297,7 +297,7 @@ pub class OwnedUnit {
         release_all(self._ci, TUStage::Lexing)
         self._ci->diag()->clear_retained()
         if self._ci != &null {
-            @destroy unsafe (self._ci as *CompilerInstance)
+            @destroy self._ci
         }
 
         self._ci = &null
@@ -308,7 +308,7 @@ pub class OwnedUnit {
 ///
 /// Idempotent for an already-loaded path   SourceManager returns the
 /// existing fid. `u32(-1)` on failure.
-pub fn load(ci: unsafe *CompilerInstance, const path: Path) -> u32 {
+pub fn load(ci: *CompilerInstance?, const path: Path) -> u32 {
     if ci == &null {
         return u32::MAX
     }
@@ -321,7 +321,7 @@ pub fn load(ci: unsafe *CompilerInstance, const path: Path) -> u32 {
 /// The stage gates already exist   FrontendOptions::stops_at_parse()
 /// and friends, checked by FrontendAction::run(). This just selects
 /// the action kind that produces the gate the caller asked for.
-pub fn _apply_stop_at(ci: unsafe *CompilerInstance, stop_at: TUStage) -> FrontendActionKind {
+pub fn _apply_stop_at(ci: *CompilerInstance, stop_at: TUStage) -> FrontendActionKind {
     var *fe = &ci->invocation()->frontend
     var old = fe->action
 
@@ -353,19 +353,15 @@ pub fn _apply_stop_at(ci: unsafe *CompilerInstance, stop_at: TUStage) -> Fronten
 /// caller asks, as it is to `kairo`: the builtin files, the lang
 /// items and the library-only rules are found by that path, and a
 /// pathless builtin file is checked as user code.
-pub fn entry_module_path(ci:         unsafe *CompilerInstance,
-                         const path: Path,
-                         as_module:  bool) -> ModulePath {
-    if as_module || ci->imp()->in_library(path) {
+pub fn entry_module_path(ci: *CompilerInstance, const path: Path, as_module: bool) -> ModulePath {
+    if as_module || unwrap!(ci->imp())->in_library(path) {
         return ci->input_module_path(path.full_path())
     }
 
     return ModulePath()
 }
 
-pub fn parse_file(ci:         unsafe *CompilerInstance,
-                  const path: Path,
-                  opts:       ParseOptions) -> ParsedUnit {
+pub fn parse_file(ci: *CompilerInstance?, const path: Path, opts: ParseOptions) -> ParsedUnit {
     if ci == &null {
         return ParsedUnit::failure(u32::MAX, TUStage::Failed)
     }
@@ -398,12 +394,12 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
     // Swap the engine's consumers for a collector so nothing prints. Restored
     // unconditionally   a tool that leaves the driver's consumers detached
     // would silence the rest of the process.
-    var unsafe *collector = unsafe (@create ToolDiagConsumer(ci->sm()) as unsafe *ToolDiagConsumer)
+    var *collector = @create ToolDiagConsumer(ci->sm())
     finally {
-        @destroy unsafe (collector as *ToolDiagConsumer)
+        @destroy collector
     }
 
-    var saved: [unsafe *DiagConsumer]
+    var saved: [*DiagConsumer]
     if opts.capture_diags {
         saved = ci->diag()->take_consumers()
         ci->diag()->add_consumer(collector)
@@ -417,16 +413,16 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
 
     var mp = entry_module_path(ci, path, opts.as_module)
 
-    var unsafe *action = unsafe (@create FrontendAction(
+    var *action = @create FrontendAction(
         path.copy(),
         mp,
         &*ci->global_scope(),
-        unsafe (ci->imp() as *ImportResolver),
+        unwrap!(ci->imp()),
         ci,
-    ) as unsafe *FrontendAction)
+    )
 
     finally {
-        @destroy unsafe (action as *FrontendAction)
+        @destroy action
     }
 
     action->run()
@@ -468,7 +464,7 @@ pub fn parse_file(ci:         unsafe *CompilerInstance,
 /// from load()   so this resolves back to the path and defers. The
 /// SourceManager hands back the same fid for an already-loaded file,
 /// so nothing is re-read.
-pub fn parse_fid(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> ParsedUnit {
+pub fn parse_fid(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUnit {
     if ci == &null {
         return ParsedUnit::failure(fid, TUStage::Failed)
     }
@@ -516,7 +512,7 @@ pub fn release(ci: *CompilerInstance?, const unit: ParsedUnit, from: TUStage) ->
 /// attach_raw() on the pointer, so the SourceManager holds a VIEW.
 /// `code` must outlive the returned unit   until release(), or until
 /// the CompilerInstance dies.
-pub fn parse_string(ci:          unsafe *CompilerInstance,
+pub fn parse_string(ci:          *CompilerInstance?,
                     const code:  string,
                     const vname: string,
                     opts:        ParseOptions) -> ParsedUnit {
@@ -561,10 +557,10 @@ pub fn parse_string(ci:          unsafe *CompilerInstance,
 /// - `stop_at`: last stage to run. Parsing for syntax tools, Sema if you
 ///   need types resolved.
 pub fn parse_once(const path: Path, inv: *CompilerInvocation, stop_at: TUStage) -> OwnedUnit {
-    var unsafe *ci = unsafe (@create CompilerInstance(inv) as unsafe *CompilerInstance)
+    var *ci = @create CompilerInstance(inv)
 
     if !ci->args_ok() {
-        @destroy unsafe (ci as *CompilerInstance)
+        @destroy ci
         return OwnedUnit::failure(TUStage::Failed)
     }
 
@@ -599,7 +595,7 @@ pub fn parse_once(const path: Path,
                   stop_at:    TUStage) -> OwnedUnit {
     var *diag                  = @create DiagEngine()
     var no_sm: *SourceManager? = null
-    var unsafe *sink = unsafe (@create ToolDiagConsumer(no_sm) as unsafe *ToolDiagConsumer) // no SM yet; flag errors carry no loc
+    var *sink                  = @create ToolDiagConsumer(no_sm) // no SM yet; flag errors carry no loc
     diag->add_consumer(sink)
 
     var inv      = CompilerInvocation::from_args(argc, argv, diag)
@@ -607,7 +603,7 @@ pub fn parse_once(const path: Path,
 
     diag->remove_consumer(sink)
     diag->clear_retained()
-    @destroy unsafe (sink as *ToolDiagConsumer)
+    @destroy sink
     @destroy diag
 
     if !inv.ok {
@@ -664,7 +660,7 @@ pub fn parse_once(const path: Path) -> OwnedUnit {
 ///
 /// ### Returns
 /// a ParsedUnit for `fid` alone; `fids` holds just this fid.
-pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> ParsedUnit {
+pub fn reparse(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUnit {
     if ci == &null {
         return ParsedUnit::failure(fid, TUStage::Failed)
     }
@@ -693,12 +689,12 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
     var err0 = ci->diag()->error_count()
     var wrn0 = ci->diag()->warn_count()
 
-    var unsafe *collector = unsafe (@create ToolDiagConsumer(ci->sm()) as unsafe *ToolDiagConsumer)
+    var *collector = @create ToolDiagConsumer(ci->sm())
     finally {
-        @destroy unsafe (collector as *ToolDiagConsumer)
+        @destroy collector
     }
 
-    var saved: [unsafe *DiagConsumer]
+    var saved: [*DiagConsumer]
     if opts.capture_diags {
         saved = ci->diag()->take_consumers()
         ci->diag()->add_consumer(collector)
@@ -730,7 +726,7 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
 
     // 3: this file's own preprocess. No graph walk.
     u.stage = TUStage::Preprocessing
-    if !ci->pp()->preprocess_one(fid, mod_path) {
+    if !unwrap!(ci->pp())->preprocess_one(fid, mod_path) {
         u.stage    = TUStage::Failed
         u.errors   = ci->diag()->error_count() - err0
         u.warnings = ci->diag()->warn_count() - wrn0
@@ -798,7 +794,7 @@ pub fn reparse(ci: unsafe *CompilerInstance, fid: u32, opts: ParseOptions) -> Pa
 ///
 /// ### Returns
 /// the number of fids released.
-pub fn release_all(ci: unsafe *CompilerInstance, from: TUStage) -> usize {
+pub fn release_all(ci: *CompilerInstance?, from: TUStage) -> usize {
     if ci == &null {
         return 0
     }

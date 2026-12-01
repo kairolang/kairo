@@ -4484,20 +4484,20 @@ pub fn Test(bench: bool = false) -> i32 {
 
             // check ImmBigInt has correct structure
             const min_limbs: usize = (3)
-            if imm->big->limbs.size() < min_limbs {
-                return f"expected at least 3 limbs, got {imm->big->limbs.size()}"
+            if unwrap!(imm->big)->limbs.size() < min_limbs {
+                return f"expected at least 3 limbs, got {unwrap!(imm->big)->limbs.size()}"
             }
 
-            if imm->big->limbs[0] != zero_u64 {
-                return f"expected limb[0] = 0, got 0x{to_hex_string(((imm->big->limbs[0]) as usize))}"
+            if unwrap!(imm->big)->limbs[0] != zero_u64 {
+                return f"expected limb[0] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[0]) as usize))}"
             }
 
-            if imm->big->limbs[1] != zero_u64 {
-                return f"expected limb[1] = 0, got 0x{to_hex_string(((imm->big->limbs[1]) as usize))}"
+            if unwrap!(imm->big)->limbs[1] != zero_u64 {
+                return f"expected limb[1] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[1]) as usize))}"
             }
 
-            if imm->big->limbs[2] != one_u64 {
-                return f"expected limb[2] = 1, got 0x{to_hex_string(((imm->big->limbs[2]) as usize))}"
+            if unwrap!(imm->big)->limbs[2] != one_u64 {
+                return f"expected limb[2] = 1, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[2]) as usize))}"
             }
 
             const min_bits: u16 = (129)

@@ -142,7 +142,7 @@ pub class DepScanner {
     /// followed through its recorded edges, never rescanned: a walked file's
     /// rescan resolved its imports to itself: a self-edge, which no wave
     /// clears, so nothing that imports it was ever walked.
-    priv var _known: unsafe *DepGraph = &null
+    priv var _known: *DepGraph? = null
 
     fn DepScanner(self,
                   sm:               *SourceManager,
@@ -157,7 +157,7 @@ pub class DepScanner {
         self._max_depth = max_import_depth
     }
 
-    fn set_known(self, known: unsafe *DepGraph) {
+    fn set_known(self, known: *DepGraph) {
         self._known = known
     }
 
@@ -207,7 +207,7 @@ pub class DepScanner {
     /// `fid`'s module path in the known graph; empty for a fid it holds only
     /// as the target of an edge (an import past the depth limit is no node).
     priv fn _known_mod_path(self, fid: u32) -> ModulePath {
-        var hit = self._known->mod_paths.get(fid)
+        var hit = unwrap!(self._known)->mod_paths.get(fid)
         if hit != null {
             return (*hit).copy()
         }

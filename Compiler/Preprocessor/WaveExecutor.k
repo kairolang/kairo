@@ -90,7 +90,7 @@ pub class WaveExecutor {
                             }
 
                             var _cap = DiagCapture(
-                                unsafe (sink as unsafe *DiagEngineVBase),
+                                sink,
                             )
 
                             (*task_fn)(fid, mod_path)

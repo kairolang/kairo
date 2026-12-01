@@ -28,8 +28,8 @@ import std
 
 pub class SearchRoot {
     pub var base_path: Path
-    pub var ext_cfg:   unsafe *FileExtensions
-    pub var root:      unsafe *DirEntry
+    pub var ext_cfg:   *FileExtensions
+    pub var root:      *DirEntry?
     pub var priority:  u32
 
     /// The root's MODULE name: the leading SEGMENTS every module under it
@@ -71,7 +71,7 @@ pub class SearchRoot {
     fn SearchRoot(self,
                   const path:     Path,
                   priority:       u32,
-                  ext_cfg:        unsafe *FileExtensions,
+                  ext_cfg:        *FileExtensions,
                   const name:     [string] = Vector<string>(),
                   const spelling: [string] = Vector<string>()) {
         self.base_path = path.copy()
@@ -82,7 +82,7 @@ pub class SearchRoot {
                         else => copy_strings(name)
 
         self.ext_cfg = ext_cfg
-        self.root    = unsafe (@create DirEntry(path.filename(), true) as unsafe *DirEntry)
+        self.root    = @create DirEntry(path.filename(), true)
         self.root->set_fs_path(path)
         self.root->ext_cfg = ext_cfg
     }
@@ -103,7 +103,7 @@ pub class SearchRoot {
 
     fn op finally (self) {
         if self.root != &null {
-            @destroy unsafe (self.root as *DirEntry)
+            @destroy self.root
         }
     }
 }

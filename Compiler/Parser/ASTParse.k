@@ -516,7 +516,7 @@ pub class ASTParse
             }
 
             var annot: Self::PendingAnnotations
-            self.consume_leading_annotations(unsafe &annot, true, true)
+            self.consume_leading_annotations(&annot, true, true)
             if self.is_eof() {
                 break
             }
@@ -525,7 +525,7 @@ pub class ASTParse
             // attribute of what follows it: taken here, before the routing
             // below could stamp it on the next declaration.
             if self._global_alloc_ahead() {
-                self._parse_global_allocator(program, unsafe &annot)
+                self._parse_global_allocator(program, &annot)
                 while self._is_terminator_tok(self._current) {
                     self.advance_raw()
                 }
@@ -581,10 +581,10 @@ pub class ASTParse
             self._top_item_failed = false
             var ok = if self._routes_to_decl(k) => (self._parse_top_decl(
                          program,
-                         unsafe &annot,
+                         &annot,
                          k,
                      ))
-                     else => self._parse_top_stmt(program, unsafe &annot)
+                     else => self._parse_top_stmt(program, &annot)
 
             // An item that failed with no error said about it (a null from
             // the production, or a recovery node) dropped the rest of the
@@ -909,7 +909,7 @@ pub class ASTParse
     /// false to stop the top-level loop (fatal or unroutable).
     priv fn _parse_top_decl(self,
                             program: unsafe *Program,
-                            annot:   unsafe *Self::PendingAnnotations,
+                            annot:   *Self::PendingAnnotations,
                             k:       TokenKind) -> bool {
         var at   = self.c_idx
         var errs = self.diag->error_count()
@@ -950,7 +950,7 @@ pub class ASTParse
     /// false to stop the top-level loop (null).
     priv fn _parse_top_stmt(self,
                             program: unsafe *Program,
-                            annot:   unsafe *Self::PendingAnnotations) -> bool {
+                            annot:   *Self::PendingAnnotations) -> bool {
         var *s? = self.parse_stmt()
         if s == &null {
             return false
@@ -981,7 +981,7 @@ pub class ASTParse
     /// S048E: annotations/attributes cannot apply to a visibility group.
     /// one note per additional annotation so each gets its own caret
     /// instead of one fused multi-line span.
-    priv fn _diag_annot_on_vis_group(self, annot: unsafe *Self::PendingAnnotations) {
+    priv fn _diag_annot_on_vis_group(self, annot: *Self::PendingAnnotations) {
         if annot->entries.is_empty() {
             return
         }
@@ -1765,7 +1765,7 @@ pub class ASTParse
             }
 
             var annot: Self::PendingAnnotations
-            self.consume_leading_annotations(unsafe &annot) // consumed, discarded
+            self.consume_leading_annotations(&annot) // consumed, discarded
             if self.is_eof() {
                 break
             }
@@ -3062,7 +3062,7 @@ pub class ASTParse
     /// nothing there has a declaration to apply to.
     priv fn _parse_global_allocator(self,
                                     program: unsafe *Program,
-                                    annot:   unsafe *Self::PendingAnnotations) {
+                                    annot:   *Self::PendingAnnotations) {
         var at = self._current->range
         self.advance() // `@`
         self.advance() // `set_global_allocator`
@@ -3179,7 +3179,7 @@ pub class ASTParse
         // interface, so two modules that each name one cannot collide.
         var vis: Self::PendingAnnotations
         vis.set_visibility(VisibilityKind::Private, whole)
-        self.apply_annotations_to_decl(d, unsafe &vis)
+        self.apply_annotations_to_decl(d, &vis)
 
         self.tu->add_decl(d)
         program->add_item(TopLevelItem::from_decl(d))
@@ -3191,7 +3191,7 @@ pub class ASTParse
     /// took (not at file scope, or after another attribute's
     /// target): it applies to nothing there, and dropping it would
     /// leave the program on System without a word.
-    priv fn _reject_global_alloc_attr(self, annot: unsafe *Self::PendingAnnotations) {
+    priv fn _reject_global_alloc_attr(self, annot: *Self::PendingAnnotations) {
         if self.mode != Self::ParseMode::Full {
             return
         }
@@ -3260,7 +3260,7 @@ pub class ASTParse
     /// - `file_scope`: the top-level loop: `@set_global_allocator(` stops
     ///   the buffer there, for _parse_global_allocator to take.
     pub fn consume_leading_annotations(self,
-                                       out:        unsafe *Self::PendingAnnotations,
+                                       out:        *Self::PendingAnnotations,
                                        stmt_pos:   bool = false,
                                        file_scope: bool = false) {
         out->clear()
@@ -3414,7 +3414,7 @@ pub class ASTParse
     }
 
     /// removes the comment entries gathered so far, keeping attributes.
-    priv fn _drop_comment_entries(self, out: unsafe *Self::PendingAnnotations) {
+    priv fn _drop_comment_entries(self, out: *Self::PendingAnnotations) {
         out->entries.retain(
             fn (e: *const AnnotationEntry) -> bool {
                 return e->kind == AnnotationKind::Attribute
@@ -3442,7 +3442,7 @@ pub class ASTParse
     /// such comments to whichever declaration was parsed next. A
     /// comment that shares its line with the previous code token is
     /// that token's trailing comment (_attach_trailing), never ours.
-    priv fn _collect_leading_comments(self, out: unsafe *Self::PendingAnnotations) {
+    priv fn _collect_leading_comments(self, out: *Self::PendingAnnotations) {
         if self._current == &null || self.c_idx == 0 {
             return
         }
@@ -3563,7 +3563,7 @@ pub class ASTParse
     /// warnings still buffered. Only valid warning codes; a bad one is
     /// AttributeCheck's error. The lexer and preprocessor report to
     /// the engine directly, so their warnings are not covered.
-    priv fn _quiet_parse_warnings(self, decl: *Decl, annot: unsafe *Self::PendingAnnotations) {
+    priv fn _quiet_parse_warnings(self, decl: *Decl, annot: *Self::PendingAnnotations) {
         var no_warn_id = self.ctx->hoisted->intern(LangAttrs::no_warn())
         for var i: usize = 0; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
@@ -3609,7 +3609,7 @@ pub class ASTParse
     }
 
     /// transfers annotations and visibility to a declaration.
-    pub fn apply_annotations_to_decl(self, decl: *Decl, annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_decl(self, decl: *Decl, annot: *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }
@@ -3861,7 +3861,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to an expression node.
-    pub fn apply_annotations_to_node(self, node: *Expr, annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Expr, annot: *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }
@@ -3874,9 +3874,7 @@ pub class ASTParse
     }
 
     /// reports a diagnostic error if a visibility modifier is applied to a non-declaration.
-    priv fn _diag_vis_on_non_decl(self,
-                                  annot:      unsafe *Self::PendingAnnotations,
-                                  const what: string) {
+    priv fn _diag_vis_on_non_decl(self, annot: *Self::PendingAnnotations, const what: string) {
         if annot->visibility == VisibilityKind::None {
             return
         }
@@ -3889,7 +3887,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to a statement node.
-    pub fn apply_annotations_to_node(self, node: *Stmt, annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Stmt, annot: *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }
@@ -3951,7 +3949,7 @@ pub class ASTParse
     }
 
     /// transfers annotations to a type node.
-    pub fn apply_annotations_to_node(self, node: *Type, annot: unsafe *Self::PendingAnnotations) {
+    pub fn apply_annotations_to_node(self, node: *Type, annot: *Self::PendingAnnotations) {
         if annot->empty() {
             return
         }
@@ -4219,7 +4217,7 @@ pub class ASTParse
     //  Scope primitives
 
     /// pushes a new lexical scope and associates it with `dc`.
-    fn enter_scope(self, kind: ScopeKind, dc: *DeclContext?) -> unsafe *LexicalScope {
+    fn enter_scope(self, kind: ScopeKind, dc: *DeclContext?) -> *LexicalScope {
         return self.scope.push(kind, dc)
     }
 
@@ -4234,7 +4232,7 @@ pub class ASTParse
     ///
     /// **Note:** slower than direct hoisted scope access; intended for non-parser consumers.
     fn lookup(self, const name: string) -> ParentRef {
-        var unsafe *local = self.scope.lookup(name)
+        var *local? = self.scope.lookup(name)
         if local != &null {
             return ParentRef::from_decl(local->decl)
         }

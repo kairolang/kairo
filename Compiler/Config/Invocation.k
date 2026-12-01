@@ -232,9 +232,9 @@ pub class CompilerInvocation {
             return inv
         }
 
-        var unsafe *cmd = unsafe (@create Command(argc, argv, unwrap!(diag)) as unsafe *Command)
+        var *cmd = @create Command(argc, argv, unwrap!(diag))
         finally {
-            @destroy unsafe (cmd as *Command)
+            @destroy cmd
         }
 
         register_kairo_flags(cmd)

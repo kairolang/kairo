@@ -201,7 +201,7 @@ pub class GlobalDisambigTable {
             sm,
             tcm,
             diag,
-            unsafe &*resolver,
+            &*resolver,
             ci,
         )
 

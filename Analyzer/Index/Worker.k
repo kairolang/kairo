@@ -697,9 +697,9 @@ fn syntax_answer(const file:   string,
                  real:         *const [string],
                  texts:        *const [string],
                  @inout words: [string]) -> string {
-    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
+    var *ci = @create CompilerInstance(words.copy())
     finally {
-        @destroy unsafe (ci as *CompilerInstance)
+        @destroy ci
     }
 
     var *collector = @create DiagCollector(ci->sm())
@@ -714,7 +714,7 @@ fn syntax_answer(const file:   string,
 
     ci->initialize(Path::cwd())
     var saved = ci->diag()->take_consumers()
-    ci->diag()->add_consumer(unsafe (collector as unsafe *DiagConsumer))
+    ci->diag()->add_consumer(collector)
     // No limit on errors, set here because the syntax server builds its
     // own command line: a file parsed alone reports every import it cannot
     // resolve (not kept: not about the text), and under the default limit
@@ -736,7 +736,7 @@ fn syntax_answer(const file:   string,
 
     // kfmt's single-file path: preprocess this file alone, parse it, and
     // hand the parser's buffered diagnostics to the engine.
-    if ci->pp()->preprocess_one(fid, ModulePath()) {
+    if unwrap!(ci->pp())->preprocess_one(fid, ModulePath()) {
         var *ctx? = ci->global_scope()->get_context(fid)
         if ctx != &null {
             ci->parse_one(fid)
@@ -983,9 +983,9 @@ pub fn worker_main(const args: [string]) -> i32 {
         }
     }
 
-    var unsafe *ci = unsafe (@create CompilerInstance(words.copy()) as unsafe *CompilerInstance)
+    var *ci = @create CompilerInstance(words.copy())
     finally {
-        @destroy unsafe (ci as *CompilerInstance)
+        @destroy ci
     }
 
     var *collector = @create DiagCollector(ci->sm())
@@ -1043,7 +1043,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     ci->initialize(Path::cwd())
 
     var saved = ci->diag()->take_consumers()
-    ci->diag()->add_consumer(unsafe (collector as unsafe *DiagConsumer))
+    ci->diag()->add_consumer(collector)
 
     var t_run = worker_us()
     var opts  = ParseOptions{}
@@ -1090,7 +1090,7 @@ pub fn worker_main(const args: [string]) -> i32 {
         // by the emitter's own rule.
         w.field(
             SK_HEADER,
-            header_path_of(ci->imp()->input_module_path(Path(inputs[0]))),
+            header_path_of(unwrap!(ci->imp())->input_module_path(Path(inputs[0]))),
         )
 
         w.field_int(SK_ERRORS, collector->errors as i64)
@@ -1128,7 +1128,7 @@ pub fn worker_main(const args: [string]) -> i32 {
 
     // The module.k files read for a library's name: inputs of the result
     // that no file of the graph is.
-    for *f in ci->imp()->pin_files() {
+    for *f in unwrap!(ci->imp())->pin_files() {
         var held = false
         for var k: usize = 0; k < unit.fids.size(); ++k {
             held = held || (ci->sm()->get_filename(unit.fids[k]) == *f)

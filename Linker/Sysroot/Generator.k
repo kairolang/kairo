@@ -911,18 +911,18 @@ pub class SysGen {
             )
         }
 
-        var prov = ProviderSet::make(p.target.provider, self.input)
+        var *prov? = ProviderSet::make(p.target.provider, self.input)
         if prov == &null {
             return out.refuse(f"no provider {p.target.provider}", "")
         }
 
         finally {
             if prov != &null {
-                @destroy unsafe (prov as *SysrootProvider)
+                @destroy unwrap!(prov)
             }
         }
 
-        if !prov->supports(&p.target, &p.recipe, &out) {
+        if !unwrap!(prov)->supports(&p.target, &p.recipe, &out) {
             p.row("supports", "no")
             // What the target is still worth showing: the probe of an arch
             // no provider ports yet is where its properties get checked.
@@ -939,7 +939,7 @@ pub class SysGen {
         }
 
         p.row("supports", "yes")
-        p.extra = prov->key_extra(&p.target)
+        p.extra = unwrap!(prov)->key_extra(&p.target)
 
         var tools: [string]
         tools.push("kcc")
@@ -1096,10 +1096,10 @@ pub class SysGen {
                         c:          *SysCache,
                         const dest: string,
                         @inout out: SysOutcome) -> bool {
-        var prov = ProviderSet::make(p->target.provider, self.input)
+        var *prov? = ProviderSet::make(p->target.provider, self.input)
         finally {
             if prov != &null {
-                @destroy unsafe (prov as *SysrootProvider)
+                @destroy unwrap!(prov)
             }
         }
 
@@ -1147,9 +1147,9 @@ pub class SysGen {
 
             var ok = false
             if name == "libc-headers" {
-                ok = prov->headers(&ctx, dst, &out)
+                ok = unwrap!(prov)->headers(&ctx, dst, &out)
             } else if name == "libc-libs" {
-                ok = prov->libs(&ctx, dst, &out)
+                ok = unwrap!(prov)->libs(&ctx, dst, &out)
             } else if name == "builtins" {
                 ok = SysGen::_stage_builtins(&ctx, &out)
             } else if name == "runtimes" {
