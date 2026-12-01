@@ -386,7 +386,7 @@ pub class CodegenBackend derives TokenFiller {
         }
 
         if self._print != 0 {
-            // Each bit of _print selects one dump: bit 0 print-cg, bit 1 print-ir.
+            // Each bit of _print selects one dump: bit 0 print-ir, bit 1 print-cg.
             if (self._print & 1) != 0 {
                 TokenStreamPrinter::print(sink, self._path)
             }

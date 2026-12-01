@@ -265,16 +265,9 @@ pub class TokenStreamPrinter {
 
             var koff: u32 = sink->kairo_offset(i)
             var klen: u32 = (t->getLength())
-            if sink->is_divergent(i) {
-                for var p: usize = 0; p < sink->pending_count(); ++p {
-                    var *pt = sink->get_pending(p)
-                    if pt->tok_index != i {
-                        continue
-                    }
-
-                    klen = pt->kro_len
-                    break
-                }
+            var at        = sink->pending_slot(i)
+            if at != usize::MAX {
+                klen = sink->get_pending(at)->kro_len
             }
 
             var kf            = sink->kairo_fid(i)

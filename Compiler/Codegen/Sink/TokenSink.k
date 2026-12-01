@@ -136,6 +136,15 @@ pub class TokenSink derives EmitSink {
 
     priv var _tokens:  ArenaList<clang::Token>
     priv var _pending: ArenaList<PendingArenaTok>
+    /// tok_index -> first _pending slot naming it, covers _pending[0, _slot_upto).
+    /// Filled lazily by pending_slot, so only a printer pays for it. Extending
+    /// keeps it exact: _pending is append-only (never cleared, never popped) and
+    /// no entry's tok_index changes after its push. NOT in tok_index order
+    /// (_to_arena appends an entry for an earlier token), so no binary search.
+    /// Slots go in ascending, try_emplace keeps the first: a token two entries
+    /// name answers with the earlier one, as the old linear scan did.
+    priv var _slot_of:   llvm::DenseMap<u64, u64>
+    priv var _slot_upto: usize                    = 0
 
     priv var _arena_text: string
     priv var _dedup:      llvm::StringMap<u32> ///< probed with the spelling's own bytes: a hit allocates nothing.
@@ -1453,30 +1462,43 @@ pub class TokenSink derives EmitSink {
         return unsafe (self._pending.get(i) as *PendingArenaTok)
     }
 
-    fn is_divergent(self, tok_index: usize) -> bool {
-        for var i: usize = 0; i < self._pending.size(); ++i {
-            if self._pending.get(i)->tok_index == tok_index {
-                return true
-            }
+    /// The first _pending slot naming token `tok_index`, or usize::MAX.
+    /// Amortised O(1): each entry is indexed once (see _slot_of); a per-token
+    /// scan of _pending made the printers O(tokens x pending) per unit.
+    fn pending_slot(self, tok_index: usize) -> usize {
+        while self._slot_upto < self._pending.size() {
+            var at = self._slot_upto
+            self._slot_of.try_emplace(
+                self._pending.get(at)->tok_index as u64,
+                at as u64,
+            )
+
+            self._slot_upto = at + 1
         }
 
-        return false
+        var it = self._slot_of.find(tok_index as u64)
+        if it == self._slot_of.end() {
+            return usize::MAX
+        }
+
+        return it->second as usize
+    }
+
+    fn is_divergent(self, tok_index: usize) -> bool {
+        return self.pending_slot(tok_index) != usize::MAX
     }
 
     fn divergent_spelling(self, tok_index: usize) -> string {
-        for var i: usize = 0; i < self._pending.size(); ++i {
-            var unsafe *p = self._pending.get(i)
-            if p->tok_index != tok_index {
-                continue
-            }
-
-            return string(
-                unsafe (((self._arena_text.data() as unsafe *const u8) + (p->arena_off as usize)) as *const u8),
-                p->arena_len as usize,
-            )
+        var at = self.pending_slot(tok_index)
+        if at == usize::MAX {
+            return ""
         }
 
-        return ""
+        var unsafe *p = self._pending.get(at)
+        return string(
+            unsafe (((self._arena_text.data() as unsafe *const u8) + (p->arena_off as usize)) as *const u8),
+            p->arena_len as usize,
+        )
     }
 
     /// Kairo byte offset of token `i` in whichever fid it blames, or
