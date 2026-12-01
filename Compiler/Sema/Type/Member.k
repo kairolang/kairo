@@ -344,6 +344,7 @@ pub class <T: type> MemberTyping {
         var cur_type:     unsafe *Type      = &null // the type named, while cur_kind is Type
         var saw_optional                    = false
         var last_variant: *EnumVariantDecl? = null // the chain ends naming this variant
+        var fn_head:      unsafe *Type      = &null // the type a function step is named through
 
         if n->base == &null {
             cur_kind = ChainKind::Module
@@ -891,6 +892,7 @@ pub class <T: type> MemberTyping {
                     // member is spelled `H::get`, the template with no
                     // arguments. A call has CallExpr::qualifier too.
                     st->through = self._instance_through(st, cur_kind, cur_type)
+                    fn_head     = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
                     cands->clear()
                     cands->push(d)
                     cur_kind = ChainKind::Callable
@@ -1037,7 +1039,14 @@ pub class <T: type> MemberTyping {
                     var *f? = dyn_cast<FunctionDecl>((*cands)[0])
                     if f != &null && !f->is_method() && f->generic_params.size() == 0 {
                         n->value_category = Expr::ValueCategory::RValue
-                        return self.dyn()->fn_pointer_type(f)
+                        // `A::make` with `A impl I`: the requirement's `Self` is A,
+                        // as it is for the call `A::make()`.
+                        var sd = Deduction(self.dyn()->sc, &null)
+                        return sd.through_receiver(
+                            f,
+                            fn_head,
+                            self.dyn()->fn_pointer_type(f),
+                        )
                     }
 
                     // `ns::pick<i32>`: one instance, as the bare name.

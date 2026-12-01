@@ -2456,6 +2456,17 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
+            // `x?.cb(args)`, `cb` a function-pointer field: the chain's `T?`
+            // is the null `?.` adds, so the call runs on the field's own
+            // type and the result is the safe call's. A field that is itself
+            // nullable keeps its null, and calling it is the nullness error.
+            if ce->has_optional_chaining() && ce->steps.size() > 0 {
+                var unsafe *own = ce->steps.get(ce->steps.size() - 1)->resolved_type
+                if own != &null && self.dyn()->tu.nullable_inner(own) == &null {
+                    return self._safe_call_result(n, self._call_through(n, own))
+                }
+            }
+
             return self._call_through(n, callee->type_)
         }
 

@@ -594,7 +594,13 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var then: *Expr = path_
         if call != &null {
-            path_->type_          = c->type_
+            // A method callee has no type; a function-pointer field's is
+            // the field's own, the one the call was typed through.
+            path_->type_ = c->type_
+            if c->type_ != &null {
+                path_->type_ = acc[acc.size() - 1].resolved_type
+            }
+
             path_->value_category = c->value_category
             path_->expr_flags     = c->expr_flags
             call->callee          = path_
