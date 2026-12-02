@@ -13,8 +13,9 @@ The archive is an ALLOWLIST of build/<triple>/release, not a copy of it (that tr
 clang, lld and the dev tools, which dev builds want on disk; kairo and kcc run clang and
 lld in-process, and a user never needs the binaries):
 
-  bin/      kairo kcc kld kfmt ksys kals llvm-symbolizer llvm-ar + alias links llvm-ranlib llvm-lib
-  lib/      clang/<ver> (resource dir), builtin, std, rt        (copies, never symlinks)
+  bin/      kairo kcc kld kfmt ksys kals llvm-symbolizer llvm-ar + alias links llvm-ranlib llvm-lib,
+            kairo-lldb kairo-gdb (Python launchers; .cmd shims on Windows)
+  lib/      clang/<ver> (resource dir), builtin, std, rt, debugger (copies, never symlinks)
   sysroot/  the host's own prebuilt roots (HOST_ROOTS below), and a manifest.json naming
             just those; every other target is built by ksys on first use, from:
   share/kairo/sysroot/  the ksys input tree (Scripts/ship_sysroot_inputs.py writes it to
@@ -82,7 +83,9 @@ SHIP_BIN = {
     "llvm-symbolizer": [],
     "llvm-ar": ["llvm-ranlib", "llvm-lib"],
 }
-SHIP_LIB = ["builtin", "std", "rt"]          # plus clang/<ver>
+SHIP_LIB = ["builtin", "std", "rt", "debugger"]  # plus clang/<ver>
+# bin/: scripts, shipped as the staged tree has them (stage_tree.py writes them), never stripped.
+SHIP_BIN_SCRIPTS = ["kairo-lldb", "kairo-gdb"]
 # Families that are never redistributable, whatever a root's own toml says.
 BANNED_FAMILIES = {"darwin", "windows-msvc", "msvc"}
 BANNED_PATH_PARTS = ("apple-macosx", "windows-msvc", "/msvc/", ".tbd", "MacOSX")
@@ -202,6 +205,17 @@ def stage_bin(triple: str, dst: Path, allow_missing: set[str]) -> None:
                 shutil.copy2(src, dst / "bin" / (a + exe))
             else:
                 os.symlink(tool, dst / "bin" / a)
+
+
+def stage_bin_scripts(triple: str, dst: Path) -> None:
+    """The debugger launchers, plus their .cmd shims on Windows."""
+    src = tree_of(triple) / "bin"
+    for name in SHIP_BIN_SCRIPTS:
+        names = [name, name + ".cmd"] if "windows" in triple else [name]
+        for n in names:
+            if not (src / n).is_file():
+                die(f"{src / n} is missing (rebuild, or run Scripts/stage_tree.py on the tree)")
+            link_or_copy(str((src / n).resolve()), str(dst / "bin" / n))
 
 
 def stage_lib(triple: str, dst: Path) -> None:
@@ -666,6 +680,7 @@ def stage_dir(triple: str, ver: str, sysroots: str, work: Path, allow_missing: s
     shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
     stage_bin(triple, dst, allow_missing)
+    stage_bin_scripts(triple, dst)
     stage_lib(triple, dst)
     stage_templates(triple, dst)
     stage_scripts(dst)

@@ -9,8 +9,7 @@
       "program": "${workspaceFolder}/build/x86_64-linux-gnu/debug/bin/kairo",
       "args": ["test.k", "--print-ast"],
       "initCommands": [
-        "command script import ${workspaceFolder}/Scripts/cppvsdbg.py",
-        "settings set frame-format \"frame #${frame.index}: ${frame.pc}{ ${module.file.basename}`${script.frame:cppvsdbg.demangle_frame}}\\n\""
+        "command script import ${workspaceFolder}/Extras/Debugger/kairo_lldb.py"
       ]
     },
     {
@@ -29,8 +28,8 @@
           "ignoreFailures": true
         },
         {
-          "description": "Load GDB Kairo Script",
-          "text": "source ${workspaceFolder}/Scripts/gdb_kairo.py",
+          "description": "Load the Kairo pretty-printers",
+          "text": "source ${workspaceFolder}/Extras/Debugger/kairo_gdb.py",
           "ignoreFailures": false
         }
       ],

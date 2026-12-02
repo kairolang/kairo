@@ -115,7 +115,6 @@ import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
-import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::NullnessFlow::{
@@ -2417,11 +2416,11 @@ pub class <T: type> ControlTyping {
     }
 
     /// `@create T(v)` where `v` is already a T: `v` itself is built in the
-    /// block, a temporary in place and anything else copied, so a T that
-    /// declares no constructor taking a T (an enum, a class whose transfer
-    /// constructor is implicit) is still copied to the heap this way. A
-    /// place of a type that moves on pass is left to the construction,
-    /// which then needs a declared transfer constructor, as `T(v)` does.
+    /// block, a temporary in place and a place as `var x: T = v` takes it
+    /// (MoveCheck::traverse_cxx_new_expr: a COPY place copied, a MOVE local
+    /// or param moved), so a T that declares no constructor taking a T (an
+    /// enum, a class whose transfer constructor is implicit) still reaches
+    /// the heap this way. Going through `T(v)` instead is SC038E for those.
     /// Null for any other construction.
     priv fn _lone_created_value(self, n: *Expressions::CxxNewExpr) -> *Expr? {
         var call_or: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
@@ -2464,10 +2463,6 @@ pub class <T: type> ControlTyping {
 
         var have: *Type? = canon_unqual(self.dyn()->tu.as_value(at))
         if have != want {
-            return &null
-        }
-
-        if arg->is_lvalue() && moves_on_pass(self.dyn()->sc, at) {
             return &null
         }
 

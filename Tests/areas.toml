@@ -1742,9 +1742,9 @@ spec = ["Compiler/Spec/Codegen.md"]
 [[area]]
 id = "cg.options"
 title = "Code generation options"
-summary = "Command-line control of code generation: optimisation levels, PIC, sections, inlining, hardening, RTTI, exceptions, LTO, floating point contraction and fast math, sanitizers, and debug information with the debugger scripts that read it."
+summary = "Command-line control of code generation: optimisation levels, PIC, sections, inlining, hardening, RTTI, exceptions, LTO, floating point contraction and fast math, sanitizers, and debug information."
 pick_when = "Pick when a test drives a code generation flag (cli/codegen, fp_semantics, sanitizers, -g and DWARF flags) and checks its effect; pick cg.target-cpu for CPU selection."
-sources = ["Compiler/Config/CodeGen.k", "Compiler/Driver/CompilerLink.k", "Scripts/gdb_kairo.py", "Scripts/lldb_kairo.py", "Scripts/cppvsdbg.py", "Scripts/kairo_demangle.py"]
+sources = ["Compiler/Config/CodeGen.k", "Compiler/Driver/CompilerLink.k"]
 tests = ["cli/codegen/**", "codegen/opt_level.k", "cli/driver/default_opt_flags.k", "cli/driver/pass_pipeline_noop.k", "codegen/fp_semantics/**", "cli/codegen/fp_*", "cli/codegen/fast_math.k", "codegen/sanitizers/**", "cli/codegen/debug_*", "cli/codegen/dwarf_*", "cli/codegen/embed_source.k", "cli/codegen/g0.k", "cli/driver/debug_macros_macho.k"]
 codes = []
 neighbours = ["cg.backend", "opt.pipeline", "lib.num", "drv.link"]
@@ -2217,6 +2217,19 @@ neighbours = []
 breadth = "narrow"
 docs = []
 spec = ["Compiler/Spec/ArchiveFormat.md"]
+
+[[area]]
+id = "tools.debugger"
+title = "Debugger formatters and launchers"
+summary = "kairo-lldb and kairo-gdb: finding the system debugger, loading the formatters, Kairo display of nullables, containers, strings, tuples, ADT enums and scalars, hidden backend members, and stepping past the builtin library."
+pick_when = "Pick when a test runs lldb or gdb on a Kairo program."
+sources = ["Extras/Debugger/**"]
+tests = ["debugger/**"]
+codes = []
+neighbours = ["cg.options"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Portability.md"]
 
 [[area]]
 id = "tools.kbld-kpkg"

@@ -3432,6 +3432,37 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return out
     }
 
+    /// `@create T(v)` with `v` already a T builds `v` in the block
+    /// (ControlTyping::_lone_created_value): the object is initialized from
+    /// `v` as a `var` is, so a MOVE local or param is moved in and a const
+    /// or pointer-reached MOVE place is refused. A construction (`T(args)`,
+    /// an initializer) is never a place and is checked as itself.
+    fn traverse_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
+        if n == &null {
+            return n
+        }
+
+        var *out = RecursiveASTVisitor<MoveCheck>::traverse_cxx_new_expr(
+            self,
+            n,
+        )
+
+        if n->is_array() || n->init == &null || n->type_ == &null {
+            return out
+        }
+
+        var *x? = self._tu.strip_parens(n->init)
+        if x != &null && x->value_category == Expr::ValueCategory::LValue {
+            self._transfer(
+                n->init,
+                "into the created object",
+                self._tu.pointee(n->type_),
+            )
+        }
+
+        return out
+    }
+
     fn traverse_anon_initializer_expr(self,
                                       n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
         if n == &null {

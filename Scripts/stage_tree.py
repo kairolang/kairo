@@ -12,6 +12,8 @@
 #                 rt            Lib/rt, the runtime sources
 #   <tree>/share/kairo/templates/ Extras/Templates, the projects `kairo --init`
 #                 copies (Driver/CompilerInit.k finds them beside bin/)
+#   <tree>/lib/debugger/  Extras/Debugger, the lldb and gdb formatters, and
+#   <tree>/bin/kairo-lldb, kairo-gdb  its launcher, which loads them
 #
 # The compiler derives --resource-dir, --builtins-dir and --std-dir from
 # <exe>/../lib when they are not given (CompilerInstance::_discover_roots),
@@ -122,6 +124,10 @@ else:
 LLVM_BUILD = Path(os.environ["KAIRO_LLVM_BUILD"]) if os.environ.get("KAIRO_LLVM_BUILD") else BUILD_DIR / "llvm"
 LIB_SRC    = Path(getenv("KBLD_LIB_SRC", str(ROOT / "Lib")))   # build.py --src sets it
 TEMPLATES_SRC = Path(getenv("KBLD_TEMPLATES_SRC", str(ROOT / "Extras" / "Templates")))  # and this
+# lldb and gdb formatters (lib/debugger/) and their launcher (bin/kairo-lldb, bin/kairo-gdb)
+DEBUGGER_SRC = Path(getenv("KBLD_DEBUGGER_SRC", str(ROOT / "Extras" / "Debugger")))  # and this
+DEBUGGER_LAUNCHER = "kairo_debugger.py"
+DEBUGGER_LAUNCHER_NAMES = ["kairo-lldb", "kairo-gdb"]
 # The staged copy is always there after stage_tools(); it reads ELF, Mach-O
 # and PE alike, so the gates need no host binutils.
 OBJDUMP    = BUILD_DIR / "llvm" / "bin" / ("llvm-objdump" + HOST_EXE)
@@ -250,6 +256,8 @@ def mirror(src: Path, dst: Path, rel: str = "", link: bool = False) -> int:
     for entry in sorted(src.iterdir()):
         if only is not None and entry.name not in only:
             continue
+        if entry.name == "__pycache__":  # a source directory the debugger imported from
+            continue
         want.add(entry.name)
         out = dst / entry.name
         # A directory reached through a symlink (a submodule linked into a
@@ -308,6 +316,47 @@ def stage_tools(bin_dir: Path, ver: str, link: bool = False) -> list[str]:
     return staged
 
 
+def stage_source_dir(tree: Path, src: Path, rel: str, link: bool) -> None:
+    """The source directory src at tree/rel: a relative symlink when link, else a copy."""
+    if not src.is_dir():
+        die(f"{src} is missing")
+    dst = tree / rel
+    if link:
+        target = os.path.relpath(src, dst.parent)
+        if not dst.is_symlink() and dst.exists():
+            remove(dst)
+        symlink(target, dst)
+        log(f"{tree.name}: {rel} -> {target}")
+    else:
+        n = mirror(src, dst)
+        log(f"{tree.name}: {rel} ({n} updated)")
+
+
+def stage_debugger_launchers(tree: Path, link: bool) -> None:
+    """bin/kairo-lldb and bin/kairo-gdb: the one launcher under both names (it picks
+    the debugger by the name it runs as), plus .cmd shims where Windows needs them
+    to run a Python script."""
+    src = DEBUGGER_SRC / DEBUGGER_LAUNCHER
+    for name in DEBUGGER_LAUNCHER_NAMES:
+        dst = tree / "bin" / name
+        if link and TREE_OS != "Windows":
+            symlink(os.path.relpath(src, dst.parent), dst)
+        elif copy_file(src, dst):
+            os.chmod(dst, os.stat(dst).st_mode | 0o755)
+        if TREE_OS == "Windows":
+            write_if_changed(tree / "bin" / (name + ".cmd"),
+                             f'@python "%~dp0{name}" %*\r\n@exit /b %ERRORLEVEL%\r\n')
+    log(f"{tree.name}: bin/ {', '.join(DEBUGGER_LAUNCHER_NAMES)}")
+
+
+def write_if_changed(path: Path, text: str) -> None:
+    if path.is_file() and not path.is_symlink() and path.read_text() == text:
+        return
+    if path.exists() or path.is_symlink():
+        path.unlink()
+    path.write_text(text, newline="")
+
+
 def stage_tree(tree: Path, link_lib: bool) -> None:
     if not (tree / "bin").is_dir():
         log(f"skip {tree}: no bin/ (not built)")
@@ -341,20 +390,11 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
             n = mirror(src, dst, name)
             log(f"{tree.name}: lib/{name} ({n} updated)")
 
-    # The --init templates: linked like Lib/ in a debug tree, so an edit to a
-    # template is what the next --init copies.
-    if not TEMPLATES_SRC.is_dir():
-        die(f"{TEMPLATES_SRC} is missing")
-    tdst = tree / "share" / "kairo" / "templates"
-    if link_lib:
-        rel = os.path.relpath(TEMPLATES_SRC, tdst.parent)
-        if not tdst.is_symlink() and tdst.exists():
-            remove(tdst)
-        symlink(rel, tdst)
-        log(f"{tree.name}: share/kairo/templates -> {rel}")
-    else:
-        n = mirror(TEMPLATES_SRC, tdst)
-        log(f"{tree.name}: share/kairo/templates ({n} updated)")
+    # The --init templates and the debugger formatters: linked like Lib/ in a
+    # debug tree, so an edit is what the next --init or debugger session sees.
+    stage_source_dir(tree, TEMPLATES_SRC, "share/kairo/templates", link_lib)
+    stage_source_dir(tree, DEBUGGER_SRC, "lib/debugger", link_lib)
+    stage_debugger_launchers(tree, link_lib)
 
     tools = stage_tools(tree / "bin", rd.name, link_llvm(tree))
     log(f"{tree.name}: bin/ {', '.join(tools)}")
