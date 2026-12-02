@@ -36,7 +36,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not=dropped_
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not=dropped_
 // CXX: class Holder {
 // CXX: signed int kept
 // CXX: {{signed short|short}} also_kept

@@ -32,7 +32,7 @@ fn main() -> i32 { counter = 1; return 0 }
 
 // --tls-model sets a user `thread` global's attribute too (an executable's
 // would otherwise be local-exec).
-// RUN: { %kairo %s --print-ir --target=x86_64-linux-musl --tls-model=global-dynamic || true; } | %FileCheck %s --check-prefix=ATTR
+// RUN: { %kairo %s --print-ir-no-deps --target=x86_64-linux-musl --tls-model=global-dynamic || true; } | %FileCheck %s --check-prefix=ATTR
 // ATTR: tls_model("global-dynamic")
 
 // RUN: rm -rf %t.d && mkdir -p %t.d

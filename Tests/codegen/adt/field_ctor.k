@@ -84,7 +84,7 @@ fn main() -> i32 {
 
 // The sites: braced for the field constructor, the lambda for the counted
 // payload and inside the generic body; the concrete Opt<i32> braced.
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}field_ctor.k
 // IR:        Opt<T> wrap(T x) noexcept {
 // IR-NEXT:   return{{.*}}::Opt<T>( ::__kairo_vt<0> {

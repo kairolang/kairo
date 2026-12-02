@@ -761,9 +761,11 @@ pub class CodegenJob {
     /// The interface PCH of this TU's flavour (Speller::interface_flavour),
     /// or null: the whole stream, as before it.
     pub var iface: *InterfacePCH? = null
-    /// The TU's Preamble plan and its context, run on the pool before the
-    /// interface PCH's stream (InterfacePCH::plan_all), which runs it first;
-    /// the TU's fill() reuses it. Owned; null when no PCH is built.
+    /// The TU's Preamble plan and its context: made once, on the pool
+    /// (make_plan), before the instance homes are assigned, since
+    /// assign_homes reads every plan; then put under them where it is next
+    /// used (home_plan). The key's fill, the interface PCH's stream and
+    /// every fill of the TU run this one plan. Owned.
     pub var pcg:     *CodegenContext? = null
     pub var plan:    *EmitPlan?       = null
     pub var kinds:   [EmitKind]
@@ -801,6 +803,8 @@ pub class CodegenJob {
     /// the object is reused (ObjectCache::fetch). The driver stores them
     /// with the object, and the run that reuses it reports them again.
     pub var agree_found: [AgreeFinding]
+    /// `plan` is under the homes assign_homes chose (home_plan).
+    pub var plan_homed: bool = false
     /// The fan-out's printed text and this TU's place in it
     /// (CodegenBackend::set_printed_streams). Null when nothing prints.
     pub var streams: *PrintedStreams? = null
@@ -856,6 +860,7 @@ pub class CodegenJob {
         cg.set_header_sets(self.sets.copy())
         cg.set_codegen_pch(r->merged)
         cg.set_interface_pch(self.iface)
+        self.home_plan()
         cg.set_plan(self.plan)
         cg.set_clang(be->codegen_vfs(&r->mounts), a, locmap)
         time_bill_since("TUSetup", t_setup)
@@ -909,7 +914,8 @@ pub class CodegenJob {
 
     /// the incremental cache's hash of this TU's stream: the fill
     /// CodegenBackend::fill runs, the whole stream (no interface PCH
-    /// pruning, no record), into a HashSink instead of clang.
+    /// pruning, no record), into a HashSink instead of clang, from the
+    /// TU's one plan (make_plan), leased as a fill leases it.
     ///
     /// Any thread, as the fan-out's fills are: it reads what Sema
     /// finished and prepare_shared filled, and writes only its own
@@ -919,27 +925,31 @@ pub class CodegenJob {
     /// (diag_mark).
     pub fn hash_stream(self, r: *CodegenRun, with_locs: bool) {
         self.diag_mark = self.ctx->diag_sink.size()
-        var hs   = HashSink(self.ctx->sm, self.ctx->tcm, with_locs)
-        var cg   = CodegenContext(self.ctx, &hs, r->psym, r->instances)
-        var plan = EmitPlan(&cg, PlanMode::Preamble)
-        plan.require_shared()
-        plan.run()
-        cg.advance_phase(CodegenPhase::Planned)
-        var ir = EmitIR(&cg)
-        var ie = InterfaceEmitter(&cg, &plan)
+        var hs = HashSink(self.ctx->sm, self.ctx->tcm, with_locs)
+        self.make_plan(r)
+        var *plan = unwrap!(self.plan)
+        var lease = PlanLease(plan, &hs, self.ctx)
+        var *cg   = plan->cg()
+        var ir    = EmitIR(cg)
+        var ie    = InterfaceEmitter(cg, plan)
         ie.ir = &ir
         ie.run()
-        ir.emit_tu(&plan)
+        ir.emit_tu(plan)
         ie.emit_home_instantiations()
-        cg.advance_phase(CodegenPhase::Emitted)
         self.stream       = hs.digest()
         self.stream_files = hs.files()
     }
 
-    /// The Preamble plan of this TU, on its own context with no sink yet.
-    /// Any thread: plans read what Sema finished and prepare_shared filled,
-    /// as the fan-out's do.
+    /// The Preamble plan of this TU, on its own context with no sink yet,
+    /// made once: a TU that has one gets it under the assigned homes
+    /// (home_plan) and nothing else. Any thread: plans read what Sema
+    /// finished and prepare_shared filled, as the fan-out's do.
     pub fn make_plan(self, r: *CodegenRun) {
+        if self.plan != &null {
+            self.home_plan()
+            return
+        }
+
         self.pcg = @create CodegenContext(
             self.ctx,
             &null,
@@ -951,6 +961,18 @@ pub class CodegenJob {
         self.plan->require_shared()
         self.plan->run()
         self.pcg->advance_phase(CodegenPhase::Planned)
+    }
+
+    /// `plan` under the homes assign_homes chose (EmitPlan::rehome), once.
+    /// The TU's own task calls it before the plan fills; the driver only
+    /// assigns the homes.
+    pub fn home_plan(self) {
+        if self.plan == &null || self.plan_homed {
+            return
+        }
+
+        self.plan->rehome()
+        self.plan_homed = true
     }
 
     /// Every kind in one stream each, `ok` and `written` set from them.

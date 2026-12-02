@@ -103,7 +103,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // Only `probe`'s local takes union storage.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void copy_class() noexcept {
 // CXX-NOT: __kairo_ul
 // CXX-LABEL: void probe() noexcept {

@@ -144,7 +144,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=TC --allow-empty
 // TC-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir -o %t.ir.exe 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o %t.ir.exe 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: cs.__kairo_op_set(0).bump()
 // IR-DAG: cs.__kairo_op_get(1).get()
 // IR-DAG: ps.__kairo_op_get(0)->bump()

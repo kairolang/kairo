@@ -66,7 +66,7 @@ fn main() -> i32 {
 // Each item is declared ahead of tier 1 and defined before the first
 // record that needs it; Pt's constructor and `area` after Pt, LATE before
 // FROM_FN, which reads it only through `through`.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}use.k
 // IR:      consteval decltype(sizeof(0)) twice(decltype(sizeof(0)) x) noexcept;
 // IR:      inline constexpr decltype(sizeof(0)) const LATE = 5;

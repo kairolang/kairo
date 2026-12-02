@@ -47,6 +47,6 @@ fn main() -> i32 {
 // OUT-NEXT: say: hi
 // OUT-NEXT: on the spot: 4
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: ::__kairo_fn<signed int(signed int, signed int)> add = static_cast< ::__kairo_fn<signed int(signed int, signed int)>>((+[](signed int a, signed int b) noexcept->signed int {
 // CXX-NOT: {{[^a-zA-Z_]}}own(

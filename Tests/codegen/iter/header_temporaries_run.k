@@ -318,7 +318,7 @@ fn main() -> i32 {
 // Each temporary is a local of the loop's own block, declared ahead of the
 // generator in evaluation order; a header that is a plain name declares
 // nothing more.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: signed int receiver() noexcept {
 // CXX:       Tok __kairo_ord[[R:[0-9]+]] ={{ ?}}::header_temporaries_run::make(10);
 // CXX:       __kairo_ord[[R]].count( ::__kairo_each<signed int> {

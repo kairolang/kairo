@@ -54,7 +54,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // Every instance's size is predicted, not refused: a refused one has no
 // static_assert, and the program would compile without checking anything.
-// RUN: { %kairo -I %S/../inputs %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo -I %S/../inputs %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: static_assert(sizeof({{ ?}}::{{.*}}::EP< ::{{.*}}::PS1>) == {{[0-9]+}});
 // IR-DAG: static_assert(sizeof({{ ?}}::{{.*}}::EP< ::{{.*}}::PS2>) == {{[0-9]+}});
 // IR-DAG: static_assert(sizeof({{ ?}}::{{.*}}::EP< ::{{.*}}::PS3>) == {{[0-9]+}});

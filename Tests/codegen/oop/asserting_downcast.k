@@ -62,7 +62,7 @@ fn main() -> i32 {
 // DIAG: asserting_downcast.k:36:14: warning [SC253W]: 'a as *const Dog' crashes the program when the object is not a 'Dog'
 // DIAG-NOT: error [
 //
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:     dynamic_cast< ::asserting_downcast::Dog *>(
 // CXX:     ::builtin::errors::crash::unwrap_failed(
 // CXX-NOT: static_cast< ::asserting_downcast::Dog *>(

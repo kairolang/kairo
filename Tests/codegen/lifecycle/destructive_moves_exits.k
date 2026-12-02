@@ -164,7 +164,7 @@ fn main() -> i32 {
 
 // Moved before every exit the checker sees: elided. An `@unwind` function
 // can be left where it does not see, so its local keeps the flag.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: panic_after(signed int x) noexcept {
 // CXX: ::__kairo_ul< ::{{.*}}::Res> __k_s_a {
 // CXX-NOT: cleanup

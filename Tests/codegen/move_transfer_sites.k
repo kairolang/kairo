@@ -66,7 +66,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}move_transfer_sites.k
 // IR:      first({{ ?}}::move_transfer_sites::Pair p) noexcept {
 // IR-NEXT: return static_cast<{{ ?}}::move_transfer_sites::Str &&>(p.a);

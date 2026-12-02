@@ -14,9 +14,9 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: signed int relay(signed int x) noexcept {
-// RUN: { %kairo %s -funwind --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=FUNWIND
+// RUN: { %kairo %s -funwind --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=FUNWIND
 // FUNWIND: signed int relay(signed int x) {
 
 // REQUIRES: clang

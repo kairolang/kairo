@@ -36,7 +36,7 @@ fn main() -> i32 {
 // REQUIRES: sysroot-i686-windows-gnu
 // RUN: rm -rf %t.d
 // RUN: %kairo %s --target i686-windows-gnu -c -o %t.o --cache-dir %t.d
-// RUN: { %kairo %s --target i686-windows-gnu --print-ir -c -o /dev/null --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --target i686-windows-gnu --print-ir-no-deps -c -o /dev/null --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
 // CHECK-LABEL: rec() noexcept {
 // CHECK-NEXT: return 16;
 // CHECK-LABEL: dbl() noexcept {

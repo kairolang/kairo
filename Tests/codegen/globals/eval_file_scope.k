@@ -26,7 +26,7 @@ fn main() -> i32 { return f() }
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF-LABEL: CODEGEN C++: {{.*}}eval_file_scope.k
 // DEF: {{^ *}}extern signed int const N;
 // DEF: {{^ *}}extern signed int const M;

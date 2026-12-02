@@ -2467,9 +2467,48 @@ pub fn register_kairo_flags(cmd: *Command) {
         "print-ir",
         "",
         "print-ir",
-        "dump the generated C++ source for every TU, incl. builtin/std",
+        "print the backend form of every unit, library units included",
         false,
     )
+    cmd->mark_hidden("print-ir")
+
+    // The --print-ir family below: hidden; --print-ir prints every unit.
+    // no-deps and imports-only emit only the units they print and link
+    // nothing; include / exclude filter what prints from a full build.
+    cmd->define<FlagKind::Bool>(
+        "print-ir-no-deps",
+        "",
+        "print-ir-no-deps",
+        "--print-ir for the command line's own files only: the other units are checked but not emitted, and nothing links",
+        false,
+    )
+
+    cmd->mark_hidden("print-ir-no-deps")
+    cmd->define<FlagKind::Bool>(
+        "print-ir-imports-only",
+        "",
+        "print-ir-imports-only",
+        "--print-ir-no-deps plus the units the command line's files import directly",
+        false,
+    )
+
+    cmd->mark_hidden("print-ir-imports-only")
+    cmd->define<FlagKind::StringList>(
+        "print-ir-include",
+        "",
+        "print-ir-include",
+        "--print-ir for the units whose path matches GLOB (* within a directory, ** across, ? one character; builtin/... and std/... for the library, else relative to the working directory) (repeatable)",
+    )
+
+    cmd->mark_hidden("print-ir-include")
+    cmd->define<FlagKind::StringList>(
+        "print-ir-exclude",
+        "",
+        "print-ir-exclude",
+        "--print-ir, leaving out the units whose path matches GLOB (as --print-ir-include) (repeatable)",
+    )
+
+    cmd->mark_hidden("print-ir-exclude")
 
     cmd->define<FlagKind::Bool>(
         "print-bcir",

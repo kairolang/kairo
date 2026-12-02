@@ -59,7 +59,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/qualified_generic.k
 // CXX: template<> struct Container_witness<{{ ?}}::{{.*}}::Flag, bool> {
 // CXX-NOT: template<> struct Container_witness<{{ ?}}::{{.*}}::Box

@@ -252,6 +252,13 @@ extend EmitPlan {
             self.entries.push(t2[i])
         }
 
+        self._order_instances()
+    }
+
+    /// Tier 3: the plan's instances, appended to `entries`. On its own
+    /// because it is the one part of the order the instance homes decide
+    /// (EmitPlan::rehome writes it again once they are assigned).
+    priv fn _order_instances(self) {
         // Tier 3: instantiations. Home = the entry's home_fid; in header mode
         // only instances homed inside this file's own root are listed, as
         // `extern`, because the header ships with that root's objects.
@@ -380,15 +387,26 @@ extend EmitPlan {
     }
 
     fn _same_root(self, a: u32, b: u32) -> bool {
+        return self._root_key(a) == self._root_key(b)
+    }
+
+    /// What _same_root compares: the search root `fid`'s directory is in, as
+    /// a number (0 for none), or the fid itself where there is no resolver
+    /// to ask. Not cheap (the resolver walks its roots under its lock), so a
+    /// caller that asks about one file many times keeps the answer.
+    fn _root_key(self, fid: u32) -> usize {
         var *sm   = self._cg->ctx->sm
         var *res? = self._cg->ctx->resolver
         if sm == &null || res == &null {
-            return a == b
+            return fid as usize
         }
 
-        return res->root_for_dir(sm->get_file_dir(a)) == res->root_for_dir(
-            sm->get_file_dir(b),
-        )
+        var *root? = res->root_for_dir(sm->get_file_dir(fid))
+        if root == &null {
+            return 0
+        }
+
+        return unwrap!(root) as usize
     }
 
     fn _same_ns_vec(self, const a: [string], const b: [string]) -> bool {
@@ -425,33 +443,50 @@ extend EmitPlan {
         return e
     }
 
-    /// (file rank, offset) ascending. Insertion sort: tens of entries, stable.
+    /// (file rank, offset) ascending, entries that tie keeping their order.
+    /// Each entry's rank is read once and its place in `v` breaks every tie,
+    /// so the order does not depend on the sort that runs: a plan of a large
+    /// program's TU holds thousands of entries.
     priv fn _sort(self, @inout v: [PlanEntry]) {
-        for var i: usize = 1; i < v.size(); ++i {
-            var j = i
-            while j > 0 {
-                var *a   = &(v)[j - 1]
-                var *b   = &(v)[j]
-                var swap = false
-                // By the file's rank (set_file_ranks), not its fid: the
-                // order is then the same in every graph that holds the TU.
-                var ra = self._rank_of(a->fid)
-                var rb = self._rank_of(b->fid)
-                if ra > rb {
-                    swap = true
-                } else if ra == rb && a->off > b->off {
-                    swap = true
+        var n = v.size()
+        if n < 2 {
+            return
+        }
+
+        // By the file's rank (set_file_ranks), not its fid: the order is then
+        // the same in every graph that holds the TU.
+        var rank: [u64]
+        var off:  [usize]
+        var ix:   [usize]
+        for var i: usize = 0; i < n; ++i {
+            rank.push(self._rank_of((v)[i].fid))
+            off.push((v)[i].off)
+            ix.push(i)
+        }
+
+        var *ranks = &rank
+        var *offs  = &off
+        ix.sort_by(
+            fn (a: *const usize, b: *const usize) |ranks, offs| -> Ordering {
+                if (*ranks)[*a] != (*ranks)[*b] {
+                    return (*ranks)[*a] <=> (*ranks)[*b]
                 }
 
-                if !swap {
-                    break
+                if (*offs)[*a] != (*offs)[*b] {
+                    return (*offs)[*a] <=> (*offs)[*b]
                 }
 
-                var tmp = (v)[j - 1]
-                (v)[j - 1] = (v)[j]
-                (v)[j]     = tmp
-                j -= 1
-            }
+                return *a <=> *b
+            },
+        )
+
+        var out: [PlanEntry]
+        for var i: usize = 0; i < n; ++i {
+            out.push((v)[ix[i]])
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            (v)[i] = out[i]
         }
     }
 

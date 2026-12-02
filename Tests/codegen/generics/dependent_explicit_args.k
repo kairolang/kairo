@@ -52,7 +52,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s -fduck-generics --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s -fduck-generics --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s -fduck-generics --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: ::size_of_a<A>()
 // IR-DAG: HasF_witness<A>::template f<B>()
 // IR-DAG: return( ::__kairo_nopanic(), A::template f<B>());

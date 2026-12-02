@@ -110,7 +110,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      template<> struct Build_witness<{{.*}}requirement_clause_names_interface_param_run::Total, signed long> {
 // CXX-NEXT: kairo_rt_is_same<typename{{.*}}Source_witness<J>::Item, signed long>()
 // CXX:      template<> struct Build_witness<{{.*}}Pile<signed long>, signed long> {

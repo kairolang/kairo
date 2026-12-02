@@ -212,10 +212,10 @@ extend EmitPlan {
     /// take one only through a use: an inline or template body that calls
     /// it, which the body walk admits.
     priv fn _collect_own_locals(self) {
-        var hl = HoistedLocals()
-        hl.run(self._cg->tu)
-        for var i: usize = 0; i < hl.found.size(); ++i {
-            self._collect_own_decl(hl.found[i])
+        var walked:  [*Decl]
+        var *hoisted         = HoistedLocals::of(self._cg->tu, &walked)
+        for var i: usize = 0; i < hoisted->size(); ++i {
+            self._collect_own_decl((*hoisted)[i])
         }
     }
 

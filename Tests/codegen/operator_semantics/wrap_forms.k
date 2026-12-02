@@ -35,7 +35,7 @@ fn loop_iv(n: i32) -> i32 {
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}wrap_forms.k
 // CXX: signed int x = static_cast<signed int>(static_cast<unsigned int>(a) + static_cast<unsigned int>(static_cast<signed int>(static_cast<unsigned int>(b) * static_cast<unsigned int>(c))));
 // CXX: unsigned short y = static_cast<unsigned short>(static_cast<unsigned int>(p) * static_cast<unsigned int>(q));

@@ -42,6 +42,7 @@ pub class LinkerOptions {
     pub var save_temps:      bool     = false ///< keep the object dir after linking
     pub var compile_only:    bool     = false ///< -c, -S, or an --emit set that does not link (EmitKinds::links)
     pub var emit_scope:      string   = "graph" ///< --emit-scope: graph | inputs
+    pub var print_scope:     u8       = 0 ///< 1 --print-ir-no-deps, 2 --print-ir-imports-only (prints_subset)
     pub var kairo_lib:       bool     = false ///< --kairo-lib: link the cached builtin/std/runtime
     pub var print_ld_args:   bool     = false ///< print the link line instead of linking
     pub var strip:           bool     = false
@@ -139,8 +140,22 @@ pub class LinkerOptions {
     /// --emit-scope=inputs: objects for the command line's own Kairo files
     /// only. What they import, builtin, std and the runtime come from
     /// separate runs or the toolchain's library (kairo_lib), as with clang -c.
+    /// --print-ir-no-deps and --print-ir-imports-only emit this way too.
     pub fn inputs_only(self) -> bool {
-        return self.emit_scope == "inputs"
+        return self.emit_scope == "inputs" || self.print_scope != 0
+    }
+
+    /// inputs_only, plus each input's direct imports: --print-ir-imports-only.
+    pub fn emits_direct_imports(self) -> bool {
+        return self.print_scope == 2
+    }
+
+    /// The run emits only what it prints (print_scope). Those objects are
+    /// not a program, so it links nothing and -o is not written; codegen
+    /// still sees the link the command line asks for, so a printed unit's
+    /// text equals its text under plain --print-ir.
+    pub fn prints_subset(self) -> bool {
+        return self.print_scope != 0
     }
 
     /// `emit` is the frontend's EmitKinds, so the two cannot read one
@@ -193,6 +208,12 @@ pub class LinkerOptions {
         o.unwindlib = args.get_string("unwindlib")
         o.heaplib   = args.get_string("heaplib")
         o.f_pie     = args.get_feature("pie")
+        if args.get_bool("print-ir-imports-only") {
+            o.print_scope = 2 as u8
+        } else if args.get_bool("print-ir-no-deps") {
+            o.print_scope = 1 as u8
+        }
+
         if args.get_feature("sanitize-address") == 1 {
             o.sanitizers.push("address")
         }

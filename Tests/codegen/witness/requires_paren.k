@@ -52,7 +52,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/requires_paren.k
 // The declarations, then the bodies: the clause closes before the `::`.
 // CXX: template<class T> requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<T>){{ ?}}::builtin::Tuple2<signed int, signed int> tuple_of(

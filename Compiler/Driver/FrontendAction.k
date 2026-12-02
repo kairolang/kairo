@@ -151,6 +151,7 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Sink::TextSink::TextSink
 import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
+import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::FileDiagnostics::FileDiagConsumer
 import Diagnostic::Registry::DiagID
@@ -3369,6 +3370,76 @@ pub class FrontendAction {
         }
     }
 
+    /// The fids an inputs-only run (LinkerOptions::inputs_only) emits for
+    /// this action: its own file, and under --print-ir-imports-only the
+    /// files that file imports as written (not the implicit prelude, not
+    /// ffi headers). Empty for a discovered file, which emits nothing.
+    priv fn _emit_scope_fids(self) -> [u32] {
+        var out: [u32]
+        if self.discovered {
+            return out
+        }
+
+        out.push(self._file_id)
+        if !self._ci->invocation()->linker.emits_direct_imports() {
+            return out
+        }
+
+        var *ctx? = self._global_scope->get_context(self._file_id)
+        if ctx == &null || ctx->tu == &null {
+            return out
+        }
+
+        var *tu = unwrap!(ctx->tu)
+        for var j: usize = 0; j < tu->import_edges.size(); ++j {
+            var unsafe *e = tu->import_edges.get(j)
+            if e == &null || e->target_fid == u32::MAX || e->target_fid == 0 {
+                continue
+            }
+
+            var *d? = e->decl
+            if d != &null && d->is_prelude {
+                continue
+            }
+
+            if !(e->target_fid in out) {
+                out.push(e->target_fid)
+            }
+        }
+
+        return out
+    }
+
+    /// --print-ir prints TU `fid`: FrontendOptions::prints_ir_of on its
+    /// print name, builtin/<path> or std/<path> under the library roots,
+    /// else relative to the working directory, else absolute.
+    priv fn _prints_ir_of(self, fid: u32) -> bool {
+        var *fe = &self._ci->invocation()->frontend
+        if fe->print_ir_include.size() == 0 && fe->print_ir_exclude.size() == 0 {
+            return fe->print_ir
+        }
+
+        var file = Path(self._ci->sm()->get_filename(fid))
+        var abs  = file.full_path()
+        var name = ""
+        var b    = ResourceLayout::builtin_root_of(self._ci->invocation())
+        var st   = ResourceLayout::std_root_of(self._ci->invocation())
+        var rb   = if (b.is_empty()) => ("") else => file.relative_to(Path(b))
+        var rs   = if (st.is_empty()) => ("") else => file.relative_to(Path(st))
+        if !rb.is_empty() {
+            name = "builtin/" + rb
+        } else if !rs.is_empty() {
+            name = "std/" + rs
+        } else {
+            name = file.relative_to(Path::cwd())
+            if name.is_empty() {
+                name = abs.copy()
+            }
+        }
+
+        return fe->prints_ir_of(name, abs)
+    }
+
     priv fn _codegen(self) -> bool {
         var _t = TimeRegion("Codegen")
 
@@ -3455,6 +3526,7 @@ pub class FrontendAction {
         // --emit-scope=inputs: this action's own file only, and nothing for a
         // discovered one (a header to this run). The rest is analysed for it.
         var inputs_only       = self._ci->invocation()->linker.inputs_only()
+        var scope             = self._emit_scope_fids()
         var cand:       [u32]
         for var i: usize = 0; i < n; ++i {
             var f = self._fids[n - 1 - i] // reverse tree order: imports before importers.
@@ -3463,7 +3535,7 @@ pub class FrontendAction {
             }
 
             any_kairo = true
-            if inputs_only && (f != self._file_id || self.discovered) {
+            if inputs_only && !(f in scope) {
                 continue
             }
 
@@ -3705,7 +3777,7 @@ pub class FrontendAction {
                 job->print |= 2
             }
 
-            if fe->print_ir {
+            if fe->print_ir && self._prints_ir_of(fid) {
                 job->print |= 1
             }
 
@@ -3886,8 +3958,9 @@ pub class FrontendAction {
                 )
             }
 
-            // Each TU's plan, side by side, for the instances it admits; the
-            // plans are thrown away (their tier 3 was ordered by the old homes).
+            // Each TU's plan, side by side, for the instances it admits. Kept:
+            // the homes change only a plan's tier 3, which each TU's next
+            // step writes again (CodegenJob::home_plan) before it fills.
             {
                 var _tp = TimeRegion("Plans")
                 var q   = CodegenQueue()
@@ -3911,18 +3984,6 @@ pub class FrontendAction {
             }
 
             EmitPlan::assign_homes(plans, jkeys)
-            for var j: *CodegenJob in jobs {
-                if j->plan != &null {
-                    @destroy unwrap!(j->plan)
-                }
-
-                if j->pcg != &null {
-                    @destroy unwrap!(j->pcg)
-                }
-
-                j->plan = &null
-                j->pcg  = &null
-            }
         }
 
         // Which TUs compile under an interface PCH (Compiler/Spec/Codegen.md#the-interface-pch):
@@ -4263,7 +4324,9 @@ pub class FrontendAction {
             }
 
             // The plans first, side by side: the stream runs each, and so
-            // does each TU's compile (CodegenJob::make_plan).
+            // does each TU's compile. Each TU has its plan already
+            // (GraphFacts); this puts the ones no key fill ran under the
+            // assigned homes (CodegenJob::make_plan).
             {
                 var _tp = TimeRegion("InterfacePlans")
                 var *cr = &crun
@@ -4721,6 +4784,24 @@ pub class FrontendAction {
             unwrap!(self._ci->pp())->get_symbol_table(),
             self._global_scope->instances(),
         )
+
+        // Nearly every TU declares something of its own, which is read off
+        // its declarations; only one that does not needs its whole plan,
+        // to see whether it is an instance's home.
+        var roots = EmitPlan(&cg, PlanMode::Preamble)
+        if roots.own_roots_define() {
+            eval if defined!(DEBUG) {
+                var whole = EmitPlan(&cg, PlanMode::Preamble)
+                whole.run()
+                if whole.is_empty() {
+                    kairo::std::ice_fail(
+                        r"_tu_is_empty: a TU with a declaration of its own planned empty",
+                    )
+                }
+            }
+
+            return false
+        }
 
         var plan = EmitPlan(&cg, PlanMode::Preamble)
         plan.run()

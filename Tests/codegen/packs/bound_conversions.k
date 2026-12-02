@@ -47,7 +47,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // A pack's bound is a fold over its elements, and an element's witness is
 // named by the element's own type (an unexpanded `T` there is ill-formed).
 // CXX: template<class ... T> requires(( {{.*}}Named_c<T> && ...)) inline decltype(sizeof(0)) total(T && ... args) noexcept {

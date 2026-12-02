@@ -77,7 +77,7 @@ fn main() -> i32 {
 
 // The lambda takes the record by value, as `fn(string, bool) -> i32` does,
 // and a const pointer parameter keeps its pointee writable.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}const_param_run.k
 // IR:     +{{ ?}}[{{ ?}}]{{ ?}}({{ ?}}const{{ ?}}::builtin::string::string s{{ ?}},{{ ?}}bool b{{ ?}})
 // IR:     ::builtin::string::string{{ ?}}*{{ ?}}const q

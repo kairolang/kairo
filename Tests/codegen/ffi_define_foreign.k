@@ -21,7 +21,7 @@ fn main() -> i32 {
 // function in a `<module>::calc` namespace with names read through the
 // header's table.
 //
-// RUN: { %kairo %s --print-ir -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-NOT: namespace ffi_define_foreign::calc
 // IR: signed int(Counter::get)() {
 // IR-NEXT: return this->base;

@@ -46,7 +46,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template{{ ?}}<class> inline constexpr bool __kairo_copy_Bag = true;
 // CXX: Bag(const Bag{{ ?}}&) requires({{.*}}__kairo_copy_Bag<Bag>) = default;
 // CXX: template{{ ?}}<> inline constexpr bool __kairo_copy_Bag<{{.*}}Bag<{{.*}}Mv>> = false;

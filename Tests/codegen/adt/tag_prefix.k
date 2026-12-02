@@ -60,7 +60,7 @@ fn main() -> i32 {
 // CXX:       __kairo_Tag __kairo_tag;
 // CXX-NEXT:  union {
 
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}tag_prefix.k
 // IR:       signed int sum(
 // IR:       switch(static_cast<unsigned int>(__kairo_m0_s.__kairo_t.__kairo_tag)) {

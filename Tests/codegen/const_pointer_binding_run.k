@@ -74,7 +74,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: W * const p;
 // CXX: W * const gp
 // CXX: signed int one({{.*}}W * const p)

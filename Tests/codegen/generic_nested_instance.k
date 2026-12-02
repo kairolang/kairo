@@ -83,7 +83,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // Outside L's template the nested types are spelled through the instance.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: signed int read({{ ?}}::generic_nested_instance::L<signed int>::P p) noexcept
 // CXX-NOT: typename{{ ?}}::generic_nested_instance::L<K>::{{(P|Cell|Mid)}} {{[a-z]+}} =
 

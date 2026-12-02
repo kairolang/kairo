@@ -81,7 +81,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: if(__kairo_m0_s == ::match_const_pattern_enum::FAV) {
 // IR: if( ::match_const_pattern_enum::__kairo_ext_Cell::__kairo_op_eq(__kairo_m0_s, ::match_const_pattern_enum::EMPTY)) {
 // IR: if( ::match_const_pattern_enum::__kairo_ext_Shape::__kairo_op_eq(__kairo_m0_s, ::match_const_pattern_enum::UNIT)) {

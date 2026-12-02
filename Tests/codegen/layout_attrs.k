@@ -42,7 +42,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: struct __attribute{{(__)?}}((packed)) P
 // CXX-DAG: struct __attribute{{(__)?}}((aligned(16))) Q
 // CXX-DAG: struct __attribute{{(__)?}}((packed, aligned(4))) PA

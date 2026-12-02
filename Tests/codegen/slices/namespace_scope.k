@@ -33,7 +33,7 @@ fn main() -> i32 {
 
 // Each backing is a namespace-scope array named after its owner, defined
 // before it in the owner's namespace.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: namespace_scope {
 // IR: __kairo_slice_top_{{[0-9]+}}[3] = {
 // IR: ::builtin::containers::slice::Slice<signed int> top =

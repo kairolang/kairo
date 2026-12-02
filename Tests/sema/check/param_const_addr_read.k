@@ -24,7 +24,7 @@ fn main() -> i32 {
 // CHECK: param_const_addr_read.k:6:10: warning [SC224W]: parameter 'v' is never mutated; declare it 'const'
 // CHECK-NEXT: fix-it:{{.*}}
 //
-// RUN: %kairo %s --print-ir -w 2>/dev/null | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps -w 2>/dev/null | %FileCheck %s --check-prefix=IR
 // IR-DAG: reads(const{{.*}}Big & v)
 // IR-DAG: writes({{.*}}Big v)
 //

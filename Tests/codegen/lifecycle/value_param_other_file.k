@@ -36,7 +36,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s

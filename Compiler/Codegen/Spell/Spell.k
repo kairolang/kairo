@@ -41,6 +41,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
@@ -269,6 +270,10 @@ pub class Speller {
     /// so a dump shows `::main::f` for the module the source calls `main`.
     /// Never set while emitting.
     pub var kairo_top: bool = false
+    /// module_segments' answers, by TU: every qualified name asks for its
+    /// TU's, and each answer reads the symbol table under its lock.
+    prot var _segs_of: llvm::DenseMap<u64, u32>
+    prot var _segs:    [[string]]
 
     fn Speller(self) { }
 

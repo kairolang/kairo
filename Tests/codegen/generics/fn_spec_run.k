@@ -34,7 +34,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // The C++ is the explicit specialization, declared after its primary.
-// RUN: %kairo %s --print-ir 2>/dev/null | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps 2>/dev/null | %FileCheck %s --check-prefix=IR
 // IR: template{{ ?}}<class T> signed int two() noexcept;
 // IR: template{{ ?}}<>{{.*}} signed int two<unsigned char>() noexcept;
 

@@ -160,6 +160,11 @@ extend Speller {
             return out
         }
 
+        var known = self._segs_of.find(tu as usize as u64)
+        if known != self._segs_of.end() {
+            return self._segs[known->second as usize].copy()
+        }
+
         var opt_psym? = self._cg->psym
         if opt_psym == null {
             kairo::std::ice_fail(
@@ -189,6 +194,8 @@ extend Speller {
             out.push(Speller::cxx_segment(*p))
         }
 
+        self._segs_of.try_emplace(tu as usize as u64, self._segs.size() as u32)
+        self._segs.push(out.copy())
         return out
     }
 

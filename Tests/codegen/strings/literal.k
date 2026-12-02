@@ -17,7 +17,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: CODEGEN C++: {{.*}}strings/literal.k
 // The literals are emitted as one static record each: codepoint count, then the bytes and a NUL.
 // IR: __kairo_slit_t<19> __kairo_slit_18_{{[0-9a-f]+}} = {

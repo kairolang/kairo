@@ -382,7 +382,7 @@ fn main() -> i32 {
 // OFF-DAG: argument=0
 
 // The value says so where it is made from the name, and nowhere else.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not='divides, ::__kairo_spec' --implicit-check-not='doubled, ::__kairo_spec'
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX --implicit-check-not='divides, ::__kairo_spec' --implicit-check-not='doubled, ::__kairo_spec'
 // CXX-DAG: f_clean = ::__kairo_fn<bool(const signed int *)>( {{.*}}clean, ::__kairo_spec
 // CXX-DAG: ask( ::__kairo_fn<bool(const signed int *)>( {{.*}}clean, ::__kairo_spec
 // CXX-DAG: f_divides = static_cast< ::__kairo_fn<bool(const signed int *)>>( {{.*}}divides);

@@ -55,7 +55,7 @@ fn main() -> i32 {
 //
 //
 //
-// RUN: %kairo %s --print-ir -w 2>/dev/null | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps -w 2>/dev/null | %FileCheck %s --check-prefix=IR
 // IR-DAG: sum({{ ?}}::builtin::containers::vector::Vector<signed int> v)
 // IR-DAG: keys({{ ?}}::builtin::containers::hash_map::HashMap<signed int, signed int> m)
 // IR-DAG: count({{ ?}}::builtin::containers::hash_set::HashSet<signed int> t)

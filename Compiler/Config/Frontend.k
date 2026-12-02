@@ -25,6 +25,7 @@ import Command::FlagRegistry::{
     DEFAULT_TEST_EXIT_CODE,
 }
 import Command::ParsedArgs::ParsedArgs
+import Support::Ascii::glob_match
 
 /// Selects the highest-priority pipeline action.
 ///
@@ -245,12 +246,18 @@ pub class FrontendOptions {
     pub var incr_replay_dump:    string = ""
     pub var print_lowered:       bool   = false ///< --print-lowered: the same dump, after the Lower/ passes have rewritten the tree
     pub var print_cg:            bool   = false
-    pub var print_ir:            bool   = false
+    pub var print_ir:            bool   = false ///< --print-ir or any flag of its family
     pub var print_bcir:          bool   = false
     pub var print_generics:      bool   = false
     pub var dump_type_info:      bool   = false
     pub var print_regalloc:      bool   = false
     pub var print_pass_pipeline: bool   = false
+
+    /// --print-ir-include / --print-ir-exclude globs, against
+    /// FrontendAction's print name of a unit (prints_ir_of)
+    pub var print_ir_include: [string]
+    pub var print_ir_exclude: [string]
+
     // verification passes
     pub var verify_ir:    bool = false
     pub var verify_bcir:  bool = false
@@ -320,6 +327,37 @@ pub class FrontendOptions {
 
     pub fn stops_before_codegen(self) -> bool {
         return self.stops_at_sema()
+    }
+
+    /// --print-ir prints the unit named `name` (a print name: builtin/...,
+    /// std/..., or relative to the working directory) at absolute path
+    /// `abs`: it matches some include, or none is given, and no exclude.
+    /// A glob that starts with `/` is matched against `abs` instead.
+    pub fn prints_ir_of(self, const name: string, const abs: string) -> bool {
+        if !self.print_ir {
+            return false
+        }
+
+        if self.print_ir_include.size() > 0
+            && !FrontendOptions::_any_glob(self.print_ir_include, name, abs) {
+            return false
+        }
+
+        return !FrontendOptions::_any_glob(self.print_ir_exclude, name, abs)
+    }
+
+    priv static fn _any_glob(const globs: [string], const name: string, const abs: string) -> bool {
+        for const *g in globs {
+            if g->size() > 0 && g->data()[0] == ('/' as u8) {
+                if glob_match(*g, abs) {
+                    return true
+                }
+            } else if glob_match(*g, name) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Three-state string flag: absent -> "", bare -> `dfl`, =value -> value.
@@ -413,6 +451,21 @@ pub class FrontendOptions {
         o.verify_bcir         = args.get_bool("verify-bcir")
         o.bcir_verbose        = args.get_bool("bcir-verbose")
         o.bcir_stats          = args.get_bool("bcir-stats")
+        for g in *args.get_list("print-ir-include") {
+            o.print_ir_include.push(g.copy())
+        }
+
+        for g in *args.get_list("print-ir-exclude") {
+            o.print_ir_exclude.push(g.copy())
+        }
+
+        // every flag of the --print-ir family prints; LinkerOptions reads
+        // the two scope flags (print_scope), which decide what is emitted
+        o.print_ir = o.print_ir
+            || args.get_bool("print-ir-no-deps")
+            || args.get_bool("print-ir-imports-only")
+            || o.print_ir_include.size() > 0
+            || o.print_ir_exclude.size() > 0
 
         // parser / sema
         o.max_generic_instantiations = args.get_cfg_i32(

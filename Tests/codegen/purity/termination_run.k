@@ -31,7 +31,7 @@ fn main(argc: i32) -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: (({{const|pure}})) signed int {{spin|rec|stat}}(
 
 // REQUIRES: clang

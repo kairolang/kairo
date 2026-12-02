@@ -465,10 +465,10 @@ pub class EmitIR {
         // The bodies of what the program's functions declare locally,
         // hoisted to namespace scope (Speller::is_hoisted_local); the plan
         // declared each, so order among them does not matter.
-        var hl = HoistedLocals()
-        hl.run(tu)
-        for var i: usize = 0; i < hl.found.size(); ++i {
-            self.emit(hl.found[i])
+        var walked: [*Decl]
+        var *locals         = HoistedLocals::of(tu, &walked)
+        for var i: usize = 0; i < locals->size(); ++i {
+            self.emit((*locals)[i])
         }
 
         for var i: usize = 0; i < vis.size(); ++i {

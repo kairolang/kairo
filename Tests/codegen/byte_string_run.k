@@ -69,5 +69,5 @@ fn main() -> i32 {
 //
 // The lowering is the slice constructor over the static bytes, and nothing
 // else: no string is built.
-// RUN: %kairo %s --print-ir 2>&1 | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps 2>&1 | %FileCheck %s --check-prefix=IR
 // IR: Slice<const unsigned char> s = ::builtin::containers::slice::Slice<const unsigned char>(reinterpret_cast<const unsigned char *>("a\000\377z"), 4);

@@ -105,7 +105,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // The locals that cannot take union storage stay plain C++ locals.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: Built::Built(signed int id) noexcept {
 // CXX-NEXT: ::{{.*}}::Res t = ::{{.*}}::Res(id);
 // CXX-LABEL: void fallback(bool c) noexcept {

@@ -553,10 +553,10 @@ extend EmitPlan {
         // one's private members.
         var *mine? = d
         self._ff_dc(tu, d, mine, unsafe &ns, out)
-        var hl = HoistedLocals()
-        hl.run(tu)
-        for var i: usize = 0; i < hl.found.size(); ++i {
-            var *h? = Speller::rep(hl.found[i])
+        var walked:  [*Decl]
+        var *hoisted         = HoistedLocals::of(tu, &walked)
+        for var i: usize = 0; i < hoisted->size(); ++i {
+            var *h? = Speller::rep((*hoisted)[i])
             if h == &null || h->is_poisoned() || h == mine {
                 continue
             }

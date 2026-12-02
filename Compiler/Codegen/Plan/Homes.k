@@ -321,6 +321,13 @@ extend EmitPlan {
         // declaration, never its place in its file: every declaration one
         // macro invocation makes is at that invocation, and two generics
         // homed as one leave the second defined by a TU that does not hold it.
+        // Each plan's root, read once: the candidates below ask it for every
+        // user of every instance.
+        var roots: [usize]
+        for var i: usize = 0; i < plans.size(); ++i {
+            roots.push(plans[i]->_root_key(plans[i]->_home))
+        }
+
         var gname:    [string]
         var gcand:    [[usize]]
         var gmembers: [[*InstanceEntry]]
@@ -333,12 +340,12 @@ extend EmitPlan {
                 continue
             }
 
-            var *sema_home         = plans[hit->second as usize]
-            var *list              = &lists[n]
-            var cand:      [usize]
+            var home_root         = roots[hit->second as usize]
+            var *list             = &lists[n]
+            var cand:     [usize]
             for var k: usize = 0; k < list->size(); ++k {
                 var u = (*list)[k]
-                if sema_home->_same_root(plans[u]->_home, ie->home_fid) {
+                if roots[u] == home_root {
                     cand.push(u)
                 }
             }

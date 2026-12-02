@@ -43,7 +43,7 @@ fn main() -> i32 {
 // SEMA-DAG: p : *i32{{$}}
 // SEMA-DAG: t : i32{{$}}
 // SEMA-DAG: c : i32{{$}}
-// RUN: { %kairo %s --print-ir -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: virtual signed int & pick() noexcept override;
 // IR: virtual const signed int & peek() const noexcept override;
 // IR: virtual signed int && take() noexcept override;

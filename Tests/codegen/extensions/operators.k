@@ -30,7 +30,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // An extension operator is a static member spelled by mnemonic, and the
 // C++ operator is a forwarder in the file's namespace. A pointer operand is
 // dereferenced, not re-addressed; a prvalue one is `*__kairo_tmp(...)`.

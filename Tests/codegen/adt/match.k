@@ -86,7 +86,7 @@ fn main() -> i32 {
 
 // The binder is read out of the payload through the union member, and the
 // arm's value moves out of it.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}match.k
 // IR:       switch(static_cast<unsigned int>(__kairo_m{{[0-9]+}}_s.__kairo_tag)) {
 // IR:       ::builtin::string::string & value = __kairo_m{{[0-9]+}}_s.__kairo_Found.value;

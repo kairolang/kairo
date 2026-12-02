@@ -95,7 +95,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // The record names itself in a member alias the trait reads.
-// RUN: %kairo %s --print-ir | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
 // CXX: class __attribute((trivial_abi)) Handle {
 // CXX-NEXT: public: using __kairo_relocatable = Handle;
 // CXX: struct __attribute((trivial_abi)) Pair {

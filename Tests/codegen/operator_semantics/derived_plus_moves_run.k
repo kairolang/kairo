@@ -39,7 +39,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.exe
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT:   error [
 // CXX-LABEL: int main() noexcept {
 // CXX:       sum{{[0-9]*}} = static_cast<{{.*}}S &&>(a);

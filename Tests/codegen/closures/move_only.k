@@ -57,5 +57,5 @@ fn main() -> i32 {
 // OUT-NEXT: named: 12 live=0
 // OUT-NEXT: returned: 7 live=1
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: own(new auto([h = static_cast<{{.*}}::move_only::Handle &&>(__k_s_h.v)]() mutable noexcept->signed int {

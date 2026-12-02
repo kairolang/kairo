@@ -2,7 +2,7 @@
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: S072E
 // DIAG-NOT: error
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: 240, 159, 147, 163, 0
 // IR-DAG: 239, 191, 189, 0
 // IR: string( ::__kairo_slit_4_{{[0-9a-f]+}}.b, 4, 1)

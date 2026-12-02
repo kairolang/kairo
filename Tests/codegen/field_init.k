@@ -131,7 +131,7 @@ fn main() -> i32 {
 
 // The expression is the member's body, out of line; the statement
 // expression that orders tick(1) before tick(2) is in it.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}field_init.k
 // IR:      A::__kairo_init_c() {
 // IR-NEXT: return{{ ?}}::field_init::seven();

@@ -19,7 +19,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 >/dev/null || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 >/dev/null || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning|I011W}}
 
 // REQUIRES: clang

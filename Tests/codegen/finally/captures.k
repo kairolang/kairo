@@ -182,7 +182,7 @@ fn main() -> i32 {
 // The shape of the captures: pointer fields in first-use order, a `const`
 // parameter as a pointer to const, the global named and never a field,
 // `self` in a const method as a pointer to a const owner.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX:      void consts(const [[CXX_I64]] c) noexcept {
 // CXX:      struct __kairo_Fin{{[0-9]+}} {
 // CXX-NEXT:   const [[CXX_I64]] * c;
@@ -192,7 +192,7 @@ fn main() -> i32 {
 // CXX:      struct __kairo_Fin{{[0-9]+}} {
 // CXX-NEXT:   const{{.*}}Probe * __kairo_owner;
 // CXX-NEXT:   ~__kairo_Fin
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=NOGLOBAL
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NOGLOBAL
 // NOGLOBAL-NOT: {{\*}} trace;
 
 // REQUIRES: clang

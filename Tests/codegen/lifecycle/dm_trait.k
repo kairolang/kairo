@@ -82,7 +82,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template{{ ?}}<class T{{ ?}}>{{ ?}}inline constexpr bool __kairo_dm{{ ?}}={{ ?}}false;
 // CXX-DAG: template{{ ?}}<{{ ?}}>{{ ?}}inline constexpr bool __kairo_dm<{{ ?}}::dm_trait::D{{ ?}}>{{ ?}}={{ ?}}true;
 // CXX-DAG: template{{ ?}}<class T{{ ?}}>{{ ?}}inline constexpr bool __kairo_dm<{{ ?}}::dm_trait::Owner<T{{ ?}}>{{ ?}}>{{ ?}}={{ ?}}true;
@@ -97,7 +97,7 @@ fn main() -> i32 {
 // No specialization for a COPY class, a class holding a C++ type with a
 // destructor or a nullable, an enum or a tuple; no member in a class that
 // has an answer of its own.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=NOT
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NOT
 // NOT-LABEL: CODEGEN C++: {{.*}}dm_trait.k
 // NOT: class D {
 // NOT-NOT: __kairo_dm_

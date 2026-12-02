@@ -14,7 +14,7 @@ println("not reached")
 return
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      int main() {
 // CXX:      return static_cast<signed int>(static_cast<unsigned int>({{ ?}}::top_level_return::code.__value()) - static_cast<unsigned int>(1));
 // CXX:      return 0;

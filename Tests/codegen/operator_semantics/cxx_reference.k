@@ -18,6 +18,6 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: auto & __kairo_p0 =(v.operator[](0));
 // CXX-NEXT: __kairo_p0 = static_cast<signed int>(static_cast<unsigned int>(__kairo_p0) + static_cast<unsigned int>(1));

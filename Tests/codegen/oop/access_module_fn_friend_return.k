@@ -58,7 +58,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: friend{{.*}}Null<signed long>{{ *}}({{ *}}::{{[a-z_]+}}::bytes::digit)(
 // CXX: friend decltype(sizeof(0)){{ *}}({{ *}}::{{[a-z_]+}}::bytes::until)(
 // CXX: friend{{.*}}Slice<const unsigned char>{{ *}}({{ *}}::{{[a-z_]+}}::bytes::head)(

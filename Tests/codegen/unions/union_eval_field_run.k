@@ -56,7 +56,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}union_eval_field_run.k
 // IR: inline constexpr const signed int Reg{{ ?}}::{{ ?}}WIDTH{{ ?}}={{ ?}}Reg{{ ?}}::{{ ?}}__kairo_init_WIDTH{{ ?}}({{ ?}})
 

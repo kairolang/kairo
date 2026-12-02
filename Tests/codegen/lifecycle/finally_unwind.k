@@ -59,7 +59,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: signed int fin_then_throw(signed int x) {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_r {
 // CXX: __attribute((cleanup(__kairo_ul_run)))

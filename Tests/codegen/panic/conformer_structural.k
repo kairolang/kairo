@@ -47,7 +47,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s
 // CHECK: struct Src_witness< ::conformer_structural::Plain,
 // CHECK-NEXT: read(
 // CHECK-NEXT: return::__kairo_pcall<{{.*}}>([&]() noexcept {

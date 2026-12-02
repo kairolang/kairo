@@ -1,5 +1,5 @@
 // RUN: rm -rf %t.d
-// RUN: %kairo %s -fcxx-implicit-conv --print-ir 2>&1 | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s -fcxx-implicit-conv --print-ir-no-deps 2>&1 | %FileCheck %s --check-prefix=IR
 // RUN: %kairo %s -fcxx-implicit-conv -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 12
 // An argument C++ converts implicitly at a C++ callee is

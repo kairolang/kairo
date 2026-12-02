@@ -11,7 +11,7 @@
 // RUN: %FileCheck %s --check-prefix=SYM < %t.ir/ffi_signature_unchanged.ll
 // SYM-DAG: define {{.*}}@_ZN{{.*}}23ffi_signature_unchanged4bumpEPi(
 // SYM-DAG: define {{.*}}@ksum(ptr
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: CODEGEN C++: {{.*}}ffi_signature_unchanged.k
 // CXX: struct __kairo_ma {
 // CXX: extern "C" signed int ksum(typename{{ ?}}::__kairo_ma<signed int>::t * p, decltype(sizeof(0)) n)

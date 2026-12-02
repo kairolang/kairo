@@ -81,7 +81,7 @@ fn main() -> i32 {
 // DIAG: null_test.k:24:26: warning [S055W]: nested nullable
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      template<class T> inline bool present( ::builtin::Null<T> t) noexcept {
 // CXX-NEXT:     return(!t.is_null());
 // CXX:      say({{.*}}.b, 3, 3), b.is_null());

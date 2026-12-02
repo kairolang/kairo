@@ -81,7 +81,7 @@ fn main() -> i32 {
 
 // The disarmed moves: elided storage and a plain cast, or flagged storage
 // whose cast clears `live`; the `@move` argument keeps a plain local.
-// RUN: { %kairo %s --print-ir --test-disarm-moved-locals 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps --test-disarm-moved-locals 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void into_var() noexcept {
 // CXX: ::__kairo_ul< ::{{.*}}::Res> __k_s_a {
 // CXX-NOT: cleanup

@@ -33,7 +33,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class P> requires(((sizeof(P)) <=(4))) struct Store<P> {
 // CXX-NEXT: static constexpr unsigned __kairo_spec = 1u;
 // CXX: template<class P> requires(((sizeof(P)) >=(8))) struct Store<P *> {

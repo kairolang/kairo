@@ -88,7 +88,7 @@ fn main() -> i32 {
 // DIAG-NOT: error
 
 // The callees take values, or nothing here could observe a move.
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: eat( ::{{[A-Za-z0-9_:]+}}::S s) noexcept;
 // CXX: eat_m( ::{{[A-Za-z0-9_:]+}}::M m) noexcept;
 

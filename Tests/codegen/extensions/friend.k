@@ -21,7 +21,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // One friend struct per record, generic or not; a member never befriends
 // itself line by line. Constructors are pub by default in a class
 // (classes.md), so `Acct(40)` is callable.
@@ -31,7 +31,7 @@ fn main() -> i32 {
 // CXX: friend struct::friend_::__kairo_ext_Vault;
 // The rest of the file is befriended too (EmitPlan::file_friends), but no
 // extension member by name: its scope struct's one line covers it.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=NOFR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NOFR
 // NOFR-NOT: {{^ *}}friend {{.*}}peek
 // NOFR-NOT: {{^ *}}friend {{.*}}open
 

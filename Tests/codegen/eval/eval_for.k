@@ -54,7 +54,7 @@ fn main() -> i32 {
 
 // The eval generator returns its compile-time buffer; main's loops are
 // folds over an index pack, not runtime loops.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}eval_for.k
 // IR:     consteval::__kairo_eval_buf<signed int> evens(signed int n) noexcept {
 // IR:     __kairo_y.push(k);

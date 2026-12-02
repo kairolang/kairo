@@ -3,7 +3,7 @@
 // destructor. Beside `@packed` / `@align(N)` it joins the same attribute
 // list. It applies to records only and takes no arguments.
 
-// RUN: %kairo --print-ir %s | %FileCheck %s --check-prefix=IR
+// RUN: %kairo --print-ir-no-deps %s | %FileCheck %s --check-prefix=IR
 // RUN: %kairo %s -o %t && %t
 // RUN: { %kairo --type-check-only -DBAD %s || true; } 2>&1 | %FileCheck %s --check-prefix=ERR
 

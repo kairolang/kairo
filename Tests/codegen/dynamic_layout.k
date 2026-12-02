@@ -63,7 +63,7 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe && { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}dynamic_layout.k
 // CXX:       class Base {
 // CXX:       virtual const decltype(sizeof(0)) * __kairo_layout() const noexcept {

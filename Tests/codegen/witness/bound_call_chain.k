@@ -37,7 +37,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
 // CXX: signed int total(C c) noexcept {
 // CXX: signed int __kairo_ord0 = ::bound_call_chain::Fancy_witness<C, signed int>::wrap((& c)).w;

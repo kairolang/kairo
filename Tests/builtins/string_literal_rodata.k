@@ -45,7 +45,7 @@ fn main() -> i32 {
 
 // The object: a constant with a constant initializer, 5 codepoints, the
 // six bytes and a NUL; the constructor takes its bytes member as it is.
-// RUN: %kairo %s --print-ir 2>&1 | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps 2>&1 | %FileCheck %s --check-prefix=IR
 // IR:      template<decltype(sizeof(0)) N> struct __kairo_slit_t {
 // IR-NEXT: decltype(sizeof(0)) cp;
 // IR-NEXT: unsigned char b[N];

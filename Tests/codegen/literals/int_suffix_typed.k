@@ -42,7 +42,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: ::int_suffix_typed::pick((static_cast<unsigned char>(1)))
 // CXX: ::int_suffix_typed::pick((static_cast<signed int>(1)))
 // CXX: ::int_suffix_typed::size_pick((static_cast<decltype(sizeof(0))>(1)))

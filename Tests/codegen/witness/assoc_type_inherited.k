@@ -63,7 +63,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
 // CXX-DAG: typename::assoc_type_inherited::Container_witness<C, signed int>::Item
 // CXX-DAG: typename::assoc_type_inherited::Big_witness<B>::Node a = ::assoc_type_inherited::Big_witness<B>::first((& b));

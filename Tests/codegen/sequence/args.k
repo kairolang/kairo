@@ -23,7 +23,7 @@ fn main() -> i32 {
 // the first impure argument is bound: the last one stays in place. `one`
 // has a single impure argument, so there is no order to write down and no
 // local is minted.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // The builtins print first and mint locals of their own: anchor on this
 // file's section, the last one.
 // IR: CODEGEN C++: {{.*}}sequence/args.k

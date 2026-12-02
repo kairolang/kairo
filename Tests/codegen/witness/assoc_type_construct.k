@@ -40,7 +40,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
 // CXX: typename::assoc_type_construct::Iface_witness<T>::Node x = ::assoc_type_construct::Iface_witness<T>::template foo<signed int>((& y), 42);
 // CXX: typename::assoc_type_construct::Iface_witness<T>::Node z = ::assoc_type_construct::baz(typename::assoc_type_construct::Iface_witness<T>::Node {

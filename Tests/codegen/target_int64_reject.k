@@ -8,7 +8,7 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-linux-gnu
 // REQUIRES: sysroot-x86_64-windows-gnu
-// RUN: { %kairo %s --target=x86_64-linux-gnu --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=LP64
-// RUN: { %kairo %s --target=x86_64-w64-mingw32 --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=LLP64
+// RUN: { %kairo %s --target=x86_64-linux-gnu --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=LP64
+// RUN: { %kairo %s --target=x86_64-w64-mingw32 --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=LLP64
 // LP64: signed int f(signed int a, unsigned int b, signed short c, signed long d) noexcept;
 // LLP64: signed int f(signed int a, unsigned int b, signed short c, signed long long d) noexcept;

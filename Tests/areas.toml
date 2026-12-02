@@ -1,0 +1,2383 @@
+# --- The Kairo Project -------------------------------------------------- #
+#
+#   Part of the Kairo Project, under the Apache License v2.0 with the
+#   Kairo Runtime Library Exception.
+#
+#   See: https://www.kairolang.org/LICENSE
+#   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+#   Copyright (c) 2026 Dhruvan Kartik
+#
+# ------------------------------------------------------------------------ #
+#
+# Test areas: the fine-grained features the compiler, its tools and its
+# libraries are made of. Each area names the files that implement it, the
+# tests that mostly cover it and the diagnostic codes it owns. A change to
+# an area's sources concerns the tests of that area and of its neighbours;
+# a change to a broad area concerns the whole suite.
+#
+# Fields of an [[area]]:
+#   id          stable dotted name, never reused for another feature
+#   title       a few words
+#   summary     the behaviour the area covers
+#   pick_when   how the area is chosen from what a test exercises
+#   sources     globs, relative to the repository root, of the files that
+#               implement the area; a file may sit in several areas
+#   tests       globs, relative to Tests/, of tests that are mostly this
+#               area; a hint, a test in the glob may belong elsewhere
+#   codes       diagnostic codes the area owns; every code of the tables in
+#               Compiler/Diagnostic/TableGen has exactly one owner. A code
+#               is written with the first severity its table defines, in the
+#               order F E W R N I V D. "C*" stands for every code of the
+#               clang warning-group table (Clang.diag.toml)
+#   neighbours  areas whose tests also run when this area changes
+#   breadth     "broad": a change can break any test; "narrow": a change
+#               breaks the area's own tests and its neighbours'
+#   docs        pages of the language reference (the kairo-docs repository)
+#   spec        pages of Compiler/Spec
+#
+# Globs match tracked paths: "*" stays inside one path segment and "**",
+# written as a whole segment, spans any number of segments, including none.
+#
+# Every source file under Compiler/, Analyzer/, Linker/, Extras/,
+# Lib/builtin/, Lib/std/ and Lib/rt/ (vendored code aside) sits in at least
+# one area. A new source file or a new diagnostic code lands together with
+# the entry here that covers it.
+
+# =========================================================================
+# Lexing and source files
+# =========================================================================
+
+[[area]]
+id = "lex.tokens"
+title = "Tokens and delimiters"
+summary = "Turning source text into tokens: token kinds, identifiers, operators, comments, delimiter balance and illegal characters."
+pick_when = "Pick when a test checks token boundaries, token kinds, unbalanced or mismatched delimiters, illegal characters or --print-tokens output; pick lex.literals for string and character literal contents."
+sources = ["Compiler/Lexer/Lexer.k", "Compiler/Lexer/BalanceTracker.k", "Compiler/Lexer/module.k", "Compiler/Token/**", "Scripts/check_token_hashes.py"]
+tests = ["lexer/*.k"]
+codes = ["S011E", "S014E", "S019E", "S020E", "S021E", "S034E", "S035E"]
+neighbours = ["lex.literals", "parse.recovery"]
+breadth = "broad"
+docs = ["language/comments.mdx"]
+spec = ["Compiler/Spec/Lexing.md"]
+
+[[area]]
+id = "lex.literals"
+title = "Literal lexing"
+summary = "Lexing string, character, byte string and numeric literals: escapes, prefixes and suffixes, adjacent literal chains, radixes, separators, exponents and wide literal values."
+pick_when = "Pick when a test is about how a literal is spelled or read as a token (escapes, prefixes, byte strings, unterminated literals, string chains, radix, separators, values beyond 64 bits); pick strings.literals or expr.literals when the test is about the literal's type or value."
+sources = ["Compiler/Lexer/Lexer.k", "Compiler/Lexer/Immediate.k", "Compiler/Support/Escape.k", "Compiler/Parser/Shared/StringOperand.k", "Compiler/Lexer/ImmBig.k", "Compiler/Native/Int128.k", "Compiler/Native/Int128.hh"]
+tests = ["lexer/adjacent_*", "lexer/byte_string_*", "lexer/escape_*", "lexer/octal_*", "lexer/brace_escape_*", "lexer/string_prefix_*", "lexer/exponent_*", "parser/expr/literal_radix_*", "parser/serialize/big_ints.k"]
+codes = ["S012E", "S013E", "S015E", "S016E", "S017E", "S018E", "S022W", "S023E", "S024E", "S025W", "S026E", "S027E", "S028E", "S029E", "S030E", "S031E", "S032E", "S033E", "S097E"]
+neighbours = ["lex.tokens", "strings.literals", "fmt.fstrings", "expr.literals"]
+breadth = "narrow"
+docs = ["language/primitives.mdx", "library/core/string.mdx"]
+spec = ["Compiler/Spec/Lexing.md"]
+
+[[area]]
+id = "lex.utf8"
+title = "UTF-8 source and Unicode identifiers"
+summary = "Decoding source files as UTF-8, rejecting malformed bytes and NUL, and the Unicode identifier character classes."
+pick_when = "Pick when a test feeds malformed or non-ASCII UTF-8, NUL bytes or Unicode identifiers to the compiler; pick lex.literals for Unicode escapes inside a literal."
+sources = ["Compiler/Native/UTF8Decode.k", "Compiler/Native/CharTable.k", "Compiler/Support/UTF8View.k", "Compiler/Support/Ascii.k", "Compiler/Lexer/UnicodeTables.k", "Scripts/gen_unicode_tables.py", "Scripts/find_line_terminators.py", "Compiler/Location/SourceManager.k"]
+tests = ["lexer/utf8/**", "lexer/nonascii_ident/**", "lexer/unicode_*", "lexer/illegal_*", "lexer/nul_byte.k", "lexer/nul_byte_import/**"]
+codes = ["S072E"]
+neighbours = ["lex.tokens", "source.locations"]
+breadth = "narrow"
+docs = ["language/variables.mdx"]
+spec = ["Compiler/Spec/Lexing.md"]
+
+[[area]]
+id = "source.locations"
+title = "Source files and locations"
+summary = "Loading source files, line tables, source locations and ranges, and the in-memory file layer every stage reads through."
+pick_when = "Pick when a test is about line and column numbers, CRLF line ends, file text extraction or reading a file that changes during the build; pick diag.rendering when the test is about how a location is printed."
+sources = ["Compiler/Location/**", "Compiler/Memory/MappedFileBuffer.k", "Compiler/Memory/MMapRegion.k", "Compiler/Memory/MemoryBuffer.k", "Compiler/Support/FileIO/VirtualFileManager.k"]
+tests = ["location/**"]
+codes = ["I005F", "I102F"]
+neighbours = ["diag.rendering", "lex.utf8"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/Pipeline.md"]
+
+# =========================================================================
+# Preprocessing and macros
+# =========================================================================
+
+[[area]]
+id = "pp.macros"
+title = "Macros"
+summary = "User and builtin macros: definition headers, parameters and defaults, invocation, expansion waves, recursion, macro body scope, builtin macros and sentinels (stringify, embed_str, error!)."
+pick_when = "Pick when a test defines or invokes a macro (name!) or a builtin macro and checks the expansion or a macro error; pick pp.options when the test is about a preprocessor flag."
+sources = ["Compiler/Preprocessor/PPWalker.k", "Compiler/Preprocessor/WaveExecutor.k", "Compiler/Preprocessor/MacroTable.k", "Compiler/Preprocessor/ScopeTracker.k", "Compiler/Preprocessor/PreprocessorSymbolTable.k", "Compiler/Preprocessor/StreamCursor.k", "Compiler/Preprocessor/TokenSource.k", "Compiler/Preprocessor/Preprocessor.k", "Compiler/Preprocessor/module.k", "Compiler/Macro/Parameter.k", "Compiler/Macro/module.k", "Compiler/Parser/Shared/MacroHeaderGrammar.k", "Compiler/Macro/Sentinel.k"]
+tests = ["preprocessor/*.k", "preprocessor/errors/**", "preprocessor/macro_block_scope_cycle/**", "preprocessor/wave_diag_order/**", "codegen/crossfile/macro_generated/**", "codegen/macro_*", "preprocessor/builtin_*", "preprocessor/embed_str_*", "preprocessor/stringify_*"]
+codes = ["R006E", "R007E", "R008E", "R012E", "R013E", "S036E", "S037E", "S038E", "S039E", "S040E", "S042E", "S043E", "S044E", "R003E", "R009E", "R010E", "R014E"]
+neighbours = ["pp.options", "parse.decl"]
+breadth = "narrow"
+docs = ["language/macros.mdx", "language/macros-builtin.mdx", "library/core/macros.mdx"]
+spec = ["Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "pp.options"
+title = "Preprocessor options"
+summary = "Command-line control of preprocessing: -D defines, forced includes, the prelude switch, builtin and std directories, macro tracing and token dumps."
+pick_when = "Pick when a test drives a preprocessor flag (-D, --force-include, --no-prelude, --dump-preprocessed, --print-tokens, --macro-debug, --cmax-macro-*) and checks its effect; pick pp.macros when the flag is incidental."
+sources = ["Compiler/Config/Preprocessor.k", "Compiler/Preprocessor/Preprocessor.k"]
+tests = ["cli/preprocessor/**"]
+codes = ["U006E"]
+neighbours = ["pp.macros", "drv.cli", "mod.prelude"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+# =========================================================================
+# Parsing and the syntax tree
+# =========================================================================
+
+[[area]]
+id = "parse.expr"
+title = "Expression grammar"
+summary = "Parsing expressions: operator precedence and associativity, calls, member and optional chains, subscripts, tuple indexes, paths, literal and initializer forms, sizeof, alignof, typeof, casts and address-of forms."
+pick_when = "Pick when a parser test checks how an expression is read (grouping, postfix chains, literal or initializer shape, keyword operators); pick parse.expr.control for if/match/try/closure expressions and the feature's sema area when the expression is type-checked."
+sources = ["Compiler/Parser/ExprParse.k", "Compiler/AST/OperatorFacts.k"]
+tests = ["parser/expr/binop_*", "parser/expr/unary_*", "parser/expr/assign_*", "parser/expr/coalesce_*", "parser/expr/null_coalesce_*", "parser/expr/range_*", "parser/expr/exponentiation_*", "parser/expr/comparison_*", "parser/expr/munch_*", "parser/expr/deep_equality_op.k", "parser/expr/deref_as_binary_operand.k", "parser/expr/ptr_to_member_precedence.k", "parser/expr/in_containment_check.k", "parser/expr/grouping_*", "parser/expr/call_*", "parser/expr/chain_*", "parser/expr/subscript_*", "parser/expr/postfix_*", "parser/expr/tuple_index_*", "parser/expr/scope_resolution_*", "parser/expr/generics_multiline_*", "parser/expr/trailing_dot_*", "parser/expr/container_type_head*", "parser/expr/dotted_variant.k", "parser/expr/pack_expansion.k", "parser/expr/literal_*", "parser/expr/named_init_*", "parser/expr/anon_init_*", "parser/expr/tuple_one_*", "parser/expr/tuple_three.k", "parser/expr/trailing_comma_*", "parser/expr/fstring_interpolation.k", "parser/expr/string_chain_suffix_dump.k", "parser/expr/sizeof_*", "parser/expr/alignof_*", "parser/expr/typeof_*", "parser/expr/cast_*", "parser/expr/type_cast_*", "parser/expr/const_addr_*", "parser/expr/unwrap_expr.k", "parser/expr/delete_removed.k"]
+codes = ["S052E", "S054E", "S094E", "S091E", "S096E"]
+neighbours = ["parse.recovery", "parse.disambiguation", "expr.literals", "expr.type-queries", "conv.casts"]
+breadth = "narrow"
+docs = ["language/operators.mdx", "language/collections.mdx", "language/structures.mdx", "language/casting.mdx"]
+spec = ["Compiler/Spec/Parsing.md", "Compiler/Spec/Grammar.ebnf"]
+
+[[area]]
+id = "parse.expr.control"
+title = "Control expression grammar"
+summary = "Parsing value-producing control flow: if, match and try expressions and their arm forms, closures, statement expressions, unsafe blocks, await and spawn."
+pick_when = "Pick when a parser test checks if/match/try expressions, '=>' versus braced arms, closure syntax, statement expressions or unsafe expression blocks; pick parse.stmt for the statement forms."
+sources = ["Compiler/Parser/ExprParse.k", "Compiler/Parser/StmtParse.k"]
+tests = ["parser/expr/arms_*", "parser/expr/if_expr*", "parser/expr/match_expr.k", "parser/expr/try_catch_expr.k", "parser/expr/catch_arm_*", "parser/expr/closure_*", "parser/expr/stmt_expr*", "parser/expr/unsafe_*", "parser/expr/block_expr_*", "parser/expr/await_expr.k", "parser/expr/spawn_expr.k", "parser/expr/eof_*", "parser/expr/attributed_expr*", "parser/expr/ternary_rejected.k", "parser/integration/**"]
+codes = ["S060E", "S073E", "S074E", "S075E", "S076E", "S077E", "S078W", "S079W"]
+neighbours = ["parse.stmt", "expr.control", "closures"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx", "language/closures.mdx"]
+spec = ["Compiler/Spec/Parsing.md", "Compiler/Spec/Grammar.ebnf"]
+
+[[area]]
+id = "parse.stmt"
+title = "Statement and pattern grammar"
+summary = "Parsing statements and patterns: bindings, blocks, if and loops, for headers, labels, return, yield, panic, finally, try/catch, asserts, else hints, and the patterns of match arms, destructuring and binders."
+pick_when = "Pick when a parser test checks the shape of a statement or a pattern; pick the area of the statement's meaning (flow.control, iter.for-loops, finally, match.patterns) when the test type-checks or runs it."
+sources = ["Compiler/Parser/StmtParse.k", "Compiler/Parser/PatternParse.k"]
+tests = ["parser/stmt/**"]
+codes = ["S056E", "S057E", "S058E", "S059E", "S080E", "S081E", "S095E", "S061E", "S062E"]
+neighbours = ["parse.expr.control", "parse.recovery", "match.patterns"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx", "language/variables.mdx", "language/pattern-matching.mdx"]
+spec = ["Compiler/Spec/Parsing.md", "Compiler/Spec/Grammar.ebnf"]
+
+[[area]]
+id = "parse.decl"
+title = "Declaration grammar"
+summary = "Parsing declarations: functions, classes, structs, unions, enums, interfaces, members, storage and visibility groups, packs, specializations and the top level."
+pick_when = "Pick when a parser test checks how a declaration is spelled or where it may appear; pick parse.types for type syntax and params.modes for parameter modes."
+sources = ["Compiler/Parser/DeclParse.k", "Compiler/Parser/ASTParse.k", "Compiler/Parser/module.k"]
+tests = ["parser/grammar/**"]
+codes = ["S046E", "S047E", "S048E", "S049E", "S050E", "S051E", "S067E", "S068E", "S070E", "S071E", "S082E"]
+neighbours = ["parse.types", "params.modes", "parse.recovery"]
+breadth = "broad"
+docs = ["language/functions-declarations.mdx", "language/classes.mdx", "language/structures.mdx"]
+spec = ["Compiler/Spec/Parsing.md", "Compiler/Spec/Grammar.ebnf"]
+
+[[area]]
+id = "parse.types"
+title = "Type grammar"
+summary = "Parsing type expressions: pointer and nullable shorthands, function types, fixed arrays, generic arguments in types and panic set clauses."
+pick_when = "Pick when a parser test checks the spelling of a type (*T, T?, fn types, [T; N], panic sets in signatures); pick resolve.types when the type is resolved."
+sources = ["Compiler/Parser/TypeParse.k"]
+tests = ["parser/grammar/pointer_shorthand.k", "parser/grammar/nullable_*", "parser/grammar/panic_set*", "parser/grammar/postfix_question*"]
+codes = ["S053E", "S055E"]
+neighbours = ["parse.decl", "resolve.types"]
+breadth = "narrow"
+docs = ["language/type-system.mdx", "language/pointers.mdx"]
+spec = ["Compiler/Spec/Parsing.md", "Compiler/Spec/Grammar.ebnf"]
+
+[[area]]
+id = "parse.disambiguation"
+title = "Generic and comparison disambiguation"
+summary = "Deciding whether '<' opens generic arguments or is a comparison, through the hoisted scope tables and dependent chains."
+pick_when = "Pick when a test checks that a '<' or '>>' was read as generics or as an operator, or that a dependent chain parsed the right way."
+sources = ["Compiler/Parser/LexicalScope.k", "Compiler/AST/Context/DisambigTable.k", "Compiler/AST/Context/GlobalDisambigTable.k"]
+tests = ["parser/disambiguation/**", "bugs/snapshots/bug13_*", "bugs/snapshots/bug14_*"]
+codes = []
+neighbours = ["parse.expr", "parse.decl"]
+breadth = "narrow"
+docs = ["language/generics.mdx"]
+spec = ["Compiler/Spec/Parsing.md"]
+
+[[area]]
+id = "parse.recovery"
+title = "Syntax error recovery"
+summary = "Recovering after a syntax error: resynchronising, keeping the following items, checking bodies past errors and not cascading."
+pick_when = "Pick when a test is about what the compiler does after a syntax error (follow-on diagnostics, recovered declarations, --check-past-syntax-errors); pick the grammar area when the test is about the first error itself."
+sources = ["Compiler/Parser/ASTParse.k", "Compiler/Driver/CompilerRecovery.k", "Scripts/syntax_recovery_diff.py", "Compiler/Parser/DeclParse.k", "Compiler/Parser/ExprParse.k"]
+tests = ["sema/syntax_recovery_bodies/**", "sema/syntax_recovery_scope/**", "parser/expr/recovery_*", "parser/stmt/recovery_*", "parser/grammar/eof_*", "parser/grammar/top_level_failed_item.k", "bugs/snapshots/**"]
+codes = ["S045E", "S063E"]
+neighbours = ["parse.decl", "parse.stmt", "parse.expr"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Parsing.md"]
+
+[[area]]
+id = "parse.comments"
+title = "Comments and doc comments"
+summary = "Keeping comments with the tree: doc comment attachment, comment preservation and CRLF inside doc comments."
+pick_when = "Pick when a test checks which declaration a doc comment attaches to or that comment text survives; pick kals.features for doc comments shown in hovers."
+sources = ["Compiler/AST/Mixin/Annotation.k", "Compiler/Parser/ASTParse.k", "Analyzer/DocComment.k"]
+tests = ["parser/comments/**", "unit/doc_comment.k"]
+codes = []
+neighbours = ["kals.features", "tools.kfmt"]
+breadth = "narrow"
+docs = ["language/comments.mdx"]
+spec = ["Compiler/Spec/Parsing.md"]
+
+[[area]]
+id = "ast.core"
+title = "Syntax tree core"
+summary = "The node classes, kinds, mixins, contexts, symbol tables and visitors every stage builds on."
+pick_when = "Pick only when a test is about the tree's structure itself and no feature area fits; tests that print the tree to check a feature belong to that feature."
+sources = ["Compiler/AST/Node/**", "Compiler/AST/Kind/**", "Compiler/AST/Mixin/**", "Compiler/AST/Visitor/**", "Compiler/AST/Matcher/**", "Compiler/AST/Context/ASTContext.k", "Compiler/AST/Context/CanonicalTypes.k", "Compiler/AST/Context/DeclContext.k", "Compiler/AST/Context/SymbolTable.k", "Compiler/AST/Context/TranslationUnit.k", "Compiler/AST/ASTSupport.k", "Compiler/AST/DeclFacts.k", "Compiler/AST/ExprFacts.k", "Compiler/AST/module.k"]
+tests = []
+codes = ["I002F"]
+neighbours = ["ast.printer", "ast.serialize"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "ast.printer"
+title = "Tree dumps"
+summary = "The --print-ast tree and flat dumps and the type, expression and declaration printers they share."
+pick_when = "Pick when a test checks the dump format itself (indentation, node labels, flat versus tree); a test that only uses --print-ast to observe a parse belongs to the parse area."
+sources = ["Compiler/AST/Printer/**"]
+tests = ["cli/driver/print_ast.k"]
+codes = []
+neighbours = ["parse.decl", "parse.stmt", "parse.expr"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "ast.serialize"
+title = "Syntax tree serialization"
+summary = "Writing one file's parsed tree as bytes and reading it back: the archive format, its version and the round-trip check."
+pick_when = "Pick when a test round-trips a tree (--ast-roundtrip, --verify-ast-roundtrip), checks the serialized header or the serializer's field coverage."
+sources = ["Compiler/AST/Serialize/**", "Scripts/check_ast_serializer.py", "Scripts/lit_ast_roundtrip.py", "Scripts/ast_roundtrip_corpus.py"]
+tests = ["parser/serialize/**"]
+codes = []
+neighbours = ["ast.core", "incr.sema"]
+breadth = "narrow"
+docs = []
+spec = []
+
+# =========================================================================
+# Modules and imports
+# =========================================================================
+
+[[area]]
+id = "mod.paths"
+title = "Import paths and module roots"
+summary = "Finding the file an import names: search directories, module pins in module.k, library roots, walking up to a library, case clashes and import scanning."
+pick_when = "Pick when a test is about which file or directory an import reaches, -I search directories, module pins or two files claiming one path; pick mod.import-forms for which names the import makes visible."
+sources = ["Compiler/Resolution/**", "Compiler/Preprocessor/DepScanner.k", "Compiler/Preprocessor/FileImportIndex.k", "Compiler/Preprocessor/ImportPlace.k", "Compiler/Parser/Shared/ImportGrammar.k", "Compiler/Sema/Verify/ModulePin.k", "Scripts/import_lint.py"]
+tests = ["sema/imports/module_*", "sema/imports/search_dirs*/**", "sema/imports/primitive_named_files/**", "sema/imports/file_dir_ambiguous.k", "sema/imports/import_anchors.k", "sema/imports/angle_header_*", "sema/imports/call_module_rejected.k", "sema/check/std_file_through_symlink.k", "preprocessor/imp.k", "preprocessor/module_leaf_*", "driver/import_lint_*", "cli/driver/case_dir_beside_file.k", "sema/imports/module_*/**"]
+codes = ["R002E", "R004E", "R005E", "R011E", "R017E", "R018E", "R059E", "R064E", "R068E", "R069E", "P002E", "S089E"]
+neighbours = ["mod.import-forms", "mod.prelude"]
+breadth = "narrow"
+docs = ["language/modules.mdx", "language/imports.mdx"]
+spec = ["Compiler/Spec/Imports.md"]
+
+[[area]]
+id = "mod.import-forms"
+title = "Import forms, re-exports and cycles"
+summary = "What an import binds: plain, selective, wildcard and aliased forms, re-exports through pub and prot imports, ambiguity, private names and import cycles."
+pick_when = "Pick when a test checks which names an import makes visible, re-export rules, ambiguous imports or an import cycle; pick resolve.visibility for pub/prot/priv on members."
+sources = ["Compiler/Sema/Resolve/ImportResolution.k", "Compiler/AST/Context/ImportOverlay.k", "Compiler/Preprocessor/Preprocessor.k"]
+tests = ["sema/imports/per_form/**", "sema/imports/imports_all_forms/**", "sema/imports/extension_*/**", "sema/imports/extension_import_*", "sema/imports/prot_reexport/**", "sema/imports/reexport_wall/**", "sema/imports/cycle_*", "sema/imports/import_cycle*", "sema/imports/ambiguous_contained.k", "sema/imports/body_error_contained.k", "sema/imports/cxx_overlay*", "sema/imports/eval_if_alias_*", "sema/imports/lockstep_errors.k", "sema/imports/cycle_*/**"]
+codes = ["R015E", "R016E", "R047E", "R053E", "R058E"]
+neighbours = ["mod.paths", "resolve.visibility", "resolve.names"]
+breadth = "narrow"
+docs = ["language/imports.mdx", "language/modules.mdx"]
+spec = ["Compiler/Spec/Imports.md", "Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "mod.prelude"
+title = "Prelude, lang items and library roots"
+summary = "The builtin and std roots, the prelude every file sees, the lang items the compiler names, and the wide float classes loaded on demand."
+pick_when = "Pick when a test is about the prelude, std or builtin roots (--std-dir, --builtins-dir, std imports), a missing lang item or lazily loaded wide float classes."
+sources = ["Compiler/AST/LangItems.k", "Compiler/Config/ResourceLayout.k", "Lib/builtin/module.k"]
+tests = ["sema/imports/prelude*", "sema/imports/std_*", "sema/imports/wide_float_*", "sema/imports/f128_*", "sema/imports/builtin_file_as_entry.k", "sema/types/nullable_no_builtin_root.k", "cli/driver/std_dir_alone.k", "cli/driver/no_stdlib.k"]
+codes = ["R055E", "SC032E"]
+neighbours = ["mod.paths", "lib.root", "pp.options"]
+breadth = "narrow"
+docs = ["library/core/prelude.mdx", "library/index.mdx"]
+spec = ["Compiler/Spec/Imports.md"]
+
+# =========================================================================
+# Name and type resolution
+# =========================================================================
+
+[[area]]
+id = "resolve.names"
+title = "Name lookup and scopes"
+summary = "Binding an identifier to its declaration: lexical scopes, module scope reopening, qualified lookup, shadowing and undeclared names."
+pick_when = "Pick when a test checks which declaration a plain or qualified name binds to, shadowing, or an undeclared identifier; pick resolve.members for '.', '->' and member '::' lookup."
+sources = ["Compiler/Sema/Resolve/NameLookup.k", "Compiler/Sema/Resolve/NameResolution.k", "Compiler/Sema/Resolve/ResolutionState.k", "Compiler/Sema/Resolve/ResolutionTrace.k", "Compiler/Sema/Check/Shadow.k"]
+tests = ["sema/lookup/lookup_*", "sema/lookup/name_resolution.k", "sema/lookup/nameres_*", "sema/lookup/finally_names.k", "sema/lookup/eval_decl_positions.k", "sema/lookup/primitive_*", "sema/scenarios/**"]
+codes = ["R020E", "R048W", "R049E"]
+neighbours = ["resolve.members", "resolve.types", "mod.import-forms"]
+breadth = "broad"
+docs = ["language/variables.mdx", "language/modules.mdx"]
+spec = ["Compiler/Spec/NameResolution.md"]
+
+[[area]]
+id = "resolve.members"
+title = "Member lookup and chains"
+summary = "Resolving member access and chain steps: fields and methods through bases, '::' members of types, ambiguity across bases and the access operator a member needs."
+pick_when = "Pick when a test checks which member a '.', '->' or Type::member step finds, base class lookup, member ambiguity or a missing member; pick conv.user when the member is found through an implicit conversion."
+sources = ["Compiler/Sema/Resolve/MemberLookup.k", "Compiler/Sema/Resolve/ChainBinding.k", "Compiler/Sema/Type/Member.k", "Compiler/Sema/Type/Call.k"]
+tests = ["sema/lookup/member_*", "sema/lookup/base_member_*", "sema/lookup/field_hides_*", "sema/lookup/sema_dump_member_*", "sema/lookup/extension_dependent_receiver.k", "sema/lookup/fixed_array_members_*", "sema/lookup/const_element_mutator.k", "sema/scenarios/second_member_miss_reported.k", "sema/ffi/member_miss_type_name*", "sema/ffi/member_name_defining_header.k"]
+codes = ["R025E", "R026E", "R027E", "R028E", "R051E", "SC100E", "SC243W"]
+neighbours = ["resolve.names", "extend", "class.virtual"]
+breadth = "narrow"
+docs = ["language/classes.mdx", "language/structures.mdx"]
+spec = ["Compiler/Spec/MemberLookup.md"]
+
+[[area]]
+id = "resolve.visibility"
+title = "Visibility and access control"
+summary = "pub, prot and priv on declarations and members, file and module visibility, friends, and what a member's access allows from another file or module."
+pick_when = "Pick when a test checks whether a declaration or member is accessible from where it is used (SC242E and visibility errors); pick mod.import-forms for re-export of names through imports."
+sources = ["Compiler/Sema/Resolve/AccessCheck.k", "Compiler/AST/VisibilityFacts.k"]
+tests = ["sema/check/access_*", "sema/check/visibility_*", "sema/check/out_of_line_*_visibility.k", "codegen/oop/access_*", "codegen/witness/visibility/**", "codegen/witness/priv_iface.k"]
+codes = ["SC242E", "SC272W", "R050E"]
+neighbours = ["mod.import-forms", "resolve.members", "iface.witnesses"]
+breadth = "narrow"
+docs = ["language/modules.mdx", "language/classes.mdx"]
+spec = ["Compiler/Spec/NameResolution.md", "Compiler/Spec/MemberLookup.md"]
+
+[[area]]
+id = "resolve.redecl"
+title = "Redeclaration merging"
+summary = "Merging declarations of one entity: out-of-line definitions, signatures, default arguments, inline and qualifier agreement, and overloads that collide on one symbol."
+pick_when = "Pick when a test declares the same entity twice (or out of line) and checks merge or conflict; the parity and kairo-only fixtures under sema/redecl_merge belong here."
+sources = ["Compiler/Sema/Resolve/RedeclMerge.k", "Compiler/AST/Mixin/Redeclarable.k"]
+tests = ["sema/redecl_merge/**", "sema/check/out_of_line_definition_visibility.k", "codegen/functions/generic_decl_def_run.k", "sema/lookup/record_fwd_*", "sema/lookup/lookup_redecl_*"]
+codes = ["R029E", "R031E", "R037E", "R038E", "R039E", "R040E", "R041E", "R052E", "R054E", "R056E", "R061E", "R062E", "R063E", "R071E"]
+neighbours = ["resolve.names", "generics.specialization", "class.out-of-line"]
+breadth = "narrow"
+docs = ["language/functions-declarations.mdx", "language/classes-out-of-line.mdx"]
+spec = ["Compiler/Spec/NameResolution.md"]
+
+[[area]]
+id = "resolve.types"
+title = "Type resolution and aliases"
+summary = "Resolving type names to types: aliases and their recursion limits, generic argument lists and arity, dependent and nested instance types."
+pick_when = "Pick when a test checks what a written type resolves to, a type alias, an unknown type name or the wrong number or kind of generic arguments; pick types.cycles for types that contain themselves."
+sources = ["Compiler/Sema/Resolve/TypeResolve.k", "Compiler/Sema/Resolve/GenericArgs.k"]
+tests = ["sema/types/typeres_*", "sema/types/*alias*", "sema/types/generic_*", "sema/types/nested_instance_*", "sema/types/instance_*", "sema/types/inherited_member_*", "sema/types/undeclared_name_keeps_types.k", "sema/types/static_const_binding.k", "sema/types/thread_binding.k", "sema/types/binder_written_type*"]
+codes = ["R021E", "R022E", "R023E", "R024E", "R030E", "R032E", "R033E", "R034E", "R035E", "R036E", "R060E"]
+neighbours = ["resolve.names", "generics.instantiation", "types.cycles"]
+breadth = "broad"
+docs = ["language/type-system.mdx", "language/type-aliases.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md"]
+
+[[area]]
+id = "types.cycles"
+title = "Type cycles and forward declarations"
+summary = "Types that contain themselves by value, values of types that are only forward-declared, and forward declarations across files and modules."
+pick_when = "Pick when a test checks a by-value type cycle, a forward-declared type used by value, or forward-declared records that are completed later."
+sources = ["Compiler/Sema/Check/TypeCycle.k", "Compiler/Sema/Type/Stmt.k"]
+tests = ["sema/types/type_cycle_*", "sema/check/fwd_decl_*", "sema/check/by_value_abstract_or_forward.k", "codegen/fwd_decl/**"]
+codes = ["SC002E", "SC227E"]
+neighbours = ["resolve.types", "cg.plan"]
+breadth = "narrow"
+docs = ["language/type-system.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md"]
+
+[[area]]
+id = "types.primitives"
+title = "Primitive types and limits"
+summary = "The primitive types and their target dependence (f80, f128, f8, i128, usize), primitive limit queries and wide integer constants."
+pick_when = "Pick when a test checks which primitive types exist on a target, a primitive used as a scope or a value, primitive limits or integer constants wider than 128 bits."
+sources = ["Compiler/AST/PrimitiveLimits.k", "Compiler/Sema/Expand/PrimitiveLimit.k", "Compiler/Sema/Type/TypeUtil.k"]
+tests = ["sema/types/primitive_*", "sema/types/f80_*", "sema/types/f8_*", "sema/types/usize_distinct.k", "sema/types/int_literal_*", "sema/types/float_widening_table.k", "sema/expr_typer/primitive_type_as_value*", "codegen/target_int64*", "codegen/builtin_names/**"]
+codes = ["P003E", "SC232E"]
+neighbours = ["conv.primitive", "lib.num"]
+breadth = "narrow"
+docs = ["language/primitives.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md", "Compiler/Spec/Portability.md"]
+
+[[area]]
+id = "sema.const"
+title = "Const correctness"
+summary = "Const bindings, const fields, const pointees and const receivers: what may be written through each, and const rebinding."
+pick_when = "Pick when a test writes, or is refused a write, through something const (binding, field, pointee, subscript, receiver); pick params.passing for warnings that something could be const."
+sources = ["Compiler/Sema/Type/BindingWriteScan.k", "Compiler/Sema/Type/Operator.k"]
+tests = ["sema/check/const_*", "sema/check/temporary_field_write.k", "sema/expr_typer/quals.k", "sema/expr_typer/receiver_const.k", "sema/expr_typer/const_self_field.k", "codegen/const_*", "codegen/unsafe/**", "sema/types/const_addr_*"]
+codes = ["SC071E"]
+neighbours = ["params.passing", "ptr.kinds"]
+breadth = "narrow"
+docs = ["language/variables.mdx", "language/pointers.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Sema core, expressions and conversions
+# =========================================================================
+
+[[area]]
+id = "sema.core"
+title = "Sema core and expression typing"
+summary = "The Sema pass schedule and shared state, phase ordering across files, the --print-sema dump, and the expression typer's shared machinery: substitution, values versus non-values and inference depth."
+pick_when = "Pick only when a test is about pass ordering, the Sema dump, a name that is not a value, an untypeable expression or inference depth, and no feature area fits."
+sources = ["Compiler/Sema/Sema.k", "Compiler/Sema/SemaContext.k", "Compiler/Sema/SemaDump.k", "Compiler/Sema/module.k", "Compiler/Sema/Type/ExprTyper.k", "Compiler/Sema/Type/TypeUtil.k", "Compiler/Sema/Type/Substitution.k", "Compiler/Sema/Check/ValueCategoryPass.k"]
+tests = ["cli/driver/print_sema.k", "sema/verify/primitive_type_name_decl.k", "sema/expr_typer/infer_depth_*", "sema/expr_typer/type_as_value.k", "sema/expr_typer/non_value_*", "sema/expr_typer/nomono.k", "sema/expr_typer/chains.k"]
+codes = ["SC093E", "SC094E", "I011W"]
+neighbours = ["resolve.names", "expr.calls", "ops.builtin"]
+breadth = "broad"
+docs = ["language/type-system.mdx"]
+spec = ["Compiler/Spec/Pipeline.md", "Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "expr.literals"
+title = "Literal typing"
+summary = "The type and value of literals: integer and float suffixes, char and byte literals, null, collection literals and whether a literal fits its type."
+pick_when = "Pick when a test checks what type a literal gets, a literal suffix, a literal out of range or a list/set/map literal's element type; pick lex.literals for the spelling of the digits."
+sources = ["Compiler/Sema/Type/Literal.k", "Compiler/Sema/Lower/ListLiteral.k", "Compiler/Codegen/Emit/Literals.k", "Compiler/Sema/Type/Stmt.k"]
+tests = ["codegen/literals/**", "sema/expr_typer/literal*", "sema/expr_typer/list_literals.k", "sema/expr_typer/byte_literal_conversion.k", "sema/types/range_literal_argument.k", "codegen/byte_literal_codegen.k", "builtins/container_literals.k", "builtins/list_literal_run.k"]
+codes = ["SC073E", "SC074E", "SC075E", "SC076E", "SC077E", "SC078E", "SC079E"]
+neighbours = ["lex.literals", "conv.primitive", "lib.vector"]
+breadth = "narrow"
+docs = ["language/primitives.mdx", "language/collections.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "strings.literals"
+title = "String literal semantics"
+summary = "The types of string literals and joined string chains, owning versus borrowed strings, c_str, and the rule for a suffix on a joined string."
+pick_when = "Pick when a test checks the type, storage or value of a string literal or string chain; pick lib.string for the string type's methods and lex.literals for escapes."
+sources = ["Compiler/Sema/Lower/String.k", "Compiler/Sema/Type/Literal.k"]
+tests = ["sema/strings/**", "codegen/strings/**", "codegen/string_literal_escapes.k", "codegen/byte_string_run.k", "builtins/string_literal_*", "builtins/string_operand_order.k", "sema/ffi/string_*", "sema/types/byte_string_typing.k"]
+codes = ["SC276W", "SC277E"]
+neighbours = ["lex.literals", "lib.string", "fmt.fstrings"]
+breadth = "narrow"
+docs = ["library/core/string.mdx", "language/primitives.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "fmt.fstrings"
+title = "Format strings"
+summary = "f-string interpolation: holes, format specs, which values have a formatter, evaluation order of holes and the lowering to formatter calls."
+pick_when = "Pick when a test writes an f-string and checks its holes, specs, formatter lookup or output; pick lib.fmt when the test is about the text a number or value formats to."
+sources = ["Compiler/Sema/Lower/FString.k", "Compiler/Sema/Type/Literal.k"]
+tests = ["sema/check/fstring_*", "builtins/fstring_*", "preprocessor/fstring_*", "codegen/generics/fstring_*", "sema/expr_typer/fstring_*", "builtins/ported/fmt/diag_*", "builtins/ported/fmt/bug_hole_*"]
+codes = ["SC036E", "SC080E", "SC081E"]
+neighbours = ["lib.fmt", "strings.literals", "lex.literals"]
+breadth = "narrow"
+docs = ["library/core/formatting.mdx"]
+spec = ["Compiler/Spec/FormatStrings.md"]
+
+[[area]]
+id = "expr.calls"
+title = "Calls and arguments"
+summary = "Checking a call: callable values, named and keyword-only arguments, arity, packs in argument lists, calls through nullables and static calls through values."
+pick_when = "Pick when a test checks how arguments bind to parameters or whether something can be called; pick expr.overloads when the question is which overload wins and expr.default-args for defaults."
+sources = ["Compiler/Sema/Type/Call.k", "Compiler/Sema/Lower/Call.k", "Compiler/Codegen/Emit/Calls.k", "Compiler/Sema/Type/Control.k", "Compiler/Sema/Type/OverloadResolution.k"]
+tests = ["sema/expr_typer/named_args.k", "sema/expr_typer/callable_*", "sema/expr_typer/bound_call_result*", "sema/expr_typer/static_through_value.k", "sema/expr_typer/generic_fn_*", "sema/expr_typer/deduce_from_named_fn.k"]
+codes = ["SC018E", "SC019E", "SC020E", "SC021E", "SC037E", "SC038E", "SC062E", "SC098E", "SC099E", "SC247E", "SC248E", "SC250E", "SC251E"]
+neighbours = ["expr.overloads", "expr.default-args", "params.modes"]
+breadth = "narrow"
+docs = ["language/functions.mdx", "language/functions-parameters.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "expr.overloads"
+title = "Overload resolution and deduction"
+summary = "Choosing among overloads, ranking conversions, ambiguity, and deducing generic arguments from call arguments."
+pick_when = "Pick when a test checks which Kairo overload a call selects, an ambiguous or unviable call, or deduced generic arguments; pick cxx.calls when the candidates are C++ functions."
+sources = ["Compiler/Sema/Type/OverloadResolution.k", "Compiler/Sema/Type/ArgumentDeduction.k"]
+tests = ["sema/expr_typer/overloads.k", "sema/expr_typer/bounds*", "sema/check/generic_overload_no_viable.k", "codegen/generic_ctor_overload.k", "codegen/generics/deduce_*", "codegen/generic_nested_deduce.k", "codegen/dependent_free_overload_call.k"]
+codes = ["SC063E", "SC064E"]
+neighbours = ["expr.calls", "conv.primitive", "cxx.calls"]
+breadth = "narrow"
+docs = ["language/functions-overloading.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "expr.default-args"
+title = "Default arguments"
+summary = "Default argument values: where they may refer, order of evaluation, defaults on imported C++ functions and default argument cycles."
+pick_when = "Pick when a test omits arguments that have defaults and checks the filled value or a default argument rule; pick resolve.redecl for a default redefined on another declaration."
+sources = ["Compiler/Sema/Lower/Call.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Type/OverloadResolution.k"]
+tests = ["codegen/defaults/**", "codegen/default_args_cycle/**", "sema/expr_typer/defaults_rules.k", "codegen/duck_default_param_*", "codegen/closures/default_param_*", "sema/check/closure_default_*", "sema/ffi/default_arg_const.k"]
+codes = ["SC106E", "SC107E"]
+neighbours = ["expr.calls", "resolve.redecl"]
+breadth = "narrow"
+docs = ["language/functions-parameters.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "expr.control"
+title = "Control expressions"
+summary = "Typing if, match and try expressions and statement expressions: arm types unify, conditions are bool, never-returning arms."
+pick_when = "Pick when a test checks the type of an if/match/try expression or a statement expression, a non-bool condition or a never arm; pick match.patterns for the patterns themselves."
+sources = ["Compiler/Sema/Type/Control.k", "Compiler/Sema/Type/Stmt.k"]
+tests = ["codegen/arms/**", "sema/expr_typer/control.k", "sema/expr_typer/stmt_expr.k", "codegen/stmt_expr_pairs.k", "codegen/global_stmt_expr_init.k", "codegen/never_fn_value_call.k"]
+codes = ["SC039E", "SC084E", "SC089E"]
+neighbours = ["flow.control", "match.patterns", "parse.expr.control"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "expr.type-queries"
+title = "sizeof, alignof and typeof"
+summary = "Type queries: sizeof and alignof values, typeof in type and value positions and the positions it is not supported in."
+pick_when = "Pick when a test type-checks or runs sizeof, alignof or typeof; pick parse.expr for their parsing."
+sources = ["Compiler/Sema/Lower/TypeQuery.k", "Compiler/Sema/Type/ExprTyper.k", "Compiler/Sema/Type/Stmt.k"]
+tests = ["codegen/typeof/**", "sema/types/typeof_*", "sema/expr_typer/typeof_*"]
+codes = ["SC270E", "SC271E"]
+neighbours = ["parse.expr", "eval.if"]
+breadth = "narrow"
+docs = ["language/type-system.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "conv.primitive"
+title = "Primitive conversions"
+summary = "Implicit and explicit conversions between primitive types in every context: the conversion matrix, widening, narrowing, saturation and round trips."
+pick_when = "Pick when a test checks whether one primitive type converts to another, implicitly or with 'as', and the value it gives; pick conv.user for user-declared conversions and conv.casts for pointer, enum and class casts."
+sources = ["Compiler/Sema/Type/Conversion.k", "Compiler/Sema/Lower/ImplicitConv.k", "Compiler/Codegen/Emit/Convert.k"]
+tests = ["sema/conversions/**", "codegen/casts/float_int_*", "codegen/casts/int_to_bf16_*", "sema/expr_typer/redundant_cast_*"]
+codes = ["SC028E"]
+neighbours = ["conv.casts", "conv.user", "types.primitives"]
+breadth = "narrow"
+docs = ["language/casting-implicit.mdx", "language/conversion-lattice.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "conv.casts"
+title = "Casts"
+summary = "'as' and unsafe casts beyond primitive conversions: pointer and integer casts, enum casts, downcasts, qualifier changes and redundant casts."
+pick_when = "Pick when a test casts pointers, enums, function values or classes (including checked and asserting downcasts); pick conv.primitive for number-to-number casts."
+sources = ["Compiler/Sema/Type/Cast.k"]
+tests = ["codegen/casts/**", "sema/expr_typer/casts.k", "sema/expr_typer/*cast_errors.k", "sema/expr_typer/ptr_to_int_errors.k", "sema/check/unsafe_cast.k", "sema/check/poisoned_cast_*", "codegen/oop/checked_downcast*", "codegen/oop/asserting_downcast.k", "codegen/raw_pointer_base_cast.k", "codegen/scalar_ptr_*", "codegen/unsafe_cast_*"]
+codes = ["SC023E", "SC024E", "SC025E", "SC026E", "SC027E", "SC029E", "SC030E", "SC031W", "SC091E", "SC092E", "SC127E", "SC253W", "SC258E"]
+neighbours = ["conv.primitive", "ptr.kinds", "class.virtual"]
+breadth = "narrow"
+docs = ["language/casting.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "conv.user"
+title = "User conversions"
+summary = "Conversions a type declares (op as, @implicit), extension conversions, members found through an implicit conversion, and conversions declared twice."
+pick_when = "Pick when a test declares or uses 'op as' or '@implicit', converts through an extension, or reaches a member through a conversion hop."
+sources = ["Compiler/Sema/Resolve/ConversionHop.k", "Compiler/Sema/Type/Conversion.k", "Compiler/Sema/Lower/ImplicitConv.k", "Compiler/Sema/Check/OperatorSignature.k"]
+tests = ["codegen/ext_conversion/**", "codegen/conversion_hop/**", "sema/lookup/conversion_hop_errors.k", "sema/check/implicit_conv_err.k", "sema/check/op_as_*", "sema/operators/op_as_*", "sema/operators/ext_op_as_*", "codegen/oop/op_as_*", "codegen/tuple_literal_implicit_op_as.k", "sema/operators/ext_op_as_*/**", "codegen/oop/return_move_only_converted_run.k"]
+codes = ["SC115E", "SC340E"]
+neighbours = ["conv.primitive", "resolve.members", "extend"]
+breadth = "narrow"
+docs = ["language/casting-implicit.mdx", "language/operator-overloading.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md", "Compiler/Spec/MemberLookup.md"]
+
+# =========================================================================
+# Operators
+# =========================================================================
+
+[[area]]
+id = "ops.builtin"
+title = "Builtin operator typing"
+summary = "Typing the builtin operators: arithmetic, bitwise, comparison, identity (===), address-of and dereference, and operand unification."
+pick_when = "Pick when a test checks which builtin operator applies to operand types or an invalid operand; pick ops.semantics for the run-time result and ops.overloading for user-declared operators."
+sources = ["Compiler/Sema/Type/Operator.k", "Compiler/Sema/Lower/Operator.k", "Compiler/Codegen/Emit/Operators.k", "Compiler/Sema/Type/Member.k"]
+tests = ["sema/operators/rules.k", "sema/operators/builtin_*", "sema/operators/byte_shift*", "sema/operators/unify_*", "sema/operators/context_typed_*", "sema/operators/const_overload.k", "sema/expr_typer/operators.k", "codegen/operators/ops.k", "codegen/operators/all.k", "codegen/builtin_operator_bounds.k", "codegen/primitive_spaceship_ordering.k"]
+codes = ["SC033E", "SC034E", "SC066E", "SC067E", "SC068E", "SC069E", "SC070E", "SC263E", "SC264E", "SC102E"]
+neighbours = ["ops.semantics", "ops.overloading", "sema.core"]
+breadth = "narrow"
+docs = ["language/operators.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "ops.semantics"
+title = "Operator run-time semantics"
+summary = "What operators do when the program runs: wrapping, shifts and shift counts, division by zero, operand evaluation order and bit-field access."
+pick_when = "Pick when a test runs or inspects the result of arithmetic, shifts or evaluation order (including shift count warnings); pick ops.builtin for type errors."
+sources = ["Compiler/Codegen/Emit/Forms.k", "Compiler/Codegen/Emit/Operators.k", "Compiler/Codegen/WrapForms.k", "Compiler/Sema/Type/Operator.k"]
+tests = ["codegen/operator_semantics/**"]
+codes = ["SC241W", "SC262E"]
+neighbours = ["ops.builtin", "lower.sequencing"]
+breadth = "narrow"
+docs = ["language/operators.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "ops.overloading"
+title = "Operator overloading"
+summary = "Declaring operators on types: signatures, derived operators and op <=>, compound and increment operators, operators declared by macros and out of line."
+pick_when = "Pick when a test declares an 'op' on a type and checks its signature rules or how a use selects it; pick ops.subscript for subscript operators and conv.user for 'op as'."
+sources = ["Compiler/Sema/Check/OperatorSignature.k", "Compiler/Codegen/Spell/Operators.k", "Compiler/Codegen/Interface/Derived.k", "Lib/builtin/base/ops.k", "Compiler/Sema/Type/Operator.k", "Lib/builtin/base/cmp.k"]
+tests = ["codegen/operators/**", "sema/operators/spaceship_derived.k", "sema/operators/bound_*", "sema/operators/macro_declared_operator.k", "sema/operators/adt_eq.k", "sema/operators/cxx_enum_adl_equality.k", "sema/check/derived_assign_rules.k", "codegen/derived_*", "codegen/duck_derived_operator.k", "codegen/duck_user_binary_op.k", "codegen/oop/derived_assign_*", "sema/lookup/bound_fixity_operator_requirements.k", "sema/operators/unsafe_return_dependent.k"]
+codes = ["SC035E", "SC053W", "SC054E", "SC055E", "SC072E", "SC113E", "SC114E", "SC202W"]
+neighbours = ["ops.builtin", "ops.subscript", "iface.conformance"]
+breadth = "narrow"
+docs = ["language/operator-overloading.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "ops.subscript"
+title = "Subscript operators"
+summary = "Subscript forms: value and place subscripts, setters, the split get/set forms and how a use selects one."
+pick_when = "Pick when a test declares or uses op [] (getter, setter, split forms) and checks selection or a subscript error."
+sources = ["Compiler/Sema/Type/Member.k", "Compiler/Sema/Check/OperatorSignature.k"]
+tests = ["sema/operators/subscript_*", "codegen/operators/subscript_*", "sema/check/subscript_value_err.k", "sema/expr_typer/bounds_subscript.k", "parser/grammar/op_subscript_set.k", "formatter/subscript_set.k", "codegen/kairo_op_subscript_*"]
+codes = ["SC103E", "SC279E", "SC280E", "SC355E"]
+neighbours = ["ops.overloading", "sema.const"]
+breadth = "narrow"
+docs = ["language/operator-overloading.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md"]
+
+# =========================================================================
+# Statements and control flow
+# =========================================================================
+
+[[area]]
+id = "stmt.bindings"
+title = "Statements, bindings and returns"
+summary = "Typing statements: var and const bindings and their initializers, void initializers, discarded values, inline assembly, return values and control reaching the end of a function."
+pick_when = "Pick when a test checks a local declaration, its initializer, an unused result, a return statement or a missing return; pick a more specific area when the statement has one."
+sources = ["Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Check/ReturnPath.k", "Compiler/Sema/Type/Call.k", "Compiler/Sema/Check/Init.k"]
+tests = ["sema/check/discarded_value.k", "sema/check/field_without_type*", "sema/types/binder_written_type_unknown.k", "codegen/void_main_bare_return.k", "sema/check/missing_return*"]
+codes = ["S041E", "SC043E", "SC044E", "SC045E", "SC046E", "SC047E", "SC179E", "SC266E", "SC268W", "SC296E", "SC048E", "SC049E", "SC050E", "SC104E", "SC105E"]
+neighbours = ["sema.core", "null.operators", "flow.control"]
+breadth = "narrow"
+docs = ["language/variables.mdx", "language/functions.mdx", "language/control-flow.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md", "Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "flow.control"
+title = "Loops, labels and jumps"
+summary = "break, continue and loop labels, label! and jump!, unreachable code, and the lowering of labelled loops."
+pick_when = "Pick when a test uses labels, break/continue, jump!/label! or checks unreachable code warnings; pick iter.for-loops for what a for loop iterates."
+sources = ["Compiler/Sema/Verify/JumpLabel.k", "Compiler/Sema/Verify/LoopContext.k", "Compiler/Sema/Lower/Label.k", "Compiler/Sema/Check/ControlFlowAnalysis.k"]
+tests = ["sema/check/label_*", "sema/check/loop_exit_*", "sema/check/unreachable_code.k", "parser/stmt/labeled_stmt.k", "parser/stmt/jump_intrinsic_stmt.k", "parser/stmt/label_intrinsic_stmt.k"]
+codes = ["SC003W", "SC006E", "SC007E", "SC012E", "SC013E", "SC015W"]
+neighbours = ["expr.control", "stmt.bindings", "finally"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx", "language/macros-builtin.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md", "Compiler/Spec/Lowering.md"]
+
+# =========================================================================
+# Nullables and pointers
+# =========================================================================
+
+[[area]]
+id = "null.operators"
+title = "Nullable types and operators"
+summary = "Nullable types T? and their operators: null tests, ?. safe access, ?? coalescing, unwrap, === with null, nullable casts and nullable function fields."
+pick_when = "Pick when a test uses a nullable's operators or converts to or from a nullable; pick null.narrowing when the test is about where a nullable is known to hold a value."
+sources = ["Compiler/Sema/Lower/NullableType.k", "Compiler/Sema/Lower/Coalesce.k", "Compiler/Sema/Lower/NullTest.k", "Compiler/Sema/Type/Operator.k", "Compiler/Sema/Type/Member.k"]
+tests = ["codegen/nullable/**", "sema/nullable/*.k", "sema/expr_typer/nullable_raw_pointer_cast_errors.k", "sema/check/null_*", "sema/check/nullable_overload_*", "sema/expr_typer/*null*"]
+codes = ["SC065W", "SC260E", "SC261E"]
+neighbours = ["null.narrowing", "null.layout", "ptr.kinds"]
+breadth = "narrow"
+docs = ["language/nullables.mdx"]
+spec = ["Compiler/Spec/Nullables.md"]
+
+[[area]]
+id = "null.narrowing"
+title = "Nullable narrowing"
+summary = "Flow analysis that proves a nullable holds a value: narrowing through conditions, matches, loops, captures, assignments and finally bodies, and the reads it allows."
+pick_when = "Pick when a test relies on, or is refused, a narrowed read of a nullable (SC265E, null-first matches); pick null.operators for explicit ?. ?? and unwrap."
+sources = ["Compiler/Sema/Type/NullnessFlow.k", "Compiler/Sema/Lower/NarrowedAccess.k", "Compiler/Sema/Type/Control.k"]
+tests = ["sema/nullable/ported/**", "sema/nullable/narrow_*", "sema/nullable/*_unproven.k", "sema/nullable/finally_*", "sema/nullable/match_*", "codegen/nullable/narrow*", "codegen/nullable/dependent_*", "sema/check/cast_narrowed_nullable.k", "sema/check/dependent_nullable_unproven.k"]
+codes = ["SC254E", "SC265E"]
+neighbours = ["null.operators", "finally", "match.patterns"]
+breadth = "narrow"
+docs = ["language/nullables.mdx"]
+spec = ["Compiler/Spec/Nullables.md"]
+
+[[area]]
+id = "null.layout"
+title = "Niches and nullable layout"
+summary = "How a nullable or an enum is laid out: niches in pointers and enums, wide scalar and wide integer nullables per target, and enum tag width."
+pick_when = "Pick when a test checks the size, alignment or ABI of a nullable or an enum's tag, or niche_of queries; pick enum.adt for variant behaviour."
+sources = ["Compiler/AST/EnumNiche.k", "Compiler/Optimize/EnumLayout.k"]
+tests = ["codegen/nullable/layout*", "codegen/nullable_wide_*", "codegen/enums/niche*", "codegen/enums/tag_width.k"]
+codes = ["OPT002R", "SC233E"]
+neighbours = ["null.operators", "enum.adt"]
+breadth = "narrow"
+docs = ["language/nullables.mdx", "language/enums-adt.mdx"]
+spec = ["Compiler/Spec/Nullables.md"]
+
+[[area]]
+id = "ptr.kinds"
+title = "Pointers and unsafe"
+summary = "Safe pointers versus unsafe raw pointers, pointer shorthand, null in a safe pointer, pointer arithmetic, pointer-to-const conversion, and unsafe blocks with the operations that need them."
+pick_when = "Pick when a test is about pointer kinds, pointer arithmetic, the shorthand lint, or an operation refused outside unsafe; pick conv.casts for pointer casts."
+sources = ["Compiler/Sema/Check/ShorthandLint.k", "Compiler/Sema/Type/Call.k", "Compiler/Sema/Type/Literal.k"]
+tests = ["codegen/pointer_*", "codegen/null_as_unsafe_pointer.k", "codegen/raw_pointer_alias/**", "sema/types/pointer_*", "sema/check/shorthand_lint*", "sema/check/addr_to_const_lint.k", "sema/operators/pointer_*", "sema/nullable/pointer_*", "sema/ffi/inline_asm_needs_unsafe.k", "sema/check/assume_outside_unsafe.k", "cli/lang/no_unsafe.k", "cli/lang/fno_unsafe.k"]
+codes = ["SC226W", "SC259E", "SC310W", "SC362W"]
+neighbours = ["null.operators", "conv.casts", "attrs"]
+breadth = "narrow"
+docs = ["language/pointers.mdx", "language/unsafe.mdx"]
+spec = ["Compiler/Spec/ExprTyping.md", "Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Panics, errors and finally
+# =========================================================================
+
+[[area]]
+id = "panic.sets"
+title = "Panic sets and effects"
+summary = "Which errors a function may panic with: declared and inferred panic sets, propagation through calls, interface panic sets, gates on where panics may go and unhandled panics."
+pick_when = "Pick when a test checks a function's panic set, an unhandled panic, a panic in main or a global initializer, or panic set rules on interfaces; pick panic.try-catch for catch arms."
+sources = ["Compiler/Sema/Check/EffectPropagation.k", "Compiler/Sema/Check/PanicEffect.k", "Compiler/Sema/Type/PanicSets.k", "Compiler/Sema/Check/OperatorSignature.k"]
+tests = ["sema/panic/**", "sema/check/panic_type_errors.k", "sema/verify/barrier_panic_set.k", "parser/grammar/panic_set*", "sema/types/panic_set_resolution.k", "sema/operators/op_panic*"]
+codes = ["SC201E", "SC208E", "SC212E", "SC213E", "SC214E", "SC215E", "SC216E", "SC217W", "SC218E", "SC219E", "SC221E", "SC222E", "SC223E"]
+neighbours = ["panic.try-catch", "panic.lowering", "finally"]
+breadth = "narrow"
+docs = ["language/panic.mdx", "library/core/errors-panics.mdx"]
+spec = ["Compiler/Spec/Panic.md"]
+
+[[area]]
+id = "panic.try-catch"
+title = "try and catch"
+summary = "try blocks and expressions and their catch arms: arm order, duplicate and unreachable arms, catch-all arms and arm bodies."
+pick_when = "Pick when a test writes try/catch and checks arm selection or arm order; pick cxx.exceptions when the caught error is a C++ exception."
+sources = ["Compiler/Sema/Verify/ArmOrder.k", "Compiler/Sema/Lower/Panic.k", "Compiler/Sema/Check/PanicEffect.k"]
+tests = ["sema/panic/arm_order*", "sema/panic/try_arms.k", "parser/stmt/try_catch_stmt.k", "codegen/panic/order.k"]
+codes = ["SC008E", "SC009W", "SC209E", "SC210W", "SC240E", "SC211W"]
+neighbours = ["panic.sets", "panic.lowering", "cxx.exceptions"]
+breadth = "narrow"
+docs = ["language/panic.mdx"]
+spec = ["Compiler/Spec/Panic.md"]
+
+[[area]]
+id = "panic.lowering"
+title = "Panic lowering and results"
+summary = "How a panicking function returns: the tagged Panic<T, E> result, raising and catching in the runtime library, panics in generic bodies and function values, and the C++ view of a panicking function."
+pick_when = "Pick when a test runs a program that panics and checks the result value, the catching path, panics through function values or generics, or the C++ side of a panicking function."
+sources = ["Compiler/Sema/Lower/Panic.k", "Lib/builtin/errors/panic_catch.k", "Lib/builtin/errors/panic_raise.k", "Lib/builtin/errors/panic_result.k"]
+tests = ["codegen/panic/**", "cli/kcc/kcc_panic_*", "builtins/interop/kcc_panic_view_run.k", "codegen/crossfile/panicking/**", "alloc/try_forms_raise.k"]
+codes = []
+neighbours = ["panic.sets", "panic.try-catch", "cxx.view"]
+breadth = "narrow"
+docs = ["language/panic.mdx", "library/core/errors-panics.mdx"]
+spec = ["Compiler/Spec/Panic.md"]
+
+[[area]]
+id = "panic.crash"
+title = "Crashes, asserts and traps"
+summary = "crash!, assert and static_assert, run-time traps and their messages, and the one signal-safe path every crash takes."
+pick_when = "Pick when a test triggers or checks a crash, an assertion, a trap message or exit code 134; pick lib.bounds for container index traps."
+sources = ["Lib/builtin/errors/crash.k", "Lib/builtin/errors/assert_fail.k", "Lib/rt/crash.c", "Lib/rt/crash.h"]
+tests = ["codegen/assert_*", "codegen/static_assert_*", "codegen/panic/crash*", "codegen/intrinsics/crash_exit.k", "codegen/intrinsics/signal.k", "sema/check/crash_diverges.k", "parser/stmt/runtime_assert_stmt.k", "parser/stmt/static_assert_stmt.k", "codegen/windows_run/crash_exit_134.k"]
+codes = []
+neighbours = ["panic.lowering", "lib.bounds"]
+breadth = "narrow"
+docs = ["library/core/errors-panics.mdx", "library/core/macros.mdx"]
+spec = ["Compiler/Spec/Panic.md"]
+
+[[area]]
+id = "finally"
+title = "finally blocks"
+summary = "finally blocks: what they capture, where they may stand, transfers out of them, running on every exit and on panic, and their lowering."
+pick_when = "Pick when a test writes a finally { } block and checks when it runs or a rule about it; pick life.finally-call for a local's x.finally() call."
+sources = ["Compiler/Sema/Lower/Finally.k", "Compiler/Sema/Check/CaptureAnalysis.k", "Compiler/Sema/Verify/LoopContext.k"]
+tests = ["codegen/finally/**", "sema/verify/finally_*", "sema/check/finally_*", "parser/stmt/finally_stmt.k", "codegen/crossfile/finally_inline/**", "sema/modes/move_check/finally_*", "sema/move_check/finally_*"]
+codes = ["SC014E", "SC239E"]
+neighbours = ["null.narrowing", "panic.sets", "move.check"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx", "language/panic.mdx"]
+spec = ["Compiler/Spec/Lowering.md", "Compiler/Spec/Panic.md"]
+
+# =========================================================================
+# Object lifecycle and ownership
+# =========================================================================
+
+[[area]]
+id = "params.modes"
+title = "Parameter modes"
+summary = "Passing modes (@inout, @move, const): where they may be written, what they mean at a call, receiver modes and overloads that differ only by mode."
+pick_when = "Pick when a test writes a passing mode and checks where it is accepted or what it does at a call; pick params.passing for how a by-value parameter is passed."
+sources = ["Compiler/AST/ParamMode.k", "Compiler/Sema/Type/Call.k", "Compiler/Parser/DeclParse.k"]
+tests = ["sema/modes/kairo-only/**", "sema/move_check/const_*", "codegen/inout_*", "sema/ffi/inout_move_only.k", "parser/modes/**", "parser/grammar/eof_in_param_mode.k"]
+codes = ["SC097E", "S069E"]
+neighbours = ["move.check", "params.passing", "parse.decl"]
+breadth = "narrow"
+docs = ["language/functions-parameter-modes.mdx"]
+spec = ["Compiler/Spec/Ownership.md", "Compiler/Spec/Parsing.md"]
+
+[[area]]
+id = "life.special-members"
+title = "Constructors, destructors and transfers"
+summary = "A class's lifecycle members: default, copy and transfer constructors, destructors, deleted and defaulted members, lifecycle categories and their rules."
+pick_when = "Pick when a test declares or relies on a constructor, destructor or transfer constructor and checks its rules or which one runs; pick life.init for field initialization inside a constructor."
+sources = ["Compiler/Sema/Check/ClassLifecycle.k", "Compiler/Sema/Check/MoveSourceScan.k", "Compiler/Sema/Lower/CopyMove.k", "Compiler/Codegen/Emit/Ctors.k"]
+tests = ["sema/check/transfer_*", "sema/check/*_transfer*", "sema/check/lifecycle_*", "sema/check/defaulted_*", "sema/check/deleted_transfer.k", "sema/check/assign_deleted.k", "sema/check/custom_dtor_category.k", "sema/check/move_ctor_*", "sema/check/move_dtor_*", "sema/check/non_transfer_decl.k", "sema/check/implicit_default_ctor_*", "sema/check/polymorphic_trivial.k", "sema/check/virtual_dtor.k", "sema/check/adt_lifecycle_dtor.k", "codegen/special_members.k", "codegen/default_ctor.k", "codegen/implicit_default_ctor_run.k", "codegen/split_ctor_shapes.k", "codegen/move_transfer*", "codegen/oop/implicit_transfer_dtor.k", "sema/ffi/implicit_default_ctor.k"]
+codes = ["SC056E", "SC057E", "SC058E", "SC059E", "SC060W", "SC061E", "SC110E", "SC129E", "SC358E", "SC359E"]
+neighbours = ["life.init", "life.destruction", "move.check"]
+breadth = "narrow"
+docs = ["language/classes-lifecycle.mdx"]
+spec = ["Compiler/Spec/Ownership.md", "Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "life.init"
+title = "Initialization"
+summary = "Initializing objects: constructor field initialization and order, base initializers, const fields, field defaults, aggregate and brace initializers and static field initializers."
+pick_when = "Pick when a test checks that fields or bases are initialized (or read before being initialized) or how an initializer form fills an object."
+sources = ["Compiler/Sema/Check/CtorInit.k", "Compiler/Sema/Check/BaseInit.k", "Compiler/Sema/Check/Init.k", "Compiler/Sema/Lower/CtorInit.k", "Compiler/Sema/Lower/FieldInit.k", "Compiler/Sema/Type/Control.k"]
+tests = ["sema/check/ctor_*", "sema/check/base_init_errors.k", "sema/check/default_init.k", "sema/check/field_init_order.k", "sema/check/static_init.k", "sema/check/array_field_initializer_errors.k", "codegen/ctor_*", "codegen/field_*", "codegen/expr_body_initializer.k", "codegen/oop/base_ctor_*", "codegen/crossfile/field_init/**", "sema/expr_typer/aggregate_holes.k", "sema/expr_typer/copy_ctor_value_initializer.k"]
+codes = ["SC088E", "SC171E", "SC172E", "SC173E", "SC174E", "SC175E", "SC176E", "SC177E", "SC178E", "SC180E", "SC181E"]
+neighbours = ["life.special-members", "sema.const"]
+breadth = "narrow"
+docs = ["language/classes-lifecycle.mdx", "language/structures.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "life.destruction"
+title = "Destruction order and destructive moves"
+summary = "When destructors run: scope exits, early exits, temporaries, partial and conditional moves that disarm a destructor, and value parameters the callee destroys."
+pick_when = "Pick when a test counts or orders destructor runs (destructive moves, drop flags, value parameter ownership); pick move.check for use-after-move errors."
+sources = ["Compiler/Optimize/LocalDisposition.k", "Compiler/Codegen/Emit/Locals.k"]
+tests = ["codegen/lifecycle/destructive_*", "codegen/lifecycle/dm_*", "codegen/lifecycle/disarm_*", "codegen/lifecycle/ported/**", "codegen/lifecycle/value_param_*", "codegen/lifecycle/sequenced_no_copy.k", "codegen/lifecycle/move_param_*", "codegen/lifecycle/generic_dtor_*", "codegen/move_*"]
+codes = []
+neighbours = ["life.special-members", "move.check", "params.passing"]
+breadth = "narrow"
+docs = ["language/ownership.mdx", "language/moves.mdx"]
+spec = ["Compiler/Spec/Ownership.md"]
+
+[[area]]
+id = "life.finally-call"
+title = "Ending a local early"
+summary = "x.finally() and op finally: running a local's destructor where it is written, the storage such a local needs, and using a local after it ended."
+pick_when = "Pick when a test calls .finally() on a local or declares op finally; pick finally for finally { } blocks."
+sources = ["Compiler/Optimize/LocalDisposition.k", "Compiler/Sema/Check/Move.k", "Compiler/Sema/Type/Call.k"]
+tests = ["codegen/lifecycle/finally_*", "codegen/lifecycle/op_finally*", "sema/check/op_finally_*", "cli/kcc/kcc_finally_layout.k"]
+codes = ["SC303E", "SC304E", "SC305E"]
+neighbours = ["life.destruction", "move.check", "finally"]
+breadth = "narrow"
+docs = ["language/classes-lifecycle.mdx", "language/ownership.mdx"]
+spec = ["Compiler/Spec/Ownership.md"]
+
+[[area]]
+id = "move.check"
+title = "Move checking"
+summary = "Use after move and moves the type forbids: moves in branches, loops, closures, patterns and evaluation order, partial moves and reinitialization."
+pick_when = "Pick when a test checks a use-after-move error, a move of a non-movable value or that a move was allowed; pick move.copy for whether a type can be copied."
+sources = ["Compiler/Sema/Check/Move.k", "Compiler/Sema/Type/BinderBorrow.k"]
+tests = ["sema/move_check/**", "sema/modes/move_check/**", "sema/check/move_*", "sema/check/movecheck_*", "sema/check/moved_while_borrowed.k", "sema/check/if_expr_move_*", "sema/check/generic_reuse_move.k", "sema/check/imported_container_move.k", "sema/check/yield_moves_local.k", "codegen/if_expr_move_arm.k"]
+codes = ["SC051E", "SC052E", "SC301E", "SC302E"]
+neighbours = ["move.copy", "life.destruction", "params.modes"]
+breadth = "narrow"
+docs = ["language/moves.mdx", "language/ownership.mdx"]
+spec = ["Compiler/Spec/Ownership.md"]
+
+[[area]]
+id = "move.copy"
+title = "Copyability"
+summary = "Whether a type can be copied: the copy lang item and bounds, move-only types, deprecated copy constructors and arrays that cannot be copied."
+pick_when = "Pick when a test checks that a copy is allowed, refused (SC182E) or deprecated; pick lib.std for std::copy and std::move as library functions."
+sources = ["Compiler/Sema/Check/Move.k", "Lib/builtin/base/copy.k", "Compiler/Sema/Type/Call.k"]
+tests = ["codegen/copyable/**", "sema/check/copy_*", "sema/check/mutable_copy_source*", "sema/check/imported_handle_copy.k", "builtins/copy_fixit_string_vector.k", "builtins/copyable_assoc_bound_run.k"]
+codes = ["SC083E", "SC182E", "SC354W"]
+neighbours = ["move.check", "lib.std", "life.special-members"]
+breadth = "narrow"
+docs = ["language/moves.mdx"]
+spec = ["Compiler/Spec/Ownership.md"]
+
+[[area]]
+id = "params.passing"
+title = "Parameter passing and mutation lints"
+summary = "How a by-value parameter is passed (by value or as a const reference, kept stable for exported declarations) and the warnings about parameters, @inout parameters, self and pointers that are never mutated."
+pick_when = "Pick when a test checks the ABI or IR of a by-value parameter, or expects a never-mutated or const-self warning (SC224W, SC273W, SC274W, SC360W)."
+sources = ["Compiler/Optimize/ParamPassInference.k"]
+tests = ["codegen/param_pass/**", "codegen/functions/param_const_ref*", "codegen/iter/op_in_by_value_param_ir.k", "sema/check/const_self_*", "sema/check/param_never_mutated_*", "sema/check/param_const_*"]
+codes = ["SC224W", "SC273W", "SC274W", "SC360W"]
+neighbours = ["params.modes", "life.destruction", "sema.const"]
+breadth = "narrow"
+docs = ["language/functions-parameters.mdx", "language/functions-parameter-modes.mdx"]
+spec = ["Compiler/Spec/Ownership.md", "Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Records, classes and layout
+# =========================================================================
+
+[[area]]
+id = "layout.records"
+title = "Record layout"
+summary = "Field layout of classes and structs: field order and padding lints, packed and layout attributes, dynamic layout and function fields."
+pick_when = "Pick when a test checks a record's size, field offsets, padding, packing or field order lint; pick layout.relocatable for trivially relocatable records."
+sources = ["Compiler/Sema/Check/FieldOrderLint.k", "Compiler/Codegen/Plan/Layout.k", "Compiler/Codegen/Interface/Fields.k"]
+tests = ["sema/check/field_order_*", "sema/check/rejected_packed_*", "codegen/layout_attrs*", "codegen/dynamic_layout.k", "codegen/fn_field_layout.k", "codegen/adt/packed_*"]
+codes = ["OPT003W"]
+neighbours = ["layout.relocatable", "cg.core"]
+breadth = "narrow"
+docs = ["language/structures.mdx", "language/attributes-builtin.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "layout.relocatable"
+title = "Relocatable records"
+summary = "@relocatable records that move by copying bytes: which records qualify, the register-passing ABI they get and the C++ view of it."
+pick_when = "Pick when a test marks a record @relocatable or checks its ABI (registers, callee destroys, MSVC)."
+sources = ["Compiler/Sema/Check/ClassLifecycle.k", "Compiler/Codegen/Plan/Layout.k"]
+tests = ["codegen/relocatable/**", "codegen/relocatable_attr.k", "sema/check/rejected_relocatable_*"]
+codes = ["SC356E"]
+neighbours = ["layout.records", "life.special-members", "cxx.view"]
+breadth = "narrow"
+docs = ["language/attributes-builtin.mdx", "language/c-cpp-abi.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "class.virtual"
+title = "Inheritance and virtual dispatch"
+summary = "Class inheritance: bases, virtual functions, overrides and their return types, abstract classes, multiple and diamond inheritance, qualified base calls."
+pick_when = "Pick when a test derives classes and checks virtual dispatch, overrides, abstract classes or base method calls; pick class.crtp for a class deriving its own type parameter or CRTP."
+sources = ["Compiler/Codegen/Interface/Records.k", "Compiler/Sema/Check/Conformance.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Type/Call.k", "Compiler/Sema/Check/FfiRefReturn.k"]
+tests = ["codegen/oop/virtual_*", "codegen/oop/override_*", "codegen/oop/pure_virtual*", "codegen/oop/multiple_inheritance.k", "codegen/oop/qualified_base_*", "codegen/oop/base_using_*", "codegen/oop/impl_direct_call.k", "codegen/oop/generic_*", "codegen/oop/null_check.k", "codegen/oop/nullable_pointer.k", "codegen/oop/ptr_to_usize.k", "codegen/oop/const_self_beside_virtual.k", "codegen/oop/cxx_override_hiding.k", "sema/check/override_*", "sema/check/virtual_*", "sema/check/abstract_construct.k", "sema/check/destroy_through_plain_base.k", "sema/check/dynamic_layout_no_vdtor.k", "sema/check/class_base_edge.k", "codegen/implicit_override_marked.k", "sema/extend/virtual_in_extension.k", "sema/ffi/override_*"]
+codes = ["SC249E", "SC297E", "SC353E"]
+neighbours = ["class.crtp", "opt.devirt", "resolve.members"]
+breadth = "narrow"
+docs = ["language/classes-inheritance.mdx"]
+spec = ["Compiler/Spec/MemberLookup.md", "Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "class.crtp"
+title = "CRTP and parameter bases"
+summary = "A class deriving its own type parameter, CRTP bases and their hooks, and the bounds a parameter base must meet."
+pick_when = "Pick when a test has a class derive from a type parameter, a CRTP base calling through dyn(), or a CRTP hook warning."
+sources = ["Compiler/Sema/Check/CRTPHook.k", "Compiler/Sema/Check/Conformance.k"]
+tests = ["codegen/oop/crtp_*", "codegen/oop/param_base_*", "codegen/oop/bounded_self_field.k", "sema/check/crtp_*", "sema/check/param_base_*", "codegen/crtp_*", "sema/check/crtp_*/**", "codegen/oop/crtp_*/**", "codegen/oop/param_base_*/**", "codegen/self*/crtp_*"]
+codes = ["SC278W", "SC351E", "SC352E"]
+neighbours = ["class.virtual", "iface.conformance"]
+breadth = "narrow"
+docs = ["language/classes-inheritance.mdx", "language/generics.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "class.out-of-line"
+title = "Out-of-line and local declarations"
+summary = "Members defined outside their class, local functions inside a body, expression-bodied functions and function attributes that shape a declaration."
+pick_when = "Pick when a test defines a member out of line, declares a function inside a body or uses an expression body; pick resolve.redecl when the test is about merging two declarations."
+sources = ["Compiler/Sema/Lower/ExprBodyDesugar.k"]
+tests = ["codegen/functions/**", "sema/check/expr_body_*", "sema/check/local_*", "sema/expr_typer/expr_body_*", "parser/grammar/class_allows_named_functions.k", "codegen/operators/out_of_line_*", "sema/check/transfer_out_of_line.k"]
+codes = []
+neighbours = ["resolve.redecl", "closures"]
+breadth = "narrow"
+docs = ["language/classes-out-of-line.mdx", "language/functions-declarations.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "class.unions"
+title = "Unions"
+summary = "Union declarations: members and their defaults, nested and generic unions, unions holding records, and union interface rules."
+pick_when = "Pick when a test declares or uses a union."
+sources = ["Compiler/Codegen/Interface/Records.k", "Compiler/Sema/Check/ClassLifecycle.k"]
+tests = ["codegen/unions/**", "sema/check/union_*", "codegen/union_*", "parser/grammar/union_*", "formatter/union_impl.k"]
+codes = []
+neighbours = ["life.special-members", "layout.records"]
+breadth = "narrow"
+docs = ["language/unions.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "storage.globals"
+title = "Globals, statics and thread-local storage"
+summary = "Module-level variables, static fields and locals, constant initialization, thread-local variables and their initialization across modules."
+pick_when = "Pick when a test declares globals, statics or thread-locals and checks their storage, initialization or sharing."
+sources = ["Compiler/Codegen/Emit/Decls.k"]
+tests = ["codegen/globals/**", "codegen/static_field.k", "codegen/generic_static_field*", "codegen/slices/static_local*", "alloc/tls_shared.k", "parser/grammar/static_*", "parser/grammar/thread_decl_positions.k"]
+codes = []
+neighbours = ["eval.constants", "script"]
+breadth = "narrow"
+docs = ["language/variables.mdx", "language/concurrency.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "arrays"
+title = "Fixed arrays"
+summary = "Fixed-size arrays: indexing and its checks, constant out-of-range indexes, arrays in generics, array members and arrays that are not values."
+pick_when = "Pick when a test uses [T; N] arrays and checks indexing, bounds, copies or passing; pick lib.slice for slices over arrays."
+sources = ["Compiler/Sema/Check/ArrayIndex.k", "Compiler/Sema/Type/GenericArrayCopy.k"]
+tests = ["codegen/arrays/**", "sema/check/array_index_*", "sema/check/pointer_offset_*", "sema/check/generic_array_*", "sema/expr_typer/arrays_are_not_values.k", "codegen/pointer_to_array_local.k"]
+codes = ["SC291E", "SC363E"]
+neighbours = ["lib.slice", "eval.constants"]
+breadth = "narrow"
+docs = ["language/collections.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Enums, patterns, tuples and packs
+# =========================================================================
+
+[[area]]
+id = "enum.plain"
+title = "Plain enums"
+summary = "Plain enums: underlying types, discriminants and duplicates, open and closed enums, enum casts and dotted variant names."
+pick_when = "Pick when a test declares a plain enum (no payloads) and checks values, casts or dotted '.Variant' use; pick enum.adt for enums with payloads."
+sources = ["Compiler/Codegen/Interface/Enums.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Check/FeatureGate.k", "Compiler/Sema/Type/Cast.k"]
+tests = ["codegen/enums/**", "sema/check/enum_*", "sema/check/open_enum_*", "sema/check/generic_plain_enum.k", "sema/types/closed_enum_cast.k", "sema/types/open_*"]
+codes = ["R046E", "R067E", "SC128E", "SC130E", "SC197E", "SC252E"]
+neighbours = ["enum.adt", "null.layout", "conv.casts"]
+breadth = "narrow"
+docs = ["language/enums-plain.mdx", "language/enums.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md"]
+
+[[area]]
+id = "enum.adt"
+title = "ADT enums"
+summary = "Enums with payloads: variant construction, generic payloads, variant tags and equality, member collisions and the record a variant becomes."
+pick_when = "Pick when a test builds or inspects variants with payloads; pick match.patterns when the test matches on them and packs for pack-expanded variants."
+sources = ["Compiler/Sema/Lower/VariantInit.k", "Compiler/Optimize/EnumLayout.k", "Compiler/Codegen/Interface/Enums.k", "Compiler/Sema/Type/Control.k"]
+tests = ["codegen/adt/**", "sema/check/adt_*", "sema/expr_typer/variant_init*", "sema/types/adt_*", "codegen/adt_variant_named_like_type_param.k", "cli/kcc/kcc_adt_*"]
+codes = ["SC131E", "SC244E"]
+neighbours = ["enum.plain", "match.patterns", "null.layout"]
+breadth = "narrow"
+docs = ["language/enums-adt.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md"]
+
+[[area]]
+id = "match.patterns"
+title = "Patterns and exhaustiveness"
+summary = "Typing patterns and checking matches: pattern heads, payload subpatterns, ranges, bindings in alternatives, destructuring, exhaustiveness and dead arms."
+pick_when = "Pick when a test checks pattern errors, match exhaustiveness, unreachable arms or destructuring bindings; pick match.lowering for the run-time decision tree."
+sources = ["Compiler/Sema/Type/Pattern.k", "Compiler/Sema/Check/Pattern.k", "Compiler/Sema/Check/PatternSpace.k", "Compiler/Sema/Verify/PatternBinding.k", "Compiler/Sema/Verify/ArmOrder.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Type/Control.k"]
+tests = ["sema/pattern/**", "sema/check/match_*", "sema/check/destructure_*", "codegen/destructure_struct.k", "codegen/duck_match_constant_pattern.k", "codegen/variadic_pattern_unsupported.k"]
+codes = ["SC010E", "SC011E", "SC040E", "SC041E", "SC042E", "SC096E", "SC120E", "SC121E", "SC122E", "SC123E", "SC124E", "SC125E", "SC126E", "SC256E", "SC257E"]
+neighbours = ["match.lowering", "enum.adt", "expr.control"]
+breadth = "narrow"
+docs = ["language/pattern-matching.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "match.lowering"
+title = "Match lowering"
+summary = "How a match runs: decision trees, binder reads in place, owned payload moves and matches in generic bodies."
+pick_when = "Pick when a test runs a match or inspects its IR (dispatch, binder reads, payload moves); pick match.patterns for compile errors."
+sources = ["Compiler/Optimize/PatternCompilation.k", "Compiler/Sema/Lower/Match.k"]
+tests = ["codegen/match/**", "codegen/match_*", "codegen/adt/match.k"]
+codes = []
+neighbours = ["match.patterns", "move.check"]
+breadth = "narrow"
+docs = ["language/pattern-matching.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "tuples"
+title = "Tuples"
+summary = "Tuple types and literals, tuple indexes, element conversions and the record a tuple type becomes."
+pick_when = "Pick when a test builds, indexes or converts tuples; pick packs for variadic packs."
+sources = ["Compiler/AST/Context/TupleRecords.k", "Compiler/Sema/Lower/Tuple.k", "Compiler/Sema/Type/Member.k"]
+tests = ["codegen/tuples/**", "codegen/tuple_*", "codegen/crossfile/tuples/**", "sema/check/tuple_*", "sema/check/move_tuple.k", "sema/types/tuple_*"]
+codes = ["SC101E"]
+neighbours = ["packs", "match.patterns"]
+breadth = "narrow"
+docs = ["language/collections.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "packs"
+title = "Variadic packs"
+summary = "Type and value packs: pack parameters and expansion, forwarding packs, pack-expanded enum variants and their placement rules."
+pick_when = "Pick when a test declares a pack parameter, expands a pack or uses a pack-expanded enum variant."
+sources = ["Compiler/Sema/Check/Pack.k", "Compiler/Sema/Type/VariadicEnum.k", "Compiler/Sema/Type/Control.k", "Compiler/Sema/Type/OverloadResolution.k"]
+tests = ["codegen/packs/**", "sema/check/pack_*", "sema/check/forwarded_pack_*", "sema/check/variadic_enum_errors.k", "sema/expr_typer/pack_*", "sema/move_check/variadic_enum_reuse.k", "codegen/generics/pack_slice_dependent.k"]
+codes = ["SC022E", "SC203E", "SC204E", "SC205E", "SC206E", "SC207E", "SC255E"]
+neighbours = ["tuples", "generics.instantiation", "panic.lowering"]
+breadth = "narrow"
+docs = ["language/functions-parameters.mdx", "language/enums-adt.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+# =========================================================================
+# Closures, generators and iteration
+# =========================================================================
+
+[[area]]
+id = "closures"
+title = "Closures and function values"
+summary = "Closures and captures (by copy, by pointer, move-only), function values, raw function pointers and the rule that named local functions do not capture."
+pick_when = "Pick when a test writes a closure or passes a function value and checks captures, calls or lifetimes; pick script for closures over script globals only when the script rule is the point."
+sources = ["Compiler/Sema/Check/ClosureCaptures.k", "Compiler/Sema/Check/CaptureAnalysis.k", "Compiler/Sema/Type/Control.k"]
+tests = ["codegen/closures/**", "sema/check/closure_*", "sema/ffi/capturing_closure_*", "parser/grammar/capture_list_self.k", "codegen/ffi_var_two_closures.k", "codegen/self*/closure*"]
+codes = ["SC087E", "SC151E", "SC152E"]
+neighbours = ["class.out-of-line", "move.check", "script"]
+breadth = "narrow"
+docs = ["language/closures.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "generators"
+title = "Generators, yield and async"
+summary = "Generator functions and yield (which functions may yield, yield values and places, frames), generators functions, await on futures and spawn."
+pick_when = "Pick when a test writes a generator, yield, generators, await or spawn; pick iter.for-loops when the test is about the loop consuming a generator."
+sources = ["Lib/builtin/coro/generator.k", "Lib/builtin/coro/suspend.k", "Lib/builtin/coro/future.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Type/Control.k"]
+tests = ["codegen/yield/**", "codegen/yield_*", "sema/check/yield_*", "sema/check/generator_outlives.k", "parser/stmt/yield_stmt.k", "cli/lang/no_yield.k", "codegen/async/**", "sema/check/spawn_thread_*", "parser/expr/await_expr.k", "parser/expr/spawn_expr.k", "codegen/generator_*"]
+codes = ["SC111E", "SC112E", "SC269E", "SC086E"]
+neighbours = ["iter.for-loops", "lib.iter"]
+breadth = "narrow"
+docs = ["language/functions-generators.mdx", "library/core/coroutines.mdx", "language/concurrency.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "iter.for-loops"
+title = "for loops and op in"
+summary = "for loops: what can be iterated, op in and the binders it selects, binder borrows and copies, ranges in for headers and header temporaries."
+pick_when = "Pick when a test iterates with for (over ranges, containers, generators or user types) and checks binders, op in selection or loop lints; pick lib.iter for iterator adapters."
+sources = ["Compiler/Sema/Lower/Iter.k", "Compiler/Sema/Lower/Range.k", "Compiler/Codegen/Emit/Loops.k", "Compiler/Sema/Check/ForCopyLint.k", "Compiler/Sema/Check/RangeBindingLint.k", "Compiler/Sema/Type/BinderBorrow.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Sema/Type/Control.k", "Lib/builtin/base/range.k", "Compiler/Sema/Check/OperatorSignature.k"]
+tests = ["codegen/iter/**", "codegen/binders/**", "sema/check/for_*", "sema/check/op_in_*", "sema/check/in_without_op_in.k", "sema/check/cxx_range_for_*", "sema/operators/generic_in_without_op_in.k", "builtins/for_*", "codegen/for_*", "codegen/cxx_range_for_*", "codegen/duck_range_*", "codegen/duck_open_range_*", "sema/ffi/iter_cxx_errors.k", "builtins/base/range_cxx.k"]
+codes = ["SC085E", "SC095E", "SC275W", "SC281W", "SC298E", "SC299E"]
+neighbours = ["generators", "lib.iter", "move.check"]
+breadth = "narrow"
+docs = ["language/control-flow.mdx", "library/core/ranges-ordering.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+# =========================================================================
+# Generics, interfaces and constraints
+# =========================================================================
+
+[[area]]
+id = "generics.instantiation"
+title = "Generic instantiation"
+summary = "Generic functions and classes: instance enumeration, which instances are reached, nested and static instances across modules, instantiation depth and value generics."
+pick_when = "Pick when a test checks which instances exist or are emitted, a generic body per instance, instantiation chains or depth; pick iface.conformance for bound checking and generics.unbounded for duck bodies."
+sources = ["Compiler/AST/Context/InstantiationRegistry.k", "Compiler/Sema/Type/Substitution.k", "Compiler/AST/Mixin/TemplateParams.k", "Compiler/Sema/Check/Conformance.k"]
+tests = ["codegen/generics/**", "codegen/mono_reached/**", "codegen/nested_instance_modules/**", "codegen/generic_static_modules/**", "codegen/inline_generic_import/**", "codegen/instance_error/**", "codegen/generic_*", "sema/check/instantiation_*", "sema/check/generic_*", "sema/expr_typer/nested_instance_mismatch.k", "codegen/member_template_*", "codegen/inherited_generic_member_run.k"]
+codes = ["SC159E", "SC160E"]
+neighbours = ["iface.conformance", "generics.unbounded", "cg.plan"]
+breadth = "narrow"
+docs = ["language/generics.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "generics.unbounded"
+title = "Unbounded type parameters"
+summary = "Bodies over unbounded type parameters (duck generics): calls resolved per instance, operators on such operands and the flag that gates them."
+pick_when = "Pick when a test's generic body uses a parameter with no bound (duck_ tests, -fduck-generics) and checks what each instance resolves."
+sources = ["Compiler/Codegen/WrapForms.k", "Compiler/Sema/Type/ExprTyper.k"]
+tests = ["codegen/duck_*", "codegen/oop/duck_*", "codegen/oop/crtp_cast_duck*", "sema/check/duck_generics_gate.k", "codegen/panic/duck_*", "codegen/generics/duck_*"]
+codes = []
+neighbours = ["generics.instantiation", "ops.semantics"]
+breadth = "narrow"
+docs = ["language/generics.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "generics.specialization"
+title = "Specializations"
+summary = "Explicit and partial specializations of generic classes and functions: selection, ambiguity, specializations without a primary, member specializations."
+pick_when = "Pick when a test writes a specialization and checks which one is selected or a specialization error."
+sources = ["Compiler/Sema/Resolve/TypeResolve.k", "Compiler/Sema/Resolve/RedeclMerge.k", "Compiler/Codegen/Emit/Decls.k"]
+tests = ["sema/types/partial_*", "sema/types/spec_*", "sema/types/specialization_*", "codegen/partial_spec*", "codegen/partial_spec_header/**", "sema/check/fn_spec_*", "sema/check/member_spec_*", "codegen/generics/fn_spec_*", "codegen/generics/member_spec_*", "parser/grammar/partial_specialization.k", "parser/grammar/fn_*specialization*", "parser/grammar/extend_full_specialization.k", "sema/types/partial_*/**"]
+codes = ["R042E", "R043E", "R044E", "R045W", "SC157E", "SC158E", "SC330E", "SC333E"]
+neighbours = ["generics.instantiation", "resolve.redecl"]
+breadth = "narrow"
+docs = ["language/generics.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "iface.conformance"
+title = "Conformance and generic bounds"
+summary = "Whether a type conforms to an interface (required members, declared and structural conformance, two implementations) and bounds on type parameters: calls and operators through bounds, kind bounds, bounds forwarded to callers and bounds unmet at a use."
+pick_when = "Pick when a test checks that a type meets an interface or a bound, or uses a bound inside a generic body; pick iface.assoc-types for associated types, requires for requires clauses and iface.witnesses for the emitted witness."
+sources = ["Compiler/Sema/Check/Conformance.k", "Compiler/Sema/Check/FeatureGate.k"]
+tests = ["sema/check/conformance_*", "sema/check/impl_declared_*", "sema/check/interface_*", "codegen/witness/ctor_*", "codegen/witness/declared_twice.k", "sema/check/union_impl_unmet.k", "sema/check/*bound*", "sema/check/forwarded_bounds.k", "sema/check/opaque_param_ops.k", "codegen/witness/bound_*", "codegen/oop/derives_bound_*", "codegen/generics/bound_*", "codegen/oop/derives_bound_*/**", "codegen/requirement_returns_nullable_self.k"]
+codes = ["SC156E", "SC162E", "SC163E", "SC332E", "SC155E", "SC292E"]
+neighbours = ["iface.witnesses", "iface.assoc-types", "requires", "generics.instantiation"]
+breadth = "narrow"
+docs = ["language/interfaces.mdx", "language/interfaces-requirements.mdx", "language/generics.mdx"]
+spec = ["Compiler/Spec/Interfaces.md", "Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "iface.assoc-types"
+title = "Associated types"
+summary = "Associated types of interfaces: defaults and their bounds, overrides, resolution through paths and conformance of a type's associated types."
+pick_when = "Pick when a test declares or uses an interface's associated type (assoc_ tests)."
+sources = ["Compiler/Sema/Check/Conformance.k", "Compiler/Sema/Resolve/TypeResolve.k"]
+tests = ["sema/check/assoc*", "codegen/witness/assoc*", "sema/types/assoc_*", "parser/grammar/associated_types.k", "codegen/generics/assoc_*"]
+codes = ["R065E", "R066E", "SC154E", "SC161E", "SC170E"]
+neighbours = ["iface.conformance", "iface.witnesses"]
+breadth = "narrow"
+docs = ["language/interfaces.mdx"]
+spec = ["Compiler/Spec/Interfaces.md"]
+
+[[area]]
+id = "iface.composition"
+title = "Interface composition"
+summary = "derives and impl clauses and the interface algebra (+, -, &) that composes interfaces, with its parse and composition rules."
+pick_when = "Pick when a test composes interfaces in a derives clause or checks composition errors."
+sources = ["Compiler/Sema/Check/InterfaceComposition.k", "Compiler/Parser/DeclParse.k"]
+tests = ["sema/check/interface_algebra*", "parser/grammar/interface_algebra*", "codegen/witness/composed*"]
+codes = ["S083E", "S084E", "S085W", "S086E", "S087E", "S088E", "SC164E", "SC165E", "SC166E", "SC167E", "SC168E", "SC169E"]
+neighbours = ["iface.conformance"]
+breadth = "narrow"
+docs = ["language/interfaces.mdx"]
+spec = ["Compiler/Spec/Interfaces.md"]
+
+[[area]]
+id = "iface.witnesses"
+title = "Witnesses"
+summary = "The witnesses that carry a conformance to the backend: their selection, homes across files and modules, visibility, and the C++ view of a witness."
+pick_when = "Pick when a test checks that the right witness is used at run time or across modules, or how a witness appears to C++; pick iface.conformance for the compile-time verdict."
+sources = ["Compiler/Codegen/Interface/Witness.k", "Compiler/Codegen/Plan/Witness.k"]
+tests = ["codegen/witness/**", "sema/check/witness_*", "codegen/witness_*", "cli/kcc/kcc_witness_bound.k", "builtins/native_conformance*"]
+codes = []
+neighbours = ["iface.conformance", "cg.plan", "cxx.view"]
+breadth = "narrow"
+docs = ["language/interfaces.mdx"]
+spec = ["Compiler/Spec/Witnesses.md"]
+
+[[area]]
+id = "requires"
+title = "requires clauses"
+summary = "requires clauses on declarations and members: conformance constraints, value predicates, constrained overloads and clauses that do not hold."
+pick_when = "Pick when a test writes a requires clause and checks whether it holds or which constrained overload is chosen."
+sources = ["Compiler/Sema/Check/ConstraintExtraction.k", "Compiler/Sema/Check/ConstraintSet.k", "Compiler/Sema/Expand/Requires.k", "Compiler/Sema/Type/OverloadResolution.k", "Compiler/Sema/Check/Conformance.k", "Compiler/Sema/Check/EvalUsage.k"]
+tests = ["codegen/requires/**", "sema/check/requires_*", "sema/check/requires_eval/**", "sema/check/member_requires_*", "codegen/member_requires*", "codegen/partial_spec_requires.k", "parser/grammar/requires_*", "parser/grammar/extend_requires_clause.k"]
+codes = ["SC016W", "SC153E", "SC186E", "SC300E", "SC320E"]
+neighbours = ["iface.conformance", "expr.overloads", "eval.if"]
+breadth = "narrow"
+docs = ["language/requires.mdx", "language/interfaces-requirements.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "where"
+title = "where guards"
+summary = "where-guarded declarations and their dispatch: which guard is selected and guards that can never be selected."
+pick_when = "Pick when a test writes where guards on functions or methods and checks dispatch or guard errors."
+sources = ["Compiler/Sema/Check/WhereGuard.k", "Compiler/Sema/Lower/WhereDispatch.k"]
+tests = ["codegen/where/**", "sema/check/where_*", "sema/check/dispatch_on_free_function.k", "codegen/crossfile/where_dispatch/**", "parser/grammar/where_guard.k", "codegen/panic/where.k", "cli/kcc/kcc_where_dispatch.k"]
+codes = ["SC228E", "SC229W"]
+neighbours = ["requires", "expr.overloads"]
+breadth = "narrow"
+docs = ["language/where.mdx"]
+spec = ["Compiler/Spec/Generics.md"]
+
+[[area]]
+id = "extend"
+title = "Extensions"
+summary = "extend blocks: members added to existing types (including primitives and C++ classes), extension visibility across files, conditional and gated extensions, and what cannot be extended."
+pick_when = "Pick when a test extends a type and calls the added members or checks an extension rule."
+sources = ["Compiler/Sema/Lower/Extension.k", "Compiler/Sema/Check/ConditionalExtension.k", "Compiler/Sema/Resolve/TypeResolve.k"]
+tests = ["codegen/extensions/**", "codegen/gated_extension/**", "sema/extend/**", "sema/ffi/extend/**", "sema/check/extend_*", "sema/check/extension_*", "codegen/extend_*", "codegen/extension_*", "sema/nullable/extension_*"]
+codes = ["SC282E", "SC283E", "SC284E", "SC343E", "SC361E"]
+neighbours = ["resolve.members", "mod.import-forms", "conv.user"]
+breadth = "narrow"
+docs = ["language/extends.mdx"]
+spec = ["Compiler/Spec/MemberLookup.md"]
+
+# =========================================================================
+# Compile-time evaluation and purity
+# =========================================================================
+
+[[area]]
+id = "eval.constants"
+title = "Compile-time evaluation"
+summary = "eval values, eval functions and eval classes: what an eval context may contain, compile-time values and their range, array extents and generic value parameters."
+pick_when = "Pick when a test computes something at compile time (eval bindings, eval fn, extents, value generics) and checks the value or an eval rule; pick eval.if for eval if and eval for."
+sources = ["Compiler/Sema/Check/EvalUsage.k", "Compiler/Sema/Check/ConstEval.k", "Compiler/Codegen/Plan/Early.k"]
+tests = ["codegen/eval/**", "sema/eval/*.k", "codegen/eval_block_*", "parser/grammar/eval_*", "sema/check/eval_destructor.k", "sema/check/eval_operator_fn*", "codegen/self*/value_generic_*"]
+codes = ["SC183E", "SC184E", "SC185E", "SC187E", "SC188E", "SC189E", "SC190E", "SC192E", "SC193E", "SC194E", "SC195E", "SC196E", "SC290E"]
+neighbours = ["eval.if", "purity", "arrays"]
+breadth = "narrow"
+docs = ["language/eval.mdx"]
+spec = ["Compiler/Spec/Eval.md"]
+
+[[area]]
+id = "eval.if"
+title = "eval if, eval for and declaration queries"
+summary = "eval if folding at declaration and body scope, late folds that wait on types, eval for loops, what an untaken branch may contain, __builtin_is_declared and type trait queries."
+pick_when = "Pick when a test writes eval if or eval for, asks __builtin_is_declared or a type trait in a compile-time branch, and checks which branch is kept or a branch rule."
+sources = ["Compiler/Sema/Expand/EvalIfFolding.k", "Compiler/Sema/Expand/EvalBranches.k", "Compiler/Sema/Expand/DeclaredQuery.k", "Compiler/Sema/Check/EvalUsage.k"]
+tests = ["sema/eval/eval_if_*", "sema/eval/eval_for_*", "sema/eval/late_fold_*", "codegen/eval/if_*", "codegen/eval/eval_for*", "codegen/eval/late_fold_*", "sema/check/eval_if_*", "preprocessor/eval_if_*", "codegen/eval_if_*", "parser/stmt/else_eval_if.k", "parser/stmt/eval_block_stmt.k", "sema/check/is_declared*", "sema/ffi/is_declared_*", "codegen/eval/type_trait_intrinsics.k", "codegen/eval/defined_*", "sema/ffi/eval_if_dependent_branch_error.k"]
+codes = ["SC132E", "SC191E", "SC230E", "SC231E", "SC341E", "SC342E"]
+neighbours = ["eval.constants", "requires", "intrinsics"]
+breadth = "narrow"
+docs = ["language/eval.mdx", "library/core/intrinsics.mdx"]
+spec = ["Compiler/Spec/Eval.md"]
+
+[[area]]
+id = "purity"
+title = "Purity and termination"
+summary = "const fn and @pure rules, purity inference for Kairo and foreign callees, speculatable calls and termination proofs."
+pick_when = "Pick when a test marks functions const fn or @pure, or checks inferred purity or termination."
+sources = ["Compiler/Optimize/FnPurity.k", "Compiler/Native/ClangPurity.k"]
+tests = ["codegen/purity/**", "sema/check/purity_*", "sema/check/const_fn_*", "builtins/purity_bit_intrinsics.k", "parser/grammar/const_fn_spelling.k"]
+codes = ["SC200E"]
+neighbours = ["eval.constants", "opt.pipeline"]
+breadth = "narrow"
+docs = ["language/functions-declarations.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Attributes, gates and limits
+# =========================================================================
+
+[[area]]
+id = "attrs"
+title = "Attributes"
+summary = "Attributes on declarations, statements and expressions: where each applies, its arguments, deprecation, branch and optimizer hints, unwind attributes and C name exports."
+pick_when = "Pick when a test writes @attributes and checks where they apply, their effect or an attribute error; pick the feature's area when the attribute is that feature (@relocatable, @create, allocator attributes)."
+sources = ["Compiler/Sema/Check/Attribute.k", "Compiler/AST/AttrFacts.k", "Compiler/Sema/Type/Stmt.k", "Compiler/Parser/StmtParse.k"]
+tests = ["sema/check/attr_*", "sema/check/assume_*", "sema/check/fn_attr_misuse.k", "sema/check/export_attr_*", "sema/check/attributed_expr_gate.k", "sema/check/no_warn_*", "codegen/branch_hints*", "codegen/assume_*", "codegen/fn_attrs.k", "codegen/no_unwind.k", "codegen/export_attr*", "codegen/export_attr_import/**", "codegen/panic/no_inline_attr_order.k"]
+codes = ["SC143E", "SC144E", "SC145E", "SC146W", "SC147E", "SC148E", "SC267E", "SC369E", "SC370E"]
+neighbours = ["callconv", "ptr.kinds"]
+breadth = "narrow"
+docs = ["language/attributes.mdx", "language/attributes-builtin.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "callconv"
+title = "Calling conventions"
+summary = "Calling convention attributes: where they apply, agreement across overrides and redeclarations, function types and target availability."
+pick_when = "Pick when a test writes a calling convention (callconv_ tests) or an override that passes a parameter differently."
+sources = ["Compiler/Sema/Check/CallConv.k"]
+tests = ["sema/check/callconv_*", "codegen/callconv.k", "sema/check/override_nothing_and_implicit_callconv.k"]
+codes = ["SC133E", "SC134E", "SC135E", "SC136E", "SC137E", "SC150E"]
+neighbours = ["attrs", "class.virtual"]
+breadth = "narrow"
+docs = ["language/attributes-builtin.mdx", "language/c-cpp-abi.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "lang.gates"
+title = "Language gates and limits"
+summary = "Flags that switch language features off (--no-unsafe, --no-ffi, --no-cxx, --no-yield, --no-modules, --no-fp) and the --cmax limits on declaration sizes, depths, arity, tokens and source size."
+pick_when = "Pick when a test turns a language feature off or sets a --cmax limit and checks the refusal (cli/lang, cli/limits)."
+sources = ["Compiler/Sema/Check/FlagGates.k", "Compiler/Config/Language.k", "Compiler/Support/Limits.k", "Compiler/Support/Tuning.k", "Compiler/Preprocessor/TokenSource.k", "Compiler/Preprocessor/Preprocessor.k"]
+tests = ["cli/lang/**", "cli/limits/**", "codegen/limits/**", "cli/driver/binary_chain_depth*", "driver/deep_chain_stack.k"]
+codes = ["SC198E", "SC199E", "R019E", "S065E", "S066E"]
+neighbours = ["drv.cli"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "sema.unsupported"
+title = "Unsupported constructs"
+summary = "Constructs that type-check but have no lowering yet, each reported once as not yet supported (SC116E) before code generation."
+pick_when = "Pick when a test checks that a construct is reported as not yet supported (feature_gate_ and *_unsupported tests)."
+sources = ["Compiler/Sema/Check/FeatureGate.k"]
+tests = ["sema/check/feature_gate_*", "codegen/*_unsupported.k", "codegen/context_binding_unsupported.k"]
+codes = ["SC116E"]
+neighbours = ["sema.core"]
+breadth = "narrow"
+docs = ["status.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+# =========================================================================
+# Allocation
+# =========================================================================
+
+[[area]]
+id = "alloc.create"
+title = "Allocation attributes, @create and class allocators"
+summary = "@create, @destroy and the allocation attribute family: routing to an allocator, typed and byte allocations, their arguments, try forms, and allocators bound to a class."
+pick_when = "Pick when a test allocates with @create/@destroy or an allocation attribute, or gives a class its own allocator; pick alloc.scoped for allocator scopes and alloc.global for the global allocator."
+sources = ["Compiler/Sema/Expand/AllocAttrTable.k", "Compiler/Sema/Expand/AllocSugar.k", "Compiler/Sema/Check/FeatureGate.k", "Lib/builtin/base/alloc.k", "Lib/builtin/alloc_raw.k", "Compiler/Sema/Check/ClassAllocator.k", "Compiler/Sema/Type/Control.k"]
+tests = ["alloc/attr_*", "alloc/create_*", "alloc/destroy_*", "alloc/sugar_*", "alloc/generic_arg_*", "alloc/error_types_std_only.k", "codegen/alloc/**", "sema/check/alloc_attr_*", "sema/check/create_*", "codegen/attributed_create.k", "codegen/std_alloc.k", "alloc/class_allocator_*", "sema/check/class_allocator_*", "codegen/alloc/class_allocator.k", "parser/grammar/set_global_allocator_placement.k"]
+codes = ["SC364E", "SC365E", "S090E", "SC149E", "SC246E", "SC090E"]
+neighbours = ["alloc.scoped", "alloc.heap", "alloc.global"]
+breadth = "narrow"
+docs = ["language/allocators.mdx", "library/core/memory-allocation.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "alloc.scoped"
+title = "Allocator scopes"
+summary = "Scoped allocators and arenas: opening a scope, what is allocated in it, values and pointers that escape it, scoped classes and static arenas."
+pick_when = "Pick when a test opens an allocator scope or arena and checks routing or escape errors (scope_, scoped_, arena_ tests)."
+sources = ["Compiler/Sema/Expand/ScopedAllocator.k", "Compiler/Sema/Expand/ScopedArena.k", "Compiler/Sema/Check/ScopedAllocator.k", "Compiler/Sema/Check/ScopeEscape.k", "Compiler/Sema/Check/ScopePlace.k", "Compiler/Sema/Check/ArenaEscape.k", "Lib/builtin/base/static_arena.k"]
+tests = ["alloc/scope*", "alloc/arena_*", "sema/check/scope_escape*", "sema/check/scoped_allocator_*", "sema/check/alloc_scope_*", "sema/check/arena_*", "builtins/base/static_*", "codegen/alloc_scope_*"]
+codes = ["SC225W", "SC366E", "SC367E", "SC368E"]
+neighbours = ["alloc.create", "alloc.heap"]
+breadth = "narrow"
+docs = ["language/allocators.mdx", "library/core/memory-allocation.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "alloc.global"
+title = "Global allocator"
+summary = "Setting the program's global allocator, its conformance and placement rules, the runtime's default and the forwarders that reach it."
+pick_when = "Pick when a test sets or relies on the global allocator (@set_global_allocator, sga tests)."
+sources = ["Lib/rt/global_alloc.c", "Lib/rt/global_alloc.h", "Compiler/Driver/CompilerLink.k", "Compiler/Sema/Check/Conformance.k"]
+tests = ["codegen/global_allocator/**", "alloc/sga*", "sema/check/global_allocator_*"]
+codes = ["SC138E", "SC139E", "SC140E", "SC141E"]
+neighbours = ["alloc.heap", "alloc.create"]
+breadth = "narrow"
+docs = ["language/allocators.mdx", "library/core/memory-allocation.mdx"]
+spec = []
+
+[[area]]
+id = "alloc.heap"
+title = "Runtime heap"
+summary = "The runtime's heap: small and large blocks, growth and reallocation, per-thread caches, the boundary to the vendored allocator and Windows thread support."
+pick_when = "Pick when a test exercises the heap directly (large blocks, threads, realloc, perf) rather than an allocation feature of the language."
+sources = ["Lib/rt/heap.c", "Lib/rt/heap.h", "Lib/rt/alloc.h", "Lib/rt/mimalloc.c"]
+tests = ["alloc/large_*", "alloc/mi_*", "alloc/perf.k", "alloc/winpthread.k"]
+codes = []
+neighbours = ["alloc.global", "opt.alloc"]
+breadth = "narrow"
+docs = ["library/core/memory-allocation.mdx"]
+spec = []
+
+# =========================================================================
+# Script mode and lowering
+# =========================================================================
+
+[[area]]
+id = "script"
+title = "Script mode"
+summary = "Programs with top-level statements: the one script file, deferred initialization of script variables, reads before initialization, top-level return and destruction order."
+pick_when = "Pick when a test has top-level statements (a script) and checks its rules or run order."
+sources = ["Compiler/Sema/Lower/Script.k", "Compiler/Sema/Check/ScriptRules.k", "Compiler/Driver/CompilerLink.k", "Compiler/Sema/Verify/JumpLabel.k"]
+tests = ["codegen/script/**", "codegen/closures/script_*", "sema/check/script_*", "sema/panic/script.k"]
+codes = ["SC142E", "SC234E", "SC235E", "SC236E", "SC237E", "SC238E"]
+neighbours = ["storage.globals", "closures"]
+breadth = "narrow"
+docs = ["language/functions.mdx"]
+spec = ["Compiler/Spec/ScriptMode.md"]
+
+[[area]]
+id = "lower.core"
+title = "Lowering schedule"
+summary = "The lowering schedule that reduces the checked tree to core Kairo and the helpers every lowering uses to mint nodes."
+pick_when = "Pick only when a test checks --print-lowered output in general or a lowering order rule that no feature area owns."
+sources = ["Compiler/Sema/Lower/LowerStep.k", "Compiler/Sema/Lower/LowerSynth.k"]
+tests = ["cli/driver/print_lowered.k", "codegen/script/lowered_main.k"]
+codes = []
+neighbours = ["lower.sequencing", "cg.core"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/Lowering.md"]
+
+[[area]]
+id = "lower.sequencing"
+title = "Evaluation order"
+summary = "Making evaluation order explicit: argument and receiver order, assignment targets, temporaries' lifetimes and borrowed arguments."
+pick_when = "Pick when a test checks the order in which operands, arguments and receivers are evaluated or how long a temporary lives."
+sources = ["Compiler/Sema/Lower/Sequence.k"]
+tests = ["codegen/sequence/**", "codegen/move_only_operand_order_run.k", "codegen/move_only_assign_sequenced.k"]
+codes = []
+neighbours = ["ops.semantics", "life.destruction"]
+breadth = "narrow"
+docs = ["language/operators.mdx"]
+spec = ["Compiler/Spec/Lowering.md"]
+
+# =========================================================================
+# C and C++ interop
+# =========================================================================
+
+[[area]]
+id = "cxx.headers"
+title = "Importing C and C++ headers"
+summary = "Importing headers: header sets and their parse, declarations brought in from clang's tree, header errors and missing headers, and host system headers."
+pick_when = "Pick when a test imports a C or C++ header and checks what is found, a header error or a missing header; pick the cxx area of the construct for its use."
+sources = ["Compiler/Interop/Clang/HeaderSet.k", "Compiler/Interop/Clang/HeaderSetCache.k", "Compiler/Interop/Clang/HostInclude.k", "Compiler/Interop/module.k", "Compiler/Sema/Foreign/HeaderIndex.k", "Compiler/Sema/Foreign/DeclImport.k", "Compiler/Sema/Foreign/ForeignRegistry.k"]
+tests = ["sema/ffi/header_diag/**", "sema/ffi/*_set/**", "sema/ffi/redefined_struct_*", "sema/ffi/conflicting_struct_*", "sema/ffi/suffix_header_import_order.k", "sema/ffi/native_headers_stage1.k", "sema/ffi/llvm_adt_*", "preprocessor/ffi_*", "driver/host_*", "codegen/ffi_textual_set/**", "codegen/ffi_include_next/**", "codegen/native_headers_run.k", "cli/driver/missing_headers_pool_threads.k", "sema/ffi/decl_name_range.k", "sema/ffi/inline_namespace_*", "sema/ffi/ns_reopen.k", "sema/ffi/using*"]
+codes = ["P012W"]
+neighbours = ["cxx.types", "cxx.templates", "ffi.declarations"]
+breadth = "narrow"
+docs = ["language/c-cpp.mdx", "language/c-cpp-toolchain.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "ffi.declarations"
+title = "ffi imports and foreign blocks"
+summary = "ffi import statements and their languages, inline foreign declaration blocks, C blocks, and declaring Kairo names for foreign symbols."
+pick_when = "Pick when a test writes an ffi import or ffi block and checks its syntax or the declarations it adds; pick cxx.headers for the header's contents."
+sources = ["Compiler/Preprocessor/PPWalker.k", "Compiler/Parser/DeclParse.k", "Compiler/AST/Mixin/FFILinkage.k"]
+tests = ["codegen/ffi_c/**", "codegen/ffi_c_fn_param/**", "codegen/ffi_c_block_*", "codegen/ffi_c_export.k", "codegen/ffi_define_foreign.k", "codegen/ffi_block_in_body_unsupported.k", "sema/ffi/ffi_*", "parser/grammar/ffi_*", "parser/grammar/inline_*", "sema/ffi/define_cxx_global_rooted.k", "sema/ffi/out_of_line_foreign.k"]
+codes = ["S064E", "S093E"]
+neighbours = ["cxx.headers", "parse.decl"]
+breadth = "narrow"
+docs = ["language/c-cpp.mdx", "language/c-cpp-calling.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.types"
+title = "C and C++ type mapping"
+summary = "How C and C++ types map to Kairo and back: typedefs, size_t and integer widths per target, long double, char types, enums, tags, nested records and opaque types."
+pick_when = "Pick when a test checks the Kairo type an imported C or C++ type gets (or the reverse), including char and c_char types."
+sources = ["Compiler/Sema/Foreign/TypeImport.k", "Compiler/Sema/Foreign/TypeExport.k", "Lib/builtin/base/c_char.k", "Lib/builtin/base/byte_t.k"]
+tests = ["sema/ffi/size_t*", "sema/ffi/long_double_*", "sema/ffi/typedef_*", "sema/ffi/enum*", "sema/ffi/unnamed_enum_*", "sema/ffi/unscoped_enum_*", "sema/ffi/nested_*", "sema/ffi/tag_*", "sema/ffi/opaque_type_spelling.k", "sema/ffi/int_alias.k", "sema/ffi/stdint_width_targets.k", "sema/ffi/c_*", "sema/ffi/char_cast_*", "sema/ffi/foreign_alias_*", "sema/ffi/header_typedef_*", "sema/ffi/struct.k", "sema/ffi/volatile.k", "sema/ffi/u64_ref_*", "codegen/c_char/**", "codegen/ffi_hidden_tag_value_init.k", "sema/ffi/abi_widen*", "sema/ffi/inherited_member_fwd_decl/**", "sema/ffi/inherited_nested_type.k"]
+codes = []
+neighbours = ["cxx.headers", "cxx.calls", "types.primitives"]
+breadth = "narrow"
+docs = ["language/c-cpp-calling.mdx", "language/c-cpp-memory.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.templates"
+title = "C++ templates"
+summary = "Using C++ templates from Kairo: class and function template instances filled by clang, template arguments, deduction, SFINAE and enable_if, and template errors."
+pick_when = "Pick when a test instantiates a C++ template from Kairo and checks the instance, deduction or a template error."
+sources = ["Compiler/Sema/Foreign/ForeignInstantiate.k", "Compiler/Native/ClangEnableIf.k", "Compiler/Diagnostic/ClangDiagAdapter.k"]
+tests = ["codegen/ffi_sfinae/**", "sema/ffi/cxx_template_errors/**", "sema/ffi/*template*", "sema/ffi/tpl_*", "sema/ffi/deduce*", "sema/ffi/make_*/**", "sema/ffi/fill_*/**", "sema/ffi/deduce_in_demanding_set/**", "sema/ffi/nested_template_refind/**", "sema/ffi/partial_spec_own_param.k", "sema/ffi/alias_template_ctor.k", "sema/ffi/concept.k", "sema/ffi/generic_*", "sema/ffi/value_param_generic_standin.k", "sema/ffi/*standin*", "codegen/dependent_*cxx*", "codegen/alias_template_ctad_codegen.k", "sema/ffi/cross_set_instance/**", "sema/ffi/dep_path*", "sema/ffi/explicit_leading_pack.k", "sema/ffi/incomplete_arg_instance.k", "sema/ffi/traits_typedef.k", "codegen/self*/ffi_value_template_arg.k"]
+codes = ["CL002E"]
+neighbours = ["cxx.headers", "cxx.calls"]
+breadth = "narrow"
+docs = ["language/c-cpp-calling.mdx", "language/generics.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.calls"
+title = "Calling C++ functions"
+summary = "Calls to C++ functions and operators: overload ranking against clang's, references and value categories, conversions, receivers' const ranks and functors."
+pick_when = "Pick when a test calls a C++ function, method or operator and checks the overload chosen or a reference binding; the differential parity fixtures under sema/ffi belong here."
+sources = ["Compiler/Sema/Type/OverloadResolution.k", "Compiler/Sema/Type/Call.k"]
+tests = ["sema/ffi/parity/**", "sema/ffi/overloads.k", "sema/ffi/operators.k", "sema/ffi/op_lookup.k", "sema/ffi/cxx_*", "sema/ffi/receiver_*", "sema/ffi/ref_*", "sema/ffi/lref_*", "sema/ffi/*_overload*", "sema/ffi/float_*", "sema/ffi/if_expr_*", "sema/ffi/arrow_operator.k", "sema/ffi/ostream_*", "sema/ffi/pointer_compare_*", "codegen/ffi_ref_rank/**", "codegen/cxx_*", "codegen/ffi_dependent_*", "codegen/ffi_friend_*", "codegen/ffi_ctor_cast/**", "sema/ffi/converted_temp_ref.k", "sema/ffi/delete_ref_operand.k", "sema/ffi/function_ref_ctor.k", "sema/ffi/hidden_friend_variants.k", "sema/ffi/literal_operator_no_space.k", "sema/ffi/local_from_cxx_reference.k", "sema/ffi/noreturn_tail.k", "sema/ffi/operator_hides_base.k", "sema/ffi/tuple_elem_ref.k"]
+codes = ["SC357E"]
+neighbours = ["cxx.args", "cxx.types", "expr.overloads"]
+breadth = "narrow"
+docs = ["language/c-cpp-calling.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.args"
+title = "Passing Kairo values to C++"
+summary = "Kairo values crossing into C++: value arguments, Kairo records and enums as arguments and container elements, pointers in containers, forwarding and move-only values."
+pick_when = "Pick when a test passes Kairo values (records, enums, pointers, move-only values) into C++ functions or containers and checks what C++ receives."
+sources = ["Compiler/Sema/Foreign/TypeExport.k", "Compiler/Sema/Type/Call.k"]
+tests = ["codegen/ffi_value_args/**", "codegen/ffi_kairo_args/**", "codegen/ffi_pointer_elems/**", "codegen/ffi_forwarding/**", "codegen/derived_assign_ffi/**", "codegen/ffi_pair_move_only.k", "codegen/ffi_std_wrappers_move_only.k", "sema/ffi/kairo_record_arg.k", "sema/ffi/native_arg.k", "sema/ffi/move_*", "sema/ffi/noncopyable_*", "sema/ffi/pair_move_only.k", "sema/ffi/std_wrappers_move_only.k", "sema/ffi/null_*", "sema/ffi/vector_*", "sema/ffi/densemap_*", "sema/ffi/map_class_field*", "sema/ffi/element_ref_value.k", "sema/ffi/vector_usize_u64_variants/**", "codegen/self*/ffi_*"]
+codes = ["SC245E"]
+neighbours = ["cxx.calls", "cxx.std-containers"]
+breadth = "narrow"
+docs = ["language/c-cpp-calling.mdx", "language/c-cpp-memory.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.ref-returns"
+title = "C++ reference returns"
+summary = "ffi::ref and ffi::mref: functions that return C++ references, their declaration rules, overrides and what the returned place must outlive."
+pick_when = "Pick when a test declares or calls a function returning ffi::ref or ffi::mref."
+sources = ["Compiler/Sema/Check/FfiRefReturn.k", "Compiler/Parser/TypeParse.k"]
+tests = ["sema/ffi/ffi_ref_return_*", "codegen/ffi_ref_return_*", "formatter/ffi_ref_return.k", "sema/ffi/cxx_ref_return_impl.k"]
+codes = ["S092E", "SC293E", "SC294E", "SC295E"]
+neighbours = ["cxx.calls", "cxx.view"]
+breadth = "narrow"
+docs = ["language/c-cpp-calling.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.names"
+title = "C++ names and reserved words"
+summary = "Names that clash with C++: C++ keywords, names reserved for interop, the compiler's reserved prefix, primitive type names as declarations and namespace collisions with libc."
+pick_when = "Pick when a test declares a name that is a C++ keyword, reserved, or collides with a C library symbol (main, exit, malloc)."
+sources = ["Compiler/Sema/Verify/ForeignName.k", "Compiler/AST/ForeignReservedWords.k"]
+tests = ["sema/check/cxx_keyword_*", "sema/check/cxx_name_check.k", "sema/check/cxx_reserved_*", "codegen/ns_collision/**", "codegen/escaped_identifier_*", "sema/ffi/keyword_escape_cxx_names.k", "sema/ffi/long_ident.k", "cli/kcc/kcc_ns_collision.k", "codegen/method_name_byte.k"]
+codes = ["SC004E", "SC005W", "SC017E", "SC331E"]
+neighbours = ["cxx.view", "resolve.names"]
+breadth = "narrow"
+docs = ["language/c-cpp-exposing.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.exceptions"
+title = "C++ exceptions"
+summary = "C++ exceptions meeting Kairo code: catching them in Kairo, unwinding through Kairo frames, noexcept boundaries and panicking functions given to C."
+pick_when = "Pick when a test throws or catches a C++ exception across Kairo code or checks termination at a noexcept boundary."
+sources = ["Compiler/Sema/Lower/Panic.k", "Compiler/Codegen/Emit/Calls.k", "Compiler/Sema/Check/PanicEffect.k"]
+tests = ["codegen/exceptions/**", "sema/panic/cxx_arm_no_exceptions.k", "cli/kcc/kcc_catch_cxx_exception.k", "cli/kcc/kcc_unwind_through_kairo.k", "codegen/closures/fn_value_throwing_cxx.k"]
+codes = ["SC220E"]
+neighbours = ["panic.try-catch", "panic.lowering"]
+breadth = "narrow"
+docs = ["language/c-cpp-exceptions.mdx"]
+spec = ["Compiler/Spec/Panic.md", "Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.move-walk"
+title = "Moves inside C++ bodies"
+summary = "Reading a C++ function's body to learn whether it moves out of a reference parameter, for the move checker's verdict at a Kairo call site."
+pick_when = "Pick when a test checks a use-after-move verdict that depends on what a C++ function body does with its argument (cxx_body_moves)."
+sources = ["Compiler/Native/ClangMoveWalk.k"]
+tests = ["sema/ffi/cxx_body_moves/**", "sema/move_check/cxx_*"]
+codes = []
+neighbours = ["move.check", "cxx.calls"]
+breadth = "narrow"
+docs = ["language/c-cpp-memory.mdx"]
+spec = ["Compiler/Spec/Ownership.md"]
+
+[[area]]
+id = "cxx.std-containers"
+title = "C++ standard containers and strings"
+summary = "Kairo's adapters over C++ standard containers and strings: std::string and container interop, hash adapters and unique_ptr arrays."
+pick_when = "Pick when a test moves data between Kairo containers or strings and their C++ standard library counterparts."
+sources = ["Lib/builtin/interop/cxx_containers.k", "Lib/builtin/interop/cxx_string.k"]
+tests = ["builtins/interop/*_run.k", "builtins/interop/as_*", "builtins/cxx_hash_adapter.k", "sema/ffi/unique_ptr_array_alias.k", "sema/ffi/fstream_members_run.k", "sema/ffi/cxx_hash_key_*"]
+codes = []
+neighbours = ["cxx.args", "lib.string", "lib.vector"]
+breadth = "narrow"
+docs = ["language/c-cpp-memory.mdx", "library/core/containers.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.view"
+title = "The C++ view and emitted headers"
+summary = "What C++ code sees of Kairo declarations: --emit-headers output, layouts and line directives in headers, header cycles across modules and the names and ABI C++ callers get."
+pick_when = "Pick when a test writes headers with --emit-headers or checks how a Kairo declaration appears to C++; pick interop.include-k for #include of a .k file."
+sources = ["Compiler/Codegen/Backend/EmitHeader.k", "Compiler/Codegen/Interface/Interop.k", "Tests/check_emitted_headers.py"]
+tests = ["codegen/emit_headers_*", "codegen/emit_headers_borrowed/**", "cli/driver/emit_headers*", "builtins/interop/emitted_*", "builtins/interop/header_absent.k", "builtins/interop/abi_*", "builtins/interop/codegen_*", "codegen/oop/cxx_alloc_ops_header.k"]
+codes = ["U022E", "U026W"]
+neighbours = ["interop.include-k", "cxx.names", "iface.witnesses"]
+breadth = "narrow"
+docs = ["language/c-cpp-exposing.mdx", "language/c-cpp-abi.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "interop.include-k"
+title = "Including Kairo files from C++"
+summary = "#include of a .k file in C or C++: the include scan, the token stream clang reads for it, and Kairo files reached through a header."
+pick_when = "Pick when a C or C++ test includes a .k file and checks what C++ sees or that the build finds it."
+sources = ["Compiler/Interop/Clang/KairoInclude.k", "Compiler/Interop/Clang/KairoIncludeScan.k", "Compiler/Codegen/Backend/IncludeEmitter.k", "Compiler/Driver/KairoIncludes.k", "Compiler/Interop/Clang/HeaderSet.k"]
+tests = ["sema/ffi/kairo_include_in_header/**", "cli/driver/include_k*", "builtins/interop/kcc_include_run.k", "codegen/closures/kcc_include.k", "codegen/script/included_from_cxx.k"]
+codes = ["R070E"]
+neighbours = ["tools.kcc", "cxx.view"]
+breadth = "narrow"
+docs = ["language/c-cpp-exposing.mdx", "toolchain/kcc.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "cxx.sema-agreement"
+title = "Sema agreement check"
+summary = "The check that clang bound each call to the declaration Kairo's Sema chose: its findings, repairs, report and summary."
+pick_when = "Pick when a test checks an agreement finding (I012W), its repair or its summary output."
+sources = ["Compiler/Codegen/Backend/SemaAgreeReport.k", "Compiler/Native/ClangSemaAgree.hh"]
+tests = ["codegen/sema_agreement/**"]
+codes = ["I012W"]
+neighbours = ["cxx.calls", "cg.backend"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/SemaAgreement.md"]
+
+[[area]]
+id = "cxx.native-inputs"
+title = "C, C++ and assembly inputs"
+summary = "C, C++, Objective-C, assembly and LLVM IR inputs on the command line, compiled in process by clang beside the Kairo inputs."
+pick_when = "Pick when a test passes .c, .cc, .s or .ll inputs to kairo (or kcc) and checks how they are compiled; pick tools.kcc for clang-compatible flag handling."
+sources = ["Compiler/Interop/Clang/ClangJobs.k", "Compiler/Driver/CompilerNative.k", "Compiler/Driver/InputKinds.k", "Compiler/Native/Cc1As.hh"]
+tests = ["cli/driver/native_*", "cli/driver/from_clang.k", "cli/kcc/kcc_assembly_inputs.k", "driver/host_header_cxx_input.k", "cli/codegen/fp_cxx_inputs.k"]
+codes = ["U011E", "U012W"]
+neighbours = ["tools.kcc", "drv.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "intrinsics"
+title = "Intrinsics and clang builtins"
+summary = "Kairo intrinsics and clang builtin functions called by name: which can be called, constant argument rules and target-specific intrinsics."
+pick_when = "Pick when a test calls an intrinsic or a clang builtin (__builtin_*) and checks the result or a call rule."
+sources = ["Lib/builtin/base/intrinsics.k", "Lib/rt/intrinsics.h", "Compiler/Sema/Foreign/BuiltinImport.k", "Compiler/Interop/Clang/BuiltinsSet.k", "Compiler/Sema/Type/Call.k"]
+tests = ["codegen/intrinsics/**", "sema/ffi/builtins/**", "codegen/clang_builtins.k", "codegen/builtin_intrinsics_*", "parser/grammar/unwrap_intrinsic.k"]
+codes = ["R057E", "SC108E", "SC109E"]
+neighbours = ["eval.if", "purity"]
+breadth = "narrow"
+docs = ["library/core/intrinsics.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+# =========================================================================
+# Code generation and optimisation
+# =========================================================================
+
+[[area]]
+id = "cg.core"
+title = "Backend emission core"
+summary = "The body and declaration emitters and the speller every construct shares: expressions, statements, names, records, fields and functions, the token stream sinks and internal error reports."
+pick_when = "Pick only when a test checks emission in general (token locations, ICE reports, empty modules, declaration order) and no construct's area fits."
+sources = ["Compiler/Codegen/Emit/EmitIR.k", "Compiler/Codegen/Emit/Exprs.k", "Compiler/Codegen/Emit/Stmts.k", "Compiler/Codegen/Emit/Names.k", "Compiler/Codegen/Emit/Push.k", "Compiler/Codegen/CodegenContext.k", "Compiler/Codegen/CodegenICE.k", "Compiler/Codegen/module.k", "Compiler/Codegen/Sink/**", "Compiler/Codegen/Spell/**", "Compiler/Codegen/Interface/InterfaceEmitter.k", "Compiler/Codegen/Interface/Helpers.k", "Compiler/Codegen/Interface/Functions.k", "Compiler/Codegen/Interface/Records.k", "Compiler/Codegen/Interface/Fields.k"]
+tests = ["codegen/ice_location.k", "codegen/m0_diag_spans.k", "codegen/m1_hello.k", "codegen/emit_many_tokens_one_anchor.k", "codegen/member_note_location.k", "codegen/generic_body_diag_line.k", "codegen/clang_diag_noise_dropped.k", "codegen/empty_tu/**", "codegen/nested_type_owner_complete.k", "codegen/class_template_*"]
+codes = ["I003E"]
+neighbours = ["cg.plan", "cg.backend", "layout.records"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
+id = "cg.plan"
+title = "Emit plan and cross-file emission"
+summary = "Which declarations, bodies and instances each translation unit emits: roots, admission, homes of instances, friends and order across files and modules."
+pick_when = "Pick when a test with several files or modules checks that each declaration or instance is emitted once, in the right unit and in a usable order (codegen/crossfile fixtures)."
+sources = ["Compiler/Codegen/Plan/EmitPlan.k", "Compiler/Codegen/Plan/Admit.k", "Compiler/Codegen/Plan/Roots.k", "Compiler/Codegen/Plan/Homes.k", "Compiler/Codegen/Plan/Order.k", "Compiler/Codegen/Plan/Visitors.k", "Compiler/Codegen/Plan/Friends.k"]
+tests = ["codegen/crossfile/**", "sema/imports/emit_plan/**", "codegen/main_module/**", "codegen/inline/**", "codegen/emit_kinds.k"]
+codes = []
+neighbours = ["cg.core", "generics.instantiation", "iface.witnesses"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/Codegen.md", "Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "cg.backend"
+title = "Backend invocation and outputs"
+summary = "Handing each unit to clang and LLVM: the codegen fan-out and workers, emit kinds (objects, IR, assembly), the --print-cxx, --print-ir and --print-cg dumps and the shared in-memory file layer."
+pick_when = "Pick when a test checks an --emit kind, a dump flag of the backend, worker threads or backend start-up failures; pick cg.options for code generation flags."
+sources = ["Compiler/Codegen/Backend/CodegenAction.k", "Compiler/Codegen/Backend/CodegenBackend.k", "Compiler/Interop/Clang/ClangBackend.k", "Compiler/Interop/Clang/ClangInstance.k", "Compiler/Interop/Clang/ClangLocMap.k", "Compiler/Native/SharedVFS.k", "Compiler/Native/ClangCompat.hh", "Compiler/Native/LlvmCompat.hh"]
+tests = ["cli/driver/emit*", "cli/driver/print_cxx.k", "cli/driver/print_ir_threads.k", "cli/driver/print_cfg.k", "cli/driver/worker_start_failure.k", "cli/driver/backend_*", "cli/driver/save_temps.k", "cli/driver/compile_only_output.k", "cli/driver/build_stale_llvm.k", "cli/driver/abi_note_llvm_major.k", "cli/driver/cxx_template_ref_marker.k"]
+codes = []
+neighbours = ["cg.core", "cg.pch", "drv.pipeline"]
+breadth = "broad"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
+id = "cg.pch"
+title = "Interface PCH"
+summary = "The program's interface PCH and the merged codegen PCH over header sets: what goes in, when it is reused and how a failure falls back."
+pick_when = "Pick when a test checks interface PCH reuse, its failure path or a PCH over header sets."
+sources = ["Compiler/Codegen/Backend/InterfacePCH.k", "Compiler/Interop/Clang/CodegenPCH.k"]
+tests = ["cli/driver/incremental_iface_pch_*", "codegen/sema_agreement/interface_pch*", "codegen/fp_semantics/pch_set.k", "codegen/derived_assign_pch.k"]
+codes = []
+neighbours = ["cg.backend", "drv.caches"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
+id = "cg.options"
+title = "Code generation options"
+summary = "Command-line control of code generation: optimisation levels, PIC, sections, inlining, hardening, RTTI, exceptions, LTO, floating point contraction and fast math, sanitizers, and debug information with the debugger scripts that read it."
+pick_when = "Pick when a test drives a code generation flag (cli/codegen, fp_semantics, sanitizers, -g and DWARF flags) and checks its effect; pick cg.target-cpu for CPU selection."
+sources = ["Compiler/Config/CodeGen.k", "Compiler/Driver/CompilerLink.k", "Scripts/gdb_kairo.py", "Scripts/lldb_kairo.py", "Scripts/cppvsdbg.py", "Scripts/kairo_demangle.py"]
+tests = ["cli/codegen/**", "codegen/opt_level.k", "cli/driver/default_opt_flags.k", "cli/driver/pass_pipeline_noop.k", "codegen/fp_semantics/**", "cli/codegen/fp_*", "cli/codegen/fast_math.k", "codegen/sanitizers/**", "cli/codegen/debug_*", "cli/codegen/dwarf_*", "cli/codegen/embed_source.k", "cli/codegen/g0.k", "cli/driver/debug_macros_macho.k"]
+codes = []
+neighbours = ["cg.backend", "opt.pipeline", "lib.num", "drv.link"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "cg.target-cpu"
+title = "Target CPU selection"
+summary = "-march, -mcpu, -mtune, CPU features and the native and host CPU, with the CPU labels the driver prints."
+pick_when = "Pick when a test selects or prints a CPU or CPU features (march, mcpu, mtune, native, host_cpu)."
+sources = ["Compiler/Native/HostCPU.k", "Compiler/Config/Target.k"]
+tests = ["cli/codegen/march.k", "cli/codegen/mcpu.k", "cli/codegen/mtune.k", "cli/codegen/mfeatures.k", "cli/codegen/host_cpu*", "cli/driver/march_*", "cli/driver/mcpu_*", "cli/driver/mtune_*", "cli/driver/host_cpu_run.k", "cli/driver/print_cpus*", "unit/host_cpu.k", "cli/kcc/kcc_baseline_cpu.k", "cli/kcc/kcc_library_cpu.k"]
+codes = []
+neighbours = ["cg.options", "drv.target"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Portability.md"]
+
+[[area]]
+id = "opt.pipeline"
+title = "Kairo optimisation passes"
+summary = "The registry of Kairo's own passes and where they run in LLVM's pipeline, listing them and disabling one."
+pick_when = "Pick when a test lists or disables Kairo passes (--print-kairo-passes, --disable-kairo-pass) or checks where a pass runs."
+sources = ["Compiler/Optimize/KairoPass.k", "Compiler/Optimize/PassRegistry.k", "Compiler/Optimize/PassBridge.hh", "Compiler/Optimize/module.k"]
+tests = ["cli/codegen/kairo_passes*"]
+codes = []
+neighbours = ["opt.devirt", "opt.alloc", "cg.options"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
+id = "opt.devirt"
+title = "Speculative devirtualization"
+summary = "Speculative devirtualization of virtual calls with a few known targets, and turning it off."
+pick_when = "Pick when a test checks that a virtual call was devirtualized speculatively (spec_devirt tests)."
+sources = ["Compiler/Optimize/SpecDevirt.k"]
+tests = ["codegen/oop/spec_devirt*"]
+codes = []
+neighbours = ["class.virtual", "opt.pipeline"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
+id = "opt.alloc"
+title = "Allocation passes"
+summary = "Passes that model the runtime heap's entry points as allocation functions and give the global heap its own path through functions that allocate."
+pick_when = "Pick when a test checks IR effects of the allocation model or the allocation split pass (alloc_model, alloc_split)."
+sources = ["Compiler/Optimize/AllocModel.k", "Compiler/Optimize/AllocSplit.k"]
+tests = ["codegen/alloc/alloc_model*", "codegen/alloc/alloc_split*"]
+codes = []
+neighbours = ["alloc.heap", "opt.pipeline"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Codegen.md"]
+
+# =========================================================================
+# Targets
+# =========================================================================
+
+[[area]]
+id = "target.windows"
+title = "Windows targets"
+summary = "Building for Windows (MSVC and MinGW ABIs) and running the result, the compiler's own Windows host layer and files rewritten while held open."
+pick_when = "Pick when a test targets Windows and runs or inspects the result (windows_run, msvc, wine); pick link.coff for linker flags."
+sources = ["Compiler/Native/Win32.cpp", "Compiler/Native/Win32.hh", "Scripts/run_wine.py", "Scripts/wine_kairo.py", "Scripts/wine_suite_probe.py"]
+tests = ["codegen/windows_run/**", "cli/windows_compiler/**", "driver/armv7_windows_*", "cli/driver/target_armv7_windows_thumb.k", "driver/bundled_sysroot_msvc.k"]
+codes = []
+neighbours = ["link.coff", "drv.target"]
+breadth = "narrow"
+docs = ["install.mdx"]
+spec = ["Compiler/Spec/Portability.md"]
+
+[[area]]
+id = "target.wasm"
+title = "WebAssembly targets"
+summary = "Building for wasm32: refused targets, empty mains, optimised builds and the WASI sysroot."
+pick_when = "Pick when a test targets wasm32 and checks the build; pick link.wasm for wasm linker flags."
+sources = ["Compiler/Config/Target.k", "Linker/Sysroot/Providers/Wasi.k"]
+tests = ["driver/wasm*", "cli/kcc/kcc_wasm_bare_c.k"]
+codes = []
+neighbours = ["link.wasm", "drv.target"]
+breadth = "narrow"
+docs = ["install.mdx"]
+spec = ["Compiler/Spec/Portability.md"]
+
+[[area]]
+id = "target.freestanding"
+title = "Freestanding and embedded targets"
+summary = "Programs without the hosted runtime: freestanding builds, bare-metal ARM and AVR, soft-float ABIs and the embedded demos."
+pick_when = "Pick when a test builds without a hosted runtime or for a microcontroller (freestanding, thumb, avr, demo)."
+sources = ["Compiler/Config/Target.k", "Compiler/Driver/CompilerLink.k"]
+tests = ["demo/**", "driver/freestanding_*", "cli/linker/freestanding.k", "cli/kcc/kcc_avr_*", "cli/kcc/kcc_thumb_isa.k"]
+codes = []
+neighbours = ["drv.target", "link.core"]
+breadth = "narrow"
+docs = ["install.mdx"]
+spec = ["Compiler/Spec/Portability.md"]
+
+# =========================================================================
+# Driver
+# =========================================================================
+
+[[area]]
+id = "drv.caches"
+title = "Object, runtime and library caches"
+summary = "The incremental object cache, the runtime object cache and Kairo libraries (--kairo-lib) with the library cache: keys, reuse after a change, size caps, locks, reproducible objects and cache directories."
+pick_when = "Pick when a test rebuilds and checks what was reused, a cache key, directory, lock or cap, or builds and consumes a Kairo library; pick incr.sema for what Sema re-checks."
+sources = ["Compiler/Driver/ObjectCache.k", "Compiler/Driver/CacheFormat.k", "Compiler/Native/ObjCache.k", "Compiler/Driver/CompilerCache.k", "Compiler/Codegen/Sink/HashSink.k"]
+tests = ["cli/driver/incremental_*", "cli/driver/object_cache_cap.k", "cli/driver/runtime_cache*", "cli/driver/cache_dir.k", "driver/wasm_cache_dir_empty_main.k", "codegen/sema_agreement/cache_replay.k", "sema/imports/library_source_copy*", "cli/driver/library_cache_*"]
+codes = ["L007E"]
+neighbours = ["incr.sema", "cg.pch", "mod.paths"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/BuildSystem.md"]
+
+[[area]]
+id = "drv.cli"
+title = "Command-line parsing"
+summary = "Parsing kairo's command line: the flag registry, value flags, booleans, unknown and unimplemented flags, suggestions and invocation defaults."
+pick_when = "Pick when a test checks how a flag is parsed or rejected (cli/parse); pick the flag's feature area when the test checks what the flag does."
+sources = ["Compiler/Command/Command.k", "Compiler/Command/FlagRegistry.k", "Compiler/Command/FlagUtils.k", "Compiler/Command/ParsedArgs.k", "Compiler/Command/module.k", "Compiler/Config/Invocation.k", "Compiler/Config/Frontend.k", "Compiler/Config/module.k", "Compiler/Support/ShellQuote.k"]
+tests = ["cli/parse/**", "cli/driver/multibyte_args.k", "cli/driver/invalid_utf8_args.k", "cli/migration/**"]
+codes = ["U002E", "U003E", "U004E", "U005W", "U025W", "I010F"]
+neighbours = ["drv.info", "drv.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "drv.pipeline"
+title = "Driver pipeline and outputs"
+summary = "The per-file pipeline and the batch: inputs and outputs, -o and output kinds, --type-check-only and --syntax-only, working directory, input encoding and stage failures."
+pick_when = "Pick when a test checks what the driver does with its inputs and outputs (multi_input, output, syntax_only, working_dir); pick drv.info for informational flags."
+sources = ["Compiler/Driver/CompilerInstance.k", "Compiler/Driver/FrontendAction.k", "Compiler/Driver/TUResult.k", "Compiler/Driver/TUStage.k", "Compiler/Driver/BatchResult.k", "Compiler/Driver/Kairo.k", "Compiler/Driver/Runtime.k", "Compiler/Driver/CompilerGraph.k", "Compiler/Driver/module.k", "Compiler/Native/Locale.k"]
+tests = ["cli/driver/multi_input*", "cli/driver/output.k", "cli/driver/syntax_only.k", "cli/driver/type_check_only.k", "cli/driver/working_dir.k", "cli/driver/input_encoding.k", "cli/driver/ice_flushes_diagnostics.k", "cli/driver/dump_write_failure_code.k", "cli/driver/threads.k", "cli/driver/cmax_threads.k", "driver/source_rewritten_during_build.k", "driver/run_lines_no_early_exit_grep.k", "driver/no_empty_exe_log.k", "driver/null_checks_kept.k", "parser/modes/syntax_only_inputs/**", "cli/driver/runtime_*"]
+codes = ["I004F", "I006F", "U001F", "U007E", "U009E", "U010E", "U013E", "U023E"]
+neighbours = ["drv.cli", "cg.backend", "drv.link"]
+breadth = "broad"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md", "Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "drv.info"
+title = "Informational output"
+summary = "Flags that print and exit (--help, --version, --print-targets, --print-target-info, --print-imports, --print-symbols) and the progress lines, --time-trace files and timing reports of a build."
+pick_when = "Pick when a test checks the output of an informational flag, progress output or a time trace."
+sources = ["Compiler/Driver/CompilerInfo.k", "Compiler/Driver/Progress.k", "Compiler/Native/Progress.k", "Compiler/Native/TimeReport.k", "Compiler/Native/ClangTime.k", "Compiler/Support/Timer.k", "Compiler/Support/TimeReport.k"]
+tests = ["cli/driver/help.k", "cli/driver/version*", "cli/driver/print_targets.k", "cli/driver/print_target_info*", "cli/driver/print_imports.k", "cli/driver/print_symbols.k", "cli/driver/print_macros.k", "cli/driver/stats.k", "driver/print_clang_args.k", "cli/driver/progress_*", "cli/driver/time_trace*"]
+codes = ["P005F", "U014E"]
+neighbours = ["drv.cli", "drv.target", "drv.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+[[area]]
+id = "drv.target"
+title = "Targets and sysroot discovery"
+summary = "Choosing the target triple, finding the bundled or named sysroot and resource directory, host system headers and libraries, pkg-config and --native."
+pick_when = "Pick when a test selects a target or sysroot, relies on root discovery or uses host system flags (--sysroot, --target, pkg-config, host_system)."
+sources = ["Compiler/Driver/CompilerSetup.k", "Compiler/Config/Target.k", "Compiler/Config/ResourceLayout.k"]
+tests = ["driver/bundled_sysroot*", "driver/sysroot_*", "driver/host_system_*", "driver/host_pkg_config*", "driver/host_zlib_*", "driver/pkg_config_*", "driver/glibc_floor_warning.k", "driver/unshipped_family_no_sysroot.k", "cli/driver/sysroot.k", "cli/driver/resource_dir.k", "cli/driver/root_discovery.k", "cli/driver/target_*", "cli/driver/print_target_info_no_input.k"]
+codes = ["P004F", "P006E", "P007E", "P008E", "P009E", "P010E", "P011E", "U008E", "U015W", "U016E", "U017E", "U018E", "U019E", "U020W", "U021E"]
+neighbours = ["ksys.core", "drv.pipeline", "link.core"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx", "install.mdx"]
+spec = ["Compiler/Spec/Driver.md", "Compiler/Spec/Portability.md", "Compiler/Spec/SysRoot.md"]
+
+[[area]]
+id = "drv.link"
+title = "Linking from the compiler"
+summary = "The link step kairo runs: linker inputs and messages, unused inputs, link rules from emitted kinds and the link command line."
+pick_when = "Pick when a test links through kairo and checks the link step itself; pick a link.* area for linker flags and their flavour."
+sources = ["Compiler/Driver/CompilerLink.k", "Compiler/Config/Linker.k"]
+tests = ["cli/driver/emit_with_link.k", "cli/driver/emit_set_link_rule.k"]
+codes = ["L002F", "L003E", "L004F", "L005V", "L006W"]
+neighbours = ["link.core", "drv.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx", "toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "drv.init"
+title = "Project templates"
+summary = "kairo --init: copying a project template, naming it, never overwriting and failing cleanly on unwritable paths."
+pick_when = "Pick when a test runs --init."
+sources = ["Compiler/Driver/CompilerInit.k", "Extras/Templates/**"]
+tests = ["cli/init/**"]
+codes = []
+neighbours = ["drv.cli"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Driver.md"]
+
+# =========================================================================
+# Diagnostics
+# =========================================================================
+
+[[area]]
+id = "diag.rendering"
+title = "Diagnostic engine and rendering"
+summary = "Reporting and printing diagnostics: basic, pretty and JSON formats, carets, labels and notes, fix-its, limits on errors and notes, and allow, warn and forbid controls."
+pick_when = "Pick when a test checks how a diagnostic is printed or controlled (format, caret, label, --cmax-errors, -A/-W/-F, quiet); pick the trigger's area when the test checks when a diagnostic fires."
+sources = ["Compiler/Diagnostic/BasicConsumer.k", "Compiler/Diagnostic/BufferedDiagSink.k", "Compiler/Diagnostic/Consumer.k", "Compiler/Diagnostic/DiagBuilder.k", "Compiler/Diagnostic/DiagSink.k", "Compiler/Diagnostic/Diagnostic.k", "Compiler/Diagnostic/Engine.k", "Compiler/Diagnostic/FileDiagnostics.k", "Compiler/Diagnostic/NoteText.k", "Compiler/Diagnostic/PrettyConsumer.k", "Compiler/Diagnostic/module.k", "Compiler/Config/Diagnostic.k", "Compiler/Support/TermRenderer.k", "Scripts/apply_fixits.py"]
+tests = ["cli/diag/**"]
+codes = ["I900F", "I957E", "U024W"]
+neighbours = ["diag.registry", "source.locations"]
+breadth = "broad"
+docs = ["language/diagnostics.mdx", "toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Diagnostics.md"]
+
+[[area]]
+id = "diag.registry"
+title = "Diagnostic codes and --explain"
+summary = "The diagnostic code tables, the registry built from them, placeholder codes per category, and --explain output."
+pick_when = "Pick when a test checks --explain text, the code scheme or a placeholder code; pick the trigger's area for a specific code firing."
+sources = ["Compiler/Diagnostic/TableGen/Internal.diag.toml", "Compiler/Diagnostic/TableGen/Linker.diag.toml", "Compiler/Diagnostic/TableGen/Lowering.diag.toml", "Compiler/Diagnostic/TableGen/Memory.diag.toml", "Compiler/Diagnostic/TableGen/Optimization.diag.toml", "Compiler/Diagnostic/TableGen/Portability.diag.toml", "Compiler/Diagnostic/TableGen/Resolution.diag.toml", "Compiler/Diagnostic/TableGen/Semantic.diag.toml", "Compiler/Diagnostic/TableGen/Syntax.diag.toml", "Compiler/Diagnostic/TableGen/Uncategorized.diag.toml", "Compiler/Diagnostic/Registry.k", "Compiler/Diagnostic/Meta.k", "Compiler/Diagnostic/Code.k", "Compiler/Diagnostic/Category.k", "Compiler/Diagnostic/Severity.k", "Scripts/gen_diag.py", "Scripts/diag_determinism.py"]
+tests = ["driver/explain_*"]
+codes = ["I001F", "L001F", "CL001F", "M001F", "OPT001F", "P001F", "R001F", "SC001F", "S001F"]
+neighbours = ["diag.rendering"]
+breadth = "narrow"
+docs = ["language/diagnostics.mdx"]
+spec = ["Compiler/Spec/Diagnostics.md"]
+
+[[area]]
+id = "diag.clang"
+title = "Clang diagnostics"
+summary = "Diagnostics that come from clang: mapping clang warning groups to Kairo codes, adapting their text and locations, and regenerating the tables."
+pick_when = "Pick when a test checks a clang-originated diagnostic's code, wording or location, or the clang code tables."
+sources = ["Compiler/Diagnostic/ClangDiagAdapter.k", "Compiler/Diagnostic/ClangDiagLookup.k", "Compiler/Diagnostic/TableGen/Clang.diag.toml", "Compiler/Diagnostic/TableGen/ClangDiagCodes.toml", "Compiler/Native/ClangDiag.k", "Compiler/Tooling/GenClangDiagIdentity.k", "Scripts/gen_clang_diag_table.py"]
+tests = ["cli/diag/clang_diag_*", "cli/driver/incremental_clang_warnings.k"]
+codes = ["C*"]
+neighbours = ["diag.rendering", "cxx.headers"]
+breadth = "narrow"
+docs = ["language/diagnostics.mdx"]
+spec = ["Compiler/Spec/Diagnostics.md"]
+
+# =========================================================================
+# Incremental compilation, tooling and infrastructure
+# =========================================================================
+
+[[area]]
+id = "incr.sema"
+title = "Incremental Sema"
+summary = "Re-checking only what a change affects: declaration identities and interface hashes, dependency rows, invalidation plans, per-module records and replay."
+pick_when = "Pick when a test edits a file between builds and checks what Sema re-checked, the plan or the records (sema/incremental, --incr-replay)."
+sources = ["Compiler/Sema/Incremental/**", "Compiler/Driver/ModuleRecords.k", "Compiler/Driver/CompilerGraph.k", "Compiler/AST/Context/DepLog.k", "Compiler/Tooling/LiveCheck.k", "Compiler/Tooling/IncrReplay.k", "Scripts/incr_replay_check.py", "Scripts/incr_oracle.py"]
+tests = ["sema/incremental/**", "cli/driver/incremental_sema_*", "cli/driver/incremental_body.k", "cli/driver/incremental_interface.k", "cli/driver/incremental_invalidation.k"]
+codes = []
+neighbours = ["drv.caches", "ast.serialize", "kals.server"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/Pipeline.md"]
+
+[[area]]
+id = "tooling.api"
+title = "Compiler as a library"
+summary = "The parse and Sema API tools use, the diagnostics they read and the unit test runner over modules' own Test() functions."
+pick_when = "Pick when a test drives kunit or the parse API rather than the kairo command line (Tests/unit)."
+sources = ["Compiler/Tooling/ParseAPI.k", "Compiler/Tooling/ToolDiagnostics.k", "Compiler/Tooling/SemaObserver.k", "Compiler/Tooling/ParseOnceTest.k", "Compiler/Tooling/UnitTests.k", "Compiler/Tooling/module.k"]
+tests = ["unit/**"]
+codes = ["I007F", "I008F", "I009F"]
+neighbours = ["kals.server", "incr.sema"]
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/LanguageServer.md"]
+
+[[area]]
+id = "compiler.base"
+title = "Compiler base layer"
+summary = "The layer under the whole compiler: arenas and memory, threads and the pool, file system and paths, assertions, hashing and the C++ shims for what Kairo cannot spell."
+pick_when = "Pick when a test checks the compiler's own building blocks or the language shapes the compiler's source relies on (codegen/selfhost); feature tests never pick it."
+sources = ["Compiler/Native/AddrRanges.hh", "Compiler/Native/ArenaBlock.hh", "Compiler/Native/ArenaBlock.k", "Compiler/Native/FileSystem.hh", "Compiler/Native/GlobalRecycler.k", "Compiler/Native/Log.hh", "Compiler/Native/Placement.hh", "Compiler/Native/Prelude.hh", "Compiler/Native/Shims.hh", "Compiler/Native/Shims.k", "Compiler/Native/SmallFunction.hh", "Compiler/Native/Thread.hh", "Compiler/Native/Thread.k", "Compiler/Native/TokenArray.hh", "Compiler/Native/Types.hh", "Compiler/Native/Types.k", "Compiler/Native/UnmappedFS.cpp", "Compiler/Native/UnmappedFS.hh", "Compiler/Native/module.k", "Compiler/Memory/ArenaAllocator.k", "Compiler/Memory/ArenaList.k", "Compiler/Memory/ArenaScope.k", "Compiler/Memory/SmallList.k", "Compiler/Memory/module.k", "Compiler/Threading/**", "Compiler/Support/Assert.k", "Compiler/Support/EvalHash.k", "Compiler/Support/ExitCodes.k", "Compiler/Support/FlagSet.k", "Compiler/Support/module.k", "Compiler/Support/FileIO/AtomicFile.k", "Compiler/Support/FileIO/FileSystem.k", "Compiler/Support/FileIO/Path.k", "Scripts/eval_hash.py"]
+tests = ["codegen/self*/**"]
+codes = []
+neighbours = ["drv.pipeline"]
+breadth = "broad"
+docs = []
+spec = ["Compiler/Spec/SelfHosting.md"]
+
+[[area]]
+id = "build.infra"
+title = "Build and test infrastructure"
+summary = "The staged toolchain tree beside the compiler and the lit configuration, generated check blocks, parity runner and helpers the suite calls."
+pick_when = "Pick only when a test checks the staged tree's layout or the suite's own machinery (lit substitutions, generated checks, parity runner)."
+sources = ["Scripts/stage_tree.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py"]
+tests = ["cli/stage_tree/**"]
+codes = []
+neighbours = ["drv.target"]
+breadth = "broad"
+docs = ["install.mdx"]
+spec = ["Compiler/Spec/BuildSystem.md"]
+
+# =========================================================================
+# kcc, the linker and sysroots
+# =========================================================================
+
+[[area]]
+id = "tools.kcc"
+title = "kcc driver"
+summary = "kcc, the clang-compatible driver: clang flag translation, compiler probes, outputs, include paths and module paths, and C++ programs that use Kairo modules."
+pick_when = "Pick when a test runs kcc and checks driver behaviour (flags, probes, outputs, paths); pick the feature's area when kcc only builds a program that exercises it."
+sources = ["Compiler/Driver/Kcc.k", "Compiler/Command/FlagTranslator.k"]
+tests = ["cli/kcc/**"]
+codes = []
+neighbours = ["interop.include-k", "cxx.native-inputs", "cxx.view"]
+breadth = "narrow"
+docs = ["toolchain/kcc.mdx"]
+spec = ["Compiler/Spec/Driver.md", "Compiler/Spec/Interop.md"]
+
+[[area]]
+id = "link.core"
+title = "kld core"
+summary = "kld and the link layer every flavour shares: the link job, lld invocation, library search, entry points, rpaths, stripping and common flags."
+pick_when = "Pick when a linker test checks a flag every flavour shares (lib_dir, link_lib, entry, strip, rpath, ld_flags, help); pick a flavour area for ELF, Mach-O, COFF or wasm flags."
+sources = ["Linker/API/EnvNames.k", "Linker/API/FS.k", "Linker/API/HostSystem.k", "Linker/API/LLDRunner.k", "Linker/API/Link.k", "Linker/API/LinkABI.k", "Linker/API/LinkDiag.k", "Linker/API/LinkJob.k", "Linker/API/RunProgram.k", "Linker/API/SysrootManifest.k", "Linker/API/Text.k", "Linker/API/Toolchain.k", "Linker/API/module.k", "Linker/API/Flavor/LldWords.k", "Linker/Driver/**", "Linker/Include/**"]
+tests = ["cli/linker/help_text.k", "cli/linker/lib_dir.k", "cli/linker/link_lib.k", "cli/linker/linker_arg.k", "cli/linker/ld_flags.k", "cli/linker/entry.k", "cli/linker/no_entry.k", "cli/linker/strip*", "cli/linker/rpath*", "cli/linker/no_crt.k", "cli/linker/no_default_libs.k", "cli/linker/rtlib.k", "cli/linker/unwindlib.k", "cli/linker/xlinker_arg.k", "cli/linker/icf*", "cli/linker/fgc_sections.k", "cli/linker/fpie.k", "cli/linker/now.k", "cli/linker/frelro.k"]
+codes = []
+neighbours = ["drv.link", "link.elf", "link.macho", "link.coff", "link.wasm"]
+breadth = "narrow"
+docs = ["toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "link.elf"
+title = "ELF linking"
+summary = "Linking ELF objects: build ids, hash style, dynamic linker, eh_frame headers, relro, static and shared outputs, emulation and musl thread stacks."
+pick_when = "Pick when a linker test checks an ELF-only flag or output (build_id, elf_*, hash_style, dynamic_linker, emulation, z_noexecstack)."
+sources = ["Linker/API/Flavor/ELF.k"]
+tests = ["cli/linker/build_id.k", "cli/linker/elf_*", "cli/linker/hash_style.k", "cli/linker/dynamic_linker.k", "cli/linker/emulation.k", "cli/linker/feh_frame_hdr.k", "cli/linker/export_dynamic.k", "cli/linker/z_noexecstack.k", "cli/linker/musl_thread_stack_size.k", "cli/linker/compress_debug.k"]
+codes = []
+neighbours = ["link.core"]
+breadth = "narrow"
+docs = ["toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "link.macho"
+title = "Mach-O linking"
+summary = "Linking Mach-O objects: install names, rpaths, minimum OS versions, SDK selection, dead stripping, header padding, UUIDs and force-load."
+pick_when = "Pick when a linker test checks a Mach-O flag or output (macho_*, headerpad)."
+sources = ["Linker/API/Flavor/MachO.k"]
+tests = ["cli/linker/macho_*", "cli/linker/headerpad.k"]
+codes = []
+neighbours = ["link.core"]
+breadth = "narrow"
+docs = ["toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "link.coff"
+title = "COFF and MinGW linking"
+summary = "Linking PE/COFF objects for MSVC and MinGW: subsystems, manifests, PDBs, import libraries, def files, stack and heap sizes and security flags."
+pick_when = "Pick when a linker test checks a PE/COFF or MinGW flag or output (pe_*, dll)."
+sources = ["Linker/API/Flavor/COFF.k", "Linker/API/Flavor/MinGW.k"]
+tests = ["cli/linker/pe_*", "cli/linker/dll.k"]
+codes = []
+neighbours = ["link.core", "target.windows"]
+breadth = "narrow"
+docs = ["toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "link.wasm"
+title = "WebAssembly linking"
+summary = "Linking wasm modules: exports, memory import and export, initial and maximum memory, stack size, threads and exec model."
+pick_when = "Pick when a linker test checks a wasm flag or output (wasm_*, linker_arg_wasm)."
+sources = ["Linker/API/Flavor/Wasm.k"]
+tests = ["cli/linker/wasm_*", "cli/linker/linker_arg_wasm.k"]
+codes = []
+neighbours = ["link.core", "target.wasm"]
+breadth = "narrow"
+docs = ["toolchain/kld.mdx"]
+spec = ["Compiler/Spec/Linking.md"]
+
+[[area]]
+id = "ksys.core"
+title = "ksys sysroot builds"
+summary = "ksys: the sysroot manifest and its schema, templates, the build cache, staging SDKs, sharing and validation, revisions and LLVM version drift."
+pick_when = "Pick when a ksys test checks the manifest, cache, template, share, validation or revision handling; pick ksys.providers for a libc provider's build."
+sources = ["Linker/Sysroot/Cache.k", "Linker/Sysroot/Generator.k", "Linker/Sysroot/KccArgv.k", "Linker/Sysroot/Names.k", "Linker/Sysroot/Outcome.k", "Linker/Sysroot/Provider.k", "Linker/Sysroot/Sdk.k", "Linker/Sysroot/Share.k", "Linker/Sysroot/SysRun.k", "Linker/Sysroot/SysUtil.k", "Linker/Sysroot/Template.k", "Linker/Sysroot/module.k", "Linker/Sysroot/Driver/**", "Scripts/ship_sysroot_inputs.py", "Scripts/runtimes_template.py"]
+tests = ["cli/sysroot/parse*", "cli/sysroot/cache.k", "cli/sysroot/hook.k", "cli/sysroot/probe.k", "cli/sysroot/revision.k", "cli/sysroot/schema2.k", "cli/sysroot/sdk_stage.k", "cli/sysroot/share_*", "cli/sysroot/stage_refusal.k", "cli/sysroot/template.k", "cli/sysroot/validate*", "cli/sysroot/llvm_version_drift.k", "cli/sysroot/qemu/**"]
+codes = []
+neighbours = ["ksys.providers", "drv.target"]
+breadth = "narrow"
+docs = ["toolchain/ksys.mdx"]
+spec = ["Compiler/Spec/SysRoot.md"]
+
+[[area]]
+id = "ksys.providers"
+title = "Sysroot providers"
+summary = "Building a sysroot's libc and runtimes: glibc with its stubs and start files, musl, MinGW, WASI, bundles and user providers, and the compiler runtimes."
+pick_when = "Pick when a ksys test builds a libc or the runtimes for a target (build_*, glibc_*, newarch_*, x32_*)."
+sources = ["Linker/Sysroot/Providers/**", "Linker/Sysroot/CrtTable.k", "Linker/Sysroot/Runtimes.k", "Scripts/glibc-own/**", "Scripts/audit_glibc_exception.py", "Scripts/glibc_*.py", "Scripts/mingw_crt_recipe.py", "Scripts/wasi_libc_recipe.py", "Scripts/runtimes_recipe.py"]
+tests = ["cli/sysroot/build_*", "cli/sysroot/glibc_*", "cli/sysroot/newarch_*", "cli/sysroot/x32_*", "cli/sysroot/armv6_*", "cli/sysroot/libc_only_*"]
+codes = []
+neighbours = ["ksys.core", "link.core"]
+breadth = "narrow"
+docs = ["toolchain/ksys.mdx"]
+spec = ["Compiler/Spec/SysRoot.md"]
+
+# =========================================================================
+# Other tools
+# =========================================================================
+
+[[area]]
+id = "tools.kfmt"
+title = "kfmt formatter"
+summary = "The formatter: layout of declarations, expressions and imports, alignment, comments, line ends and tabs, and refusing input it cannot format."
+pick_when = "Pick when a test runs kfmt."
+sources = ["Extras/Formatter/**"]
+tests = ["formatter/**"]
+codes = []
+neighbours = ["parse.comments"]
+breadth = "narrow"
+docs = ["toolchain/kfmt.mdx"]
+spec = []
+
+[[area]]
+id = "kals.protocol"
+title = "kals JSON and protocol"
+summary = "The language server's JSON reader and writer, JSON-RPC framing and protocol types."
+pick_when = "Pick when a test checks JSON parsing or writing, number and string handling or message framing (analyzer/json)."
+sources = ["Analyzer/Json.k", "Analyzer/JsonRpc.k", "Analyzer/JsonTest.k", "Analyzer/Protocol.k", "Analyzer/kals_io.h", "Analyzer/kals_num.h"]
+tests = ["analyzer/json/**"]
+codes = []
+neighbours = ["kals.server"]
+breadth = "narrow"
+docs = ["toolchain/kals.mdx"]
+spec = ["Compiler/Spec/LanguageServer.md"]
+
+[[area]]
+id = "kals.server"
+title = "kals server"
+summary = "The language server process: lifecycle, workers and scheduling, the workspace and compile commands, live diagnostics, the clangd bridge and temporary files."
+pick_when = "Pick when a test drives kals and checks server behaviour (start-up, workers, diagnostics, unsaved files, clangd bridge, temp sweeps)."
+sources = ["Analyzer/Driver/**", "Analyzer/Server/Lifecycle.k", "Analyzer/Server/Scheduling.k", "Analyzer/Server/Server.k", "Analyzer/Server/Workers.k", "Analyzer/Server/SyntaxWorker.k", "Analyzer/Server/Output.k", "Analyzer/Server/Features.k", "Analyzer/Server/TextUtil.k", "Analyzer/Server/Diagnostics.k", "Analyzer/Server/LiveIndex.k", "Analyzer/Server/ClangdBridge.k", "Analyzer/Workspace/**", "Analyzer/DocumentStore.k", "Analyzer/TextScan.k", "Analyzer/Tuning.k", "Analyzer/WorkerArgs.k", "Analyzer/module.k", "Analyzer/Dev/**"]
+tests = ["cli/kals/**"]
+codes = []
+neighbours = ["kals.features", "kals.protocol", "incr.sema"]
+breadth = "narrow"
+docs = ["toolchain/kals.mdx"]
+spec = ["Compiler/Spec/LanguageServer.md"]
+
+[[area]]
+id = "kals.features"
+title = "kals index and editor features"
+summary = "What a language client asks for: the index (symbols, references, hovers and doc comments, semantic tokens, inlays, structure, navigation), completion, signature help, code actions and formatting."
+pick_when = "Pick when a test checks a request result a client sees (hover, references, tokens, completion, code actions); pick kals.server for server lifecycle and diagnostics."
+sources = ["Analyzer/Index/**", "Analyzer/Server/Navigation.k", "Analyzer/Server/Lookup.k", "Analyzer/Server/DeclTables.k", "Analyzer/Server/Structure.k", "Analyzer/Server/Tokens.k", "Analyzer/Server/DocComments.k", "Analyzer/DocComment.k", "Compiler/AST/Matcher/PositionQuery.k", "Analyzer/CompletionSite.k", "Analyzer/Server/Completion.k", "Analyzer/Server/CompletionWords.k", "Analyzer/Server/IndexCompletion.k", "Analyzer/Server/SignatureHelp.k", "Analyzer/Server/CodeActions.k", "Analyzer/Server/Formatting.k", "Compiler/AST/CodeCompleteConsumer.k"]
+tests = ["cli/kals/eval_if_interface.k", "cli/kals/nonascii_k_name.k"]
+codes = []
+neighbours = ["kals.server", "tools.kfmt"]
+breadth = "narrow"
+docs = ["toolchain/kals.mdx"]
+spec = ["Compiler/Spec/LanguageServer.md"]
+
+[[area]]
+id = "tools.katar"
+title = "katar archives"
+summary = "The katar archive tool: encoding and compression, table entries, messages and refusal of paths that leave the archive's root."
+pick_when = "Pick when a test runs katar."
+sources = ["Extras/KaTAR/**"]
+tests = ["cli/katar/**"]
+codes = []
+neighbours = []
+breadth = "narrow"
+docs = []
+spec = ["Compiler/Spec/ArchiveFormat.md"]
+
+[[area]]
+id = "tools.kbld-kpkg"
+title = "kbld and kpkg"
+summary = "The build tool and the package manager drivers."
+pick_when = "Pick when a test runs kbld or kpkg."
+sources = ["Extras/BuildTool/**", "Extras/PackageManager/**"]
+tests = []
+codes = []
+neighbours = []
+breadth = "narrow"
+docs = ["toolchain/kbld.mdx", "toolchain/kpkg.mdx"]
+spec = ["Compiler/Spec/BuildSystem.md"]
+
+# =========================================================================
+# Builtin library
+# =========================================================================
+
+[[area]]
+id = "lib.root"
+title = "Builtin root and base types"
+summary = "The builtin library's root module, primitive extensions, operator interfaces, powers, old-name compatibility and the smoke programs that exercise the whole library."
+pick_when = "Pick when a test checks the builtin root as a whole (smoke programs, compat names, base codegen); pick the library area of a specific type when one fits."
+sources = ["Lib/builtin/module.k", "Lib/builtin/compat.k", "Lib/builtin/base/prim.k", "Lib/builtin/base/ops.k", "Lib/builtin/base/pow.k"]
+tests = ["builtins/smoke_program.k", "builtins/hello_run.k", "builtins/tree_typechecks.k", "builtins/compat_old_names.k", "builtins/base/base_codegen.k", "builtins/base/prim_bounds.k", "builtins/hooks_run.k", "builtins/hardening_edges_run.k", "builtins/default_containers_run.k", "builtins/inline_*", "builtins/const_slice_specialization.k", "builtins/derived_plus_path_no_copy.k", "builtins/range_literal_argument.k"]
+codes = []
+neighbours = ["mod.prelude", "iter.for-loops", "ops.overloading"]
+breadth = "broad"
+docs = ["library/core/index.mdx", "library/core/prelude.mdx", "library/core/ranges-ordering.mdx"]
+spec = []
+
+[[area]]
+id = "lib.string"
+title = "string"
+summary = "The builtin string type: construction, capacity, access, search, comparison, transformation, UTF-8 validation and parsing, layout and ABI."
+pick_when = "Pick when a test uses string's methods or checks its layout or behaviour; pick strings.literals for literal typing."
+sources = ["Lib/builtin/string.k", "Lib/builtin/string/**"]
+tests = ["builtins/string/**", "builtins/ported/string/**", "codegen/string_fill_ctor.k"]
+codes = []
+neighbours = ["strings.literals", "lib.bounds", "lib.text-numbers"]
+breadth = "narrow"
+docs = ["library/core/string.mdx"]
+spec = []
+
+[[area]]
+id = "lib.vector"
+title = "Vector"
+summary = "The builtin vector type [T]: construction, growth, access, modifiers, drain and retain, copies and moves of elements, layout and ABI."
+pick_when = "Pick when a test uses vector methods or checks vector behaviour or layout."
+sources = ["Lib/builtin/containers/vector.k"]
+tests = ["builtins/vector/**", "builtins/ported/vector/**", "codegen/vectors/**", "codegen/vector_*", "sema/expr_typer/vector_len_field_call.k"]
+codes = []
+neighbours = ["lib.slice", "lib.bounds", "lib.iter"]
+breadth = "narrow"
+docs = ["library/core/containers.mdx", "language/collections.mdx"]
+spec = []
+
+[[area]]
+id = "lib.map-set"
+title = "Hash maps, sets and hashing"
+summary = "The builtin hash map and set (insertion, lookup, removal, iteration and insertion order, growth, collisions, key requirements, layout) and the hash function they use."
+pick_when = "Pick when a test uses map or set methods, checks their order, growth or layout, or checks hash values and hash quality."
+sources = ["Lib/builtin/containers/hash_map.k", "Lib/builtin/containers/hash_set.k", "Lib/builtin/containers/raw_table.k", "Lib/builtin/containers/raw_group.h", "Lib/builtin/base/hash.k"]
+tests = ["builtins/map/**", "builtins/ported/map/**", "builtins/ported/map_order/**", "builtins/ported/set/**", "codegen/hash_map/**", "sema/check/float_key_rejected.k", "builtins/hash_wide_int_keys_run.k", "builtins/base/hash_*"]
+codes = []
+neighbours = ["lib.iter", "lib.bounds"]
+breadth = "narrow"
+docs = ["library/core/containers.mdx", "language/collections.mdx"]
+spec = []
+
+[[area]]
+id = "lib.slice"
+title = "Slices"
+summary = "Slices and views over vectors and arrays: access, subslices, sorting and searching, windows and chunks, const views and conversions."
+pick_when = "Pick when a test uses slice methods or converts between slices, vectors and arrays."
+sources = ["Lib/builtin/containers/slice.k", "Compiler/Sema/Type/Literal.k"]
+tests = ["builtins/slice/**", "builtins/ported/slice/**", "codegen/slices/**", "builtins/slice_views_run.k", "sema/expr_typer/slice_*", "sema/check/slice_literal_stored.k", "sema/types/const_slice_view.k"]
+codes = ["SC082E"]
+neighbours = ["lib.vector", "arrays", "lib.bounds"]
+breadth = "narrow"
+docs = ["library/core/containers.mdx"]
+spec = []
+
+[[area]]
+id = "lib.bounds"
+title = "Container bounds checks"
+summary = "Index and range checks of string, vector, slice and map: in-range accesses and the trap each out-of-range access raises."
+pick_when = "Pick when a test indexes or ranges a container out of bounds (or right at the edge) and checks the trap; pick arrays for fixed arrays."
+sources = ["Lib/builtin/containers/vector.k", "Lib/builtin/containers/slice.k", "Lib/builtin/string.k", "Lib/builtin/containers/hash_map.k"]
+tests = ["builtins/bounds/**", "builtins/ported/vector/traps.k", "builtins/ported/slice/traps.k"]
+codes = []
+neighbours = ["panic.crash", "lib.vector", "lib.slice"]
+breadth = "narrow"
+docs = ["library/core/containers.mdx"]
+spec = []
+
+[[area]]
+id = "lib.iter"
+title = "Iterators"
+summary = "Iterator sources and adapters: map, filter, chain, zip, peekable, rev, take and skip, collectors, consumers, exact sizes and the codegen they reduce to."
+pick_when = "Pick when a test builds an iterator chain or collects one; pick iter.for-loops for the for loop itself."
+sources = ["Lib/builtin/base/iter.k", "Lib/std/iter.k", "Lib/builtin/base/range.k"]
+tests = ["builtins/iter/**", "builtins/ported/iter/**", "builtins/base/iter_*", "builtins/from_iterator_impl_run.k"]
+codes = []
+neighbours = ["iter.for-loops", "generators", "lib.vector"]
+breadth = "narrow"
+docs = ["library/core/ranges-ordering.mdx", "library/core/containers.mdx"]
+spec = []
+
+[[area]]
+id = "lib.text-numbers"
+title = "Number text"
+summary = "Parsing and printing integers, floats, characters and bools as text: shortest float output, rounding, error cases and their tables."
+pick_when = "Pick when a test converts numbers or characters to or from text (text_*, parse_*, print_* tables)."
+sources = ["Lib/builtin/base/text_char.k", "Lib/builtin/base/text_float.k", "Lib/builtin/base/text_float_tables.k", "Lib/builtin/base/text_int.k", "Scripts/gen_float_text_tables.py"]
+tests = ["builtins/base/text_*", "builtins/ported/num/**"]
+codes = []
+neighbours = ["lib.fmt", "lib.string"]
+breadth = "narrow"
+docs = ["library/core/numbers.mdx"]
+spec = []
+
+[[area]]
+id = "lib.fmt"
+title = "Formatting output"
+summary = "The text formatting produces: integer bases and flags, float precision and shortest form, strings and user types, the format buffer and the runtime's formatting code."
+pick_when = "Pick when a test checks the text a formatted value produces; pick fmt.fstrings for f-string rules."
+sources = ["Lib/builtin/fmt/**", "Lib/rt/fmt.h", "Lib/rt/fmt_impl.h", "Lib/rt/fmt_*.c"]
+tests = ["builtins/ported/fmt/**", "codegen/builtin_fmt_*", "codegen/fmt_*"]
+codes = []
+neighbours = ["fmt.fstrings", "lib.text-numbers"]
+breadth = "narrow"
+docs = ["library/core/formatting.mdx"]
+spec = ["Compiler/Spec/FormatStrings.md"]
+
+[[area]]
+id = "lib.num"
+title = "Software floats and big numbers"
+summary = "Wide and small floats implemented in the library (f128 extensions, f256, f512, f8 and bf16 helpers), big integers and big floats, and their methods."
+pick_when = "Pick when a test does arithmetic or conversions on f128, f256, f512, f8 or big numbers."
+sources = ["Lib/builtin/num/**", "Lib/std/rt/Float8.k", "Scripts/gen_softfloat.py", "Scripts/gen_softfloat_tests.py", "Scripts/gen_float_ext.py", "Scripts/softfloat_oracle/**"]
+tests = ["codegen/float_methods/**", "codegen/f256_*", "codegen/f512_*", "codegen/f8_*", "codegen/softfloat_*", "codegen/wide_float_*", "sema/eval/eval_wide_float.k"]
+codes = []
+neighbours = ["types.primitives", "lib.text-numbers"]
+breadth = "narrow"
+docs = ["library/core/numbers.mdx", "library/std/rt-float8.mdx"]
+spec = []
+
+# =========================================================================
+# Standard library
+# =========================================================================
+
+[[area]]
+id = "lib.std"
+title = "Standard library modules"
+summary = "The std modules: utility (std::copy, std::move), mem, ctypes, io, env, filesystem, net and crypto."
+pick_when = "Pick when a test imports a std module and checks its functions (std::move, std::copy, printing, environment, files); pick move.copy for the language's copy rules."
+sources = ["Lib/std/utility.k", "Lib/std/mem.k", "Lib/std/ctypes.k", "Lib/std/module.k", "Lib/std/io.k", "Lib/std/write.h", "Lib/std/env.k", "Lib/std/env.h", "Lib/std/filesystem/**", "Lib/std/net/**", "Lib/std/crypto/**"]
+tests = ["std/copy_*", "std/move_*", "std/copy_hidden/**", "sema/move_check/pointer_move_note_names_std_move.k", "std/io_print.k", "std/env_exe_path.k"]
+codes = []
+neighbours = ["move.copy", "move.check"]
+breadth = "narrow"
+docs = ["library/std/utility.mdx", "library/std/mem.mdx", "library/std/ctypes.mdx", "library/std/index.mdx", "library/std/io.mdx", "library/std/env.mdx"]
+spec = []

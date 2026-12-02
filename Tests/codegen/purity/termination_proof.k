@@ -67,18 +67,18 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=YES
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=YES
 // YES-DAG: __attribute{{(__)?}}((const)) signed int twice(
 // YES-DAG: __attribute{{(__)?}}((const)) signed int sum_to(
 // YES-DAG: __attribute{{(__)?}}((const)) signed int sum_arr(
 // YES-DAG: __attribute{{(__)?}}((const)) signed int uses_sum(
 // YES-DAG: __attribute{{(__)?}}((const)) signed int w_ok(
 
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=NO
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NO
 // NO-NOT: (({{const|pure}})) {{signed int|bool}} {{spin|spin_loop|c_for|calls_spin|rec|even|odd|w_spin|w_calls}}(
 
 // The written promise is held to the same proof without -finfer-purity.
-// RUN: { %kairo %s -fno-infer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=OFF
+// RUN: { %kairo %s -fno-infer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=OFF
 // OFF-DAG: __attribute{{(__)?}}((const)) signed int w_ok(
 // OFF-NOT: (({{const|pure}})) signed int {{w_spin|w_calls}}(
 

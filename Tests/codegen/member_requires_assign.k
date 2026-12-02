@@ -31,7 +31,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: Box & operator =(const{{.*}}Box<T> & o) noexcept requires(({{.*}}kairo_rt_is_constructible1<T, const T>()))
 
 // REQUIRES: clang

@@ -26,7 +26,7 @@ fn main() -> i32 {
 // CXX-DAG: final_suspend() noexcept;
 
 // Bodies are only in the IR, not the preamble.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: co_yield(i);
 
 // REQUIRES: clang, llvm-objdump

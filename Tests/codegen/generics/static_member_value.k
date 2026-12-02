@@ -53,7 +53,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: f = {{.*}}::I_witness<A>::make{{\)?}};
 // IR-DAG: z = {{.*}}::I_witness<A>::template sized<signed long>{{\)?}};
 // IR-DAG: g = {{.*}}::tramp<A>{{\)?}};

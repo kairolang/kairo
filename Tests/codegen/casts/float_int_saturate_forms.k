@@ -40,7 +40,7 @@ fn main(argc: i32) -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // The cast is a lambda called on the operand: evaluated once, and a constant
 // expression.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: BIG ={{ ?}}[](double __kairo_fx) noexcept{{ ?}}->{{ ?}}signed int {
 // CXX-DAG: return __kairo_fx != __kairo_fx ? static_cast<signed int>(0):{{ ?}}__kairo_fx >= static_cast<float>(0x1p31) ? static_cast<signed int>(~static_cast<signed int>(-{{ ?}}0x1p31)):{{ ?}}__kairo_fx <= -{{ ?}}static_cast<float>(0x1p31) ? static_cast<signed int>(-{{ ?}}0x1p31):{{ ?}}static_cast<signed int>(__kairo_fx);
 // CXX-DAG: __kairo_fx >= static_cast<float>(__builtin_inf()) ? static_cast<unsigned __int128>(-{{ ?}}1)

@@ -27,7 +27,7 @@ fn main() -> i32 {
 
 // The argument form is an array prvalue, never a hoisted temp; the `var` form
 // is the one local this lowering mints.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // Bodies emit in source order: extended, conditional, main.
 // IR: signed int __kairo_tmp0[2]
 // IR: __kairo_array<signed int, 2>

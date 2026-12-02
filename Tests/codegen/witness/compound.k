@@ -40,7 +40,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/compound.k
 // CXX: (acc ={{ ?}}::{{.*}}::Addable_witness<T>::__kairo_op_plus(acc, b));
 // CXX: Growable_witness<T>::__kairo_op_plus_eq(x, 4);

@@ -18,7 +18,7 @@ fn main() -> i32 { return f(B { v: 4 }) }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/composed_generic_leaf.k
 // CXX: concept IntBox_c = requires(const __kairo_Self * __kairo_r0, const __kairo_Self * __kairo_r1) {
 // CXX: static signed int get(const __kairo_Self * self) noexcept requires requires {

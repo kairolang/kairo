@@ -30,7 +30,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // `self` read as a value: returned, compared, in an enum's extension.
 // CXX: __kairo_ext_P::copy(const::self_value::P * self) noexcept {
 // CXX-NEXT: return(* self);

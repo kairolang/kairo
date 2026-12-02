@@ -27,7 +27,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: M( ::derived_assign_move::M && other) noexcept;
 // IR: M & operator =( ::derived_assign_move::M && o) noexcept {
 // IR-NEXT: if(this != & o) {

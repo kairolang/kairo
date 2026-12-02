@@ -135,7 +135,7 @@ fn main() -> i32 {
 // DIAG-NOT: error
 
 // The narrowed place is read through `__value()`, never passed whole.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: inline T plain(T z,
 // CXX:       b.put({{.*}}x.__value()
 // CXX-LABEL: inline T tested(J it, T z)

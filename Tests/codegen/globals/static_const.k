@@ -34,7 +34,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF-LABEL: CODEGEN C++: {{.*}}static_const.k
 // DEF: {{^ *}}public: static const signed int KA;
 // DEF-NEXT: {{^ *}}static const signed int KB;

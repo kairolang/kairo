@@ -28,7 +28,7 @@ fn main() -> i32 {
 
 // No niche specialization for the two fields without a niche; the pointer's
 // stays.
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-NOT: requires( ::__kairo_niche<signed int>::count
 // IR-NOT: requires( ::__kairo_niche< ::{{.*}}::St>::count
 // IR: requires( ::__kairo_niche<typename::__kairo_ma<signed int>::t *>::count

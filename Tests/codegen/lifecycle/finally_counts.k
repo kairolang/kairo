@@ -137,7 +137,7 @@ fn main() -> i32 {
 // DIAG: warning [SC003W]: unreachable code
 
 // The three storage forms, in the generated C++.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void none() noexcept {
 // CXX: ::{{.*}}::Res r = ::{{.*}}::Res(1);
 // CXX-LABEL: void uncond() noexcept {

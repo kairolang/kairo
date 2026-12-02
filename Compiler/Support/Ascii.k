@@ -225,6 +225,75 @@ pub fn has_at(const s: string, i: usize, const w: string) -> bool {
     return true
 }
 
+/// glob_match of `pat` from byte `p0` against `text` from byte `t0`.
+/// Backtracks at each star; patterns are a few bytes, paths a few dozen.
+priv fn _glob_from(const pat: string, p0: usize, const text: string, t0: usize) -> bool {
+    var p = p0
+    var t = t0
+    while p < pat.size() {
+        var c = pat.data()[p]
+        if c == ('*' as u8) {
+            var deep = p + 1 < pat.size() && pat.data()[p + 1] == ('*' as u8)
+            if deep {
+                var rest = p + 2
+                if rest < pat.size()
+                    && pat.data()[rest] == ('/' as u8)
+                    && _glob_from(pat, rest + 1, text, t) {
+                    return true
+                }
+
+                for var k: usize = t; k <= text.size(); ++k {
+                    if _glob_from(pat, rest, text, k) {
+                        return true
+                    }
+                }
+
+                return false
+            }
+
+            // a single star stops at the first `/` it would have to eat
+            for var k: usize = t; k <= text.size(); ++k {
+                if _glob_from(pat, p + 1, text, k) {
+                    return true
+                }
+
+                if k < text.size() && text.data()[k] == ('/' as u8) {
+                    return false
+                }
+            }
+
+            return false
+        }
+
+        if t >= text.size() {
+            return false
+        }
+
+        var tc = text.data()[t]
+        if c == ('?' as u8) {
+            if tc == ('/' as u8) {
+                return false
+            }
+        } else if c != tc {
+            return false
+        }
+
+        p += 1
+        t += 1
+    }
+
+    return t == text.size()
+}
+
+/// Whether all of `text` matches the path glob `pat`. `*` matches any run
+/// of bytes without a `/`, `**` any run including `/`, and `**/` also
+/// matches nothing, so `**/a.k` matches `a.k` and `x/y/a.k`. `?` matches
+/// one byte that is not `/`. Every other byte matches only itself: no
+/// classes, no escapes.
+pub fn glob_match(const pat: string, const text: string) -> bool {
+    return _glob_from(pat, 0, text, 0)
+}
+
 /// The pieces of `s` between occurrences of `sep`, in order.
 ///
 /// `keep_empty` false drops every empty piece (`"a--b-"` on `-` is `a`,

@@ -348,6 +348,13 @@ pub class TranslationUnit derives DeclContext {
     /// so every run spells them the same; rewind_to_preprocessed empties it.
     pub var cxx_escaping:      [*Decl]
     pub var cxx_escaping_done: bool    = false
+    /// Every hoisted local declaration of this TU's program, in source
+    /// order (Codegen's HoistedLocals). Filled once per parse, by
+    /// EmitPlan::prepare_shared, before TUs are planned side by side: a
+    /// record's friends read its file's list, once per record, in every TU
+    /// that holds the record. rewind_to_preprocessed empties it.
+    pub var hoisted_locals:      [*Decl]
+    pub var hoisted_locals_done: bool    = false
 
     /// Compiler/Spec/Panic.md#site-ids: this TU's panic sites, in registration order, ids
     /// unique within the TU. One writer, PanicSites::site_id (Sema); one
@@ -513,5 +520,7 @@ pub class TranslationUnit derives DeclContext {
         // next EmitPlan from finding the new tree's set
         self.cxx_escaping.clear()
         self.cxx_escaping_done = false
+        self.hoisted_locals.clear()
+        self.hoisted_locals_done = false
     }
 }

@@ -40,6 +40,6 @@ fn main() -> i32 {
 // DIAG-NOT: C505W
 // DIAG-NOT: error
 // RUN: %t.exe; test $? -eq 11
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: area() const noexcept override
 // IR: area() const noexcept override

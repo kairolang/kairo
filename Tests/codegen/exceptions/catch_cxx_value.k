@@ -22,7 +22,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR:      CODEGEN C++: {{.*}}catch_cxx_value.k
 // IR:      template<class T> union __kairo_raw {
 // IR:      catch( ::std::exception & e) {

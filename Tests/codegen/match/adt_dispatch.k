@@ -56,7 +56,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}adt_dispatch.k
 // IR:       signed int inst_cost(
 // IR:       default: __builtin_unreachable();
@@ -68,7 +68,7 @@ fn main() -> i32 {
 // IR-NOT:   __builtin_
 // IR:       int main()
 
-// RUN: { %kairo %s --print-ir --hardening=enum-tags 2>/dev/null || true; } | %FileCheck %s --check-prefix=HARD
+// RUN: { %kairo %s --print-ir-no-deps --hardening=enum-tags 2>/dev/null || true; } | %FileCheck %s --check-prefix=HARD
 // HARD-LABEL: CODEGEN C++: {{.*}}adt_dispatch.k
 // HARD:       signed int inst_cost(
 // HARD:       default: __builtin_trap();

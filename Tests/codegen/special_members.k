@@ -61,7 +61,7 @@ fn main() -> i32 {
 // CXX:       Cell({{.*}}Cell<T>& other) noexcept = default;
 // CXX-NEXT:  T get() const noexcept requires({{.*}}sizeof(T){{.*}}8{{.*}});
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}special_members.k
 // IR:       Pair::Pair(signed int a, signed int b) noexcept {
 // IR-NOT:   Pair::Pair({{.*}}other)

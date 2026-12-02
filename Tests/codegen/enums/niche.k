@@ -124,7 +124,7 @@ fn main() -> i32 {
 
 // The reads: a concrete instance's field directly, an unpredictable one's
 // through __kairo_which(), and the sizes pinned beside each instantiation.
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}niche.k
 // IR:       bool ptr_some(
 // IR:       if(__kairo_m0_s.__kairo_Some.v != nullptr) {

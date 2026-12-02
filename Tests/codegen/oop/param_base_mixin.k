@@ -66,7 +66,7 @@ fn main() -> i32 {
 // CHECK-NEXT: base 101 50 5
 // CHECK-NEXT: dispatch 117 108 115 104
 // CHECK-NEXT: stacked 210 100 217 11
-// RUN: { %kairo %s -c --cache-dir %t.d2 --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -c --cache-dir %t.d2 --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class A> class Hooked: public A {
 // CXX: using A::plain;
 // CXX: Hooked<A>::begin() noexcept {

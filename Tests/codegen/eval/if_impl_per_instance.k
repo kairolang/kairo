@@ -49,7 +49,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: if constexpr(( ::if_impl_per_instance::Resizer_c<A>))
 // IR: ::if_impl_per_instance::Resizer_witness<A>::resize(n)
 // IR: if constexpr(( ::if_impl_per_instance::Resizer_c<A>) &&( ::if_impl_per_instance::Allocator_c<A>))

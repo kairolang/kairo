@@ -76,7 +76,7 @@ fn main() -> i32 {
 
 // The array field's slot hands its value over element by element, and its
 // list-literal default is one thunk call per element.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}ctor_field_init.k
 // IR:      struct __kairo_slot<T[N]>
 // IR:      spare{{\[}}2{{\]}}{{ ?}}={{ ?}}{{[{]}}

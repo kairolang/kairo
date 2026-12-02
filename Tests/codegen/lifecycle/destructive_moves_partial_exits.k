@@ -81,7 +81,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void caught(signed int x) noexcept {
 // CXX: +[](void * q) noexcept {
 // CXX-LABEL: void caught_in(signed int x) noexcept {

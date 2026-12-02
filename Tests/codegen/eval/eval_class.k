@@ -45,7 +45,7 @@ eval AREA = CFG.area()                          // 20
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}eval_class.k
 // IR:     consteval Hasher(unsigned long start) noexcept;
 // IR:     consteval unsigned long mix(unsigned long b) const noexcept;

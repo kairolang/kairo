@@ -12,6 +12,9 @@ is not formatted, the commit stops and names it.
 
 A file kfmt refuses (it does not parse) is reported and committed as it is.
 
+Then Scripts/check_test_areas.py --staged: a new lit test, source file or
+diagnostic code must be covered by Tests/areas.toml and Tests/areas.tsv.
+
 Install, once per clone:
     git config core.hooksPath Scripts/git-hooks
 
@@ -113,5 +116,13 @@ def main():
     return 0
 
 
+def check_areas():
+    # runs on every commit, formatting or not: the staged change must keep the area table whole
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "check_test_areas.py")
+    if not os.path.exists(script):
+        return 0
+    return subprocess.run([sys.executable, script, "--staged"]).returncode
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main() or check_areas())

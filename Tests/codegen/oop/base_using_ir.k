@@ -48,7 +48,7 @@ fn main() -> i32 {
 // BEGIN-GENERATED-CHECKS(CXX) mode=cxx focus=A,D,G,GD,L,R,LR -- regenerate with Tests/gen_checks.py, do not hand-edit
 // REQUIRES: clang
 // RUN: rm -rf %t.cxx.d
-// RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: // ============== CODEGEN C++: {{.*}}oop/base_using_ir.k ==============
 // CXX: namespace {{[A-Za-z0-9_]+}} {
 // CXX-NEXT:     class A;

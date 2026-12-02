@@ -76,7 +76,7 @@ fn main() -> i32 {
 // CXX-NEXT: F({{.*}}__kairo_ci0{{ ?}}&&{{ ?}}__kairo_s{{.*}}x);
 
 // The four definitions, for F.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}ctor_const_init.k
 // IR:      struct F{{ ?}}::{{ ?}}__kairo_ci0 {{[{]}}
 // IR-NEXT: __kairo_slot{{.*}}x{{ ?}};

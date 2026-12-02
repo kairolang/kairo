@@ -32,7 +32,7 @@ pub fn use_box(b: *Box<i32>) -> i32 { return b->v }
 // RUN: echo '#include "%s"' > %t.d/host.cpp
 // RUN: %kcc -E %t.d/host.cpp -o %t.d/host.ii
 // RUN: tr -d '[:space:]' < %t.d/host.ii | %FileCheck %s --check-prefix=CXX
-// RUN: %kairo %s -c -o %t.d/own.o --cache-dir %t.d/c --print-ir 2>/dev/null > %t.d/own.ir
+// RUN: %kairo %s -c -o %t.d/own.o --cache-dir %t.d/c --print-ir-no-deps 2>/dev/null > %t.d/own.ir
 // RUN: %FileCheck %s --check-prefix=OWN < %t.d/own.ir
 //
 // The helpers, once, ahead of every record.

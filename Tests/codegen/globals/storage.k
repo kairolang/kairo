@@ -49,7 +49,7 @@ fn main() -> i32 {
 // DECL: namespace storage::cfg {
 // DECL-NEXT: {{^ *}}extern signed int const K;
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF-LABEL: CODEGEN C++: {{.*}}storage.k
 // DEF: {{^ *}}signed int const BASE = 10;
 // DEF: {{^ *}}signed int const NEXT = static_cast<signed int>(static_cast<unsigned int>({{.*}}::storage::BASE) + static_cast<unsigned int>(1))

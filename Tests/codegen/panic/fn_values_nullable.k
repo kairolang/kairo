@@ -41,7 +41,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s
 // The plain value is wrapped; the nullable source is tested, then wrapped.
 // CHECK: run( ::__kairo_fn<{{.*}}>::own(new auto([__kairo_w = ::__kairo_fn<signed int(signed int)>(
 // CHECK: k =[](auto && __kairo_h) noexcept-> ::builtin::Null<

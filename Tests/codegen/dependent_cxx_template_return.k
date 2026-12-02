@@ -36,7 +36,7 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --print-ir --cache-dir %t.d 2>&1 | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps --cache-dir %t.d 2>&1 | %FileCheck %s --check-prefix=IR
 // IR-NOT: _Tp>
 // IR: auto val = ::std::move(
 // IR-NOT: _Tp>

@@ -22,7 +22,7 @@ fn forms(arr: *[i32; 2], local: i32) -> i32 {
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}order_forms.k
 // CXX: signed int forms(
 // CXX: signed int __kairo_ord0 = {{.*}}f();

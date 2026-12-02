@@ -34,8 +34,8 @@ fn main() -> i32 {
 // RUN: { %kairo %S/values.k --print-cxx 2>&1 || true; } | sed -e 's/namespace values /namespace MOD /; s/::values::/::MOD::/g; s|arms/values\.k|arms/MOD.k|' > %t.values.cxx
 // RUN: { %kairo %s --print-cxx 2>&1 || true; } | sed -e 's/namespace multiline /namespace MOD /; s/::multiline::/::MOD::/g; s|arms/multiline\.k|arms/MOD.k|' > %t.multiline.cxx
 // RUN: diff %t.values.cxx %t.multiline.cxx
-// RUN: { %kairo %S/values.k --print-ir 2>&1 || true; } | sed -e 's/namespace values /namespace MOD /; s/::values::/::MOD::/g; s|arms/values\.k|arms/MOD.k|' > %t.values.ir
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | sed -e 's/namespace multiline /namespace MOD /; s/::multiline::/::MOD::/g; s|arms/multiline\.k|arms/MOD.k|' > %t.multiline.ir
+// RUN: { %kairo %S/values.k --print-ir-no-deps 2>&1 || true; } | sed -e 's/namespace values /namespace MOD /; s/::values::/::MOD::/g; s|arms/values\.k|arms/MOD.k|' > %t.values.ir
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | sed -e 's/namespace multiline /namespace MOD /; s/::multiline::/::MOD::/g; s|arms/multiline\.k|arms/MOD.k|' > %t.multiline.ir
 // RUN: diff %t.values.ir %t.multiline.ir
 
 // REQUIRES: clang

@@ -82,7 +82,7 @@ fn main() -> i32 {
 // call in a generic body spells the arguments its receiver gives the
 // extension: C++ would deduce T from the `const v: T` parameter as well,
 // and for `v.has(x)` on a `View<const U>` the two disagree.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: const const
 // CXX-NOT: const signed int const
 // CXX: template<class __kairo_Self> struct Same_witness<const __kairo_Self>{{ ?}}: Same_witness<__kairo_Self> {

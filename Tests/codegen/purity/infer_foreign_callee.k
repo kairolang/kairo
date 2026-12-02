@@ -27,14 +27,14 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=INF
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=INF
 // INF-DAG: __attribute{{(__)?}}((pure)) decltype(sizeof(0)) len(
 // INF-DAG: __attribute{{(__)?}}((const)) signed int absval(
 // INF-DAG: __attribute{{(__)?}}((const)) signed int absval2(
 // INF-DAG: __attribute{{(__)?}}((pure)) decltype(sizeof(0)) pure_len(
 // INF-DAG: __attribute{{(__)?}}((const)) signed int const_abs(
 
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NEG
 // NEG-NOT: (({{const|pure}})) signed int {{(roll2?)}}(
 
 // RUN: { %kairo %s --type-check-only --error-format=basic 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty

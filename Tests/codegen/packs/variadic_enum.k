@@ -80,7 +80,7 @@ fn <...E> relay(o: Outcome<i32, E...>) -> Outcome<i32, E...> { return o }
 // SEMA:        {{n[0-9]+}}: switch $ { .Ok => {{n[0-9]+}}, .Err(var error: string) => {{n[0-9]+}}, .Err(var error: f64) => {{n[0-9]+}}, _ => unmatched }
 // SEMA:        {{n[0-9]+}}: leaf arm 1 [error=$.Err[0].error]
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class T, class ... E> struct Outcome {
 // CXX: template<class __kairo_pe> struct __kairo_Err_t {
 // CXX: __kairo_pe error;

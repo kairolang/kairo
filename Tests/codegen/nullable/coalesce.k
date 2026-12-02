@@ -93,7 +93,7 @@ fn main() -> i32 {
 // DIAG:     warning [S055W]: nested nullable
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      return((!this->cache.is_null()) ? this->cache.__value():(- 1));
 // CXX:      return((!t.is_null()) ? t.__value(): d);
 // CXX:      ((!a.is_null()) ? a.__value(): 0);

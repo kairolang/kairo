@@ -14,7 +14,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // A builtin target: scope named by the Kairo spelling. `self` as a VALUE
 // is `(*self)`, never the pointer, or `self * 2` is pointer arithmetic.
 // CXX: struct __kairo_ext_i32 {

@@ -49,7 +49,7 @@ fn main() -> i32 {
 
 // The vector is filled where it is declared, through `reserve` and `push`:
 // no backing array, and no container is transferred.
-// RUN: %kairo %s --print-ir 2>/dev/null | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps 2>/dev/null | %FileCheck %s --check-prefix=CXX
 // CXX: Vector< ::move_only_vector::M> w = ::builtin::containers::vector::Vector< ::move_only_vector::M>();
 // CXX-NEXT: __kairo_ext_Vector::reserve<{{.*}}move_only_vector::M>((& w), static_cast<decltype(sizeof(0))>(3));
 // CXX-NEXT: __kairo_ext_Vector::push<{{.*}}move_only_vector::M>((& w), static_cast<{{.*}}move_only_vector::M{{ ?}}>(static_cast<{{.*}}move_only_vector::M &&>(a)));

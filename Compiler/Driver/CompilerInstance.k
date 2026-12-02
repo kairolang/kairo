@@ -1667,6 +1667,7 @@ pub class CompilerInstance {
         self._settle_global_allocator()
         if !self._link_out.is_empty()
             && self.invocation()->linker.kairo_lib
+            && !self.invocation()->linker.prints_subset()
             && self._link_has_kairo() {
             if !self._kairo_lib() {
                 result.aborted = true
@@ -1812,7 +1813,9 @@ pub class CompilerInstance {
         // The link runs after every TU and native compile, and before the
         // totals are taken, so a link error fails the batch like any other.
         if !self._link_out.is_empty() {
-            if !result.aborted && self._diag->error_count() == 0 {
+            if !result.aborted
+                && self._diag->error_count() == 0
+                && !self.invocation()->linker.prints_subset() {
                 self._link(&result)
             }
 

@@ -30,7 +30,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-NOT: operator{{ ?}}<(const signed long
 // IR: inline signed int operator{{ ?}}+(const{{.*}}Box & __kairo_a0
 

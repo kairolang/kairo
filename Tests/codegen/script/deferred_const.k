@@ -13,7 +13,7 @@ const LIMIT: i32 = load()
 println(f"limit {LIMIT} {show()}")
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      ::builtin::Null<signed int> LIMIT =
 // CXX:      int main() {
 // CXX:      deferred_const::LIMIT = static_cast<{{ ?}}::builtin::Null<signed int>>({{ ?}}::deferred_const::load()));

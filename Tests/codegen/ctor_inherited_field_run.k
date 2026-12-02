@@ -152,7 +152,7 @@ fn main() -> i32 {
 
 // The base's field has no slot: the base exists when the pre-function runs,
 // which assigns the field in the object.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}ctor_inherited_field_run.k
 // IR-NOT: __kairo_slot{{ ?}}<{{ ?}}decltype{{ ?}}({{ ?}}{{.*}}::{{ ?}}ctx{{ ?}})
 // IR:     __kairo_ctor_pre{{[0-9]+}}(

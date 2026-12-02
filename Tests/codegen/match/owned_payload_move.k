@@ -149,7 +149,7 @@ fn main() -> i32 {
 // An owned scrutinee is read through a mutable reference (a temporary
 // through the match's own local), and the binder moves the payload out; a
 // binder that only reads, or over storage the match does not own, borrows.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}owned_payload_move.k
 // IR-LABEL: of_temp(signed int n) noexcept {
 // IR:       Res<signed int, ::builtin::string::string> __kairo_m0_s = {{.*}}make(n);

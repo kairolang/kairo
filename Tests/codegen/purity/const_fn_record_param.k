@@ -27,7 +27,7 @@ fn main() -> i32 {
 // DIAG-NOT: SC224W
 
 // The parameter stays by value in the C++ signature.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: __attribute{{(__)?}}((const)) signed int first({{[^&]*}}Big p)
 
 // REQUIRES: clang

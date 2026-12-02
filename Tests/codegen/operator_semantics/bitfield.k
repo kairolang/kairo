@@ -20,7 +20,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: (b.s = static_cast<signed int>(static_cast<unsigned int>(b.s) + static_cast<unsigned int>(1)));
 // CXX: auto && __kairo_p0 =({{.*}}pass_bits(
 // CXX-NEXT: __kairo_p0->u = static_cast<unsigned int>(static_cast<unsigned int>(__kairo_p0->u) + static_cast<unsigned int>(1));

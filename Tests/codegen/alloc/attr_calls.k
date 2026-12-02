@@ -45,7 +45,7 @@ fn forms(p: *Box, q: unsafe *u8) {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: void forms({{.*}}) noexcept {
 // IR-NEXT: Box * a =( ::new( ::builtin::base::alloc::__builtin_create_storage<{{.*}}Box>()){{.*}}Box({{.*}}Box(1)));
 // IR-NEXT: Box * b =( ::new( ::builtin::base::alloc::__builtin_create_storage_in<{{.*}}Box, {{.*}}::A>()){{.*}}Box({{.*}}Box(2)));

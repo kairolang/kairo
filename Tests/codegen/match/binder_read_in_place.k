@@ -183,7 +183,7 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR:      const signed int & a = __kairo_m0_s.__kairo_Jump.a;
 // IR-NEXT: const signed int & b = __kairo_m0_s.__kairo_Jump.b;
 // IR-NEXT: const signed int & t = __kairo_m0_s.__kairo_Jump.t;

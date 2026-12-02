@@ -98,7 +98,7 @@ fn ool() -> usize { var o = Ool(); var s: string = "abc"; return o.m(s) }
 // is moved in and declared by value; only a parameter written `const` is a
 // const reference, and a `fn` value of `read` needs no adapter.
 // RUN: rm -rf %t.cxx.d
-// RUN: %kairo %s --print-ir -o %t.cxx.exe --cache-dir %t.cxx.d > %t.cxx.ir
+// RUN: %kairo %s --print-ir-no-deps -o %t.cxx.exe --cache-dir %t.cxx.d > %t.cxx.ir
 // RUN: %FileCheck %s --check-prefix=CXX --input-file=%t.cxx.ir
 // CXX-DAG: void put( ::builtin::string::string s) noexcept;
 // CXX-DAG: decltype(sizeof(0)) m( ::builtin::string::string s) noexcept;

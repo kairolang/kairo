@@ -37,7 +37,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
-// RUN: { %kairo %s -c --print-ir -fsema-agreement 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -c --print-ir-no-deps -fsema-agreement 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: this->{{ ?}}::hb::Base::size()
 // CXX: this->{{ ?}}::hb::Base::n
 // CXX: this->{{ ?}}::hb::Base::guard

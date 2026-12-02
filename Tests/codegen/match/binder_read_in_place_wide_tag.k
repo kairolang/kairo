@@ -326,7 +326,7 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR:      enum class __kairo_Tag: unsigned short
 // IR:      const signed int & x = __kairo_m0_s.__kairo_V0.x;
 // IR:      const signed int & x = __kairo_m0_s.__kairo_V299.x;

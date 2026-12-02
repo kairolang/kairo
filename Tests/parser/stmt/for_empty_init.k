@@ -28,7 +28,7 @@ fn main() -> i32 {
 // AST: IndexedForStmt
 // AST-NOT: DeclStmt
 // AST: BinaryOperatorExpr
-// RUN: { %kairo %s --print-ir -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: for(;
 // IR: for(;
 // RUN: rm -rf %t.d

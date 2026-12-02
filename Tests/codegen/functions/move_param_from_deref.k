@@ -37,5 +37,5 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -O2 -o %t.exe --cache-dir %t.d/o2
 // RUN: %t.exe; test $? -eq 0
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: eat(static_cast< ::{{.*}}Res &&>((* p)));

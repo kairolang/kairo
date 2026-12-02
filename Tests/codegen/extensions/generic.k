@@ -37,7 +37,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      friend struct::generic::__kairo_ext_Cell;
 // CXX:      struct __kairo_ext_Cell {
 // CXX-NEXT:   template<class T> static void put( ::generic::Cell<T> * self, ::__kairo_param<T> v) noexcept;

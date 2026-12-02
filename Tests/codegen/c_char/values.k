@@ -28,7 +28,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class T> T echo(T x) noexcept;
 // CXX: bool is_digit(char c) noexcept;
 // CXX: char hi = static_cast<char>((static_cast<unsigned char>(200)));

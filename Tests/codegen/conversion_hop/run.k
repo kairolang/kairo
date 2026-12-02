@@ -141,7 +141,7 @@ fn main() -> i32 {
 
 // The conversion is written at the receiver, as the operator the receiver's
 // constness selected.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: return{{.*}}::__kairo_ext_View::first<T>({{ ?}}::__kairo_tmp(this->operator{{.*}}::View<T>()));
 // CXX: return{{.*}}::__kairo_ext_View::first<const T>({{ ?}}::__kairo_tmp(this->operator{{.*}}::View<const T>()));
 // CXX: b.operator{{.*}}::View<U>()

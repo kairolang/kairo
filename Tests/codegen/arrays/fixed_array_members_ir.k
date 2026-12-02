@@ -30,7 +30,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 // CHECK-LABEL: void order(signed int(& a)[4]) noexcept {
 // CHECK-NEXT:  ::builtin::containers::slice::Slice<signed int>(&(a)[0], 4).sort();
 // CHECK-LABEL: count(const signed int(& a)[4]) noexcept {

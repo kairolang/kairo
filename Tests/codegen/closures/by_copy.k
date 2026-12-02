@@ -59,6 +59,6 @@ fn main() -> i32 {
 // OUT-NEXT: named: 23 a: 1 b: 2
 // OUT-NEXT: param: 805
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: auto __kairo_cl_add_x =[x](signed int y) noexcept->signed int {
 // CXX: own(new auto([a, b]() mutable noexcept->signed int {

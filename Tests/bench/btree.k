@@ -8,7 +8,12 @@ class Node {
     fn Node(self) { self.left = null; self.right = null }
     fn Node(self, l: *Node, r: *Node) { self.left = l; self.right = r }
 
-    @move fn Node(self, other: Self) = default
+    @move fn Node(self, other: Self) {
+        self.left   = other.left
+        self.right  = other.right
+        other.left  = null
+        other.right = null
+    }
 
     fn op finally(self) {
         if self.left? { @destroy(self.left) }

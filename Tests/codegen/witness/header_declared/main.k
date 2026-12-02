@@ -35,7 +35,7 @@ fn main() -> i32 {
 // HDR: signed int twice(T a) noexcept;
 
 // Main's own TU reaches Wrap<i32>'s row, which the partial covers.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}header_declared/main.k
 // CXX-NOT: struct Scalable_witness< ::lib::Wrap<signed int>>
 // CXX: template<class E> struct Scalable_witness< ::lib::Wrap<E>> {

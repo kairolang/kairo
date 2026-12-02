@@ -29,6 +29,6 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: %kairo %s --print-ir 2>&1 | %FileCheck %s
+// RUN: %kairo %s --print-ir-no-deps 2>&1 | %FileCheck %s
 // CHECK: ::builtin::base::hash::Hasher h(0);
 // CHECK: return static_cast<decltype(sizeof(0))>(h.finish());

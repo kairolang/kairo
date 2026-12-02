@@ -116,7 +116,7 @@ fn main() -> i32 {
 // two sites share a raw slot, moved out into a local at the dispatch, and
 // `catch e: E` is one compare of the tag with E's id, `e` a reference to
 // the payload; a single-site `try` reads its call's own result (no slot).
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: Panic<signed int,{{.*}}> parse_and_validate(signed int n) noexcept {
 // CXX: return{{ ?}}::__kairo_fwd<{{.*}}, true>(
 // CXX-LABEL: signed int config_port(signed int n) noexcept {

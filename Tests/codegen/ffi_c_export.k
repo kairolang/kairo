@@ -23,7 +23,7 @@ fn main() -> i32 {
 // DECL: {{^ *}}extern "C" signed int kairo_exported(signed int x);
 // DECL: {{^ *}}extern "C"{{ ?}}{{\[\[noreturn\]\]}} void kairo_halt();
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF-LABEL: CODEGEN C++: {{.*}}ffi_c_export.k
 // DEF: {{^ *}}extern "C" signed int kairo_exported(signed int x)
 // DEF: {{^ *}}extern "C" void kairo_halt()

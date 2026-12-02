@@ -69,7 +69,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      say({{.*}}.b, 9, 9), a.is_null());
 // CXX:      say({{.*}}.b, 9, 9),(!a.is_null()));
 // CXX:      say({{.*}}.b, 10, 10), p.is_null());

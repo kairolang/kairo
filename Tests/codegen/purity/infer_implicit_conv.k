@@ -29,7 +29,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: {{(const|pure)\)\)}} signed int through(
 // CXX: __attribute{{(__)?}}((pure)) signed int clean(
 // CXX-NOT: {{(const|pure)\)\)}} signed int through(

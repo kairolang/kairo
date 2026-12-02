@@ -110,7 +110,7 @@ fn main() -> i32 {
 // DIAG: value.k:100:23: warning [S055W]: nested nullable
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}value.k
 // CXX:      ::builtin::Null< ::value::Widget> cache = __kairo_init_cache();
 // CXX:      ::builtin::Null<signed int> find(signed int n) noexcept;

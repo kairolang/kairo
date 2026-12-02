@@ -38,7 +38,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: decltype(sizeof(0)) pa = reinterpret_cast<decltype(sizeof(0))>(p);
 // CXX-NOT: static_cast<decltype(sizeof(0))>(p)
 

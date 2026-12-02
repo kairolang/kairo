@@ -28,7 +28,7 @@ fn unlikely_if(x: i32) -> i32 {
 fn main() -> i32 { return hinted_true(1) + hinted_false(2) + likely_if(3) + unlikely_if(4) }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: if(static_cast<bool>(__builtin_expect((x> 10), true)))
 // CXX: if(static_cast<bool>(__builtin_expect((x> 10), false)))
 // CXX: if(x> 10){{ ?}}{{\[\[}}likely{{\]\]}}

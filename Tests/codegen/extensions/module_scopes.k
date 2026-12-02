@@ -21,7 +21,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: class Acct {
 // CXX-DAG: friend struct::module_scopes::__kairo_ext_Acct;
 // CXX-DAG: friend struct::module_scopes::Geo::__kairo_ext_module_scopes__Acct;

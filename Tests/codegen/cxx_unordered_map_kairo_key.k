@@ -47,7 +47,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: CL001E
 // RUN: %t.exe; test $? -eq 26
-// RUN: { %kairo %s --print-ir -o %t2.exe 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps -o %t2.exe 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<> struct hash< ::builtin::string::string> {
 // CXX: template<> struct hash< ::cxx_unordered_map_kairo_key::Key> {
 // CXX: class Table {

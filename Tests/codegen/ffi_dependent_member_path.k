@@ -12,7 +12,7 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s -I %S/../sema/ffi --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: %kairo %s -I %S/../sema/ffi --print-ir 2>/dev/null | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s -I %S/../sema/ffi --print-ir-no-deps 2>/dev/null | %FileCheck %s --check-prefix=IR
 // IR: typename{{.*}}traits<T>::size_type gen(typename{{.*}}traits<T>::size_type x)
 
 // REQUIRES: clang

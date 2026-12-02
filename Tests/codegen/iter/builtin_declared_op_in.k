@@ -25,7 +25,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // Both loops call the declared operator; neither is the built-in shape.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: Internal Compiler Error
 // CXX: v.__kairo_iter( ::__kairo_each<const signed int *> {
 // CXX: Yield<char32_t> __kairo_it{{[0-9]+}} ={{.*}}(& __kairo_seq{{[0-9]+}}))).__kairo_iter();

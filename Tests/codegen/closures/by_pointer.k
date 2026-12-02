@@ -64,6 +64,6 @@ fn main() -> i32 {
 // OUT-NEXT: struct: 2 1
 // OUT-NEXT: inout: 5
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: auto __kairo_cl_increment =[count = & count]() noexcept->void {
 // CXX: auto __kairo_cl_closure =[a, b = & b](signed int x) noexcept->signed int {

@@ -33,7 +33,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --check-prefixes=ADD,DIV,BUMP
-// RUN: { %kairo -fduck-generics %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo -fduck-generics %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}dependent_run.k
 // CXX: template<class T> inline T add(T a, T b) noexcept {
 // CXX: auto && __kairo_a0 =(a);

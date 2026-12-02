@@ -131,7 +131,7 @@ fn main() -> i32 {
 
 // The push form is declared and defined beside each generator that has
 // one, and a `yield` in it calls the loop body.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: inline bool upto(signed long n, ::__kairo_each<signed long> __kairo_f) noexcept;
 // CXX: inline bool upto(signed long n, ::__kairo_each<signed long> __kairo_f) noexcept {
 // CXX: if(!__kairo_f(i)) {

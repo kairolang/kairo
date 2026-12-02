@@ -42,7 +42,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-DAG: {{\[\[}}nodiscard{{\]\]}} __attribute{{.*}}noinline{{.*}} ab(signed int n)
 // IR-DAG: {{\[\[}}nodiscard{{\]\]}} __attribute{{.*}}noinline{{.*}} get(signed int n)
 // IR-DAG: {{\[\[}}noreturn{{\]\]}} virtual __attribute{{.*}}noinline{{.*}} stop()

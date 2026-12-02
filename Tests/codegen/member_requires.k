@@ -37,7 +37,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}member_requires.k
 // CXX:       template<class T> class Box {
 // CXX:       T * get() noexcept requires(( ::kairo_rt_is_trivially_copyable<T>()) &&( ::kairo_rt_is_trivially_destructible<T>()));

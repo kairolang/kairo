@@ -31,7 +31,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: extern "C" unsigned char * kairo_global_alloc(decltype(sizeof(0)) size, decltype(sizeof(0)) align) noexcept {
 // IR-NEXT: return{{.*}}::forwarders::Counting::alloc(size, align);
 // IR: extern "C" void kairo_global_free(unsigned char * ptr, decltype(sizeof(0)) size, decltype(sizeof(0)) align) noexcept {

@@ -45,6 +45,6 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -w -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s -w --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s -w --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // The prvalue gets its own local before the pointer read off it.
 // IR: ::receiver_temp_lifetime::B __kairo_ord{{[0-9]+}} = ::receiver_temp_lifetime::make();

@@ -113,7 +113,7 @@ fn main() -> i32 {
 
 // Moved into the closure on every path: elided storage, a plain cast in
 // the capture. On one path: the capture clears the flag.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void built() noexcept {
 // CXX: ::__kairo_ul< ::{{.*}}::Res> __k_s_a {
 // CXX-NOT: cleanup

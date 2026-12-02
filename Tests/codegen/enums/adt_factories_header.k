@@ -41,7 +41,7 @@ pub fn burst_of(f: Frame<i32>) -> i32 = match f {
 // HDR: template<class__kairo_mk=void>staticResErr(::builtin::string::stringmsg,signedintcode)noexcept{returnRes(::__kairo_vt<0>{},[&]()noexcept->__type_pack_element<0,__kairo_Err_t,__kairo_mk>{return{static_cast<::builtin::string::string&&>(msg),code};});}
 // HDR: template<class__kairo_mk=void>staticResNothing()noexcept{returnRes(::__kairo_vt<1>{});}
 //
-// RUN: %kairo %s -c -o %t.d/own.o --cache-dir %t.d/c --print-ir 2>/dev/null > %t.d/own.ir
+// RUN: %kairo %s -c -o %t.d/own.o --cache-dir %t.d/c --print-ir-no-deps 2>/dev/null > %t.d/own.ir
 // RUN: %FileCheck %s --check-prefix=OWN < %t.d/own.ir
 // OWN: struct Frame
 // OWN-NOT: __kairo_mk

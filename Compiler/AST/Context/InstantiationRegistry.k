@@ -483,6 +483,10 @@ pub class InstantiationRegistry {
     /// primary's scope and is not here. Same lifetime rule as _partials.
     priv var _fn_specs:       llvm::DenseMap<u64, unsafe *[*Decl]>
     priv var _fn_specs_arena: llvm::SpecificBumpPtrAllocator<[*Decl]>
+    /// primary -> the entries of its explicit specializations, in the order
+    /// they were made (specs_of). Same lifetime rule as _partials.
+    priv var _explicit:       llvm::DenseMap<u64, unsafe *[*InstanceEntry]>
+    priv var _explicit_arena: llvm::SpecificBumpPtrAllocator<[*InstanceEntry]>
     /// implicit node -> the entry it was minted for. An implicit node's own
     /// `spec_args` stay EMPTY (they are the user-written `<...>` of an
     /// explicit spec, and every printer reads them that way), so this is how
@@ -770,7 +774,7 @@ pub class InstantiationRegistry {
 
     /// Every user-written specialization of `primary`, partial and
     /// explicit, appended to `out`: partials in registration order, then
-    /// the explicit ones in NO defined order (hash order, as collect()).
+    /// the explicit ones in the order their entries were made.
     /// EmitPlan declares them wherever it declares the primary. A TU that
     /// sees `Store` but not `Store<bool>` would instantiate the primary for
     /// it, an ODR violation no linker reports.
@@ -787,12 +791,10 @@ pub class InstantiationRegistry {
             }
         }
 
-        for var t = self._table.begin(); t != self._table.end(); ++t {
-            for var i: usize = 0; i < t->second.size(); ++i {
-                var *e = t->second[i]
-                if e->primary == primary && e->is_explicit {
-                    out->push(unwrap!(e->decl))
-                }
+        var ex = self._explicit.find(primary as usize as u64)
+        if ex != self._explicit.end() {
+            for var i: usize = 0; i < ex->second->size(); ++i {
+                out->push(unwrap!((*ex->second)[i]->decl))
             }
         }
     }
@@ -2371,6 +2373,20 @@ pub class InstantiationRegistry {
         e->ord_seq     = ks
         for var i: usize = 0; i < args.size(); ++i {
             e->args.push((args)[i])
+        }
+
+        if is_explicit {
+            var unsafe **slot = unsafe &self._explicit[primary as usize as u64]
+            if *slot == &null {
+                var unsafe *v = self._explicit_arena.Allocate(1)
+                __builtin_construct_at<[*InstanceEntry]>(
+                    unsafe (v as unsafe *u8),
+                )
+
+                *slot = v
+            }
+
+            (*slot)->push(e)
         }
 
         // Every caller holds the lock: the worklist insert is the mint.

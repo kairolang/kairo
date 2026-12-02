@@ -31,7 +31,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/derives.k
 // CXX: concept Stream_c = requires(__kairo_Self * __kairo_r0, __kairo_Self * __kairo_r1, signed int __kairo_a0) {
 // CXX-NOT: template<> struct Readable_witness

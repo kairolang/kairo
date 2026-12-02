@@ -70,7 +70,7 @@ fn main() -> i32 {
 // OUT-NEXT: extension: 12
 // OUT-NEXT: generic: 21
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: auto __kairo_cl_f =[this](signed int d) noexcept->signed int {
 // CXX: auto __kairo_cl_g =[this, k = & k]() noexcept->void {
 // CXX: auto __kairo_cl_f =[self, k]() noexcept->signed int {

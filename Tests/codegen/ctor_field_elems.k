@@ -111,7 +111,7 @@ fn main() -> i32 { return check() }
 // Each initializing write builds its element in the slot, in place; the
 // element write after the last one is an ordinary assignment, in the built
 // object (the constructor's split falls where the array is whole).
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}ctor_field_elems.k
 // IR:      struct __kairo_slot<T[N]>
 // IR:      __kairo_s{{ ?}}.{{ ?}}slots{{ ?}}.{{ ?}}init_at{{ ?}}({{ ?}}2{{ ?}},

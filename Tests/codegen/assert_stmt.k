@@ -13,7 +13,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: if(!((v> 0)))::kairo_rt_crash_exit(
 // CXX-SAME: kairo: assertion failed at {{.*}}assert_stmt.k:6:5: assert v > 0
 // CXX-SAME: , 134);

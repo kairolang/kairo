@@ -38,7 +38,7 @@ fn main() -> i32 {
 // DECL: signed int stops(signed int a) noexcept;
 // DECL: signed int dflt(signed int a) noexcept;
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF: signed int C::get() const noexcept {
 // DEF: void C::put(signed int v) {
 // DEF: signed int C::plain() const noexcept {
@@ -57,7 +57,7 @@ fn main() -> i32 {
 // UDECL: signed int passes(signed int a);
 // UDECL: signed int stops(signed int a) noexcept;
 // UDECL: signed int dflt(signed int a);
-// RUN: { %kairo %s -funwind --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=UDEF
+// RUN: { %kairo %s -funwind --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=UDEF
 // UDEF: int main() {
 // UDEF-NEXT: {{.*}}(+[](signed int x)->signed int {
 

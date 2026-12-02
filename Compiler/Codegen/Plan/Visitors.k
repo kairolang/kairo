@@ -132,6 +132,20 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
 
         return true
     }
+
+    /// `tu`'s list: the one EmitPlan::prepare_shared stored on it, else
+    /// walked into `walked` (a TU the driver did not prepare: a tool's bare
+    /// parse, a TU that is no job of this run).
+    static fn of(tu: *TranslationUnit?, walked: *[*Decl]) -> *[*Decl] {
+        if tu != &null && tu->hoisted_locals_done {
+            return &tu->hoisted_locals
+        }
+
+        var hl = HoistedLocals()
+        hl.run(tu)
+        *walked = hl.found
+        return walked
+    }
 }
 
 /// What one compile-time item needs before C++ evaluates it (Compiler/Spec/Eval.md

@@ -21,7 +21,7 @@ var cfg = load()
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 //
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      if( ::{{.*}}cfg.is_null()) {
 // CXX-NEXT:     ::builtin::errors::crash::unwrap_failed({{.*}}"script variable 'cfg' used before its line ran ({{.*}}guarded_read.k:18)"{{.*}}, {{[0-9]+}});
 //

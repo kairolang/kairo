@@ -23,7 +23,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: read(const::param_const_ref_copy_record::Txt & t) noexcept;
 // CXX-DAG: bump( ::param_const_ref_copy_record::Txt t) noexcept;
 // RUN: rm -f %t.exe

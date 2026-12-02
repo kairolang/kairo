@@ -36,7 +36,7 @@ fn main() -> i32 {
 
 // Both subscripts call the declared operator; neither is the built-in shape
 // EmitIR refuses.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: Internal Compiler Error
 // The place is evaluated first, bound once (SequenceLowering).
 // CXX: auto && __kairo_ord0 =(v.__kairo_op_set(i));

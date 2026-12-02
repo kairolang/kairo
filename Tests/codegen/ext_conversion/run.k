@@ -74,7 +74,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // OUT: 82
-// RUN: %kairo %s --print-ir | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
 // A static member of the scope struct, named by its result:
 // CXX: static{{ ?}}::run::Meters __kairo_op_as___run__Meters(const{{ ?}}::run::Feet &)
 // CXX: static signed long __kairo_op_as_signed_long(const{{ ?}}::run::Feet &)

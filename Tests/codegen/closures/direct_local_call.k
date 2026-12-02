@@ -76,7 +76,7 @@ fn main() -> i32 {
 // OUT-NEXT: counting: 2
 // OUT-NEXT: nested: 26
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: direct(signed long k, signed long n) noexcept {
 // CXX: auto __kairo_cl_scale =[k](signed long v) noexcept->signed long {
 // CXX: auto scale = ::__kairo_fn<signed long(signed long)>::small(__kairo_cl_scale);

@@ -46,7 +46,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: wchar_t w = 0x263A;
 // CXX-NEXT: char16_t h = 0x3B1;
 // CXX-NEXT: char8_t e = 0xE9;

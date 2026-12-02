@@ -28,7 +28,7 @@
 // CHECK-EMPTY:
 //
 // The Kairo side, as C++ receives it.
-// RUN: cd %S/inputs/cxx_new_delete && %kairo mem.k -c -o %t.d/mem.o --cache-dir %t.d/c --print-ir 2>/dev/null > %t.d/mem.ir
+// RUN: cd %S/inputs/cxx_new_delete && %kairo mem.k -c -o %t.d/mem.o --cache-dir %t.d/c --print-ir-no-deps 2>/dev/null > %t.d/mem.ir
 // RUN: %FileCheck %s --check-prefix=IR < %t.d/mem.ir
 // IR: (new{{ ?}}::Gadget( ::Gadget(v)))
 // IR: delete g;

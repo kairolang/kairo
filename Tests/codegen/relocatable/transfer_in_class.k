@@ -80,7 +80,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d && rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d/run
 // RUN: %t.exe; test $? -eq 12
-// RUN: %kairo %s --print-ir | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
 // CXX:      always_inline)) R({{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept{{ ?}}: R({{ ?}}::__kairo_vt<0>
 // CXX:      R({{ ?}}::__kairo_vt<0>, {{ ?}}::{{.*}}::R{{ ?}}&& other) noexcept;
 // CXX:      template{{ ?}}<class T> class G {

@@ -18,7 +18,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 // CHECK: ( ::never_fn_value_call::handler(code), __builtin_unreachable());
 // RUN: { %kairo %s -O2 -o %t.warn.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=QUIET --allow-empty
 // QUIET-NOT: warning

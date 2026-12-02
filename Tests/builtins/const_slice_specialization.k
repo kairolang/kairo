@@ -23,7 +23,7 @@ fn main() -> i32 {
 // AGREE-NOT: I012W
 // AGREE-NOT: error [
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: Vector<const
 // CXX:     Slice<const signed int>
 // CXX-NOT: Vector<const

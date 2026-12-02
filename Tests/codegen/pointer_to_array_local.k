@@ -13,7 +13,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 // CHECK: signed int(* c)[3] =(& a);
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe

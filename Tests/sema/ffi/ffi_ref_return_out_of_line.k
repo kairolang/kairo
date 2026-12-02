@@ -40,7 +40,7 @@ fn main() -> i32 {
 // SEMA: -- inferred decls --
 // SEMA-DAG: p : *i32{{$}}
 // SEMA-DAG: c : i32{{$}}
-// RUN: { %kairo %s --print-ir -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: signed int &(Widget::at)(decltype(sizeof(0)) i) {
 // IR-NEXT: return this->items[{{.*}}__kairo_ix(i, 4)];
 // IR: signed int(Widget::at)(decltype(sizeof(0)) i) const {

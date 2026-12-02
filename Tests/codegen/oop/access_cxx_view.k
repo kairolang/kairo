@@ -16,9 +16,9 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang, kcc
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k -c -o %t.d/vault.o --cache-dir %t.d/c1 --print-ir 2>/dev/null > %t.d/own.ir
+// RUN: cd %S/inputs/access_cxx_view && %kairo vault.k -c -o %t.d/vault.o --cache-dir %t.d/c1 --print-ir-no-deps 2>/dev/null > %t.d/own.ir
 // RUN: tr -d '[:space:]' < %t.d/own.ir | %FileCheck %s --check-prefix=VIEW
-// RUN: cd %S/inputs/access_cxx_view && %kairo app.k -c -o %t.d/app.o --cache-dir %t.d/c2 --print-ir 2>/dev/null > %t.d/app.ir
+// RUN: cd %S/inputs/access_cxx_view && %kairo app.k -c -o %t.d/app.o --cache-dir %t.d/c2 --print-ir-no-deps 2>/dev/null > %t.d/app.ir
 // RUN: tr -d '[:space:]' < %t.d/app.ir | %FileCheck %s --check-prefix=VIEW
 // RUN: cd %S/inputs/access_cxx_view && %kairo vault.k --type-check-only --emit-headers %t.d/h
 // RUN: cat %t.d/h/*.hh | tr -d '[:space:]' | %FileCheck %s --check-prefix=VIEW

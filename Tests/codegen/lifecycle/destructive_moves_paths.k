@@ -347,7 +347,7 @@ fn main() -> i32 {
 // after the move is a construction in place, which destroys first only
 // when the local may still hold an object. A local only returned stays
 // plain.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void branch(bool c) noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
 // CXX: __attribute((cleanup(__kairo_ul_run)))

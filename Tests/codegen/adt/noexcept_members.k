@@ -73,7 +73,7 @@ fn main() -> i32 {
 // NUL:       bool operator==(const Null& o) const noexcept requires
 
 // The construction site's lambda.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}noexcept_members.k
 // IR:        ::Inst( ::__kairo_vt<2> {
 // IR:        ,[&]() noexcept-> {{.*}}::Inst::__kairo_Text_t {

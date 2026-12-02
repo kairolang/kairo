@@ -59,7 +59,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // The heads are unconstrained; the bounds are asserted per instance at home.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: requires{{.*}}class Doubler
 // CXX-NOT: requires{{.*}}class Box
 // CXX: template class{{ ?}}::crtp_bounded_shapes::Doubler<{{ ?}}::crtp_bounded_shapes::Both>;

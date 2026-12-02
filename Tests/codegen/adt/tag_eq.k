@@ -72,7 +72,7 @@ fn main() -> i32 {
 // Every tag `==` is a compare of two tag fields -- through `self` in an
 // extension, through `this` inside Pair's own operator, on a temporary and
 // on two calls -- and Cell's goes through its own operator.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}tag_eq.k
 // IR-DAG:    self->__kairo_t.__kairo_tag == other.__kairo_t.__kairo_tag
 // IR-DAG:    this->a.__kairo_tag == other.a.__kairo_tag

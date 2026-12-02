@@ -156,6 +156,7 @@ pub import Codegen::Plan::Homes
 pub import Codegen::Plan::Layout
 pub import Codegen::Plan::Order
 pub import Codegen::Plan::Roots
+import Codegen::Plan::Visitors::HoistedLocals
 pub import Codegen::Plan::Witness
 import Codegen::Sink::EmitSink::EmitSink
 import Codegen::Spell::Spell::{
@@ -623,9 +624,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         self._order()
         self._cg->may_alias = self.needs_may_alias
+        self._note_empty()
+    }
 
-        // The one writer of is_empty. Foreign entries alone do not count: they
-        // are only here to support this TU's own bodies, and there are none.
+    /// The one writer of is_empty. Foreign entries alone do not count: they
+    /// are only here to support this TU's own bodies, and there are none.
+    priv fn _note_empty(self) {
         self._empty = true
         for var i: usize = 0; i < self.entries.size(); ++i {
             var *e = &self.entries[i]
@@ -645,15 +649,79 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
     }
 
+    /// Tier 3 again, under the homes assign_homes chose. The driver runs
+    /// every TU's plan before it assigns them (assign_homes reads the
+    /// plans), and is_home is all a home changes in a plan, so the other
+    /// tiers stand as run() left them and the plan is the one a run after
+    /// assign_homes makes.
+    pub fn rehome(self) {
+        if !self._ran {
+            return
+        }
+
+        while self.entries.size() > 0
+            && self.entries[self.entries.size() - 1].tier == PlanTier::Instantiations {
+            self.entries.remove(self.entries.size() - 1)
+        }
+
+        self._order_instances()
+        self._note_empty()
+    }
+
+    /// Whether the TU surely defines something, read off its own
+    /// declarations alone, on a plan that has not run (and is not run
+    /// after): a function, a variable or a type of its own always gets an
+    /// entry (_order), and an own entry is what is_empty looks for. False
+    /// settles nothing: a TU with none can still be an instance's home,
+    /// which only run() finds.
+    pub fn own_roots_define(self) -> bool {
+        var *tu? = self._cg->tu
+        if tu == &null || tu->program == &null {
+            return false
+        }
+
+        self._home = tu->fid
+        self._collect_own(tu)
+        self._collect_own_globals()
+        if self._mode == PlanMode::Preamble {
+            self._collect_own_locals()
+        }
+
+        for var i: usize = 0; i < self._set.size(); ++i {
+            var *d = self._set[i]
+            if d->kind != DeclKind::FunctionDecl
+                && d->kind != DeclKind::VariableDecl
+                && !self._is_type_decl(d) {
+                continue
+            }
+
+            if self._entry(d, PlanNeed::Fwd, PlanTier::FwdDecls).own {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// What run() would otherwise fill in place on state OTHER TUs' plans read:
     /// TranslationUnit::cxx_escaping, which Speller::is_anon reads for any
     /// TU's decl. The driver calls this for every TU, on its own thread, before
     /// TUs are emitted side by side (CodegenJob); run() then finds it done and
-    /// writes nothing shared.
+    /// writes nothing shared. The TU's hoisted locals are listed here too
+    /// (TranslationUnit::hoisted_locals), for every plan that reads them.
     pub fn prepare_shared(self) {
         var *tu? = self._cg->tu
         if tu == &null || tu->program == &null {
             return
+        }
+
+        // a record's friends read its file's hoisted locals once per record,
+        // in every TU that holds it, so the file is walked once here
+        if !tu->hoisted_locals_done {
+            var hl = HoistedLocals()
+            hl.run(tu)
+            tu->hoisted_locals      = hl.found
+            tu->hoisted_locals_done = true
         }
 
         if !tu->cxx_escaping_done && Speller::is_entry_tu(tu) {

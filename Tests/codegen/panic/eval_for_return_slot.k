@@ -59,7 +59,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}eval_for_return_slot.k
 // IR:      ::__kairo_slot<{{.*}}Panic<{{.*}}> __kairo_efv;
 // IR:      __kairo_efv.init(

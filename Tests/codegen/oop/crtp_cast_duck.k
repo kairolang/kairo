@@ -46,7 +46,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s -fduck-generics --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s -fduck-generics --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -fduck-generics --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: static_cast<T *>(
 // CXX: static_cast<const T *>(
 // CXX-NOT: reinterpret_cast<{{(const )?}}T *>

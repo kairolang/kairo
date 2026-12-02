@@ -23,7 +23,7 @@ println(f"sum {a + b + K} {twice()}")
 // --- lit wiring -----------------------------------------------------------
 // The deferred globals are `T?` storage starting null, assigned in main at
 // their line; the constant one keeps its static initializer.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      signed int const K = 7;
 // CXX:      ::builtin::Null<signed int> a =
 // CXX:      ::builtin::Null<signed int> b =

@@ -21,7 +21,7 @@ println(f"{b.bump()} {b.bump()}")
 println(f"main sees {counter.n}")
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      Bumper::bump() noexcept {
 // CXX:      ::builtin::errors::crash::unwrap_failed({{.*}}"script variable 'counter' used before its line ran ({{.*}}record_method_read.k:18)"
 // CXX:      ::builtin::Null<{{.*}}Counter> counter =

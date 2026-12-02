@@ -27,7 +27,7 @@ fn main() -> i32 {
 // DIAG: fn_value_cast.k:18:29: warning [SC031W]: redundant cast: 'unsafe fn (i32) -> i32' converts to 'fn (i32) -> i32' implicitly
 // DIAG: fn_value_cast.k:21:42: warning [SC031W]: redundant cast: 'unsafe fn (i32) -> i32' converts to 'fn (i32) -> i32' implicitly
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: ::__kairo_fn<signed int(signed int)> f = static_cast< ::__kairo_fn<signed int(signed int)>>( {{.*}}twice);
 // CXX: p = ::__kairo_fn< ::builtin::errors::panic_result::Panic<signed int, {{.*}}E>(signed int)>::own(new auto([__kairo_w = ::__kairo_fn<signed int(signed int)>( {{.*}}twice)]
 

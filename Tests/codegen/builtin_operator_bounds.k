@@ -97,7 +97,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 // CHECK-LABEL: struct Add_witness {
 // CHECK: static __kairo_Self __kairo_op_plus(const __kairo_Self & self, const __kairo_Self & o) noexcept requires((
 // CHECK-LABEL: struct Add_witness<signed int> {

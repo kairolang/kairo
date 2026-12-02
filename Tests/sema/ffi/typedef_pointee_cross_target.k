@@ -33,12 +33,12 @@ fn main() -> i32 {
 // RUN: %kairo %s --target=x86_64-windows-gnu -lpthread -o %t.d/w.exe
 // RUN: test -s %t.d/w.exe
 
-// RUN: { %kairo %s --target=i686-linux-musl --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=I686
+// RUN: { %kairo %s --target=i686-linux-musl --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=I686
 // I686: ::pthread_create(reinterpret_cast<{{ ?}}::pthread_t *{{( restrict)?}}>((& tid)), nullptr,
 // RUN: %kairo %s --target=i686-linux-musl -o %t.d/i686
 // RUN: test -s %t.d/i686
 
 // The host is unchanged: `pthread_t*` needs no cast where the alias is the
 // natural integer.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=HOST
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=HOST
 // HOST: ::pthread_create((& tid), nullptr,

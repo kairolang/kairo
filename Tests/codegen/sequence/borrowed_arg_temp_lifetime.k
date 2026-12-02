@@ -45,7 +45,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -w -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s -w --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s -w --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // The f-string gets its own local ahead of the view of it.
 // IR: ::builtin::string::string __kairo_ord{{[0-9]+}} =
 // IR: ::View __kairo_ord{{[0-9]+}} = ::look(

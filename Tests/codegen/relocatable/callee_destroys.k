@@ -186,5 +186,5 @@ fn main() -> i32 {
 // OUT-NEXT: reads 14: made 3 moved 0 freed 3 dtors 3
 
 // The reader is not `const` in the emitted C++.
-// RUN: %kairo %s --print-ir | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
 // CXX: __attribute((noinline)) signed int peek({{ *}}::{{.*}}::Res r) noexcept;

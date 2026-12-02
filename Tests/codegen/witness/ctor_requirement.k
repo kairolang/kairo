@@ -49,7 +49,7 @@ fn main() -> i32 {
 // DIAG-NOT: error
 
 // Both's specialization exists for its extension `show` alone.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/ctor_requirement.k
 // CXX: concept Defaultable_c = requires {
 // CXX-NEXT: __kairo_Self();

@@ -3,7 +3,7 @@
 // constant range inside the extent that the body never writes, the
 // lowering's own index of `for x in a`) is a plain subscript; any other
 // index goes through `__kairo_ix` with the extent, a generic one by name.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
 
 fn konst(const a: [i32; 3]) -> i32 { return a[2] }
 

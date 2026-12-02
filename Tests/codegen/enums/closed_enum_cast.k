@@ -43,7 +43,7 @@ fn main() -> i32 {
 // DIAG-NOT: warning [{{[^S]|S[^0]|S0[^5]|S05[^5]}}
 
 // The checks, each on the integer before the plain cast; none for `raw`.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}closed_enum_cast.k
 // IR:       color(
 // IR:       if(__kairo_ecast{{[0-9]+}} >= 3) {

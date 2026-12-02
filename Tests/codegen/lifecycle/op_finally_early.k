@@ -34,7 +34,7 @@ fn main() -> i32 {
 // DIAG-NOT: {{error|warning}}
 
 // `x.finally()` ends the local's union storage.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: __k_s_r.__end();
 
 // REQUIRES: clang

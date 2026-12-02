@@ -23,7 +23,7 @@ fn twice(n: usize) -> usize { return n * 2 }
 fn main() -> i32 { return through_raw(twice, 21) as i32 - 42 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: using __ptr = R(*)(A ...) noexcept;
 // CXX: ::__kairo_raw_fn<void(signed int) noexcept> halt
 // CXX: through_raw( ::__kairo_raw_fn<decltype(sizeof(0))(decltype(sizeof(0))) noexcept> f

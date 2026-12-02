@@ -27,7 +27,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<> struct Hash_witness< ::CxxKey> {
 // CXX-NEXT: static bool __kairo_op_eq(const{{ ?}}::CxxKey & self, const{{ ?}}::CxxKey & o) noexcept {
 // CXX-NEXT: return(self == static_cast<decltype(o) &&>(o));

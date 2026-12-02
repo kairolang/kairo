@@ -14,7 +14,7 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: %kairo %s --print-ir 2>/dev/null | %FileCheck %s --check-prefix=IR
+// RUN: %kairo %s --print-ir-no-deps 2>/dev/null | %FileCheck %s --check-prefix=IR
 // IR: template{{ ?}}<class T> {{.*}}count({{.*}}Slice<T> xs) noexcept;
 
 // REQUIRES: clang

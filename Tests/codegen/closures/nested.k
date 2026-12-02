@@ -51,7 +51,7 @@ fn main() -> i32 {
 // OUT-NEXT: outer copy: 4 original: 0
 // OUT-NEXT: outer param: 23
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: auto __kairo_cl_outer =[total = & total]() noexcept->void {
 // CXX: auto __kairo_cl_inner =[total](signed int d) noexcept->void {
 // CXX: auto __kairo_cl_inner2 =[total]() noexcept->void {

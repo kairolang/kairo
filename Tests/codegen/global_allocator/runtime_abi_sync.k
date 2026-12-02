@@ -32,7 +32,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s --type-check-only --emit-headers %t.d/h
-// RUN: { %kairo %s --print-ir 2>&1 || true; } > %t.d/own.ir
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } > %t.d/own.ir
 // RUN: cat %t.d/own.ir %t.d/h/runtime_abi_sync.hh | grep -o 'kairo_global_[a-z_]*(' | sort -u > %t.d/names
 // RUN: test "$(wc -l < %t.d/names)" -eq 5
 // RUN: while read -r n; do grep -qF "$n" %S/../../../Lib/rt/global_alloc.h || { echo "runtime lacks $n"; exit 1; }; done < %t.d/names

@@ -122,7 +122,7 @@ fn main() -> i32 {
 // SEMA:       IntegerLiteralExpr {{.*}}: u32
 
 // Exact hex floats and clang's infinity and NaN, at each type's precision.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}use.k
 // IR-DAG: 0x1.ffffffffffffffffffffffffffffp+16383Q
 // IR-DAG: static_cast<__bf16>(0x1.fep+127f)

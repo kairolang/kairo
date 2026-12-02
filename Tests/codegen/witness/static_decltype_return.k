@@ -35,7 +35,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: static_cast<auto(*)()->decltype(sizeof(0))>(& __kairo_Self::enter);
 // CXX-DAG: static_cast<auto(*)(decltype(sizeof(0)))->void>(& __kairo_Self::leave);
 // CXX-DAG: static_cast<auto(__kairo_Self::*)() const->decltype(sizeof(0))>(& __kairo_Self::depth);

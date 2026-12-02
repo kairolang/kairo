@@ -137,7 +137,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only -A SC224W -A SC060W 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: class Cp {
 // CXX-NOT: Cp(Cp &&)
 // CXX-NOT: Cp(const Cp &)

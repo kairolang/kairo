@@ -47,7 +47,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
-// RUN: { %kairo %s --print-ir 2>/dev/null || true; } | %FileCheck %s
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s
 // The closure's lambda returns the result; the widening is a wrapper.
 // CHECK: ::__kairo_fn<{{.*}}Panic<signed int,{{.*}}>(signed int)>
 // CHECK: ::__kairo_pcall<

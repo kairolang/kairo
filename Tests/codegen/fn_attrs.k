@@ -41,7 +41,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: __attribute{{(__)?}}((hot)){{.*}}hot(
 // CXX-DAG: __attribute{{(__)?}}((cold)){{.*}}cold(
 // CXX-DAG: __attribute{{(__)?}}((pure)){{.*}}peek(

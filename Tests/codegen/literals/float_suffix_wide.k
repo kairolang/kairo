@@ -27,7 +27,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: host-x86_64, host-linux
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: long double e = 1.5L;
 // CXX: long double e1 = 0.1L;
 // CXX: __float128 q1 = 0.1Q;

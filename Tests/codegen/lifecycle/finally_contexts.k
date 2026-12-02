@@ -65,7 +65,7 @@ fn main() -> i32 {
 
 // The generator's local is flagged (a `yield` is an exit), the closure
 // copies the object out of its storage.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_r {
 // CXX: [r = __k_s_r.v]
 // CXX: ::__kairo_ul<const{{ *}}::{{.*}}::Res> __k_s_r {
