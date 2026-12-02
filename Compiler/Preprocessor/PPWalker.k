@@ -3592,7 +3592,7 @@ pub class PPWalker {
         var *out = @create TokenBuffer<512>()
 
         var loc      = self._sm->get_full_loc(invoke->name.range.start)
-        var filename = self._sm->get_filename((loc.file_id as u32))
+        var filename = self._sm->program_filename((loc.file_id as u32))
 
         var tok = Token()
         tok.kind  = TokenKind::LitString

@@ -334,12 +334,6 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
     }
 
     eval if defined!(DEBUG) {
-        ar->sema_zero(tu->tu_attrs.size() as u64, "TranslationUnit::tu_attrs")
-        ar->sema_zero(
-            tu->body_ranges.size() as u64,
-            "TranslationUnit::body_ranges",
-        )
-
         ar->sema_none<ImportOverlay>(
             tu->import_overlay,
             "TranslationUnit::import_overlay",
@@ -655,7 +649,6 @@ pub class ASTBinReader {
         var *tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
             home,
             ctx->fid,
-            ctx->hoisted,
             gs,
         ) as *TranslationUnit)
 

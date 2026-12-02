@@ -183,6 +183,40 @@ pub class Path {
         return string_from_ref(buf.str())
     }
 
+    /// `p` after the `old=new` entries of `maps` (`--remap-path-prefix`),
+    /// applied the way clang applies -fmacro-prefix-map to `__FILE__`
+    /// (LangOptions::remapPathPrefix): entries tried in descending order of
+    /// `old`, the first that replace_path_prefix takes wins. Of two entries
+    /// with one `old` the first counts (clang's map keeps the first insert);
+    /// an entry with no `=` maps nothing. Kairo spells these names itself,
+    /// so clang never sees them to remap.
+    pub static fn remap_prefix(const p: string, const maps: [string]) -> string {
+        var out  = p.copy()
+        var won  = llvm::StringRef() // `old` of the entry `out` came from
+        var have = false
+        for const *m in maps {
+            var eq = find((*m), "=", 0)
+            if eq == usize::MAX {
+                continue
+            }
+
+            var old = kairo::sref((*m)).take_front(eq)
+            if have && old.compare(won) <= 0 {
+                continue
+            }
+
+            var to  = kairo::sref((*m)).drop_front(eq + 1)
+            var buf = llvm::SmallString<256>(kairo::sref(p))
+            if llvm::sys::path::replace_path_prefix(&buf, old, to) {
+                out  = string_from_ref(buf.str())
+                won  = old
+                have = true
+            }
+        }
+
+        return out
+    }
+
     /// # string-level queries (no Path built, no stat)
     ///
     /// For callers holding a plain path string: building a Path stats the

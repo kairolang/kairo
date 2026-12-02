@@ -513,6 +513,8 @@ pub class CompilerInstance {
             self._diag,
         )
 
+        self._sm->set_path_remap(self.invocation()->codegen.remap_path_prefix)
+
         self._tcm = @create TokenCacheManager(
             self._sm,
             self._pool,

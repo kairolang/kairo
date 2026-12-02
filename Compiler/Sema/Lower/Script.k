@@ -1165,7 +1165,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
         var *v    = self._deferred[g]
         var name  = self.tu.decl_name(unsafe (v as *Decl))
         var full  = self.ctx->sm->get_line_col(v->range.start)
-        var file  = self.ctx->sm->get_filename(v->range.start)
+        var file  = self.ctx->sm->program_filename(v->range.start)
         var text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"
         var *call = self.synth.crash_call(at, text, "ScriptLowering")
 

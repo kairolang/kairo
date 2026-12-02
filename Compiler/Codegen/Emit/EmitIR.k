@@ -685,7 +685,7 @@ pub class EmitIR {
         for var i: usize = 0; i < tu->panic_sites.size(); ++i {
             var r   = tu->panic_sites[i]
             var lc  = sm->get_line_col(r.at)
-            var lit = Speller::c_string(sm->get_filename(r.at))
+            var lit = Speller::c_string(sm->program_filename(r.at))
             self._cg->out()->spell(
                 at,
                 "[[gnu::used, gnu::section(\"" + sec + "\")]] static const ::" + st + " " + LowerTargets::panic_site_record(

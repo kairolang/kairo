@@ -2815,27 +2815,22 @@ pub class PanicInstances {
         var *h? = panic_home(f)
         var at = if (e->use_at.start.is_valid()) => (e->use_at) else => f->range
         if own && unwrap!(h)->panic_result != &null {
-            var *r? = self._at(e, at, unwrap!(h)->panic_result, d, pts)
+            var *r? = self._at(at, unwrap!(h)->panic_result, d, pts)
             if r != &null {
                 e->panic_result = r
             }
         }
 
         for var i: usize = 0; i < unwrap!(h)->panic_deps.size(); ++i {
-            self._at(e, at, unwrap!(h)->panic_deps[i], d, pts)
+            self._at(at, unwrap!(h)->panic_deps[i], d, pts)
         }
     }
 
-    /// Dependent panic result `t` at the instance `e`, formed and kept
+    /// Dependent panic result `t` at the instance deduced by `d`, formed and kept
     /// in `pts`, its panic_types once `run` is done with it (null when it
     /// does not substitute). A concrete `t` is any instance's: formed where
     /// it is named, as it is.
-    priv fn _at(self,
-                e:   *InstanceEntry,
-                at:  SourceRange,
-                t:   *Type?,
-                d:   *Deduction,
-                pts: *[*Type]) -> *Type? {
+    priv fn _at(self, at: SourceRange, t: *Type?, d: *Deduction, pts: *[*Type]) -> *Type? {
         if t == &null {
             return &null
         }

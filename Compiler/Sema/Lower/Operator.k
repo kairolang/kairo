@@ -777,7 +777,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var full = self.ctx->sm->get_line_col(at.start)
         var *tp? = tu.pointee(dt)
         var tn   = if (tp != &null) => (tu.str(tp)) else => tu.str(dt)
-        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
+        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
         stmts.push(
             self.synth.crash_if(
                 at,
@@ -804,7 +804,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var tu   = TypeUtil(self.sc)
         var full = self.ctx->sm->get_line_col(at.start)
         var nm   = tu.decl_name(unsafe (en as *Decl))
-        var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
+        var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
         return self.synth.crash_if(
             at,
             unwrap!(miss),

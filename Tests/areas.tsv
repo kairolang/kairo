@@ -454,6 +454,7 @@ cli/codegen/m32.k	cg.options	drv.target
 cli/codegen/mabi.k	cg.options	cg.target-cpu
 cli/codegen/march.k	cg.target-cpu	cg.options
 cli/codegen/mcpu.k	cg.target-cpu	drv.cli
+cli/codegen/mcpu_x86_64_level.k	cg.target-cpu	drv.cli
 cli/codegen/mfeatures.k	cg.options	cg.target-cpu
 cli/codegen/mllvm.k	cg.options	-
 cli/codegen/mllvm_rejected_word.k	cg.backend	cg.options,drv.cli
@@ -468,6 +469,7 @@ cli/codegen/pic_level.k	cg.options	drv.target
 cli/codegen/pic_level_base.k	cg.options	drv.cli
 cli/codegen/profile.k	cg.options	drv.cli
 cli/codegen/remap_path_prefix.k	cg.options	-
+cli/codegen/remap_path_prefix_panic.k	cg.options	source.locations,panic.sets,null.operators,pp.macros
 cli/codegen/rtti.k	cg.options	-
 cli/codegen/signed_wrap.k	cg.options	-
 cli/codegen/soft_float.k	cg.options	-
@@ -2200,6 +2202,7 @@ formatter/tab_size.k	tools.kfmt	-
 formatter/tabs.k	tools.kfmt	-
 formatter/try_expr.k	tools.kfmt	parse.expr.control
 formatter/union_impl.k	tools.kfmt	class.unions
+formatter/virtual_interface.k	tools.kfmt	iface.witnesses
 formatter/write_bad_path.k	tools.kfmt	drv.pipeline
 lexer/adjacent_prefixed_strings.k	lex.literals	strings.literals,fmt.fstrings
 lexer/adjacent_prefixed_strings_diag.k	lex.literals	strings.literals,fmt.fstrings,resolve.names,expr.literals
@@ -2480,6 +2483,7 @@ parser/grammar/inline_asm_block_parses.k	ffi.declarations	ptr.kinds,parse.decl
 parser/grammar/inline_ffi_block_still_works.k	parse.decl	ffi.declarations
 parser/grammar/inline_fn_modifier.k	parse.decl	-
 parser/grammar/inline_foreign_block_rejected.k	parse.stmt	ffi.declarations,parse.decl,diag.registry
+parser/grammar/inline_unknown_language_one_diag.k	parse.stmt	ffi.declarations,parse.expr.control,diag.registry
 parser/grammar/interface_algebra.k	iface.composition	parse.expr
 parser/grammar/interface_algebra_errors.k	iface.composition	parse.decl
 parser/grammar/method_brace_own_line.k	parse.decl	parse.stmt

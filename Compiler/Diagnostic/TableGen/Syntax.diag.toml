@@ -1342,7 +1342,7 @@ group = "ast"
     `label!`/`jump!` intrinsic call.
 
     for `inline` blocks:
-    - missing language string (e.g. `inline "c++"`)
+    - missing language string (e.g. `inline "asm"`)
     - a prefixed or suffixed language string (`inline r"asm"`,
       `inline "asm"_x`): the language is a plain string
     - missing `{` to open the inline body
@@ -1352,23 +1352,6 @@ group = "ast"
     - missing `(` after the sigil
     - missing the label or target identifier
     - missing `)` to close the intrinsic
-    """
-
-    [S060.W]
-    explain = """
-    # unknown inline foreign language
-
-    the string passed to `inline` is not one of the recognised foreign
-    language identifiers. the compiler will fall back to treating the body
-    as C++ (`inline "c++"`) and continue, but the intent may not be met.
-
-    ## recognised identifiers
-    `asm`, `c`, `c++` / `cpp` / `cxx`, `cuda`, `hip`, `opencl`,
-    `hlsl`, `metal`, `spirv`, `wgsl`, `glsl`, `kairo`
-
-    ## how to fix
-    use one of the identifiers above, matching the language of the embedded
-    source block.
     """
 
 # -- Pattern diagnostic codes (S061-S062) ------------------------------------

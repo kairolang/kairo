@@ -270,11 +270,7 @@ pub class ASTContext {
         )
     }
 
-    pub fn <T, A0, A1, A2, A3> alloc_init_pp_cleanup(self,
-                                                     a0: A0,
-                                                     a1: A1,
-                                                     a2: A2,
-                                                     a3: A3) -> unsafe *T {
+    pub fn <T, A0, A1, A2> alloc_init_pp_cleanup(self, a0: A0, a1: A1, a2: A2) -> unsafe *T {
         var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T), alignof(T))
         return self._with_cleanup<T>(
             &self._cleanup_pp,
@@ -283,7 +279,6 @@ pub class ASTContext {
                 std::move(a0),
                 std::move(a1),
                 std::move(a2),
-                std::move(a3),
             ),
         )
     }

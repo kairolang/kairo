@@ -452,7 +452,6 @@ pub class ASTParse
             self.tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 ctx->fid,
-                ctx->hoisted,
                 g_scope,
             ) as *TranslationUnit)
 

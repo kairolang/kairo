@@ -241,9 +241,8 @@ pub fn literal_fits_int(lo:       u64,
 pub class Conversion {
     pub var sc: *SemaContext
     pub var tu: TypeUtil
-    /// For the user rung's `op as` lookup only. `op as` is member-only
-    /// (OperatorSignatureCheck rejects and poisons one in an extension), so
-    /// the extension index the first lookup builds contributes no candidate.
+    /// For the user rung's `op as` lookup only. An `op as` may be a member
+    /// or an extension member, so the lookup yields both, plus the bases'.
     priv var _ml: MemberLookup
 
     fn Conversion(self) { }

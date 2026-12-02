@@ -79,6 +79,7 @@ pub class SourceManager {
     priv var  _vfile_mgr:  *VirtualFileManager  ///< underlying virtual filesystem
     priv var  _load_mu:    kairo::std::Mutex    ///< mutex for synchronizing file loads
     priv var  _diag:       *DiagEngine          ///< diagnostic engine for reporting errors
+    priv var  _path_maps:  [string]             ///< --remap-path-prefix entries, `old=new`
 
     /// constructs a new SourceManager with pool and vfile manager.
     ///
@@ -92,6 +93,7 @@ pub class SourceManager {
         self._diag      = diag
         self._pool      = pool
         self._files     = []
+        self._path_maps = []
         self._vfile_mgr = vfile_mgr
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
@@ -780,6 +782,26 @@ pub class SourceManager {
     pub fn get_filename(self, range: SourceRange) -> string {
         var res = self.resolve(range.start)
         return self.get_filename((res.fid as u32))
+    }
+
+    /// The `--remap-path-prefix` entries program_filename applies. Set once
+    /// by the driver before any file is read; read-only after, so the
+    /// worker threads read it unlocked.
+    pub fn set_path_remap(self, const maps: [string]) {
+        self._path_maps = maps.copy()
+    }
+
+    /// The file name a compiled program embeds for `loc` (a panic site,
+    /// a crash message, `file!`): get_filename after the path remap, the
+    /// same name clang's `__FILE__` gives a C or C++ input. Equal to
+    /// get_filename when no remap is set.
+    pub fn program_filename(self, file_id: FileID) -> string {
+        return Path::remap_prefix(self.get_filename(file_id), self._path_maps)
+    }
+
+    pub fn program_filename(self, loc: SourceLocation) -> string {
+        var res = self.resolve(loc)
+        return self.program_filename((res.fid as u32))
     }
 
     /// returns file extension (if any).

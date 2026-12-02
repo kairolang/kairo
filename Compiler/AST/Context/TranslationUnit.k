@@ -224,12 +224,6 @@ pub class ParentRef {
     }
 }
 
-pub struct BodyRange {
-    pub var decl:      unsafe **Decl
-    pub var tok_start: SourceLocation
-    pub var tok_end:   SourceLocation
-}
-
 /// One resolved import edge for this TU, in declaration order. Written ONLY by
 /// the PP walk (FileImportIndex), read by the parser disambig fallback (Full
 /// mode) and by Sema/ImportResolution. `target_fid` mirrors `decl`'s
@@ -262,10 +256,8 @@ pub class TranslationUnit derives DeclContext {
     pub var program:     *Program?
     pub var imports:     ArenaList<*Decl>
     pub var macros:      ArenaList<*Decl>
-    pub var tu_attrs:    ArenaList<*Decl>
-    pub var error_count: u32                  = 0
-    pub var warn_count:  u32                  = 0
-    pub var body_ranges: ArenaList<BodyRange>
+    pub var error_count: u32              = 0
+    pub var warn_count:  u32              = 0
     /// --check-past-syntax-errors only: each function whose block body had
     /// syntax errors the parser kept inside its braces (the body ends at the
     /// brace the text pairs with its opener), outermost bodies only, and how
@@ -274,7 +266,6 @@ pub class TranslationUnit derives DeclContext {
     pub var recovered_bodies: ArenaList<*Decl>
     pub var recovered_errors: u32              = 0
 
-    pub var scope:          *DisambigTable
     pub var global_scope:   *GlobalDisambigTable
     pub var out_of_line:    ArenaList<*Decl>
     pub var import_overlay: *ImportOverlay?      ///< built by phase I; null until then.
@@ -411,11 +402,7 @@ pub class TranslationUnit derives DeclContext {
     /// one-shot facts, not stages of this.
     priv var _stage: TUStage = TUStage::Preprocessing
 
-    fn TranslationUnit(self,
-                       ctx:     *ASTContext,
-                       fid:     u32,
-                       scope:   *DisambigTable,
-                       g_scope: *GlobalDisambigTable) {
+    fn TranslationUnit(self, ctx: *ASTContext, fid: u32, g_scope: *GlobalDisambigTable) {
         self.init_dc(DeclContextKind::TranslationUnit, ctx, &null, &null)
         // init_dc puts a scope's decl list in ast_alloc, which is right for
         // every scope but this one: the TU lives in pp_alloc and SURVIVES
@@ -427,15 +414,12 @@ pub class TranslationUnit derives DeclContext {
         self.dc_decls.set_allocator(unsafe &ctx->pp_alloc, 64)
         self.ctx          = ctx
         self.fid          = fid
-        self.scope        = scope
         self.global_scope = g_scope
         // EVERY ArenaList below must name an arena. The default ctor eagerly
         // builds a self-owned one, reclaimed only by ~ArenaList. `macros` was
         // missing this call and leaked a block per TU per parse.
         self.imports.set_allocator(unsafe &ctx->pp_alloc, 16)
         self.macros.set_allocator(unsafe &ctx->pp_alloc, 16)
-        self.tu_attrs.set_allocator(unsafe &ctx->pp_alloc, 4)
-        self.body_ranges.set_allocator(unsafe &ctx->pp_alloc, 64)
         self.recovered_bodies.set_allocator(unsafe &ctx->pp_alloc, 4)
         self.out_of_line.set_allocator(unsafe &ctx->pp_alloc, 8)
         self.import_overlay = &null
@@ -495,8 +479,6 @@ pub class TranslationUnit derives DeclContext {
         self.program     = &null
         self.error_count = 0
         self.warn_count  = 0
-        self.tu_attrs.clear()
-        self.body_ranges.clear()
         self.recovered_bodies.clear()
         self.recovered_errors = 0
         self.out_of_line.clear()

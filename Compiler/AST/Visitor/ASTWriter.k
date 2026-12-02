@@ -2724,8 +2724,8 @@ pub class <D: type> ASTWriter {
             self._resync_tu_decls(tu)
         }
 
-        // imports / tu_attrs are ArenaList<*Decl>; rebuild via dc-style walk
-        // only if a pass needs to touch them. Most don't, so left as-is here.
+        // imports is an ArenaList<*Decl>; rebuild via dc-style walk only if a
+        // pass needs to touch it. Most don't, so left as-is here.
     }
 
     /// tu->dc_decls from the rebuilt items: the Decl entries, in order.

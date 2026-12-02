@@ -488,8 +488,9 @@ pub class MemberLookup {
 
     /// Every decl named `name` reachable from canonical type `c`: own
     /// members, extension members, base members (transitively, deduped).
-    /// Appends to `out` in walk order: own first, extensions, then bases
-    /// breadth-first: the order overload resolution and diagnostics want.
+    /// Appends to `out` in walk order: own first, extensions, then each base
+    /// depth-first (a base's own bases before its next sibling): the order
+    /// overload resolution and diagnostics want.
     ///
     /// ### Returns
     /// true if anything was found. A const vector has vector's

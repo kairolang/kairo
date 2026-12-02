@@ -690,7 +690,7 @@ pub class PanicSets {
 
         var *sm      = self.sc->ctx->sm
         var off      = sm->get_offset(loc)
-        var key_text = sm->get_filename(loc) + ":" + f"{off}"
+        var key_text = sm->program_filename(loc) + ":" + f"{off}"
         var key      = panic_fnv64(key_text)
         for var i: usize = 0; i < t->panic_sites.size(); ++i {
             if t->panic_sites[i].key == key {

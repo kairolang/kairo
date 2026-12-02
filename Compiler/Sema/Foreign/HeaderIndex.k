@@ -330,7 +330,6 @@ pub class HeaderIndex {
             tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 fid,
-                ctx->hoisted,
                 self._g,
             ) as *TranslationUnit)
 

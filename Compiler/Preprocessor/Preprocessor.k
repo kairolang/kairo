@@ -303,7 +303,6 @@ pub class PreProcessor {
                 tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                     ctx,
                     fid,
-                    ctx->hoisted,
                     self._gscope,
                 ) as *TranslationUnit)
 
@@ -529,7 +528,6 @@ pub class PreProcessor {
             tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                 ctx,
                 fid,
-                ctx->hoisted,
                 self._gscope,
             ) as *TranslationUnit)
 
@@ -689,7 +687,6 @@ pub class PreProcessor {
                     tu = unsafe (ctx->alloc_init_pp_cleanup<TranslationUnit>(
                         ctx,
                         fid,
-                        ctx->hoisted,
                         self._gscope,
                     ) as *TranslationUnit)
 

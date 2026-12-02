@@ -2615,7 +2615,7 @@ pub class <T: type> StmtParse {
             self.dyn()->diag->report(
                 DiagID::S060E,
                 start_range.start,
-                "expected a language string after 'inline' (e.g. inline \"c++\")",
+                "expected a language string after 'inline' (e.g. inline \"asm\")",
             ).first(start_range)->emit()
             return (Statements::InlineBlockStmt::create_error(
                 self.dyn()->ctx,
@@ -2626,9 +2626,8 @@ pub class <T: type> StmtParse {
         var lang_tok = self.dyn()->current()
         self.dyn()->advance(T::SkipNL::After) // consume the language string
 
-        // resolve the language. The token text drives the discriminant; sema
-        // validates against the known set. An unknown string is warned about and
-        // gets FFILang::None.
+        // resolve the language. An unknown string gets FFILang::None and,
+        // like every language but asm, its one report is the S095E below.
         var lang = self.parse_ffi_lang(lang_tok, start_range)
 
         if !self.dyn()->check(TokenKind::OpLBrace) {
@@ -2709,8 +2708,9 @@ pub class <T: type> StmtParse {
 
     /// maps an inline-block or ffi language string token to FFILang.
     ///
-    /// recognizes "asm", "c", "c++". An unrecognized string after `inline`
-    /// is S060W here; after `ffi` the caller reports it. A prefixed
+    /// recognizes "asm", "c", "c++". An unrecognized string is
+    /// FFILang::None, reported by the caller (S095E after `inline`, S064E
+    /// after `ffi`). A prefixed
     /// string is reported (S064E after `ffi`, S060E after `inline`)
     /// and classified by its text, so nothing cascades.
     pub fn parse_ffi_lang(self,
@@ -2780,25 +2780,11 @@ pub class <T: type> StmtParse {
             spelling = self.dyn()->ctx->get_spelling(imm->body)
         }
 
-        // The one table (Statements::ffi_lang_of), matched without case.
-        var lang = Statements::ffi_lang_of(spelling)
-        if lang != Statements::FFILang::None {
-            return lang
-        }
-
-        // after `ffi` the caller reports every word but c / c++ as S064E;
-        // the inline warning on top would be a second report of one problem
-        if after_ffi {
-            return lang
-        }
-
-        self.dyn()->diag->report(
-            DiagID::S060W,
-            rng.start,
-            f"unknown inline foreign language '{spelling}'; fix the string literal like using 'c++' instead",
-        ).first(rng)->emit()
-
-        return Statements::FFILang::None
+        // The one table (Statements::ffi_lang_of), matched without case. An
+        // unknown word is None and reported by the caller, never here: S064E
+        // after `ffi`, S095E after `inline`; a report here too would be a
+        // second one for the same problem.
+        return Statements::ffi_lang_of(spelling)
     }
 
     //  Labeled loop

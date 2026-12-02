@@ -798,7 +798,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         // The message, whole: the expression as written and where it is.
         var at   = n->range
         var full = self.ctx->sm->get_line_col(at.start)
-        var text = f"{self.ctx->get_spelling(at)} on null at {self.ctx->sm->get_filename(at.start)}:{full.line}:{full.column}"
+        var text = f"{self.ctx->get_spelling(at)} on null at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
         var *call = self.synth.crash_call(at, text, "CoalesceLowering")
         return self.synth.crash_if(at, self._absent(at, #test), call)
     }

@@ -794,6 +794,17 @@ pub class Formatter {
         return self.toks.size()
     }
 
+    /// `a` moved back to a keyword `k` written right before it on the same
+    /// line, for a construct whose range starts after its own leading keyword.
+    priv fn _lead_kw(self, a: u32, k: TokenKind) -> u32 {
+        var p = self._sig_before(a)
+        if self._kind_at(p) == k && self._line(self.toks[p].start) == self._line(a) {
+            return self.toks[p].start
+        }
+
+        return a
+    }
+
     priv fn _comment_in(self, a: u32, b: u32) -> bool {
         var lo: usize = 0
         var hi        = self.cm_lo.size()
@@ -1654,6 +1665,12 @@ pub class Formatter {
     /// Comment annotations are not counted; the token stream owns comments.
     priv fn _decl_start(self, d: *Decl) -> u32 {
         var a = d->range.start.raw()
+        // `virtual interface I`: the range starts at `interface`; left out,
+        // `virtual` is uncovered code on a line of its own and won't parse
+        if isa<InterfaceDecl>(d) && cast<InterfaceDecl>(d)->is_virtual {
+            a = self._lead_kw(a, TokenKind::KwVirtual)
+        }
+
         if d->has_visibility() {
             var v = d->_visibility_range.start.raw()
             if v != 0 && v < a {
@@ -1733,15 +1750,9 @@ pub class Formatter {
 
             // a range can start or end inside its own first / last operand's
             // parens (`return (x);` ends at `x`); those parens are the element's
-            var xs = self._grow_start(st, en)
             // `eval if` / `eval for`: the statement's range starts at its
             // second keyword
-            var ev = self._sig_before(xs)
-            if self._kind_at(ev) == TokenKind::KwEval
-                && self._line(self.toks[ev].start) == self._line(xs) {
-                xs = self.toks[ev].start
-            }
-
+            var xs = self._lead_kw(self._grow_start(st, en), TokenKind::KwEval)
             en = self._grow_end(xs, self._code_end(xs, en))
             st = xs
             if st < cur {

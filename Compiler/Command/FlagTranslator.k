@@ -42,6 +42,7 @@ ffi "c++" import "llvm/Option/ArgList.h"
 ffi "c++" import "llvm/Option/Option.h"
 ffi "c++" import "llvm/Option/OptTable.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
+ffi "c++" import "llvm/TargetParser/X86TargetParser.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "vector"
 ffi "c++" import "string"
@@ -75,6 +76,15 @@ priv fn _fx_push2(@inout o: [string], const a: string, const b: string) {
 priv fn _fx_xclang(@inout o: [string], const w: string) {
     o.push("-Xclang")
     o.push(w.copy())
+}
+
+/// false for a CPU LLVM takes as -target-cpu but refuses as -tune-cpu:
+/// X86TargetParser's NoTuneList (x86-64-v2..v4), a feature level with no
+/// scheduling model. Every other CPU name, x86 or not, is a tune CPU too.
+priv fn _fx_is_tune_cpu(const cpu: string) -> bool {
+    var s = kairo::sref(cpu)
+    return llvm::X86::parseArchX86(s) == llvm::X86::CK_None
+        || llvm::X86::parseTuneCPU(s) != llvm::X86::CK_None
 }
 
 /// extracts the numeric part of a diagnostic code: "S025W" -> 25,
@@ -1100,8 +1110,10 @@ pub class FlagTranslator {
             // `-tune-cpu generic`, which would otherwise stay in force over
             // the named CPU's features (no unrolling to its micro-op
             // buffer, no vector width of its own). --mtune still decides
-            // when it is given (codegen()).
-            if tgt.mtune.is_empty() {
+            // when it is given (codegen()). A CPU that can't be a tune CPU
+            // (x86-64-v2..v4) keeps the line's tuning: cc1 rejects it as
+            // -tune-cpu, and clang's own -march=x86-64-v3 never tunes for it.
+            if tgt.mtune.is_empty() && _fx_is_tune_cpu(tgt.mcpu) {
                 if cc1 {
                     _fx_push2(&o, "-tune-cpu", tgt.mcpu)
                 } else {
