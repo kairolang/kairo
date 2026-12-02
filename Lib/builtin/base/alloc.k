@@ -1,7 +1,7 @@
 /// --- The Kairo Project --------------------- Lib/builtin/base/alloc.k --- ///
 ///
 /// The allocator model: typed uninitialized storage, the allocation
-/// front end and the __builtin_set_scoped_allocator guard, over the byte layer in
+/// front end and the class form of `@set_scoped_allocator`, over the byte layer in
 /// alloc_raw.k (the allocator interfaces, the OOM hook, Global /
 /// System, the scope stack and alloc_raw / free_raw / resize_raw),
 /// which this file re-exports.
@@ -565,63 +565,6 @@ pub inline fn try_resize_raw_in_place(ptr:      unsafe *u8,
                                       align:    usize) panic(AllocError) {
     if !resize_raw_in_place(ptr, old_size, new_size, align) {
         panic AllocError::of(new_size, align)
-    }
-}
-
-// --- scoped allocation: the guard -------------------------------------------
-// The builtin root re-exports the guard, as it does the other __builtin_
-// intrinsics, so a hand-written one needs no import. Only the guard: the
-// class form's three classes are named by the compiler alone.
-
-/// Opens a scoped allocator for the rest of the enclosing block: every allocation through the
-/// non-`_in` family (`create`, `alloc_raw`, containers), in this function and everything it calls
-/// on this thread, comes from `A` until the guard is destroyed.
-///
-/// Movable: the frame lives in the thread's scope stack, not in the guard. Scopes must close in
-/// reverse order of opening, and a block freed inside a scope goes back to whichever allocator's
-/// range holds it, so a global-heap block freed inside a scope still reaches the global heap.
-pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
-    priv var mark:   usize
-    priv var depth:  usize
-    priv var active: bool
-
-    /// Opens the scope: calls `A::enter()` and pushes a frame holding `A`'s functions and range.
-    ///
-    /// \panics Crashes when `A::range()` overlaps the range of an open scope.
-    pub inline fn __builtin_set_scoped_allocator(self) {
-        self.mark = A::enter()
-        var r = A::range()
-        self.depth = scope_push(
-            A::alloc,
-            A::free,
-            A::resize,
-            A::realloc,
-            r.0,
-            r.1,
-        )
-
-        self.active = true
-    }
-
-    /// Move-only (a @move constructor makes the class non-copyable). The
-    /// scope stays open; other no longer closes it.
-    @move
-    pub fn __builtin_set_scoped_allocator(self, other: Self) {
-        self.mark    = other.mark
-        self.depth   = other.depth
-        self.active  = other.active
-        other.active = false
-    }
-
-    /// Idempotent. Scopes close in reverse order of opening.
-    fn op finally(self) {
-        if !self.active {
-            return
-        }
-
-        self.active = false
-        scope_pop(self.depth)
-        A::leave(self.mark)
     }
 }
 

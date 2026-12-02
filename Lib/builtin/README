@@ -21,8 +21,10 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
     string.k                  string                    ""
     alloc_raw.k               alloc_raw / free_raw / resize_raw, Global,
                               System, the allocator interfaces, the OOM
-                              hook, the scope stack (base/alloc.k re-exports
-                              it; not pub imported here)
+                              hook, the scope stack and its guard
+                              __builtin_set_scoped_allocator (base/alloc.k
+                              re-exports it; only the guard is pub imported
+                              here)
     base/range.k              Range, RangeFrom, RangeTo a..b  a..  ..b
     base/ordering.k           Ordering                  <=>
     base/byte_t.k             Byte                      byte's C++ spelling
@@ -31,8 +33,9 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
     base/hash.k               Hash, hash_bytes, mix64   a `{K: V}` / `{T}` key; the
                                                         primitives' and string's conformance
     base/c_char.k             __builtin_c_char          C's `char` (std::c_char)
-    base/alloc.k              create / destroy, Uninitialized, __builtin_set_scoped_allocator
-                              (not pub imported here: std/mem.k re-exports it)
+    base/alloc.k              create / destroy, Uninitialized, the class form
+                              of @set_scoped_allocator (not pub imported here:
+                              std/mem.k re-exports it)
     num/bigint.k              BigInt                    big integer literals
     num/bigfloat.k            BigFloat                  big float literals
     num/float_ext.k           extend f16 .. f80         the float methods (sqrt, fma,

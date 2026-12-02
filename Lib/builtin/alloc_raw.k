@@ -2,7 +2,7 @@
 ///
 /// The allocator model's byte layer: the allocator interfaces, the
 /// OOM hook, the global allocator (Global, System), the per-thread
-/// scope stack __builtin_set_scoped_allocator (base/alloc.k) pushes and pops, and
+/// scope stack, the guard that pushes and pops it, and
 /// the current-allocator family alloc_raw / free_raw / resize_raw.
 ///
 ///   \detail
@@ -414,7 +414,7 @@ fn range_is_free(lo:   unsafe *u8,
 }
 
 /// Pushes a frame; returns its depth, which scope_pop takes back.
-/// prot: __builtin_set_scoped_allocator (base/alloc.k) is its one caller outside this file.
+/// prot: base/alloc.k's arena guard is its one caller outside this file.
 prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
                           free:    unsafe fn(unsafe *u8, usize, usize),
                           resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool,
@@ -504,6 +504,65 @@ eval MAX_ALIGN: usize = 2 * sizeof usize
 
 /// mimalloc's small-object limit, 128 words (rt/alloc.h kairo_rt_small_max).
 eval SMALL_MAX: usize = 128 * sizeof usize
+
+// --- scoped allocation: the guard -------------------------------------------
+// What `@set_scoped_allocator` opens on a function or a block. Here, beside
+// the stack it drives, because every program already has this file: the
+// builtin root re-exports the guard (no import, as the other __builtin_
+// intrinsics) without adding a file, and without alloc.k's thread globals
+// for the class form, which a dlopen'd library has no static TLS room for.
+
+/// Opens a scoped allocator for the rest of the enclosing block: every allocation through the
+/// non-`_in` family (`create`, `alloc_raw`, containers), in this function and everything it calls
+/// on this thread, comes from `A` until the guard is destroyed.
+///
+/// Movable: the frame lives in the thread's scope stack, not in the guard. Scopes must close in
+/// reverse order of opening, and a block freed inside a scope goes back to whichever allocator's
+/// range holds it, so a global-heap block freed inside a scope still reaches the global heap.
+pub class <A impl ScopedFullAllocator> __builtin_set_scoped_allocator {
+    priv var mark:   usize
+    priv var depth:  usize
+    priv var active: bool
+
+    /// Opens the scope: calls `A::enter()` and pushes a frame holding `A`'s functions and range.
+    ///
+    /// \panics Crashes when `A::range()` overlaps the range of an open scope.
+    pub inline fn __builtin_set_scoped_allocator(self) {
+        self.mark = A::enter()
+        var r = A::range()
+        self.depth = scope_push(
+            A::alloc,
+            A::free,
+            A::resize,
+            A::realloc,
+            r.0,
+            r.1,
+        )
+
+        self.active = true
+    }
+
+    /// Move-only (a @move constructor makes the class non-copyable). The
+    /// scope stays open; other no longer closes it.
+    @move
+    pub fn __builtin_set_scoped_allocator(self, other: Self) {
+        self.mark    = other.mark
+        self.depth   = other.depth
+        self.active  = other.active
+        other.active = false
+    }
+
+    /// Idempotent. Scopes close in reverse order of opening.
+    fn op finally(self) {
+        if !self.active {
+            return
+        }
+
+        self.active = false
+        scope_pop(self.depth)
+        A::leave(self.mark)
+    }
+}
 
 // --- the current-allocator family -------------------------------------------
 

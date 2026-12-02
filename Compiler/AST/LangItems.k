@@ -547,6 +547,14 @@ pub class LangModules {
         return "alloc"
     }
 
+    /// `builtin::alloc_raw`: the scope stack and the guard
+    /// `@set_scoped_allocator` opens on a function or a block, in every
+    /// program, so the root re-exports the guard without alloc.k's thread
+    /// globals.
+    pub static fn alloc_raw_file() -> string {
+        return "alloc_raw"
+    }
+
     /// `builtin::num::f256_t` / `f512_t`: the `f256` / `f512` classes;
     /// `builtin::num::f128_ext`: the methods of `f128`.
     pub static fn num_dir() -> string {
@@ -1941,8 +1949,8 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
 /// Lib/builtin/base/alloc.k's names that the compiler reads.
 /// Not lang items (only create / destroy are, for the
 /// sugar: WellKnownType::Create): the builtin root re-exports none of
-/// alloc.k but the scope guard, so each is matched by spelling AND by the
-/// builtin fid of the declaration found, never by spelling alone.
+/// alloc.k, so each is matched by spelling AND by the builtin fid of the
+/// declaration found, never by spelling alone.
 pub class AllocNames {
     /// `static fn op new(...)` / `static fn op delete(...)` on a class: its
     /// own allocator, which Kairo rejects (SC149E). The parser still

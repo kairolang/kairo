@@ -18,7 +18,7 @@
 ///           and starts every method with
 ///                                  var <fresh> = __builtin_set_scoped_allocator_arena_scope<A>(const &self.__kairo_arena)
 ///
-///     __builtin_set_scoped_allocator<A> (Lib/builtin/base/alloc.k) opens the scope when it
+///     __builtin_set_scoped_allocator<A> (Lib/builtin/alloc_raw.k) opens the scope when it
 ///     is constructed and closes it when it is destroyed, so the scope is
 ///     open from the body's first statement to every exit of it: a
 ///     `return`, the end of the block, a `break` or `continue` out of a
@@ -30,10 +30,10 @@
 ///     The guard is an ordinary untyped local: `<fresh>` is a reserved
 ///     `__kairo_` name (VariableDecl::is_implicit, so the reserved-name rule
 ///     does not apply to it), and its initializer is a call whose callee
-///     is spelled `__builtin_set_scoped_allocator` and minted already BOUND to alloc.k's
+///     is spelled `__builtin_set_scoped_allocator` and minted already BOUND to alloc_raw.k's
 ///     class (WellKnownDecls::alloc_fn(AllocFn::Scope)), as
 ///     AllocSugarDesugar binds its callees, so the file needs no import.
-///     With no alloc.k (`--no-prelude`) the name is left to ordinary
+///     With no builtin library (`--no-prelude`) the name is left to ordinary
 ///     lookup. A is read from the attribute's one argument as a type
 ///     (Parser::DeclParse::expr_as_type: a name, a `::` path or a generic
 ///     application) and resolves where the body starts. Every minted node

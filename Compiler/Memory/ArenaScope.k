@@ -17,10 +17,10 @@ ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh" // ice_fail
 
 import Memory::ArenaAllocator::ArenaAllocator
+import builtin::alloc_raw::__builtin_set_scoped_allocator
 import builtin::base::alloc::{
     Global,
     ScopedFullAllocator,
-    __builtin_set_scoped_allocator,
 }
 import std::io
 

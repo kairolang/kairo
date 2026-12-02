@@ -1063,20 +1063,31 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
     }
 
-    /// The alloc.k functions and classes the allocation attributes stand for
-    /// (AllocFn), with every overload of each. Bound only by alloc.k's own TU, so no
-    /// other builtin file's function of the same name takes a slot; the
-    /// lookup reaches alloc_raw.k's names through alloc.k's `pub import`.
+    /// The functions and classes the allocation attributes stand for
+    /// (AllocFn), with every overload of each. Bound only by alloc.k's own
+    /// TU, so no other builtin file's function of the same name takes a
+    /// slot; the lookup reaches alloc_raw.k's names through alloc.k's `pub
+    /// import`. The scope guard is declared in alloc_raw.k, and its TU binds
+    /// that one entry.
     priv fn _bind_alloc_fns(self, root: *DeclContext) {
         var leaf = self.sc->ctx->module_leaf_imm
-        if leaf == u32::MAX
-            || self.sc->ctx->module_base.segments.size() != 3
-            || self.sc->imm_table()->get_ident(leaf) != LangModules::alloc_file() {
+        if leaf == u32::MAX {
+            return
+        }
+
+        var leaf_name = self.sc->imm_table()->get_ident(leaf)
+        var segments  = self.sc->ctx->module_base.segments.size()
+        var in_raw = segments == 2 && leaf_name == LangModules::alloc_raw_file()
+        if !in_raw && (segments != 3 || leaf_name != LangModules::alloc_file()) {
             return
         }
 
         for var i: usize = 0; i < (AllocFn::COUNT as u8 as usize); ++i {
-            var k  = ((i as u8) as AllocFn)
+            var k = ((i as u8) as AllocFn)
+            if in_raw && k != AllocFn::Scope {
+                continue
+            }
+
             var im = self.sc->imm_table()->find_ident(alloc_fn_name(k))
             if im == u32::MAX {
                 continue
