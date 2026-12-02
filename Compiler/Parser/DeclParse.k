@@ -87,6 +87,7 @@ import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Parser::Shared::MacroHeaderGrammar::MacroHeader
 import Parser::Shared::StringOperand::{
     StringOperand,
+    finish_unsupported_ffi_lang,
     prefixed_range,
     refused_prefix,
     refused_prefix_fixable,
@@ -581,6 +582,7 @@ pub class <T: type> DeclParse {
         var fn_mods:     Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
         var is_const_fn: bool ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
         var const_range: SourceRange ///< that `const`, for the fix-it that removes it.
+        var abi_range:   SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
         var range:       SourceRange
     }
 
@@ -687,6 +689,7 @@ pub class <T: type> DeclParse {
         m.any         = false
         m.fn_mods     = Declarations::FnModifier::None
         m.is_const_fn = false
+        m.abi_range   = SourceRange::invalid()
 
         var start = self._cur_range()
         m.range = start
@@ -695,22 +698,25 @@ pub class <T: type> DeclParse {
 
         while true {
             if self.dyn()->check(TokenKind::KwStatic) && to_fn {
-                m.abi = Declarations::AbiKind::Static
-                m.any = true
+                m.abi       = Declarations::AbiKind::Static
+                m.abi_range = self._cur_range()
+                m.any       = true
                 self.dyn()->advance()
                 continue
             }
 
             if self.dyn()->check(TokenKind::KwVirtual) {
-                m.abi = Declarations::AbiKind::Virtual
-                m.any = true
+                m.abi       = Declarations::AbiKind::Virtual
+                m.abi_range = self._cur_range()
+                m.any       = true
                 self.dyn()->advance()
                 continue
             }
 
             if self.dyn()->check(TokenKind::KwOverride) {
-                m.abi = Declarations::AbiKind::Override
-                m.any = true
+                m.abi       = Declarations::AbiKind::Override
+                m.abi_range = self._cur_range()
+                m.any       = true
                 self.dyn()->advance()
                 continue
             }
@@ -1915,7 +1921,8 @@ pub class <T: type> DeclParse {
             enclosing_dc,
         )
 
-        fd->abi = lead->abi
+        fd->abi    = lead->abi
+        fd->abi_at = lead->abi_range
         if lead->is_final {
             fd->modifiers |= Declarations::FnModifier::IsFinal
         }
@@ -5997,11 +6004,20 @@ pub class <T: type> DeclParse {
             } case FFILang::Cpp {
                 linkage_kind = LinkageKind::Cpp
             } default {
-                self.dyn()->diag->report(
+                // A string a macro expanded to has no spelling of its own here,
+                // and no source to fix.
+                var spelling = string()
+                if lang_tok.kind == TokenKind::LitString {
+                    spelling = self.dyn()->ctx->get_spelling(lang_tok)
+                }
+
+                var b = self.dyn()->diag->report(
                     DiagID::S064E,
                     start.start,
                     unsupported_ffi_lang_message(),
-                ).first(start)->emit()
+                )
+
+                finish_unsupported_ffi_lang(&b, start, lang_tok.range, spelling)
                 self._sync_decl(Self::DeclSyncCtx::TopLevel)
                 return (Declarations::ImportDecl::create_error(
                     self.dyn()->ctx,

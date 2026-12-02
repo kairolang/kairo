@@ -89,30 +89,46 @@ fn built_inside() {
     check(sum == 499500, "the elements survive growth")
 }
 
-// A vector made with a block outside any scope and grown inside one keeps
-// its allocator: the scope sees nothing, and the block stays outside it.
-@set_scoped_allocator(ArenaA)
-fn grow_inside(v: *[i32]) {
-    for var i = 0; i < 1000; i += 1 { v->push(i) }
+// A vector made with a block outside any scope, moved into one and grown
+// there, keeps its allocator: the scope sees nothing, the block stays
+// outside it, and the block goes back to the global allocator when the
+// vector dies in the scope.
+fn grow_inside() {
+    var g: [i32] = []
+    g.push(7)
+    @set_scoped_allocator(ArenaA) {
+        var v = g
+        for var i = 0; i < 1000; i += 1 { v.push(i) }
+        check(allocs[0] == 0 && moves[0] == 0, "the scope saw none of a vector it did not make")
+        check(!in_any_arena(at(v)), "the block stays with the global allocator")
+        check(v.size() == 1001 && v[0] == 7 && v[1000] == 999, "the elements survive growth")
+    }
+    check(frees[0] == 0, "the global block did not reach the scope")
 }
 
-@set_scoped_allocator(ArenaA)
-fn grow_pinned_inside(v: *[Pinned]) {
-    for var i = 0; i < 100; i += 1 { v->push(Pinned(i)) }
+fn grow_pinned_inside() {
+    var g: [Pinned] = []
+    g.push(Pinned(-1))
+    @set_scoped_allocator(ArenaA) {
+        var p = g
+        for var i = 0; i < 100; i += 1 { p.push(Pinned(i)) }
+        check(allocs[0] == 0, "a moving growth replaces the block from its own allocator")
+        check(!in_any_arena(at_pinned(p)), "the moved-to block is global")
+        check(p.size() == 101 && p[0].v == -1 && p[100].v == 99, "the elements survive the move")
+    }
 }
 
-// Made in scope A, grown inside a scope B nested in it: the block stays A's.
-@set_scoped_allocator(ArenaB)
-fn grow_in_b(v: *[i32]) {
-    for var i = 0; i < 1000; i += 1 { v->push(i) }
-    check(in_arena(0, at(*v)), "a block of the outer scope stays there when grown in an inner one")
-}
-
+// Made in scope A, moved into a scope B nested in it and grown there: the
+// block stays A's, and goes back to A.
 @set_scoped_allocator(ArenaA)
 fn nested() {
     var v: [i32] = []
     v.push(1)
-    grow_in_b(&v)
+    @set_scoped_allocator(ArenaB) {
+        var w = v
+        for var i = 0; i < 1000; i += 1 { w.push(i) }
+        check(in_arena(0, at(w)), "a block of the outer scope stays there when grown in an inner one")
+    }
     check(allocs[1] == 0 && moves[1] == 0, "the inner scope saw nothing")
 }
 
@@ -120,11 +136,12 @@ fn nested() {
 // allocator in effect, here the scope, so the block must be given back
 // before the scope closes.
 @set_scoped_allocator(ArenaA)
-fn first_block_inside(v: *[i32]) {
-    for var i = 0; i < 100; i += 1 { v->push(i) }
-    check(in_arena(0, at(*v)), "an empty vector's first block comes from the scope in effect")
-    v->clear()
-    v->shrink_to_fit()
+fn first_block_inside() {
+    var v: [i32] = []
+    for var i = 0; i < 100; i += 1 { v.push(i) }
+    check(in_arena(0, at(v)), "an empty vector's first block comes from the scope in effect")
+    v.clear()
+    v.shrink_to_fit()
     check(frees[0] == allocs[0], "shrinking an empty vector frees to the scope that made the block")
 }
 
@@ -143,30 +160,20 @@ fn main() -> i32 {
     check(frees[0] == allocs[0], "every block of a vector destroyed in its scope went back to it")
 
     reset()
-    var g: [i32] = []
-    g.push(7)
-    grow_inside(&g)
-    check(allocs[0] == 0 && moves[0] == 0, "the scope saw none of a vector it did not make")
-    check(!in_any_arena(at(g)), "the block stays with the global allocator")
-    check(g.size() == 1001 && g[0] == 7 && g[1000] == 999, "the elements survive growth")
+    grow_inside()
 
     reset()
-    var p: [Pinned] = []
-    p.push(Pinned(-1))
-    grow_pinned_inside(&p)
-    check(allocs[0] == 0, "a moving growth replaces the block from its own allocator")
-    check(!in_any_arena(at_pinned(p)), "the moved-to block is global")
-    check(p.size() == 101 && p[0].v == -1 && p[100].v == 99, "the elements survive the move")
+    grow_pinned_inside()
 
     reset()
     nested()
     check(frees[0] == allocs[0] && frees[1] == 0, "each block went back to the scope that made it")
 
     reset()
+    first_block_inside()
     var e: [i32] = []
-    first_block_inside(&e)
     e.push(5)
-    check(!in_any_arena(at(e)) && e[0] == 5, "after the scope closes it grows from the global allocator")
+    check(!in_any_arena(at(e)) && e[0] == 5, "with no scope open an empty vector grows from the global allocator")
 
     reset()
     zeroed_inside()
@@ -184,6 +191,9 @@ fn main() -> i32 {
 // allocate-and-move of one that is not), and a block from an outer scope
 // stays there when grown inside an inner one. An empty vector has no
 // allocator until its first block, which comes from the scope in effect.
+// Each value grown in a scope is moved into it first: growing one that
+// outlives the scope, through a pointer parameter or as a local declared
+// before it, is SC368E (sema/check/alloc_scope_pointer_param.k).
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d

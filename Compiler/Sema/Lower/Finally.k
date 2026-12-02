@@ -48,7 +48,9 @@
 ///     parameter of the enclosing function. Fields are named after the
 ///     variable, in order of first use, which is source order and so the
 ///     same in every TU. Each use is rewritten to `(*self.<field>)`, an
-///     lvalue of the variable's type with its cv.
+///     lvalue of the variable's type with its cv. A use the nullness
+///     analysis narrowed keeps its mark on that dereference, so
+///     NarrowedAccessLowering reads the value as it does in any block.
 ///
 ///   \par Nested
 ///     Children are lowered first, so an inner `finally` is already a record
@@ -216,6 +218,17 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
 
             de->type_          = self.pointees[i]
             de->value_category = Expr::ValueCategory::LValue
+            // a read the nullness analysis narrowed keeps its mark on the
+            // deref, or the backend gets the whole Null where the body was
+            // typed T. NarrowedAccessLowering runs later and spells it like a
+            // closure's pointer capture, `(*self.x).__value()`. The receiver
+            // is the field's pointee, not n's mark: it carries the cv the
+            // capture has, so a const binding gets the const `__value()`.
+            if n->narrowed_from != &null {
+                de->type_         = n->type_
+                de->narrowed_from = self.pointees[i]
+            }
+
             return de
         }
 

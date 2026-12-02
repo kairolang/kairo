@@ -17,6 +17,7 @@
 
 module builtin
 
+pub import base::alloc::__builtin_set_scoped_allocator
 pub import base::byte_t::*
 pub import base::c_char::*
 pub import base::cmp::*

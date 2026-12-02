@@ -1940,9 +1940,9 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
 
 /// Lib/builtin/base/alloc.k's names that the compiler reads.
 /// Not lang items (only create / destroy are, for the
-/// sugar: WellKnownType::Create): alloc.k is not re-exported by the
-/// builtin root, so each is matched by spelling AND by the builtin
-/// fid of the declaration found, never by spelling alone.
+/// sugar: WellKnownType::Create): the builtin root re-exports none of
+/// alloc.k but the scope guard, so each is matched by spelling AND by the
+/// builtin fid of the declaration found, never by spelling alone.
 pub class AllocNames {
     /// `static fn op new(...)` / `static fn op delete(...)` on a class: its
     /// own allocator, which Kairo rejects (SC149E). The parser still

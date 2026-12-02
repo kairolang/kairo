@@ -1,7 +1,6 @@
-// Driven by ../scoped_no_import.k: the attribute's bound guard does not
-// leak the name. The `@set_scoped_allocator` below puts alloc.k in this
-// file's graph, and `__builtin_set_scoped_allocator` written by hand must still need its
-// import.
+// Driven by ../scoped_no_import.k: `__builtin_set_scoped_allocator`
+// written by hand needs no import, like every other `__builtin_` intrinsic,
+// beside the attribute's guard in the same file.
 static buf: [u8; 64]
 class Bump {
     pub static fn alloc(size: usize, align: usize) -> unsafe *u8 { unsafe { return &buf[0] as unsafe *u8 } }

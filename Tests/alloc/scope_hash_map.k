@@ -84,25 +84,30 @@ fn built_inside() {
     check(in_arena(0, at(c)), "a copy made in a scope takes its storage from it")
 }
 
-// A map with a block from outside any scope, grown inside one: the new
-// blocks of its rehashes come from its own allocator.
-@set_scoped_allocator(ArenaA)
-fn grow_inside(m: *{i32: i32}) {
-    fill(m, 1, 1000)
+// A map with a block from outside any scope, moved into one and grown
+// there: the new blocks of its rehashes come from its own allocator.
+fn grow_inside() {
+    var g: {i32: i32} = {}
+    g.insert(0, 0)
+    @set_scoped_allocator(ArenaA) {
+        var m = g
+        fill(&m, 1, 1000)
+        check(allocs[0] == 0, "the scope saw none of a map it did not make")
+        check(!in_any_arena(at(m)), "the block stays with the global allocator")
+        check(sum(m) == 999000, "the entries survive the rehashes")
+    }
 }
 
-// Made in scope A, grown inside a scope B nested in it.
-@set_scoped_allocator(ArenaB)
-fn grow_in_b(m: *{i32: i32}) {
-    fill(m, 1, 1000)
-    check(in_arena(0, at(*m)), "a block of the outer scope stays there when rehashed in an inner one")
-}
-
+// Made in scope A, moved into a scope B nested in it and grown there.
 @set_scoped_allocator(ArenaA)
 fn nested() {
     var m: {i32: i32} = {}
     m.insert(0, 0)
-    grow_in_b(&m)
+    @set_scoped_allocator(ArenaB) {
+        var b = m
+        fill(&b, 1, 1000)
+        check(in_arena(0, at(b)), "a block of the outer scope stays there when rehashed in an inner one")
+    }
     check(allocs[1] == 0, "the inner scope saw nothing")
 }
 
@@ -112,12 +117,7 @@ fn main() -> i32 {
     check(frees[0] == allocs[0], "every block of a map destroyed in its scope went back to it")
 
     reset()
-    var g: {i32: i32} = {}
-    g.insert(0, 0)
-    grow_inside(&g)
-    check(allocs[0] == 0, "the scope saw none of a map it did not make")
-    check(!in_any_arena(at(g)), "the block stays with the global allocator")
-    check(sum(g) == 999000, "the entries survive the rehashes")
+    grow_inside()
 
     reset()
     nested()
@@ -132,7 +132,10 @@ fn main() -> i32 {
 // is built in: its blocks, and the scratch of a rebuild, come from the scope
 // and are freed to it. A rehash of a table whose block came from elsewhere
 // takes the new block from that block's allocator, so a map made outside a
-// scope, or in an outer one, keeps its allocator when it grows inside.
+// scope, or in an outer one, keeps its allocator when it grows inside. Each
+// map grown in a scope is moved into it first: handing one that outlives
+// the scope to a callee that may grow it is SC368E
+// (sema/check/alloc_scope_pointer_arg.k).
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d

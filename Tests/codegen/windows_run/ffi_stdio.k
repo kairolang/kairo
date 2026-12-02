@@ -1,9 +1,9 @@
-// A C header imported with `ffi ""` links against the Windows C runtime
+// A C header imported with `ffi "c"` links against the Windows C runtime
 // and its functions run.
 
-ffi "" import "stdio.h"
-ffi "" import "stdlib.h"
-ffi "" import "string.h"
+ffi "c" import "stdio.h"
+ffi "c" import "stdlib.h"
+ffi "c" import "string.h"
 
 fn main() -> i32 {
     var a = abs(-42)

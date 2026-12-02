@@ -126,6 +126,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -3142,11 +3143,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self._type_binder(unsafe (n->bindings.get(0) as *Statements::Binding), unwrap!(vd), canon_unqual(elem))
             }
         } else {
+            var stored = self._stored_generator_readonly(n)
             self._bind_list(
                 &n->bindings,
                 elem,
                 unwrap!(n->iterable),
-                self._cxx_yields_const(n)
+                stored
+                    || self._cxx_yields_const(n)
                     || self._const_owner_iter(n, it)
                     || self._user_yields_readonly(n)
                     || self._const_slice_iter(it),
@@ -3528,7 +3531,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var have = self._binder_spelling(cst, ptr, uns, nm)
-        var want = self._binder_spelling(want_cst, want_ptr, want_uns, nm)
         var recv = if (by_const) => ("const self") else => "self"
         var ys   = self.dyn()->tu.str(elem)
         // One binder of a tuple list is named on its own: `(a, *c)`.
@@ -3564,12 +3566,32 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             f->range.start,
             f"'op in ({recv})' is declared here",
         )->child_first(f->range)
-        // The binder's range covers its own `var` / `const` only when it
-        // wrote one; a leading keyword of the whole header is outside it.
-        // So a change of const is an edit inside the range: the binder's
-        // own keyword rewritten, or `const ` added to an element of a list
-        // (valid under any header keyword) or to a lone binder written
-        // right after `for ` (no header keyword to clash with).
+        self._binder_fix(&d, n, b, want_cst, want_ptr, want_uns)
+        d.emit()
+        if b->decl != &null {
+            unwrap!(b->decl)->poison()
+        }
+    }
+
+    /// The edit that respells binder `b` of loop `n` as the one wanted.
+    /// The binder's range covers its own `var` / `const` only when it
+    /// wrote one; a leading keyword of the whole header is outside it.
+    /// So a change of const is an edit inside the range: the binder's
+    /// own keyword rewritten, or `const ` added to an element of a list
+    /// (valid under any header keyword) or to a lone binder written
+    /// right after `for ` (no header keyword to clash with).
+    priv fn _binder_fix(self,
+                        d:        *DiagBuilder,
+                        n:        *Statements::RangedForStmt,
+                        b:        *Statements::Binding,
+                        want_cst: bool,
+                        want_ptr: bool,
+                        want_uns: bool) {
+        var cst = b->is_const
+        var nm = if (b->name != &null) => (self.dyn()->sc->ctx->get_spelling(
+                     unwrap!(b->name)->name,
+                 ))
+                 else => "_"
         var bare = n->bindings.size() > 1 || self._bare_for_header(n, b)
         if want_cst == cst || b->is_explicit || (want_cst && !cst && bare) {
             var kw = ""
@@ -3577,16 +3599,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 kw = if (want_cst) => ("const ") else => "var "
             }
 
-            d.fix(
+            var want = self._binder_spelling(want_cst, want_ptr, want_uns, nm)
+            d->fix(
                 b->range,
                 kw + self._binder_spelling(false, want_ptr, want_uns, nm),
                 f"write 'for {want}'",
             )
-        }
-
-        d.emit()
-        if b->decl != &null {
-            unwrap!(b->decl)->poison()
         }
     }
 
@@ -3770,6 +3788,81 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return scan.any_readonly(f->body_block)
     }
 
+    /// A generator value the loop cannot see into (a local, a field, a
+    /// call of a function that returns a `Yield<T>`): no `yield` is in
+    /// view, so nothing says each step hands over a place and not a
+    /// temporary. A pointer binder there points to const, and one that does
+    /// not say so is an error with the `const` to add. A direct call of a
+    /// generator is read off its yields instead (_user_yields_readonly).
+    priv fn _stored_generator_readonly(self, n: *Statements::RangedForStmt) -> bool {
+        if n->iter_kind != Statements::IterKind::User
+            || n->iter_op != &null
+            || n->iterable == &null
+            || unwrap!(n->iterable)->is_poisoned()
+            || self._generator_called(unwrap!(n->iterable), true) != &null {
+            return false
+        }
+
+        for var i: usize = 0; i < n->bindings.size(); ++i {
+            var unsafe *b = n->bindings.get(i)
+            if b != &null
+                && !b->is_discard
+                && !b->is_const
+                && b->shorthand.has(Statements::BindingShorthand::Pointer) {
+                self._stored_generator_binder(
+                    n,
+                    unsafe (b as *Statements::Binding),
+                )
+            }
+        }
+
+        return true
+    }
+
+    /// The error for one mutable pointer binder over a stored generator
+    /// (_stored_generator_readonly), at the binder, with a note at the
+    /// variable that holds the generator when the loop names one.
+    priv fn _stored_generator_binder(self, n: *Statements::RangedForStmt, b: *Statements::Binding) {
+        var uns = b->shorthand.has(Statements::BindingShorthand::Unsafe)
+        var nm = if (b->name != &null) => (self.dyn()->sc->ctx->get_spelling(
+                     unwrap!(b->name)->name,
+                 ))
+                 else => "_"
+        var have = self._binder_spelling(false, true, uns, nm)
+        var want = self._binder_spelling(true, true, uns, nm)
+        var src  = self.dyn()->sc->ctx->get_spelling(unwrap!(n->iterable)->range)
+        var d = self.dyn()->sc->diag->report(
+            DiagID::SC001E,
+            b->range.start,
+            f"'for {have}' over the generator value '{src}' points to const: the loop cannot see what it yields, so a write through '{nm}' could be lost; write 'for {want}'",
+        )
+
+        d.first(b->range)
+        // typed locals: a narrowed read in this generic body reaches the
+        // backend as the nullable wrapper, and a C++ template deduces it
+        var held: *VariableDecl? = &null
+        var u_or: *Expr?         = self.dyn()->tu.strip_parens(n->iterable)
+        if u_or != &null {
+            var u: *Expr = unwrap!(u_or)
+            if isa<NamedIdentExpr>(u) {
+                held = dyn_cast_if_present<VariableDecl>(
+                    cast<NamedIdentExpr>(u)->resolved_decl,
+                )
+            }
+        }
+
+        if held != &null {
+            var hv: *VariableDecl = unwrap!(held)
+            d.note(
+                hv->range.start,
+                f"'{src}' holds the generator; iterate a call of it in the loop header to write through what it yields",
+            )->child_first(hv->range)
+        }
+
+        self._binder_fix(&d, n, b, true, true, uns)
+        d.emit()
+    }
+
     /// The function a user `for` iterates through: its `op in`, else the
     /// generator its iterable is a direct call of (_generator_called).
     priv fn _loop_generator(self, n: *Statements::RangedForStmt, written: bool) -> *FunctionDecl? {
@@ -3894,7 +3987,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The generator a `Yield<T>` iterable is a direct call of
     /// (`for *x in b.squares()`), or null. `written`: read off the declared
-    /// `-> yield T`, for one whose body (which sets is_generator) is not
+    /// `-> yield T` (an instance's pattern's: the instance may not carry the
+    /// written form), for one whose body (which sets is_generator) is not
     /// typed yet.
     priv fn _generator_called(self, e: *Expr, written: bool = false) -> *FunctionDecl? {
         var unsafe *d = callee_decl(
@@ -3906,10 +4000,21 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var g = if (written) => (self.dyn()->tu.is_generator_return(
-                    f->return_type,
-                ))
-                else => f->is_generator
+        var pf: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
+            self.dyn()->tu.pattern_of(unsafe (f as *Decl)),
+        )
+
+        var g = f->is_generator
+        if written {
+            g = false
+            if pf != &null {
+                // typed local: a narrowed read in this generic body reaches
+                // the backend as the nullable wrapper
+                var p: *FunctionDecl = unwrap!(pf)
+                g = self.dyn()->tu.is_generator_return(p->return_type)
+            }
+        }
+
         return if (g) => (f) else => &null
     }
 

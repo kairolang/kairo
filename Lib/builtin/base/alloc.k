@@ -569,10 +569,9 @@ pub inline fn try_resize_raw_in_place(ptr:      unsafe *u8,
 }
 
 // --- scoped allocation: the guard -------------------------------------------
-// Here, not beside the scope stack in alloc_raw.k: a generic class bounded
-// by an interface must not reach a header that every program includes
-// (alloc_raw.hh comes in with string.hh), because header emission does not
-// declare the witness its member bodies call through (ticket candidate).
+// The builtin root re-exports the guard, as it does the other __builtin_
+// intrinsics, so a hand-written one needs no import. Only the guard: the
+// class form's three classes are named by the compiler alone.
 
 /// Opens a scoped allocator for the rest of the enclosing block: every allocation through the
 /// non-`_in` family (`create`, `alloc_raw`, containers), in this function and everything it calls

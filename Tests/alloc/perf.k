@@ -100,9 +100,10 @@ fn main() -> i32 {
 // EH-NEXT: popq %rcx
 // EH-NEXT: retq
 // EH-LABEL: 9k_destroyEP{{.*}}>:
+// EH-NEXT: testq %rdi, %rdi
+// EH-NEXT: je
 // EH-NEXT: cmpq $0x0, %fs:-{{0x[0-9a-f]+}}
-// EH-NEXT: jne
-// EH-NEXT: jmp {{.*}}<mi_free_small_nonnull>
+// EH-NEXT: je {{.*}}<mi_free_small_nonnull>
 // EH-NOT: {{pushq|popq}}
 // EH-LABEL: 11k_create_inEv>:
 // EH-NEXT: pushq %rax
@@ -115,7 +116,9 @@ fn main() -> i32 {
 // EH-NEXT: popq %rcx
 // EH-NEXT: retq
 // EH-LABEL: 12k_destroy_inEP{{.*}}>:
-// EH-NEXT: jmp {{.*}}<mi_free_small_nonnull>
+// EH-NEXT: testq %rdi, %rdi
+// EH-NEXT: jne {{.*}}<mi_free_small_nonnull>
+// EH-NEXT: retq
 // EH-LABEL: 13k_create_bumpEv>:
 // EH-NOT: call
 // EH: retq

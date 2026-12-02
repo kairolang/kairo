@@ -43,7 +43,6 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Statements::{
     FFILang,
-    ffi_import_lang_accepted,
     ffi_lang_of_literal,
     unsupported_ffi_lang_message,
 }
@@ -68,6 +67,7 @@ import Native::TimeReport::KTimeRecord
 import Parser::Shared::ImportGrammar::ImportSpec
 import Parser::Shared::StringOperand::{
     StringOperand,
+    finish_unsupported_ffi_lang,
     prefixed_range,
     refused_prefix,
     refused_prefix_fixable,
@@ -1545,11 +1545,20 @@ pub class PPWalker {
             // is checked here, against the parser's table. Reported, then
             // imported as C++ like the prefixes below: the header still
             // resolves, so the names it declares do not cascade.
-            if !self._quiet && !ffi_import_lang_accepted(self._ffi_lang_text(lang_tok)) {
-                self._err(
-                    lang_tok.range,
+            var lang_text = self._ffi_lang_text(lang_tok)
+            var lang      = ffi_lang_of_literal(lang_text)
+            if !self._quiet && lang != FFILang::C && lang != FFILang::Cpp {
+                var b = self._diag->report(
+                    DiagCode(DiagID::S064E),
+                    lang_tok.range.start,
                     unsupported_ffi_lang_message(),
-                    DiagID::S064E,
+                )
+
+                finish_unsupported_ffi_lang(
+                    &b,
+                    lang_tok.range,
+                    lang_tok.range,
+                    lang_text,
                 )
             }
 

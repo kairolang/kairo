@@ -1,5 +1,5 @@
 import std::io::println
-ffi "c++" import "<mutex>";
+ffi "c++" import "<functional>";
 
 pub enum <T> Frame {
     Burst { base: T, count: i32 },
@@ -9,7 +9,7 @@ pub enum <T> Frame {
 
 pub class Batch {
     pub var frames: [Frame<i32>; 3] = [.Idle, .Idle, .Idle]
-    pub var guard: cxx::std::lock_guard<cxx::std::mutex>
+    pub var guard: cxx::std::reference_wrapper<i32>
     pub var tag: i32? = null
 
     pub fn Batch(self, a: i32, b: i32) {
@@ -43,11 +43,16 @@ pub fn sum_burst(f: Frame<i32>) -> i32 = match f {
 // explanation sits below the code on purpose: the collision depends on the
 // bytes above it, so it must not move.
 //
-// `guard` has an imported type with no default constructor, which Kairo
-// reads from clang: a constructor that never builds it is Kairo's SC173E,
-// at the constructor's name, with its note on the field.
+// `guard` has an imported type whose only constructors are a template and
+// a copy: whether one builds it from nothing is clang's call, so the error
+// is clang's (a constructor template stays clang's in why_no_default).
+// The error itself is at the constructor's out-of-line definition. Its
+// in-class declaration and its qualifier (`Batch::Batch`) both spell the
+// name exactly, and only one exact token gets the name's byte, so the
+// definition's walked on to 38:72, a comment. Both sit on the
+// declaration's first byte, and the error lands on the name.
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s -c -o %t.o 2>&1 || true; } | %FileCheck %s
-// CHECK: member_note_location.k:15:12: error [SC173E]: constructor of 'Batch' does not initialize field 'guard', and 'lock_guard' has no default constructor
-// CHECK: member_note_location.k:12:9: note [{{[A-Z0-9]+}}]: 'guard' is declared here without an initializer
+// CHECK: member_note_location.k:15:12: error [CL001E]: constructor for '{{.*}}Batch' must explicitly initialize the member 'guard'
+// CHECK: member_note_location.k:12:13: note [{{[A-Z0-9]+}}]: member is declared here

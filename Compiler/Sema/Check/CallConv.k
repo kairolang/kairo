@@ -132,7 +132,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             return true
         }
 
-        self._dispatch_in_extension(n)
+        self._dispatch_without_slot(n)
         self._ctor_in_extension(n)
         if n->call_conv == 0 {
             return true
@@ -401,29 +401,60 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         b.emit()
     }
 
-    /// `virtual` / `override` on a method an extension declares: an
-    /// extension member is never virtual and overrides nothing
-    /// (extends.mdx), so the keyword would have no effect.
-    priv fn _dispatch_in_extension(self, n: *FunctionDecl) {
+    /// `virtual` / `override` where no vtable slot exists: on a method an
+    /// extension declares (never virtual, overrides nothing: extends.mdx),
+    /// or on a function no record owns. Left alone the keyword would have
+    /// no effect. `static` on a free function is not checked here.
+    priv fn _dispatch_without_slot(self, n: *FunctionDecl) {
         if n->abi != AbiKind::Virtual && n->abi != AbiKind::Override {
             return
         }
 
-        var *ext? = decl_extension_of(n)
-        if ext == &null || decl_is_imported(n) {
+        if decl_is_imported(n) {
             return
         }
 
+        var *ext? = decl_extension_of(n)
+        if ext != &null {
+            self._report_dispatch_without_slot(
+                n,
+                "a method declared in an extension",
+                self._tu.extended_record(ext),
+            )
+
+            return
+        }
+
+        // a type scope's member is some other check's (an enum or struct
+        // method included), and so is `fn C::f(self)` written at file
+        // scope; only a function no type declares is free
+        if n->is_method() || n->is_out_of_line() {
+            return
+        }
+
+        var *dc? = (unsafe (n as *Decl))->semantic_dc
+        if dc == &null || !dc->is_type_scope() {
+            self._report_dispatch_without_slot(
+                n,
+                "a function that is not a method",
+                &null,
+            )
+        }
+    }
+
+    /// The error for `_dispatch_without_slot`. `what` names the kind of
+    /// function in the message; `td` is the record an extension extends,
+    /// null for a function no record owns.
+    priv fn _report_dispatch_without_slot(self, n: *FunctionDecl, const what: string, td: *Decl?) {
         var kw = if (n->abi == AbiKind::Virtual) => ("virtual") else => "override"
         var nm = self._tu.decl_name(unsafe (n as *Decl))
         var b = self.sc->diag->report(
             DiagID::SC001E,
             n->range.start,
-            f"'{nm}' cannot be '{kw}': a method declared in an extension is never virtual and overrides nothing",
+            f"'{nm}' cannot be '{kw}': {what} is never virtual and overrides nothing",
         )
 
         b.first(n->range)
-        var *td? = self._tu.extended_record(ext)
 
         // only a class body takes a virtual method; a struct or enum has no
         // methods in its body (extends.mdx)
@@ -442,6 +473,14 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             }
 
             b.child_first(td->range)
+        }
+
+        // removal fix-it on its own trailing note, so the error's first note
+        // stays right under it
+        if n->abi_at.is_valid() {
+            b.note(n->abi_at.start, f"'{kw}' has no effect here")
+            b.child_first(n->abi_at)
+            b.child_fix(n->abi_at, "", f"remove '{kw}'")
         }
 
         b.emit()

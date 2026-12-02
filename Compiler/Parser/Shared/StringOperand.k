@@ -22,6 +22,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import Diagnostic::DiagBuilder::DiagBuilder
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 
@@ -78,6 +79,23 @@ pub fn refused_suffix_message(what: StringOperand, const construct: string) -> s
     }
 
     return "an ffi header path takes no suffix; remove it"
+}
+
+/// finishes the unsupported-language S064E of an ffi declaration (parser)
+/// or import (preprocessor), made by the host's sink: labelled at `at`,
+/// then emitted. `spelling` is the language token's text, quotes kept; an
+/// empty one (`ffi ""`) names no language and gets the fix-it writing
+/// "c" in its place at `lang`.
+pub fn finish_unsupported_ffi_lang(b:              *DiagBuilder,
+                                   at:             SourceRange,
+                                   lang:           SourceRange,
+                                   const spelling: string) {
+    b->first(at)
+    if spelling == "\"\"" {
+        b->fix(lang, "\"c\"", "write \"c\"")
+    }
+
+    b->emit()
 }
 
 /// True when removing `prefix`, a refused string's whole prefix, is the

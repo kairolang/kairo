@@ -5,7 +5,7 @@
 // --incr-replay does between steps. The held bytes keep the old text.
 
 ffi "c++" import "Native/Win32.hh"
-ffi "" import "stdio.h"
+ffi "c" import "stdio.h"
 
 fn main() -> i32 {
     var unsafe *f = fopen("src.k", "wb")

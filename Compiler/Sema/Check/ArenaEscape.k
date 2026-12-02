@@ -39,15 +39,18 @@
 ///         back before it closes;
 ///       inside an allocator scope (not an object's arena), a change to an
 ///         owning value that outlives the innermost one: a local declared
-///         before its guard, a parameter or `self` of the function, or a
+///         before its guard, a parameter or `self` of the function, what a
+///         pointer parameter points at (made before the call), or a
 ///         static, reached whole or through `.` steps, indexing, or a
 ///         pointer local's initializer. A change is a call of a method
 ///         that is not `const`, an element store or compound assignment
 ///         through an operator that is not `const`, or the value given to
-///         an `@inout` parameter. An empty container takes its first block
-///         from the scope in effect, and would point into freed memory
-///         after the scope. `v = w` needs no rule of its own: the store
-///         rule above reports an owning value stored to an outer local.
+///         an `@inout` parameter or, by pointer, to a parameter that
+///         points at a value that is not `const`. An empty container takes
+///         its first block from the scope in effect, and would point into
+///         freed memory after the scope. `v = w` needs no rule of its own:
+///         the store rule above reports an owning value stored to an outer
+///         local.
 ///
 ///     A pointer local stands for what its initializer points at
 ///     (`var p = &l.items`, `var p = out`); one assigned after it is
@@ -62,10 +65,10 @@
 ///     An arena record itself does not count: its blocks live in its own
 ///     arena, which moves with it. A type that depends on a generic
 ///     parameter is not judged. Intraprocedural, by the shapes above only:
-///     a value passed into a call or carried out by a panic raised in a
-///     callee is not followed, nor a container reached through a pointer
-///     parameter. A closure's body is walked only while an allocator scope
-///     is open, and only for changes to outer values. Pointers from a scope
+///     a value carried out by a panic raised in a callee is not followed,
+///     nor a container reached through a pointer local declared before the
+///     scope. A closure's body is walked only while an allocator scope is
+///     open, and only for changes to outer values. Pointers from a scope
 ///     are ScopeEscapeCheck's (SC225W).
 ///
 ///   Phase: CHECK (after MoveCheck: reads SemaContext::move_sites and the
@@ -89,7 +92,10 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    canon_has_const,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
@@ -143,6 +149,7 @@ import Sema::Check::ScopePlace::{
     PlaceRules,
     holds_pointer,
     place_home,
+    pointee_home,
     pointer_target,
     store_phrase,
 }
@@ -507,10 +514,14 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return true
     }
 
-    /// An outer value handed to an `@inout` parameter in a scope: the
-    /// callee may grow it there.
+    /// An outer value handed in a scope to a parameter the callee may grow
+    /// it through: an `@inout` parameter, or a pointer to a value that is
+    /// not `const`. The argument is the value (`v`, `&v`) or a pointer to it
+    /// (a pointer parameter, or a pointer local of the scope, which stands
+    /// for what its initializer points at).
     priv fn _inout_args(self, n: *CallExpr, f: *FunctionDecl) {
-        if self._alloc_scope_at() == self._scopes.size() {
+        var si = self._alloc_scope_at()
+        if si == self._scopes.size() {
             return
         }
 
@@ -518,7 +529,12 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         for var i: usize = 0; i < f->params.size() && i < n->arg_map.size(); ++i {
             var *p = f->params[i]
             var ai = n->arg_map[i]
-            if !p->is_inout() || ai < 0 || (ai as usize) >= n->args.size() {
+            if ai < 0 || (ai as usize) >= n->args.size() {
+                continue
+            }
+
+            var *pointee? = self._grown_through(p)
+            if !p->is_inout() && pointee == &null {
                 continue
             }
 
@@ -527,25 +543,57 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                 continue
             }
 
+            var pname = self._tu.decl_name(p)
+            var how   = f"the '@inout' parameter '{pname}' of '{fname}' is given"
+            if !p->is_inout() {
+                how = f"the parameter '{pname}' of '{fname}', a pointer to a value that is not 'const', is given a pointer to"
+            }
+
             var *place? = arg
             if isa<UnaryOperatorExpr>(arg)
                 && cast<UnaryOperatorExpr>(arg)->op_token.kind == TokenKind::OpAmp
                 && cast<UnaryOperatorExpr>(arg)->fix == UnaryOperatorExpr::Fix::Prefix {
                 place = cast<UnaryOperatorExpr>(arg)->operand
+            } else if !p->is_inout() {
+                self._outer_changed(
+                    si,
+                    pointee,
+                    pointee_home(
+                        &self._tu,
+                        arg,
+                        self._outer_decls(si),
+                        PlaceRules { pointer_locals: true },
+                    ),
+                    isa<NamedIdentExpr>(arg),
+                    arg->range,
+                    how,
+                )
+
+                continue
             }
 
             if place == &null {
                 continue
             }
 
-            var pname = self._tu.decl_name(p)
-            self._check_outer(
-                place->type_,
-                place,
-                arg->range,
-                f"the '@inout' parameter '{pname}' of '{fname}' is given",
-            )
+            self._check_outer(place->type_, place, arg->range, how)
         }
+    }
+
+    /// The type a call may grow through parameter `p` when `p` is a pointer
+    /// to a value that is not `const`; null otherwise.
+    priv fn _grown_through(self, p: *ParamDecl) -> *Type? {
+        var *t? = p->type_
+        if t == &null || unwrap!(t)->canonical == &null {
+            return &null
+        }
+
+        var *pt? = self._tu.pointee(unwrap!(t)->canonical)
+        if pt == &null || canon_has_const(pt) {
+            return &null
+        }
+
+        return pt
     }
 
     /// A move out of such a field, or of a part of it, takes its blocks out
@@ -595,26 +643,27 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// stands for its initializer's place, and `self_inside` makes `self`
     /// the object whose arena is open.
     priv fn _home(self, e: *Expr?, si: usize, self_inside: bool) -> PlaceRoot {
+        return place_home(
+            &self._tu,
+            e,
+            self._outer_decls(si),
+            PlaceRules { self_inside: self_inside, pointer_locals: true },
+        )
+    }
+
+    /// The locals declared before open scope `si`'s guard.
+    priv fn _outer_decls(self, si: usize) -> [*Decl?] {
         var outer: [*Decl?] = []
         for var i: usize = 0; i < self._scopes[si].at && i < self._locals.size(); ++i {
             outer.push(self._locals[i].decl)
         }
 
-        return place_home(
-            &self._tu,
-            e,
-            outer,
-            PlaceRules { self_inside: self_inside, pointer_locals: true },
-        )
+        return outer
     }
 
     /// A value whose blocks `how` may grow, reached through `place`,
     /// inside an allocator scope: SC368E when the value owns memory and its
-    /// root outlives the innermost scope (a local declared before the
-    /// scope opened, a parameter or `self` of the function, a static). A
-    /// block allocated there comes from the scope, so an empty container
-    /// would hold the scope's memory past its end. A root reached through
-    /// a pointer it holds (a pointer parameter) is not followed. True when
+    /// root outlives the innermost scope (_outer_changed). True when
     /// reported.
     priv fn _check_outer(self,
                          recv_t:    *Type?,
@@ -622,7 +671,38 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                          at:        SourceRange,
                          const how: string) -> bool {
         var si = self._alloc_scope_at()
-        if si == self._scopes.size() || !self._owns(recv_t) {
+        if si == self._scopes.size() {
+            return false
+        }
+
+        return self._outer_changed(
+            si,
+            recv_t,
+            self._home(place, si, false),
+            self._is_whole(place),
+            at,
+            how,
+        )
+    }
+
+    /// A value of type `recv_t` rooted at `r`, which `how` may grow inside
+    /// open allocator scope `si`: SC368E when the value owns memory and
+    /// outlives the scope: a local declared before the scope opened, a
+    /// parameter or `self` of the function, a static, or what a pointer
+    /// parameter points at, which was made before the call. A block
+    /// allocated there comes from the scope, so an empty container would
+    /// hold the scope's memory past its end. Any other root reached through
+    /// a pointer it holds (a pointer local) is not followed. `whole`: the
+    /// value is the root, or the pointer parameter's pointee, itself. True
+    /// when reported.
+    priv fn _outer_changed(self,
+                           si:        usize,
+                           recv_t:    *Type?,
+                           const r:   PlaceRoot,
+                           whole:     bool,
+                           at:        SourceRange,
+                           const how: string) -> bool {
+        if !self._owns(recv_t) {
             return false
         }
 
@@ -633,13 +713,15 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return false
         }
 
-        var r = self._home(place, si, false)
         if r.home == PlaceHome::Unknown || r.home == PlaceHome::Inner || r.decl == &null {
             return false
         }
 
-        var *root = unwrap!(r.decl)
-        if (r.via_pointer && holds_pointer(&self._tu, root))
+        var *root    = unwrap!(r.decl)
+        var *p?      = dyn_cast_if_present<ParamDecl>(root)
+        var through  = r.via_pointer && holds_pointer(&self._tu, root)
+        var by_param = through && p != &null && !p->is_self
+        if (through && !by_param)
             || self._copied_in_closure(root)
             || self._is_arena_record(
                 self._tu.record_decl(self._value_type(root)),
@@ -647,7 +729,6 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return false
         }
 
-        var *p? = dyn_cast_if_present<ParamDecl>(root)
         if p != &null && !self._own_param(p) {
             return false
         }
@@ -659,8 +740,14 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             noun = "the parameter " + noun
         }
 
+        var declared = f"{noun} is declared here, outside the allocator scope"
+        if by_param {
+            declared = f"{noun} is declared here; the value it points at was made before the allocator scope opened"
+            noun = "the value " + noun + " points at"
+        }
+
         var on = noun.copy()
-        if !self._is_whole(place) {
+        if !whole {
             on = "a part of " + noun
         }
 
@@ -673,11 +760,9 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         b.first(at)
         if root->range.is_valid() {
-            b.note(
-                DiagCode(DiagID::SC368N),
-                root->range.start,
-                f"{noun} is declared here, outside the allocator scope",
-            )->child_first(root->range)
+            b.note(DiagCode(DiagID::SC368N), root->range.start, declared.copy())->child_first(
+                root->range,
+            )
         }
 
         self._note_guard(&b, self._scopes[si].guard)
@@ -748,16 +833,26 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         return t->canonical
     }
 
-    /// `place` names its root whole: `v`, or `v.m` where `m` is the method
-    /// called.
+    /// `place` names its root whole: `v`, `*v` (the whole pointee of a
+    /// pointer parameter), or `v.m` where `m` is the method called.
     priv fn _is_whole(self, place: *Expr?) -> bool {
         var *e? = self._tu.strip_parens(place)
         if e == &null {
             return false
         }
 
-        if isa<NamedIdentExpr>(e) {
+        if isa<UnaryOperatorExpr>(e)
+            && cast<UnaryOperatorExpr>(e)->op_token.kind == TokenKind::OpStar
+            && cast<UnaryOperatorExpr>(e)->fix == UnaryOperatorExpr::Fix::Prefix {
+            e = self._tu.strip_parens(cast<UnaryOperatorExpr>(e)->operand)
+        }
+
+        if e != &null && isa<NamedIdentExpr>(e) {
             return true
+        }
+
+        if e == &null || !isa<ChainExpr>(e) {
+            return false
         }
 
         if !isa<ChainExpr>(e) {

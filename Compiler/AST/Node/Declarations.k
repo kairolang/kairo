@@ -859,6 +859,10 @@ pub class FunctionDecl
     /// nothing downstream sees the old spelling; ClassAllocatorCheck reports
     /// it (S090E, fix-it to `finally`) outside the builtin / std library.
     pub var old_dtor_at: SourceRange = SourceRange::invalid()
+    /// The written leading `static` / `virtual` / `override`, invalid when
+    /// there is none or `abi` came from elsewhere (an import, `= virtual`).
+    /// CallConvCheck's fix-it removes it where the keyword cannot stand.
+    pub var abi_at: SourceRange = SourceRange::invalid()
     /// Function attributes (attributes.mdx, "Function hints"). Writer: the
     /// parser (apply_annotations_to_decl), where every decl's annotations
     /// land; codegen reads the fields so it never re-resolves attribute
@@ -971,6 +975,7 @@ pub class FunctionDecl
         node->dynamic_layout          = DynamicLayout::None as u8
         node->class_alloc_op          = 0
         node->old_dtor_at             = SourceRange::invalid()
+        node->abi_at                  = SourceRange::invalid()
         node->hot_path                = false
         node->no_inline               = false
         node->cold_path               = false
@@ -1021,6 +1026,7 @@ pub class FunctionDecl
         node->dynamic_layout          = DynamicLayout::None as u8
         node->class_alloc_op          = 0
         node->old_dtor_at             = SourceRange::invalid()
+        node->abi_at                  = SourceRange::invalid()
         node->hot_path                = false
         node->no_inline               = false
         node->cold_path               = false

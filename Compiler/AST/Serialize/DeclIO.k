@@ -462,6 +462,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     ar->expr<Expr>(&n->where_clause)
     ar->num8(&n->class_alloc_op)
     ar->range(&n->old_dtor_at)
+    ar->range(&n->abi_at)
     ar->num8(&n->call_conv)
     ar->range(&n->purity_at)
 

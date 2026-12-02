@@ -2,13 +2,7 @@
 // `f` is non-null and its result is the nullable (nullables.mdx, Safe
 // access: "a call's result is the nullable").
 //
-// XFAIL: *
-// `?.` to a function-pointer field, then called, fails:
-// MemberTyping types the
-// callee chain `F?`, CallTyping's _call_through gets a nullable fn pointer
-// and CallExpr::safe_result is never set, so CoalesceLowering does not
-// expand the call. When it XPASSes, delete the XFAIL -- the run below is
-// already the real assertion.
+// It runs, and the shorthand `var r?` for the nullable result draws no warning.
 
 fn twice(n: i32) -> i32 { return n * 2 }
 
@@ -20,8 +14,8 @@ class F {
 fn main() -> i32 {
     var f: F? = F(twice)
     var g: F? = null
-    var r = f?.cb(4)
-    var s = g?.cb(4)
+    var r? = f?.cb(4)
+    var s? = g?.cb(4)
     return (r ?? 0) + (s ?? 100)                // 8 + 100
 }
 

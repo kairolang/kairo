@@ -475,10 +475,10 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            // Moving an element out writes its container: an argument a
-            // candidate takes `@move` is the place form of a split subscript
-            // on a mutable container (as `&x[i]` is), else the read form.
-            if cands != &null && self._some_moves_at(cands, i) {
+            // Moving an element out writes its container: the argument of a
+            // hand-off is the place form of a split subscript on a mutable
+            // container (as `&x[i]` is), else the read form.
+            if cands != &null && i == 0 && self._hands_off(cands) {
                 self.dyn()->mark_subscript_use(e, SUB_SOFT)
             }
 
@@ -494,40 +494,44 @@ pub class <T: type> CallTyping {
         return ok
     }
 
-    /// Some function in `cands` takes its `i`th explicit argument `@move`,
-    /// or is the C++ hand-off (decl_is_cxx_handoff), which moves its one
-    /// argument as a `@move` parameter does.
-    priv fn _some_moves_at(self, cands: unsafe *[*Decl], i: usize) -> bool {
+    /// Some function in `cands` hands its one argument off: `std::move`
+    /// (the builtin `move`) or the C++ hand-off (decl_is_cxx_handoff). Only
+    /// a hand-off takes an element out of its container; a plain `x[i]` to
+    /// any other `@move` parameter is read, as a by-value argument is, and
+    /// the move check refuses moving from that read.
+    priv fn _hands_off(self, cands: unsafe *[*Decl]) -> bool {
         for var k: usize = 0; k < cands->size(); ++k {
-            var *f? = dyn_cast<FunctionDecl>((*cands)[k])
-            if f == &null {
+            // typed locals: unwrap! of an untyped local in this generic body
+            // does not lower
+            var f_or: *FunctionDecl? = dyn_cast<FunctionDecl>((*cands)[k])
+            if f_or == &null {
                 continue
             }
 
-            if i == 0 && decl_is_cxx_handoff(f, self.dyn()->sc->ctx) {
+            var f: *FunctionDecl = unwrap!(f_or)
+            if decl_is_cxx_handoff(f, self.dyn()->sc->ctx) || self._is_builtin_move(f) {
                 return true
-            }
-
-            var seen: usize = 0
-            for var j: usize = 0; j < f->params.size(); ++j {
-                var *p = f->params[j]
-                if p == &null || p->is_self {
-                    continue
-                }
-
-                if seen == i {
-                    if p->mode == ParamMode::Move {
-                        return true
-                    }
-
-                    break
-                }
-
-                ++seen
             }
         }
 
         return false
+    }
+
+    /// `f` is the builtin library's `move` (`std::move` re-exports it).
+    priv fn _is_builtin_move(self, f: *FunctionDecl) -> bool {
+        var g = self.dyn()->sc->g
+        if f->params.size() != 1 || f->params[0] == &null {
+            return false
+        }
+
+        var *d? = self.dyn()->tu.pattern_of(unsafe (f as *Decl))
+        if d == &null {
+            d = unsafe (f as *Decl)
+        }
+
+        return f->params[0]->mode == ParamMode::Move
+            && g->is_builtin_fid(self.dyn()->tu.fid_of(d))
+            && self.dyn()->tu.decl_name(d) == "move"
     }
 
     /// The `&x` node, now known to be the marker: it reads as its operand.

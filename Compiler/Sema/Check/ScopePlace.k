@@ -169,6 +169,16 @@ pub fn place_home(tu:          *TypeUtil,
     return PlaceRoot {}
 }
 
+/// Where the value pointer expression `ptr` points at is rooted: as
+/// place_home for `*ptr`, so a pointer local of the scope stands for what
+/// its initializer points at when the rules say so.
+pub fn pointee_home(tu:          *TypeUtil,
+                    ptr:         *Expr?,
+                    const outer: [*Decl?],
+                    const rules: PlaceRules) -> PlaceRoot {
+    return base_home(tu, ptr, true, false, outer, rules)
+}
+
 /// The phrase for a store to a place with root `r`: "is stored to …" for
 /// the root itself, "is stored through …" for a part or a pointee; "" when
 /// the root dies with the scope or cannot be told. `param_where` and

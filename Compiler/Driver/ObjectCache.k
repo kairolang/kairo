@@ -174,11 +174,13 @@ pub class ObjectCache {
     priv var _fmt:       u8       = 0  ///< 0 ELF, 1 Mach-O, 2 COFF
     /// begin_run's view of the graph for tu_headers: every header file once
     /// (index = rank in path order) with its content hash (filled on first
-    /// use) and whether it is imported as C; header kfid -> index; Kairo
-    /// module fid -> index into _edges, its import edge targets.
+    /// use), whether it is imported as C and whether clang counts it a
+    /// system header in every set that lists it; header kfid -> index;
+    /// Kairo module fid -> index into _edges, its import edge targets.
     priv var _hdr_path: [string]
     priv var _hdr_hash: [string]
     priv var _hdr_c:    [u8]
+    priv var _hdr_sys:  [u8]
     priv var _hdr_of:   llvm::DenseMap<u64, u32>
     priv var _mod_of:   llvm::DenseMap<u64, u32>
     /// -g only: each header's place in the merged PCH's file order, and the
@@ -265,6 +267,7 @@ pub class ObjectCache {
         // must not follow which set or which graph listed a file first.
         var paths: [string]
         var kfids: [u32]
+        var sys:   [u8]
         var seen            = llvm::StringMap<u32>()
         for var hs: unsafe *HeaderSet in sets {
             for var i: usize = 0; i < hs->files.size(); ++i {
@@ -274,6 +277,9 @@ pub class ObjectCache {
 
                 paths.push(hs->files[i].path.copy())
                 kfids.push(hs->files[i].kfid)
+                sys.push(
+                    if (hs->files[i].is_system) => (1 as u8) else => 0 as u8,
+                )
             }
         }
 
@@ -297,8 +303,12 @@ pub class ObjectCache {
                 self._hdr_path.push(p)
                 self._hdr_hash.push("")
                 self._hdr_c.push(0 as u8)
+                self._hdr_sys.push(sys[ix[r]])
             } else {
                 h = at->second
+                if sys[ix[r]] == (0 as u8) {
+                    self._hdr_sys[h as usize] = (0 as u8)
+                }
             }
 
             self._hdr_of.try_emplace(kfids[ix[r]] as u64, h)
@@ -465,7 +475,10 @@ pub class ObjectCache {
             var name = if (self.with_locs) => (self._hdr_path[i].copy())
                        else => LinkFS::filename(self._hdr_path[i])
             h += name + " " + self._content_of(i)
-            if self._hdr_c[i] != (0 as u8) {
+            // A system header declares its own C linkage, so the extern "C"
+            // an `ffi "c"` import wraps it in changes nothing it emits; only
+            // a user header's line says how it was imported.
+            if self._hdr_c[i] != (0 as u8) && self._hdr_sys[i] == (0 as u8) {
                 h += " c"
             }
 

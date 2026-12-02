@@ -257,26 +257,13 @@ pub fn unsupported_ffi_lang_message() -> string {
 /// readers that see the token rather than the parsed literal (the
 /// preprocessor, FlagGates) classify the same word the parser does.
 pub fn ffi_lang_of_literal(const text: string) -> FFILang {
-    return ffi_lang_of(ffi_lang_word(text))
-}
-
-/// the word inside a language string token's spelling, quotes dropped
-pub fn ffi_lang_word(const text: string) -> string {
     if text.size() < 2
         || text.data()[0] != ('"' as u8)
         || text.data()[text.size() - 1] != ('"' as u8) {
-        return text.copy()
+        return ffi_lang_of(text)
     }
 
-    return text.subslice(1, text.size() - 2)
-}
-
-/// an ffi import takes a C or C++ header. The empty word (`ffi "" import`)
-/// is taken too and imports as C++, though an ffi declaration rejects it.
-pub fn ffi_import_lang_accepted(const text: string) -> bool {
-    var word = ffi_lang_word(text)
-    var lang = ffi_lang_of(word)
-    return lang == FFILang::C || lang == FFILang::Cpp || word.is_empty()
+    return ffi_lang_of(text.subslice(1, text.size() - 2))
 }
 
 ///

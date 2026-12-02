@@ -15,7 +15,8 @@
 ///       a pointer capture's      *x  (|*x|)      ->  (*x).__value()
 ///
 ///     A mark sits on a NamedIdentExpr (narrowed_from), on a dereference of
-///     a closure's pointer capture (UnaryOperatorExpr::narrowed_from), or
+///     a closure's pointer capture or of a finally guard's field
+///     (UnaryOperatorExpr::narrowed_from), or
 ///     on the chain step that ends the narrowed path
 ///     (ChainExpr::Step::narrowed_from); a step
 ///     in the middle of a chain splits it there, and the rest of the chain

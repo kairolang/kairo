@@ -7485,10 +7485,12 @@ group = "allocation"
       or a part of it, out;
     - inside an allocator scope, changing a value that owns memory and
       outlives the scope (a variable declared before the scope opened, a
-      parameter, `self`, a static): calling a method on it that is not
+      parameter, what a pointer parameter points at, `self`, a static):
+      calling a method on it that is not
       `const`, writing an element of it or applying a compound assignment
       through an operator that is not `const`, or passing it to an `@inout`
-      parameter. An empty container takes its first block from the scope in
+      parameter or, by pointer, to a parameter that points at a value that is
+      not `const`. An empty container takes its first block from the scope in
       effect, so the value would point into the scope's memory once the
       scope closes.
 
