@@ -22,7 +22,7 @@ fn main() -> i32 {
 //
 // The scope of each conditional block is defined in this file's C++ only,
 // with its body, and each use is a call of it:
-// RUN: %kairo %s --print-ir-no-deps > %t.ir
+// RUN: %kairo %s --print-ir-imports-only > %t.ir
 // RUN: python3 %S/split_ir.py %t.ir %t.d
 // RUN: %FileCheck %s --check-prefix=USER --input-file=%t.d/user.k.cc
 // USER: struct __kairo_ext_builtin__string__string__if__cxx__std__string {
