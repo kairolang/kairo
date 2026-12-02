@@ -228,7 +228,7 @@ pub class ImmBigInt {
         self.bits = 0
     }
 
-    fn ImmBigInt(self, initial_bits: usize) {
+    pub fn ImmBigInt(self, initial_bits: usize) {
         self.sign = 1
         self.bits = initial_bits
         var num_limbs = (initial_bits + 63) / 64
@@ -326,7 +326,7 @@ pub class ImmBigFloat {
     pub var sign:      i8
     pub var is_hex:    bool
 
-    fn ImmBigFloat(self) {
+    pub fn ImmBigFloat(self) {
         self.sign      = 1
         self.exponent  = 0
         self.precision = 64

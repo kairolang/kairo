@@ -85,7 +85,10 @@ pub class SourceManager {
     /// ### Parameters
     /// - `pool`: thread pool used for background indexing.
     /// - `vfile_mgr`: virtual file manager used for mapping files.
-    fn SourceManager(self, pool: *ThreadPool, vfile_mgr: *VirtualFileManager, diag: *DiagEngine) {
+    pub fn SourceManager(self,
+                         pool:      *ThreadPool,
+                         vfile_mgr: *VirtualFileManager,
+                         diag:      *DiagEngine) {
         self._diag      = diag
         self._pool      = pool
         self._files     = []

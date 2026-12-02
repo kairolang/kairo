@@ -163,16 +163,16 @@ pub class PreProcessor {
     priv var _late_define_value: string         ///< define_late's one value
     priv var _late_define_used:  bool   = false
 
-    fn PreProcessor(self,
-                    sm:         *SourceManager,
-                    tcm:        *TokenCacheManager,
-                    resolver:   *ImportResolver,
-                    pool:       *ThreadPool,
-                    diag:       *DiagEngine,
-                    gscope:     *GlobalDisambigTable,
-                    inv:        *CompilerInvocation,
-                    const opts: PreprocessorOptions = PreprocessorOptions(),
-                    headers:    *HeaderSetCache? = null) {
+    pub fn PreProcessor(self,
+                        sm:         *SourceManager,
+                        tcm:        *TokenCacheManager,
+                        resolver:   *ImportResolver,
+                        pool:       *ThreadPool,
+                        diag:       *DiagEngine,
+                        gscope:     *GlobalDisambigTable,
+                        inv:        *CompilerInvocation,
+                        const opts: PreprocessorOptions = PreprocessorOptions(),
+                        headers:    *HeaderSetCache? = null) {
         self._headers  = headers
         self._sym      = @create PreprocessorSymbolTable()
         self._macros   = @create MacroTable()

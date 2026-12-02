@@ -78,14 +78,14 @@ pub class HeaderIndex {
     /// header fid -> target, across every set indexed by this compiler.
     priv var _targets: llvm::DenseMap<u32, *HeaderTarget> ///< fid -> target; 0 is the invalid fid, never ~0. Iterated only to destroy.
 
-    fn HeaderIndex(self,
-                   sm:   *SourceManager,
-                   tcm:  *TokenCacheManager,
-                   diag: *DiagEngine,
-                   res:  *ImportResolver,
-                   inv:  *CompilerInvocation,
-                   g:    *GlobalDisambigTable,
-                   reg:  *ForeignRegistry) {
+    pub fn HeaderIndex(self,
+                       sm:   *SourceManager,
+                       tcm:  *TokenCacheManager,
+                       diag: *DiagEngine,
+                       res:  *ImportResolver,
+                       inv:  *CompilerInvocation,
+                       g:    *GlobalDisambigTable,
+                       reg:  *ForeignRegistry) {
         self._sm   = sm
         self._tcm  = tcm
         self._diag = diag

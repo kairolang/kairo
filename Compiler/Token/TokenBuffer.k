@@ -93,7 +93,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     }
 
 
-    fn TokenBuffer(self) = default
+    pub fn TokenBuffer(self) = default
 
     fn emit_errors(self) {
         for var i: usize = 0; i < self._total_length; ++i {

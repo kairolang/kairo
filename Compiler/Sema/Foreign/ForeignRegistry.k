@@ -57,7 +57,7 @@ pub class ForeignRegistry {
     priv var _orphans:   llvm::StringSet<llvm::MallocAllocator> ///< see forget() and adopt().
     pub var  adopted:    [*Decl]
 
-    fn ForeignRegistry(self) {
+    pub fn ForeignRegistry(self) {
         self._by_usr = llvm::StringMap<*Decl>(4096)
     }
 

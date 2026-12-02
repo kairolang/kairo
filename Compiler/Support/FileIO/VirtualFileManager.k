@@ -257,7 +257,7 @@ pub class VirtualFileManager {
     }
 
     /// default constructor.
-    fn VirtualFileManager(self, diag_engine: *DiagEngine) {
+    pub fn VirtualFileManager(self, diag_engine: *DiagEngine) {
         self._next_fid      = 0
         self._global_offset = 0
         self._diag          = diag_engine

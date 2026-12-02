@@ -123,5 +123,5 @@ fn <U> created_bare() -> i32 {
 // DIAG: {{.*}}:53:13: error [R051E]: 'Bare' needs 'U' to implement 'Loud'
 // DIAG: {{.*}}:58:13: error [R051E]: 'Pair' needs 'U' to implement 'Loud'
 // DIAG: {{.*}}:63:13: error [R051E]: 'Box' needs 'U' to implement 'Loud'
-// DIAG: {{.*}}:68:13: error [R051E]: 'Box' needs 'U' to implement 'Loud'
+// DIAG: {{.*}}:68:21: error [R051E]: 'Box' needs 'U' to implement 'Loud'
 // DIAG: {{.*}}:113:21: error [R051E]: 'Bare' needs 'U' to implement 'Loud'

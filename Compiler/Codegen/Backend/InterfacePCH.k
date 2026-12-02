@@ -147,7 +147,7 @@ pub class InterfacePCH {
     priv var _keep:  [*TokenSink]
     priv var _lines: [string]
 
-    fn InterfacePCH(self) {
+    pub fn InterfacePCH(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
     }
 

@@ -132,7 +132,7 @@ pub class Command {
     priv var _waive_keys: [string]
 
 
-    fn Command(self, argc: i32, argv: unsafe *(unsafe *c_char), diag: *DiagEngine) {
+    pub fn Command(self, argc: i32, argv: unsafe *(unsafe *c_char), diag: *DiagEngine) {
         self._diag = diag
         self._table.reserve(64) // typical CLI has ~20 flags, reserve a bit more
         self._args.reserve(argc as usize)

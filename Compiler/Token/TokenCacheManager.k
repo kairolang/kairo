@@ -119,7 +119,7 @@ pub class TokenCacheManager {
         )
     }
 
-    fn TokenCacheManager(self, sm: *SourceManager, pool: *ThreadPool, diag: *DiagEngine) {
+    pub fn TokenCacheManager(self, sm: *SourceManager, pool: *ThreadPool, diag: *DiagEngine) {
         self._sm   = sm
         self._pool = pool
         self._diag = diag

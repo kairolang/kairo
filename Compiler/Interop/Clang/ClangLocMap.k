@@ -144,7 +144,7 @@ pub class ClangLocMap {
 
     /// # Construction
 
-    fn ClangLocMap(self, ksm: *SourceManager) {
+    pub fn ClangLocMap(self, ksm: *SourceManager) {
         if ksm == &null {
             kairo::std::ice_fail(
                 "ClangLocMap: a valid Kairo SourceManager is required",

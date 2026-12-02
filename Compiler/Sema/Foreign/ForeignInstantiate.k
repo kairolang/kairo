@@ -235,10 +235,10 @@ pub class ForeignInstantiate {
     pub var n_filled: usize = 0
     pub var n_failed: usize = 0
 
-    fn ForeignInstantiate(self,
-                          hindex:    *HeaderIndex,
-                          reg:       *ForeignRegistry,
-                          instances: *InstantiationRegistry) {
+    pub fn ForeignInstantiate(self,
+                              hindex:    *HeaderIndex,
+                              reg:       *ForeignRegistry,
+                              instances: *InstantiationRegistry) {
         self._hindex    = hindex
         self._reg       = reg
         self._instances = instances

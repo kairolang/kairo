@@ -115,13 +115,13 @@ pub class ASTContext {
     priv var _cleanup_sema:  [Self::ArenaCleanup]
 
 
-    fn ASTContext(self,
-                  fid:      u32,
-                  sm:       *SourceManager,
-                  tcm:      *TokenCacheManager,
-                  diags:    *DiagEngine,
-                  resolver: *ImportResolver?,
-                  ci:       *CompilerInvocation) {
+    pub fn ASTContext(self,
+                      fid:      u32,
+                      sm:       *SourceManager,
+                      tcm:      *TokenCacheManager,
+                      diags:    *DiagEngine,
+                      resolver: *ImportResolver?,
+                      ci:       *CompilerInvocation) {
         self.fid      = fid
         self.sm       = sm
         self.tcm      = tcm

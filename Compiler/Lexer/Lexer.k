@@ -573,11 +573,11 @@ pub class Lexer {
     ///
     /// ### Returns
     /// initialized lexer
-    fn Lexer(self,
-             sm:      *SourceManager,
-             pool:    *ThreadPool?,
-             diag:    *DiagEngine,
-             imm_tbl: *ImmediateTable? = null) {
+    pub fn Lexer(self,
+                 sm:      *SourceManager,
+                 pool:    *ThreadPool?,
+                 diag:    *DiagEngine,
+                 imm_tbl: *ImmediateTable? = null) {
         self._sm      = sm
         self._pool    = pool
         self._diag    = diag

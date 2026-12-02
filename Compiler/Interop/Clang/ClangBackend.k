@@ -405,7 +405,7 @@ pub class ClangBackend {
 
     /// # Construction
 
-    fn ClangBackend(self, ksm: *SourceManager, const cfg: ClangBackendConfig) {
+    pub fn ClangBackend(self, ksm: *SourceManager, const cfg: ClangBackendConfig) {
         if ksm == &null {
             kairo::std::ice_fail(
                 "ClangBackend: a valid Kairo SourceManager is required",

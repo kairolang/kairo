@@ -307,7 +307,7 @@ pub class FrontendAction {
     /// (InputKind::discovered): its object never goes to -o.
     pub var discovered: bool = false
 
-    fn FrontendAction(
+    pub fn FrontendAction(
         self,
         const path:        Path,
         const module_base: ModulePath,

@@ -140,7 +140,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         self._sm = sm
     }
 
-    fn PrettyDiagConsumer(self) {
+    pub fn PrettyDiagConsumer(self) {
         self._diags.reserve(32)
         self._sm = null
     }

@@ -95,7 +95,7 @@ pub class BasicDiagConsumer derives DiagConsumer {
     }
 
     /// Constructs without a `SourceManager`. Source snippets will be omitted.
-    fn BasicDiagConsumer(self) {
+    pub fn BasicDiagConsumer(self) {
         self._diags.reserve(32)
         self._sm = null
     }

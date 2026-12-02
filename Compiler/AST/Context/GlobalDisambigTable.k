@@ -110,7 +110,7 @@ pub class GlobalDisambigTable {
     /// written in two TUs must be one record, as a lang item is one decl.
     priv var _tuples: TupleRecords
 
-    fn GlobalDisambigTable(self) {
+    pub fn GlobalDisambigTable(self) {
         self._by_fid.reserve(128)
         // one key for an instance's record type and its entry
         self._instances.types = &self._types

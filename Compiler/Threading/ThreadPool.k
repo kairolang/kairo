@@ -129,7 +129,7 @@ pub class ThreadPool {
         self._init((Self::Thread::hardware_concurrency()) as usize)
     }
 
-    fn ThreadPool(self, n: usize) {
+    pub fn ThreadPool(self, n: usize) {
         self._init(n)
     }
 

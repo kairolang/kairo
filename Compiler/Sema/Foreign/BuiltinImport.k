@@ -128,7 +128,7 @@ pub class BuiltinImport {
     priv var _mu:       kairo::std::SharedMutex
     priv var _ready:    bool                              = false
 
-    fn BuiltinImport(self) { }
+    pub fn BuiltinImport(self) { }
 
     static fn path() -> string {
         return "<kairo-clang-builtins>"

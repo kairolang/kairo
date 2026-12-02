@@ -369,7 +369,7 @@ pub class CompilerInstance {
     ///   - DiagEngine before parsing: CLI errors are reported into it.
     ///   - Pool before SM/TCM: they hold a pointer to it.
     ///   - SM before consumers are attached: they need it for source context.
-    fn CompilerInstance(self, argc: i32, argv: unsafe *(unsafe *c_char)) {
+    pub fn CompilerInstance(self, argc: i32, argv: unsafe *(unsafe *c_char)) {
         self._boot_diagnostics()
 
         // Kept for print_help() alone: it needs the flag table and argv[0] for
@@ -396,7 +396,7 @@ pub class CompilerInstance {
     /// FlagTranslator::from_driver). The same parser as the argv
     /// path, reporting into this instance's engine, so args_ok() and
     /// flush_errors() behave as they do for `kairo`.
-    fn CompilerInstance(self, words: [string]) {
+    pub fn CompilerInstance(self, words: [string]) {
         self._boot_diagnostics()
         self._cmd = @create Command(0, &null, self._diag)
         register_kairo_flags(self._cmd)
@@ -448,7 +448,7 @@ pub class CompilerInstance {
     ///
     /// **Note:** `print_help()` is a no-op here: there is no flag table and no
     /// argv[0] to name in the USAGE line.
-    fn CompilerInstance(self, inv: *CompilerInvocation) {
+    pub fn CompilerInstance(self, inv: *CompilerInvocation) {
         self._boot_diagnostics()
         self._cmd = &null
         self._adopt(inv)

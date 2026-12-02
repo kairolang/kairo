@@ -20,7 +20,10 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import Diagnostic::Engine::DiagEngine
-import Interop::Clang::ClangBackend::ClangBackend
+import Interop::Clang::ClangBackend::{
+    ClangBackend,
+    ClangBackendConfig,
+}
 import Interop::Clang::CodegenPCH::CodegenPCH
 import Interop::Clang::HeaderSet::{
     CODEGEN_PCH_GROUP,
@@ -34,6 +37,7 @@ import Native::TimeReport::{
     TimeReport,
 }
 import Support::Ascii::copy_strings
+import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Threading::ThreadPool::ThreadPool
 import std::io
 
@@ -54,7 +58,7 @@ pub class HeaderSetCache {
     priv var _shared_mode: bool                = true
     priv var _pending:     [unsafe *HeaderSet]
 
-    fn HeaderSetCache(self, be: *ClangBackend, pool: *ThreadPool, shared: bool) {
+    pub fn HeaderSetCache(self, be: *ClangBackend, pool: *ThreadPool, shared: bool) {
         self._be          = be
         self._pool        = pool
         self._shared_mode = shared
@@ -414,11 +418,20 @@ fn _request_one(cache: *HeaderSetCache, const h: string) -> unsafe *HeaderSet {
 /// all() appends the sets sorted by key, whatever order they were minted
 /// in, and leaves what `out` already held in front of them.
 pub fn Test() -> i32 {
+    // A real backend, never started: shared mode only records the lists,
+    // and nothing here parses one.
     var *pool  = @create ThreadPool(1)
-    var *cache = @create HeaderSetCache(&null, pool, true)
+    var diag   = DiagEngine()
+    var *vfm   = @create VirtualFileManager(&diag)
+    var *sm    = @create SourceManager(pool, vfm, &diag)
+    var *be    = @create ClangBackend(sm, ClangBackendConfig{})
+    var *cache = @create HeaderSetCache(be, pool, true)
 
     finally {
         @destroy cache
+        @destroy be
+        @destroy sm
+        @destroy vfm
         @destroy pool
     }
 

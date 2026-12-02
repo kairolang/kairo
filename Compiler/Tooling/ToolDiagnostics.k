@@ -75,7 +75,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
     pub var  diags: [ToolDiag]
     priv var _sm:   *SourceManager?
 
-    fn ToolDiagConsumer(self, sm: *SourceManager?) {
+    pub fn ToolDiagConsumer(self, sm: *SourceManager?) {
         self._sm = sm
         self.diags.reserve(32)
     }

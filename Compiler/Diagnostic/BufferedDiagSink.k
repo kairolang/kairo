@@ -61,7 +61,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
     priv var _quiet: [Self::QuietScope]
 
-    fn BufferedDiagSink(self) {
+    pub fn BufferedDiagSink(self) {
         self._diags.reserve(16)
     }
 

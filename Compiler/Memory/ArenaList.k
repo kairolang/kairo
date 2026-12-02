@@ -118,7 +118,7 @@ pub class <T> ArenaList {
         self._arena = unsafe &self._owned_arena
     }
 
-    fn ArenaList(self, slab_size: usize) {
+    pub fn ArenaList(self, slab_size: usize) {
         self._slab_size = if slab_size > 0 => slab_size else => 256
 
         var padding = 2 * (alignof(max_align_t) - 1)

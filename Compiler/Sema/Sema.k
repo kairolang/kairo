@@ -257,7 +257,7 @@ pub class Sema {
     /// Mirrors ASTParse's ctor: wire handles, no work. ctx->tu must be a
     /// fully parsed TranslationUnit (dc_symbols frozen, out_of_line
     /// collected) i.e. ASTParse::parse() returned it.
-    fn Sema(self, ctx: *ASTContext?, g: *GlobalDisambigTable) {
+    pub fn Sema(self, ctx: *ASTContext?, g: *GlobalDisambigTable) {
         // From here on the tree is no longer the parser's (the serializer's
         // gate, TranslationUnit::stage).
         if ctx != &null && ctx->tu != &null {
