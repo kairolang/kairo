@@ -30,14 +30,20 @@
 ///     (SeqPlan::plan, the holes as operands) binds it: it reads state and a
 ///     later hole has an effect, so `f"{G}{bump()}"` reads `G` first. So
 ///     `f"{a()}{b()}"` calls a, then b, and `f"{v}"` on a prvalue record has
-///     an address to print.
+///     an address to print. An address-printed lvalue is a place to the
+///     rule: its address is bound in order when a later effect could change
+///     which object it names (`f"{*p}{repoint()}"`). A string hole is bound
+///     by `auto&&`: the string cannot be copied, so a later hole that writes
+///     it is the program's aliasing, as it is for a call's `const` argument.
 ///
 ///   \par Deferred holes
 ///     A hole whose value's type is a generic body's (FormatHole::deferred:
 ///     a `T`, or a member result through a `: type` parameter) is bound by
 ///     forwarding reference and put by `::__kairo_fmt_put(buf, arg, name,
 ///     len, 0)` (CallExpr::fmt_dyn), the preamble template that picks the
-///     put at each instance.
+///     put at each instance. When the rule binds it and it reads state, it
+///     is bound to `::__kairo_fmt_put(e)` instead (_deferred_hold), which
+///     holds per instance what the concrete hole would have bound.
 ///
 ///   \par Postcondition
 ///     No StringLiteralExpr with is_format() reaches StringLowering or
@@ -207,14 +213,19 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var bound: u64             = 0
 
         // Which holes evaluation order binds, the holes as one node's
-        // operands: a deferred or converted hole runs a call of its own.
+        // operands: a deferred or converted hole runs a call of its own. An
+        // address-printed lvalue is a place: what an effect can change is
+        // which object it names, not its bytes.
         var ops:    [*Expr]
         var places: [u8]
         var forced: [u8]
         for var i: usize = 0; i < n->parts.size(); ++i {
             var h = n->fmt_holes.get(i)
             ops.push(n->parts[i])
-            places.push(0)
+            places.push(
+                (h->by_addr && !h->deferred && n->parts[i]->is_lvalue()) as u8,
+            )
+
             forced.push((h->deferred || h->conv != &null) as u8)
         }
 
@@ -231,12 +242,15 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             if h->deferred {
                 // A generic body's value: bound by forwarding reference, in
                 // source order like every other impure hole. Its type is
-                // the instance's, so it is never copied and never named.
-                var *vd = self.synth.local(at, "arg", &null, e)
-                vd->place_ref = true
-                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+                // the instance's, so it is never named. One that reads state
+                // a later hole's effect could change is held first, as its
+                // instance's concrete hole would be (_deferred_hold).
+                var *init = e
+                if i < early.size() && early[i] != 0 && e->is_lvalue() && self.plan.reads_state(e) {
+                    init = self._deferred_hold(e)
+                }
 
-                arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+                arg = self._bound(at, &null, init, true, &stmts)
             } else if h->conv != &null {
                 // `(e).repr()` / `(e).op as()`: a string, bound.
                 var *recv = ParenExpr::create(self.ctx, at, e)
@@ -267,20 +281,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->by_addr {
                 // The value's address: its own if it has one, a local's if not.
+                // A place a later hole's effect could move (`*p` after `p`
+                // changes) is taken now, its address bound in order.
+                var lv   = e->is_lvalue()
                 var *obj = e
-                if !e->is_lvalue() {
-                    var *vd = self.synth.local(
+                if !lv {
+                    obj = self._bound(
                         at,
-                        "arg",
                         self.tu.as_value(e->type_),
                         e,
+                        false,
+                        &stmts,
                     )
-
-                    stmts.push(
-                        DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)),
-                    )
-
-                    obj = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
                 }
 
                 arg = self.synth.cast_to(
@@ -289,21 +301,20 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     usize_t,
                     CastMode::Unsafe,
                 )
+
+                if lv && (i < early.size() && early[i] != 0 || !LowerSynth::pure(e)) {
+                    arg = self._bound(at, usize_t, unwrap!(arg), false, &stmts)
+                }
             } else {
                 arg = e
                 if i < early.size() && early[i] != 0 || !LowerSynth::pure(e) {
-                    var *vd = self.synth.local(
+                    arg = self._bound(
                         at,
-                        "arg",
                         self.tu.as_value(e->type_),
                         e,
+                        false,
+                        &stmts,
                     )
-
-                    stmts.push(
-                        DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)),
-                    )
-
-                    arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
                 }
 
                 if h->cast_to != &null {
@@ -479,6 +490,34 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         return self.synth.stmt_expr(n, &stmts, n->type_)
     }
 
+    /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`
+    /// when `place_ref`; returns the read of it.
+    priv fn _bound(self,
+                   at:        SourceRange,
+                   t:         *Type?,
+                   init:      *Expr,
+                   place_ref: bool,
+                   stmts:     *ListBuilder<*Stmt>) -> *Expr {
+        var *vd = self.synth.local(at, "arg", t, init)
+        vd->place_ref = place_ref
+        stmts->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+    }
+
+    /// `::__kairo_fmt_put(e)`, lvalue `e` of a deferred hole held for a
+    /// put that runs after a later hole's effect: per instance a copy of a
+    /// builtin, pointer or enum, a record's `repr()` called here, and any
+    /// other record (a string included) the object itself, read where it is
+    /// as a non-copyable operand is. The one-argument overload of
+    /// LowerTargets::fmt_dyn; `e` must be an lvalue, or a record's result
+    /// would be a reference to a temporary that ends at the `;`.
+    priv fn _deferred_hold(self, e: *Expr) -> *Expr {
+        var at    = e->range
+        var cargs = self.list_builder<*Expr>()
+        cargs.push(e)
+        return self._fmt_dyn_call(at, &cargs, e->type_)
+    }
+
     /// `::__kairo_fmt_put(buf, arg, name, len, 0)` for a deferred hole
     /// (FormatHole::deferred): C++ picks the put at each instance
     /// (LowerTargets::fmt_dyn). The name is what an address print shows: the
@@ -498,6 +537,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         cargs.push(self.synth.int_literal(at, h->spec, BuiltinKind::U64))
+        return self._fmt_dyn_call(
+            at,
+            &cargs,
+            self.sc->builtin(BuiltinKind::Void),
+        )
+    }
+
+    /// `::__kairo_fmt_put(cargs...)` typed `t` (CallExpr::fmt_dyn): the
+    /// callee is a placeholder EmitIR spells as LowerTargets::fmt_dyn.
+    priv fn _fmt_dyn_call(self, at: SourceRange, cargs: *ListBuilder<*Expr>, t: *Type?) -> *Expr {
         var *callee = NamedIdentExpr::create(
             self.ctx,
             at,
@@ -505,9 +554,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         )
 
         var *call = CallExpr::create(self.ctx, at, callee)
-        cargs.freeze_into(&call->args)
+        cargs->freeze_into(&call->args)
         call->fmt_dyn        = true
-        call->type_          = self.sc->builtin(BuiltinKind::Void)
+        call->type_          = t
         call->value_category = Expr::ValueCategory::RValue
         return call
     }

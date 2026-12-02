@@ -501,11 +501,22 @@ extend EmitPlan {
         return lw
     }
 
-    /// A NESTED record anywhere in a member signature `t`, behind pointers,
-    /// references, arrays, as a generic argument, makes its outermost owner a
-    /// Complete dep of scope `k`: a member type is named only through a
-    /// complete enclosing class.
+    /// A NESTED record anywhere in a member signature `t` makes its outermost
+    /// owner a Complete dep of scope `k` (_nested_owners).
     priv fn _scope_sig_dep(self, k: usize, t: *Type?) {
+        var owners: [*Decl]
+        self._nested_owners(t, &owners)
+        for var i: usize = 0; i < owners.size(); ++i {
+            self._scope_add_dep(k, owners[i])
+        }
+    }
+
+    /// The outermost owner of every NESTED record anywhere in `t`, behind
+    /// pointers, references, arrays, as a generic argument, each admitted
+    /// Complete and added to `out` once: a member type is named only through
+    /// a complete enclosing class, so whatever spells `t` (a member
+    /// signature, a witness head's `Outer::A*`) follows those owners.
+    fn _nested_owners(self, t: *Type?, @inout out: [*Decl]) {
         if t == &null {
             return
         }
@@ -517,37 +528,37 @@ extend EmitPlan {
 
         match c->kind {
             case TypeKind::QualifiedType {
-                self._scope_sig_dep(k, cast<QualifiedType>(c)->inner)
+                self._nested_owners(cast<QualifiedType>(c)->inner, &out)
             } case TypeKind::PointerType {
-                self._scope_sig_dep(k, cast<PointerType>(c)->pointee)
+                self._nested_owners(cast<PointerType>(c)->pointee, &out)
             } case TypeKind::CXXLValueRefType {
-                self._scope_sig_dep(k, cast<CXXLValueRefType>(c)->referee)
+                self._nested_owners(cast<CXXLValueRefType>(c)->referee, &out)
             } case TypeKind::CXXRValueRefType {
-                self._scope_sig_dep(k, cast<CXXRValueRefType>(c)->referee)
+                self._nested_owners(cast<CXXRValueRefType>(c)->referee, &out)
             } case TypeKind::NullableType {
-                self._scope_sig_dep(k, self._nullable_record(c))
+                self._nested_owners(self._nullable_record(c), &out)
             } case TypeKind::FixedArrayType {
-                self._scope_sig_dep(k, cast<FixedArrayType>(c)->element)
+                self._nested_owners(cast<FixedArrayType>(c)->element, &out)
             } case TypeKind::TupleType {
                 var *tp = cast<TupleType>(c)
                 for var i: usize = 0; i < tp->elements.size(); ++i {
-                    self._scope_sig_dep(k, *tp->elements.get(i))
+                    self._nested_owners(*tp->elements.get(i), &out)
                 }
             } case TypeKind::FunctionPointerType {
                 var *fp = cast<FunctionPointerType>(c)
                 for var i: usize = 0; i < fp->params.size(); ++i {
-                    self._scope_sig_dep(k, *fp->params.get(i))
+                    self._nested_owners(*fp->params.get(i), &out)
                 }
 
-                self._scope_sig_dep(k, fp->return_type)
+                self._nested_owners(fp->return_type, &out)
             } case TypeKind::RecordType {
                 var *r = cast<RecordType>(c)
                 for var i: usize = 0; i < r->args.size(); ++i {
-                    self._scope_sig_dep(k, *r->args.get(i))
+                    self._nested_owners(*r->args.get(i), &out)
                 }
 
                 if r->outer != &null {
-                    self._scope_sig_dep(k, r->outer)
+                    self._nested_owners(r->outer, &out)
                 }
 
                 var *d? = self.layout_decl(r->decl)
@@ -565,7 +576,13 @@ extend EmitPlan {
                 }
 
                 self._admit(outer, PlanNeed::Complete)
-                self._scope_add_dep(k, outer)
+                for var i: usize = 0; i < out.size(); ++i {
+                    if (out)[i] == outer {
+                        return
+                    }
+                }
+
+                out.push(outer)
             } default { }
         }
     }

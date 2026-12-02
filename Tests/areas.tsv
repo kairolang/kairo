@@ -809,6 +809,7 @@ cli/linker/z_noexecstack.k	link.elf	-
 cli/migration/no_inline_cpp.k	build.infra	-
 cli/parse/bool_values.k	drv.cli	-
 cli/parse/define_forms.k	drv.cli	pp.options,pp.macros
+cli/parse/duck_generics_help_type_check_gap.k	drv.cli	generics.unbounded
 cli/parse/flag_name_rendering.k	diag.rendering	drv.cli
 cli/parse/help_no_double_default.k	drv.cli	drv.info
 cli/parse/i32_overflow.k	drv.cli	-
@@ -1644,6 +1645,7 @@ codegen/nullable/coalesce_move_only_moves.k	null.operators	move.check,move.copy
 codegen/nullable/dependent_call_narrowed.k	null.narrowing	generics.unbounded,cxx.args
 codegen/nullable/dependent_narrow_extension_move_run.k	null.narrowing	extend,requires,move.check
 codegen/nullable/dependent_narrow_run.k	null.narrowing	generics.instantiation,iface.assoc-types,requires
+codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/inner_convert.k	null.operators	conv.casts,class.virtual
@@ -1988,6 +1990,7 @@ codegen/strings/eval_literal_type.k	eval.constants	strings.literals
 codegen/strings/eval_owning.k	eval.constants	lib.string,life.special-members
 codegen/strings/fstring.k	fmt.fstrings	lib.fmt
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
+codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
 codegen/strings/index_write_cps.k	lib.string	lex.utf8
 codegen/strings/literal.k	strings.literals	lib.string
@@ -2098,6 +2101,11 @@ codegen/witness/inherited.k	iface.witnesses	iface.conformance
 codegen/witness/lone_literal/main.k	iface.witnesses	extend
 codegen/witness/native_eq.k	iface.witnesses	ops.overloading,cxx.calls
 codegen/witness/nested.k	iface.witnesses	generics.instantiation,iface.conformance
+codegen/witness/nested_elem_field_of_owner.k	iface.witnesses	cg.plan,lib.vector
+codegen/witness/nested_elem_field_of_sibling.k	iface.witnesses	cg.plan,lib.vector
+codegen/witness/nested_elem_local.k	iface.witnesses	cg.plan,lib.vector
+codegen/witness/nested_elem_other_class.k	iface.witnesses	cg.plan,lib.vector
+codegen/witness/nested_elem_pointer_shapes.k	iface.witnesses	cg.plan,lib.vector
 codegen/witness/nested_modules/main.k	iface.witnesses	generics.instantiation,mod.import-forms,iface.conformance
 codegen/witness/op_as_two_requirements.k	iface.witnesses	conv.user,iface.conformance
 codegen/witness/operator.k	iface.witnesses	ops.overloading,iface.conformance
@@ -2795,6 +2803,7 @@ sema/check/destroy_through_plain_base.k	life.special-members	life.destruction
 sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
 sema/check/discarded_value.k	stmt.bindings	-
 sema/check/dispatch_on_free_function.k	class.virtual	extend,diag.registry,diag.rendering
+sema/check/duck_body_type_check_only.k	generics.unbounded	class.crtp,null.narrowing
 sema/check/duck_generics_gate.k	lang.gates	generics.unbounded
 sema/check/dynamic_layout_no_vdtor.k	generics.instantiation	class.virtual
 sema/check/enum_discriminant_err.k	enum.plain	eval.constants
@@ -3542,6 +3551,9 @@ sema/imports/prot_reexport/outside_plain.k	mod.import-forms	resolve.members,reso
 sema/imports/prot_reexport/outside_selective.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_symbol.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_wildcard.k	mod.import-forms	resolve.visibility,resolve.names
+sema/imports/reexport_type_path/not_reexported.k	mod.import-forms	resolve.types,resolve.visibility
+sema/imports/reexport_type_path/std_c_char.k	mod.import-forms	resolve.types,lib.std
+sema/imports/reexport_type_path/type_position.k	mod.import-forms	resolve.types,generics.instantiation
 sema/imports/reexport_wall/main.k	mod.import-forms	resolve.visibility,resolve.names
 sema/imports/search_dirs/f20.k	mod.paths	drv.cli
 sema/imports/search_dirs/main.k	mod.paths	cxx.view

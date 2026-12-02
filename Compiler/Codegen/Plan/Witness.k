@@ -202,17 +202,18 @@ extend EmitPlan {
             if cd != &null && !DeclFacts::decl_is_imported(cd) {
                 var *o = self._outermost_type(cd)
                 self._admit(o, PlanNeed::Complete)
-                var have = false
-                for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
-                    if self._witnesses[k].deps[i] == o {
-                        have = true
-                    }
-                }
-
-                if !have {
-                    self._witnesses[k].deps.push(o)
-                }
+                self._witness_add_dep(k, o)
             }
+        }
+
+        // The head spells the conformer, and a nested record in it
+        // (`Copyable_witness<Outer::A*>`, `Hash_witness<Box<Outer::A>>`) names
+        // its owner, which C++ needs complete there; _witness_dep orders only
+        // a by-value record.
+        var owners: [*Decl]
+        self._nested_owners(row->conformer, &owners)
+        for var i: usize = 0; i < owners.size(); ++i {
+            self._witness_add_dep(k, owners[i])
         }
 
         var ms = ew.members(cast<Declarations::InterfaceDecl>(unwrap!(iface)))
@@ -525,18 +526,7 @@ extend EmitPlan {
             }
 
             self._admit(d, PlanNeed::Complete)
-            var *po  = self._outermost_type(d)
-            var seen = false
-            for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
-                if self._witnesses[k].deps[i] == po {
-                    seen = true
-                }
-            }
-
-            if !seen {
-                self._witnesses[k].deps.push(po)
-            }
-
+            self._witness_add_dep(k, self._outermost_type(d))
             var *r = cast<RecordType>(unwrap!(c))
             for var i: usize = 0; i < r->args.size(); ++i {
                 self._witness_dep(k, r->args[i])
@@ -546,14 +536,18 @@ extend EmitPlan {
         }
 
         self._admit_type(t, PlanNeed::Complete)
-        var *o = self._outermost_type(d)
+        self._witness_add_dep(k, self._outermost_type(d))
+    }
+
+    /// Witness `k` follows tier-1 entry `d`; each dep listed once.
+    priv fn _witness_add_dep(self, k: usize, d: *Decl) {
         for var i: usize = 0; i < self._witnesses[k].deps.size(); ++i {
-            if self._witnesses[k].deps[i] == o {
+            if self._witnesses[k].deps[i] == d {
                 return
             }
         }
 
-        self._witnesses[k].deps.push(o)
+        self._witnesses[k].deps.push(d)
     }
 
     priv fn _witness_scope(self, k: usize, x: *Declarations::ExtensionDecl) {

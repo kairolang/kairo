@@ -1343,14 +1343,17 @@ pub fn register_kairo_flags(cmd: *Command) {
         "permit unsafe{} blocks (-fno-unsafe makes them an error)",
     )
 
-    // Compiler/Spec/Generics.md#duck-regime: the transitional C++-checked regime. Off, `<T: type>` is an
+    // Compiler/Spec/Generics.md#body-regimes: the transitional C++-checked regime. Off, `<T: type>` is an
     // error; on, its body is typed as written and clang checks each instance.
     // INTERNAL: off by default, so user code gets real
     // bounds; build.py passes -fduck-generics for the compiler's own targets,
     // whose source still has `: type` sites. Hidden from --help (below).
+    // a call that reaches the parameter (receiver or any argument) is the
+    // instance's, so --type-check-only can't see its errors; the help says so,
+    // a check that stops at the type-check passes what the build rejects
     cmd->define<FlagKind::Feature>(
         "duck-generics",
-        "internal, for the compiler's own build: accept `<T: type>`, whose body C++ checks per instance (off by default)",
+        "internal, for the compiler's own build: accept `<T: type>`, whose body is checked per instance at code generation; a call whose receiver or any argument depends on the parameter is checked only there, so --type-check-only does not report its errors (off by default)",
     )
 
     cmd->mark_hidden("duck-generics")
@@ -2470,6 +2473,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "print the backend form of every unit, library units included",
         false,
     )
+
     cmd->mark_hidden("print-ir")
 
     // The --print-ir family below: hidden; --print-ir prints every unit.

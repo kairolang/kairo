@@ -3037,6 +3037,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 self._append_module_scopes(sr, &next_mods)
             }
 
+            // `std::c_char` with std's module.k `pub import ctypes::*`: a
+            // module's pub/prot imports are its surface too, but they live in
+            // its TU's overlay, not the table probed above. Same step the
+            // `mod::name` expression takes (ChainBinding's module anchor).
+            if !sr.found() && isa_and_present<Declarations::ModuleDecl>(cur) {
+                var ml   = MemberLookup(self.sc)
+                var *rx? = ml.reexport_lookup(scope, sspell)
+                for var m: usize = 0; rx == &null && m < mods.size(); ++m {
+                    rx = ml.reexport_lookup(mods[m], sspell)
+                }
+
+                if rx != &null {
+                    sr.cell     = rx
+                    sr.found_in = scope
+                    self._append_module_scopes(sr, &next_mods)
+                }
+            }
+
             if !sr.found() {
                 self._no_member_type(ct, seg->name, prev->name)
                 return

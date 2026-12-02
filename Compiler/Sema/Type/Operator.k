@@ -1391,6 +1391,21 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
+        // `x == self.dyn()->other()` in a duck body, `x` a proven `T?` place:
+        // the other side's type is the instance's, but `x` is still read as
+        // its value, as when the other side is no nullable. Left as the
+        // nullable it reached the backend as one, which no pointer of a base
+        // or of another class compares with. On a non-null `x` the value
+        // and the nullable compare alike, so the read is right whatever the
+        // instance's side turns out to be.
+        if self._is_equality(k) && (lt == &null) != (rt == &null) {
+            if lt != &null && !n->rhs->is_poisoned() {
+                lt = self.dyn()->value_if_proven(n->lhs, lt)
+            } else if rt != &null && !n->lhs->is_poisoned() {
+                rt = self.dyn()->value_if_proven(n->rhs, rt)
+            }
+        }
+
         // `self.line_of(a) == self.line_of(b)` with `a` from a duck call:
         // the calls stay the instance's (propagate would mark this unknown
         // too), but a sole member callee declares its result, and a

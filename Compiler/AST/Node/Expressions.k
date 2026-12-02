@@ -165,8 +165,10 @@ pub class CallExpr derives Expr {
     /// An f-string hole whose value's type only an instance knows
     /// (FormatHole::deferred): `::__kairo_fmt_put(buf, value, name, len,
     /// spec)`, the preamble template that picks the put per instance
-    /// (LowerTargets::fmt_dyn). The callee is a placeholder name bound to
-    /// nothing. One writer, FStringLowering; one reader, EmitIR.
+    /// (LowerTargets::fmt_dyn), or its one-argument overload
+    /// `::__kairo_fmt_put(value)` that holds the value ahead of a later
+    /// hole's effect. The callee is a placeholder name bound to nothing.
+    /// One writer, FStringLowering; one reader, EmitIR.
     pub var fmt_dyn: bool = false
 
     /// A call bound to an interface REQUIREMENT (its callee's `semantic_dc`
