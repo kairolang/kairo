@@ -77,8 +77,8 @@
 ///   \par Not lowered here
 ///     Vector, set, map and string that declare no `op in (self)` (a
 ///     declared one makes the loop IterKind::User, above) ICE naming what
-///     they wait on; FeatureGateCheck (SC116E) rejects them first, so the ICE is an invariant. A dependent iterable (iter_kind None, no type) is left for M2;
-///     reaching codegen it ICEs in EmitIR. An imported C++ instance over the
+///     they wait on; FeatureGateCheck (SC116E) rejects them first, so the ICE is an invariant. An iterable only the instance can type (iter_kind None, no type) is
+///     refused by FeatureGateCheck (SC116E) first. An imported C++ instance over the
 ///     generic's parameter (cxx_dependent) is not lowered: EmitIR spells C++'s
 ///     own range-for.
 ///

@@ -723,12 +723,20 @@ pub class NameLookup {
     /// reached through whichever link the previous segment bound; N(a)
     /// links chains before N(b) binds, so canonical/most-recent choice is
     /// the caller's policy, not this primitive's.
-    fn qualified_step(self, prev: *Decl?, name: DeclName) -> SemaLookupResult {
+    ///
+    /// `prev` may be a C++ namespace or another TU's scope, keyed by that
+    /// TU's imms: `spelling` is the segment as written so in_context can
+    /// re-intern it there. Probing with this TU's imm alone found `ns::R`
+    /// only when the two interners happened to agree on R's index.
+    fn qualified_step(self,
+                      prev:           *Decl?,
+                      name:           DeclName,
+                      const spelling: string) -> SemaLookupResult {
         var *dc? = NameLookup::context_of(prev)
         if dc == &null {
             return SemaLookupResult::not_found()
         }
 
-        return self.in_context(dc, name)
+        return self.in_context(dc, name, spelling)
     }
 }

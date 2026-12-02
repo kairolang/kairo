@@ -662,6 +662,10 @@ pub class MoveState {
     /// reaching here; joined like `disarmed`. An assignment to a part, or
     /// to what holds it, takes it out.
     pub var parts: [MovedPart]
+    /// Locals that may hold a closure with a MOVE capture (one this walk
+    /// saw built, or a copy of such a local): such a `fn` value cannot be
+    /// copied. Joined by union: a copy on a path that holds one traps.
+    pub var move_fns: [*Decl]
     fn MoveState(self) { }
 
     fn copy(const self) -> MoveState {
@@ -680,6 +684,7 @@ pub class MoveState {
         r.ended    = self.ended.copy()
         r.disarmed = self.disarmed.copy()
         r.parts    = copy_parts(self.parts)
+        r.move_fns = self.move_fns.copy()
         return r
     }
 
@@ -718,6 +723,16 @@ pub class MoveState {
     fn is_disarmed(const self, d: *Decl?) -> bool {
         for var i: usize = 0; i < self.disarmed.size(); ++i {
             if self.disarmed[i] == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    fn holds_move_fn(const self, d: *Decl?) -> bool {
+        for var i: usize = 0; i < self.move_fns.size(); ++i {
+            if self.move_fns[i] == d {
                 return true
             }
         }
@@ -859,6 +874,13 @@ pub class MoveState {
     fn clear(self, d: *Decl, const path: string) {
         self.drop_link(d)
         if path.size() == 0 {
+            for var f: usize = 0; f < self.move_fns.size(); ++f {
+                if self.move_fns[f] == d {
+                    self.move_fns.remove(f)
+                    break
+                }
+            }
+
             var m: usize = 0
             while m < self.disarmed.size() {
                 if self.disarmed[m] == d {
@@ -979,6 +1001,12 @@ pub fn move_join(const a: MoveState, const b: MoveState) -> MoveState {
     }
 
     out.parts = parts_both
+    for var i: usize = 0; i < b.move_fns.size(); ++i {
+        if !out.holds_move_fn(b.move_fns[i]) {
+            out.move_fns.push(b.move_fns[i])
+        }
+    }
+
     return out
 }
 
@@ -1289,6 +1317,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// last-use test cannot see it. Decided at the end of run, over the
     /// whole body.
     priv var _addr: llvm::DenseSet<u64>
+    /// Parallel: a local of MoveState::move_fns and the closure it was
+    /// last seen to take (the note's capture).
+    priv var _mfn_d: [*Decl]
+    priv var _mfn_c: [*Expressions::ClosureExpr]
+    /// Parallel: a by-value `fn` parameter of a walked function and the
+    /// first copy of it in that body. A closure with a MOVE capture passed
+    /// to it traps there, which only the call site can see.
+    priv var _pcopy_p: [*ParamDecl]
+    priv var _pcopy_e: [*Expr]
     /// `for a in xs`: the binding (a) and what it iterates (xs), so an
     /// address of an element makes the iterated binding aliased too.
     priv var _for_bind: [*Decl]
@@ -1588,6 +1625,19 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     && n->held[i].decl != &null {
                     self._addr.insert((if (n->held[i].decl != null) => (unwrap!(n->held[i].decl) as usize) else => (0 as usize)) as u64)
                     self._ends.spoil(n->held[i].decl)
+                }
+            }
+
+            for var i: usize = 0; i < n->held.size(); ++i {
+                var *use? = n->held[i].first_use
+                if n->held[i].mode == Expressions::CaptureMode::Copy
+                    && use != &null
+                    && self._st.holds_move_fn(n->held[i].decl) {
+                    self._move_fn_copy_error(
+                        unwrap!(use),
+                        f"the closure captures '{self.sc->ctx->get_spelling(unwrap!(use)->name)}' by copy",
+                        false,
+                    )
                 }
             }
 
@@ -3113,6 +3163,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         self._st.forget(n)
+        self._hold_move_fn(n, n->init)
         if target != &null && self._link_got == target {
             self._link_got = &null
             if !self._st.dead && self._link.parts.size() > 0 {
@@ -3536,6 +3587,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                         var moved = self._move_remake_state(pl)
                         self._st.clear(pl.d, pl.path)
+                        if pl.path.size() == 0 {
+                            self._hold_move_fn(unwrap!(pl.d), asn->rhs)
+                        }
+
                         if self._remake(asn, pl, moved) {
                             return e
                         }
@@ -4786,6 +4841,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var cm = CallMarks{}
         if f != &null && !n->is_poisoned() {
             cm = self._call_leaves(n, f, is_ctor, bound_p, bound_e)
+            for var i: usize = 0; i < bound_p.size(); ++i {
+                self._move_fn_to_copier(bound_e[i], bound_p[i], unwrap!(f))
+            }
         }
 
         var panics = !is_ctor && self._may_panic(f, fp)
@@ -5249,6 +5307,224 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         )
     }
 
+    /// # closures with a MOVE capture
+    ///
+    /// A closure that captures a MOVE value by copy holds it by move, and a
+    /// copy of the `fn` value holding it traps at run time: the type
+    /// `fn() -> T` is COPY and cannot say the value is not. A copy this walk
+    /// can see is SC182E with the `std::move(...)` fix-it; one it cannot (a
+    /// value from a field, a call, another TU) still traps.
+
+    /// The first MOVE capture of `c`, or usize(-1).
+    priv fn _move_capture(self, c: *Expressions::ClosureExpr?) -> usize {
+        if c == &null || !c->caps_resolved {
+            return usize::MAX
+        }
+
+        for var i: usize = 0; i < c->held.size(); ++i {
+            if c->held[i].mode == Expressions::CaptureMode::Move && c->held[i].first_use != &null {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
+    /// The closure with a MOVE capture `e` evaluates to, as far as this walk
+    /// sees: such a closure written there, or a local that holds one.
+    priv fn _move_fn_of(self, e: *Expr?) -> *Expressions::ClosureExpr? {
+        var *x? = self._tu.strip_parens(e)
+        if x == &null {
+            return &null
+        }
+
+        if isa<Expressions::ClosureExpr>(x) {
+            var *c = cast<Expressions::ClosureExpr>(x)
+            return if (self._move_capture(c) != usize::MAX) => (c) else => &null
+        }
+
+        if !isa<NamedIdentExpr>(x) {
+            return &null
+        }
+
+        var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+        if !self._st.holds_move_fn(d) {
+            return &null
+        }
+
+        for var i: usize = 0; i < self._mfn_d.size(); ++i {
+            if self._mfn_d[i] == d {
+                return self._mfn_c[i]
+            }
+        }
+
+        return &null
+    }
+
+    /// The local `d` now holds what `src` evaluates to (a declaration or a
+    /// whole assignment, after MoveState::clear took the old value out).
+    priv fn _hold_move_fn(self, d: *Decl, src: *Expr?) {
+        var *c? = self._move_fn_of(src)
+        if c == &null || !isa<VariableDecl>(d) || self._st.dead {
+            return
+        }
+
+        self._st.move_fns.push(d)
+        for var i: usize = 0; i < self._mfn_d.size(); ++i {
+            if self._mfn_d[i] == d {
+                self._mfn_c[i] = unwrap!(c)
+                return
+            }
+        }
+
+        self._mfn_d.push(d)
+        self._mfn_c.push(unwrap!(c))
+    }
+
+    /// A transfer that copies `e`: SC182E when `e` names a local holding a
+    /// closure with a MOVE capture. A by-value `fn` parameter's first copy
+    /// is recorded for the call sites (_move_fn_to_copier). True when
+    /// reported.
+    priv fn _move_fn_copy(self, e: *Expr?, const how: string) -> bool {
+        var *x? = self._tu.strip_parens(e)
+        if e == &null
+            || !isa_and_present<NamedIdentExpr>(x)
+            || unwrap!(x)->value_category != Expr::ValueCategory::LValue
+            || e->is_poisoned() {
+            return false
+        }
+
+        var *d? = cast<NamedIdentExpr>(unwrap!(x))->resolved_decl
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
+        if p != &null && !p->is_self && p->mode == ParamMode::Value {
+            var *ft? = dyn_cast_if_present<FunctionPointerType>(
+                canon_unqual(p->type_),
+            )
+
+            if ft != &null && !ft->is_raw && self._copy_of_param(unwrap!(p)) == &null {
+                self._pcopy_p.push(unwrap!(p))
+                self._pcopy_e.push(unwrap!(e))
+            }
+
+            return false
+        }
+
+        if self._move_fn_of(e) == &null {
+            return false
+        }
+
+        return self._move_fn_copy_error(
+            unwrap!(e),
+            f"the transfer {how} copies it",
+            true,
+        )
+    }
+
+    /// The first copy of the by-value `fn` parameter `p` in its body, when
+    /// the body has been walked.
+    priv fn _copy_of_param(self, p: *ParamDecl) -> *Expr? {
+        for var i: usize = 0; i < self._pcopy_p.size(); ++i {
+            if self._pcopy_p[i] == p {
+                return self._pcopy_e[i]
+            }
+        }
+
+        return &null
+    }
+
+    /// SC182E at `e`, a read of a local holding a closure with a MOVE
+    /// capture that `why` copies; `fix` offers `std::move(...)`, the hand-off
+    /// that leaves the local moved-from.
+    priv fn _move_fn_copy_error(self, e: *Expr, const why: string, fix: bool) -> bool {
+        var *c? = self._move_fn_of(e)
+        if c == &null {
+            return false
+        }
+
+        var shown = self._spelled(unwrap!(self._tu.strip_parens(e)))
+        var ts    = self._tu.str(self._tu.as_value(e->type_))
+        var b = self.sc->diag->report(
+            DiagID::SC182E,
+            e->range.start,
+            f"cannot copy a value of type '{ts}': '{shown}' holds a closure with a capture that can only be moved",
+        )
+
+        b.first(e->range)
+        b.note(e->range.start, why)
+        if fix {
+            self._move_fix(&b, e, shown)
+        }
+
+        self._move_capture_note(&b, unwrap!(c))
+        b.emit()
+        e->poison()
+        self.n_errored += 1
+        return true
+    }
+
+    /// The `std::move(...)` fix-it on `b` around `e` (shown as `shown`).
+    priv fn _move_fix(self, b: *DiagBuilder, e: *Expr, const shown: string) {
+        b->note(
+            e->range.end,
+            f"hand the closure off with 'std::move({shown})' (from 'import std'); '{shown}' is moved-from after it",
+        )
+
+        b->child_fix(
+            SourceRange(e->range.start, e->range.start),
+            "std::move(",
+            "move it",
+        )
+
+        b->child_fix(SourceRange(e->range.end, e->range.end), ")", "move it")
+    }
+
+    /// The note at the MOVE capture of `c` on `b`.
+    priv fn _move_capture_note(self, b: *DiagBuilder, c: *Expressions::ClosureExpr) {
+        var *use? = c->held[self._move_capture(c)].first_use
+        var name  = self.sc->ctx->get_spelling(unwrap!(use)->name)
+        var ts    = self._tu.str(self._tu.as_value(unwrap!(use)->type_))
+        b->note(
+            unwrap!(use)->range.start,
+            f"the closure captures '{name}' by copy, and its type '{ts}' can only be moved, so the closure holds it by move",
+        )->child_first(unwrap!(use)->range)
+    }
+
+    /// The argument `e` of a call to `f` binds the parameter `p`: when `e` is
+    /// a closure with a MOVE capture written there and `f`'s body copies
+    /// `p`, SC182E at `e`, with the `std::move(...)` fix-it at the copy.
+    priv fn _move_fn_to_copier(self, e: *Expr, p: *ParamDecl, f: *FunctionDecl) {
+        if e->is_poisoned() || p->mode != ParamMode::Value {
+            return
+        }
+
+        var *x? = self._tu.strip_parens(e)
+        if !isa_and_present<Expressions::ClosureExpr>(x) {
+            return
+        }
+
+        var *c   = cast<Expressions::ClosureExpr>(unwrap!(x))
+        var *at? = self._copy_of_param(p)
+        if self._move_capture(c) == usize::MAX || at == &null {
+            return
+        }
+
+        var pn = self._tu.param_name(p)
+        var ts = self._tu.str(self._tu.as_value(e->type_))
+        var b = self.sc->diag->report(
+            DiagID::SC182E,
+            e->range.start,
+            f"cannot copy a value of type '{ts}': this closure has a capture that can only be moved, and '{self._tu.decl_name(f)}' copies its parameter '{pn}'",
+        )
+
+        b.first(e->range)
+        b.note(unwrap!(at)->range.start, f"'{pn}' is copied here")->child_first(unwrap!(at)->range)
+        self._move_fix(&b, unwrap!(at), pn)
+        self._move_capture_note(&b, c)
+        b.emit()
+        e->poison()
+        self.n_errored += 1
+    }
+
     /// The type of `p` as the call being bound instantiates it
     /// (`_pass_call`): the callee's own parameters read at the call's
     /// arguments and its receiver's, so a transfer into `v: T` of
@@ -5670,6 +5946,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if !moves_on_pass(self.sc, e->type_) {
+            if copies && self._move_fn_copy(e, how) {
+                return
+            }
+
             if copies && self._mutable_copy_place(e, how, false) {
                 return
             }

@@ -38,6 +38,8 @@ fn <T: type> duck_init(v: i32) {
     var y = t
 }
 
+// Three runs: the call's result is built in a temporary and moved into `z`
+// (a duck call's no-panic check), then `z` moves into `plain`.
 fn <T: type> duck_member(n: i32) {
     var w = T(n)
     var z = w.take()
@@ -82,6 +84,7 @@ fn main() -> i32 {
 // CHECK-NEXT: dtor 3
 // CHECK-NEXT: dtor 3
 // CHECK-NEXT: --
+// CHECK-NEXT: dtor 104
 // CHECK-NEXT: dtor 104
 // CHECK-NEXT: dtor 104
 // CHECK-NEXT: --

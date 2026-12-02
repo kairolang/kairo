@@ -2049,13 +2049,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                     return &null
                 }
 
+                var snm = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
                 var sr = self.sc->lookup.qualified_step(
                     cur,
                     DeclName::ident(sim),
+                    snm,
                 )
 
                 if !sr.found() {
-                    var snm = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
                     self.sc->diag->report(
                         DiagID::R025E,
                         unwrap!(st->name)->range.start,
@@ -2123,10 +2124,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             self.sc->ctx->get_imm_table(),
         )
 
+        // the extended type may be a header's or another module's, keyed by
+        // that TU's imms: probe by spelling
         if !r.found() && self._ext_target != &null {
             r = self.sc->lookup.in_context(
                 self._ext_target,
                 DeclName::ident(imm),
+                self.sc->imm_table()->get_ident(imm),
             )
         }
 
@@ -3718,7 +3722,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 return &null
             }
 
-            var sr = self.sc->lookup.qualified_step(cur, DeclName::ident(sim))
+            var sr = self.sc->lookup.qualified_step(
+                cur,
+                DeclName::ident(sim),
+                self.sc->ctx->get_spelling(seg->name->name),
+            )
+
             if !sr.found() {
                 return &null
             }

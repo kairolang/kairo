@@ -1,7 +1,9 @@
 // Copying a `fn` value that holds a closure with a move-only capture: the
-// lambda cannot be copied, and the type `fn() -> i32` cannot say so, so
-// the copy traps at run time (CODEGEN.md §6, Closures). Pinned so a
-// change to that choice is deliberate.
+// lambda cannot be copied, and the type `fn() -> i32` cannot say so. A
+// copy of a local Sema sees holding one is SC182E
+// (sema/move_check/closure_move_capture_copy.k); a copy it cannot see (out
+// of a field) traps at run time. Pinned so a change to that choice is
+// deliberate.
 
 class Handle {
     pub var id: i32 = 0
@@ -9,10 +11,12 @@ class Handle {
     @move fn Handle(self, other: Self) { self.id = other.id; other.id = 0 }
 }
 
+struct Slot { pub var f: fn() -> i32 }
+
 fn main() -> i32 {
     var h = Handle(5)
-    var f = fn () -> i32 { return h.id }
-    var g = f
+    var s = Slot { f: fn () -> i32 { return h.id } }
+    var g = s.f
     return g()
 }
 

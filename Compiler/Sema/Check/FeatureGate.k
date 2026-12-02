@@ -78,8 +78,11 @@
 ///         expansion over a pattern (`Box<T>...`): nothing lowers or emits
 ///         them.
 ///
-///     Reads the same guard IterLowering does: a poisoned or untyped
-///     iterable is already diagnosed or dependent, and is not reported.
+///       - `for x in e` where only the instance can type `e` (a duck call
+///         in a `: type` body): nothing picks its iteration protocol.
+///
+///     Otherwise reads the same guard IterLowering does: a poisoned or
+///     untyped iterable is already diagnosed, and is not reported.
 ///
 ///     A gate is removed together with the lowering it guards.
 ///
@@ -99,6 +102,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_name_tok,
 }
+import AST::ExprFacts::expr_instance_typed
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
@@ -268,6 +272,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
     priv var _in_iface: u32 = 0
+    /// Errors before this pass ran: read once, so a gate's own SC116E does
+    /// not silence the gates after it.
+    priv var _errored_before: bool = false
 
     fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -283,11 +290,30 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return
         }
 
+        self._errored_before = self.sc->errored()
         self.run(tu)
     }
 
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if n->iterable == &null {
+            return true
+        }
+
+        if self._instance_typed_iterable(n) {
+            var *it = unwrap!(n->iterable)
+            var b = self.sc->diag->report(
+                DiagID::SC116E,
+                it->range.start,
+                "a loop over a value only the instance can type is not yet supported",
+            )
+
+            b.first(it->range)
+            b.note(
+                it->range.start,
+                "declare a local of the iterable's type ('var xs: *[T] = ...') and loop over it",
+            )
+
+            b.emit()
             return true
         }
 
@@ -1316,6 +1342,23 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         b.emit()
+    }
+
+    /// `for x in e` where only the instance can type `e` (a duck call in a
+    /// `: type` body): `op in`, the container shapes and C++'s begin()/end()
+    /// are told apart by e's type, and a Kairo container has no begin()/end()
+    /// a per-instance C++ range-for could call, so nothing lowers it. An eval
+    /// for, a range with an instance bound (`inst_range`), a type pack and a
+    /// C++ range over the generic's parameter have their own spellings. With
+    /// an error before this pass the iterable may be untyped only because a
+    /// local it reads failed (that local's refs are unknown, not poisoned),
+    /// and the lowerings never run, so it is left alone.
+    priv fn _instance_typed_iterable(self, n: *RangedForStmt) -> bool {
+        if n->is_eval || n->inst_range || n->cxx_dependent || n->iter_kind == IterKind::Pack {
+            return false
+        }
+
+        return expr_instance_typed(n->iterable) && !self._errored_before
     }
 
     priv fn _gate(self, at: SourceRange, const what: string) {

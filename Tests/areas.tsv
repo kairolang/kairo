@@ -986,6 +986,7 @@ codegen/closures/generic.k	closures	sema.unsupported,generics.instantiation
 codegen/closures/generic_callable.k	expr.calls	generics.unbounded,closures
 codegen/closures/global_const_init.k	closures	storage.globals,cg.plan
 codegen/closures/kcc_include.k	interop.include-k	closures,tools.kcc
+codegen/closures/move_capture_store_run.k	closures	move.copy,life.destruction
 codegen/closures/move_only.k	closures	move.check,life.destruction
 codegen/closures/move_only_copy.k	closures	move.copy,panic.crash
 codegen/closures/move_only_ordered_arg.k	closures	lower.sequencing,life.destruction
@@ -1117,6 +1118,7 @@ codegen/duck_member_call_in_subscript_index_reject.k	generics.unbounded	ops.subs
 codegen/duck_member_compare_enum.k	generics.unbounded	enum.plain,ops.builtin,lang.gates
 codegen/duck_member_type_alias_construct.k	generics.unbounded	resolve.types,life.special-members
 codegen/duck_member_type_local.k	generics.unbounded	resolve.members,lang.gates
+codegen/duck_for_typed_local.k	generics.unbounded	iter.for-loops
 codegen/duck_open_range_unknown_base.k	generics.unbounded	lib.slice,ops.subscript
 codegen/duck_probe_in_subscript.k	generics.unbounded	ops.subscript,lang.gates
 codegen/duck_range_for_instance_bound.k	generics.unbounded	iter.for-loops
@@ -1278,6 +1280,7 @@ codegen/ffi_c_fn_param/apply.k	cxx.args	ffi.declarations,closures
 codegen/ffi_ctor_cast/ctor_cast.k	conv.user	cxx.templates,conv.casts
 codegen/ffi_define_foreign.k	ffi.declarations	cxx.calls,resolve.members
 codegen/ffi_define_foreign_ctor_dtor.k	ffi.declarations	sema.unsupported,resolve.redecl
+codegen/ffi_define_foreign_ns_member.k	ffi.declarations	resolve.names,cxx.calls
 codegen/ffi_define_foreign_operator_lt.k	ffi.declarations	ops.overloading,cxx.calls
 codegen/ffi_dependent_member_path.k	cxx.templates	cxx.types
 codegen/ffi_forwarding/emplace_back.k	cxx.templates	cxx.args,packs
@@ -2818,6 +2821,7 @@ sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
 sema/check/discarded_value.k	stmt.bindings	-
 sema/check/dispatch_on_free_function.k	class.virtual	extend,diag.registry,diag.rendering
 sema/check/duck_body_type_check_only.k	generics.unbounded	class.crtp,null.narrowing
+sema/check/duck_for_instance_typed_iterable.k	sema.unsupported	iter.for-loops,generics.unbounded
 sema/check/duck_generics_gate.k	lang.gates	generics.unbounded
 sema/check/dynamic_layout_no_vdtor.k	generics.instantiation	class.virtual
 sema/check/enum_discriminant_err.k	enum.plain	eval.constants
@@ -3254,6 +3258,7 @@ sema/ffi/cxx_int_literal_overload_ambig.k	expr.overloads	cxx.calls,expr.literals
 sema/ffi/cxx_lref_inout.k	cxx.calls	params.modes,cxx.ref-returns
 sema/ffi/cxx_lref_inout_unmarked.k	params.modes	cxx.calls
 sema/ffi/cxx_ref_return_impl.k	cxx.ref-returns	cxx.calls,class.virtual
+sema/ffi/cxx_template_errors/define_member_template.k	cxx.templates	sema.unsupported,ffi.declarations,resolve.names
 sema/ffi/cxx_template_errors/define_template_member.k	cxx.templates	sema.unsupported,resolve.redecl,ffi.declarations
 sema/ffi/cxx_template_errors/define_template_static.k	cxx.templates	sema.unsupported,ffi.declarations
 sema/ffi/cxx_template_errors/header_error_kept.k	cxx.templates	cxx.headers,diag.rendering
@@ -3683,6 +3688,7 @@ sema/move_check/binder_borrows_generic_return.k	move.copy	generics.instantiation
 sema/move_check/binder_borrows_move_only.k	sema.const	move.copy,expr.overloads
 sema/move_check/binder_copy_readonly_pointer_note.k	move.copy	iter.for-loops,ptr.kinds
 sema/move_check/borrow_and_move_distinct_places_run.k	move.check	expr.calls
+sema/move_check/closure_move_capture_copy.k	move.copy	closures,move.check
 sema/move_check/coalesce_move_only.k	move.check	null.operators,move.copy
 sema/move_check/coalesce_move_only_refused.k	move.copy	null.operators,move.check
 sema/move_check/const_param_container_no_move.k	move.copy	params.modes,lib.vector
