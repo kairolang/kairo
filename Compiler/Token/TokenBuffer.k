@@ -63,10 +63,11 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
     )
 
     priv var _chunks:         Self::ChunkBuff = &null // array of chunk descriptors
-    priv var _chunk_count:    usize           = 0     // chunks in use
-    priv var _chunk_alloced:  usize           = 0     // chunks with a live base
-    priv var _chunk_capacity: usize           = 0     // entries the table can hold
-    priv var _total_length:   usize           = 0     // number of tokens in all chunks
+    priv var _chunk_count:    usize           = 0 // chunks in use
+    priv var _chunk_alloced:  usize           = 0 // chunks with a live base
+    priv var _chunk_capacity: usize           = 0 // entries the table can hold
+    priv var _total_length:   usize           = 0 // number of tokens in all chunks
+    priv var _eof:            Token           = Token::eof() // what get() hands out past the last token
 
     // Move-only. A copy would share _chunks with the source and leave both
     // pointing into one arena. Prefix `delete fn` and `op =` are the
@@ -81,24 +82,22 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         self._chunk_alloced  = other._chunk_alloced
         self._chunk_capacity = other._chunk_capacity
         self._total_length   = other._total_length
+        self._eof            = other._eof
 
         other._chunks         = &null
         other._chunk_count    = 0
         other._chunk_alloced  = 0
         other._chunk_capacity = 0
         other._total_length   = 0
+        other._eof            = Token::eof()
     }
 
 
     fn TokenBuffer(self) = default
 
-    fn emit_errors(const self) {
+    fn emit_errors(self) {
         for var i: usize = 0; i < self._total_length; ++i {
-            var unsafe *token = self.get(i)
-
-            if token == &null {
-                continue
-            }
+            var *token = self.get(i)
 
             if *token == TokenKind::TkError {
                 // FIXME: this should be handled by the DiagEngine and not here
@@ -179,17 +178,21 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         ++chunk->length
 
         ++self._total_length
+
+        self._eof = Token::eof_after(token)
     }
 
-    pub fn get(const self, index: usize) -> unsafe *Token {
+    /// the token at `index`; the end-of-input token (one byte past the last
+    /// token) at or past size(), so a caller never sees a null.
+    pub fn get(self, index: usize) -> *Token {
         if index >= self._total_length {
-            return &null
+            return &self._eof
         }
 
         var chunk_index  = index / CHUNK_SIZE
         var offset_index = index % CHUNK_SIZE
 
-        return unsafe &self._chunks[chunk_index].base[offset_index]
+        return &self._chunks[chunk_index].base[offset_index]
     }
 
     pub fn pop_back(self) {
@@ -217,6 +220,9 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
 
         --chunk->length
         --self._total_length
+
+        self._eof = if (self._total_length == 0) => (Token::eof())
+                    else => Token::eof_after(*self.get(self._total_length - 1))
     }
 
     fn destroy(self) {
@@ -224,6 +230,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         self._chunk_alloced  = 0
         self._chunk_capacity = 0
         self._total_length   = 0
+        self._eof            = Token::eof()
         self._chunks         = &null
         self._allocator.destroy()
     }
@@ -233,6 +240,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         self._chunk_alloced  = 0
         self._chunk_capacity = 0
         self._total_length   = 0
+        self._eof            = Token::eof()
         self._chunks         = &null
         self._allocator.shutdown()
     }
@@ -262,6 +270,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         self._chunk_alloced  = 0
         self._chunk_capacity = 0
         self._total_length   = 0
+        self._eof            = Token::eof()
         self._chunks         = &null
         self._allocator.reset()
     }
@@ -273,6 +282,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         var        tmp_ca      = self._chunk_alloced
         var        tmp_cap     = self._chunk_capacity
         var        tmp_len     = self._total_length
+        var        tmp_eof     = self._eof
 
         self._allocator      = std::move(other->_allocator)
         self._chunks         = other->_chunks
@@ -280,6 +290,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         self._chunk_alloced  = other->_chunk_alloced
         self._chunk_capacity = other->_chunk_capacity
         self._total_length   = other->_total_length
+        self._eof            = other->_eof
 
         other->_allocator      = std::move(tmp_alloc)
         other->_chunks         = tmp_chunks
@@ -287,6 +298,7 @@ pub class <eval CHUNK_SIZE: usize> TokenBuffer {
         other->_chunk_alloced  = tmp_ca
         other->_chunk_capacity = tmp_cap
         other->_total_length   = tmp_len
+        other->_eof            = tmp_eof
     }
 
     fn op finally (self) {

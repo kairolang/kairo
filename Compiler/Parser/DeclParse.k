@@ -207,52 +207,49 @@ pub class <T: type> DeclParse {
     /// last token once the cursor has run off the stream.
     ///
     /// error recovery reaches EOF mid-decl (`fn h(@move`, `class D
-    /// derives`, `enum E { pub`), where current_ptr() is null; every
+    /// derives`, `enum E { pub`), where off_end() holds; every
     /// decl-path diagnostic and range join reads through here so a
-    /// truncated head reports at end of input instead of dereferencing
-    /// null.
+    /// truncated head reports at the end of the last token instead of at
+    /// the end-of-input token's own range.
     priv inline fn _cur_range(self) -> SourceRange {
-        var cur = self.dyn()->current_ptr()
-        if cur != &null {
-            return cur->range
+        if !self.dyn()->off_end() {
+            return self.dyn()->current_ptr()->range
         }
 
-        var last = self.dyn()->prev_ptr()
-        if last == &null {
+        if self.dyn()->no_prev() {
             return SourceRange::invalid()
         }
 
+        var last = self.dyn()->prev_ptr()
         return SourceRange(last->range.end, last->range.end)
     }
 
     /// the kind of the token just consumed, or TkEof when there is
     /// none.
     ///
-    /// prev_ptr() is null once a recovery path advances a second
-    /// time past the last token (ASTParse::_advance moves the null
+    /// no_prev() holds once a recovery path advances a second
+    /// time past the last token (ASTParse::_advance moves the end-of-input
     /// cursor into _prev), and a parameter list cut off by EOF
     /// (`fn S :: h ( ( self ,`, `fn ( fn ( [`) gets there. The reads
     /// after a parameter list or a panic set went through it
     /// unguarded; the previous token's range has the same
     /// guard in _prev_range().
     priv inline fn _prev_kind(self) -> TokenKind {
-        var last = self.dyn()->prev_ptr()
-        if last == &null {
+        if self.dyn()->no_prev() {
             return TokenKind::TkEof
         }
 
-        return last->kind
+        return self.dyn()->prev_ptr()->kind
     }
 
     /// the range of the token just consumed, or _cur_range() when
     /// there is none (see _prev_kind).
     priv inline fn _prev_range(self) -> SourceRange {
-        var last = self.dyn()->prev_ptr()
-        if last == &null {
+        if self.dyn()->no_prev() {
             return self._cur_range()
         }
 
-        return last->range
+        return self.dyn()->prev_ptr()->range
     }
 
     /// a name, a primitive type's word or a builtin other than `Self`.
@@ -262,7 +259,7 @@ pub class <T: type> DeclParse {
     /// so reading the raw kind rejected every name a macro body
     /// declared.
     priv inline fn check_is_ident(self) -> bool {
-        if self.dyn()->current_ptr() == &null {
+        if self.dyn()->off_end() {
             return false
         }
 
@@ -465,7 +462,7 @@ pub class <T: type> DeclParse {
     /// decl lead-in returns null (caller's problem).
     priv fn _dispatch_decl(self, allow_closure_fallback: bool = false) -> *Decl? {
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -3862,11 +3859,7 @@ pub class <T: type> DeclParse {
         for var i: usize = self.dyn()->c_idx; i < n; ++i {
             // Kinds resolved through a macro wrapper: an interface declared
             // by a macro body has its `{` and `fn` wrapped.
-            var tk = self.dyn()->span.get(i)
-            if tk == &null {
-                break
-            }
-
+            var tk  = self.dyn()->span.get(i)
             var tkk = self.dyn()->resolve_kind_deep(tk)
             if tkk == TokenKind::OpLBrace {
                 break

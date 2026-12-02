@@ -163,6 +163,17 @@ pub class Token { // size=16B, align=4
         return f"Token(kind: '{token_kind_to_string(self.kind)}', kind[hash]: 0x{to_hex_string((((self.kind as u32)) as usize))}, range: {self.range}, imm: 0x{to_hex_string((((self.imm) as u64) as usize))})"
     }
 
+    /// the end-of-input token of an empty container, with no location.
+    pub static fn eof() -> Token {
+        return Token(SourceRange::invalid(), TokenKind::TkEof, 0)
+    }
+
+    /// the end-of-input token a container hands out past its last token: one
+    /// byte after `last`.
+    pub static fn eof_after(const last: Token) -> Token {
+        return Token(SourceRange::single(last.range.end), TokenKind::TkEof, 0)
+    }
+
     pub fn has_imm(self) -> bool {
         return self.imm != u32::MAX
     }

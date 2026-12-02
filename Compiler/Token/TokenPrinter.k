@@ -174,7 +174,7 @@ pub class TokenPrinter {
     ///
     /// ### Parameters
     /// - `depth`: 0 = top-level file token, >0 = inside an f-string hole.
-    priv fn _print_token_at(self, idx: usize, tok: unsafe *Token, depth: usize) {
+    priv fn _print_token_at(self, idx: usize, tok: *Token, depth: usize) {
         var *s  = &self._sgr
         var pad = self._indent(depth)
 

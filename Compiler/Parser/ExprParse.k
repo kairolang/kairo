@@ -1534,7 +1534,7 @@ pub class <T: type> ExprParse {
         }
 
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -1572,8 +1572,8 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::KwConst) && self.dyn()->check_peek(TokenKind::KwUnsafe) {
             var const_range = cur_range
             self.dyn()->advance() // `const`
-            var unsafe *ut = self.dyn()->current_ptr()
-            if ut != &null && self.dyn()->check_peek(TokenKind::OpAmp) {
+            var *ut = self.dyn()->current_ptr()
+            if !self.dyn()->off_end() && self.dyn()->check_peek(TokenKind::OpAmp) {
                 var unsafe_range = ut->range
                 var b = self.dyn()->diag->report(
                     DiagID::S096E,
@@ -3251,7 +3251,7 @@ pub class <T: type> ExprParse {
         }
 
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -3276,7 +3276,7 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance()
             } else {
                 cur_ptr = self.dyn()->current_ptr()
-                if cur_ptr == &null {
+                if self.dyn()->off_end() {
                     break
                 }
 
@@ -3287,7 +3287,7 @@ pub class <T: type> ExprParse {
 
         // the rejected keywords above may have been the last tokens (`[ panic`):
         // same contract as the EOF check on entry, the caller reports it.
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -4298,14 +4298,12 @@ pub class <T: type> ExprParse {
 
             for var k: usize = 0; k < count; ++k {
                 var t_ptr = hole_buf->get(k)
-                if t_ptr != &null {
-                    flat_tokens[k] = *t_ptr
-                    if foreign {
-                        flat_tokens[k] = self.dyn()->ctx->wrap_foreign_token(
-                            *t_ptr,
-                            tok,
-                        )
-                    }
+                flat_tokens[k] = *t_ptr
+                if foreign {
+                    flat_tokens[k] = self.dyn()->ctx->wrap_foreign_token(
+                        *t_ptr,
+                        tok,
+                    )
                 }
             }
 
@@ -5098,8 +5096,8 @@ pub class <T: type> ExprParse {
     pub fn _peek_kind_past_nl(self, skip: usize = 0) -> TokenKind {
         // Past EOF c_idx still names the last token, which was consumed: a
         // scan from it answered `}` after `{ { }` ran off the end, and the
-        // caller then took the null cursor as that brace.
-        if self.dyn()->current_ptr() == &null {
+        // caller then took the end-of-input cursor as that brace.
+        if self.dyn()->off_end() {
             return TokenKind::TkEof
         }
 
@@ -5415,7 +5413,7 @@ pub class <T: type> ExprParse {
             var close = SourceRange(last_end, rbrace.end)
             if self._line_of(rbrace.start) != self._line_of(last_end) {
                 var nxt = self.dyn()->current_ptr()
-                if nxt != &null
+                if !self.dyn()->off_end()
                     && nxt->kind != TokenKind::TkNewLine
                     && self._line_of(nxt->range.start) == self._line_of(
                         rbrace.start,

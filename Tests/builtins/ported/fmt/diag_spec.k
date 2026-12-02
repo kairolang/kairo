@@ -4,7 +4,7 @@
 // is malformed, or asks for a presentation the value's type does not support" (`kairo --explain SC036E`).
 // An integer takes no precision and no `e` / `E`; a float takes no integer base and no `#`; text (string, char, bool)
 // and a record take width, alignment and precision only, and a char and a bool no precision; a byte takes width,
-// alignment and `#` only; a pointer takes no spec; `-` is not a sign flag; the width is at most 65535 and the
+// alignment and `#` only; a pointer takes no format type and no `#`; `-` is not a sign flag; the width is at most 65535 and the
 // precision at most 65534.
 // Cases from Rust library/coretests/tests/fmt/num.rs (the flag combinations Rust accepts and Kairo's grammar refuses: `{:e}` on an integer)
 // Cases from the {fmt} library test/format-test.cc (the invalid-spec cases: bad type letters, missing precision, overlong width)
@@ -107,7 +107,7 @@ fn pointers() {
     var x: i32 = 1
     var p: unsafe *i32 = unsafe &x
     var np: unsafe *i32 = &null
-    var a = f"{p:>4}"
+
     var b = f"{p:x}"
     var d = f"{p:#}"
 }
@@ -116,7 +116,7 @@ fn pointers() {
 // --- lit wiring ---
 // RUN: { %kairo %s --cmax-errors=0 --type-check-only 2>&1 || true; } | %FileCheck %s
 // RUN: { %kairo %s --cmax-errors=0 --type-check-only 2>&1 || true; } | grep -c 'error \[SC036E\]' | %FileCheck %s --check-prefix=COUNT
-// COUNT: 53
+// COUNT: 52
 // CHECK: :19:{{[0-9]+}}: error [SC036E]
 // CHECK: :20:{{[0-9]+}}: error [SC036E]
 // CHECK: :21:{{[0-9]+}}: error [SC036E]
@@ -167,6 +167,5 @@ fn pointers() {
 // CHECK: :86:{{[0-9]+}}: error [SC036E]
 // CHECK: :87:{{[0-9]+}}: error [SC036E]
 // CHECK: :88:{{[0-9]+}}: error [SC036E]
-// CHECK: :110:{{[0-9]+}}: error [SC036E]
 // CHECK: :111:{{[0-9]+}}: error [SC036E]
 // CHECK: :112:{{[0-9]+}}: error [SC036E]

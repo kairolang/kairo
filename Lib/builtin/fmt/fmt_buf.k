@@ -690,12 +690,13 @@ pub class FmtBuf {
     /// - `addr`: the pointer's address.
     /// - `name`: the pointee's spelling, a constant at the call site.
     /// - `name_len`: byte length of `name`.
-    /// - `spec`: width, fill and alignment pad the whole text, left-aligned by default as text is.
+    /// - `spec`: width, fill and alignment pad the whole text, right-aligned by default as numbers are;
+    ///   fill goes only before and after the text, never inside it.
     ///   Any other part of a spec on an address hole is a compile error (SC036E).
     pub fn put_ptr(self, addr: usize, name: *const u8, name_len: usize, spec: u64) {
         if addr == 0 {
             var s = "&null"
-            self.ascii_(s.data(), s.size(), spec, 1)
+            self.ascii_(s.data(), s.size(), spec, 2)
             return
         }
 
@@ -714,7 +715,7 @@ pub class FmtBuf {
 
             var body       = name_cp + at.codepoints() + digits
             var pad: usize = if width > body => width - body else => 0
-            right = self.pad_open_(pad, spec, 1)
+            right = self.pad_open_(pad, spec, 2)
         }
 
         self.text(name, name_len, name_cp)

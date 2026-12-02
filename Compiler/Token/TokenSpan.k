@@ -20,12 +20,14 @@ pub class TokenSpan {
     priv var _flat:   unsafe *Token      = &null // Supports flattened tokens for f-string exprs
     priv var _start:  usize
     priv var _length: usize
+    priv var _eof:    Token              = Token::eof() // what get() hands out past the window's last token
 
     fn TokenSpan(self) {
         self._buffer = &null
         self._flat   = &null
         self._start  = 0
         self._length = 0
+        self._eof    = Token::eof()
     }
 
     /// Standard constructor for the main Lexer buffer
@@ -34,6 +36,7 @@ pub class TokenSpan {
         self._flat   = &null
         self._start  = start
         self._length = length
+        self._refresh_eof()
     }
 
     pub fn TokenSpan(self, buff: *TokenBuffer<512>) {
@@ -41,6 +44,7 @@ pub class TokenSpan {
         self._flat   = &null
         self._start  = 0
         self._length = buff->size()
+        self._refresh_eof()
     }
 
     /// Used for f-string exprs
@@ -49,15 +53,28 @@ pub class TokenSpan {
         self._flat   = flat_array
         self._start  = 0
         self._length = length
+        self._refresh_eof()
+    }
+
+    /// the end-of-input token sits one byte past the window's last token.
+    priv fn _refresh_eof(self) {
+        self._eof = if (self._length == 0) => (Token::eof())
+                    else => Token::eof_after(*self.get(self._length - 1))
+    }
+
+    /// what get() hands out at or past size(): never null, so a cursor that
+    /// walks off the window reads an end-of-input token.
+    pub fn eof(self) -> *Token {
+        return &self._eof
     }
 
     pub fn size(self) -> usize {
         return self._length
     }
 
-    pub fn get(self, index: usize) -> unsafe *Token {
+    pub fn get(self, index: usize) -> *Token {
         if index >= self._length {
-            return &null
+            return self.eof()
         }
 
         // If we have a standard 512 buffer, use chunked indexing
@@ -66,15 +83,10 @@ pub class TokenSpan {
         }
 
         // Otherwise, use flat array indexing
-        return unsafe &self._flat[self._start + index]
+        return &self._flat[self._start + index]
     }
 
     fn op [] (self, index: usize) -> Token {
-        var unsafe *token_ptr = self.get(index)
-        if token_ptr == &null {
-            return Token()
-        }
-
-        return *token_ptr
+        return *self.get(index)
     }
 }

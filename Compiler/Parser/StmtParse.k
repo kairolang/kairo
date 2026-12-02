@@ -481,7 +481,7 @@ pub class <T: type> StmtParse {
     /// routes the current token to its statement production.
     priv fn _dispatch_stmt(self) -> *Stmt? {
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -1010,7 +1010,7 @@ pub class <T: type> StmtParse {
     /// type wins; `x?: T` is recovered as `x: T?`.
     priv fn _binding_shorthand_and_type(self,
                                         b:         *Statements::Binding,
-                                        id:        unsafe *Token,
+                                        id:        *Token,
                                         ptr_range: SourceRange,
                                         q_range:   SourceRange) {
         var ty: *Type? = b->type_

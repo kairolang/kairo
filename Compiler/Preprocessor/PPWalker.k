@@ -2709,7 +2709,7 @@ pub class PPWalker {
         var *output       = @create TokenBuffer<512>()
         var i:      usize = 0
         while i < ((e->body_len) as usize) {
-            var unsafe *tok = e->tokens()->get(i)
+            var *tok = e->tokens()->get(i)
 
             /// ### pattern splat: `(` pattern `)` `...`
             if tok->kind == TokenKind::OpLParen && variadic_name != 0 {
@@ -2827,7 +2827,7 @@ pub class PPWalker {
                                    hi:            usize,
                                    variadic_name: SymbolID) -> bool {
         for var i: usize = lo; i < hi; ++i {
-            var unsafe *t = e->tokens()->get(i)
+            var *t = e->tokens()->get(i)
             if t->kind != TokenKind::LitIdentifier {
                 continue
             }
@@ -2855,7 +2855,7 @@ pub class PPWalker {
         anchor:        SourceRange,
     ) {
         for var i: usize = lo; i < hi; ++i {
-            var unsafe *tok = e->tokens()->get(i)
+            var *tok = e->tokens()->get(i)
 
             if tok->kind == TokenKind::LitIdentifier {
                 var tok_name = self._sym->intern(
@@ -3040,7 +3040,7 @@ pub class PPWalker {
                 var *nb  = @create TokenBuffer<16>()
                 if src != &null {
                     for var k: usize = 0; k < src->size(); ++k {
-                        var unsafe *ht = src->get(k)
+                        var *ht = src->get(k)
                         if ht->kind == TokenKind::LitIdentifier {
                             var nm = self._sym->intern(
                                 TokenText::spelling(*ht, self._tcm),
@@ -3110,7 +3110,7 @@ pub class PPWalker {
             for var h: usize = 0; h < seg->exprs.size(); ++h {
                 var *src = seg->exprs[h].0
                 for var k: usize = 0; src != &null && k < src->size(); ++k {
-                    var unsafe *tk = src->get(k)
+                    var *tk = src->get(k)
                     if tk->kind == TokenKind::TkUnknown && tk->imm != u32::MAX {
                         *tk = self._illegal_chars(*tk)
                     }
@@ -3548,7 +3548,7 @@ pub class PPWalker {
         out->append(comma)
     }
 
-    priv fn _builtin_token_text(self, tok: unsafe *Token) -> string {
+    priv fn _builtin_token_text(self, tok: *Token) -> string {
         return TokenText::spelling(*tok, self._tcm)
     }
 
@@ -3846,7 +3846,7 @@ pub class PPWalker {
                     text += " "
                 }
 
-                text += self._builtin_token_text(unsafe &invoke->arg_toks[i])
+                text += self._builtin_token_text(&invoke->arg_toks[i])
             }
         }
 
@@ -3880,7 +3880,7 @@ pub class PPWalker {
             return out
         }
 
-        var unsafe *str_tok = args[0]->get(0)
+        var *str_tok = args[0]->get(0)
 
         if str_tok->kind != TokenKind::LitString {
             self._builtin_report(
@@ -3970,7 +3970,7 @@ pub class PPWalker {
         }
 
         for var i: usize = 0; i < lexed->size(); ++i {
-            var unsafe *tok = lexed->get(i)
+            var *tok = lexed->get(i)
             if tok->kind == TokenKind::TkEof {
                 continue
             }
@@ -3999,7 +3999,7 @@ pub class PPWalker {
         var args       = self._parse_builtin_arguments(invoke)
 
         if args.size() == 1 && args[0]->size() == 1 {
-            var unsafe *name_tok = args[0]->get(0)
+            var *name_tok = args[0]->get(0)
 
             if name_tok->kind == TokenKind::LitIdentifier {
                 var raw_name = *name_tok

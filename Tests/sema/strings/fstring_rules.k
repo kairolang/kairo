@@ -15,7 +15,6 @@ fn main() -> i32 {
     var e = f"{f:x}"
     var g = f"{x:}"
     var p = &x
-    var h = f"{p:>4}"
     return 0
 }
 
@@ -26,4 +25,3 @@ fn main() -> i32 {
 // CHECK: invalid format spec '+' for a value of type 'string'
 // CHECK: invalid format spec '_10' for a value of type 'i32'
 // CHECK: invalid format spec 'x' for a value of type 'f64'
-// CHECK: invalid format spec '>4' for a value of type '*i32'

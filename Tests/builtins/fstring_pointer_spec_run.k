@@ -1,5 +1,6 @@
-// A pointer hole takes width, fill and alignment: its text, `<pointee> @ 0x<hex>` or `&null`, is padded as text
-// is, left-aligned by default. The pointers here hold fixed addresses, so the text is exact.
+// A pointer hole takes width, fill and alignment: its text, `<pointee> @ 0x<hex>` or `&null`, is padded as one
+// unit, right-aligned by default; fill goes only before and after it, never inside. The pointers here hold fixed
+// addresses, so the text is exact.
 
 import std::io::*
 
@@ -25,7 +26,7 @@ fn main() -> i32 {
     ck(f"[{q:>20}]", "[        i32 @ 0x1234]", 2, "right")
     ck(f"[{q:<20}]", "[i32 @ 0x1234        ]", 3, "left")
     ck(f"[{q:^20}]", "[    i32 @ 0x1234    ]", 4, "centre")
-    ck(f"[{q:20}]", "[i32 @ 0x1234        ]", 5, "default is left")
+    ck(f"[{q:20}]", "[        i32 @ 0x1234]", 5, "default is right")
     ck(f"[{q:*>20}]", "[********i32 @ 0x1234]", 6, "right with a fill")
     ck(
         f"[{q:*^21}]",
@@ -49,6 +50,7 @@ fn main() -> i32 {
     ck(f"[{np:>8}]", "[   &null]", 12, "null, right")
     ck(f"[{np:-^9}]", "[--&null--]", 13, "null, centre with a fill")
     ck(f"[{np:3}]", "[&null]", 14, "null, width below the text")
+    ck(f"[{np:8}]", "[   &null]", 15, "null, default is right")
 
     println(f"[{q:*>20}]")
     println(f"[{q:*<20}]")

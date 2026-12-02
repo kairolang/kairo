@@ -303,7 +303,8 @@ pub class <T: type> TypeParse {
 
             if prev_tok.kind == TokenKind::TkUnknown {
                 var cur_ptr = self.dyn()->current_ptr()
-                var loc = if (cur_ptr != &null) => (cur_ptr->range.start) else => SourceLocation()
+                var loc = if (!self.dyn()->off_end()) => (cur_ptr->range.start)
+                          else => SourceLocation()
 
                 self.dyn()->diag->report(
                     DiagID::S053E,
@@ -417,7 +418,7 @@ pub class <T: type> TypeParse {
         }
 
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return &null
         }
 
@@ -551,9 +552,9 @@ pub class <T: type> TypeParse {
         var sep = self.dyn()->current_ptr()->range
         self.dyn()->advance() // `::`
 
-        var unsafe *nt = self.dyn()->current_ptr()
-        var        nm  = ""
-        if nt != &null && nt->kind == TokenKind::LitIdentifier {
+        var *nt = self.dyn()->current_ptr()
+        var nm  = ""
+        if !self.dyn()->off_end() && nt->kind == TokenKind::LitIdentifier {
             nm = self.dyn()->ctx->get_spelling(*nt)
         }
 

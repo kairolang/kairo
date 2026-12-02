@@ -231,10 +231,12 @@ pub class ASTParse
     pub var c_idx: usize            = 0 ///< index of the `_current` token in `span`.
     pub var imm:   *ImmediateTable?     ///< table for resolving macro expansion metadata.
 
-    // Source-of-truth pointers into span private
-    priv var _prev:    unsafe *Token = &null ///< the token immediately preceding the cursor.
-    priv var _current: unsafe *Token = &null ///< the token at the current cursor position.
-    priv var _peek:    unsafe *Token = &null ///< the token one position ahead of the cursor.
+    // Source-of-truth pointers into span private. Never null: past the span's
+    // last token (and for _prev before the first) each holds span.eof(), the
+    // span's one end-of-input token, which off_end() / no_prev() recognise.
+    priv var _prev:    *Token ///< the token immediately preceding the cursor.
+    priv var _current: *Token ///< the token at the current cursor position.
+    priv var _peek:    *Token ///< the token one position ahead of the cursor.
 
     /// # Output
 
@@ -258,7 +260,7 @@ pub class ASTParse
     /// "expected expression" a second time. Recorded only when the report
     /// was really emitted (not under a TentativeGuard's suppression), so
     /// skipping the token can never hide the only report of it.
-    pub var _kept_closer: unsafe *Token = &null
+    pub var _kept_closer: *Token? = &null
     /// Set by _parse_top_decl / _parse_top_stmt when the item they parsed is
     /// a recovery node: with no error reported for it, the top-level loop
     /// reports one.
@@ -370,9 +372,9 @@ pub class ASTParse
         priv var _p:              *ASTParse
         priv var _span:           TokenSpan
         priv var _c_idx:          usize
-        priv var _prev:           unsafe *Token
-        priv var _current:        unsafe *Token
-        priv var _peek:           unsafe *Token
+        priv var _prev:           *Token
+        priv var _current:        *Token
+        priv var _peek:           *Token
         priv var _nl_depth:       u32
         priv var _saved_comments: usize
 
@@ -387,11 +389,8 @@ pub class ASTParse
             self._saved_comments = p->_pending_trailing.size()
 
             p->span     = span
-            p->c_idx    = 0
             p->nl_depth = 0
-            p->_prev    = &null
-            p->_current = if (p->span.size() > 0) => (p->span.get(0)) else => &null
-            p->_peek = if (p->span.size() > 1) => (p->span.get(1)) else => &null
+            p->_restore_cursor(0)
         }
 
         // Not transferable: the destructor restores the parser stream, and a copy would restore it twice.
@@ -463,9 +462,7 @@ pub class ASTParse
         self.scope.set_ctx(ctx)
         self._pending_trailing.reserve(4)
 
-        self._prev = &null
-        self._current = if (self.span.size() > 0) => (self.span.get(0)) else => &null
-        self._peek = if (self.span.size() > 1) => (self.span.get(1)) else => &null
+        self._restore_cursor(0)
 
         // --cmax-scope-depth is the user's limit; builtin and std parse under
         // the library's (FrontendOptions::library_scope_depth).
@@ -809,7 +806,7 @@ pub class ASTParse
         var start = self._current->range
         var keep  = self.tu->pin_segments.size() == 0
         self.advance_raw() // `module`
-        while self._current != &null && !self.is_eof() {
+        while !self.is_eof() {
             var k = self.resolve_kind_shallow(self._current)
             if k == TokenKind::LitIdentifier {
                 if keep {
@@ -838,8 +835,8 @@ pub class ASTParse
     /// S063E at the first token of a top-level item that failed
     /// without a diagnostic of its own.
     priv fn _report_unparsed_item(self, at: usize) {
-        var unsafe *tok = if (at < self.span.size()) => (self.span.get(at)) else => self._current
-        if tok == &null {
+        var *tok = if (at < self.span.size()) => (self.span.get(at)) else => self._current
+        if self._is_end_token(tok) {
             return
         }
 
@@ -2135,7 +2132,7 @@ pub class ASTParse
     //  Token accessors return 16-byte copies (trivial)
 
     pub inline fn current(self) -> Token {
-        if self._current == &null {
+        if self.off_end() {
             return Token()
         }
 
@@ -2143,7 +2140,7 @@ pub class ASTParse
     }
 
     pub inline fn prev(self) -> Token {
-        if self._prev == &null {
+        if self.no_prev() {
             return Token()
         }
 
@@ -2151,7 +2148,7 @@ pub class ASTParse
     }
 
     pub inline fn peek(self) -> Token {
-        if self._peek == &null {
+        if self._is_end_token(self._peek) {
             return Token()
         }
 
@@ -2161,32 +2158,50 @@ pub class ASTParse
     /// provides direct access to the current token pointer.
     ///
     /// **Warning:** not for general use; preferred for diagnostics or macro walking.
-    pub inline fn current_ptr(self) -> unsafe *Token {
+    pub inline fn current_ptr(self) -> *Token {
         return self._current
     }
 
-    pub inline fn prev_ptr(self) -> unsafe *Token {
+    pub inline fn prev_ptr(self) -> *Token {
         return self._prev
     }
 
-    pub inline fn peek_ptr(self) -> unsafe *Token {
+    pub inline fn peek_ptr(self) -> *Token {
         return self._peek
+    }
+
+    /// whether `tok` is the span's end-of-input token, the one get() hands out
+    /// past the last token. A TkEof the lexer put in the stream is a real
+    /// token and is not this one; is_eof() answers for both.
+    priv inline fn _is_end_token(self, tok: *Token) -> bool {
+        return tok == self.span.eof()
+    }
+
+    /// the cursor has stepped off the span's last token.
+    pub inline fn off_end(self) -> bool {
+        return self._is_end_token(self._current)
+    }
+
+    /// nothing consumed yet, or the cursor stepped off the end and what it
+    /// left behind was the end-of-input token too.
+    pub inline fn no_prev(self) -> bool {
+        return self._is_end_token(self._prev)
     }
 
     /// the range of the current token, or past EOF a one-byte range
     /// just after the last token consumed.
     ///
-    /// for diagnostics that report "expected X here": the cursor is
-    /// null once the parser steps off the last token, and
-    /// `current_ptr()->range` there is a null load (fuzzer finds on
-    /// `if if main`, `for `). Anchoring on the previous token keeps
-    /// the error on the line the input actually stopped at.
+    /// for diagnostics that report "expected X here": once the parser
+    /// steps off the last token the cursor holds the end-of-input token,
+    /// whose range is the span's end rather than the line the input
+    /// stopped at. Anchoring on the previous token keeps the error on the
+    /// line the input actually stopped at.
     pub inline fn current_range(self) -> SourceRange {
-        if self._current != &null {
+        if !self.off_end() {
             return self._current->range
         }
 
-        if self._prev != &null {
+        if !self.no_prev() {
             return SourceRange::single(self._prev->range.end)
         }
 
@@ -2263,8 +2278,8 @@ pub class ASTParse
         if self.c_idx + 1 < self.span.size() {
             self.c_idx += 1
         } else {
-            self._current = &null
-            self._peek    = &null
+            self._current = self.span.eof()
+            self._peek    = self.span.eof()
             return
         }
 
@@ -2277,13 +2292,13 @@ pub class ASTParse
         // Comments never rest under the cursor. Stash and step over any we land
         // on so check()/current() always see a real token. _prev stays the
         // pre-comment token so `start | prev().range` joins don't absorb it.
-        while self._current != &null && self._current->kind == TokenKind::AtComment {
+        while !self.off_end() && self._current->kind == TokenKind::AtComment {
             self._stash_comment(self._current)
             if self.c_idx + 1 < self.span.size() {
                 self.c_idx += 1
             } else {
-                self._current = &null
-                self._peek    = &null
+                self._current = self.span.eof()
+                self._peek    = self.span.eof()
                 return
             }
 
@@ -2299,21 +2314,21 @@ pub class ASTParse
         self._peek = self._current
         self.c_idx -= 1
         self._current = self.span.get(self.c_idx)
-        self._prev = if (self.c_idx > 0) => (self.span.get(self.c_idx - 1)) else => &null
+        self._prev    = self._prev_of(self.c_idx)
+    }
+
+    /// the token before index `idx`, or the end-of-input token (no_prev())
+    /// at the start of the span.
+    priv inline fn _prev_of(self, idx: usize) -> *Token {
+        return if (idx > 0) => (self.span.get(idx - 1)) else => self.span.eof()
     }
 
     /// syncs `_current` and `_peek` from c_idx.
     ///
     /// **Note:** must be called after any direct mutation of `c_idx`.
     priv inline fn _sync_cursor(self) {
-        self._current = if (self.c_idx < self.span.size()) => (self.span.get(
-                            self.c_idx,
-                        ))
-                        else => &null
-        self._peek = if (self.c_idx + 1 < self.span.size()) => (self.span.get(
-                         self.c_idx + 1,
-                     ))
-                     else => &null
+        self._current = self.span.get(self.c_idx)
+        self._peek    = self.span.get(self.c_idx + 1)
     }
 
     /// a keyword that may still name a member: after `fn` in a type
@@ -2335,7 +2350,7 @@ pub class ASTParse
     /// (is_member_name_keyword), as the identifier it spells, at the
     /// same range.
     pub fn keyword_as_name(self, tok: Token) -> Token {
-        var k = self.resolve_kind_deep(unsafe &tok)
+        var k = self.resolve_kind_deep(&tok)
         return self.ctx->make_token(
             tok.range,
             TokenKind::LitIdentifier,
@@ -2344,7 +2359,7 @@ pub class ASTParse
     }
 
     pub inline fn ig_kind(self) -> TokenKind {
-        if self._current == &null {
+        if self.off_end() {
             return TokenKind::TkEof
         }
 
@@ -2352,7 +2367,7 @@ pub class ASTParse
     }
 
     pub inline fn ig_peek_kind(self) -> TokenKind {
-        if self._peek == &null {
+        if self._is_end_token(self._peek) {
             return TokenKind::TkEof
         }
 
@@ -2414,10 +2429,10 @@ pub class ASTParse
     /// mechanism lives in Token::TokenText::unwrap_expansion; this
     /// wrapper owns the parser policy: emit I002F on a truncated
     /// chain and degrade to TkUnknown.
-    pub inline fn resolve_deep(self, tok: unsafe *Token) -> Token {
-        // Past EOF the cursor is null; answer TkEof like ig_kind does rather
-        // than load through it. resolve_kind_shallow has the same guard.
-        if tok == &null {
+    pub inline fn resolve_deep(self, tok: *Token) -> Token {
+        // The span's end-of-input token answers TkEof with no range, like
+        // ig_kind does for a cursor off the end.
+        if self._is_end_token(tok) {
             return Token(SourceRange::invalid(), TokenKind::TkEof, 0)
         }
 
@@ -2456,13 +2471,13 @@ pub class ASTParse
     }
 
     /// shorthand for `resolve_deep(tok).kind`.
-    pub inline fn resolve_kind_deep(self, tok: unsafe *Token) -> TokenKind {
+    pub inline fn resolve_kind_deep(self, tok: *Token) -> TokenKind {
         return self.resolve_deep(tok).kind
     }
 
     /// performs a single-step macro resolution.
-    pub inline fn resolve_kind_shallow(self, tok: unsafe *Token) -> TokenKind {
-        if tok == &null {
+    pub inline fn resolve_kind_shallow(self, tok: *Token) -> TokenKind {
+        if self._is_end_token(tok) {
             return TokenKind::TkUnknown
         }
 
@@ -2479,8 +2494,8 @@ pub class ASTParse
     /// fully resolves a token and automatically skips `AtComment` tokens.
     ///
     /// **Note:** will advance the cursor if `AtComment` tokens are encountered.
-    pub inline fn resolve_fully(self, tok: unsafe *Token) -> Token {
-        if tok == &null {
+    pub inline fn resolve_fully(self, tok: *Token) -> Token {
+        if self._is_end_token(tok) {
             return Token()
         }
 
@@ -2497,12 +2512,12 @@ pub class ASTParse
     //  Token checking unified core + convenience wrappers
 
     /// the resolved kind of `tok` for the check family, in `out`;
-    /// false when there is none to compare (null, a comment).
+    /// false when there is none to compare (off the end, a comment).
     ///
     /// A TkError recovery token reports S063E and answers the kind
     /// recovery expected (its imm).
-    priv inline fn _checked_kind(self, tok: unsafe *Token, out: *TokenKind) -> bool {
-        if tok == &null {
+    priv inline fn _checked_kind(self, tok: *Token, out: *TokenKind) -> bool {
+        if self._is_end_token(tok) {
             return false
         }
 
@@ -2565,10 +2580,10 @@ pub class ASTParse
     /// a placeholder error token is returned to allow the parse to continue
     /// with local recovery.
     pub inline fn expect(self, kind: TokenKind) -> Token {
-        var unsafe *tok = self._current
-        if tok == &null {
+        var *tok = self._current
+        if self.off_end() {
             // unexpected EOF emit diag with best available location
-            var eof_range = if (self._prev != &null) => (self._prev->range)
+            var eof_range = if (!self.no_prev()) => (self._prev->range)
                             else => SourceRange::invalid()
             self.diag->report(
                 DiagID::S063E,
@@ -2637,8 +2652,8 @@ pub class ASTParse
     /// macro's body carries an `invoke_range` pointing into the outer
     /// macro's body rather than the user's file; the chain notes cover
     /// the remaining hops.
-    pub inline fn report_tok(self, id: DiagID, tok: unsafe *Token, const msg: string) {
-        if tok == &null {
+    pub inline fn report_tok(self, id: DiagID, tok: *Token, const msg: string) {
+        if self._is_end_token(tok) {
             self.diag->report(id, msg.copy()).emit()
             return
         }
@@ -2711,9 +2726,9 @@ pub class ASTParse
     ///   starts one hop out instead of restating the primary.
     pub inline fn attach_macro_expansion_chain(self,
                                                builder:        *DiagBuilder,
-                                               tok:            unsafe *Token,
+                                               tok:            *Token,
                                                skip_innermost: bool = false) {
-        if tok == &null {
+        if self._is_end_token(tok) {
             return
         }
 
@@ -2783,18 +2798,12 @@ pub class ASTParse
     //  EOF / first-token queries
 
     pub inline fn is_eof(self) -> bool {
-        return self._depth_aborted
-            || self._current == &null
-            || self._current->kind == TokenKind::TkEof
+        return self._depth_aborted || self.off_end() || self._current->kind == TokenKind::TkEof
     }
 
     /// returns the absolute first token of the stream for indexing.
-    pub inline fn first(self) -> unsafe *Token {
-        if self.span.size() > 0 {
-            return self.span.get(0)
-        }
-
-        return &null
+    pub inline fn first(self) -> *Token {
+        return self.span.get(0)
     }
 
     //  Parameter passing modes (AST/ParamMode.k)
@@ -3274,11 +3283,7 @@ pub class ASTParse
         self._no_comment_skip = true
 
         while !self.is_eof() {
-            var unsafe *tok = self._current
-            if tok == &null {
-                break
-            }
-
+            var *tok     = self._current
             var resolved = self.resolve_deep(tok)
 
             if resolved.kind == TokenKind::AtComment {
@@ -3289,7 +3294,7 @@ pub class ASTParse
                 )
 
                 self.advance()
-                if self._current != &null
+                if !self.off_end()
                     && self.resolve_kind_shallow(self._current) == TokenKind::TkNewLine {
                     // a blank line detaches everything above it (a license
                     // banner), exactly as _collect_leading_comments does.
@@ -3446,7 +3451,7 @@ pub class ASTParse
     /// comment that shares its line with the previous code token is
     /// that token's trailing comment (_attach_trailing), never ours.
     priv fn _collect_leading_comments(self, out: *Self::PendingAnnotations) {
-        if self._current == &null || self.c_idx == 0 {
+        if self.off_end() || self.c_idx == 0 {
             return
         }
 
@@ -3461,8 +3466,8 @@ pub class ASTParse
         }
 
         for var t: usize = j; t < self.c_idx; ++t {
-            var unsafe *tok = self.span.get(t)
-            var        k    = self.resolve_kind_shallow(tok)
+            var *tok = self.span.get(t)
+            var k    = self.resolve_kind_shallow(tok)
             if k == TokenKind::TkNewLine {
                 if tok->imm >= 2 {
                     self._drop_comment_entries(out)
@@ -3486,8 +3491,8 @@ pub class ASTParse
         }
     }
 
-    priv fn _stash_comment(self, tok: unsafe *Token) {
-        if tok == &null {
+    priv fn _stash_comment(self, tok: *Token) {
+        if self._is_end_token(tok) {
             return
         }
 
@@ -3503,8 +3508,7 @@ pub class ASTParse
     }
 
     priv fn _absorb_trailing_comments(self) {
-        while self._current != &null
-            && self.resolve_kind_shallow(self._current) == TokenKind::AtComment {
+        while !self.off_end() && self.resolve_kind_shallow(self._current) == TokenKind::AtComment {
             self._stash_comment(self._current)
             self._advance()
         }
@@ -3516,8 +3520,8 @@ pub class ASTParse
     /// statement ended by it read "expected expression, found ';'".
     /// No report on a truncated chain here: resolve_deep owns that, at the
     /// token's real use.
-    pub inline fn _is_terminator_tok(self, t: unsafe *Token) -> bool {
-        if t == &null {
+    pub inline fn _is_terminator_tok(self, t: *Token) -> bool {
+        if self._is_end_token(t) {
             return false
         }
 
@@ -3974,11 +3978,7 @@ pub class ASTParse
         out->clear()
 
         while !self.is_eof() {
-            var unsafe *tok = self._current
-            if tok == &null {
-                break
-            }
-
+            var *tok     = self._current
             var resolved = self.resolve_deep(tok)
             var rk       = resolved.kind
 
@@ -4128,7 +4128,7 @@ pub class ASTParse
     /// restores the token cursor to a previously saved index.
     fn _restore_cursor(self, idx: usize) {
         self.c_idx = idx
-        self._prev = if (idx > 0) => (self.span.get(idx - 1)) else => &null
+        self._prev = self._prev_of(idx)
         self._sync_cursor()
     }
 
@@ -4149,7 +4149,7 @@ pub class ASTParse
     /// the file, and the refused-without-consuming block then spins the
     /// outer statement loop forever (the original --cmax-scope-depth hang).
     /// The cursor stays on the refusing token so callers that read
-    /// current_ptr()->range for their error node never see null.
+    /// current_ptr()->range for their error node never see the end-of-input token.
     priv fn _abort_to_eof(self) {
         self._depth_aborted = true
     }
@@ -4336,7 +4336,7 @@ pub class ASTParse
     pub fn closer_is_owned(self) -> bool {
         const CLOSER_SCAN_LIMIT: usize = 1 << 16
 
-        if self._current == &null {
+        if self.off_end() {
             return false
         }
 
@@ -4448,7 +4448,7 @@ pub class ASTParse
     /// whether the token right after the closer matching the opener
     /// at the cursor is `kind`. Brackets of every kind count together.
     pub fn closer_followed_by(self, kind: TokenKind) -> bool {
-        if self._current == &null {
+        if self.off_end() {
             return false
         }
 
@@ -4478,14 +4478,14 @@ pub class ASTParse
     /// never closed (S057E) did not, and what follows it was not
     /// parsed as it would have been without the error.
     pub fn closes_lexically(self, open: usize) -> bool {
-        if self._prev == &null || open >= self.span.size() {
+        if self.no_prev() || open >= self.span.size() {
             return false
         }
 
         var depth: i64 = 0
         for var i: usize = open; i < self.span.size(); ++i {
-            var unsafe *t = self.span.get(i)
-            var        k  = self.resolve_kind_shallow(t)
+            var *t = self.span.get(i)
+            var k  = self.resolve_kind_shallow(t)
             if k == TokenKind::OpLBrace || k == TokenKind::OpLParen || k == TokenKind::OpLSquare {
                 depth += 1
             } else if k == TokenKind::OpRBrace
@@ -4505,14 +4505,14 @@ pub class ASTParse
     pub inline fn peek_past_nl_kind(self) -> TokenKind {
         // c_idx stays on the last token when the cursor steps off the end, so
         // scanning from it would report that (already consumed) token again.
-        if self._current == &null {
+        if self.off_end() {
             return TokenKind::TkEof
         }
 
         var i = self.c_idx
         while i < self.span.size() {
-            var unsafe *t = self.span.get(i)
-            var        k  = self.resolve_kind_shallow(t)
+            var *t = self.span.get(i)
+            var k  = self.resolve_kind_shallow(t)
             // --preserve-comments leaves AtComment tokens in the stream; a
             // comment line between `a` and a leading `||`/`.` must not hide the
             // continuation token, or the same file parses differently with the

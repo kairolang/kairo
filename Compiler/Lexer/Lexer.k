@@ -3309,7 +3309,7 @@ pub fn Test(bench: bool = false) -> i32 {
                 return dump_tokens(tokens, 1)
             }
 
-            var unsafe *tok = tokens->get(0)
+            var *tok = tokens->get(0)
             if tok->kind != TokenKind::LitIdentifier {
                 return f"expected LitIdentifier, got {token_kind_to_readable_string(tok->kind)}"
             }
@@ -6014,7 +6014,7 @@ pub fn Test(bench: bool = false) -> i32 {
             var found_bar     = false
 
             for var i: usize = 0; i < tokens->size(); ++i {
-                var unsafe *tok = tokens->get(i)
+                var *tok = tokens->get(i)
                 if tok->kind == TokenKind::AtComment {
                     found_comment = true
                 }
@@ -6081,7 +6081,7 @@ pub fn Test(bench: bool = false) -> i32 {
             var found_bar     = false
 
             for var i: usize = 0; i < tokens->size(); ++i {
-                var unsafe *tok = tokens->get(i)
+                var *tok = tokens->get(i)
                 if tok->kind == TokenKind::AtComment {
                     found_comment = true
                 }
@@ -6148,7 +6148,7 @@ pub fn Test(bench: bool = false) -> i32 {
             var found_bar     = false
 
             for var i: usize = 0; i < tokens->size(); ++i {
-                var unsafe *tok = tokens->get(i)
+                var *tok = tokens->get(i)
                 if tok->kind == TokenKind::AtComment {
                     found_comment = true
                 }

@@ -115,7 +115,7 @@ pub class <T: type> PatternParse {
 
     priv fn _parse_pattern_inner(self) -> *AstPattern {
         var cur_ptr = self.dyn()->current_ptr()
-        if cur_ptr == &null {
+        if self.dyn()->off_end() {
             return self._error_pattern(SourceRange::invalid())
         }
 

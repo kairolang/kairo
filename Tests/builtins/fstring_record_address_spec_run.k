@@ -1,5 +1,5 @@
 // A record with no `repr()` and no `op as` to string prints its address, `<name> @ 0x<hex>`, and that text takes
-// the hole's width, fill and alignment, left-aligned by default as text is. The address differs per run, so each
+// the hole's width, fill and alignment as one unit, right-aligned by default. The address differs per run, so each
 // padded hole is compared with the same spec applied to the unpadded text as a string, and the printed lines are
 // checked for where the fill sits.
 
@@ -26,7 +26,7 @@ fn main() -> i32 {
     ck(f"{z:>40}", f"{plain:>40}", 1, "right")
     ck(f"{z:<40}", f"{plain:<40}", 2, "left")
     ck(f"{z:^40}", f"{plain:^40}", 3, "centre")
-    ck(f"{z:40}", f"{plain:40}", 4, "default is left")
+    ck(f"{z:40}", f"{plain:>40}", 4, "default is right")
     ck(f"{z:*>40}", f"{plain:*>40}", 5, "right with a fill")
     ck(f"{z:*^41}", f"{plain:*^41}", 6, "centre with a fill, odd pad")
     ck(f"{z:→<40}", f"{plain:→<40}", 7, "multi-byte fill")

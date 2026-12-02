@@ -4778,7 +4778,7 @@ pub class FrontendAction {
         var out:          string = ""
         var at_line_start        = true
         for var i: usize = 0; i < tokens->size(); ++i {
-            var unsafe *tok = tokens->get(i)
+            var *tok = tokens->get(i)
             if tok->kind == TokenKind::TkNewLine {
                 out += "\n"
                 at_line_start = true
