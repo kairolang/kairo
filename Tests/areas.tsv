@@ -2613,6 +2613,8 @@ preprocessor/eval_if_dead_branch.k	pp.macros	eval.if,pp.options
 preprocessor/eval_if_dead_branch_statement.k	eval.if	pp.macros
 preprocessor/eval_if_kept_branch_compile_error.k	pp.macros	eval.if
 preprocessor/eval_if_kept_branch_errors.k	pp.macros	eval.if
+preprocessor/eval_if_taken_compile_error.k	eval.if	pp.macros
+preprocessor/eval_if_untaken_compile_error.k	eval.if	pp.macros,layout.records
 preprocessor/expand.k	pp.macros	expr.literals,parse.expr
 preprocessor/ffi_import_angle_header.k	ffi.declarations	cxx.headers
 preprocessor/ffi_import_angle_header_quoted.k	cxx.headers	ffi.declarations

@@ -96,7 +96,10 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
 }
-import AST::ExprFacts::setter_store_target
+import AST::ExprFacts::{
+    callee_decl,
+    setter_store_target,
+}
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::{
     ExprKind,
@@ -144,6 +147,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
+    CallExpr,
     OpRewrite,
     SubscriptExpr,
     TypeCastExpr,
@@ -1392,6 +1396,19 @@ pub class <T: type> OperatorTyping {
         }
 
         if lt == &null || rt == &null {
+            // `self.line_of(a) == self.line_of(b)` with `a` from a duck
+            // call: the calls stay the instance's, but a sole member callee
+            // declares its result, and a comparison of two builtins is
+            // bool whatever the instance is. Anything short of that defers
+            // with no error: the instance decides.
+            if self._is_equality(k) || self._is_relational(k) {
+                var dl: *Type? = self._compare_operand_type(n->lhs, lt)
+                var dr: *Type? = self._compare_operand_type(n->rhs, rt)
+                if dl != &null && dr != &null {
+                    return self._builtin_compare(n, k, dl, dr, false)
+                }
+            }
+
             return &null
         }
 
@@ -1990,26 +2007,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if self._is_equality(k) || self._is_relational(k) {
-            if self._is_relational(k)
-                && !(self.dyn()->tu.is_numeric(lt)
-                    || self.dyn()->tu.is_builtin(lt, BuiltinKind::Char)
-                    || is_c_character(self.dyn()->tu.kind_of(lt))) {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC067E,
-                    f"ordering comparison is not defined on '{self.dyn()->tu.str(lt)}'",
-                )
-
-                return &null
-            }
-
-            var *u? = self.unify_operands(lt, rt)
-            if u == &null {
-                self._unify_error(n, lt, rt)
-                return &null
-            }
-
-            return self.dyn()->tu.builtin(BuiltinKind::Bool)
+            return self._builtin_compare(n, k, lt, rt, true)
         }
 
         if k == TokenKind::OpLessEqualGreater {
@@ -2044,6 +2042,82 @@ pub class <T: type> OperatorTyping {
         )
 
         return &null
+    }
+
+    /// `lt op rt` for a comparison on two builtins: bool, or null when
+    /// the operands have no builtin comparison. `report` says whether that
+    /// is the error here; without it the use stays unknown (a pair read off
+    /// a dependent call's declared result, which the instance decides).
+    priv fn _builtin_compare(self,
+                             n:      *BinaryOperatorExpr,
+                             k:      TokenKind,
+                             lt:     *Type?,
+                             rt:     *Type?,
+                             report: bool) -> *Type? {
+        if self._is_relational(k)
+            && !(self.dyn()->tu.is_numeric(lt)
+                || self.dyn()->tu.is_builtin(lt, BuiltinKind::Char)
+                || is_c_character(self.dyn()->tu.kind_of(lt))) {
+            if report {
+                self.dyn()->fail(
+                    n,
+                    DiagID::SC067E,
+                    f"ordering comparison is not defined on '{self.dyn()->tu.str(lt)}'",
+                )
+            }
+
+            return &null
+        }
+
+        var *u? = self.unify_operands(lt, rt)
+        if u == &null {
+            if report {
+                self._unify_error(n, lt, rt)
+            }
+
+            return &null
+        }
+
+        return self.dyn()->tu.builtin(BuiltinKind::Bool)
+    }
+
+    /// The builtin type a comparison operand has for certain, or null:
+    /// `t` (its own type) when that is a builtin, else, for an operand Sema
+    /// left unknown, a call whose callee is bound to one Kairo member
+    /// function declaring a builtin result. Only a member: a free call with
+    /// a dependent argument is spelled as written and the instance's
+    /// argument-dependent lookup may pick another function.
+    priv fn _compare_operand_type(self, e: *Expr, t: *Type?) -> *Type? {
+        var r: *Type? = t
+        if r == &null {
+            var bare: *Expr?     = self.dyn()->tu.strip_parens(e)
+            var c:    *CallExpr? = dyn_cast_if_present<CallExpr>(bare)
+            var callee: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(
+                callee_decl(c),
+            )
+
+            if callee == &null || decl_is_imported(callee) {
+                return &null
+            }
+
+            var dc: *DeclContext? = unwrap!(callee)->semantic_dc
+            if dc == &null || !unwrap!(dc)->is_type_scope() {
+                return &null
+            }
+
+            r = self.dyn()->fn_return_type(callee)
+        }
+
+        if r == &null || self._is_dependent(r) {
+            return &null
+        }
+
+        var v: *Type? = self.dyn()->tu.as_value(r)
+        if self.dyn()->tu.kind_of(v) == BuiltinKind::COUNT {
+            return &null
+        }
+
+        return v
     }
 
     /// What a context-typed LEFT operand is typed against, the right one

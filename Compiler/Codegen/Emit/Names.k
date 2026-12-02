@@ -56,6 +56,7 @@ import AST::Node::Expressions::{
     CallExpr,
     IfExpr,
     ParenExpr,
+    StmtExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -65,6 +66,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::ExpressionStmt
 import AST::Node::Types::{
     CXXLValueRefType,
     ChainType,
@@ -751,6 +753,25 @@ extend EmitIR {
         var *uo? = dyn_cast_if_present<UnaryOperatorExpr>(e)
         if uo != &null {
             return self._duck_rooted_expr(uo->operand)
+        }
+
+        // `({ auto __kairo_ord0 = t.f(); __kairo_ord0 == t.g(); })`:
+        // SequenceLowering's ordering of an operator with two effectful
+        // operands. Its value is the last statement's, and the hoisted
+        // operand is a local deduced from the duck call.
+        var sx: *StmtExpr? = dyn_cast_if_present<StmtExpr>(e)
+        if sx != &null {
+            var n = if (unwrap!(sx)->is_jump || unwrap!(sx)->body == &null) => (0 as usize)
+                    else => unwrap!(sx)->body->body.size()
+            if n == 0 {
+                return false
+            }
+
+            var last: *ExpressionStmt? = dyn_cast<ExpressionStmt>(
+                unwrap!(sx)->body->body[n - 1],
+            )
+
+            return last != &null && self._duck_rooted_expr(unwrap!(last)->expr)
         }
 
         // `m.flag != Kind::None` with a duck operand: C++ types the result.
