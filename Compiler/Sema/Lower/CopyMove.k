@@ -55,6 +55,7 @@ import AST::Node::Expressions::{
     CastMode,
     TypeCastExpr,
 }
+import AST::Node::Types::InferredType
 import AST::Visitor::ASTWriter::ASTWriter
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
@@ -109,8 +110,12 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
         }
 
         var *out? = ASTWriter<CopyMoveLowering>::transform_expr(self, e)
-        if out == &null || out->type_ == &null {
+        if out == &null {
             return out
+        }
+
+        if out->type_ == &null {
+            return self._untyped_instance_move(unwrap!(out), some && !site)
         }
 
         // A prvalue argument that may hand its storage over: a cast to its
@@ -147,6 +152,29 @@ pub class CopyMoveLowering derives ASTWriter<CopyMoveLowering> {
             cast<TypeCastExpr>(c)->disarms = unsafe ((dis->second as unsafe *Decl) as *Decl?)
         }
 
+        return c
+    }
+
+    /// An instance move of a name Sema could not type (MoveCheck::
+    /// _untyped_transfer): the cast keeps the operand's unknown type, and
+    /// its target has no canonical, as nothing spells it; EmitIR's helper
+    /// deduces the instance's type from the operand.
+    priv fn _untyped_instance_move(self, out: *Expr, some: bool) -> *Expr {
+        if !some || !out->is_instantiation_dependent() {
+            return out
+        }
+
+        var *c = self.synth.cast_to(
+            out->range,
+            out,
+            InferredType::create(self.ctx, out->range, 0),
+            CastMode::Default,
+        )
+
+        c->type_          = &null
+        c->value_category = Expr::ValueCategory::XValue
+        c->expr_flags.set(Expr::ExprFlags::IsInstantiationDependent)
+        cast<TypeCastExpr>(c)->instance_move = true
         return c
     }
 }

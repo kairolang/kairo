@@ -449,6 +449,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// the `self` ParamDecl and every `self` use off that imm. No collision
     /// is possible: `self` is a keyword, so no user identifier shares it.
     priv var _self_imm: u32 = u32::MAX
+    /// `_`: a body `var _ = e` / `const _ = e` is a discard (_is_discard_var).
+    priv var _discard_imm: u32 = u32::MAX
 
     /// The block whose statements join the frame its binder already pushed:
     /// a function's or closure's params, a `for`'s binders, a catch arm's
@@ -522,6 +524,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._self_imm = self.sc->imm_table()->intern_ident_copy(
             token_kind_to_readable_string(TokenKind::KwSelf),
         )
+
+        self._discard_imm = self.sc->imm_table()->intern_ident_copy("_")
 
         self._validate_decls(tu) // N(a)
         self._bind(tu)           // N(b)
@@ -2106,7 +2110,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             var fi     = n - 1 - i
             var *frame = &self.locals[fi]
             var idx    = frame->index_of(imm)
-            if idx != usize::MAX {
+            // a discard binds nothing, `_` reads past it like after `var (a, _)`
+            if idx != usize::MAX && !self._is_discard_var(frame->decls[idx]) {
                 return NameHit::local(frame->decls[idx], fi)
             }
         }
@@ -2771,7 +2776,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             // a rule that read only the new declaration would accept
             // `var x; const x` while rejecting `const x; var x`, which is an
             // asymmetry no reader would predict.
-            if !(self._is_immutable(prev) && self._is_immutable(d)) {
+            //
+            // A discard on either side declares no name, so it redefines
+            // nothing. It stays in the frame only so _rebind_of spells each
+            // `var _` apart for the backend.
+            if !(self._is_immutable(prev) && self._is_immutable(d))
+                && !self._is_discard_var(prev)
+                && !self._is_discard_var(d) {
                 var nm = self.sc->imm_table()->get_ident(imm)
                 // Child note, not a second top-level diagnostic: the sink
                 // reorders top-level diagnostics into source order and carries
@@ -2821,6 +2832,22 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return v->is_const()
+    }
+
+    /// True for a body `var _ = e` / `const _ = e`: the value is kept until
+    /// scope end like any local, but no name is bound, the same as a `_`
+    /// binder in `var (a, _) = t` or `for _ in r` (Binding::is_discard).
+    priv fn _is_discard_var(self, d: *Decl?) -> bool {
+        if d == &null || self._discard_imm == u32::MAX {
+            return false
+        }
+
+        var *v? = dyn_cast<Declarations::VariableDecl>(d)
+        if v == &null {
+            return false
+        }
+
+        return self._name_imm(v->name) == self._discard_imm
     }
 
     /// ## shadowing (trace-only)

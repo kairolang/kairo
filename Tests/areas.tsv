@@ -1386,6 +1386,8 @@ codegen/generic_static_modules/app.k	generics.instantiation	mod.import-forms,sto
 codegen/generics/assoc_param_deduction.k	expr.overloads	iface.assoc-types,expr.calls
 codegen/generics/bound_deref_operand_witness.k	iface.witnesses	ops.overloading,ptr.kinds
 codegen/generics/deduce_from_named_fn_run.k	expr.overloads	closures,iface.assoc-types
+codegen/generics/deduce_recursive_reject.k	expr.overloads	-
+codegen/generics/deduce_recursive_run.k	expr.overloads	generics.instantiation
 codegen/generics/dependent_call_compare.k	generics.unbounded	ops.builtin,class.crtp
 codegen/generics/dependent_call_compare_deferred.k	generics.unbounded	ops.builtin,cxx.calls
 codegen/generics/dependent_explicit_args.k	generics.instantiation	eval.constants,cxx.templates
@@ -1561,6 +1563,9 @@ codegen/lifecycle/ported/partial_moves_run.k	move.check	life.destruction,tuples
 codegen/lifecycle/ported/raw_destructor_counts.k	life.destruction	life.special-members,expr.calls
 codegen/lifecycle/ported/temporaries.k	lower.sequencing	life.destruction,expr.calls
 codegen/lifecycle/sequenced_no_copy.k	move.copy	generics.instantiation,lower.sequencing
+codegen/lifecycle/untyped_local_last_use.k	move.check	generics.unbounded,life.destruction,params.modes
+codegen/lifecycle/untyped_local_last_use_bounded.k	move.check	generics.instantiation,life.destruction,params.modes
+codegen/lifecycle/untyped_local_read_after_move.k	move.check	generics.unbounded
 codegen/lifecycle/value_param_adv_alias_reads.k	params.passing	ptr.kinds,life.destruction
 codegen/lifecycle/value_param_adv_arg_order.k	params.passing	lower.sequencing,life.destruction
 codegen/lifecycle/value_param_adv_callee_exits.k	params.passing	flow.control,life.destruction
@@ -3637,6 +3642,8 @@ sema/lookup/member_type_two_bases.k	resolve.members	class.virtual,resolve.types
 sema/lookup/member_type_two_cxx_bases.k	resolve.members	cxx.types,cxx.headers
 sema/lookup/member_type_two_cxx_bases_llp64.k	resolve.members	cxx.types,target.windows
 sema/lookup/name_resolution.k	resolve.names	resolve.types
+sema/lookup/nameres_discard_var_errors.k	resolve.names	stmt.bindings,resolve.redecl
+sema/lookup/nameres_discard_var_run.k	resolve.names	stmt.bindings,life.destruction
 sema/lookup/nameres_binders.k	resolve.names	stmt.bindings,match.patterns
 sema/lookup/primitive_call.k	expr.calls	types.primitives,conv.primitive
 sema/lookup/primitive_head.k	types.primitives	parse.expr,resolve.names,resolve.types

@@ -1390,7 +1390,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 continue
             }
 
-            self.sc->move_sites.insert(key)
+            // An untyped name (_untyped_transfer) has no `T&&` to spell:
+            // its instance decides.
+            if self._tentative[i]->type_ == &null {
+                self.sc->instance_move_sites.insert(key)
+            } else {
+                self.sc->move_sites.insert(key)
+            }
+
             self.n_moves += 1
         }
 
@@ -5675,6 +5682,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._deprecated_copy_place(e, how)
             }
 
+            // An untyped value moves only into a by-value parameter of a
+            // callee Sema bound, or into a `var`. A callee only the instance
+            // resolves may take a C++ `T&` there, which no move binds; a
+            // borrow takes no copy to save; every other site (an operand, a
+            // destructuring) is left as written.
+            if e->type_ == &null
+                && (kind == MoveKind::UnknownParam
+                    || !copies
+                    || self._pass_call == &null && self._init_var == &null) {
+                return
+            }
+
             self._dependent_transfer(
                 e,
                 kind == MoveKind::Transfer && self._same_type(dest, e->type_),
@@ -6305,8 +6324,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         // A value of a generic parameter's type moves at the instances that
         // cannot copy it (_dependent_transfer).
+        // An untyped one is left to C++, which moves a returned local
+        // itself: the instance helper would copy it wherever it can.
         if !moves_on_pass(self.sc, n->value->type_) {
-            if self._returned_local(x) {
+            if self._returned_local(x) && n->value->type_ != &null {
                 self._dependent_transfer(n->value)
             }
 
@@ -7274,7 +7295,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// row counts (LocalEnds::moved_at), and on a live path the parameter
     /// joins the must-set as a MOVE value's real transfer does.
     priv fn _dependent_transfer(self, e: *Expr, real: bool = false) {
-        if e->type_ == &null || self._st.dead {
+        if self._st.dead {
+            return
+        }
+
+        if e->type_ == &null {
+            self._untyped_transfer(e)
             return
         }
 
@@ -7349,6 +7375,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
+        self._pend_last_use(e, unwrap!(d), pl, real)
+    }
+
+    /// `e` waits for the end of the walk: never read again, it is the
+    /// binding's last use and moves (run, `_tentative`); read again, it is
+    /// demoted to a copy (_demote_pending).
+    priv fn _pend_last_use(self, e: *Expr, d: *Decl, const pl: MovePlace, real: bool) {
         var pm = PendingMove()
         pm.d    = d
         pm.path = pl.path.copy()
@@ -7363,6 +7396,51 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._ends.spoil(d)
             }
         }
+    }
+
+    /// _dependent_transfer of a name Sema could not type: a local of a
+    /// generic body initialized from what only the instance types (`var t =
+    /// T(v)` with no constructor bound, a member call in a `: type` body).
+    /// Same last-use rule as a local of type `T`, but with no type to spell
+    /// a `T&&` with it commits as an instance move (run): moves at an
+    /// instance that cannot copy the value, and at every other is the same
+    /// lvalue the bare name is (`__kairo_xfer` returns `T&`), so it copies.
+    /// Only a whole plain `var` of this body: a binder, a borrow, a const
+    /// or a place reached through a pointer may alias storage the body
+    /// does not own.
+    priv fn _untyped_transfer(self, e: *Expr) {
+        if e->is_poisoned() || !e->is_instantiation_dependent() {
+            return
+        }
+
+        var *x? = self._tu.strip_parens(e)
+        if x == &null
+            || !isa<NamedIdentExpr>(x)
+            || x->value_category != Expr::ValueCategory::LValue {
+            return
+        }
+
+        var pl = self._place(e)
+        if pl.d == &null || !pl.whole || pl.elem || pl.has_ptr || pl.path.size() != 0 {
+            return
+        }
+
+        var *vd? = dyn_cast<VariableDecl>(pl.d)
+        if vd == &null
+            || vd->init == &null
+            || vd->storage != StorageClass::Var
+            || vd->is_const()
+            || vd->borrow_inst
+            || vd->moves_payload
+            || vd->place_ref {
+            return
+        }
+
+        if self._const_place(x) || self._const_root(e) || place_has_const_root(x) {
+            return
+        }
+
+        self._pend_last_use(e, unwrap!(vd), pl, true)
     }
 
     /// `t` names a type pack as one element (`T` of `for a in args`), as

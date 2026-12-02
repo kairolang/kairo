@@ -2106,8 +2106,13 @@ pub class RedeclMerge {
         // signature over `a`'s parameters first (Substitution::
         // bind_redecl); a pair whose parameter lists cannot be aligned
         // (kinds, value types, packs) is two overloads, as before.
+        // A param neither binds is an enclosing type's (`T` in `fn <T, U>
+        // Vec<T>::first_as`): the same decl on both sides, so it stays and
+        // compares as itself. Unbound it substituted to null, and a generic
+        // method of a generic class never matched its definition.
         var gen = a->generic_params.size() > 0
         var sub = Substitution(self.sc)
+        sub.keep_unbound = true
         if gen && !sub.bind_redecl(a, b) {
             return false
         }
@@ -2268,6 +2273,7 @@ pub class RedeclMerge {
         }
 
         var sub = Substitution(self.sc)
+        sub.keep_unbound = true // an enclosing type's param: _same_signature
         if !sub.bind_redecl(unsafe (a as *Decl), unsafe (b as *Decl)) {
             return t
         }
@@ -2294,6 +2300,7 @@ pub class RedeclMerge {
         }
 
         var sub = Substitution(self.sc)
+        sub.keep_unbound = true // an enclosing type's param: _same_signature
         if !sub.bind_redecl(unsafe (prev as *Decl), unsafe (cur as *Decl)) {
             return ""
         }

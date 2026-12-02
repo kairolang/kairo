@@ -224,7 +224,10 @@ pub class Deduction derives Substitution {
                 arg = canon_unqual(cast<CXXRValueRefType>(arg)->referee)
             }
 
-            if param == arg {
+            // a dependent P equal to A still has to bind: `rec(x)` with x: T
+            // inside `fn <T> rec(x: T)` is T against T, and skipping the
+            // walk left rec's T unbound (SC063E on a self-recursive call)
+            if param == arg && (param == &null || !unwrap!(param)->is_dependent()) {
                 return ImplicitRank::Exact
             }
         }

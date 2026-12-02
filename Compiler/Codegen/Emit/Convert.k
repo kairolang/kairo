@@ -1039,22 +1039,26 @@ extend EmitIR {
             return
         }
 
+        // CopyMoveLowering's move that the instance decides. The helper
+        // deduces the type from the operand, so the target is not read: an
+        // untyped name's has no canonical (CopyMoveLowering::
+        // _untyped_instance_move).
+        if n->instance_move {
+            self._cg->out()->spell(
+                n->range,
+                "::" + LowerTargets::instance_move() + "(",
+            )
+
+            self.emit(n->operand)
+            self._cg->out()->spell(n->range, ")")
+            return
+        }
+
         // A lowering's move: `x as T&&`. Never written by the user (Kairo has
         // no reference types), always a record, always static_cast.
         if n->target != &null
             && n->target->canonical != &null
             && isa_and_present<CXXRValueRefType>(n->target->canonical) {
-            if n->instance_move {
-                self._cg->out()->spell(
-                    n->range,
-                    "::" + LowerTargets::instance_move() + "(",
-                )
-
-                self.emit(n->operand)
-                self._cg->out()->spell(n->range, ")")
-                return
-            }
-
             self._cast_to(n->target, n->operand, "static_cast")
             return
         }
