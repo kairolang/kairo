@@ -566,6 +566,17 @@ extend EmitIR {
                          self._written_list(n->callee),
                      )
 
+            // A generic method's thunk called in a generic body: no instance,
+            // nothing written, and a nullary call deduces nothing.
+            if inst == &null
+                && wq.size() == 0
+                && f != &null
+                && f->generic_params.size() > 0
+                && n->args.size() == 0
+                && n->dep_args.size() == f->generic_params.size() {
+                wq = self._spell.args_str(self._dep_list(n))
+            }
+
             if inst != &null && f != &null && f->generic_params.size() > 0 {
                 if unwrap!(n->qualifier)->is_dependent() {
                     s += "template "
@@ -630,7 +641,7 @@ extend EmitIR {
             )
         } else if inst == &null
             && n->dep_args.size() > 0
-            && self._is_extension_member(callee)
+            && (self._is_extension_member(callee) || self._deduces_nothing(n, f))
             && Speller::template_params(callee).size() == n->dep_args.size()
             && self._plain_callee(n->callee) {
             // The same member called in a generic body, its arguments still
@@ -639,14 +650,12 @@ extend EmitIR {
             // deduce them from every parameter that names them:
             // `has(const View<T> *, T const &)` on a `View<const U>` with a
             // `U` argument is T := const U to Sema and a conflict to clang.
-            var da: [*Type]
-            for var i: usize = 0; i < n->dep_args.size(); ++i {
-                da.push(n->dep_args[i])
-            }
-
+            // A free default thunk too: nullary, so C++ deduces nothing.
             self._cg->out()->spell(
                 n->callee->range,
-                self._spell.qual_name(callee) + self._spell.args_str(da),
+                self._spell.qual_name(callee) + self._spell.args_str(
+                    self._dep_list(n),
+                ),
             )
         } else if last != &null
             && f != &null
@@ -1176,6 +1185,22 @@ extend EmitIR {
             || k == TokenKind::OpStar
             || k == TokenKind::OpSlash
             || k == TokenKind::OpPercent
+    }
+
+    /// A call with no args and no written generic args: C++ can deduce
+    /// none of its template args (a generic default thunk is one).
+    priv fn _deduces_nothing(self, n: *CallExpr, f: *FunctionDecl?) -> bool {
+        return f != &null && n->args.size() == 0 && self._written_targs(n->callee).size() == 0
+    }
+
+    /// CallExpr::dep_args as a list for Speller::args_str.
+    priv fn _dep_list(self, n: *CallExpr) -> [*Type] {
+        var da: [*Type]
+        for var i: usize = 0; i < n->dep_args.size(); ++i {
+            da.push(n->dep_args[i])
+        }
+
+        return da
     }
 
     priv fn _plain_callee(self, c: *Expr) -> bool {

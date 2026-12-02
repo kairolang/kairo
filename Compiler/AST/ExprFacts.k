@@ -64,6 +64,13 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     return x
 }
 
+/// `e` was left untyped for the instance to decide (a duck call or
+/// operator in a `: type` body), not one that failed or one the walk has
+/// not reached.
+pub fn expr_instance_typed(e: *Expr?) -> bool {
+    return e != &null && e->type_ == &null && !e->is_poisoned() && e->is_instantiation_dependent()
+}
+
 /// The fixed array `n` indexes when the access gets a run-time bounds
 /// check, else null: a builtin subscript (no `op []`) by one index (not a
 /// range) of a complete `[T; N]`, known or generic extent, whose index no

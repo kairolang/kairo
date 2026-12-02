@@ -93,7 +93,6 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
-import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
@@ -897,20 +896,34 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var *ext? = decl_extension_of(unsafe (th as *Decl))
         var ext_generic = ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
         if th->generic_params.size() > 0 || ext_generic {
-            if ie == &null {
+            if ie != &null {
+                call->instance = self.sc->instances->instance_for(
+                    th,
+                    unsafe &ie->args,
+                    self.sc->ctx->fid,
+                    tctx,
+                )
+
+                pt = self._subst(pt, ie->args)
+            } else if n->dep_args.size() > 0 {
+                // In a generic body with args still naming the body's params
+                // there's no instance to register: the thunk takes the same
+                // dependent args (same order as an instance's), each instance
+                // of the body substitutes them, and EmitIR spells them.
+                var da: [*Type]
+                var b           = self.list_builder<*Type>()
+                for var k: usize = 0; k < n->dep_args.size(); ++k {
+                    da.push(n->dep_args[k])
+                    b.push(n->dep_args[k])
+                }
+
+                b.freeze_into(&call->dep_args)
+                pt = self._subst(pt, da)
+            } else {
                 kairo::std::ice_fail(
-                    "CallLowering: a generic callee's default on a call with no instance; CallTyping registers one at Selected",
+                    "CallLowering: a generic callee's default on a call with neither an instance nor dependent arguments (a pack or an unbound generic parameter)",
                 )
             }
-
-            call->instance = self.sc->instances->instance_for(
-                th,
-                unsafe &ie->args,
-                self.sc->ctx->fid,
-                tctx,
-            )
-
-            pt = self._subst(pt, ie)
         }
 
         // Null when still dependent: SequenceLowering then declines to hoist
@@ -919,16 +932,20 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return call
     }
 
-    /// `T` -> the instance's argument for it; anything else dependent -> null.
-    priv fn _subst(self, t: *Type?, ie: *InstanceEntry) -> *Type? {
+    /// `T` -> the call's argument for it; null when that is still dependent
+    /// (a generic body's own param), and for anything else dependent.
+    priv fn _subst(self, t: *Type?, const args: [*Type]) -> *Type? {
         if t == &null || !t->is_dependent() {
             return t
         }
 
         if isa<GenericParamType>(t) {
             var *g = cast<GenericParamType>(t)
-            if (g->param_index as usize) < ie->args.size() {
-                return ie->args[g->param_index as usize]
+            if (g->param_index as usize) < args.size() {
+                var *a = args[g->param_index as usize]
+                if !a->is_dependent() {
+                    return a
+                }
             }
         }
 

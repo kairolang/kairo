@@ -194,6 +194,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_in_cxx_template,
     decl_instantiated_from,
     decl_is_instance,
     decl_methods,
@@ -237,7 +238,10 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
-import Diagnostic::NoteText::previously_declared_here
+import Diagnostic::NoteText::{
+    declared_here,
+    previously_declared_here,
+}
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -1866,6 +1870,28 @@ pub class RedeclMerge {
 
             if hit == &null {
                 var hm = self._dc_name(home)
+                // A C++ class template's members exist per instance, so no
+                // signature matches here; "does not match" would send the
+                // user hunting for a typo. EmitIR::_foreign_def reports the
+                // same gap for a static member, which does match.
+                if decl_in_cxx_template(owner) {
+                    var b = self.sc->diag->report(
+                        DiagID::SC116E,
+                        f->range.start,
+                        f"defining '{hm}::{nm}' in Kairo is not yet supported: it is a member of a C++ class template",
+                    )
+
+                    b.first(f->range, "write this definition in C++")
+                    b.note(
+                        DiagCode(DiagID::SC116N),
+                        unwrap!(owner)->range.start,
+                        declared_here(),
+                    )->child_first(unwrap!(owner)->range)
+                    b.emit()
+                    f->poison()
+                    continue
+                }
+
                 self.sc->diag->report(
                     DiagID::R031E,
                     f->range.start,

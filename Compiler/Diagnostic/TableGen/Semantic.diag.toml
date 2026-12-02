@@ -2641,13 +2641,15 @@ group = "unimplemented"
     currently reported for a `for ... in` loop over a vector `[T]`, a set `{T}`, a map `{K: V}` or
     a `string`, and for `x.finally()` on a local it cannot yet end early: a fixed-size array, a local of an `eval fn`, the variable of a C-style
     `for`, and a call written inside a `finally { }` block. arrays, slices, ranges and types with `fn op in (self) -> yield T` are
-    supported.
+    supported. also reported for an out-of-line Kairo definition of a function a C++ header declares
+    when it is a constructor, a destructor, a function template or a member of a class template.
 
     ## how to fix
 
     use a supported form until the feature lands. for the loops above, iterate a slice of the
     data or an index range instead. for `x.finally()`: a local is destroyed when its scope ends,
-    so end the scope early with a block (`{ var x = ...; ... }`).
+    so end the scope early with a block (`{ var x = ...; ... }`). for a C++ constructor, destructor
+    or template member, write its definition in C++ (the header, or a `.cpp` file linked in).
     """
 
     [SC116.N]
@@ -2658,7 +2660,8 @@ group = "unimplemented"
     payload's lifecycle is not known until instantiation, it is the payload field whose type is an
     instance of a generic record: until the compiler works out an instance's copy, move and
     destruction on its own, an enum holding one in a variant cannot be generated. a generic enum
-    is not affected, and neither is an enum whose payloads are scalars or non-generic records.
+    is not affected, and neither is an enum whose payloads are scalars or non-generic records. for a
+    Kairo definition of a C++-declared function, it is the C++ declaration.
     """
 
 [SC120]

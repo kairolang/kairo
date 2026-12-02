@@ -1362,7 +1362,7 @@ spec = ["Compiler/Spec/Driver.md"]
 [[area]]
 id = "sema.unsupported"
 title = "Unsupported constructs"
-summary = "Constructs that type-check but have no lowering yet, each reported once as not yet supported (SC116E) before code generation."
+summary = "Constructs that type-check but have no lowering yet, each reported once as not yet supported (SC116E): most before code generation, a Kairo definition of a C++ constructor, destructor, function template or class-template member at emission."
 pick_when = "Pick when a test checks that a construct is reported as not yet supported (feature_gate_ and *_unsupported tests)."
 sources = ["Compiler/Sema/Check/FeatureGate.k"]
 tests = ["sema/check/feature_gate_*", "codegen/*_unsupported.k", "codegen/context_binding_unsupported.k"]

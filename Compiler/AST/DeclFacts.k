@@ -461,6 +461,28 @@ pub fn decl_in_generic_owner(d: *Decl?) -> bool {
     return false
 }
 
+/// `d` is an imported C++ class template, or a record nested at any depth
+/// in one. Its members exist per instance, so a Kairo out-of-line
+/// definition has no single C++ function to define.
+pub fn decl_in_cxx_template(d: *Decl?) -> bool {
+    if !decl_is_imported(d) {
+        return false
+    }
+
+    var *o?        = d
+    var depth: u32 = 0
+    while o != &null && depth < 64 {
+        if decl_generic_params(o).size() > 0 {
+            return true
+        }
+
+        o = decl_type_owner(o)
+        depth += 1
+    }
+
+    return false
+}
+
 /// The clang decl behind an imported entity, as *void (this layer cannot
 /// name clang). Null on a Kairo-authored decl and on kinds without the mixin.
 pub fn decl_clang(d: *Decl?) -> unsafe *void {

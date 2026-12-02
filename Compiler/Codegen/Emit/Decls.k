@@ -30,6 +30,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_fold_pin,
     decl_generic_params,
+    decl_in_cxx_template,
     decl_methods,
 }
 import AST::Kind::DeclKind::{
@@ -88,6 +89,7 @@ import Codegen::Emit::Push
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
+import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
@@ -112,6 +114,62 @@ priv fn _rfind_str(const s: string, const needle: string) -> usize {
     }
 
     return usize::MAX
+}
+
+/// What `def`, a Kairo definition of the C++-declared `cxx` (C++ name
+/// `nm`), is when EmitIR cannot write it, worded for SC116E; "" when it
+/// can. A constructor or destructor has no return type and takes member
+/// initializers; a template's member or a function template is defined
+/// per instance, which an out-of-line definition does not spell.
+priv fn _foreign_gap(def: *FunctionDecl, cxx: *FunctionDecl, const nm: string) -> string {
+    var *owner? = cxx->semantic_dc
+    if owner != &null && decl_in_cxx_template(owner->dc_owner) {
+        return "a member of a C++ class template"
+    }
+
+    var last  = nm.copy()
+    var outer = ""
+    var prev  = ""
+    var cut   = _rfind_str(nm, "::")
+    if cut != usize::MAX {
+        last  = nm.subslice(cut + 2, nm.size())
+        outer = nm.subslice(0, cut)
+        var cut2 = _rfind_str(outer, "::")
+        prev = if (cut2 != usize::MAX) => (outer.subslice(
+                   cut2 + 2,
+                   outer.size(),
+               ))
+               else => outer.copy()
+    }
+
+    // The qualifier only: `S::operator<` is an operator, `Q<int>::f` an
+    // instance's member.
+    if _rfind_str(outer, "<") != usize::MAX {
+        return "a member of a C++ class template"
+    }
+
+    if last.starts_with("~") {
+        return "a C++ destructor"
+    }
+
+    if last == prev {
+        return "a C++ constructor"
+    }
+
+    if decl_generic_params(unsafe (def as *Decl)).size() > 0 {
+        return "a C++ function template"
+    }
+
+    // Below writes a block body only; `= default` / `= delete` went nowhere.
+    if def->body_kind == FnBodyKind::Default {
+        return "a defaulted definition"
+    }
+
+    if def->body_kind == FnBodyKind::Delete {
+        return "a deleted definition"
+    }
+
+    return ""
 }
 
 extend EmitIR {
@@ -886,11 +944,6 @@ extend EmitIR {
             return
         }
 
-        if f->body_kind != FnBodyKind::Block {
-            self._unsupported_body(f)
-            return
-        }
-
         var unsafe *cxx = f->first_decl()
         var        at   = Speller::at(unsafe (f as *Decl))
         // The C++ name as imported; qual_name would go through Speller::rep,
@@ -900,23 +953,27 @@ extend EmitIR {
             nm = nm.subslice(2, nm.size())
         }
 
-        // Not emitted yet: a constructor or destructor
-        // (no return type, member initializers) and a template's member.
-        // They stay unemitted.
-        var last = nm.copy()
-        var prev = ""
-        var cut  = _rfind_str(nm, "::")
-        if cut != usize::MAX {
-            last = nm.subslice(cut + 2, nm.size())
-            var outer = nm.subslice(0, cut)
-            var cut2  = _rfind_str(outer, "::")
-            prev = if (cut2 != usize::MAX) => (outer.subslice(cut2 + 2, outer.size())) else => outer
+        // Nothing below can write these, and C++'s declaration would stay
+        // undefined: the link fails naming a symbol, never this line.
+        var gap = _foreign_gap(f, unsafe (cxx as *FunctionDecl), nm)
+        if !gap.is_empty() {
+            var b = self._cg->ctx->diag_sink.report(
+                DiagCode(DiagID::SC116E),
+                f->range.start,
+                f"defining '{nm}' in Kairo is not yet supported: it is {gap}",
+            )
+
+            b.first(f->range, "write this definition in C++")
+            b.note(DiagCode(DiagID::SC116N), cxx->range.start, declared_here())->child_first(
+                cxx->range,
+            )
+
+            b.emit()
+            return
         }
 
-        if last.starts_with("~")
-            || last == prev
-            || decl_generic_params(unsafe (f as *Decl)).size() > 0
-            || _rfind_str(nm, "<") != usize::MAX {
+        if f->body_kind != FnBodyKind::Block {
+            self._unsupported_body(f)
             return
         }
 

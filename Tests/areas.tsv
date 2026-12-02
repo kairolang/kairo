@@ -1083,6 +1083,9 @@ codegen/default_args_cycle/main.k	expr.default-args	mod.import-forms,cg.plan
 codegen/default_ctor.k	life.special-members	expr.default-args,life.init,arrays
 codegen/defaults/ctor.k	expr.default-args	expr.calls,life.special-members
 codegen/defaults/defaults.k	expr.default-args	generics.instantiation,cg.options
+codegen/defaults/dependent_duck_call.k	expr.default-args	generics.unbounded,expr.overloads
+codegen/defaults/dependent_generic_call.k	expr.default-args	generics.instantiation,generics.unbounded
+codegen/defaults/dependent_method_call.k	expr.default-args	generics.instantiation,expr.calls
 codegen/defaults/ffi_defaults.k	expr.default-args	cxx.calls,cxx.headers
 codegen/defaults/ffi_defaults_skip.k	expr.default-args	cxx.calls
 codegen/defaults/generic_sibling_default.k	sema.unsupported	expr.default-args,generics.instantiation
@@ -1274,6 +1277,8 @@ codegen/ffi_c_export.k	cxx.view	ffi.declarations,cg.options
 codegen/ffi_c_fn_param/apply.k	cxx.args	ffi.declarations,closures
 codegen/ffi_ctor_cast/ctor_cast.k	conv.user	cxx.templates,conv.casts
 codegen/ffi_define_foreign.k	ffi.declarations	cxx.calls,resolve.members
+codegen/ffi_define_foreign_ctor_dtor.k	ffi.declarations	sema.unsupported,resolve.redecl
+codegen/ffi_define_foreign_operator_lt.k	ffi.declarations	ops.overloading,cxx.calls
 codegen/ffi_dependent_member_path.k	cxx.templates	cxx.types
 codegen/ffi_forwarding/emplace_back.k	cxx.templates	cxx.args,packs
 codegen/ffi_forwarding/explicit_args.k	cxx.templates	cxx.calls
@@ -1930,6 +1935,7 @@ codegen/script/main_and_statements.k	script	storage.globals
 codegen/script/no_deferred.k	script	storage.globals,lower.core
 codegen/script/read_before_init.k	script	life.init,expr.calls
 codegen/script/read_before_init_lead.k	script	flow.control,expr.control
+codegen/script/read_before_init_write_exit.k	script	life.init,flow.control
 codegen/script/record_method_read.k	script	class.virtual,storage.globals
 codegen/script/redeclaration.k	resolve.redecl	script,diag.rendering
 codegen/script/slice_literal.k	script	expr.literals,lib.slice
@@ -2845,7 +2851,9 @@ sema/check/for_binder_moves_yielded.k	move.check	iter.for-loops,generators
 sema/check/for_copy_lint.k	iter.for-loops	lib.vector,params.passing
 sema/check/for_in_const_map_binder.k	iter.for-loops	sema.const,lib.map-set
 sema/check/for_in_const_receiver.k	iter.for-loops	sema.const,ops.overloading,expr.overloads
+sema/check/for_ptr_over_duck_generator.k	iter.for-loops	sema.const,generators,generics.unbounded
 sema/check/for_ptr_over_generator_below.k	iter.for-loops	sema.const,generators
+sema/check/for_ptr_over_generic_generator.k	iter.for-loops	sema.const,generators,generics.instantiation
 sema/check/for_ptr_over_readonly_yield.k	iter.for-loops	sema.const,generators
 sema/check/for_ptr_over_stored_generator.k	iter.for-loops	sema.const,generators
 sema/check/forwarded_bounds.k	iface.conformance	generics.unbounded,resolve.members
@@ -3236,6 +3244,8 @@ sema/ffi/cxx_int_literal_overload_ambig.k	expr.overloads	cxx.calls,expr.literals
 sema/ffi/cxx_lref_inout.k	cxx.calls	params.modes,cxx.ref-returns
 sema/ffi/cxx_lref_inout_unmarked.k	params.modes	cxx.calls
 sema/ffi/cxx_ref_return_impl.k	cxx.ref-returns	cxx.calls,class.virtual
+sema/ffi/cxx_template_errors/define_template_member.k	cxx.templates	sema.unsupported,resolve.redecl,ffi.declarations
+sema/ffi/cxx_template_errors/define_template_static.k	cxx.templates	sema.unsupported,ffi.declarations
 sema/ffi/cxx_template_errors/header_error_kept.k	cxx.templates	cxx.headers,diag.rendering
 sema/ffi/cxx_template_errors/missing_member.k	cxx.templates	cxx.headers
 sema/ffi/cxx_template_errors/vector_const_copy_ok.k	cxx.std-containers	cxx.calls,cxx.args
@@ -3275,6 +3285,7 @@ sema/ffi/extend/method.k	extend	cxx.templates
 sema/ffi/extend/nested_type.k	extend	cxx.types,cxx.templates
 sema/ffi/extend/operator.k	ops.overloading	extend,cxx.templates
 sema/ffi/extend/operator_return.k	ops.overloading	extend,conv.primitive,expr.control
+sema/ffi/failed_fill_subscript.k	cxx.templates	ops.subscript,cxx.headers
 sema/ffi/ffi_empty_language.k	ffi.declarations	cxx.headers
 sema/ffi/ffi_import_unknown_language.k	cxx.headers	ffi.declarations
 sema/ffi/ffi_ref_return_body.k	cxx.ref-returns	-

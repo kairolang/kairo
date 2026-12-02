@@ -87,6 +87,7 @@ ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::ExprFacts
 import AST::LangItems::{
     WellKnownType,
     entry_point_name,
@@ -143,6 +144,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Memory::ArenaList::ArenaList
+import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::ScriptRules::ScriptRules
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
@@ -152,6 +154,25 @@ import Sema::SemaContext::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
+
+/// The variable a statement's expression `e` writes whole: `g = v` with the
+/// builtin `=`, which reads nothing of `g`. Null for any other expression.
+/// One rule for the lowering (no guard, no early read) and for the scan (no
+/// read), so a callee that only assigns a global is not reported.
+fn script_whole_write(e: *Expr) -> *NamedIdentExpr? {
+    if !isa<AssignOperatorExpr>(e) {
+        return &null
+    }
+
+    var *asg = cast<AssignOperatorExpr>(e)
+    if asg->op_token.kind != TokenKind::OpEqual || asg->resolved_op != &null {
+        return &null
+    }
+
+    return dyn_cast_if_present<NamedIdentExpr>(
+        ExprFacts::strip_parens(asg->lhs),
+    )
+}
 
 /// One read of a variable, or one direct call of a function, that
 /// ScriptUseScan saw. `definite`: reached on every path through the walked
@@ -171,9 +192,10 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
     pub var  reads:    [ScriptUse]
     pub var  calls:    [ScriptUse]
     priv var _tu:      TypeUtil
+    priv var _ft:      FallThrough ///< what never returns, ControlFlowAnalysis's rule.
     priv var _cond:    u32         = 0 ///< branches, loops and short-circuits above the cursor.
     priv var _closure: u32         = 0 ///< closure bodies above the cursor: they run later, if at all.
-    priv var _exited:  bool        = false ///< a return / panic / jump came before the cursor.
+    priv var _exited:  bool        = false ///< a return / panic / jump / `-> !` call came before the cursor.
     /// The child of the construct just entered that runs whenever the
     /// construct does; null once it has been visited.
     priv var _lead:      *Expr? = null
@@ -181,10 +203,26 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
 
     fn ScriptUseScan(self, sc: *SemaContext) {
         self._tu = TypeUtil(sc)
+        self._ft = FallThrough(sc, false)
     }
 
     priv fn _definite(self) -> bool {
         return self._cond == 0 && self._closure == 0 && !self._exited
+    }
+
+    /// `g = v` as a statement reads only `v`: the left side is no read.
+    fn traverse_expression_stmt(self,
+                                n: *Statements::ExpressionStmt) -> *Statements::ExpressionStmt {
+        var *w? = script_whole_write(n->expr)
+        if w == &null {
+            return RecursiveASTVisitor<ScriptUseScan>::traverse_expression_stmt(
+                self,
+                n,
+            )
+        }
+
+        self.dispatch_expr(cast<AssignOperatorExpr>(n->expr)->rhs)
+        return n
     }
 
     fn traverse_named_ident_expr(self, n: *NamedIdentExpr) -> *NamedIdentExpr {
@@ -217,7 +255,18 @@ pub class ScriptUseScan derives RecursiveASTVisitor<ScriptUseScan> {
             }
         }
 
-        return RecursiveASTVisitor<ScriptUseScan>::traverse_call_expr(self, n)
+        var *out = RecursiveASTVisitor<ScriptUseScan>::traverse_call_expr(
+            self,
+            n,
+        )
+
+        // a `-> !` call is an exit like `panic`: what follows it never runs
+        // after it. One in a closure exits the closure, not the walked code.
+        if self._closure == 0 && self._ft.diverges(n) {
+            self._exited = true
+        }
+
+        return out
     }
 
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
@@ -1015,22 +1064,20 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// and no value is read, so it needs no guard and is no early read.
     /// The left side is retyped to the storage it now names.
     fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> [*Stmt] {
-        var *a? = dyn_cast<AssignOperatorExpr>(n->expr)
-        if a != &null && a->op_token.kind == TokenKind::OpEqual && a->resolved_op == &null {
-            var *l?      = self.tu.strip_parens(a->lhs)
-            var *li?     = dyn_cast_if_present<NamedIdentExpr>(l)
-            var gi:  i64 = -1
-            if li != &null {
-                gi = self._index_of(li->resolved_decl)
-            }
+        var li: *NamedIdentExpr? = script_whole_write(n->expr)
+        var gi: i64              = -1
+        if li != &null {
+            gi = self._index_of(li->resolved_decl)
+        }
 
-            if gi >= 0 {
-                var g = (gi as usize)
-                a->rhs   = unwrap!(self.dyn()->transform_expr(a->rhs))
-                unwrap!(l)->type_ = self._storage[g]
-                a->type_ = self._storage[g]
-                return self._one_stmt(n)
-            }
+        if gi >= 0 {
+            var g           = (gi as usize)
+            var *asg        = cast<AssignOperatorExpr>(n->expr)
+            var rhs: *Expr? = self.dyn()->transform_expr(asg->rhs)
+            asg->rhs = unwrap!(rhs)
+            unwrap!(li)->type_ = self._storage[g]
+            asg->type_ = self._storage[g]
+            return self._one_stmt(n)
         }
 
         return ASTWriter<ScriptLowering>::transform_expression_stmt(self, n)

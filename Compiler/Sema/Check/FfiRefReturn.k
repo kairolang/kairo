@@ -56,6 +56,7 @@ ffi "c++" import "vector"
 
 import AST::DeclFacts::{
     decl_generic_params,
+    decl_in_cxx_template,
     decl_is_imported,
 }
 import AST::Node::Base::{
@@ -249,9 +250,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
                 && (first as usize) != (n as usize)
                 && decl_is_imported(unsafe (first as *FunctionDecl)) {
                 var *owner? = first->semantic_dc
-                if owner != &null
-                    && owner->dc_owner != &null
-                    && decl_generic_params(owner->dc_owner).size() > 0 {
+                if owner != &null && decl_in_cxx_template(owner->dc_owner) {
                     return "a member of a C++ class template cannot spell a C++ reference return yet"
                 }
 

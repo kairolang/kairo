@@ -40,18 +40,18 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
-    decl_generic_params,
-    decl_in_generic_owner,
     decl_instantiated_from,
     decl_is_ctor,
     decl_is_imported,
     decl_is_instance,
     decl_only_forward,
-    decl_type_owner,
     param_is_type_pack,
     place_has_const_root,
 }
-import AST::ExprFacts::callee_decl
+import AST::ExprFacts::{
+    callee_decl,
+    expr_instance_typed,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::LangItems::{
     LangAttrs,
@@ -135,6 +135,7 @@ import Sema::Check::ClassLifecycle::{
     cannot_copy,
 }
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::EffectPropagation::panic_in_generic
 import Sema::Check::FfiRefReturn::check_ref_return_value
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
@@ -3193,8 +3194,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var b_inst = self.dyn()->instance_typed(r->begin)
-        var e_inst = self.dyn()->instance_typed(r->end)
+        var b_inst = expr_instance_typed(r->begin)
+        var e_inst = expr_instance_typed(r->end)
         if (!b_inst) && (!e_inst) {
             return
         }
@@ -3773,19 +3774,38 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// else. A write through `x` reaches neither the container nor a later
     /// read, so unless every `yield` names a mutable place `x` points to
     /// const. Read off the generator's typed body (type_generator_early
-    /// types one declared below the loop first).
+    /// types one declared below the loop first). A yield a generic body
+    /// leaves to the instance names no place known here, so it reads as
+    /// const too, but only once the body has been walked: one still being
+    /// typed (the loop is inside it) has yields not reached yet. Outside a
+    /// generic body an untyped yield is a foreign value or a later pass's
+    /// hole and still says nothing.
     priv fn _user_yields_readonly(self, n: *Statements::RangedForStmt) -> bool {
         if n->iter_kind != Statements::IterKind::User {
             return false
         }
 
-        var *f? = self._loop_generator(n, false)
+        var f: *FunctionDecl? = self._loop_generator(n, false)
         if f == &null || f->body_kind != FnBodyKind::Block || f->body_block == &null {
             return false
         }
 
-        var scan = YieldPlaceScan()
-        return scan.any_readonly(f->body_block)
+        var g:   *FunctionDecl = unwrap!(f)
+        var scan               = YieldPlaceScan()
+        scan.instance_readonly = g->has_yield && !self._being_typed(g) && panic_in_generic(g)
+        return scan.any_readonly(g->body_block)
+    }
+
+    /// `f`'s body is on the frame stack: typing it now, around this point.
+    priv fn _being_typed(self, f: *FunctionDecl) -> bool {
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        for var i: usize = 0; i < frames->size(); ++i {
+            if (*frames)[i].fn_decl == f {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A generator value the loop cannot see into (a local, a field, a
@@ -3877,14 +3897,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// A `for *x` over a generator declared below the loop in this TU: its
     /// body is not typed yet, and its yields decide whether `x` points to
     /// const before the loop body is typed. Typed now; the walk skips it
-    /// when it gets there. A generic one is typed per instance, and one
-    /// being typed right now (the loop is inside it) keeps the mutable `x`.
+    /// when it gets there. A generic one is typed the same way, against its
+    /// bounds; its instances share that body. One being typed right now (the
+    /// loop is inside it) keeps the mutable `x`.
     fn type_generator_early(self, n: *Statements::RangedForStmt) {
         if n->iter_kind != Statements::IterKind::User {
             return
         }
 
-        var *f? = self._loop_generator(n, true)
+        var f: *FunctionDecl? = self._loop_generator(n, true)
         if f == &null
             || f->is_poisoned()
             || f->has_yield
@@ -3894,15 +3915,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        // A member of a generic record or of an extension may name the
-        // owner's parameters: left to the walk.
-        var *owner? = decl_type_owner(f)
+        // A member of an extension is left to the walk. A generic function,
+        // or a member of a generic record, reads only its own decl's
+        // parameters and clauses (push_fn_frame), so it types here as there.
         if self.dyn()->tu.is_foreign(unwrap!(f))
             || decl_is_instance(f)
-            || decl_generic_params(f).size() > 0
-            || decl_extension_of(f) != &null
-            || owner != &null
-                && (decl_generic_params(owner).size() > 0 || decl_in_generic_owner(owner)) {
+            || decl_extension_of(f) != &null {
             return
         }
 
@@ -3913,11 +3931,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
-        var frames: *[TyperFrame] = &self.dyn()->frames
-        for var i: usize = 0; i < frames->size(); ++i {
-            if (*frames)[i].fn_decl == f {
-                return
-            }
+        if self._being_typed(unwrap!(f)) {
+            return
         }
 
         // No yield typed (has_yield) and one with a value left untyped: the
@@ -4555,6 +4570,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
     pub var readonly: bool = false
     pub var untyped:  bool = false ///< a yield's value is not typed yet.
+    /// The body has been walked: a value left untyped for the instance
+    /// (expr_instance_typed) names no place known here, so it is read-only.
+    pub var instance_readonly: bool = false
 
     fn YieldPlaceScan(self) { }
 
@@ -4566,6 +4584,11 @@ class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
     fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
         var *v = n->value
         if v == &null {
+            return true
+        }
+
+        if self.instance_readonly && expr_instance_typed(v) {
+            self.readonly = true
             return true
         }
 

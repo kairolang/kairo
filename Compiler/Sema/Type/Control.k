@@ -47,6 +47,7 @@ import AST::ASTSupport::{
 }
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::DeclName
+import AST::ExprFacts::expr_instance_typed
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
 import AST::Kind::PatternKind::{
@@ -945,8 +946,8 @@ pub class <T: type> ControlTyping {
         // clang rejects one the type cannot hold. An unknown range has no
         // record to be built as. A loop's iterable stays untyped:
         // StmtTyping::_instance_range counts it over the instance's type.
-        var b_inst = !n->as_iterable && bt == &null && self.dyn()->instance_typed(n->begin)
-        var e_inst = !n->as_iterable && et == &null && self.dyn()->instance_typed(n->end)
+        var b_inst = !n->as_iterable && bt == &null && expr_instance_typed(n->begin)
+        var e_inst = !n->as_iterable && et == &null && expr_instance_typed(n->end)
         if b_inst || e_inst {
             // The other bound's type as `_bound_type` read it: a narrowed
             // nullable bound is its value.
@@ -1085,15 +1086,6 @@ pub class <T: type> ControlTyping {
         }
 
         n->poison()
-    }
-
-    /// `e` is a range bound left untyped for the instance to decide, not
-    /// one that failed.
-    fn instance_typed(self, e: *Expr?) -> bool {
-        return e != &null
-            && e->type_ == &null
-            && !e->is_poisoned()
-            && e->is_instantiation_dependent()
     }
 
     /// The integer `X` when `expected` is the range record `n`'s form
