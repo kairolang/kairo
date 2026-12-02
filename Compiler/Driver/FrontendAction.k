@@ -1318,12 +1318,6 @@ pub class FrontendAction {
             if xfids.size() > 0 && xctx != &null {
                 var *xtu? = xctx->tu
                 if xtu != &null && !xtu->is_foreign {
-                    var xrng = SourceRange::invalid()
-                    if xctx->sm != &null {
-                        var xloc = xctx->sm->get_loc(self._file_id, 0)
-                        xrng = SourceRange(xloc, xloc)
-                    }
-
                     for var xi: usize = 0; xi < xfids.size(); ++xi {
                         var xf = xfids[xi]
                         // u32(-1): load_file already reported the missing path.
@@ -1332,22 +1326,13 @@ pub class FrontendAction {
                             continue
                         }
 
-                        var *xid = Declarations::ImportDecl::create(
-                            xctx,
-                            xrng,
-                            Declarations::ImportKind::Native,
+                        self._push_prelude_import(
+                            unwrap!(xctx),
+                            unwrap!(xtu),
+                            self._file_id,
+                            xf,
+                            true,
                         )
-
-                        xid->is_wildcard    = true
-                        xid->is_prelude     = true
-                        xid->resolved_fid   = xf
-                        xid->file_seg_count = 1
-                        xtu->imports.push(xid)
-
-                        var xedge = ImportEdge{}
-                        xedge.target_fid = xf
-                        xedge.decl       = xid
-                        xtu->import_edges.push(xedge)
                     }
                 }
             }
@@ -2507,48 +2492,68 @@ pub class FrontendAction {
     /// no handle to bind, and a hand-written `create<T>()` with no import
     /// is still undeclared.
     priv fn _add_prelude_imports(self, pctx: *ASTContext, fid: u32, bfid: u32, afid: u32) {
-        var *ptu? = pctx->tu
-        var prng  = SourceRange::invalid()
-        if pctx->sm != &null {
-            var ploc = pctx->sm->get_loc(fid, 0)
-            prng = SourceRange(ploc, ploc)
-        }
-
-        var *pid = Declarations::ImportDecl::create(
-            pctx,
-            prng,
-            Declarations::ImportKind::Native,
-        )
-
-        pid->is_wildcard    = true
-        pid->is_prelude     = true
-        pid->resolved_fid   = bfid
-        pid->file_seg_count = 1
-        var *ptu_ = unwrap!(ptu)
-
-        ptu_->imports.push(pid)
-        var pedge = ImportEdge{}
-        pedge.target_fid = bfid
-        pedge.decl       = pid
-        ptu_->import_edges.push(pedge)
-        if afid == u32::MAX || afid == fid || !ptu_->has_alloc_sugar {
+        var *ptu = unwrap!(pctx->tu)
+        self._push_prelude_import(pctx, ptu, fid, bfid, true)
+        if afid == u32::MAX || afid == fid || !ptu->has_alloc_sugar {
             return
         }
 
-        var *aid = Declarations::ImportDecl::create(
+        self._push_prelude_import(pctx, ptu, fid, afid, false)
+    }
+
+    /// One injected import of `target` at the start of `fid` (`pctx`'s
+    /// TU `tu`): an ImportDecl marked is_prelude, stamped with
+    /// resolved_fid, and its ImportEdge. The builtin prelude, the
+    /// alloc.k edge and each --prelude / --force-include file come
+    /// through here.
+    ///
+    /// Once per preprocess: the TU, its imports and edges live in
+    /// pp_alloc and survive a Parsing release, so a second Sema run over
+    /// a kept TU (a re-parse of a kept preprocess, an input given twice)
+    /// finds the first push and adds nothing. Two would fold the same
+    /// file twice into the overlay and grow the TU on every run.
+    priv fn _push_prelude_import(self,
+                                 pctx:     *ASTContext,
+                                 tu:       *TranslationUnit,
+                                 fid:      u32,
+                                 target:   u32,
+                                 wildcard: bool) {
+        for var i: usize = 0; i < tu->imports.size(); ++i {
+            var unsafe **slot = tu->imports.at(i)
+            if slot == &null {
+                continue
+            }
+
+            var *old? = dyn_cast<Declarations::ImportDecl>(*slot)
+            if old != &null
+                && old->is_prelude
+                && old->resolved_fid == target
+                && old->is_wildcard == wildcard {
+                return
+            }
+        }
+
+        var rng = SourceRange::invalid()
+        if pctx->sm != &null {
+            var loc = pctx->sm->get_loc(fid, 0)
+            rng = SourceRange(loc, loc)
+        }
+
+        var *id = Declarations::ImportDecl::create(
             pctx,
-            prng,
+            rng,
             Declarations::ImportKind::Native,
         )
 
-        aid->is_prelude     = true
-        aid->resolved_fid   = afid
-        aid->file_seg_count = 1
-        ptu_->imports.push(aid)
-        var aedge = ImportEdge{}
-        aedge.target_fid = afid
-        aedge.decl       = aid
-        ptu_->import_edges.push(aedge)
+        id->is_wildcard    = wildcard
+        id->is_prelude     = true
+        id->resolved_fid   = target
+        id->file_seg_count = 1
+        tu->imports.push(id)
+        var edge = ImportEdge{}
+        edge.target_fid = target
+        edge.decl       = id
+        tu->import_edges.push(edge)
     }
 
     /// Stamp every ffi ImportDecl of `tu` with what its header resolved to in

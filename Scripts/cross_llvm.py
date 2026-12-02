@@ -19,7 +19,7 @@ Shipping profile (max optimization, generic CPU, mimalloc):
     --gc-sections + --icf=safe, static, mimalloc replacing the libc allocator in every
     executable (musl's own malloc is the slow part of a static musl compiler).
 
-Host tools: tablegen comes from the native build (build/llvm/bin, or --native-bin), so no
+Host tools: tablegen comes from the native build (build/llvm/bin or build/llvm23-fork-build/bin, whichever matches the source; or --native-bin), so no
 native sub-build runs. The tablegens must be the same LLVM version as the source. Archives use llvm-ar from PATH (any LLVM >= ours reads our bitcode).
 
 Every compile, C, C++ and assembly, goes through kcc (LLVM is always
@@ -44,11 +44,60 @@ from build_llvm import EXPERIMENTAL_TARGETS, TARGETS  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 HOST_TRIPLE = "x86_64-linux-gnu"
 NATIVE_BIN = ROOT / "build" / "llvm" / "bin"
+# Host tablegen directories tried, in order, when --native-bin is not given: the first whose
+# llvm-tblgen matches the source tree's version wins (build/llvm is the host build, which
+# trails the fork by a major while the fork bumps).
+NATIVE_BIN_CANDIDATES = [NATIVE_BIN, ROOT / "build" / "llvm23-fork-build" / "bin"]
 # LLVM_BUILD_TOOLS=OFF and CLANG_BUILD_TOOLS=OFF leave every tool out of `all`, so each one
 # the release needs is named: the clang driver, the two tools the tests use (build_llvm.py's
 # TEST_TOOLS), llvm-ar (a tree archives with its own tools) and llvm-symbolizer, which
 # package_release.py ships in every archive.
 NINJA_TARGETS = ["all", "clang", "llvm-nm", "llvm-objdump", "llvm-ar", "llvm-symbolizer"]
+
+def src_llvm_version(src: Path) -> str:
+    """major.minor.patch of the LLVM source tree, from cmake/Modules/LLVMVersion.cmake."""
+    import re
+    f = src / "cmake" / "Modules" / "LLVMVersion.cmake"
+    if not f.is_file():
+        die(f"{src} is not an LLVM source tree: no {f.relative_to(src)}")
+    t = f.read_text()
+    parts = [re.search(rf"set\(LLVM_VERSION_{k} (\d+)\)", t) for k in ("MAJOR", "MINOR", "PATCH")]
+    if not all(parts):
+        die(f"cannot read the LLVM version from {f}")
+    return ".".join(m.group(1) for m in parts)
+
+
+def tblgen_version(native_bin: Path) -> str:
+    """The version `native_bin/llvm-tblgen` reports ("" when it cannot run)."""
+    import re
+    try:
+        r = subprocess.run([str(native_bin / "llvm-tblgen"), "--version"], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    except OSError:
+        return ""
+    m = re.search(r"LLVM version (\d+\.\d+\.\d+)", r.stdout)
+    return m.group(1) if m else ""
+
+
+def native_tools_dir(src: Path, native_bin: "Path | None") -> Path:
+    """The host tablegen directory for building `src`. An explicit one must match the source
+    version (a tblgen of another major reconfigures and wrecks the tree: dies). With none
+    given, the first of NATIVE_BIN_CANDIDATES that matches."""
+    want = src_llvm_version(src)
+    if native_bin is not None:
+        if not (native_bin / "llvm-tblgen").exists():
+            die(f"no llvm-tblgen in {native_bin}")
+        got = tblgen_version(native_bin)
+        if got != want:
+            die(f"{native_bin}/llvm-tblgen is LLVM {got or '?'} but {src} is LLVM {want}: "
+                "pass --native-bin with the tablegens built from that source")
+        return native_bin
+    for c in NATIVE_BIN_CANDIDATES:
+        if (c / "llvm-tblgen").exists() and tblgen_version(c) == want:
+            return c
+    die(f"no host llvm-tblgen of LLVM {want} for {src} (tried "
+        f"{', '.join(str(c) for c in NATIVE_BIN_CANDIDATES)}): pass --native-bin")
+
 
 def find_kcc() -> Path:
     """The kcc that builds LLVM: the one beside the seed (build.py find_kairo: $KAIRO_SEED,
@@ -279,9 +328,10 @@ def main() -> None:
                     help="the LLVM source tree (the llvm-project root; default Lib/llvm-runtimes)")
     ap.add_argument("--out-root", default=str(ROOT / "build" / "cross-llvm"),
                     help="where <triple>/ is built (default build/cross-llvm)")
-    ap.add_argument("--native-bin", default=str(NATIVE_BIN),
+    ap.add_argument("--native-bin", default=None,
                     help="host llvm-tblgen / clang-tblgen / llvm-min-tblgen of the SAME LLVM version as "
-                         "--src (default build/llvm/bin)")
+                         "--src; refused when the version differs (default: the first of build/llvm/bin, "
+                         "build/llvm23-fork-build/bin that matches --src)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 8,
                     help="the TOTAL job budget; with --parallel N each build gets jobs/N")
     ap.add_argument("--link-jobs", type=int, default=None,
@@ -298,9 +348,7 @@ def main() -> None:
     a = ap.parse_args()
     out_root = Path(os.path.abspath(a.out_root))
     src = Path(os.path.abspath(a.src))
-    native_bin = Path(os.path.abspath(a.native_bin))
-    if not (native_bin / "llvm-tblgen").exists():
-        die(f"no llvm-tblgen in {native_bin}")
+    native_bin = native_tools_dir(src, Path(os.path.abspath(a.native_bin)) if a.native_bin else None)
     if a.log_dir is None:
         a.log_dir = str(out_root / "logs")
     real = Path(os.path.abspath(a.kcc)) if a.kcc else Path(os.path.abspath(find_kcc()))

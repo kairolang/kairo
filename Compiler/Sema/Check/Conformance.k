@@ -5436,10 +5436,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // partial's members and no others: the primary's are never
         // instantiated for it, and what they name at these arguments
         // (`[T]` of the primary at `T = const X`) is no instance of the
-        // program.
-        var *body? = prim
-        if !isa<Declarations::FunctionDecl>(prim) && e->pattern != &null {
-            body = e->pattern
+        // program. The partial and its bindings come from one locked read: a
+        // front's register_partial re-selects the entry under the write lock.
+        // Only a record's own node maps to its entry (a function instance
+        // shares its primary's decl), and a null decl has no selection.
+        var *body?                 = prim
+        var pattern_args: [*Type?]
+        if !isa<Declarations::FunctionDecl>(prim) && e->decl != &null {
+            var *pat? = self.sc->instances->pattern_of(
+                e->decl,
+                unsafe &pattern_args,
+            )
+
+            if pat != &null {
+                body = pat
+            }
         }
 
         var uses = _NestedUses()
@@ -5490,9 +5501,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // to: `T` of `Slice<const T>` is `X` for `Slice<const X>`.
             var gps  = decl_generic_params(body)
             var *br? = NameLookup::representative(body)
-            for var i: usize = 0; i < gps.size() && i < e->pattern_args.size(); ++i {
+            for var i: usize = 0; i < gps.size() && i < pattern_args.size(); ++i {
                 if gps[i] != &null {
-                    d.bind(br, gps[i]->index, e->pattern_args[i])
+                    d.bind(br, gps[i]->index, pattern_args[i])
                 }
             }
         }

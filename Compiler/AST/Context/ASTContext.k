@@ -62,8 +62,8 @@ pub class ASTContext {
     /// One allocator per transiatve stage of the pipeline. Each allocator is reset when the stage is complete.
     pub var string_alloc: ArenaAllocator = ArenaAllocator(1024 * sizeof(string)) ///< interned strings; outlives every stage.
     pub var pp_alloc:     ArenaAllocator = ArenaAllocator(64 * 1024) ///< TU, ImportDecl, MacroDecl, import edges.
-    pub var index_alloc:  ArenaAllocator = ArenaAllocator(64 * 1024) ///< DisambigTable/Node. Read CROSS-FID during parse,
-    ///  so it outlives this fid's ast_alloc.
+    pub var index_alloc:  ArenaAllocator = ArenaAllocator(64 * 1024) ///< DisambigTable/Node. Read CROSS-FID while importers
+    ///  parse; dies with the parse (release_from(Parsing)), the index is part of it.
     pub var ast_alloc:     ArenaAllocator   = ArenaAllocator(1024 * 1024) ///< Program + every Decl/Stmt/Expr/Type/AstPattern.
     pub var sema_alloc:    ArenaAllocator   = ArenaAllocator() ///< lazy: nothing allocates here until Sema exists.
     pub var codegen_alloc: ArenaAllocator   = ArenaAllocator() ///< lazy: CodegenBackend's node storage.
@@ -327,19 +327,6 @@ pub class ASTContext {
         )
     }
 
-    /// Frees everything produced at `from` and every LATER stage.
-    ///
-    /// The cascade is not a convenience: AST nodes address identifiers by
-    /// `imm` index into the fid's ImmediateTable, so an AST that outlived its
-    /// tokens has unresolvable names. Later stages always die with earlier
-    /// ones.
-    ///
-    /// Idempotent: reset_fast() on an already-reset arena is a no-op, so
-    /// releasing at or above a level already released does nothing.
-    ///
-    /// index_alloc is deliberately NOT released at Parsing: the disambig
-    /// table is read cross-fid while DEPENDENT files parse. It is dropped
-    /// with the context.
     /// Every arena block of this context, into `out` under `label`.
     pub fn ranges_into(self, out: unsafe *kairo::AddrRanges, label: u32) {
         self.string_alloc.ranges_into(out, label)
@@ -395,6 +382,21 @@ pub class ASTContext {
         return self.string_alloc.capacity() + self.pp_alloc.capacity() + self.index_alloc.capacity() + self.ast_alloc.capacity() + self.sema_alloc.capacity() + self.codegen_alloc.capacity() + self.scratch_alloc.capacity()
     }
 
+    /// Frees everything produced at `from` and every LATER stage.
+    ///
+    /// The cascade is not a convenience: AST nodes address identifiers by
+    /// `imm` index into the fid's ImmediateTable, so an AST that outlived its
+    /// tokens has unresolvable names. Later stages always die with earlier
+    /// ones.
+    ///
+    /// Idempotent: reset_fast() on an already-reset arena is a no-op, so
+    /// releasing at or above a level already released does nothing.
+    ///
+    /// index_alloc goes at Parsing with ast_alloc: the next parse indexes
+    /// again into a fresh table, and the old one, unpublished by the release,
+    /// is reachable by nobody. An importer reads it only during its own
+    /// parse, and CompilerInstance::release refuses while a live TU imports
+    /// this file.
     fn release_from(self, from: TUStage) {
         if (from as u8) <= (TUStage::Codegen as u8) {
             self.codegen_alloc.reset_fast()
@@ -417,16 +419,16 @@ pub class ASTContext {
             }
 
             self._run_cleanups(&self._cleanup_ast)
+            self._run_cleanups(&self._cleanup_index)
             self.ast_alloc.reset_fast()
+            self.index_alloc.reset_fast()
             self.scratch_alloc.reset_fast()
             self.hoisted = &null
         }
 
         if (from as u8) <= (TUStage::Preprocessing as u8) {
             self._run_cleanups(&self._cleanup_pp)
-            self._run_cleanups(&self._cleanup_index)
             self.pp_alloc.reset_fast()
-            self.index_alloc.reset_fast()
             self.tu = &null
         }
     }

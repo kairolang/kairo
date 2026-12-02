@@ -514,6 +514,40 @@ SYSROOT_SHARE = ROOT / "build" / "sysroot-share"
 SHARE_META = {"registry.toml", "quirks.toml", "provenance.toml", "families", "shims", "validate",
               "licenses"}
 SHARE_SKIP = {"FORMAT.md"}
+# Share trees tried, in order, when --share is not given: the first whose families/*.toml
+# llvm_version is the one Lib/llvm-runtimes pins.
+SHARE_CANDIDATES = [SYSROOT_SHARE, ROOT / "build" / "sysroot-share-23"]
+
+
+def share_llvm_versions(share: Path) -> set:
+    """The llvm_version values of share/families/*.toml (empty when it has none)."""
+    out = set()
+    for f in sorted((share / "families").glob("*.toml")):
+        with open(f, "rb") as fh:
+            v = tomllib.load(fh).get("toml", {}).get("llvm_version")
+        if v:
+            out.add(v)
+    return out
+
+
+def default_share() -> Path:
+    """The first SHARE_CANDIDATES tree built for the pinned LLVM; build/sysroot-share when
+    none is (stage_share then refuses it, naming the mismatch)."""
+    want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
+    return next((c for c in SHARE_CANDIDATES if share_llvm_versions(c) == {want}), SYSROOT_SHARE)
+
+
+def check_share_version(share: Path) -> None:
+    """Dies unless every family of `share` was generated for the LLVM Lib/llvm-runtimes pins:
+    its runtimes recipes are that LLVM's, and a share from another one ships recipes that
+    fail at the first on-demand cross sysroot."""
+    want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
+    got = share_llvm_versions(share)
+    if got != {want}:
+        hint = next((c for c in SHARE_CANDIDATES if share_llvm_versions(c) == {want}), None)
+        die(f"{share}/families/*.toml llvm_version is {', '.join(sorted(got)) or 'unset'}, but "
+            f"Lib/llvm-runtimes is LLVM {want}"
+            + (f": use --share {hint}" if hint else ": generate a share tree for that LLVM"))
 
 
 def stage_share(dst: Path, src: Path) -> None:
@@ -524,6 +558,7 @@ def stage_share(dst: Path, src: Path) -> None:
     and a non-empty licenses/<component>/ for every input."""
     import ship_sysroot_inputs   # lazily: it imports this module back
     reg_src = src / "registry.toml"
+    check_share_version(src)
     if not reg_src.is_file():
         die(f"no ksys input tree at {src}: build it with python3 Scripts/ship_sysroot_inputs.py "
             "(or pass --legacy-sysroots for the 0.2.0 layout)")
@@ -947,8 +982,10 @@ def main() -> int:
                     help="none: no sysroot/ and no share/kairo/sysroot (compiler only)")
     ap.add_argument("--legacy-sysroots", action="store_true",
                     help="prebuild all 18 redistributable roots (the 0.2.0 layout) instead of the host's HOST_ROOTS")
-    ap.add_argument("--share", type=Path, default=SYSROOT_SHARE,
-                    help="the ksys input tree to ship as share/kairo/sysroot (default: build/sysroot-share)")
+    ap.add_argument("--share", type=Path, default=None,
+                    help="the ksys input tree to ship as share/kairo/sysroot; refused unless its families' "
+                         "llvm_version is the one Lib/llvm-runtimes pins (default: the first of "
+                         "build/sysroot-share, build/sysroot-share-23 that matches)")
     ap.add_argument("--tree", type=Path,
                     help="package this release tree instead of build/<triple>/release (one triple)")
     ap.add_argument("--stage-only", action="store_true",
@@ -964,6 +1001,8 @@ def main() -> int:
                     help="hosts packaged at once, each with cores/N compression threads (default: as "
                          f"many as keep RAM under 80%%, at most {JOBS_CAP}; 1 without --all)")
     a = ap.parse_args()
+    if a.share is None:
+        a.share = default_share()
     global STRIP, TREE_OVERRIDE
     STRIP = not a.no_strip
     ver = version()
