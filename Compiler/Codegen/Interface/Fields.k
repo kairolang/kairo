@@ -681,8 +681,8 @@ extend InterfaceEmitter {
                 owner,
                 m,
             ) + "> "
-            s += self._spell->tok_name(
-                p->name,
+            s += self._spell->param_name(
+                p,
                 Speller::fid_of(unsafe (m as *Decl)),
             )
         }

@@ -447,10 +447,7 @@ extend EmitIR {
                 &null,
                 m,
             ) + "> "
-            s += self._spell.tok_name(
-                p->name,
-                Speller::fid_of(unsafe (m as *Decl)),
-            )
+            s += self._spell.param_name(p, Speller::fid_of(unsafe (m as *Decl)))
         }
 
         return s
@@ -466,8 +463,8 @@ extend EmitIR {
                 continue
             }
 
-            s += ", " + self._spell.tok_name(
-                p->name,
+            s += ", " + self._spell.param_name(
+                p,
                 Speller::fid_of(unsafe (m as *Decl)),
             )
         }

@@ -194,8 +194,8 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var nm = self._spell->tok_name(
-                p->name,
+            var nm = self._spell->param_name(
+                p,
                 Speller::fid_of(unsafe (m as *Decl)),
             )
 
@@ -680,8 +680,8 @@ extend InterfaceEmitter {
             first = false
             var nm = ""
             if !p->unname {
-                nm = self._spell->tok_name(
-                    p->name,
+                nm = self._spell->param_name(
+                    p,
                     Speller::fid_of(unsafe (f as *Decl)),
                 )
             }

@@ -683,6 +683,24 @@ extend Speller {
         return self.imm_name(t.imm, fid)
     }
 
+    /// A parameter's C++ name, read in `fid`'s table: its own, or for a `_`
+    /// parameter (a discard, NameResolution::_is_discard) one of its own by
+    /// position (LowerTargets::param_spelling), so two of them do not clash
+    /// in one list. Every codegen spelling of a parameter's name,
+    /// declaration or forward, goes through here so the two agree.
+    pub fn param_name(self, p: *Declarations::ParamDecl, fid: u32) -> string {
+        return LowerTargets::param_spelling(
+            self.tok_name(p->name, fid),
+            p->index as usize,
+        )
+    }
+
+    /// `p` is written `_`: it binds no name (NameResolution::_is_discard),
+    /// so param_name spells it apart.
+    pub fn is_discard_param(self, p: *Declarations::ParamDecl, fid: u32) -> bool {
+        return LowerTargets::is_discard_spelling(self.tok_name(p->name, fid))
+    }
+
     /// A decl's name imm indexes ITS OWN TU's table (hard invariant #2).
     pub fn imm_name(self, imm: u32, fid: u32) -> string {
         if imm == u32::MAX {

@@ -457,7 +457,7 @@ extend EmitIR {
             self._cg->out()->spell(
                 n->range,
                 "(" + LowerTargets::value_param_guard_var(
-                    self._spell.tok_name(pd->name, self._owning_fid()),
+                    self._spell.param_name(unwrap!(pd), self._owning_fid()),
                 ) + ".live = false, ",
             )
 
@@ -510,8 +510,8 @@ extend EmitIR {
                 continue
             }
 
-            var nm = self._spell.tok_name(
-                p->name,
+            var nm = self._spell.param_name(
+                p,
                 Speller::fid_of(unsafe (f as *Decl)),
             )
 
@@ -940,6 +940,11 @@ extend EmitIR {
     /// neither sees a redefinition nor reads the new binding in the
     /// initializer that still names the old one.
     prot fn _local_name(self, d: *Decl?) -> string {
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
+        if p != &null {
+            return self._spell.param_name(unwrap!(p), self._owning_fid())
+        }
+
         var nm  = self._spell.tok_name(decl_name_tok(d), self._owning_fid())
         var *v? = dyn_cast_if_present<VariableDecl>(d)
         if v != &null && v->rebind > 0 {
@@ -949,10 +954,15 @@ extend EmitIR {
         return nm
     }
 
-    /// `t`, a declaration or use of local `d`, spelled as _local_name.
+    /// `t`, a declaration or use of local `d`, spelled as _local_name. A
+    /// use of a `_` parameter is one a lowering wrote (a where-dispatcher's
+    /// forward): the source cannot read it.
     prot fn _local_ref(self, d: *Decl?, t: Token) {
         var *v? = dyn_cast_if_present<VariableDecl>(d)
-        if v == &null || v->rebind == 0 {
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
+        var own = if (p != &null) => (self._spell.is_discard_param(unwrap!(p), self._owning_fid()))
+                  else => (v != &null && v->rebind > 0)
+        if !own {
             self._name(t)
             return
         }

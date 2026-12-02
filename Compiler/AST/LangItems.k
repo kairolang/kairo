@@ -2587,6 +2587,24 @@ pub class LowerTargets {
         return f"__kairo_u{k}"
     }
 
+    /// A parameter's spelling `nm` as the backend names it, `k` its
+    /// position. A `_` parameter is a discard and binds no name, but
+    /// forwarders, guards and default thunks still name the parameter, and
+    /// two `_` in one C++ parameter list are a redefinition: it gets
+    /// `__kairo_discard<k>`.
+    pub static fn param_spelling(nm: string, k: usize) -> string {
+        if LowerTargets::is_discard_spelling(nm) {
+            return f"__kairo_discard{k}"
+        }
+
+        return nm
+    }
+
+    /// `nm` is a discard's spelling, `_` (param_spelling).
+    pub static fn is_discard_spelling(const nm: string) -> bool {
+        return nm == "_"
+    }
+
     /// `<Interface>` + suffix: `Drawable_witness`, and the concept `Drawable_c`.
     pub static fn witness_suffix() -> string {
         return "_witness"

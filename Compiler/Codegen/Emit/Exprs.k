@@ -548,7 +548,7 @@ extend EmitIR {
 
             head += self._spell.closure_param(
                 p,
-                self._spell.tok_name(p->name, self._owning_fid()),
+                self._spell.param_name(p, self._owning_fid()),
             )
         }
 

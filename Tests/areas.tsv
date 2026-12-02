@@ -3651,6 +3651,9 @@ sema/lookup/member_type_two_cxx_bases_llp64.k	resolve.members	cxx.types,target.w
 sema/lookup/name_resolution.k	resolve.names	resolve.types
 sema/lookup/nameres_discard_var_errors.k	resolve.names	stmt.bindings,resolve.redecl
 sema/lookup/nameres_discard_var_run.k	resolve.names	stmt.bindings,life.destruction
+codegen/emit_headers_discard_param.k	cxx.view	cxx.names,params.passing
+sema/lookup/nameres_discard_param_errors.k	resolve.names	stmt.bindings,resolve.redecl
+sema/lookup/nameres_discard_param_run.k	resolve.names	params.passing,expr.default-args,iface.witnesses,closures,life.destruction
 sema/lookup/nameres_binders.k	resolve.names	stmt.bindings,match.patterns
 sema/lookup/primitive_call.k	expr.calls	types.primitives,conv.primitive
 sema/lookup/primitive_head.k	types.primitives	parse.expr,resolve.names,resolve.types

@@ -1376,10 +1376,7 @@ pub class EmitWitness {
             }
         }
 
-        return self._spell->tok_name(
-            p->name,
-            Speller::fid_of(unsafe (m as *Decl)),
-        )
+        return self._spell->param_name(p, Speller::fid_of(unsafe (m as *Decl)))
     }
 
     /// Spell the bare Self of `m`'s interface as `self_s` until restored.

@@ -544,8 +544,8 @@ extend EmitIR {
             }
 
             first = false
-            args += self._spell.tok_name(
-                p->name,
+            args += self._spell.param_name(
+                p,
                 Speller::fid_of(unsafe (n as *Decl)),
             )
         }
@@ -796,7 +796,7 @@ extend EmitIR {
                     continue
                 }
 
-                var nm = self._spell.tok_name(p->name, fid)
+                var nm = self._spell.param_name(p, fid)
                 if args.size() > 0 {
                     args += ", "
                 }
@@ -917,7 +917,7 @@ extend EmitIR {
                 continue
             }
 
-            var nm = self._spell.tok_name(p->name, fid)
+            var nm = self._spell.param_name(p, fid)
             if args.size() > 0 {
                 args += ", "
             }
@@ -1008,10 +1008,7 @@ extend EmitIR {
             first = false
             head += self._spell.decl(
                 cxx->params[fp]->type_,
-                self._spell.tok_name(
-                    p->name,
-                    Speller::fid_of(unsafe (f as *Decl)),
-                ),
+                self._spell.param_name(p, Speller::fid_of(unsafe (f as *Decl))),
             )
 
             fp += 1
@@ -1109,10 +1106,7 @@ extend EmitIR {
             first = false
             s += self._spell.param_decl(
                 p,
-                self._spell.tok_name(
-                    p->name,
-                    Speller::fid_of(unsafe (f as *Decl)),
-                ),
+                self._spell.param_name(p, Speller::fid_of(unsafe (f as *Decl))),
                 &null,
                 &null,
                 f,
@@ -1290,8 +1284,8 @@ extend EmitIR {
             )
         }
 
-        var p = self._spell.tok_name(
-            f->params[0]->name,
+        var p = self._spell.param_name(
+            f->params[0],
             Speller::fid_of(unsafe (f as *Decl)),
         )
 

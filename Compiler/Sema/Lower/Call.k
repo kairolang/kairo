@@ -416,9 +416,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var at = if (p->default_val != &null) => (unwrap!(p->default_val)->range) else => p->range
+        // a `_` param's thunk is named by position, or two clash
         var name = LowerTargets::default_thunk(
             self.tu.decl_name(unsafe (f as *Decl)),
-            self.tu.param_name(p),
+            LowerTargets::param_spelling(
+                self.tu.param_name(p),
+                p->index as usize,
+            ),
         ) + self._ordinal(f)
         var nt = self.synth.ident(at, name)
         // A token's spelling is read through ITS file's table, and `at` is
