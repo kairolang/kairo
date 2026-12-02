@@ -2009,13 +2009,17 @@ group = "casts"
 
     a safe `as` between pointers keeps the pointee meaningful: it may adjust along a class hierarchy, but cannot relate unrelated pointees, erase the pointee type, or make a raw pointer safe with a different pointee.
 
+    a cast between a nullable pointer and a raw one keeps the pointee too: `*T?` becomes `unsafe *T` or `unsafe *void`, and `unsafe *T` becomes `*T?`. a different pointee is a second cast between raw pointers.
+
     ```kairo
-    let q = p as *f32;   // p: *i32, error
+    let q = p as *f32;                      // p: *i32, error
+    let r = unsafe (n as unsafe *f32);      // n: *i32?, error
+    let s = unsafe ((n as unsafe *i32) as unsafe *f32);
     ```
 
     ## how to fix
 
-    reinterpret with `as unsafe *T` inside an `unsafe` block.
+    reinterpret with `as unsafe *T` inside an `unsafe` block, chaining a second `as` when the pointee changes on the way.
     """
 
 [SC092]

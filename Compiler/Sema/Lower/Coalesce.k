@@ -716,9 +716,10 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
     /// `x as U?` from a `T?` that CastTyping judged as its value
     /// (TypeCastExpr::null_lift) -> `if x? => <x's value> as U? else null`
-    /// (Compiler/Spec/Nullables.md#casts). The cast node is kept as the
-    /// then-arm with the value as its operand, so OperatorLowering and
-    /// EmitIR lower the `T as U?` they were told about.
+    /// (Compiler/Spec/Nullables.md#casts), and `p as unsafe *T` from a
+    /// `*T?` -> `if p? => <p's value> as unsafe *T else &null`. The cast
+    /// node is kept as the then-arm with the value as its operand, so
+    /// OperatorLowering and EmitIR lower the `T as U?` they were told about.
     fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,
@@ -733,7 +734,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->operand, &stmts, "cast")
         n->operand = unwrap!(opd.value)
-        var *none = NullLiteralExpr::create(self.ctx, n->range, false)
+        var raw   = self.tu.nullable_inner(n->type_) == &null
+        var *none = NullLiteralExpr::create(self.ctx, n->range, raw)
         none->type_          = n->type_
         none->value_category = Expr::ValueCategory::RValue
         var *ie = self._select(n->range, unwrap!(opd.#test), out, none, n->type_)

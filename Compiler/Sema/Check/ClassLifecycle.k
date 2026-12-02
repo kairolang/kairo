@@ -2501,18 +2501,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         // 3b. A move constructor with a body that only reads `other`, in a
-        //     class with a destructor and an address to release: source
-        //     and target both hold the address, and the destructor runs on
-        //     both. Fields of trivially destroyed non-pointer types hold
-        //     nothing to release twice, and a field whose type has a
-        //     destructor releases what it holds itself.
+        //     class whose destructor may release an address it holds
+        //     (_released_field): source and target both hold the address,
+        //     and the destructor runs on both. `owned` is the same question
+        //     with an empty destructor releasing nothing, which 6b and the
+        //     suggested move constructors ask.
+        var *owned? = self._released_field(n, dtor, false)
         if move_ctor != &null
             && dtor != &null
-            && dtor->body_kind != FnBodyKind::Default
-            && dtor->body_kind != FnBodyKind::Delete
+            && self._released_field(n, dtor, true) != &null
             && move_ctor->body_kind == FnBodyKind::Block
-            && move_ctor->body_block != &null
-            && self._holds_address(unsafe (n as *Decl), 0) {
+            && move_ctor->body_block != &null {
             var src: *ParamDecl? = null
             for var i: usize = 0; i < move_ctor->params.size(); ++i {
                 var *q = move_ctor->params[i]
@@ -2557,7 +2556,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 f"'{dn}' has a custom destructor but no {LangAttrs::quoted(LangAttrs::transfer_copy())} or {LangAttrs::quoted(LangAttrs::transfer_move())} transfer constructor; it is implicitly copyable",
             ).first(dtor->range)->note(
                 dtor->range.start,
-                f"declare it move-only: '{LangAttrs::at(LangAttrs::transfer_move())} fn {dn}(self, other: Self) = default'",
+                f"declare it move-only: {self._move_ctor_hint(dn, owned)}",
             )->note(
                 dtor->range.start,
                 f"or make it non-transferable: '{LangAttrs::at(LangAttrs::transfer_copy())} fn {dn}(self, const other: Self) = delete'",
@@ -2585,7 +2584,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             )
 
             b.note(
-                f"declare a constructor 'fn {dn}(self)', or the move '{LangAttrs::at(LangAttrs::transfer_move())} fn {dn}(self, other: Self) = default'",
+                f"declare a constructor 'fn {dn}(self)', or the move {self._move_ctor_hint(dn, owned)}",
             )
 
             b.emit()
@@ -2642,8 +2641,71 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if move_ctor != &null
             && !move_ctor->is_poisoned()
             && move_ctor->body_kind == FnBodyKind::Default {
+            var before = self.n_errored
             self._check_defaulted_transfer(n, move_ctor, dn)
+            if self.n_errored == before && owned != &null {
+                self._defaulted_move_leaves_address(move_ctor, unwrap!(dtor), unwrap!(owned), dn)
+            }
         }
+    }
+
+    /// 6b. A defaulted `@move` copies a held address and leaves it in the
+    ///     source, so when the destructor may release it (_released_field),
+    ///     every move that is not destructive (a `@move` parameter, a local
+    ///     in a generic body, `std::move` through a pointer) releases it
+    ///     twice. The body has to reset the source, so `= default` is
+    ///     refused.
+    priv fn _defaulted_move_leaves_address(self,
+                                           x:        *FunctionDecl,
+                                           dtor:     *FunctionDecl,
+                                           fd:       *FieldDecl,
+                                           const dn: string) {
+        var fname = self.sc->ctx->get_spelling(fd->name)
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            x->range.start,
+            f"'{dn}' cannot have a defaulted {LangAttrs::quoted(LangAttrs::transfer_move())} constructor: it would leave the address in '{fname}' in the moved-from value, and the destructor runs on both",
+        )
+
+        b.first(x->range)
+        b.note(fd->range.start, f"'{fname}' holds an address")->child_first(
+            fd->range,
+        )
+
+        b.note(dtor->range.start, "the destructor is here")->child_first(
+            dtor->range,
+        )
+
+        b.note(
+            x->range.start,
+            f"write the move: '{LangAttrs::at(LangAttrs::transfer_move())} fn {dn}(self, other: Self) \x7B ... \x7D', taking each field and resetting the source's '{fname}'",
+        )
+
+        var ft_or: *Type? = if (fd->type_ != &null) => (canon_unqual(unwrap!(fd->type_)->canonical)) else => null
+        var ptr: *PointerType? = dyn_cast_if_present<PointerType>(ft_or)
+        if ptr != &null && !unwrap!(ptr)->is_unsafe {
+            var ft: *Type = unwrap!(ft_or)
+            b.note(
+                fd->range.start,
+                f"a '{self._tu.str(ft)}' cannot be '&null': declare '{fname}' as '{self._tu.str(ft)}?' so the move can reset it",
+            )
+        }
+
+        b.emit()
+        x->poison()
+        self.n_errored += 1
+    }
+
+    /// How SC060W and SC358E spell the move constructor they suggest:
+    /// `= default`, unless the destructor may release an address `owned`
+    /// holds (6b refuses the default there).
+    priv fn _move_ctor_hint(self, const dn: string, owned: *FieldDecl?) -> string {
+        var head = f"{LangAttrs::at(LangAttrs::transfer_move())} fn {dn}(self, other: Self)"
+        if owned == &null {
+            return f"'{head} = default'"
+        }
+
+        return f"'{head} \x7B ... \x7D' with a body that resets the source's '{self.sc->ctx->get_spelling(owned->name)}'"
     }
 
     /// Rule 6 for one defaulted transfer ctor `x` of `n`: the first base,
@@ -3163,16 +3225,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         return &null
     }
 
-    /// Whether a value of `d` holds an address its destructor could
-    /// release: a pointer field, directly or inside a by-value part whose
-    /// type has no destructor of its own (a fixed array, a nullable, a
-    /// tuple, a trivially destroyed record), or a base that holds one. A
-    /// part whose type has a destructor releases what it holds itself, and
-    /// a part whose type depends on a generic parameter is not counted.
-    /// `depth` bounds the walk on an ill-formed by-value cycle.
-    priv fn _holds_address(self, d: *Decl?, depth: u32) -> bool {
+    /// The first field of `d` (a base's, after its own) holding an address
+    /// its destructor could release: a pointer field, directly or inside a
+    /// by-value part whose type has no destructor of its own (a fixed
+    /// array, a nullable, a tuple, a trivially destroyed record). A part
+    /// whose type has a destructor releases what it holds itself, and a
+    /// part whose type depends on a generic parameter is not counted unless
+    /// it is a pointer and `generic_ptrs` is set. `depth` bounds the walk on
+    /// an ill-formed by-value cycle.
+    priv fn _address_field(self, d: *Decl?, depth: u32, generic_ptrs: bool) -> *FieldDecl? {
         if d == &null || depth > 16 {
-            return false
+            return &null
         }
 
         var fields = self._fields(d)
@@ -3182,8 +3245,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if fd->type_ != &null && self._type_holds_address(unwrap!(fd->type_)->canonical, depth) {
-                return true
+            if fd->type_ != &null
+                && self._type_holds_address(unwrap!(fd->type_)->canonical, depth, generic_ptrs) {
+                return fd
             }
         }
 
@@ -3191,23 +3255,54 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *c = cast<ClassDecl>(d)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *bd? = self._base_decl(c->derives_list.get(i)->base)
-                if bd != &null && self._holds_address(bd, depth + 1) {
-                    return true
+                var *fd? = self._address_field(bd, depth + 1, generic_ptrs)
+                if fd != &null {
+                    return fd
                 }
             }
         }
 
-        return false
+        return &null
     }
 
-    /// _holds_address for one by-value part of type `t_in`.
-    priv fn _type_holds_address(self, t_in: *Type?, depth: u32) -> bool {
+    /// The field of `n` (or of a base) holding an address that `n`'s
+    /// destructor may release: a destructor with a body, in a record that
+    /// holds an address by value (_address_field). With `empty_counts`
+    /// false (the defaulted-move form) an empty body (the `virtual fn op
+    /// finally(self) { }` of a polymorphic base) releases nothing, and a
+    /// pointer to a generic parameter counts. &null otherwise.
+    priv fn _released_field(self,
+                            n:            *ClassDecl,
+                            dtor:         *FunctionDecl?,
+                            empty_counts: bool) -> *FieldDecl? {
+        if dtor == &null
+            || dtor->body_kind == FnBodyKind::Default
+            || dtor->body_kind == FnBodyKind::Delete {
+            return &null
+        }
+
+        var *body? = dtor->body_block
+        if !empty_counts
+            && dtor->body_kind == FnBodyKind::Block
+            && body != &null
+            && body->body.size() == 0 {
+            return &null
+        }
+
+        return self._address_field(unsafe (n as *Decl), 0, !empty_counts)
+    }
+
+    /// _address_field for one by-value part of type `t_in`.
+    priv fn _type_holds_address(self, t_in: *Type?, depth: u32, generic_ptrs: bool) -> bool {
         if t_in == &null || depth > 16 {
             return false
         }
 
+        // With `generic_ptrs` a pointer is an address whatever its
+        // pointee, so `*T` and `*T?` in a pattern count; without, a part
+        // that depends on a generic parameter never does.
         var *t? = canon_unqual(self._through(t_in))
-        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+        if t == &null || (!generic_ptrs && (t->is_dependent() || t->is_instantiation_dependent())) {
             return false
         }
 
@@ -3219,6 +3314,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return self._type_holds_address(
                 cast<FixedArrayType>(t)->element,
                 depth + 1,
+                generic_ptrs,
             )
         }
 
@@ -3226,13 +3322,18 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return self._type_holds_address(
                 cast<NullableType>(t)->inner,
                 depth + 1,
+                generic_ptrs,
             )
+        }
+
+        if t->is_dependent() || t->is_instantiation_dependent() {
+            return false
         }
 
         if self._tu.is_tuple(t) {
             var elems = self._tu.tuple_elems(t)
             for var i: usize = 0; i < elems.size(); ++i {
-                if self._type_holds_address(elems[i], depth + 1) {
+                if self._type_holds_address(elems[i], depth + 1, generic_ptrs) {
                     return true
                 }
             }
@@ -3246,7 +3347,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 return false
             }
 
-            return self._holds_address(rd, depth + 1)
+            return self._address_field(rd, depth + 1, generic_ptrs) != &null
         }
 
         return false

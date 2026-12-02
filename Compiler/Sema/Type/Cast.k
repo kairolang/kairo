@@ -51,6 +51,11 @@
 ///     an error; `*T as unsafe *T` needs unsafe, and so does the way back,
 ///     `unsafe *T as *T` (same pointee, cv kept).
 ///
+///     Safe <-> raw goes through a nullable on the safe side, both ways,
+///     inside `unsafe`: `unsafe *T as *T?` and `*T? as unsafe *T` (or
+///     `unsafe *void`), null and `&null` mapping onto each other. Any other
+///     pointee is a second, chained cast (_safety_cross).
+///
 ///     Which of the four the source wrote is `TypeCastExpr::mode`; the
 ///     parser leaves `const` / `unsafe` in the target's qualifiers too, so
 ///     the const rung can compare the WRITTEN type and `as unsafe *T` lands
@@ -323,6 +328,14 @@ pub class <T: type> CastTyping {
             src          = self.dyn()->tu.nullable_inner(canon_unqual(src))
         }
 
+        // 2a. `*T? as unsafe *T`: the value crosses, null stays `&null`.
+        var crossed: *Type? = self._safety_cross(n, unwrap!(src), unwrap!(target))
+        if crossed == &null {
+            return &null
+        }
+
+        src = crossed
+
         // 2. reinterpret to `unsafe *X`.
         if target_unsafe_ptr && self.dyn()->tu.pointee(target) != &null {
             if self.dyn()->tu.pointee(src) == &null && !self.dyn()->tu.is_integer(src) {
@@ -383,24 +396,8 @@ pub class <T: type> CastTyping {
                 // pointer is valid; this cast is what the claim is about.
                 // When AMT can adopt a pointer, the adoption hooks this
                 // spelling: the checked construction gets a new lowering,
-                // not a new syntax. Same pointee only, cv kept by the rule-1b
-                // test: retyping or dropping `const` is still `as unsafe *`.
-                var raw_twin: *Type? = self.dyn()->sc->types->pointer(tp, true)
-                if !self._same_pointer_shape(unwrap!(src), unwrap!(raw_twin)) {
-                    self.dyn()->fail(
-                        n,
-                        DiagID::SC091E,
-                        f"cannot cast '{self._src_name(n->null_lift, n->operand, unwrap!(src))}' to '{self.dyn()->tu.str(target)}': a raw pointer becomes safe only with its own pointee; reinterpret with 'as unsafe *' first",
-                    )
-
-                    return &null
-                }
-
-                if !self.dyn()->conv.qualification(unwrap!(src), unwrap!(raw_twin)) {
-                    self._qual_cast_error(n, src, unwrap!(target))
-                    return &null
-                }
-
+                // not a new syntax. The pointee was checked by
+                // _safety_cross.
                 if !self.dyn()->in_unsafe() {
                     self.dyn()->sc->diag->report(
                         DiagID::SC023E,
@@ -1080,6 +1077,104 @@ pub class <T: type> CastTyping {
         )
 
         return cands.size() == 0
+    }
+
+    /// The pointee rule between a safe pointer and a raw one, both ways
+    /// (casting.md), for `src` as the rungs below would judge it.
+    ///
+    ///   `unsafe *T as *T` / `*T?`    same pointee, cv kept (SC091E, SC030E)
+    ///   `*T? as unsafe *T`           the value crosses and null becomes
+    ///   `*T? as unsafe *void`        `&null` (TypeCastExpr::null_lift)
+    ///   `*T? as unsafe *U`           SC091E: a second cast, chained, retypes
+    ///
+    /// A `*T?` the cast narrowed (`if p? { p as unsafe *U }`) is a `*T` here
+    /// and crosses as one. A non-nullable `*T` still crosses to any raw
+    /// pointer, and a raw one still becomes a non-nullable `*T`: toolchain
+    /// source uses both throughout and builds with the previous release,
+    /// which has no `*T? as unsafe *T` to rewrite them into.
+    ///
+    /// Returns the type to judge on (the value's `*T` for a lifted `*T?`),
+    /// &null after an error.
+    priv fn _safety_cross(self, n: *TypeCastExpr, src: *Type, target: *Type) -> *Type? {
+        // raw -> safe: the mirror of `as unsafe *T`, and the only way memory
+        // born raw (every C allocation) becomes a safe pointer. Retyping or
+        // dropping `const` is still `as unsafe *`.
+        var safe_t: *Type? = self.dyn()->tu.strip_nullable(target)
+        if self.dyn()->tu.is_unsafe_ptr(src)
+            && !self.dyn()->tu.is_unsafe_ptr(safe_t)
+            && self.dyn()->tu.pointee(safe_t) != &null {
+            if self.dyn()->tu.pointee(src) == &null {
+                return src
+            }
+
+            var raw_twin: *Type? = self.dyn()->sc->types->pointer(
+                self.dyn()->tu.pointee(safe_t),
+                true,
+            )
+
+            if !self._same_pointer_shape(src, unwrap!(raw_twin)) {
+                self.dyn()->fail(
+                    n,
+                    DiagID::SC091E,
+                    f"cannot cast '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}': a raw pointer becomes safe only with its own pointee; reinterpret with 'as unsafe *' first",
+                )
+
+                return &null
+            }
+
+            if !self.dyn()->conv.qualification(src, unwrap!(raw_twin)) {
+                self._qual_cast_error(n, src, target)
+                return &null
+            }
+
+            return src
+        }
+
+        // safe -> raw from a `*T?` that is still nullable here.
+        if !self.dyn()->tu.is_unsafe_ptr(target) || self.dyn()->tu.pointee(target) == &null {
+            return src
+        }
+
+        var inner: *Type? = self.dyn()->tu.nullable_inner(canon_unqual(src))
+        if inner == &null
+            || self.dyn()->tu.is_unsafe_ptr(inner)
+            || self.dyn()->tu.pointee(inner) == &null {
+            return src
+        }
+
+        // typed locals: unwrap! of a call result in this generic body does
+        // not lower
+        var sp_or: *Type? = self.dyn()->tu.pointee(inner)
+        var tp_or: *Type? = self.dyn()->tu.pointee(target)
+        if sp_or == &null || tp_or == &null {
+            return src
+        }
+
+        var sp: *Type = unwrap!(sp_or)
+        var tp: *Type = unwrap!(tp_or)
+        if canon_unqual(sp) != canon_unqual(tp) && !self.dyn()->tu.is_void(tp) {
+            var own = f"unsafe *{self.dyn()->tu.str(sp)}"
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC091E,
+                n->range.start,
+                f"cannot cast '{self.dyn()->tu.str(src)}' to '{self.dyn()->tu.str(target)}': a nullable pointer becomes raw only with its own pointee or as 'unsafe *void'",
+            )
+
+            b.first(n->range)
+            b.note(
+                n->operand->range.start,
+                f"cast it to '{own}' first, then reinterpret that raw pointer as '{self.dyn()->tu.str(target)}'",
+            )
+
+            b.insert(n->operand->range.start, "(", "chain the casts")
+            b.insert(n->operand->range.end, f" as {own})", "chain the casts")
+            b.emit()
+            n->poison()
+            return &null
+        }
+
+        n->null_lift = true
+        return inner
     }
 
     /// The value of nullable `src` has an `op as` yielding `target`
