@@ -13,7 +13,7 @@
 // RUN: printf 'pub fn l() -> i32 { return 1 }\n' > %t.d/leaf.k
 // RUN: printf 'import self::leaf\n\npub fn m() -> i32 { return leaf::l() + 1 }\n' > %t.d/mid.k
 // RUN: printf 'import self::mid\n\nfn main() -> i32 { return mid::m() }\n' > %t.d/main.k
-// RUN: %kairo %t.d/main.k --print-ir -o %t.d/full > %t.d/all.txt
+// RUN: cd %t.d && %kairo main.k --print-ir -o %t.d/full > %t.d/all.txt
 // RUN: cd %t.d && %kairo main.k --print-ir-include='**/mid.k' -o %t.d/inc > %t.d/inc.txt
 // RUN: %FileCheck %s --check-prefix=MID --input-file=%t.d/inc.txt
 // RUN: test -e %t.d/inc
