@@ -3148,6 +3148,8 @@ sema/expr_typer/ctor_null_arg_dependent_sibling.k	generics.unbounded	expr.litera
 sema/expr_typer/deduce_from_named_fn.k	expr.overloads	iface.assoc-types,generics.instantiation
 sema/expr_typer/defaults_rules.k	expr.default-args	-
 sema/expr_typer/dependent_lhs_null_assign.k	generics.unbounded	null.operators,expr.literals
+sema/expr_typer/duck_local_stays_unknown.k	sema.core	generics.unbounded,iter.for-loops,sema.unsupported
+sema/expr_typer/errored_local_uses_poisoned.k	sema.core	resolve.members,iter.for-loops,expr.calls
 sema/expr_typer/expr_body_infer.k	class.out-of-line	conv.primitive
 sema/expr_typer/expr_body_typed.k	class.out-of-line	stmt.bindings
 sema/expr_typer/fn_value_cast_errors.k	conv.casts	closures

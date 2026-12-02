@@ -272,9 +272,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
     priv var _in_iface: u32 = 0
-    /// Errors before this pass ran: read once, so a gate's own SC116E does
-    /// not silence the gates after it.
-    priv var _errored_before: bool = false
 
     fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -290,7 +287,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return
         }
 
-        self._errored_before = self.sc->errored()
         self.run(tu)
     }
 
@@ -1349,16 +1345,16 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// are told apart by e's type, and a Kairo container has no begin()/end()
     /// a per-instance C++ range-for could call, so nothing lowers it. An eval
     /// for, a range with an instance bound (`inst_range`), a type pack and a
-    /// C++ range over the generic's parameter have their own spellings. With
-    /// an error before this pass the iterable may be untyped only because a
-    /// local it reads failed (that local's refs are unknown, not poisoned),
-    /// and the lowerings never run, so it is left alone.
+    /// C++ range over the generic's parameter have their own spellings. What
+    /// an error leaves untyped is poisoned (the uses of a failed variable,
+    /// the binders of a failed value, a call whose inferred return failed),
+    /// so an earlier error does not trip this.
     priv fn _instance_typed_iterable(self, n: *RangedForStmt) -> bool {
         if n->is_eval || n->inst_range || n->cxx_dependent || n->iter_kind == IterKind::Pack {
             return false
         }
 
-        return expr_instance_typed(n->iterable) && !self._errored_before
+        return expr_instance_typed(n->iterable)
     }
 
     priv fn _gate(self, at: SourceRange, const what: string) {

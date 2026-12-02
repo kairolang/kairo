@@ -3214,8 +3214,10 @@ pub class <T: type> CallTyping {
             }
         }
 
+        // a callee whose inferred return failed leaves the call errored, a
+        // dependent one leaves it unknown.
         if rt == &null {
-            self.dyn()->mark_unknown(n)
+            self.dyn()->mark_untyped_use(n, unwrap!(r.decl))
             return &null
         }
 

@@ -1059,11 +1059,7 @@ pub class ExprTyper
                 var *v  = cast<VariableDecl>(unwrap!(d))
                 var *t? = self.var_type(v)
                 if t == &null {
-                    if unwrap!(d)->is_poisoned() {
-                        self.poison_only(n)
-                    } else {
-                        self.mark_unknown(n)
-                    }
+                    self.mark_untyped_use(n, unwrap!(d))
                 } else if v->is_const() {
                     t = self.sc->types->qualified(t, QUAL_CONST)
                 }
@@ -2060,6 +2056,34 @@ pub class ExprTyper
         }
 
         e->expr_flags.set(Expr::ExprFlags::IsInstantiationDependent)
+    }
+
+    /// A use `e` of `decl` left with no type (var_type, or a call's result
+    /// type): poisoned when its declaration failed (decl itself, its written
+    /// type, or what its type is inferred from: a variable's initializer,
+    /// an expression-bodied fn's body; that error is already out), else
+    /// unknown, typed per instance. Errored alone can't tell them apart: a
+    /// demand-typed duck local ends Errored too. True when poisoned.
+    fn mark_untyped_use(self, e: *Expr?, decl: *Decl) -> bool {
+        var failed = decl->is_poisoned()
+        if isa<VariableDecl>(decl) {
+            var *v = cast<VariableDecl>(decl)
+            failed = failed
+                || (v->type_ != &null && unwrap!(v->type_)->is_poisoned())
+                || (v->init != &null && unwrap!(v->init)->is_poisoned())
+        } else if isa<FunctionDecl>(decl) {
+            var *f = cast<FunctionDecl>(decl)
+            failed = failed
+                || (f->return_type == &null && f->body_expr != &null && unwrap!(f->body_expr)->is_poisoned())
+        }
+
+        if failed {
+            self.poison_only(e)
+        } else {
+            self.mark_unknown(e)
+        }
+
+        return failed
     }
 
     /// Lift a child's poison / unknown onto `e`. True when `e` cannot be typed.

@@ -3011,11 +3011,24 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return shaped
     }
 
+    /// Type the binders in `list` from `t`, the type of the value `at` they
+    /// take apart. A failed `at` poisons each binder with no written type,
+    /// as a failed written type does (_type_binder): its error is out, and
+    /// a binder left untyped would read as typed per instance
+    /// (expr_instance_typed). One with a written type keeps it.
     priv fn _bind_list(self,
                        list:       *FrozenList<Statements::Binding>,
                        t:          *Type?,
                        at:         *Expr,
                        const_elem: bool = false) {
+        if at->is_poisoned() {
+            for var i: usize = 0; i < list->size(); ++i {
+                if list->get(i)->decl != &null && list->get(i)->type_ == &null {
+                    unwrap!(list->get(i)->decl)->poison()
+                }
+            }
+        }
+
         if list->size() == 1 {
             self._bind_one(
                 unsafe (list->get(0) as *Statements::Binding?),

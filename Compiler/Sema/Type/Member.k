@@ -833,8 +833,10 @@ pub class <T: type> MemberTyping {
                     var *v = cast<VariableDecl>(d)
                     cur = self.dyn()->var_type(v)
                     if cur == &null {
-                        info->unknown = true
-                        self.dyn()->mark_unknown(n)
+                        if !self.dyn()->mark_untyped_use(n, unwrap!(d)) {
+                            info->unknown = true
+                        }
+
                         return &null
                     }
 
@@ -1182,9 +1184,9 @@ pub class <T: type> MemberTyping {
         n->op_instance = r.instance
         // A result still dependent ends unknown, as a call's does
         // (CallTyping): returned bare, the node finished in no terminal
-        // state and ExprTyper ICE'd.
+        // state and ExprTyper ICE'd. One that failed to infer is errored.
         if rt == &null {
-            self.dyn()->mark_unknown(n)
+            self.dyn()->mark_untyped_use(n, unwrap!(r.decl))
             return &null
         }
 
