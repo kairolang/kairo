@@ -31,6 +31,7 @@ ffi "c++" import "system_error"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContext
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
+import AST::Context::ImportOverlay::ImportOverlay
 import AST::Context::TranslationUnit::{
     DeferredMacroError,
     ImportEdge,
@@ -332,8 +333,8 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
             "TranslationUnit::body_ranges",
         )
 
-        ar->sema_null<void>(
-            unsafe (tu->import_overlay as unsafe *void),
+        ar->sema_none<ImportOverlay>(
+            tu->import_overlay,
             "TranslationUnit::import_overlay",
         )
 
