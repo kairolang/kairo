@@ -195,16 +195,36 @@ const COND_SEMA:  u8 = 3
 
 /// An `eval if` branch as the walk treats it: BRANCH_LIVE is walked as any
 /// other text; BRANCH_OPEN is walked, and an unknown macro in it is an
-/// error only if Sema keeps the branch; BRANCH_DEAD is not walked at all.
+/// error only if Sema keeps the branch; BRANCH_DEAD is not walked at all;
+/// BRANCH_SEMA is walked as BRANCH_LIVE, but whether it is kept is Sema's
+/// to decide (a condition without `defined!`). A `compile_error!`,
+/// `compile_warn!` or `compile_note!` in an OPEN or SEMA branch is reported
+/// only if Sema keeps the branch.
 const BRANCH_LIVE: u8 = 0
 const BRANCH_OPEN: u8 = 1
 const BRANCH_DEAD: u8 = 2
+const BRANCH_SEMA: u8 = 3
 
 /// The else-if chain a branch belongs to, as bits: CHAIN_TAKEN when the
 /// condition of this branch or an earlier one is known true (every later
-/// branch is dead), CHAIN_OPEN when one of them is not known.
+/// branch is dead), CHAIN_OPEN when one of them is not known, CHAIN_SEMA
+/// when one of them is COND_SEMA.
 const CHAIN_TAKEN: u8 = 1
 const CHAIN_OPEN:  u8 = 2
+const CHAIN_SEMA:  u8 = 4
+
+/// The BRANCH_* of a branch of chain `chain` that is not known dead.
+priv fn branch_of_chain(chain: u8) -> u8 {
+    if (chain & CHAIN_OPEN) != 0 {
+        return BRANCH_OPEN
+    }
+
+    if (chain & CHAIN_SEMA) != 0 {
+        return BRANCH_SEMA
+    }
+
+    return BRANCH_LIVE
+}
 
 pub class PPWalker {
     priv var _splices:          [*TokenBuffer<512>] ///< frame backing; freed in finalize
@@ -263,6 +283,7 @@ pub class PPWalker {
     /// BRANCH_* in the low two bits, its chain's CHAIN_* bits above them.
     priv var _branches:    [u8]
     priv var _open_depth:  i32           = 0 ///< BRANCH_OPEN branches the walk is inside.
+    priv var _sema_depth:  i32           = 0 ///< BRANCH_SEMA branches the walk is inside.
     priv var _skip_dead:   bool          = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
     priv var _block_owned: [*MacroEntry] ///< every block macro of the walk; freed with it.
 
@@ -941,6 +962,8 @@ pub class PPWalker {
 
                 if self._next_branch == BRANCH_OPEN {
                     self._open_depth += 1
+                } else if self._next_branch == BRANCH_SEMA {
+                    self._sema_depth += 1
                 }
 
                 // Only the walk drops text: a collecting read registers the
@@ -975,6 +998,8 @@ pub class PPWalker {
 
                 if (info & 3) == BRANCH_OPEN {
                     self._open_depth -= 1
+                } else if (info & 3) == BRANCH_SEMA {
+                    self._sema_depth -= 1
                 }
 
                 var at: usize = 0
@@ -1013,7 +1038,7 @@ pub class PPWalker {
         }
 
         self._next_chain  = chain
-        self._next_branch = if ((chain & CHAIN_OPEN) != 0) => (BRANCH_OPEN) else => BRANCH_LIVE
+        self._next_branch = branch_of_chain(chain)
     }
 
     /// The condition at peek(`at`) of a chain that is `chain` so far:
@@ -1022,7 +1047,8 @@ pub class PPWalker {
         var v = self._cond_value(at)
         self._next_chain = chain
         if v == COND_SEMA {
-            self._next_branch = if ((chain & CHAIN_OPEN) != 0) => (BRANCH_OPEN) else => BRANCH_LIVE
+            self._next_chain  = chain | CHAIN_SEMA
+            self._next_branch = branch_of_chain(chain | CHAIN_SEMA)
             return
         }
 
@@ -1033,7 +1059,7 @@ pub class PPWalker {
 
         if v == COND_TRUE {
             self._next_chain  = chain | CHAIN_TAKEN
-            self._next_branch = if ((chain & CHAIN_OPEN) != 0) => (BRANCH_OPEN) else => BRANCH_LIVE
+            self._next_branch = branch_of_chain(chain)
             return
         }
 
@@ -2376,11 +2402,7 @@ pub class PPWalker {
             // In a branch only Sema can decide, the name is unknown only if
             // the branch is kept: Sema reports it then.
             if self._open_depth > 0 && self._tu != &null {
-                var late = DeferredMacroError{}
-                late.site    = self._inv_site(inv)
-                late.name    = inv->name.range
-                late.written = inv->range
-                self._tu->deferred_macro_errors.push(late)
+                self._defer_to_sema(inv, DiagID::R013E, "")
                 self._emit_poison(inv)
                 return
             }
@@ -3396,6 +3418,18 @@ pub class PPWalker {
         )->emit()
     }
 
+    /// `code` at `inv`, inside an `eval if` branch only Sema decides: filed
+    /// for EvalIfFolding, which reports it if the branch is kept.
+    priv fn _defer_to_sema(self, inv: *Self::InvocationInfo, code: DiagID, const message: string) {
+        var late = DeferredMacroError{}
+        late.site    = self._inv_site(inv)
+        late.name    = inv->name.range
+        late.written = inv->range
+        late.code    = code as u32
+        late.message = message.copy()
+        self._tu->deferred_macro_errors.push(late)
+    }
+
     priv fn _inv_site(self, inv: *Self::InvocationInfo) -> SourceRange {
         if inv->origin_site.is_valid() {
             return inv->origin_site
@@ -4170,6 +4204,13 @@ pub class PPWalker {
         var code =      if (level == DiagSeverity::Error) => (DiagID::R010E)
                    else if (level == DiagSeverity::Warning) => (DiagID::R010W)
                    else => DiagID::R010N
+
+        // In a branch only Sema decides, the diagnostic belongs to the
+        // branch: Sema reports it if the branch is kept.
+        if (self._open_depth > 0 || self._sema_depth > 0) && self._tu != &null {
+            self._defer_to_sema(invoke, code, message)
+            return out
+        }
 
         self._report_expand_err(
             code,

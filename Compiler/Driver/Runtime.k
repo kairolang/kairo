@@ -17,8 +17,6 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
-ffi "c++" import "locale"
-ffi "c++" import "sstream"
 
 import API::FS::LinkFS
 import Native::Locale::init_process_locale
@@ -51,22 +49,9 @@ pub fn init_runtime(@inout argc: i32,
     )
 
     // Locale from the environment, LC_CTYPE forced to UTF-8 if that did not
-    // give one (Native/Locale.k says why), eagerly on the main thread
-    // before any worker starts.
+    // give one, and the stream facets (Native/Locale.k says why), eagerly on
+    // the main thread before any worker starts.
     init_process_locale()
-
-    cxx::std::use_facet<cxx::std::num_put<c_char>>(cxx::std::locale())
-    cxx::std::use_facet<cxx::std::num_get<c_char>>(cxx::std::locale())
-
-    { // Force narrow char locale facets used by stringstream/to_string
-        var oss: cxx::std::ostringstream
-        // i32 and f32, not usize and f64: on arm64 Darwin size_t (unsigned long) and
-        // uint64_t (unsigned long long) are distinct, and so are double and long double
-        // (both 64-bit there), and ffi maps each pair to one Kairo type, so usize and f64
-        // each matched two operator<< (SC064E). The facets are the same either way.
-        oss << (1 as i32) << (1.0 as f32)
-        oss.str()
-    }
 
     return init_llvm
 }

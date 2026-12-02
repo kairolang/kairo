@@ -182,6 +182,16 @@ fn install_hooks(ar: *ASTArchive) {
 
 //  the translation unit
 
+// the entry is move-only (its message), so both directions go through a
+// pointer: written in place, read into a fresh one the caller pushes
+fn io_deferred_macro_error(ar: *ASTArchive, e: unsafe *DeferredMacroError) {
+    ar->range(&e->site)
+    ar->range(&e->name)
+    ar->range(&e->written)
+    ar->num32(&e->code)
+    ar->str(&e->message)
+}
+
 /// The TU's own fields, in both directions. What is here is what the
 /// preprocessor and the parser wrote; everything Sema, the driver or a
 /// later stage writes on a TU is listed in the checks at the end (`_stage`
@@ -251,17 +261,14 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
 
     var late = ar->len_(tu->deferred_macro_errors.size())
     for var i: usize = 0; i < late; ++i {
-        var e = DeferredMacroError{}
         if !ar->reading() {
-            e = *tu->deferred_macro_errors.get(i)
+            io_deferred_macro_error(ar, tu->deferred_macro_errors.get(i))
+            continue
         }
 
-        ar->range(&e.site)
-        ar->range(&e.name)
-        ar->range(&e.written)
-        if ar->reading() {
-            tu->deferred_macro_errors.push(e)
-        }
+        var e = DeferredMacroError{}
+        io_deferred_macro_error(ar, unsafe &e)
+        tu->deferred_macro_errors.push(e)
     }
 
     ar->decl<Decl>(&tu->global_alloc)

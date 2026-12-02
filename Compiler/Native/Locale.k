@@ -25,6 +25,8 @@ ffi "c++" import "Native/Win32.hh" // console_utf8
 ffi "c" import "locale.h"
 ffi "c" import "string.h"
 ffi "c" import "wchar.h"
+ffi "c++" import "locale"
+ffi "c++" import "sstream"
 
 import std::{
     c_char,
@@ -35,7 +37,8 @@ import std::{
 /// codeset if that did not give one. LC_CTYPE only: the encoding, not the
 /// numeric or message formats the user chose. Also touches the wide-string
 /// machinery once on the calling thread: on Linux it resolves lazily and
-/// segfaults if first called from a worker with a shallow stack.
+/// segfaults if first called from a worker with a shallow stack. Same for
+/// the narrow-char num_put / num_get facets stringstream and to_string use.
 ///
 /// On Windows also sets the console's input and output code pages to UTF-8,
 /// so the UTF-8 bytes the print family writes verbatim render as text. A
@@ -75,5 +78,18 @@ pub fn init_process_locale() {
     }
 
     const empty: [c_wchar; 1] = [0 as c_wchar]
-    wcslen(unsafe &empty[0])
+    var   _                   = wcslen(unsafe &empty[0])
+
+    cxx::std::use_facet<cxx::std::num_put<c_char>>(cxx::std::locale())
+    cxx::std::use_facet<cxx::std::num_get<c_char>>(cxx::std::locale())
+
+    {
+        var oss: cxx::std::ostringstream
+        // i32 and f32, not usize and f64: on arm64 Darwin size_t (unsigned long) and
+        // uint64_t (unsigned long long) are distinct, and so are double and long double
+        // (both 64-bit there), and ffi maps each pair to one Kairo type, so usize and f64
+        // each matched two operator<< (SC064E). The facets are the same either way.
+        oss << (1 as i32) << (1.0 as f32)
+        var _ = oss.str()
+    }
 }

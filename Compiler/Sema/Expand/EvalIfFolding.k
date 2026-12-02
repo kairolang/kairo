@@ -177,6 +177,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
+import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Memory::ArenaList::ArenaList
 import Optimize::EnumLayout::EnumLayoutQuery
@@ -382,6 +383,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Per folded `eval if`, two entries: its whole range, then the range
     /// of the branch it kept (invalid when it kept none).
     priv var _folded: [SourceRange]
+    /// E only: the range of each `eval if` left to the late fold.
+    priv var _waits_at: [SourceRange]
     /// Each condition the last _choose decided, and its truth, in chain
     /// order: what a late body fold pins (_body_pins).
     priv var _decided:     [*Expr]
@@ -440,48 +443,102 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             self._rebuild_table(self._dirty[i])
         }
 
-        self._report_unknown_macros()
+        self._report_deferred_macros()
     }
 
-    /// R013E for each unknown macro the preprocessor left undecided
+    /// Each diagnostic the preprocessor left to Sema
     /// (TranslationUnit::deferred_macro_errors) that no fold of this run
-    /// discarded. An `eval if` that waits for the late fold, or stays
-    /// `if constexpr`, keeps every branch here, so its macros are reported.
-    priv fn _report_unknown_macros(self) {
-        var *tu? = self.sc->tu
-        for var i: usize = 0; i < unwrap!(tu)->deferred_macro_errors.size(); ++i {
-            var e    = *unwrap!(tu)->deferred_macro_errors.get(i)
-            var dead = false
-            for var j: usize = 0; j < self._folded.size() && !dead; j += 2 {
-                dead = self._folded[j].contains(e.site.start)
-                    && !(self._folded[j + 1].is_valid()
-                        && self._folded[j + 1].contains(e.site.start))
-            }
-
-            if dead {
+    /// discarded. A compile_* diagnostic in an `eval if` that waits for the
+    /// late fold waits with it (sc->held_macro_diags). An unknown macro
+    /// there is reported now, since an error here stops the schedule before
+    /// the late fold; so is everything in an `eval if` that stays
+    /// `if constexpr`, which keeps every branch.
+    priv fn _report_deferred_macros(self) {
+        self.sc->held_macro_diags.clear()
+        var count = unwrap!(self.sc->tu)->deferred_macro_errors.size()
+        for var i: usize = 0; i < count; ++i {
+            var unsafe *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+            var        at     = entry->site.start
+            if self._discarded(at) {
                 continue
             }
 
+            if entry->code != (DiagID::R013E as u32) && self._inside_waiting(at) {
+                self.sc->held_macro_diags.push(i)
+                continue
+            }
+
+            self._report_deferred(i)
+        }
+    }
+
+    /// The late fold's half of _report_deferred_macros: each held
+    /// diagnostic that no late fold discarded. One the late fold could not
+    /// decide either (`if constexpr`) is in a kept branch.
+    priv fn _report_held_macros(self) {
+        for var k: usize = 0; k < self.sc->held_macro_diags.size(); ++k {
+            var i  = self.sc->held_macro_diags[k]
+            var at = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)->site.start
+            if !self._discarded(at) {
+                self._report_deferred(i)
+            }
+        }
+
+        self.sc->held_macro_diags.clear()
+    }
+
+    /// `at` is in a branch a fold of this run discarded.
+    priv fn _discarded(self, at: SourceLocation) -> bool {
+        for var j: usize = 0; j < self._folded.size(); j += 2 {
+            if self._folded[j].contains(at)
+                && !(self._folded[j + 1].is_valid() && self._folded[j + 1].contains(at)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `at` is in an `eval if` E left to the late fold.
+    priv fn _inside_waiting(self, at: SourceLocation) -> bool {
+        for var j: usize = 0; j < self._waits_at.size(); ++j {
+            if self._waits_at[j].contains(at) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Entry `i` of TranslationUnit::deferred_macro_errors, reported as the
+    /// preprocessor would have reported it.
+    priv fn _report_deferred(self, i: usize) {
+        var unsafe *entry  = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        var        unknown = entry->code == (DiagID::R013E as u32)
+        var        msg     = entry->message.copy()
+        if unknown {
             var nm = string()
             if self.ctx->sm != &null {
-                nm = self.ctx->sm->get_text(e.name)
+                nm = self.ctx->sm->get_text(entry->name)
             }
 
-            var b = self.sc->diag->report(
-                DiagID::R013E,
-                e.site.start,
-                f"unknown macro '{nm}!' (macros must be defined or imported before use)",
-            )
-
-            b.first(e.site)
-            if e.site.start.id != e.written.start.id {
-                b.note(e.written.start, "expanded from here")->child_first(
-                    e.written,
-                )
-            }
-
-            b.emit()
+            msg = f"unknown macro '{nm}!' (macros must be defined or imported before use)"
         }
+
+        var b = self.sc->diag->report(
+            entry->code as DiagID,
+            entry->site.start,
+            msg,
+        )
+
+        b.first(entry->site)
+        if entry->site.start.id != entry->written.start.id {
+            var note = if (unknown) => ("expanded from here")
+                       else => "diagnostic emitted from this macro body"
+            b.note(entry->written.start, note)->child_first(entry->written)
+        }
+
+        b.emit()
     }
 
     /// EvalIfLateFolding (file header, Type facts). Each round walks the TU
@@ -495,13 +552,16 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if self.sc->eval_branches.pending() == 0 && self.sc->deferred_body_ifs == 0 {
+            self._report_held_macros()
             return
         }
 
         // An error above (an unresolved type in a condition, a redefinition)
         // stops the schedule at the end of this stage; folding over it would
-        // only add a second error for the same mistake.
+        // only add a second error for the same mistake. What E held for
+        // this fold is dropped: its branch was never decided.
         if self.sc->errored() {
+            self.sc->held_macro_diags.clear()
             return
         }
 
@@ -538,6 +598,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             var rb = LateFoldRebind(self.sc, unsafe &self._dropped)
             rb.run()
         }
+
+        self._report_held_macros()
     }
 
     /// # scopes
@@ -674,6 +736,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             if r == 2 && !n->eval_deferred {
                 n->eval_deferred = true
                 self.sc->deferred_body_ifs += 1
+            }
+
+            if r == 2 {
+                self._waits_at.push(n->range)
             }
 
             return
@@ -1047,6 +1113,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return
         }
 
+        self._waits_at.push(head->range)
         self._defer_node(head, record)
     }
 

@@ -36,8 +36,6 @@ ffi "c++" import "filesystem"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
-ffi "c++" import "locale"
-ffi "c++" import "sstream"
 ffi "c++" import "vector"
 
 import AST::Context::ASTContext::*
@@ -705,19 +703,6 @@ fn init_runtime(@inout argc: i32, @inout argv: unsafe *(unsafe *c_char)) -> unsa
     )
 
     init_process_locale()
-
-    cxx::std::use_facet<cxx::std::num_put<c_char>>(cxx::std::locale())
-    cxx::std::use_facet<cxx::std::num_get<c_char>>(cxx::std::locale())
-
-    { // Force narrow char locale facets used by stringstream/to_string
-        var oss: cxx::std::ostringstream
-        // i32 and f32, as in Compiler/Driver/Runtime.k: where double and long double are
-        // both 64-bit (aarch64 Windows, arm64 Darwin), and size_t and uint64_t are distinct,
-        // ffi maps each pair to one Kairo type, so usize and f64 each match two operator<<
-        // (SC064E). The facets are the same either way.
-        oss << (1 as i32) << (1.0 as f32)
-        oss.str()
-    }
 
     return init_llvm
 }

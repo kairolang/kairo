@@ -467,9 +467,9 @@ pub class ProgressMeter {
                 snprintf(
                     unsafe &b[0],
                     32,
-                    ", %llu:%02llu",
-                    (t / 60) as u64,
-                    (t % 60) as u64,
+                    ", %zu:%02zu",
+                    (t / 60) as usize,
+                    (t % 60) as usize,
                 )
 
                 out += string(unsafe (&b[0] as unsafe *const c_char))
@@ -492,7 +492,13 @@ pub class ProgressMeter {
             cxx::std::chrono::steady_clock::now() - s->start,
         ).count() as i64
         var tm: [c_char; 32]
-        snprintf(unsafe &tm[0], 32, "  %lld:%02lld", secs / 60, secs % 60)
+        snprintf(
+            unsafe &tm[0],
+            32,
+            "  %zd:%02zd",
+            (secs / 60) as isize,
+            (secs % 60) as isize,
+        )
 
         out += string(unsafe (&tm[0] as unsafe *const c_char))
         // Never wrap: a wrapped row cannot be erased by \r\x1b[2K. The cut

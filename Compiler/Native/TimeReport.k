@@ -899,10 +899,10 @@ pub class TimeReport {
 
                 fprintf(
                     f,
-                    "{\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%llu,\"dur\":%llu,\"name\":\"%s\",\"cat\":\"%s\"}",
+                    "{\"ph\":\"X\",\"pid\":1,\"tid\":%d,\"ts\":%zu,\"dur\":%zu,\"name\":\"%s\",\"cat\":\"%s\"}",
                     b->slot,
-                    ev.ts_us,
-                    ev.dur_us,
+                    ev.ts_us as usize,
+                    ev.dur_us as usize,
                     name.c_str(),
                     cat.c_str(),
                 )
@@ -1081,13 +1081,13 @@ pub class TimeReport {
 
         fprintf(
             out,
-            "  %8s %s  %8s %s  %8s %7llu  %10.1f  %10.1f  %-16s  %s%.*s%s\n",
+            "  %8s %s  %8s %s  %8s %7zu  %10.1f  %10.1f  %-16s  %s%.*s%s\n",
             unsafe (&wall_ms[0] as unsafe *const c_char),
             unsafe (&pct[0] as unsafe *const c_char),
             unsafe (&work_ms[0] as unsafe *const c_char),
             unsafe (&parbuf[0] as unsafe *const c_char),
             unsafe (&self_ms[0] as unsafe *const c_char),
-            calls,
+            calls as usize,
             avg,
             (mx as f64) / 1e3,
             unsafe (&rate[0] as unsafe *const c_char),
@@ -1142,10 +1142,10 @@ pub class TimeReport {
             var unsafe *rec = v[i]
             fprintf(
                 out,
-                "  %9.2f ms %6.1f%%  %8llu calls  %.*s%s\n",
+                "  %9.2f ms %6.1f%%  %8zu calls  %.*s%s\n",
                 (rec->self_ns() as f64) / 1e6,
                 100.0 * (rec->self_ns() as f64) / (wall as f64),
-                rec->calls(),
+                rec->calls() as usize,
                 rec->path.size() as i32,
                 rec->path.data(),
                 if rec->work_ns.load(kairo::std::MemoryOrder::relaxed) != 0 => "  [pool]".c_str()

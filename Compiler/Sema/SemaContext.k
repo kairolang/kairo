@@ -563,6 +563,11 @@ pub class SemaContext {
     /// code after it dead.
     pub var folded_eval_ifs: [SourceRange]
 
+    /// Indices into TranslationUnit::deferred_macro_errors of the compile_*
+    /// diagnostics in an `eval if` E left to the late fold: reported by the
+    /// late fold if it keeps their branch. One writer: EvalIfFolding.
+    pub var held_macro_diags: [usize]
+
     /// How many function-body `eval if`s E left to the late fold because
     /// their condition reads a type fact (ConditionalStmt::eval_deferred in
     /// a body). EvalIfLateFolding walks function bodies only when one is

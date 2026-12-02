@@ -350,14 +350,15 @@ pub class AllocSplit impl KairoPass {
             }
 
             var unsafe *term = bb->getTerminator()
-            var unsafe *br   = llvm::dyn_cast<llvm::BranchInst>(term)
+            var unsafe *br   = llvm::dyn_cast<llvm::CondBrInst>(term)
             if br == &null {
-                if !llvm::isa<llvm::SwitchInst>(term)
+                if !llvm::isa<llvm::UncondBrInst>(term)
+                    && !llvm::isa<llvm::SwitchInst>(term)
                     && !llvm::isa<llvm::ReturnInst>(term)
                     && !llvm::isa<llvm::UnreachableInst>(term) {
                     b.copyable = false
                 }
-            } else if br->isConditional() {
+            } else {
                 var unsafe *cmp = llvm::dyn_cast<llvm::ICmpInst>(
                     br->getCondition(),
                 )

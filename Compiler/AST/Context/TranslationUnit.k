@@ -240,13 +240,17 @@ pub struct ImportEdge {
     pub var decl:       *ImportDecl? = null
 }
 
-/// An invocation of a macro no table knows, inside an `eval if` branch
-/// the preprocessor could not decide. It is an error only if the branch is
-/// kept, so the preprocessor leaves the report to EvalIfFolding.
+/// A macro's diagnostic inside an `eval if` branch the preprocessor could
+/// not decide: an invocation of a macro no table knows (R013E), or a
+/// `compile_error!` / `compile_warn!` / `compile_note!`. Each is reported
+/// only if the branch is kept, so the preprocessor leaves it to
+/// EvalIfFolding.
 pub struct DeferredMacroError {
     pub var site:    SourceRange ///< where the error is reported: the outermost invocation.
     pub var name:    SourceRange ///< the macro's name token.
     pub var written: SourceRange ///< the invocation as written; differs from `site` inside an expansion.
+    pub var code:    u32 ///< the DiagID reported: R013E, or R010E / R010W / R010N.
+    pub var message: string ///< a compile_* macro's message; "" for R013E, whose text names the macro.
 }
 
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
@@ -300,9 +304,9 @@ pub class TranslationUnit derives DeclContext {
     /// (FileImportIndex). Readers: parser disambig fallback + ImportResolution.
     pub var import_edges: ArenaList<ImportEdge>
 
-    /// Unknown macros in undecided `eval if` branches, in source order. One
-    /// writer: the PP walk. One reader: EvalIfFolding, which reports those
-    /// outside every branch it discards.
+    /// Unknown macros and compile_* diagnostics in undecided `eval if`
+    /// branches, in source order. One writer: the PP walk. One reader:
+    /// EvalIfFolding, which reports those outside every branch it discards.
     pub var deferred_macro_errors: ArenaList<DeferredMacroError>
 
     /// A C++ header imported through Sema/Foreign: decls come from clang,

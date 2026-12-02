@@ -315,6 +315,11 @@ extend EmitPlan {
         var keys:   [string]
         var folded: [u8]
         var drop:   [u8]
+        // key names the C++ entity, so `unsafe *T` must spell as `*T` does:
+        // may_alias off here, run() turns it on after the first order and
+        // rehome() orders this tier again under it
+        var may_alias = self._cg->may_alias
+        self._cg->may_alias = false
         for var i: usize = 0; i < t3.size(); ++i {
             // An instance over a value C++ computes writes no line at all
             // (InterfaceEmitter::_instantiation); nothing to collide.
@@ -342,6 +347,8 @@ extend EmitPlan {
             self._spell.fold_sizes = false
             drop.push(0)
         }
+
+        self._cg->may_alias = may_alias
 
         // A pair with a folded side is checked as above. Two instances one
         // C++ entity with no folded side (`*T` and
