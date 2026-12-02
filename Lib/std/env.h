@@ -16,7 +16,33 @@
 #include <string.h>
 
 #if defined(_WIN32)
-#include <windows.h>
+/* the 2 kernel32 calls exe_path needs, declared by hand cuz <windows.h> puts
+ * all of Win32 (GetLastError, POINT, ...) in the scope of every module that
+ * imports this header
+ * sigs are the SDKs' (libloaderapi.h, stringapiset.h) w/ STRICT handles, the
+ * default in mingw-w64 and the Windows SDK, so a unit that also includes
+ * <windows.h> sees a compatible redecl
+ * __stdcall only on i386, the SDKs drop it everywhere else too */
+#if defined(__i386__)
+#define KSTD_WINAPI_ __stdcall
+#else
+#define KSTD_WINAPI_
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct HINSTANCE__;
+__declspec(dllimport) unsigned long KSTD_WINAPI_ GetModuleFileNameW(struct HINSTANCE__ *hModule,
+                                                                  wchar_t *lpFilename,
+                                                                  unsigned long nSize);
+__declspec(dllimport) int KSTD_WINAPI_ WideCharToMultiByte(unsigned int CodePage, unsigned long dwFlags,
+                                                         const wchar_t *lpWideCharStr, int cchWideChar,
+                                                         char *lpMultiByteStr, int cbMultiByte,
+                                                         const char *lpDefaultChar, int *lpUsedDefaultChar);
+#ifdef __cplusplus
+}
+#endif
+#undef KSTD_WINAPI_
 #elif defined(__APPLE__)
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -40,13 +66,14 @@ static inline unsigned char *kstd_exe_path(size_t *len) {
     /* 32768 wide chars is the longest path Windows has (\\?\ form). */
     wchar_t *w = (wchar_t *)malloc(32768 * sizeof(wchar_t));
     if (w == NULL) { return NULL; }
-    DWORD wn = GetModuleFileNameW(NULL, w, 32768);
+    unsigned long wn = GetModuleFileNameW(NULL, w, 32768);
     if (wn == 0 || wn == 32768) { free(w); return NULL; }
-    int n = WideCharToMultiByte(CP_UTF8, 0, w, (int)wn, NULL, 0, NULL, NULL);
+    /* 65001 is CP_UTF8. */
+    int n = WideCharToMultiByte(65001, 0, w, (int)wn, NULL, 0, NULL, NULL);
     if (n <= 0) { free(w); return NULL; }
     unsigned char *out = (unsigned char *)malloc((size_t)n);
     if (out == NULL) { free(w); return NULL; }
-    WideCharToMultiByte(CP_UTF8, 0, w, (int)wn, (char *)out, n, NULL, NULL);
+    WideCharToMultiByte(65001, 0, w, (int)wn, (char *)out, n, NULL, NULL);
     free(w);
     for (int i = 0; i < n; ++i) {
         if (out[i] == '\\') { out[i] = '/'; }

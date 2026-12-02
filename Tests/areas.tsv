@@ -3980,6 +3980,7 @@ std/copy_hidden/app.k	iface.conformance	move.copy,resolve.visibility
 std/copy_hidden_member.k	iface.conformance	move.copy,resolve.visibility,diag.rendering
 std/copy_run.k	lib.std	move.copy,life.special-members
 std/env_exe_path.k	lib.std	-
+std/env_windows_header.k	lib.std	target.windows,cxx.headers
 std/io_print.k	lib.std	cxx.headers
 std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
