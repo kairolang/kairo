@@ -1391,24 +1391,37 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
+        // `self.line_of(a) == self.line_of(b)` with `a` from a duck call:
+        // the calls stay the instance's (propagate would mark this unknown
+        // too), but a sole member callee declares its result, and a
+        // comparison of two builtins is bool whatever the instance is.
+        // Anything short of that defers with no error: the instance decides.
+        if (self._is_equality(k) || self._is_relational(k))
+            && (lt == &null || rt == &null)
+            && !n->lhs->is_poisoned()
+            && !n->rhs->is_poisoned() {
+            var dl: *Type? = self._compare_operand_type(n->lhs, lt)
+            var dr: *Type? = self._compare_operand_type(n->rhs, rt)
+            if dl != &null && dr != &null {
+                var cmp: *Type? = self._builtin_compare(
+                    n,
+                    k,
+                    unwrap!(dl),
+                    unwrap!(dr),
+                    false,
+                )
+
+                if cmp != &null {
+                    return cmp
+                }
+            }
+        }
+
         if self.dyn()->propagate(n, n->lhs) || self.dyn()->propagate(n, n->rhs) {
             return &null
         }
 
         if lt == &null || rt == &null {
-            // `self.line_of(a) == self.line_of(b)` with `a` from a duck
-            // call: the calls stay the instance's, but a sole member callee
-            // declares its result, and a comparison of two builtins is
-            // bool whatever the instance is. Anything short of that defers
-            // with no error: the instance decides.
-            if self._is_equality(k) || self._is_relational(k) {
-                var dl: *Type? = self._compare_operand_type(n->lhs, lt)
-                var dr: *Type? = self._compare_operand_type(n->rhs, rt)
-                if dl != &null && dr != &null {
-                    return self._builtin_compare(n, k, dl, dr, false)
-                }
-            }
-
             return &null
         }
 
@@ -2051,8 +2064,8 @@ pub class <T: type> OperatorTyping {
     priv fn _builtin_compare(self,
                              n:      *BinaryOperatorExpr,
                              k:      TokenKind,
-                             lt:     *Type?,
-                             rt:     *Type?,
+                             lt:     *Type,
+                             rt:     *Type,
                              report: bool) -> *Type? {
         if self._is_relational(k)
             && !(self.dyn()->tu.is_numeric(lt)

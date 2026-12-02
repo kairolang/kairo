@@ -1377,6 +1377,8 @@ codegen/generic_static_modules/app.k	generics.instantiation	mod.import-forms,sto
 codegen/generics/assoc_param_deduction.k	expr.overloads	iface.assoc-types,expr.calls
 codegen/generics/bound_deref_operand_witness.k	iface.witnesses	ops.overloading,ptr.kinds
 codegen/generics/deduce_from_named_fn_run.k	expr.overloads	closures,iface.assoc-types
+codegen/generics/dependent_call_compare.k	generics.unbounded	ops.builtin,class.crtp
+codegen/generics/dependent_call_compare_deferred.k	generics.unbounded	ops.builtin,cxx.calls
 codegen/generics/dependent_explicit_args.k	generics.instantiation	eval.constants,cxx.templates
 codegen/generics/dependent_record_operator.k	ops.overloading	generics.instantiation
 codegen/generics/dependent_record_operator_local_run.k	ops.overloading	stmt.bindings

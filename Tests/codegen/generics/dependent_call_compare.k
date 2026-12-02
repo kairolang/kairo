@@ -21,7 +21,7 @@ class <T: type> Lines {
     }
 
     fn wide_of(self, loc: u32) -> u64 {
-        return (self.base + loc / 100) as u64
+        return self.base + loc / 100
     }
 
     fn want(self, b: bool) -> i32 {
