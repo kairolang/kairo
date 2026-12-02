@@ -27,11 +27,11 @@ class Good {
     // The destructor is `op finally(self)`; it is not an allocator.
     fn op finally(self) { }
     @move fn Good(self, other: Self) = default
+    fn Good(self) = default
 }
 
-fn deduced(g: *Good) {
-    // Good declares only its transfer constructor, so nothing builds one
-    // here; destroy(g) deduces T from the pointer.
+fn deduced() {
+    var *g = @create Good()
     destroy(g)
 }
 
