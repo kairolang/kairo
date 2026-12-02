@@ -149,6 +149,7 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
 }
 import Codegen::Sink::TextSink::TextSink
+import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::FileDiagnostics::FileDiagConsumer
@@ -4350,9 +4351,9 @@ pub class FrontendAction {
         // (--threads; every logical CPU by default) and the TU count. An early
         // spike capped it at the physical cores (SMT doubled a small program's
         // per-TU time); on the self-host graph (316 TUs) all 24 threads beat 12
-        // by 12% of the whole build, so the cap is gone. One worker when
-        // something prints per TU (--print-cg / --print-ir): their output is
-        // written as each TU fills, so it must come one TU at a time.
+        // by 12% of the whole build, so the cap is gone. --print-cg /
+        // --print-ir fan out like any other run, each TU's text goes
+        // through `printed` which keeps stdout in TU order
         var workers = self._ci->pool()->get_thread_count()
         if workers > todo.size() {
             workers = todo.size()
@@ -4366,8 +4367,13 @@ pub class FrontendAction {
             }
         }
 
+        var printed = PrintedStreams()
         if fe->print_cg || fe->print_ir {
-            workers = 1
+            printed.reserve(todo.size())
+            for var i: usize = 0; i < todo.size(); ++i {
+                todo[i]->streams = &printed
+                todo[i]->slot    = i
+            }
         }
 
         // Every mount is in (the interface PCHs above added theirs): build the
@@ -4406,6 +4412,7 @@ pub class FrontendAction {
             }
         }
 
+        printed.finish()
         progress_end(PROGRESS_CODEGEN)
         progress_end(PROGRESS_IRGEN)
         progress_end(PROGRESS_OPT)

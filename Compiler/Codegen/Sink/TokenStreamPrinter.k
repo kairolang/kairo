@@ -19,6 +19,9 @@
 ///   literals their arena spelling. What
 ///   prints is what clang lexed, not what Kairo wrote.
 ///
+///   Both views append to a string. PrintedStreams puts the TUs' text on
+///   stdout in TU order, whichever worker fills a TU first.
+///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
 ///
@@ -30,8 +33,10 @@
 
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "clang/Lex/Token.h"
+ffi "c++" import "Native/Types.hh"
 
 import Codegen::Sink::TokenSink::TokenSink
+import std
 import std::io
 
 pub class TokenStreamPrinter {
@@ -130,13 +135,12 @@ pub class TokenStreamPrinter {
             || clang::tok::getKeywordSpelling(t->getKind()) != &null
     }
 
-    /// The token stream as C++ text. Statements and declarations break
-    /// after `;`, blocks indent, `};` stays on one line. Not a formatter:
-    /// good enough to read, never fed back to a compiler.
-    static fn print(sink: *TokenSink, const path: string) {
-        io::println(f"// ============== CODEGEN C++: {path} ==============")
+    /// The token stream as C++ text, appended to `to`. Statements and
+    /// declarations break after `;`, blocks indent, `};` stays on one line.
+    /// Not a formatter: good enough to read, never fed back to a compiler.
+    static fn print(sink: *TokenSink, const path: string, to: *string) {
+        *to += f"// ============== CODEGEN C++: {path} ==============\n"
 
-        var out                 = ""
         var line                = ""
         var indent:       usize = 0
         var n                   = sink->token_count()
@@ -157,7 +161,7 @@ pub class TokenStreamPrinter {
             // `}` closes a block: dedent, own line. `};` is glued below.
             if k == clang::tok::r_brace {
                 if line.size() > 0 {
-                    out += line + "\n"
+                    *to += line + "\n"
                     line = ""
                 }
 
@@ -172,7 +176,7 @@ pub class TokenStreamPrinter {
                     i += 1
                 }
 
-                out += line + "\n"
+                *to += line + "\n"
                 line          = ""
                 at_line_start = true
                 prev_k        = clang::tok::r_brace
@@ -201,12 +205,12 @@ pub class TokenStreamPrinter {
             line += s
 
             if k == clang::tok::l_brace {
-                out += line + "\n"
+                *to += line + "\n"
                 line = ""
                 indent += 1
                 at_line_start = true
             } else if k == clang::tok::semi {
-                out += line + "\n"
+                *to += line + "\n"
                 line          = ""
                 at_line_start = true
             }
@@ -219,13 +223,10 @@ pub class TokenStreamPrinter {
         }
 
         if line.size() > 0 {
-            out += line + "\n"
+            *to += line + "\n"
         }
 
-        io::println(f"{out}")
-        io::println(
-            "// =========================================================",
-        )
+        *to += "\n// =========================================================\n"
     }
 
     priv static fn _pad(indent: usize) -> string {
@@ -244,14 +245,10 @@ pub class TokenStreamPrinter {
     ///   0006  numeric_constant  DIVERGENT  [0:30, 3)  "42"
     ///
     /// Columns: index, clang kind, family, Kairo span [fid:off, len), text.
-    static fn print_tokens(sink: *TokenSink, const path: string) {
-        io::println(
-            f"============== CODEGEN TOKEN STREAM: {path} ==============",
-        )
-
-        io::println(
-            f"-- {sink->token_count()} token(s), {sink->pending_count()} divergent --",
-        )
+    /// Appended to `to`.
+    static fn print_tokens(sink: *TokenSink, const path: string, to: *string) {
+        *to += f"============== CODEGEN TOKEN STREAM: {path} ==============\n"
+        *to += f"-- {sink->token_count()} token(s), {sink->pending_count()} divergent --\n"
 
         var n = sink->token_count()
         for var i: usize = 0; i < n; ++i {
@@ -272,11 +269,94 @@ pub class TokenStreamPrinter {
 
             var kf            = sink->kairo_fid(i)
             var off_s: string = if (koff == u32::MAX) => ("     ?") else => f"{koff}"
-            io::println(
-                f"{i}  {kind_name}  {family}  [{kf}:{off_s}, {klen})  \"{spell}\"",
-            )
+            *to += f"{i}  {kind_name}  {family}  [{kf}:{off_s}, {klen})  \"{spell}\"\n"
         }
 
-        io::println("=========================================================")
+        *to += "=========================================================\n"
+    }
+}
+
+/// The --print-cg / --print-ir text of one fan-out's TUs, on stdout in TU
+/// order whichever worker fills a TU first.
+///
+/// The first TU that is not done is the head: its text goes out as it is
+/// added. Any other TU's text is held until every TU before it is done. So
+/// with one worker each TU's text is out before clang reads its stream, and
+/// a crash in clang still shows the stream it was given; with several, the
+/// bytes on stdout are the same ones in the same order.
+pub class PrintedStreams {
+    priv var _mu:   kairo::std::Mutex
+    priv var _text: [string]          ///< one per TU: what it added and is not out yet
+    /// u8, not bool: vector<bool> hands back bit references.
+    priv var _done: [u8]
+    priv var _head: usize = 0
+    /// One thread at a time writes, outside the lock: a write to a full pipe
+    /// or a terminal blocks, and the other workers only leave their text.
+    priv var _writing: bool = false
+
+    /// `n` TUs, none done. Driver thread, before the fan-out.
+    pub fn reserve(self, n: usize) {
+        for var i: usize = 0; i < n; ++i {
+            self._text.push("")
+            self._done.push(0 as u8)
+        }
+    }
+
+    /// TU `slot` printed `text`. Any thread.
+    pub fn add(self, slot: usize, const text: string) {
+        self._put(slot, text, false)
+    }
+
+    /// TU `slot` prints nothing more, whether or not it compiled. Any thread.
+    pub fn done(self, slot: usize) {
+        self._put(slot, "", true)
+    }
+
+    /// Every TU is done: whatever is still held goes out, in TU order.
+    /// Driver thread, after the fan-out.
+    pub fn finish(self) {
+        for var i: usize = 0; i < self._done.size(); ++i {
+            self.done(i)
+        }
+    }
+
+    priv fn _put(self, slot: usize, const text: string, done: bool) {
+        {
+            var lock = kairo::std::LockGuard(self._mu)
+            self._text[slot] += text
+            if done {
+                self._done[slot] = 1
+            }
+
+            // the writing thread looks again before it stops
+            if self._writing {
+                return
+            }
+
+            self._writing = true
+        }
+
+        while true {
+            var out = ""
+            {
+                var lock = kairo::std::LockGuard(self._mu)
+                while self._head < self._text.size()
+                    && self._text[self._head].is_empty()
+                    && self._done[self._head] != (0 as u8) {
+                    self._head += 1
+                }
+
+                if self._head == self._text.size() || self._text[self._head].is_empty() {
+                    self._writing = false
+                    return
+                }
+
+                var *held = &self._text[self._head]
+                out   = std::move(*held)
+                *held = ""
+            }
+
+            io::print(out)
+        }
     }
 }

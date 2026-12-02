@@ -2,11 +2,11 @@
 // it. An assignment in the body must not prove anything about that code:
 // `v` here is still maybe null where it is read.
 //
-// XFAIL: *
-// A finally body is typed in place, so `v = 1` in it marks `v` non-null for
-// the statements after the `finally`; the read is accepted and reads an
-// empty nullable at run time. When this XPASSes, delete the XFAIL line; the
-// check below is the real assertion.
+// The body's own write lands only where the body runs, at the exits of
+// its block; the statements after the `finally` continue from the state at
+// the `finally` itself, where `v` holds what `k` gave it. The error carries
+// a note at the write in the body; finally_rest_changes.k checks the note
+// lines.
 
 fn read_after(k: i32?) -> i32 {
     var v: i32? = k

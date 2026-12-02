@@ -3,11 +3,11 @@
 // those exits. Here the parameter is set to null (or maybe null) after the
 // `finally`, so the read in the body may see null and must be rejected.
 //
-// XFAIL: *
-// A finally body is typed with the state at the point the `finally` is
-// written; what the rest of the block does to the place is not taken into
-// account, so both reads are accepted and read null at run time. When this
-// XPASSes, delete the XFAIL line; the checks below are the real assertion.
+// The body is typed from the state at the `finally` less every place the
+// rest of the block may change anywhere in it, since a panic may leave the
+// block between any two statements. Each error carries two notes, the
+// change and the exit the body runs at; finally_rest_changes.k checks the
+// note lines.
 
 class CI { fn bump(self) {} }
 

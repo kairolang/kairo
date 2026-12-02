@@ -4345,6 +4345,45 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return n
     }
 
+    /// A block: its statements in order, then its end, where the `finally`
+    /// bodies typed in it run (NullnessFlow::block_leave).
+    fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
+        if n == &null || self.dyn()->walkup_compound_stmt(n) == false {
+            return n
+        }
+
+        self.type_block_stmts(n, n->body.size())
+        self.dyn()->flow.block_leave(n)
+        return n
+    }
+
+    /// The first `count` statements of the block `n`, in order. A `finally`
+    /// body runs at the block's exits, after any part of the rest of it,
+    /// so it is typed from the state the rest may leave (finally_enter),
+    /// and the statements after it continue from the state before it
+    /// (finally_leave). The caller ends the block (flow.block_leave).
+    fn type_block_stmts(self, n: *Statements::CompoundStmt, count: usize) {
+        for var i: usize = 0; i < count; i++ {
+            if self.stop {
+                break
+            }
+
+            var *s = *n->body.get(i)
+            if !isa<Statements::FinallyStmt>(s) {
+                self.dyn()->dispatch_stmt(s) // discard
+                continue
+            }
+
+            var here = self.dyn()->flow.finally_enter(n, i + 1)
+            self.dyn()->dispatch_stmt(s) // discard
+            self.dyn()->flow.finally_leave(
+                n,
+                cast<Statements::FinallyStmt>(s)->body,
+                here,
+            )
+        }
+    }
+
     /// SC296E: `inline "asm"` outside an unsafe context. Nothing checks what
     /// the assembly does, so the docs put it in `unsafe` (c-cpp-calling.mdx,
     /// "Inline ASM"); accepting it anywhere left that promise unenforced.

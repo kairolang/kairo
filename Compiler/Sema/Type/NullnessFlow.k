@@ -40,6 +40,8 @@
 ///                              join ignores: that is the early exit)
 ///       loop_enter/leave,      loops (see below), and `break`'s state;
 ///         on_break, label_next a label names the loop it precedes
+///       finally_enter/leave,   a `finally` body and the block it is in
+///         block_leave          (see below)
 ///       after_call             any call: globals, statics and escaped
 ///                              places are Maybe again
 ///       weaken, inout_arg,     a write the analysis cannot see the value
@@ -84,6 +86,16 @@
 ///     The condition is typed at the head, so `while x?` proves `x` at the
 ///     top of the body whatever the body does; after a loop, its false set
 ///     joined with each `break` (a labeled one joins into its own loop).
+///
+///     FINALLY: a `finally` body runs at every exit of its block (falling
+///     off the end, `return`, `break`, `continue`, a panic), after any part
+///     of the rest of the block ran. finally_enter types it from the state
+///     at the `finally` less every place the rest may change anywhere
+///     (NullLoopScan::run_unordered, as for a `catch` arm), each noted with
+///     the change and the exit the body runs at; finally_leave puts the
+///     state at the `finally` back for the code after it, which runs first.
+///     The body's own writes land where it runs: at the block's end
+///     (block_leave) and on a `break` out of the block (on_break).
 ///
 ///     ALIASES (3.7): a CARRIER is a local holding a pointer or a closure
 ///     that captures by non-const pointer; it carries the places a write
@@ -359,6 +371,8 @@ pub enum NullWhy derives u8 {
     Through,  ///< written through a pointer to it at `at`.
     Aliased,  ///< the call at `at` runs a closure that holds a pointer to it.
     Caught,   ///< changed at `at` in a `try` that may have thrown after it.
+    Finally,  ///< changed at `at` after a `finally` whose body runs at `runs`.
+    Ran,      ///< changed at `at` by a `finally` body that ran when its block was left.
 }
 
 /// A pointer to `place`, taken by the `&` at `node` (at `at`), that no
@@ -384,6 +398,7 @@ pub struct NullFact {
     var why:    NullWhy     = NullWhy::None
     var at:     SourceRange
     var global: bool        = false
+    var runs:   SourceRange                   ///< Finally: the exit where the body runs.
 }
 
 extend NullFact impl Copyable {
@@ -394,6 +409,7 @@ extend NullFact impl Copyable {
             why:    self.why,
             at:     self.at,
             global: self.global,
+            runs:   self.runs,
         }
     }
 }
@@ -471,10 +487,36 @@ extend NullTrap impl Copyable {
     }
 }
 
-/// A note's location (invalid: none) and text.
+/// A note's location (invalid: none), text and own label (invalid: none).
 pub struct NullNote {
-    var at:  SourceLocation
-    var msg: string         = ""
+    var at:    SourceLocation
+    var msg:   string         = ""
+    var range: SourceRange
+}
+
+/// A `finally` whose body is typed, while the rest of its `block` is: the
+/// body runs at each exit of the block (block_leave, on_break), from any
+/// state the rest leaves. `loops` and `frame` are the depths it was
+/// written at: a `break` to a loop below `loops` runs it, a closure body
+/// does not. `ran` holds the facts the body itself set, as it left them.
+pub struct NullFinally {
+    var block: *Stmt?     = null
+    var body:  *Stmt?     = null
+    var loops: usize      = 0
+    var frame: usize      = 0
+    var ran:   [NullFact]
+}
+
+extend NullFinally impl Copyable {
+    pub fn copy(const self) -> NullFinally {
+        return NullFinally {
+            block: self.block,
+            body:  self.body,
+            loops: self.loops,
+            frame: self.frame,
+            ran:   self.ran.copy(),
+        }
+    }
 }
 
 /// A local holding a pointer or a pointer-capturing closure (3.7): the
@@ -1036,6 +1078,17 @@ extend NullScanLoop impl Copyable {
     }
 }
 
+/// A proven fact in state `state` survives a scan that left its place
+/// with flags `fl`: NonNull survives what may only keep it or give it a
+/// proven value; Null survives only being left alone.
+pub fn null_scan_kept(state: Nullness, fl: u8) -> bool {
+    if state == Nullness::Null {
+        return fl == NULL_SCAN_KEPT
+    }
+
+    return (fl & NULL_SCAN_LOST) == 0
+}
+
 /// The merge of two paths: each place may have had what either did to it.
 pub fn null_scan_join(a: *NullScanState, b: *NullScanState) -> NullScanState {
     if a->dead {
@@ -1417,7 +1470,9 @@ pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
 /// a call that may take it `@inout` unmarked, a method or user operator
 /// on a place that may take it as mutable `self` (the paths under it),
 /// and anything in an if-expression, a `&&` / `||` right side, a `catch`
-/// or `finally`, where the order is not followed. Calls' effect on globals
+/// or `finally`, where the order is not followed (a `finally` body runs
+/// after every later write, so its losses also hold at the end). Calls'
+/// effect on globals
 /// and on escaped places is the caller's (it weakens those always). It
 /// does not look into closures: their bodies do not run where they are
 /// written, and a by-pointer capture is followed elsewhere.
@@ -1443,6 +1498,14 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     pub var all:     NullScanState
     /// A label waiting for the loop statement it labels.
     pub var pending: string = ""
+    /// > 0: inside a `finally` body. It runs when its block is left, after
+    /// every later write on the way, so what it loses stays lost (sticky).
+    pub var in_finally: u32 = 0
+    /// exits: per candidate, the first exit of the scanned part (a
+    /// `return`, a `panic`, a `break` / `continue` out of it) that a path
+    /// reaches with the candidate lost; invalid when none does.
+    pub var exits:   bool          = false
+    pub var exit_at: [SourceRange]
 
     fn NullLoopScan(self) { }
 
@@ -1456,19 +1519,27 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             self.st.at.push(SourceRange())
             self.sticky.push(0)
             self.sticky_at.push(SourceRange())
+            self.exit_at.push(SourceRange())
         }
 
         self.all = self.st.copy()
     }
 
-    /// What a `catch` arm may start with after `body` (or `value`) ran
-    /// any part of the way: every effect anywhere in it, unordered.
-    fn run_unordered(self, body: *Stmt?, value: *Expr?) -> NullScanState {
+    /// What may run after `body` (or `value`) ran any part of the way (a
+    /// `catch` arm; a `finally` body, after the rest of its block): every
+    /// effect anywhere in it, unordered. `skip` > 0 scans a block `body`
+    /// from its statement `skip` on.
+    fn run_unordered(self, body: *Stmt?, value: *Expr?, skip: usize = 0) -> NullScanState {
         self._init()
         self.collect = true
         var l = NullScanLoop{}
         self.loops.push(l)
-        if body != &null {
+        if body != &null && skip > 0 && body->kind == StmtKind::CompoundStmt {
+            var *c = cast<Statements::CompoundStmt>(body)
+            for var i = skip; i < c->body.size(); ++i {
+                self.scan_stmt(c->body[i])
+            }
+        } else if body != &null {
             self.scan_stmt(body)
         }
 
@@ -1531,6 +1602,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// ## effects
 
     priv fn _set(self, i: usize, v: u8, at: SourceRange) {
+        if self.in_finally > 0 && v == NULL_SCAN_LOST && self.sticky[i] == 0 {
+            self.sticky[i]    = 1
+            self.sticky_at[i] = at
+        }
+
         if self.collect {
             self.all.flags[i] = self.all.flags[i] | v
             if v == NULL_SCAN_LOST {
@@ -2103,6 +2179,20 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         return -1
     }
 
+    /// This path leaves the scanned part at `at`: the first exit each
+    /// candidate it has lost reaches.
+    priv fn _exit(self, at: SourceRange) {
+        if !self.exits || self.st.dead {
+            return
+        }
+
+        for var i: usize = 0; i < self.cands.size(); ++i {
+            if (self.st.flags[i] & NULL_SCAN_LOST) != 0 && self.exit_at[i].is_invalid() {
+                self.exit_at[i] = at
+            }
+        }
+    }
+
     priv fn _take_label(self) -> string {
         var l = self.pending.copy()
         self.pending = ""
@@ -2186,9 +2276,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 }
             } case StmtKind::ReturnStmt {
                 self.scan_expr(cast<Statements::ReturnStmt>(s)->value)
+                self._exit(s->range)
                 self.st.dead = true
             } case StmtKind::PanicStmt {
                 self.scan_expr(cast<Statements::PanicStmt>(s)->payload)
+                self._exit(s->range)
                 self.st.dead = true
             } case StmtKind::BreakStmt {
                 var *b = cast<Statements::BreakStmt>(s)
@@ -2197,12 +2289,22 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                     self.loops[t as usize].breaks.push(self.st.copy())
                 }
 
+                // loops[0] is the scanned part itself: a jump to it, or to
+                // no loop the scan is in, leaves the part.
+                if t <= 0 {
+                    self._exit(s->range)
+                }
+
                 self.st.dead = true
             } case StmtKind::ContinueStmt {
                 var *c = cast<Statements::ContinueStmt>(s)
                 var t  = self._target(c->has_label, c->label)
                 if t >= 0 && !self.st.dead {
                     self.loops[t as usize].conts.push(self.st.copy())
+                }
+
+                if t <= 0 {
+                    self._exit(s->range)
                 }
 
                 self.st.dead = true
@@ -2305,9 +2407,17 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 if u->body != &null {
                     self.scan_stmt(u->body)
                 }
+            } case StmtKind::FinallyStmt {
+                // Runs when its block is left, after whatever the rest of
+                // the block writes: unordered, and what it loses stays lost.
+                self.taint      = self.taint + 1
+                self.in_finally = self.in_finally + 1
+                self.dispatch_stmt(s)
+                self.in_finally = self.in_finally - 1
+                self.taint      = self.taint - 1
             } default {
-                // Anything else (`finally`, `with`, a destructuring, `yield`,
-                // an assert): its effects, in no particular order.
+                // Anything else (`with`, a destructuring, `yield`, an
+                // assert): its effects, in no particular order.
                 self.taint = self.taint + 1
                 self.dispatch_stmt(s)
                 self.taint = self.taint - 1
@@ -2352,6 +2462,8 @@ pub class NullnessFlow {
     /// `&&` / `||` node -> index in _cond_list: its sets, stored as typed.
     priv var _conds:     llvm::DenseMap<u64, u64>
     priv var _cond_list: [NullCond]
+    /// The `finally` bodies typed in blocks still open, innermost last.
+    priv var _finallys: [NullFinally]
 
     fn NullnessFlow(self) { }
 
@@ -2449,13 +2561,7 @@ pub class NullnessFlow {
         var touched = scan.run_unordered(body, c->body_expr)
         for var i: usize = 0; i < keep.size(); ++i {
             // As at a loop's head: the next call starts from what this one left.
-            var fl = touched.flags[i]
-            var ok = (fl & NULL_SCAN_LOST) == 0
-            if keep[i].state == Nullness::Null {
-                ok = fl == NULL_SCAN_KEPT
-            }
-
-            if ok {
+            if null_scan_kept(keep[i].state, touched.flags[i]) {
                 out.facts.push(keep[i].copy())
             }
         }
@@ -2474,6 +2580,11 @@ pub class NullnessFlow {
         self._carriers = fr.carriers
         while self._loops.size() > fr.loops_base {
             self._loops.pop()
+        }
+
+        while self._finallys.size() > 0
+            && self._finallys[self._finallys.size() - 1].frame > self._frames.size() {
+            self._finallys.pop()
         }
 
         while self._traps.size() > fr.traps_base {
@@ -3361,63 +3472,97 @@ pub class NullnessFlow {
         self._label = ""
         if !self.env.dead {
             var scan = NullLoopScan()
-            scan.sc       = self.sc
-            scan.carriers = self._carriers.copy()
-            var idx: [usize]
-            for var i: usize = 0; i < self.env.facts.size(); ++i {
-                var *f = &self.env.facts[i]
-                if f->global || f->state == Nullness::Maybe {
-                    continue
-                }
-
-                idx.push(i)
-                scan.cands.push(f->place.copy())
-            }
-
+            self._scan_for(&scan, &self.env)
             var back = scan.run(body, update, l.label)
-            for var j: usize = 0; j < idx.size(); ++j {
-                if back.dead {
-                    break
-                }
-
-                var *f = &self.env.facts[idx[j]]
-                var fl = back.flags[j]
-                // NonNull survives what may only keep it or give it a
-                // proven value; Null survives only being left alone.
-                var ok = (fl & NULL_SCAN_LOST) == 0
-                if f->state == Nullness::Null {
-                    ok = fl == NULL_SCAN_KEPT
-                }
-
-                if ok {
-                    continue
-                }
-
-                f->state = Nullness::Maybe
-                f->why   = NullWhy::Looped
-                f->at    = if ((fl & NULL_SCAN_LOST) != 0) => (back.at[j]) else => body->range
-            }
-
-            var keep: [NullFact]
-            for var i: usize = 0; i < self.env.facts.size(); ++i {
-                if !self.env.facts[i].global {
-                    keep.push(self.env.facts[i].copy())
-                }
-            }
-
-            self.env.facts = keep
-            for var i: usize = 0; i < self._escapes.size(); ++i {
-                null_env_weaken_under(
+            if !back.dead {
+                self._scan_weaken(
                     &self.env,
-                    unsafe &self._escapes[i].place,
-                    false,
-                    NullWhy::Escaped,
-                    self._escapes[i].at,
+                    &back,
+                    NullWhy::Looped,
+                    body->range,
                 )
             }
+
+            self._drop_shared(&self.env)
         }
 
         self._loops.push(l)
+    }
+
+    /// `scan` set up to follow what comes after `env`: its candidates are
+    /// the places `env` proves, globals aside (any call ends those anyway).
+    priv fn _scan_for(self, scan: *NullLoopScan, env: *NullEnv) {
+        scan->sc       = self.sc
+        scan->carriers = self._carriers.copy()
+        for var i: usize = 0; i < env->facts.size(); ++i {
+            var *f = &env->facts[i]
+            if f->global || f->state == Nullness::Maybe {
+                continue
+            }
+
+            scan->cands.push(f->place.copy())
+        }
+    }
+
+    /// Each fact of `env` that `scan` followed (_scan_for, same order) and
+    /// that `r` says may not hold any more (null_scan_kept) becomes Maybe,
+    /// noted `why` where it was lost, else at `fallback` (invalid: its own
+    /// note's place). Returns, per candidate, the index of its fact when it
+    /// was lost, else -1.
+    priv fn _scan_weaken(self,
+                         env:      *NullEnv,
+                         r:        *NullScanState,
+                         why:      NullWhy,
+                         fallback: SourceRange) -> [i64] {
+        var lost: [i64]
+        var j:    usize = 0
+        for var i: usize = 0; i < env->facts.size(); ++i {
+            var *f = &env->facts[i]
+            if f->global || f->state == Nullness::Maybe {
+                continue
+            }
+
+            var fl = r->flags[j]
+            j = j + 1
+            if null_scan_kept(f->state, fl) {
+                lost.push(-1)
+                continue
+            }
+
+            lost.push(i as i64)
+            f->state = Nullness::Maybe
+            f->why   = why
+            if (fl & NULL_SCAN_LOST) != 0 {
+                f->at = r->at[j - 1]
+            } else if fallback.is_valid() {
+                f->at = fallback
+            }
+        }
+
+        return lost
+    }
+
+    /// Facts any call may end are dropped from `env`: every global, and
+    /// every place a pointer escaped to (noted at its `&`). What a loop's
+    /// head and a `catch` arm start from, where a call may come first.
+    priv fn _drop_shared(self, env: *NullEnv) {
+        var keep: [NullFact]
+        for var i: usize = 0; i < env->facts.size(); ++i {
+            if !env->facts[i].global {
+                keep.push(env->facts[i].copy())
+            }
+        }
+
+        env->facts = keep
+        for var i: usize = 0; i < self._escapes.size(); ++i {
+            null_env_weaken_under(
+                env,
+                unsafe &self._escapes[i].place,
+                false,
+                NullWhy::Escaped,
+                self._escapes[i].at,
+            )
+        }
     }
 
     /// The loop is done: the join of the states its `break`s left.
@@ -3442,14 +3587,15 @@ pub class NullnessFlow {
         var base = self._loops_base()
         if self._loops.size() > base {
             if label.size() == 0 {
-                self._loops[self._loops.size() - 1].breaks.push(self.env.copy())
+                var k = self._loops.size() - 1
+                self._loops[k].breaks.push(self._exit_env(k))
             } else {
                 var found = false
                 var i     = self._loops.size()
                 while i > base {
                     i = i - 1
                     if self._loops[i].label == label {
-                        self._loops[i].breaks.push(self.env.copy())
+                        self._loops[i].breaks.push(self._exit_env(i))
                         found = true
                         break
                     }
@@ -3457,7 +3603,7 @@ pub class NullnessFlow {
 
                 if !found {
                     for var k = base; k < self._loops.size(); ++k {
-                        self._loops[k].breaks.push(self.env.copy())
+                        self._loops[k].breaks.push(self._exit_env(k))
                     }
                 }
             }
@@ -3467,65 +3613,198 @@ pub class NullnessFlow {
     }
 
     /// Where a `catch` arm starts: after any part of the `try` body (or
-    /// value) ran, so a place the body may change anywhere in it (in any
-    /// order, NullLoopScan::run_unordered) is Maybe, and so is every global
-    /// and escaped place, since any call in it may write one.
+    /// value) ran.
     fn try_entry(self, entry: *NullEnv, body: *Stmt, value: *Expr) -> NullEnv {
+        return self._after_any(
+            entry,
+            body,
+            value,
+            0,
+            NullWhy::Caught,
+            SourceRange(),
+        )
+    }
+
+    /// What holds where code starts that may run after any part of `body`
+    /// (from statement `skip` on, for a block) or `value` ran, from
+    /// `entry`: a place the part may change anywhere in it (in any order,
+    /// NullLoopScan::run_unordered) is Maybe, noted `why`, and so is every
+    /// global and escaped place, since any call in it may write one. With
+    /// `end` valid (a `finally` body, run where `body` is left), each such
+    /// fact also notes the exit it runs at: the first one a path reaches
+    /// with the place changed, else `end`.
+    priv fn _after_any(self,
+                       entry: *NullEnv,
+                       body:  *Stmt?,
+                       value: *Expr?,
+                       skip:  usize,
+                       why:   NullWhy,
+                       end:   SourceRange) -> NullEnv {
         var out = (*entry).copy()
         if out.dead {
             return out
         }
 
         var scan = NullLoopScan()
-        scan.sc       = self.sc
-        scan.carriers = self._carriers.copy()
-        var idx: [usize]
-        for var i: usize = 0; i < out.facts.size(); ++i {
-            if out.facts[i].global || out.facts[i].state == Nullness::Maybe {
+        self._scan_for(&scan, &out)
+        scan.exits = end.is_valid()
+        var all  = scan.run_unordered(body, value, skip)
+        var lost = self._scan_weaken(&out, &all, why, SourceRange())
+        if end.is_valid() {
+            for var j: usize = 0; j < lost.size(); ++j {
+                if lost[j] < 0 {
+                    continue
+                }
+
+                var *f = &out.facts[lost[j] as usize]
+                f->runs = if (scan.exit_at[j].is_valid()) => (scan.exit_at[j]) else => end
+            }
+        }
+
+        self._drop_shared(&out)
+        return out
+    }
+
+    /// ## `finally` (a scope exit)
+
+    /// The `finally` that is statement `skip - 1` of `block` is about to
+    /// have its body typed. The body runs at every exit of the block, after
+    /// any part of the rest of it ran (a panic may leave between any two
+    /// statements), so it starts from the state here less every place the
+    /// rest may change (_after_any), each noted with the exit it runs at.
+    /// Returns the state here: the code after the `finally` runs before the
+    /// body and continues from it (finally_leave).
+    fn finally_enter(self, block: *Stmt, skip: usize) -> NullEnv {
+        var here = self.env.copy()
+        var end  = block->range
+        if end.end.is_valid() {
+            end = SourceRange(end.end.retreat(1), end.end) // the closing `}`.
+        }
+
+        self.env = self._after_any(
+            &here,
+            block,
+            &null,
+            skip,
+            NullWhy::Finally,
+            end,
+        )
+
+        return here
+    }
+
+    /// The `finally` body `body` in `block` is typed; `here` is the state
+    /// where the `finally` is written (finally_enter). The code after it
+    /// continues from `here`: the body's writes land only at the block's
+    /// exits (block_leave, on_break), where the body runs.
+    fn finally_leave(self, block: *Stmt, body: *Stmt, const here: NullEnv) {
+        var rec = NullFinally{}
+        rec.block = block
+        rec.body  = body
+        rec.loops = self._loops.size()
+        rec.frame = self._frames.size()
+        if !self.env.dead {
+            for var i: usize = 0; i < self.env.facts.size(); ++i {
+                var *f = &self.env.facts[i]
+                // set by the body, on a place that outlives it.
+                if f->why != NullWhy::Assigned
+                    || f->place.size() == 0
+                    || !body->range.contains(f->at.start)
+                    || body->range.contains(f->place[0]->range.start) {
+                    continue
+                }
+
+                rec.ran.push(f->copy())
+            }
+        }
+
+        self._finallys.push(rec)
+        self.env = here.copy()
+    }
+
+    /// `block` ends here: the `finally` bodies typed in it run, the last
+    /// one written first.
+    fn block_leave(self, block: *Stmt) {
+        while self._finallys.size() > 0 {
+            var k = self._finallys.size() - 1
+            if self._finallys[k].block != block {
+                break
+            }
+
+            var rec = self._finallys.remove(k)
+            self.env = self._ran(&self.env, &rec)
+        }
+    }
+
+    /// `env` after the `finally` body of `rec` ran from it: a place the
+    /// body may change is Maybe (_after_any), unless the body itself left
+    /// it proven. The body was typed from a state no stronger than `env`,
+    /// so what it proved holds here too.
+    priv fn _ran(self, env: *NullEnv, rec: *NullFinally) -> NullEnv {
+        var out = self._after_any(
+            env,
+            rec->body,
+            &null,
+            0,
+            NullWhy::Ran,
+            SourceRange(),
+        )
+
+        if out.dead {
+            return out
+        }
+
+        for var i: usize = 0; i < rec->ran.size(); ++i {
+            if rec->ran[i].state == Nullness::Maybe {
                 continue
             }
 
-            idx.push(i)
-            scan.cands.push(out.facts[i].place.copy())
-        }
-
-        var all = scan.run_unordered(body, value)
-        for var j: usize = 0; j < idx.size(); ++j {
-            var *f = &out.facts[idx[j]]
-            var fl = all.flags[j]
-            var ok = (fl & NULL_SCAN_LOST) == 0
-            if f->state == Nullness::Null {
-                ok = fl == NULL_SCAN_KEPT
-            }
-
-            if ok {
-                continue
-            }
-
-            f->state = Nullness::Maybe
-            f->why   = NullWhy::Caught
-            f->at    = if ((fl & NULL_SCAN_LOST) != 0) => (all.at[j]) else => f->at
-        }
-
-        var keep: [NullFact]
-        for var i: usize = 0; i < out.facts.size(); ++i {
-            if !out.facts[i].global {
-                keep.push(out.facts[i].copy())
-            }
-        }
-
-        out.facts = keep
-        for var i: usize = 0; i < self._escapes.size(); ++i {
-            null_env_weaken_under(
-                &out,
-                unsafe &self._escapes[i].place,
-                false,
-                NullWhy::Escaped,
-                self._escapes[i].at,
-            )
+            null_env_kill_under(&out, &rec->ran[i].place)
+            out.facts.push(rec->ran[i].copy())
         }
 
         return out
+    }
+
+    /// The state a `break` to the loop `k` (an index into _loops) brings
+    /// there: the `finally` bodies of every block it leaves ran on the way.
+    priv fn _exit_env(self, k: usize) -> NullEnv {
+        var out = self.env.copy()
+        var i   = self._finallys.size()
+        while i > 0 {
+            i = i - 1
+            var *rec = &self._finallys[i]
+            if rec->frame != self._frames.size() || rec->loops <= k {
+                break
+            }
+
+            out = self._ran(&out, rec)
+        }
+
+        return out
+    }
+
+    /// Where a `finally` body of a block still open sets `place` to a
+    /// value, which a read after that `finally` would have needed: the
+    /// body runs only when its block is left. Invalid when none does.
+    priv fn _finally_write(self, place: unsafe *[*Decl]) -> SourceRange {
+        var i = self._finallys.size()
+        while i > 0 {
+            i = i - 1
+            var *rec = &self._finallys[i]
+            if rec->frame != self._frames.size() {
+                break
+            }
+
+            for var k: usize = 0; k < rec->ran.size(); ++k {
+                var *f = &rec->ran[k]
+                if f->state == Nullness::NonNull && null_place_eq(unsafe &f->place, place) {
+                    return f->at
+                }
+            }
+        }
+
+        return SourceRange()
     }
 
     /// The declared type of `place`'s last decl, or null.
@@ -3789,10 +4068,28 @@ pub class NullnessFlow {
         var wn = self._why_note(f, nm)
         if wn.msg.size() > 0 {
             if wn.at.is_valid() {
-                b.note(wn.at, wn.msg)
+                b.note(wn.at, wn.msg)->child_first(wn.range)
             } else {
                 b.note(wn.msg)
             }
+        }
+
+        // the change came after the `finally`: say where its body runs.
+        if f.why == NullWhy::Finally && f.runs.is_valid() {
+            b.note(
+                f.runs.start,
+                "the 'finally' body runs here, when its block is left",
+            )->child_first(f.runs)
+        }
+
+        // a `finally` body before this read sets it, but runs only later.
+        var pl = f.place.copy()
+        var fw = self._finally_write(unsafe &pl)
+        if fw.is_valid() {
+            b.note(
+                fw.start,
+                f"this sets '{nm}' in a 'finally' body, which runs only when its block is left; it does not reach this read",
+            )->child_first(fw)
         }
 
         if trap != &null {
@@ -3834,6 +4131,14 @@ pub class NullnessFlow {
                 return n
             } case NullWhy::Caught {
                 n.msg = f"'{nm}' may be changed in the 'try' here, before what it catches was thrown"
+                return n
+            } case NullWhy::Finally {
+                n.msg = f"'{nm}' may be changed here, after the 'finally' and before its body runs"
+                n.range = f.at
+                return n
+            } case NullWhy::Ran {
+                n.msg = f"'{nm}' may be changed here, by a 'finally' body that ran when its block was left"
+                n.range = f.at
                 return n
             } case NullWhy::Through {
                 n.msg = f"'{nm}' may be changed here, through a pointer to it"

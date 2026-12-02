@@ -92,7 +92,10 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Sink::HashSink::HashSink
 import Codegen::Sink::TokenSink::TokenSink
-import Codegen::Sink::TokenStreamPrinter::TokenStreamPrinter
+import Codegen::Sink::TokenStreamPrinter::{
+    PrintedStreams,
+    TokenStreamPrinter,
+}
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
@@ -153,7 +156,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _kfid:      FileID
     priv var _arena:     *ArenaAllocator
     priv var _ksize:     u32                      = 0
-    priv var _print:     u8                       = 0 ///< bit 0: print-cg, bit 1: print-ir
+    priv var _print:     u8                       = 0 ///< bit 0: print-ir, bit 1: print-cg
     priv var _path:      string ///< for the printer header
     priv var _sets:      [unsafe *HeaderSet] ///< header sets this TU's graph requested, the implicit PCH's first
     priv var _merged:    *CodegenPCH?             = null ///< all of _sets in one PCH; null or !ok -> per-set path
@@ -174,6 +177,10 @@ pub class CodegenBackend derives TokenFiller {
     /// again without the interface PCH), and the disagreements it found.
     priv var _agree_said:  bool           = false
     priv var _agree_found: [AgreeFinding]
+    /// Where what this TU prints goes, and as which TU of the fan-out
+    /// (PrintedStreams). Nothing prints without one.
+    priv var _streams: *PrintedStreams? = null
+    priv var _slot:    usize            = 0
 
     fn CodegenBackend(self,
                       be:        *ClangBackend,
@@ -195,6 +202,11 @@ pub class CodegenBackend derives TokenFiller {
     fn set_print_cg(self, on: u8, path: string) {
         self._print = on
         self._path  = path.copy()
+    }
+
+    fn set_printed_streams(self, streams: *PrintedStreams?, slot: usize) {
+        self._streams = streams
+        self._slot    = slot
     }
 
     /// Header sets whose PCHs this TU's emission loads. Without a merged
@@ -385,15 +397,18 @@ pub class CodegenBackend derives TokenFiller {
             )
         }
 
-        if self._print != 0 {
+        if self._print != 0 && self._streams != &null {
             // Each bit of _print selects one dump: bit 0 print-ir, bit 1 print-cg.
+            var text = ""
             if (self._print & 1) != 0 {
-                TokenStreamPrinter::print(sink, self._path)
+                TokenStreamPrinter::print(sink, self._path, &text)
             }
 
             if (self._print & 2) != 0 {
-                TokenStreamPrinter::print_tokens(sink, self._path)
+                TokenStreamPrinter::print_tokens(sink, self._path, &text)
             }
+
+            self._streams->add(self._slot, text)
         }
 
         return true
@@ -734,7 +749,8 @@ pub class CodegenRun {
 /// what came back. run() is the whole per-TU compile and runs on any
 /// thread; the driver reads `ok`, `written` and drains `sink` after the
 /// join, in TU order, so output and diagnostics do not depend on which
-/// worker finished first.
+/// worker finished first. What --print-cg / --print-ir print goes through
+/// `streams`, which keeps it in TU order as well.
 pub class CodegenJob {
     pub var fid:   FileID
     pub var ctx:   *ASTContext
@@ -785,6 +801,10 @@ pub class CodegenJob {
     /// the object is reused (ObjectCache::fetch). The driver stores them
     /// with the object, and the run that reuses it reports them again.
     pub var agree_found: [AgreeFinding]
+    /// The fan-out's printed text and this TU's place in it
+    /// (CodegenBackend::set_printed_streams). Null when nothing prints.
+    pub var streams: *PrintedStreams? = null
+    pub var slot:    usize            = 0
 
     pub fn run(self, r: *CodegenRun) {
         // The Kairo side of the TU's setup; CodegenBackend::run bills clang's.
@@ -831,6 +851,7 @@ pub class CodegenJob {
         )
 
         cg.set_print_cg(self.print, self.path.copy())
+        cg.set_printed_streams(self.streams, self.slot)
         cg.set_record(self.record)
         cg.set_header_sets(self.sets.copy())
         cg.set_codegen_pch(r->merged)
@@ -868,6 +889,11 @@ pub class CodegenJob {
 
         if locmap != &null {
             @destroy unsafe (locmap as *ClangLocMap)
+        }
+
+        // TUs after this one dont wait on it anymore
+        if self.streams != &null {
+            self.streams->done(self.slot)
         }
     }
 

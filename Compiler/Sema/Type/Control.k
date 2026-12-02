@@ -2273,8 +2273,9 @@ pub class <T: type> ControlTyping {
         // typed as the statement it is, and the arm is `!`, so it fits beside
         // arms of any type and the flow after it is dead.
         if n->is_jump {
-            for var i: usize = 0; i < count; ++i {
-                self.dyn()->dispatch_stmt(body->body[i])
+            if count > 0 {
+                self.dyn()->type_block_stmts(body, count)
+                self.dyn()->flow.block_leave(body)
             }
 
             n->value_category = Expr::ValueCategory::RValue
@@ -2294,12 +2295,11 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        for var i: usize = 0; i + 1 < count; ++i {
-            self.dyn()->dispatch_stmt(body->body[i])
-        }
-
+        self.dyn()->type_block_stmts(body, count - 1)
         var *value        = cast<ExpressionStmt>(last_stmt)->expr
         var t:     *Type? = self.dyn()->type_of(value, expected)
+        // the block ends after its value: a `finally` in it runs there.
+        self.dyn()->flow.block_leave(body)
         if self.dyn()->propagate(n, value) {
             return &null
         }
