@@ -41,9 +41,10 @@
 ///     a `T`, or a member result through a `: type` parameter) is bound by
 ///     forwarding reference and put by `::__kairo_fmt_put(buf, arg, name,
 ///     len, 0)` (CallExpr::fmt_dyn), the preamble template that picks the
-///     put at each instance. When the rule binds it and it reads state, it
-///     is bound to `::__kairo_fmt_put(e)` instead (_deferred_hold), which
-///     holds per instance what the concrete hole would have bound.
+///     put at each instance. Every one is first held, in source order, by
+///     `::__kairo_fmt_put(e, tag)` (_deferred_hold), which binds per
+///     instance what the concrete hole would have: a copy, a borrowed
+///     string, a `repr()` or `op as` string called at its turn, a record.
 ///
 ///   \par Postcondition
 ///     No StringLiteralExpr with is_format() reaches StringLowering or
@@ -98,6 +99,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     FormatHole,
     NamedIdentExpr,
+    NullLiteralExpr,
     StringLiteralExpr,
 }
 import AST::Node::Statements::{
@@ -240,17 +242,24 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             var        arg: *Expr? = null
 
             if h->deferred {
-                // A generic body's value: bound by forwarding reference, in
-                // source order like every other impure hole. Its type is
-                // the instance's, so it is never named. One that reads state
-                // a later hole's effect could change is held first, as its
-                // instance's concrete hole would be (_deferred_hold).
-                var *init = e
-                if i < early.size() && early[i] != 0 && e->is_lvalue() && self.plan.reads_state(e) {
-                    init = self._deferred_hold(e)
+                // A generic body's value: held at its turn, in source order,
+                // as its instance's concrete hole binds it (_deferred_hold);
+                // a converted concrete hole calls its `repr()` here too, early
+                // or not. Its type is the instance's, so it is never named.
+                // The hold reads an lvalue: a prvalue is bound by `auto&&`
+                // first, or a record held by reference would outlive it.
+                var *place = e
+                if !e->is_lvalue() {
+                    place = self._bound(at, &null, e, true, &stmts)
                 }
 
-                arg = self._bound(at, &null, init, true, &stmts)
+                arg = self._bound(
+                    at,
+                    &null,
+                    self._deferred_hold(place, unwrap!(str_t)),
+                    true,
+                    &stmts,
+                )
             } else if h->conv != &null {
                 // `(e).repr()` / `(e).op as()`: a string, bound.
                 var *recv = ParenExpr::create(self.ctx, at, e)
@@ -504,17 +513,24 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
     }
 
-    /// `::__kairo_fmt_put(e)`, lvalue `e` of a deferred hole held for a
-    /// put that runs after a later hole's effect: per instance a copy of a
-    /// builtin, pointer or enum, a record's `repr()` called here, and any
-    /// other record (a string included) the object itself, read where it is
-    /// as a non-copyable operand is. The one-argument overload of
-    /// LowerTargets::fmt_dyn; `e` must be an lvalue, or a record's result
+    /// `::__kairo_fmt_put(e, static_cast<S*>(nullptr))`, lvalue `e` of a
+    /// deferred hole held at its turn: per instance a copy of a builtin,
+    /// pointer or enum, a string borrowed, a record's `repr()` or `op as`
+    /// string called here, and any other record the object itself, read
+    /// where it is as a non-copyable operand is. The two-argument overload
+    /// of LowerTargets::fmt_dyn; the null `*str_t` only names the string
+    /// type for the `op as` row. `e` must be an lvalue, or a record's result
     /// would be a reference to a temporary that ends at the `;`.
-    priv fn _deferred_hold(self, e: *Expr) -> *Expr {
-        var at    = e->range
+    priv fn _deferred_hold(self, e: *Expr, str_t: *Type) -> *Expr {
+        var at      = e->range
+        var *str_p? = self.sc->types->pointer(str_t)
+        var *tag    = NullLiteralExpr::create(self.ctx, at, true)
+        tag->type_          = str_p
+        tag->value_category = Expr::ValueCategory::RValue
+
         var cargs = self.list_builder<*Expr>()
         cargs.push(e)
+        cargs.push(self.synth.cast_to(at, tag, str_p, CastMode::Unsafe))
         return self._fmt_dyn_call(at, &cargs, e->type_)
     }
 

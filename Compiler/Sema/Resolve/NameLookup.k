@@ -38,6 +38,7 @@ import AST::DeclFacts
 import AST::Node::Base::Decl
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
@@ -48,6 +49,10 @@ import AST::Node::Declarations::{
     ModuleDecl,
     StructDecl,
     UnionDecl,
+}
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
 }
 import AST::OperatorFacts::op_decl_name
 import Lexer::Immediate::ImmediateTable
@@ -572,6 +577,66 @@ pub class NameLookup {
                 break
             }
         }
+    }
+
+    /// `fn <T> Box<T>::get` (or `fn Box<T>::get`): a segment of the
+    /// out-of-line qualifier carries generic args, so the signature and
+    /// body see the type parameters of the scopes it names (N and T push
+    /// them as for a member written in the class) and N(a) checks the args
+    /// spell them. A plain `fn Box::get` does not.
+    pub static fn names_owner_params(f: *FunctionDecl?) -> bool {
+        if f == &null {
+            return false
+        }
+
+        var *ce? = dyn_cast_if_present<ChainExpr>(f->qualifier)
+        if ce == &null {
+            return false
+        }
+
+        var *head? = dyn_cast_if_present<NamedIdentExpr>(ce->base)
+        if head != &null && head->generic_args.size() > 0 {
+            return true
+        }
+
+        for var i: usize = 0; i < ce->steps.size(); ++i {
+            var unsafe *st = ce->steps.get(i)
+            if st->generic_args.size() > 0 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The declarations owning the scopes from `home` out to the file or
+    /// module, innermost first: every type, and every function a local
+    /// scope sits in (Block and Lambda scopes are passed, not stopped at).
+    /// These are the generic frames a declaration homed at `home` sees.
+    /// True when `home` is inside a function.
+    pub static fn scope_owners(home: *DeclContext?, out: *[*Decl]) -> bool {
+        var local = false
+        var *c?   = home
+        while c != &null {
+            if c->is_translation_unit() || c->dc_kind == DeclContextKind::Module {
+                break
+            }
+
+            var *o? = c->owner_decl()
+            if c->is_type_scope() || c->is_function() {
+                if o != &null {
+                    out->push(unwrap!(o))
+                }
+            }
+
+            if !c->is_type_scope() { // Function, Lambda, Block.
+                local = true
+            }
+
+            c = c->dc_parent
+        }
+
+        return local
     }
 
     /// The decl that REPRESENTS the entity `d` belongs to: the chain's

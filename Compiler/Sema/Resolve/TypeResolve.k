@@ -5368,8 +5368,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         // An out-of-line method's Self is the class it was written FOR.
         var pushed_self = false
+        // `fn <T> Box<T>::get`: its `T` is Box's (N(a) checked the args
+        // spell Box's params), so Box's frame goes under the method's own,
+        // as for a method written in the class.
+        var owner_frames: usize = 0
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
             var *home? = n->semantic_dc
+            if NameLookup::names_owner_params(n) {
+                var owners: [*Decl]
+                NameLookup::scope_owners(home, &owners)
+                owner_frames = self._push_owner_frames(&owners, false)
+            }
+
             if unwrap!(home)->is_type_scope() && unwrap!(home)->owner_decl() != &null {
                 var *hs? = self._self_of_scope(
                     NameLookup::representative(unwrap!(home)->owner_decl()),
@@ -5417,6 +5427,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._refine_spec_kind(n, n->generic_params, n->spec_args)
 
         self._pop_frame()
+        for var i: usize = 0; i < owner_frames; ++i {
+            self._pop_frame()
+        }
+
         if pushed_self {
             self._selfs.pop()
         }
@@ -5984,46 +5998,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self.frames.clear()
         self._selfs.clear()
 
-        // Innermost first; pushed reversed below.
+        // Innermost first; pushed reversed by _push_owner_frames.
         var owners: [*Decl]
-        var local           = false
-        var *c?             = home
-        while c != &null {
-            if c->is_translation_unit() || c->dc_kind == DeclContextKind::Module {
-                break
-            }
-
-            var *o? = c->owner_decl()
-            if c->is_type_scope() || c->is_function() {
-                if o != &null {
-                    owners.push(o)
-                }
-            }
-
-            if !c->is_type_scope() { // Function, Lambda, Block.
-                local = true
-            }
-
-            c = c->dc_parent
-        }
-
-        if !local {
+        if !NameLookup::scope_owners(home, &owners) {
             self.ltypes.clear()
         }
 
-        // The same values the walk's traverse_* push, from the same helpers.
-        var n = owners.size()
-        for var i: usize = 0; i < n; ++i {
-            var *o    = owners[n - 1 - i]
-            var *rep? = NameLookup::representative(o)
-            self._push_frame(rep, decl_generic_params(o))
-            if !isa<Declarations::FunctionDecl>(o) {
-                var *st? = self._self_of_scope(rep)
-                if st != &null {
-                    self._selfs.push(st)
-                }
-            }
-        }
+        self._push_owner_frames(&owners, true)
 
         var own = decl_generic_params(d)
         if own.size() > 0 {
@@ -6031,6 +6012,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         return saved
+    }
+
+    /// Push the generic frame of each of `owners` (innermost first, as
+    /// NameLookup::scope_owners lists them), outermost first: the same
+    /// values the walk's traverse_* push, from the same helpers. With
+    /// `selfs`, each type's Self too. Returns the frames pushed.
+    priv fn _push_owner_frames(self, owners: *[*Decl], selfs: bool) -> usize {
+        var n = owners->size()
+        for var i: usize = 0; i < n; ++i {
+            var *o    = (*owners)[n - 1 - i]
+            var *rep? = NameLookup::representative(o)
+            self._push_frame(rep, decl_generic_params(o))
+            if selfs && !isa<Declarations::FunctionDecl>(o) {
+                var *st? = self._self_of_scope(rep)
+                if st != &null {
+                    self._selfs.push(st)
+                }
+            }
+        }
+
+        return n
     }
 
     priv fn _leave_decl_scope(self, saved: *SavedDeclScope) {

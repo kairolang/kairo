@@ -2522,7 +2522,27 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         self.p.paint(Color::Keyword, "fn")
-        self._generic_params(fd->generic_params)
+        if fd->owner_params.is_empty() {
+            self._generic_params(fd->generic_params)
+        } else {
+            // `fn <T, U> Box<T>::conv`: Box's params, written again, lead
+            // the method's own in the one list the source has
+            var no = fd->owner_params.size()
+            var n  = no + fd->generic_params.size()
+            self.p.paint(Color::Punct, "<")
+            for var i: usize = 0; i < n; ++i {
+                if i > 0 {
+                    self.p.paint(Color::Punct, ", ")
+                }
+
+                self._d_generic_param(
+                    if (i < no) => (fd->owner_params[i]) else => fd->generic_params[i - no],
+                )
+            }
+
+            self.p.paint(Color::Punct, ">")
+        }
+
         self.p.put(" ")
         self._spec_intro(fd->spec_kind) // `<>` marker (#68)
 

@@ -1205,6 +1205,17 @@ pub class ChainType derives Type {
             && self.segments[0].generic_args.is_empty()
     }
 
+    /// The name when this is a bare `T`: is_simple, and no `const` or other
+    /// flag on it (`const P` is a pattern over `P`, not `P`). Null for
+    /// anything structured.
+    pub fn bare_name(self) -> *NamedIdentExpr? {
+        if !self.is_simple() || !self.flags.empty() {
+            return &null
+        }
+
+        return self.segments[0].name
+    }
+
     /// returns true if this is a single name with generic args
     /// (e.g., `Vec<i32>`). replaces GenericInstanceType check.
     fn is_generic_instance(self) -> bool {

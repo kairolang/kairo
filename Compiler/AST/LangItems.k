@@ -3044,9 +3044,10 @@ pub class LowerTargets {
     /// a string, a pointer's address, a plain enum's discriminant, then a
     /// record's `repr()`, its `op as` string, its address. An instance
     /// whose value is none of these fails there (static_assert). Its
-    /// one-argument overload, `decltype(auto) __kairo_fmt_put(T&&)`, holds
-    /// such a value ahead of a later hole's effect: a copy of a non-record,
-    /// a record's `repr()`, else the record itself by reference.
+    /// two-argument overload, `decltype(auto) __kairo_fmt_put(T&&, S*)`,
+    /// holds such a value at its hole's turn: a copy of a non-record, a
+    /// string by reference, a record's `repr()` or `op as` string (`S` names
+    /// the string type), else the record itself by reference.
     pub static fn fmt_dyn() -> string {
         return "__kairo_fmt_put"
     }

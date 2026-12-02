@@ -3915,12 +3915,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        // A member of an extension is left to the walk. A generic function,
-        // or a member of a generic record, reads only its own decl's
-        // parameters and clauses (push_fn_frame), so it types here as there.
+        // A generic function, a member of a generic record and a member of
+        // an extension (generic or not) read only their own decl's
+        // parameters and clauses, the extension's through lexical_dc
+        // (push_fn_frame), so each types here as it would in the walk.
         if self.dyn()->tu.is_foreign(unwrap!(f))
-            || decl_is_instance(f)
-            || decl_extension_of(f) != &null {
+            || decl_is_instance(f) {
             return
         }
 

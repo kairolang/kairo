@@ -183,6 +183,7 @@ import Sema::Resolve::NameLookup::{
     NameLookup,
     SemaLookupResult,
 }
+import Sema::Resolve::ResolutionState::ResolveState
 import Sema::Resolve::ResolutionTrace::{
     TraceMemberKind,
     TraceScopeKind,
@@ -1770,8 +1771,218 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
     }
 
+    /// `fn <T> Box<T>::get` (language/classes-out-of-line, Generic
+    /// classes): a qualifier segment's args repeat its type's own
+    /// parameters, all of them, in order, by name, and each is declared
+    /// again after `fn`. Once one segment has args, every generic segment
+    /// needs them, since N and T then give the def every enclosing type's
+    /// parameters. False when the def cannot attach; a parameter that is
+    /// only missing after `fn` is reported and attaches, because those
+    /// frames already give it its one meaning.
+    priv fn _check_owner_args(self, fd: *Declarations::FunctionDecl) -> bool {
+        // names_owner_params: the qualifier is a ChainExpr carrying args
+        if !NameLookup::names_owner_params(fd) {
+            return true
+        }
+
+        var qual = cast<ChainExpr>(unwrap!(fd->qualifier))
+        var head = cast<NamedIdentExpr>(unwrap!(qual->base))                    // the parser's head
+        var ok   = self._check_segment_args(fd, head, head->generic_args, true)
+        for var i: usize = 0; i < qual->steps.size(); ++i {
+            var unsafe *st = qual->steps.get(i)
+            if st->name != &null
+                && !self._check_segment_args(fd, unwrap!(st->name), st->generic_args, false) {
+                ok = false
+            }
+        }
+
+        return ok
+    }
+
+    /// A def _check_owner_args refused never attaches, so no frame gives
+    /// its qualifier's args (`U` in `Box<U>`) a meaning: they are marked
+    /// diagnosed, or T reports each one again as an unknown type.
+    priv fn _settle_owner_args(self, fd: *Declarations::FunctionDecl) {
+        var qual = cast<ChainExpr>(unwrap!(fd->qualifier))
+        var head = cast<NamedIdentExpr>(unwrap!(qual->base))
+        self._settle_args(head->generic_args)
+        for var i: usize = 0; i < qual->steps.size(); ++i {
+            var unsafe *st = qual->steps.get(i)
+            self._settle_args(st->generic_args)
+        }
+    }
+
+    priv fn _settle_args(self, args: FrozenList<ChainType::GenericArg>) {
+        for var i: usize = 0; i < args.size(); ++i {
+            var unsafe *a = args.get(i)
+            a->ty->poison()
+            self.sc->rstate.set_type_state(a->ty, ResolveState::Errored)
+        }
+    }
+
+    /// _check_owner_args for one segment `seg` (bound by _resolve_qualifier)
+    /// and the args written on it. `is_head`: the first segment, where a
+    /// missing `<T> ` after `fn` gets its insertion.
+    priv fn _check_segment_args(self,
+                                fd:      *Declarations::FunctionDecl,
+                                seg:     *NamedIdentExpr,
+                                args:    FrozenList<ChainType::GenericArg>,
+                                is_head: bool) -> bool {
+        var decl: *Decl? = seg->resolved_decl
+        if decl == &null {
+            return true
+        }
+
+        var gps = decl_generic_params(decl)
+        var nm  = self.sc->ctx->get_spelling(seg->name)
+        // the params are spelled through their own file's table: Box may
+        // be another TU's (NameLookup::member_key does the same)
+        var oc = NameLookup::ctx_of(decl)
+        if oc == &null {
+            oc = self.sc->ctx
+        }
+
+        var list = ""
+        for var i: usize = 0; i < gps.size(); ++i {
+            if gps[i] != &null {
+                if i > 0 {
+                    list.push_str(", ")
+                }
+
+                list.push_str(unwrap!(oc)->get_spelling(gps[i]->name))
+            }
+        }
+
+        if args.size() == 0 {
+            if gps.size() == 0 {
+                return true
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                seg->range.start,
+                f"'{nm}' is generic: its out-of-line qualifier names its parameters too, as '{nm}<{list}>'",
+            )
+
+            b.first(seg->range)
+            b.insert(seg->range.end, f"<{list}>", f"add '<{list}>'")
+            b.emit()
+            return false
+        }
+
+        var at = unwrap!(decl)->range
+        if gps.size() == 0 {
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                seg->range.start,
+                f"'{nm}' is not generic and takes no '<...>' in an out-of-line definition",
+            )
+
+            b.first(seg->range)
+            b.note(DiagCode(DiagID::R001N), at.start, named_declared_here(nm))->child_first(
+                at,
+            )
+
+            b.emit()
+            return false
+        }
+
+        if args.size() != gps.size() {
+            var want = gps.size()
+            var got  = args.size()
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                seg->range.start,
+                f"'{nm}' has {want} type parameter(s), but this out-of-line definition names {got}",
+            )
+
+            b.first(seg->range)
+            b.note(DiagCode(DiagID::R001N), at.start, named_declared_here(nm))->child_first(
+                at,
+            )
+
+            b.emit()
+            return false
+        }
+
+        var missing = ""
+        for var i: usize = 0; i < gps.size(); ++i {
+            var gp: *Declarations::GenericParamDecl? = gps[i]
+            if gp == &null {
+                continue
+            }
+
+            var        pr = unwrap!(gp)->range
+            var        pn = unwrap!(oc)->get_spelling(unwrap!(gp)->name)
+            var unsafe *a = args.get(i)
+            var        an = ""
+            if isa<ChainType>(a->ty) {
+                var bn: *NamedIdentExpr? = cast<ChainType>(a->ty)->bare_name()
+                if bn != &null {
+                    an = self.sc->ctx->get_spelling(unwrap!(bn)->name)
+                }
+            }
+
+            if an != pn {
+                var b = self.sc->diag->report(
+                    DiagID::R001E,
+                    a->ty->range.start,
+                    f"an out-of-line definition names the parameters of '{nm}' as '{nm}' declares them: expected '{pn}'",
+                )
+
+                b.first(a->ty->range)
+                b.note(
+                    DiagCode(DiagID::R001N),
+                    pr.start,
+                    named_declared_here(pn),
+                )->child_first(pr)
+                b.fix(a->ty->range, pn.copy(), f"write '{pn}'")
+                b.emit()
+                return false
+            }
+
+            var declared = false
+            for var j: usize = 0; j < fd->owner_params.size(); ++j {
+                var rp: *Declarations::GenericParamDecl? = fd->owner_params[j]
+                if rp != &null && self.sc->ctx->get_spelling(unwrap!(rp)->name) == pn {
+                    declared = true
+                }
+            }
+
+            if !declared {
+                if missing != "" {
+                    missing.push_str(", ")
+                }
+
+                missing.push_str(pn)
+            }
+        }
+
+        if missing != "" {
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                seg->range.start,
+                f"the type parameters of '{nm}' are declared again after 'fn' in an out-of-line definition: 'fn <{missing}> {nm}<{list}>::...'",
+            )
+
+            b.first(seg->range)
+            if is_head && fd->generic_params.size() == 0 && fd->owner_params.size() == 0 {
+                b.insert(
+                    seg->range.start,
+                    f"<{missing}> ",
+                    f"declare '<{missing}>' after 'fn'",
+                )
+            }
+
+            b.emit()
+        }
+
+        return true
+    }
+
     /// Walk `Class::` / `Outer::Inner::` and return the context the
-    /// definition belongs to, or null (diagnosed) if any segment misses.
+    /// definition belongs to, or null (diagnosed) if any segment misses or
+    /// its generic args are not the type's own (_check_owner_args).
     /// Uses the shared primitives only: unqualified for the head, then
     /// qualified_step per segment.
     priv fn _resolve_qualifier(self, f: *Declarations::FunctionDecl) -> *DeclContext? {
@@ -1853,6 +2064,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 cur = NameLookup::representative(sr.first())
                 unwrap!(st->name)->resolved_decl = cur
             }
+        }
+
+        if !self._check_owner_args(f) {
+            self._settle_owner_args(f)
+            return &null
         }
 
         return NameLookup::context_of(cur)
@@ -2077,8 +2293,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // `home` is that owning scope, kept for the trace: cur_dc becomes the
         // function itself below, so reading it back would label every frame
         // with the function's own name (`bump::bump`).
-        var *home?      = saved_dc
-        var *saved_ool? = self._ool_lexical
+        var *home?              = saved_dc
+        var *saved_ool?         = self._ool_lexical
+        var owner_frames: usize = 0
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
             self.cur_dc = n->semantic_dc
             home        = self.cur_dc
@@ -2088,6 +2305,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             var *lex? = n->lexical_dc
             if lex != &null && NameLookup::tu_of(self.cur_dc) != NameLookup::tu_of(lex) {
                 self._ool_lexical = lex
+            }
+
+            // `fn <T> Box<T>::get`: `T` is Box's (_check_owner_args), seen
+            // as from a method written in Box.
+            if NameLookup::names_owner_params(n) {
+                owner_frames = self._open_owner_generics(home, n->range)
             }
         } else {
             self.cur_dc = n
@@ -2136,6 +2359,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         self.sc->trace.close_scope()
         self.locals.pop()
+        for var i: usize = 0; i < owner_frames; ++i {
+            self._close_type_generics(true)
+        }
+
         self.cur_dc       = saved_dc
         self._ool_lexical = saved_ool
         self._join_block  = saved_join
@@ -2270,6 +2497,24 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return true
+    }
+
+    /// Declare the type parameters of every scope from `home` out, outermost
+    /// first, as _enter_type_body does for a member written inside them.
+    /// Returns the frames opened; each is closed by _close_type_generics.
+    priv fn _open_owner_generics(self, home: *DeclContext?, at: SourceRange) -> usize {
+        var owners: [*Decl]
+        NameLookup::scope_owners(home, &owners)
+        var opened: usize = 0
+        var n             = owners.size()
+        for var i: usize = 0; i < n; ++i {
+            var *o = owners[n - 1 - i]
+            if self._open_type_generics(o, decl_generic_params(o), at, home) {
+                opened += 1
+            }
+        }
+
+        return opened
     }
 
     priv fn _close_type_generics(self, pushed: bool) {

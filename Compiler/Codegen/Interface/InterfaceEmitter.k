@@ -289,8 +289,8 @@ pub class InterfaceEmitter {
     /// even in a discarded `if constexpr`, and byte and the soft floats are
     /// Kairo records a TU may not declare. Those values fall through to the
     /// enum / class rows or the assert. FIXME(FMT-DYN-WIDE): rows for them
-    /// gated on the target. Its one-argument overload holds a value ahead
-    /// of a later hole's effect (FStringLowering::_deferred_hold).
+    /// gated on the target. Its two-argument overload holds a value at its
+    /// hole's turn (FStringLowering::_deferred_hold).
     priv fn _fmt_dyn_helper(self) -> string {
         var kinds = llvm::SmallVector<BuiltinKind, 16>()
         kinds.push_back(BuiltinKind::Bool)
@@ -327,13 +327,18 @@ pub class InterfaceEmitter {
         out += " else if constexpr (__is_class(U)) b.put_ptr(reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
 
-        // The hold (FStringLowering::_deferred_hold), always on an lvalue: a
-        // record's own branch returns `T&&`, a reference to that object, so
-        // an address print still shows it and a string is borrowed, not
-        // copied. A non-record is copied; a `repr()` runs here, in order.
-        out += " template <class T> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v) { using U = __remove_cvref(T);"
+        // The hold (FStringLowering::_deferred_hold), always on an lvalue,
+        // rows in the put's order so it reads what the put would: a
+        // non-record copied, a string borrowed (the reference, never a
+        // copy), a `repr()` or an `op as` string run here, in order, any
+        // other record returned as `T&&` so an address print still shows
+        // that object. The tag only carries the string type, which the
+        // preamble cannot name and the put reads off its buffer.
+        out += " template <class T, class S> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v, S*) { using U = __remove_cvref(T);"
         out += " if constexpr (!__is_class(U) && !__is_union(U) && !__is_array(U)) return U(v);"
+        out += " else if constexpr (__is_same(U, S)) return static_cast<T&&>(v);"
         out += " else if constexpr (requires { v.repr(); }) return v.repr();"
+        out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) return static_cast<S>(v);"
         out += " else return static_cast<T&&>(v); }"
         return out
     }

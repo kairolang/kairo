@@ -1253,18 +1253,10 @@ pub class <T: type> DeclParse {
             return false
         }
 
-        if !isa<ChainType>(ty) {
-            return false
-        }
-
-        // `const P` is a pattern over `P`, not `P` itself: a qualified name
-        // must classify as structured, or `<P> V<const P>` reads as the
-        // primary form and collides with the primary.
-        if !ty->flags.empty() {
-            return false
-        }
-
-        return cast<ChainType>(ty)->is_simple() // single unqualified name, no args
+        // `const P` must classify as structured (ChainType::bare_name), or
+        // `<P> V<const P>` reads as the primary form and collides with the
+        // primary.
+        return isa<ChainType>(ty) && cast<ChainType>(ty)->bare_name() != &null
     }
 
     /// parses an optional generic parameter list into `out`.
@@ -2038,9 +2030,20 @@ pub class <T: type> DeclParse {
                 name_tok.kind = TokenKind::LitIdentifier
             }
 
+            // a generic class's `Box<T>::method`: the args belong to the
+            // qualifier only when `::` follows them, else `<` stays the
+            // specialization pattern read below (`fn <> f<i32>(`)
+            var head_args: llvm::SmallVector<ChainType::GenericArg, 4>
+            if self.dyn()->check(TokenKind::OpLess) {
+                self.dyn()->try_generic_args(&head_args, true)
+            }
+
             // out-of-line `Class::method` / `Class::Inner::method`
             if self.dyn()->check(TokenKind::OpColonColon) {
-                fd->qualifier = self._parse_qualified_fn_name(name_tok)
+                var qual = self._parse_qualified_fn_name(name_tok, &head_args)
+                fd->qualifier = qual
+                self._split_owner_params(fd, cast<ChainExpr>(qual), &gparams)
+                has_generics = fd->generic_params.size() > 0
                 // the trailing segment becomes the function name.
                 if self.dyn()->check(TokenKind::KwOp) {
                     self.dyn()->advance()
@@ -2342,9 +2345,16 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// a ChainExpr representing the qualifier path.
-    priv fn _parse_qualified_fn_name(self, first: Token) -> *Expr {
+    priv fn _parse_qualified_fn_name(self,
+                                     first:     Token,
+                                     head_args: *llvm::SmallVector<ChainType::GenericArg, 4>) -> *Expr {
         var start = first.range
         var base  = NamedIdentExpr::create(self.dyn()->ctx, first.range, first)
+        base->generic_args.from_buf(
+            head_args->data(),
+            head_args->size(),
+            self.dyn()->ctx,
+        )
 
         var ce = ChainExpr::create(self.dyn()->ctx, start, base)
         var steps: llvm::SmallVector<ChainExpr::Step, 4>
@@ -2352,11 +2362,12 @@ pub class <T: type> DeclParse {
         // we are sitting on the first `::`
         while self.dyn()->check(TokenKind::OpColonColon) {
             self.dyn()->advance() // consume `::`
-            // if the next-next is NOT another `::` and this is the trailing
-            // segment, stop so the caller can read the method name. We detect
-            // the trailing segment by: identifier NOT followed by `::`.
-            if self.dyn()->check_is_ident() && !self.dyn()->check_peek(TokenKind::OpColonColon) {
-                // leave cursor on the trailing segment for the caller.
+            // the trailing segment is the method name: an identifier with
+            // neither `::` nor `<...>::` after it. Cursor stays on it for
+            // the caller.
+            if self.dyn()->check_is_ident()
+                && !self.dyn()->check_peek(TokenKind::OpColonColon)
+                && !self._generic_segment_ahead() {
                 break
             }
 
@@ -2376,13 +2387,115 @@ pub class <T: type> DeclParse {
             step.access_kind   = ChainExpr::AccessKind::ColonColon
             step.resolved_type = &null
             step.resolved_decl = &null
-            steps.push_back(step)
             self.dyn()->advance() // consume the segment identifier
+
+            // `Outer::Inner<U>::m`: _generic_segment_ahead already saw
+            // these args close with `::` after them
+            if self.dyn()->check(TokenKind::OpLess) {
+                var seg_args: llvm::SmallVector<ChainType::GenericArg, 4>
+                if self.dyn()->try_generic_args(&seg_args, true) {
+                    step.generic_args.from_buf(
+                        seg_args.data(),
+                        seg_args.size(),
+                        self.dyn()->ctx,
+                    )
+
+                    step.range = seg_tok.range | self.dyn()->prev().range
+                }
+            }
+
+            steps.push_back(step)
         }
 
         ce->steps.from_buf(steps.data(), steps.size(), self.dyn()->ctx)
         ce->range = start | self.dyn()->prev().range
         return ce
+    }
+
+    /// true when the identifier at the cursor is a qualifier segment
+    /// carrying generic args (`Inner<U>::`), not the method name
+    /// (`get<i32>(` is a specialization pattern). Never moves the cursor.
+    priv fn _generic_segment_ahead(self) -> bool {
+        if !self.dyn()->check_peek(TokenKind::OpLess) {
+            return false
+        }
+
+        type ASTTentativeGuard = T::TentativeGuard
+        var t = ASTTentativeGuard(self.dyn()) // never committed: always rolls back
+
+        self.dyn()->advance() // the identifier
+        var args: llvm::SmallVector<ChainType::GenericArg, 4>
+        return self.dyn()->try_generic_args(&args, true)
+    }
+
+    /// `fn <T> Box<T>::get`: a param that some qualifier arg names
+    /// re-declares the class's own, so it moves to `fd->owner_params`; the
+    /// rest stay on the method, renumbered. Names only: whether they are the
+    /// class's params in the class's order needs the class, which is N's
+    /// (_check_owner_args).
+    priv fn _split_owner_params(self,
+                                fd:      *Declarations::FunctionDecl,
+                                qual:    *ChainExpr,
+                                gparams: *llvm::SmallVector<*Declarations::GenericParamDecl, 2>) {
+        if gparams->empty() {
+            return
+        }
+
+        // the head is the NamedIdentExpr _parse_qualified_fn_name made
+        var head = cast<NamedIdentExpr>(unwrap!(qual->base))
+        var owner: llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        var own:   llvm::SmallVector<*Declarations::GenericParamDecl, 2>
+        for var i: usize = 0; i < ((gparams->size()) as usize); ++i {
+            var *gp = (*gparams)[i]
+            if gp == &null {
+                continue
+            }
+
+            var named = self._args_name_param(head->generic_args, gp)
+            for var j: usize = 0; !named && j < qual->steps.size(); ++j {
+                var unsafe *st = qual->steps.get(j)
+                named = self._args_name_param(st->generic_args, gp)
+            }
+
+            if named {
+                owner.push_back(gp)
+            } else {
+                gp->index = (own.size() as u32)
+                own.push_back(gp)
+            }
+        }
+
+        if owner.empty() {
+            return
+        }
+
+        fd->owner_params.from_buf(owner.data(), owner.size(), self.dyn()->ctx)
+        fd->generic_params.from_buf(own.data(), own.size(), self.dyn()->ctx)
+    }
+
+    /// true when one of `args` is the bare name of `gp` (`T` in `Box<T>`).
+    priv fn _args_name_param(self,
+                             args: FrozenList<ChainType::GenericArg>,
+                             gp:   *Declarations::GenericParamDecl) -> bool {
+        var want = self.dyn()->ctx->get_spelling(gp->name)
+        for var i: usize = 0; i < args.size(); ++i {
+            var unsafe *a = args.get(i)
+            if !isa<ChainType>(a->ty) {
+                continue
+            }
+
+            var bare: *NamedIdentExpr? = cast<ChainType>(a->ty)->bare_name()
+            if bare == &null {
+                continue
+            }
+
+            var tok = unwrap!(bare)->name
+            if self.dyn()->ctx->get_spelling(tok) == want {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// S071E: `const x: const T`, a `what` ("parameter",

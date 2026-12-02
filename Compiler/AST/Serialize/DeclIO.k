@@ -459,6 +459,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     ar->tok_list(&n->op_token)
     ar->en<Declarations::TransferKind>(&n->transfer)
     ar->expr<Expr>(&n->qualifier)
+    ar->decl_list<Declarations::GenericParamDecl>(&n->owner_params)
     ar->expr<Expr>(&n->where_clause)
     ar->num8(&n->class_alloc_op)
     ar->range(&n->old_dtor_at)

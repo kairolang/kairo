@@ -1352,6 +1352,7 @@ codegen/fp_semantics/user_flags.k	cg.options	cxx.headers,drv.cli
 codegen/functions/expr_body.k	class.out-of-line	cg.core,stmt.bindings
 codegen/functions/generic_decl_def_run.k	resolve.redecl	generics.instantiation,expr.overloads
 codegen/functions/generic_init.k	generics.instantiation	life.init,cg.core
+codegen/functions/generic_out_of_line.k	class.out-of-line	generics.instantiation,parse.decl,resolve.redecl
 codegen/functions/local_decls.k	class.out-of-line	closures,cg.core
 codegen/functions/local_decls_cross_module.k	class.out-of-line	mod.import-forms,cg.plan
 codegen/functions/local_decls_generic.k	class.out-of-line	generics.instantiation,cg.core
@@ -1995,6 +1996,8 @@ codegen/strings/c_str.k	lib.string	cxx.args
 codegen/strings/eval_literal_type.k	eval.constants	strings.literals
 codegen/strings/eval_owning.k	eval.constants	lib.string,life.special-members
 codegen/strings/fstring.k	fmt.fstrings	lib.fmt
+codegen/strings/fstring_generic_conv_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
+codegen/strings/fstring_generic_repr_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
@@ -2852,6 +2855,7 @@ sema/check/for_copy_lint.k	iter.for-loops	lib.vector,params.passing
 sema/check/for_in_const_map_binder.k	iter.for-loops	sema.const,lib.map-set
 sema/check/for_in_const_receiver.k	iter.for-loops	sema.const,ops.overloading,expr.overloads
 sema/check/for_ptr_over_duck_generator.k	iter.for-loops	sema.const,generators,generics.unbounded
+sema/check/for_ptr_over_extension_generator.k	iter.for-loops	sema.const,generators,extend,generics.instantiation
 sema/check/for_ptr_over_generator_below.k	iter.for-loops	sema.const,generators
 sema/check/for_ptr_over_generic_generator.k	iter.for-loops	sema.const,generators,generics.instantiation
 sema/check/for_ptr_over_readonly_yield.k	iter.for-loops	sema.const,generators
@@ -2951,6 +2955,7 @@ sema/check/op_in_yield_forms_agree.k	iter.for-loops	ops.overloading
 sema/check/opaque_param_ops.k	iface.conformance	resolve.members,ops.builtin,null.operators
 sema/check/open_enum_default_arm.k	match.patterns	enum.plain
 sema/check/out_of_line_definition_visibility.k	resolve.redecl	resolve.visibility,class.out-of-line
+sema/check/out_of_line_generic_args.k	class.out-of-line	resolve.redecl,parse.decl,generics.instantiation
 sema/check/out_of_line_member_visibility.k	resolve.visibility	class.out-of-line
 sema/check/override_const_param_mismatch.k	class.virtual	sema.const,callconv
 sema/check/override_nothing_and_implicit_callconv.k	class.virtual	callconv

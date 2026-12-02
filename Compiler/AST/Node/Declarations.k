@@ -802,9 +802,15 @@ pub class FunctionDecl
     /// function to agree on it and an attribute may be written on only one
     /// of them. A function X never types (one a lowering mints) stays
     /// false, on its declaration and definition alike.
-    pub var no_unwind:    bool   = false
-    pub var qualifier:    *Expr? = null ///< out-of-line `Class::` path (ChainExpr); null otherwise.
-    pub var where_clause: *Expr? = null ///< `where <expr>` runtime-dispatch guard; functions only, null otherwise.
+    pub var no_unwind: bool   = false
+    pub var qualifier: *Expr? = null  ///< out-of-line `Class::` path (ChainExpr); null otherwise.
+    /// `fn <T> Box<T>::get`: the leading `<T>` names the class's own
+    /// parameters again, so the parser moves every param the qualifier's
+    /// args name out of generic_params into here; generic_params keeps the
+    /// method's own. Signature and body bind the CLASS's params, which is
+    /// why these must spell them exactly (NameResolution::_check_owner_args).
+    pub var owner_params: FrozenList<*GenericParamDecl>
+    pub var where_clause: *Expr?                        = null ///< `where <expr>` runtime-dispatch guard; functions only, null otherwise.
     /// The function a `where` dispatch group is called through, stamped on
     /// every member of the group (itself included), null on every other
     /// function. A group is the same-signature overloads of one name in one

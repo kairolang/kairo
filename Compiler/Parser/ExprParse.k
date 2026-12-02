@@ -2750,28 +2750,45 @@ pub class <T: type> ExprParse {
                                           step:      *ChainExpr::Step,
                                           id_range:  SourceRange,
                                           sep_range: SourceRange) {
+        var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
+        if self.try_generic_args(&generic_args, false) {
+            step->generic_args.from_buf(
+                generic_args.data(),
+                generic_args.size(),
+                self.dyn()->ctx,
+            )
+
+            step->range = sep_range | self.dyn()->prev().range
+        }
+    }
+
+    /// Reads the `<...>` at the cursor as generic arguments into `out`,
+    /// kept only when the list closes, is not empty, and the token after it
+    /// can follow generic arguments: any _follows_generic_args token, or
+    /// only `::` when `path_only` (the `Box<T>::` of an out-of-line
+    /// definition's name, where `fn <> f<i32>(` must stay a specialization).
+    /// Anything else rolls the cursor back to the `<` and empties `out`.
+    fn try_generic_args(self,
+                        out:       *llvm::SmallVector<ChainType::GenericArg, 4>,
+                        path_only: bool) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
-        var t = ASTTentativeGuard(self.dyn())
-        var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-        var ok = self.dyn()->_parse_generic_args(&generic_args)
+        var t  = ASTTentativeGuard(self.dyn())
+        var ok = self.dyn()->_parse_generic_args(out)
         self.dyn()->forgive_close()
 
-        if ok && !generic_args.empty() {
-            if Self::_follows_generic_args(self.dyn()->ig_kind()) {
-                step->generic_args.from_buf(
-                    generic_args.data(),
-                    generic_args.size(),
-                    self.dyn()->ctx,
-                )
-
-                step->range = sep_range | self.dyn()->prev().range
+        if ok && !out->empty() {
+            var k = self.dyn()->ig_kind()
+            if (path_only && k == TokenKind::OpColonColon)
+                || (!path_only && Self::_follows_generic_args(k)) {
                 t.commit()
-                return
+                return true
             }
         }
 
-        // fall through: guard dtor pops suppress and rolls cursor back
+        // the guard's dtor pops suppress and rolls the cursor back
+        out->clear()
+        return false
     }
 
     /// tentatively splits a `<<` after `op` into the `<` operator plus a
