@@ -1743,6 +1743,24 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return true
     }
 
+    /// `@create T(args)`: the allocation is reported once, at the node. Its
+    /// storage call is alloc.k's, not one the program wrote.
+    fn traverse_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
+        if n->storage == &null {
+            return RecursiveASTVisitor<FnPurityCheck>::traverse_cxx_new_expr(
+                self,
+                n,
+            )
+        }
+
+        self.visit_cxx_new_expr(n)
+        if n->init != &null {
+            self.dispatch_expr(n->init)
+        }
+
+        return n
+    }
+
     fn visit_verbatim_expr(self, n: *Expressions::VerbatimExpr) -> bool {
         if self._level != PurityLevel::None && n != &null {
             self._report(

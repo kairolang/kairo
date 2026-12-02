@@ -1513,6 +1513,10 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expr {
+        if n->storage != &null {
+            n->storage = self.dyn()->transform_expr(n->storage)
+        }
+
         if n->init != &null {
             n->init = self.dyn()->transform_expr(n->init)
         }

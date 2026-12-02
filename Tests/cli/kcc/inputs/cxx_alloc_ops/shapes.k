@@ -72,5 +72,5 @@ pub fn square(s: i32) -> Shape { return Shape::Square { s: s } }
 pub fn box_get(b: *Box<i32>) -> i32 { return b->get() }
 
 // The Kairo side of a crossing: create and destroy, the allocator's front end.
-pub fn make_point(x: i32) -> *Point { return create<Point>(x, x) }
+pub fn make_point(x: i32) -> *Point { return @create Point(x, x) }
 pub fn drop_point(p: *Point) { destroy<Point>(p) }

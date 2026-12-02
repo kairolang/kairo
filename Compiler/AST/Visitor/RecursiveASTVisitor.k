@@ -1633,6 +1633,16 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
+        // The storage call first: C++ evaluates a placement argument
+        // before the initializer.
+        if n->storage != &null {
+            self.dyn()->dispatch_expr(n->storage)
+        }
+
+        if self.stop {
+            return n
+        }
+
         if n->init != &null {
             self.dyn()->dispatch_expr(n->init)
         }

@@ -1375,6 +1375,23 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     priv fn _e_cxx_new(self, e: *Expressions::CxxNewExpr) {
+        // `@create` / `@try_create`: the storage call's callee carries the
+        // attribute's own token.
+        if e->storage != &null {
+            var word = "create"
+            var *sc? = dyn_cast_if_present<Expressions::CallExpr>(e->storage)
+            if sc != &null {
+                var *id? = dyn_cast_if_present<NamedIdentExpr>(sc->callee)
+                if id != &null {
+                    word = self.ctx->get_spelling(id->name.range)
+                }
+            }
+
+            self.p.paint(Color::Keyword, "@" + word + " ")
+            self.src_expr(e->init)
+            return
+        }
+
         self.p.paint(Color::Keyword, "@cxx::new ")
         if e->is_array() {
             self.p.paint(Color::Punct, "[")
@@ -3976,6 +3993,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self._child_expr(ne->elem_size, false)
                 self._child_expr(ne->count, true)
             } else {
+                if ne->storage != &null {
+                    self._child_expr(ne->storage, false)
+                }
+
                 self._child_expr(ne->init, true)
             }
 

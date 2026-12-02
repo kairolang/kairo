@@ -65,10 +65,8 @@ import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
-    decl_instantiated_from,
     decl_is_cxx_handoff,
     decl_is_imported,
-    decl_is_instance,
     decl_requires_clause,
     is_global_storage,
     param_type_pack_param,
@@ -78,7 +76,7 @@ import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
     LangAttrs,
-    WellKnownType,
+    alloc_fn_name,
 }
 import AST::Node::Base::{
     Decl,
@@ -1600,138 +1598,142 @@ pub class <T: type> CallTyping {
         return d != &null && NameLookup::representative(d) == fd
     }
 
-    /// `create<T>(args)` (and `@create T(args)`, its sugar): alloc.k hands
-    /// the pack to `T(args...)` inside its generic body, which only C++
-    /// instantiates, so the constructor the arguments reach was never
-    /// resolved in Kairo and a raw pointer reached a safe `*T` parameter
-    /// unseen. The arguments are resolved against T's constructors
-    /// as a direct `T(args)` resolves them, diagnostics included; nothing is
-    /// recorded on the call, whose own arguments stay the forwarder's.
-    ///
-    /// Left alone: a dependent or C++ T (clang resolves that constructor
-    /// with the rules it is written in), a T with no declared constructor
-    /// (implicit construction), and one argument of type T itself, the
-    /// transfer constructor an implicit `@copy` / `@move` may be, and no
-    /// argument at all: default construction passes nothing that could
-    /// convert wrongly, and `create<T>()` of a class declaring only a
-    /// transfer constructor is accepted today (Tests/sema/check/
-    /// class_allocator_errors.k) where a direct `T()` is not.
-    ///
-    /// A dependent T's own bounds are still held to the caller's
-    /// (check_record_bounds), with arguments or none, as `T(args)` holds
-    /// them.
-    priv fn _check_created_ctor(self, n: *CallExpr, f: *FunctionDecl?, r: *OvlResult) -> bool {
-        var sc = self.dyn()->sc
-        if f == &null || sc->well_known == &null || f->generic_params.size() == 0 {
+    /// The attribute an allocation attribute's minted callee was written as
+    /// (`alloc` for the create_slice `@alloc(count: n) T` calls): its token
+    /// is the attribute's, its name alloc.k's. "" for a name the program
+    /// wrote.
+    priv fn _alloc_attr_word(self, id: *NamedIdentExpr) -> string {
+        var written = self.dyn()->sc->ctx->get_spelling(id->name.range)
+        var cname   = self.dyn()->sc->ctx->get_spelling(id->name)
+        if written.size() > 0 && written != cname && LangAttrs::is_alloc_attr(written) {
+            return written
+        }
+
+        return ""
+    }
+
+    /// `create<T>(args)`, `create_in<T, A>(args)`, `try_create<T>(args)`,
+    /// `try_create_in<T, A>(args)`, `create_slice<T>(n)`,
+    /// `create_slice_in<T, A>(n)`: what the 0.3.0 compiler lowers the
+    /// allocation attributes to, which alloc.k keeps for it. A program
+    /// writes the attribute: a call by name, through an alias too, is an
+    /// error whose fix-it is the attribute form. `@alloc(count: n) T` still
+    /// calls create_slice; its callee carries the attribute's token.
+    priv fn _reject_retired_alloc_fn(self, n: *CallExpr, f: *FunctionDecl?) -> bool {
+        if f == &null || self.dyn()->sc->well_known == &null {
             return true
         }
 
-        // create, create_in, try_create and try_create_in: each takes T
-        // first and forwards its arguments to T's constructor.
-        var        *fd?    = NameLookup::representative(unsafe (f as *Decl))
-        var        creates = false
-        var unsafe *lang   = sc->well_known->get(WellKnownType::Create)
-        if lang != &null && fd == NameLookup::representative(lang) {
-            creates = true
-        }
-
-        if !creates {
-            creates = self._is_alloc_fn(fd, AllocFn::CreateIn)
-                || self._is_alloc_fn(fd, AllocFn::TryCreate)
-                || self._is_alloc_fn(fd, AllocFn::TryCreateIn)
-        }
-
-        if !creates {
-            return true
-        }
-
-        var *rec? = r->ded.lookup(f, 0)
-        if rec != &null && rec->is_dependent() {
-            return self.check_record_bounds(n, rec)
-        }
-
-        if rec == &null || n->args.size() == 0 {
-            return true
-        }
-
-        rec = canon_unqual(rec)
-        var unsafe *d = self.dyn()->tu.record_decl(rec)
-        if d == &null || decl_is_imported(d) {
-            return true
-        }
-
-        if decl_is_instance(d) && decl_is_imported(decl_instantiated_from(d)) {
-            return true
-        }
-
-        if n->args.size() == 1 && n->args[0] != &null {
-            var *a0? = n->args[0]->type_
-            if a0 != &null && self.dyn()->tu.as_value(a0) == rec {
-                return true
+        // Create .. TryCreateIn, then CreateSlice and CreateSliceIn.
+        var *fd? = NameLookup::representative(unsafe (f as *Decl))
+        var k    = AllocFn::COUNT
+        for var i: u8 = AllocFn::Create as u8; i <= AllocFn::TryCreateIn as u8; ++i {
+            if self._is_alloc_fn(fd, i as AllocFn) {
+                k = i as AllocFn
             }
         }
 
-        var unsafe *body = sc->record_body(rec)
-        if body == &null {
-            body = self.dyn()->tu.pattern_of(d)
+        if self._is_alloc_fn(fd, AllocFn::CreateSlice) {
+            k = AllocFn::CreateSlice
         }
 
-        var dc:    *DeclContext? = NameLookup::context_of(body)
-        var cands: [*Decl]
-        if dc != &null {
-            var scope: *DeclContext = dc
-            var cell: SemaLookupResult = sc->lookup.in_context(
-                scope,
-                DeclName::ctor(),
-            )
+        if self._is_alloc_fn(fd, AllocFn::CreateSliceIn) {
+            k = AllocFn::CreateSliceIn
+        }
 
-            if cell.found() {
-                var ocell: *OverloadCell = unwrap!(cell.cell)
-                for var i: usize = 0; i < ocell->size(); ++i {
-                    var cand: *Decl? = ocell->get(i)
-                    cands.push(unwrap!(cand))
+        if k == AllocFn::COUNT {
+            return true
+        }
+
+        var slice = k == AllocFn::CreateSlice || k == AllocFn::CreateSliceIn
+        var named = k == AllocFn::CreateIn
+            || k == AllocFn::TryCreateIn
+            || k == AllocFn::CreateSliceIn
+
+        // The callee as written, and for the fix-it its type arguments: T,
+        // then A.
+        var at               = n->range
+        var t                = ""
+        var a                = ""
+        var want:      usize = if (named) => (2) else => 1
+        var have_types       = false
+        var id_or: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+            self.dyn()->tu.strip_parens(n->callee),
+        )
+
+        if id_or != &null {
+            var id: *NamedIdentExpr = unwrap!(id_or)
+            if self._alloc_attr_word(id) != "" {
+                return true
+            }
+
+            at = id->range
+            if id->generic_args.size() == want {
+                have_types = true
+                t = self.dyn()->sc->ctx->get_spelling(
+                    id->generic_args.get(0)->ty->range,
+                )
+
+                if named {
+                    a = self.dyn()->sc->ctx->get_spelling(
+                        id->generic_args.get(1)->ty->range,
+                    )
                 }
             }
         }
 
-        if cands.size() == 0 {
-            return true
+        var attr = LangAttrs::at(LangAttrs::create())
+        if k == AllocFn::TryCreate || k == AllocFn::TryCreateIn {
+            attr = LangAttrs::at(LangAttrs::try_create())
         }
 
-        var args: [ArgInfo]
-        if !self.build_args(n->args, &args) {
-            return true
+        if slice {
+            attr = LangAttrs::at(LangAttrs::alloc())
         }
 
-        if !self.narrow_args(&cands, &args, true, rec) {
-            return false
+        var shape = attr.copy()
+        if slice {
+            shape += if (named) => ("(count: n, in: A) T") else => "(count: n) T"
+        } else {
+            shape += if (named) => ("(in: A) T(args)") else => " T(args)"
         }
 
-        // The forwarder's `<T>` is still the explicit list resolution
-        // reads; a constructor takes none, so it is set aside for this
-        // resolution and put back for the rest of the forwarder's call.
-        var cr = OvlResult()
-        {
-            var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
-            // typed: a generic base's body resolves members by name
-            var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
-            eargs->clear()
-            self.dyn()->ovl.call_syntax = true
-            cr = self.dyn()->ovl.resolve(
-                &cands,
-                &args,
-                true,
-                n->range,
-                self.dyn()->tu.decl_name(d),
-                rec,
-            )
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC001E,
+            at.start,
+            f"'{alloc_fn_name(k)}' is not called by name; write '{shape}'",
+        )
+
+        b.first(at)
+        if have_types {
+            var args = ""
+            if n->args.size() > 0 {
+                args = self.dyn()->sc->ctx->get_spelling(
+                    n->args[0]->range | n->args[n->args.size() - 1]->range,
+                )
+            }
+
+            var text = attr.copy()
+            if slice {
+                text += "(count: " + args
+                if named {
+                    text += ", in: " + a
+                }
+
+                text += ") " + t
+            } else {
+                if named {
+                    text += "(in: " + a + ")"
+                }
+
+                text += " " + t + "(" + args + ")"
+            }
+
+            b.fix(n->range, text.copy(), f"write '{text}'")
         }
 
-        if cr.outcome == OvlOutcome::Dependent || cr.outcome == OvlOutcome::Deferred {
-            return true
-        }
-
-        return cr.outcome == OvlOutcome::Selected
+        b.emit()
+        return false
     }
 
     /// `print_all(args...)`: a pack forwarded whole has no type of its own
@@ -2260,11 +2262,8 @@ pub class <T: type> CallTyping {
                 // alloc.k's function over the attribute's own word: a
                 // message names what was written, `@alloc`, not `alloc_raw`.
                 if wk != &null && wk->alloc_fn_of(d) != AllocFn::COUNT {
-                    var written = self.dyn()->sc->ctx->get_spelling(
-                        id->name.range,
-                    )
-
-                    if written.size() > 0 && written != cname && LangAttrs::is_alloc_attr(written) {
+                    var written = self._alloc_attr_word(id)
+                    if written != "" {
                         cname = LangAttrs::at(written)
                     }
                 }
@@ -3194,7 +3193,7 @@ pub class <T: type> CallTyping {
         self._warn_unchecked_assumption(n, r.decl)
         self._write_arg_map(n, r.decl, args, &r)
         self.check_forwarded_bounds(n, r.decl, &r)
-        if !self._check_created_ctor(unsafe (n as *CallExpr), r.decl, &r) {
+        if !self._reject_retired_alloc_fn(unsafe (n as *CallExpr), r.decl) {
             self.dyn()->poison_only(n)
             return &null
         }

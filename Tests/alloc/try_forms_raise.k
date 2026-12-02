@@ -1,6 +1,6 @@
-// The raising allocation forms. `@try_create` / `try_create<T>` /
-// `try_create_in<T, A>` return the object, or raise an AllocError carrying
-// the size and alignment asked for, with no constructor run.
+// The raising allocation forms. `@try_create` and `@try_create(in: A)`
+// return the object, or raise an AllocError carrying the size and alignment
+// asked for, with no constructor run.
 // `@try_resize_in_place` / `try_resize_raw_in_place` / `try_resize_in_place<A>`
 // raise one where `@resize_in_place` gives false, leaving the block as it was.
 
@@ -67,8 +67,8 @@ fn creates() {
     var *a = try @try_create Box(5) catch e: AllocError => @create Box(-1)
     check(a->v == 5 && ctors == 1, "@try_create returns the object")
     @destroy a
-    var *b = try try_create<Box>(6) catch e: AllocError => @create Box(-1)
-    check(b->v == 6, "try_create<T> returns the object")
+    var *b = try @try_create Box(6) catch e: AllocError => @create Box(-1)
+    check(b->v == 6, "@try_create returns the object again")
     destroy(b)
 
     // Refused through `in:`: AllocError with the size and alignment of a Box.
@@ -82,10 +82,10 @@ fn creates() {
     }
 
     try {
-        var *d = try_create_in<Box, Failing>(8)
-        check(false, "try_create_in returned")
+        var *d = @try_create(in: Failing) Box(8)
+        check(false, "@try_create(in: Failing) returned again")
     } catch e: AllocError {
-        check(is_box_error(e), "try_create_in reports the request")
+        check(is_box_error(e), "@try_create(in: Failing) reports the request again")
         raised += 1
     }
 

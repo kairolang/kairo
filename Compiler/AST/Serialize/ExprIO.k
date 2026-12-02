@@ -783,6 +783,7 @@ fn io_cxx_new_expr(ar: *ASTArchive, n: *Expressions::CxxNewExpr) {
     ar->expr<Expr>(&n->init)
     ar->expr<Expr>(&n->elem_size)
     ar->expr<Expr>(&n->count)
+    ar->expr<Expr>(&n->storage)
 }
 
 fn io_pack_expansion_expr(ar: *ASTArchive, n: *Expressions::PackExpansionExpr) {

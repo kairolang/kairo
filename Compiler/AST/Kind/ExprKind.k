@@ -358,7 +358,8 @@ pub enum ExprKind derives u8 {
 
     /// `@cxx::new T(args)` / `@cxx::new [T; n]`: C++'s own `new`
     /// (c-cpp-memory.mdx). Node: CxxNewExpr: the construction `T(args)`, or
-    /// `sizeof T` and the count. Appended last so no existing kind renumbers.
+    /// `sizeof T` and the count. `@create T(args)` is the single form with
+    /// a storage call. Appended last so no existing kind renumbers.
     CxxNewExpr,
 
     /// # Marker

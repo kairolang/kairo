@@ -1,7 +1,8 @@
 /// --- The Kairo Project -------------------------------- Lib/std/mem.k --- ///
 ///
-///   Heap allocation, re-exported from Lib/builtin/base/alloc.k so user code
-///   writes std::create<T>(...) and std::destroy(p). The non-_in functions use
+///   Heap allocation, re-exported from Lib/builtin/base/alloc.k. Objects are
+///   made with `@create T(args)`, which has no function form, and freed with
+///   `@destroy p` or std::destroy(p). The non-_in functions use
 ///   the allocator in effect (the innermost open allocator scope on this
 ///   thread, else Global); the *_in<.., A> functions name A explicitly.
 ///
@@ -14,8 +15,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-/// Heap allocation API, re-exported from `builtin::base::alloc` so user code can write
-/// `std::create<T>(...)` and `std::destroy(p)`.
+/// Heap allocation API, re-exported from `builtin::base::alloc`. An object is made with
+/// `@create T(args)` (no function form) and freed with `@destroy p` or `std::destroy(p)`.
 ///
 /// The functions without an `_in` suffix use the allocator in effect: the innermost open
 /// allocator scope (`@set_scoped_allocator`) on this thread, otherwise `Global`. The
@@ -37,10 +38,6 @@ pub import builtin::base::alloc::{
     alloc_in,
     alloc_raw,
     alloc_zeroed,
-    create,
-    create_in,
-    create_slice,
-    create_slice_in,
     destroy,
     destroy_in,
     destroy_slice,
@@ -54,8 +51,6 @@ pub import builtin::base::alloc::{
     resize_in_place,
     resize_raw,
     set_oom_handler,
-    try_create,
-    try_create_in,
     try_resize_in_place,
     uninitialized_from,
 }

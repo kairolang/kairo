@@ -3480,7 +3480,7 @@ group = "memory"
     ## how to fix
 
     remove the operator. To allocate from a pool or arena, use the allocator
-    interface: `create_in<T, A>(...)` / `destroy_in<T, A>(p)`, a scoped allocator, or
+    interface: `@create(in: A) T(...)` / `destroy_in<T, A>(p)`, a scoped allocator, or
     `@set_global_allocator`.
     """
 

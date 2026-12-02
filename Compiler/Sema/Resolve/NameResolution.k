@@ -897,10 +897,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::DynamicSize)
         self._bind_lang(root, WellKnownType::DynamicAlign)
 
-        // `@create` / `@destroy` (AllocSugarDesugar): bound only by alloc.k,
-        // the one builtin TU that declares them; every other builtin TU
-        // misses and writes nothing.
-        self._bind_lang(root, WellKnownType::Create)
+        // `@destroy` and the other allocation attributes
+        // (AllocSugarDesugar): bound only by alloc.k, the one builtin TU that
+        // declares them; every other builtin TU misses and writes nothing.
         self._bind_lang(root, WellKnownType::Destroy)
         self._bind_alloc_fns(root)
         var *dsz? = dyn_cast_if_present<Declarations::FunctionDecl>(

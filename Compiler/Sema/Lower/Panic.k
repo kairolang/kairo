@@ -988,6 +988,97 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         )
     }
 
+    /// `@create T(args)` builds T in the block its storage call returns, and
+    /// C++ evaluates that call before the arguments, so an argument (or an
+    /// initializer's field value) that can leave the function would leave
+    /// the block behind. The operands up to the last such one are computed
+    /// first, in the order written, into locals the construction then
+    /// takes, and the block is allocated after them. A pure operand and an
+    /// `@inout` place stay where they are.
+    fn transform_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expr {
+        var last: usize = 0
+        if n->storage != &null {
+            last = self._created_leaving(n->init)
+        }
+
+        var *out = ASTWriter<PanicLowering>::transform_cxx_new_expr(self, n)
+        if last == 0 || out != n || n->type_ == &null {
+            return out
+        }
+
+        var stmts: [*Stmt]
+        var *c?            = dyn_cast_if_present<Expressions::CallExpr>(n->init)
+        var *ini? = dyn_cast_if_present<Expressions::NamedInitializerExpr>(
+            n->init,
+        )
+
+        if c != &null {
+            var args = self.list_builder<*Expr>()
+            for var i: usize = 0; i < c->args.size(); ++i {
+                var *a     = c->args[i]
+                var marker = false
+                var *mk?   = dyn_cast<Expressions::UnaryOperatorExpr>(a)
+                if mk != &null {
+                    marker = mk->is_mode_marker
+                }
+
+                if i < last && !marker && !LowerSynth::pure(a) {
+                    a = self._bound(a->range, a, &stmts)
+                }
+
+                args.push(a)
+            }
+
+            args.freeze_into(&c->args)
+        } else if ini != &null {
+            for var i: usize = 0; i < ini->fields.size() && i < last; ++i {
+                var unsafe *f = ini->fields.get(i)
+                if f->value != &null && !LowerSynth::pure(f->value) {
+                    f->value = self._bound(f->range, unwrap!(f->value), &stmts)
+                }
+            }
+        } else {
+            return out
+        }
+
+        var lb = self.list_builder<*Stmt>()
+        for var i: usize = 0; i < stmts.size(); ++i {
+            lb.push(stmts[i])
+        }
+
+        lb.push(ExpressionStmt::create(self.ctx, n->range, n))
+        return self.synth.stmt_expr(n, &lb, n->type_)
+    }
+
+    /// One past the last operand of a construction `@create` builds that
+    /// can leave, in the order written: a call's arguments, an
+    /// initializer's fields. 0 when none can.
+    priv fn _created_leaving(self, init: *Expr?) -> usize {
+        var last: usize = 0
+        var *c?         = dyn_cast_if_present<Expressions::CallExpr>(init)
+        if c != &null {
+            for var i: usize = 0; i < c->args.size(); ++i {
+                if self._leaves(c->args[i]) {
+                    last = i + 1
+                }
+            }
+
+            return last
+        }
+
+        var *ini? = dyn_cast_if_present<Expressions::NamedInitializerExpr>(init)
+        if ini != &null {
+            for var i: usize = 0; i < ini->fields.size(); ++i {
+                var unsafe *f = ini->fields.get(i)
+                if self._leaves(f->value) {
+                    last = i + 1
+                }
+            }
+        }
+
+        return last
+    }
+
     /// `e` can leave the function or jump: it holds a call that may panic,
     /// or a `try`. Or, in the body of a `try` with a C++ arm, it can throw
     /// (anything not pure): codegen builds a payload in a noexcept lambda

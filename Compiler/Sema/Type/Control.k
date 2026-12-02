@@ -114,6 +114,7 @@ import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
+import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::NullnessFlow::{
@@ -2358,7 +2359,8 @@ pub class <T: type> ControlTyping {
     /// `@cxx::new T(args)` / `@cxx::new [T; n]`: an `unsafe *T` (c-cpp-memory.mdx).
     /// The single form's `T(args)` is typed as any construction, so the
     /// constructor is the one `T(args)` would call; the array form's count is
-    /// any integer, as C++'s `new T[n]` takes.
+    /// any integer, as C++'s `new T[n]` takes. `@create T(args)` is the single
+    /// form with a storage call, typed first, and is a safe `*T`.
     fn type_cxx_new(self, n: *Expressions::CxxNewExpr, expected: *Type?) -> *Type? {
         var elem: *Type? = null
         if n->is_array() {
@@ -2393,6 +2395,18 @@ pub class <T: type> ControlTyping {
                 return &null
             }
         } else {
+            if n->storage != &null {
+                self.dyn()->type_of(n->storage, &null)
+                if self.dyn()->propagate(n, n->storage) {
+                    return &null
+                }
+
+                var lone: *Expr? = self._lone_created_value(n)
+                if lone != &null {
+                    n->init = lone
+                }
+            }
+
             var t: *Type? = self.dyn()->type_of(n->init, &null)
             if self.dyn()->propagate(n, n->init) {
                 return &null
@@ -2407,7 +2421,65 @@ pub class <T: type> ControlTyping {
         }
 
         n->value_category = Expr::ValueCategory::RValue
-        return self.dyn()->sc->types->pointer(elem, true)
+        return self.dyn()->sc->types->pointer(elem, n->storage == &null)
+    }
+
+    /// `@create T(v)` where `v` is already a T: `v` itself is built in the
+    /// block, a temporary in place and anything else copied, so a T that
+    /// declares no constructor taking a T (an enum, a class whose transfer
+    /// constructor is implicit) is still copied to the heap this way. A
+    /// place of a type that moves on pass is left to the construction,
+    /// which then needs a declared transfer constructor, as `T(v)` does.
+    /// Null for any other construction.
+    priv fn _lone_created_value(self, n: *Expressions::CxxNewExpr) -> *Expr? {
+        var call_or: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
+            n->init,
+        )
+
+        var st_or: *Expressions::CallExpr? = dyn_cast_if_present<Expressions::CallExpr>(
+            n->storage,
+        )
+
+        if call_or == &null || st_or == &null {
+            return &null
+        }
+
+        var call: *Expressions::CallExpr = unwrap!(call_or)
+        var st:   *Expressions::CallExpr = unwrap!(st_or)
+        if call->args.size() != 1 {
+            return &null
+        }
+
+        var id_or: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+            st->callee,
+        )
+
+        if id_or == &null {
+            return &null
+        }
+
+        var id: *NamedIdentExpr = unwrap!(id_or)
+        if id->generic_args.size() == 0 {
+            return &null
+        }
+
+        var want: *Type? = canon_unqual(id->generic_args.get(0)->ty->canonical)
+        var arg:  *Expr  = call->args[0]
+        var at:   *Type? = self.dyn()->type_of(arg, &null)
+        if want == &null || at == &null {
+            return &null
+        }
+
+        var have: *Type? = canon_unqual(self.dyn()->tu.as_value(at))
+        if have != want {
+            return &null
+        }
+
+        if arg->is_lvalue() && moves_on_pass(self.dyn()->sc, at) {
+            return &null
+        }
+
+        return arg
     }
 
     fn type_constraint(self, n: *Expr, expected: *Type?) -> *Type {

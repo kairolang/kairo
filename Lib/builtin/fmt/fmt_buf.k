@@ -690,21 +690,39 @@ pub class FmtBuf {
     /// - `addr`: the pointer's address.
     /// - `name`: the pointee's spelling, a constant at the call site.
     /// - `name_len`: byte length of `name`.
-    ///
-    /// **Note:** `spec` is currently ignored.
+    /// - `spec`: width, fill and alignment pad the whole text, left-aligned by default as text is.
+    ///   Any other part of a spec on an address hole is a compile error (SC036E).
     pub fn put_ptr(self, addr: usize, name: *const u8, name_len: usize, spec: u64) {
         if addr == 0 {
             var s = "&null"
-            self.text(s.data(), s.size(), s.codepoints())
+            self.ascii_(s.data(), s.size(), spec, 1)
             return
         }
 
-        self.text(name, name_len, FmtBuf::cp_count_(name, name_len))
-        var at = " @ 0x"
+        var at            = " @ 0x"
+        var name_cp       = FmtBuf::cp_count_(name, name_len)
+        var width         = FmtBuf::width_(spec)
+        var right:  usize = 0
+        if width != 0 {
+            // pad goes in front, so the hex digits are counted before any is written
+            var digits: usize = 1
+            var rest          = (addr as u64) >> 4
+            while rest != 0 {
+                digits += 1
+                rest = rest >> 4
+            }
+
+            var body       = name_cp + at.codepoints() + digits
+            var pad: usize = if width > body => width - body else => 0
+            right = self.pad_open_(pad, spec, 1)
+        }
+
+        self.text(name, name_len, name_cp)
         self.text(at.data(), at.size(), at.codepoints())
         var one: u64 = 1
         var hex      = one << 55
         self.int64_(addr as u64, false, hex)
+        self.pad_(right, FmtBuf::fill_(spec))
     }
 
     /// Hands the buffer over as an owned `string`, NUL-terminated, and empties this FmtBuf.

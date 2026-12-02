@@ -906,7 +906,9 @@ extend EmitIR {
     /// in the new storage straight from the prvalue (no copy, no move), so
     /// whatever the construction lowered to is the initializer as written.
     /// `@cxx::new [T; n]` -> `(new T[n])`. Parenthesized so a postfix after
-    /// it applies to the pointer.
+    /// it applies to the pointer. `@create T(args)` -> `(::new (<storage>)
+    /// T(<T(args)>))`: the same in-place build, in the block alloc.k's
+    /// storage call returns (its header brings <new>).
     priv fn _cxx_new(self, n: *CxxNewExpr) {
         var *s = self._cg->out()
         if n->is_array() {
@@ -928,11 +930,17 @@ extend EmitIR {
             self._ice(n->range, "EmitIR: '@cxx::new' not typed as a pointer")
         }
 
-        s->spell(
-            n->range,
-            "(new " + self._spell._type(cast<PointerType>(unwrap!(c))->pointee) + "(",
-        )
+        var ty = self._spell._type(cast<PointerType>(unwrap!(c))->pointee)
+        if n->storage != &null {
+            s->spell(n->range, "(::new (")
+            self.emit(unwrap!(n->storage))
+            s->spell(n->range, ") " + ty + "(")
+            self.emit(unwrap!(n->init))
+            s->spell(n->range, "))")
+            return
+        }
 
+        s->spell(n->range, "(new " + ty + "(")
         self.emit(unwrap!(n->init))
         s->spell(n->range, "))")
     }

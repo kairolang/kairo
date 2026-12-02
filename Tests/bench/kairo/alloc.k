@@ -60,7 +60,7 @@ fn object16() {
         var acc: u64 = 0
         bench_tic()
         for var i: u64 = 0; i < ops; i += 1 {
-            var *p = create<Obj16>(i, 2u64)
+            var *p = @create Obj16(i, 2u64)
             unsafe {
                 bench_sink_ptr(p as unsafe *const void)
             }
@@ -82,7 +82,7 @@ fn object64() {
         var acc: u64 = 0
         bench_tic()
         for var i: u64 = 0; i < ops; i += 1 {
-            var *p = create<Obj64>(i, 2u64)
+            var *p = @create Obj64(i, 2u64)
             unsafe {
                 bench_sink_ptr(p as unsafe *const void)
             }

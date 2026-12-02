@@ -27,6 +27,10 @@
 ///
 ///         target<T?, A?>(operand?, size?, new_size?, align?, count?)
 ///
+///     except that a Construction's target only returns the block: the
+///     construction is built in it (a CxxNewExpr with that storage call),
+///     so its arguments bind to T's constructor as at a direct call.
+///
 ///     T is the node's type (a Type or Construction node), A the `in:`
 ///     type, the operand a Value node (a Construction passes its
 ///     constructor arguments, or its initializer, instead), and the keyword
@@ -36,8 +40,10 @@
 ///
 ///     Rows (the `in:` form of each in brackets):
 ///
-///       @create T(args) | T { f: v }       create<T>(...)          [create_in<T, A>]
-///       @try_create T(args) | T { f: v }   try_create<T>(...)      [try_create_in<T, A>]
+///       @create T(args) | T { f: v }       T(args) in __builtin_create_storage<T>()
+///                                          [__builtin_create_storage_in<T, A>()]
+///       @try_create T(args) | T { f: v }   T(args) in __builtin_try_create_storage<T>()
+///                                          [__builtin_try_create_storage_in<T, A>()]
 ///                                          (raises AllocError)
 ///       @destroy p                         destroy(p)              [destroy_with<A>]
 ///       @alloc T                           alloc_storage<T>()      [alloc_in<T, A>]
@@ -300,16 +306,16 @@ pub class AllocAttrTable {
                     AllocAttr::Create,
                     AllocNode::Construction,
                     0,
-                    AllocFn::Create,
-                    AllocFn::CreateIn,
+                    AllocFn::CreateStorage,
+                    AllocFn::CreateStorageIn,
                 )
             } case 1 {
                 return AllocAttrTable::_row(
                     AllocAttr::TryCreate,
                     AllocNode::Construction,
                     0,
-                    AllocFn::TryCreate,
-                    AllocFn::TryCreateIn,
+                    AllocFn::TryCreateStorage,
+                    AllocFn::TryCreateStorageIn,
                 )
             } case 2 {
                 return AllocAttrTable::_row(

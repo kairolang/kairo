@@ -3,7 +3,6 @@
 // without importing the builtin library.
 
 import std::io::println
-import std::mem::try_create_in
 
 class Failing {
     pub static fn alloc(size: usize, align: usize) -> unsafe *u8 {
@@ -33,7 +32,7 @@ class Box {
 
 fn main() -> i32 {
     try {
-        var *b = try_create_in<Box, Failing>(1)
+        var *b = @try_create(in: Failing) Box(1)
         println(f"created {b->v}")
     } catch e: AllocError {
         println(f"alloc {e.size()} {e.align()}")

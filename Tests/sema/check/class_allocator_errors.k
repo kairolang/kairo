@@ -29,8 +29,9 @@ class Good {
     @move fn Good(self, other: Self) = default
 }
 
-fn deduced() {
-    var *g = create<Good>()
+fn deduced(g: *Good) {
+    // Good declares only its transfer constructor, so nothing builds one
+    // here; destroy(g) deduces T from the pointer.
     destroy(g)
 }
 

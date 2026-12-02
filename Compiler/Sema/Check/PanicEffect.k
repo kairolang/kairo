@@ -97,7 +97,10 @@ import AST::DeclFacts::{
     decl_is_imported,
 }
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    AllocFn,
+    LangAttrs,
+}
 import AST::Mixin::TypeQual::TypeQual
 import AST::Node::Base::{
     Decl,
@@ -2495,10 +2498,35 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 return "this operator may panic with"
             }
 
+            var attr = self._alloc_attr_of(cf)
+            if attr != "" {
+                return f"'{attr}' may panic with"
+            }
+
             return f"'{self._fn_name(cf)}' may panic with"
         }
 
         return "this call may panic with"
+    }
+
+    /// The attribute whose block a call allocates: `@try_create` (and its
+    /// `in:` form) calls alloc.k's storage function, which the program
+    /// never named. "" for any other callee.
+    priv fn _alloc_attr_of(self, cf: *Declarations::FunctionDecl) -> string {
+        var *wk? = self.sc->well_known
+        if wk == &null {
+            return ""
+        }
+
+        var *rep? = NameLookup::representative(unsafe (cf as *Decl))
+        var *one? = wk->alloc_fn(AllocFn::TryCreateStorage)
+        var *two? = wk->alloc_fn(AllocFn::TryCreateStorageIn)
+        if one != &null && NameLookup::representative(one) == rep
+            || two != &null && NameLookup::representative(two) == rep {
+            return LangAttrs::at(LangAttrs::try_create())
+        }
+
+        return ""
     }
 
     priv fn _site_label(self, s: *PanicSite, const names: string) -> string {
@@ -2516,7 +2544,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         var *cf = cast<Declarations::FunctionDecl>(unwrap!(s->callee))
-        if !cf->range.is_valid() {
+        if !cf->range.is_valid() || self._alloc_attr_of(cf) != "" {
             return
         }
 

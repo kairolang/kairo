@@ -1,8 +1,9 @@
 // Each allocation attribute lowers to a call of the alloc.k function it stands
-// for: the generic `create` / `try_create` / `alloc_storage` / `create_slice`
-// family, the raw byte functions of alloc_raw.k, and, with `in: A`, the
-// `_in` / `_with` / `_bytes` variants parameterised by the allocator type.
-// The checks follow the uses in source order inside one function.
+// for: the generic `alloc_storage` / `create_slice` family, the raw byte
+// functions of alloc_raw.k, and, with `in: A`, the `_in` / `_with` / `_bytes`
+// variants parameterised by the allocator type. `@create` / `@try_create`
+// build the construction in place, in the block their storage function
+// returns. The checks follow the uses in source order inside one function.
 
 class A {
     pub static fn alloc(size: usize, align: usize) -> unsafe *u8 { return &null }
@@ -46,10 +47,10 @@ fn forms(p: *Box, q: unsafe *u8) {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR: void forms({{.*}}) noexcept {
-// IR-NEXT: = ::builtin::base::alloc::create<{{.*}}Box, signed int>(1);
-// IR-NEXT: = ::builtin::base::alloc::create_in<{{.*}}Box, {{.*}}::A, signed int>(2);
-// IR: = ::builtin::base::alloc::try_create<{{.*}}Box, signed int>(3);
-// IR: = ::builtin::base::alloc::try_create_in<{{.*}}Box, {{.*}}::A, signed int>(4);
+// IR-NEXT: = (::new (::builtin::base::alloc::__builtin_create_storage<{{.*}}Box>()) {{.*}}Box({{.*}}));
+// IR-NEXT: = (::new (::builtin::base::alloc::__builtin_create_storage_in<{{.*}}Box, {{.*}}::A>()) {{.*}}Box({{.*}}));
+// IR: ::builtin::base::alloc::__builtin_try_create_storage<{{.*}}Box>()
+// IR: ::builtin::base::alloc::__builtin_try_create_storage_in<{{.*}}Box, {{.*}}::A>()
 // IR: ::builtin::base::alloc::destroy<{{.*}}Box>(a);
 // IR-NEXT: ::builtin::base::alloc::destroy_with<{{.*}}::A, {{.*}}Box>(b);
 // IR-NEXT: = ::builtin::base::alloc::alloc_storage<{{.*}}Box>();

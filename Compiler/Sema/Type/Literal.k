@@ -49,7 +49,9 @@ import AST::LangItems::{
     WellKnownType,
     fmt_pack_spec,
     fmt_put_name,
+    fmt_spec_base,
     fmt_spec_flags,
+    fmt_spec_prec1,
     format_kind_of,
     to_string,
     tuple_record_name,
@@ -1718,6 +1720,12 @@ pub class <T: type> LiteralTyping {
                     h.by_addr = true
                     h.cast_to = self.dyn()->tu.builtin(BuiltinKind::USize)
                 }
+
+                // parsed as text while the kind was open; the address has no precision to apply
+                if h.kind == FormatKind::Ptr && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec) {
+                    ok = false
+                    continue
+                }
             }
 
             // f256 / f512 / f8e4m3 / f8e5m2 format themselves: FmtBuf has no
@@ -2098,16 +2106,6 @@ pub class <T: type> LiteralTyping {
             return true
         }
 
-        if kind == FormatKind::Ptr {
-            return self._spec_error(
-                n,
-                at,
-                spelled,
-                t,
-                "a pointer takes no format spec",
-            )
-        }
-
         var width:   u64   = 0
         var prec1:   u64   = 0
         var fill:    u64   = 0
@@ -2324,7 +2322,44 @@ pub class <T: type> LiteralTyping {
         }
 
         *out = fmt_pack_spec(width, prec1, fill, align, base, flags)
+        if kind == FormatKind::Ptr {
+            return self._address_spec_ok(n, at, t, *out)
+        }
+
         return true
+    }
+
+    /// An address hole (a pointer, or a record printed by its address) pads
+    /// its text by width, fill and alignment and has nothing else to apply:
+    /// SC036E names the first other part `spec` holds.
+    priv fn _address_spec_ok(self,
+                             n:    *StringLiteralExpr,
+                             at:   SourceRange,
+                             t:    *Type,
+                             spec: u64) -> bool {
+        var flags = fmt_spec_flags(spec)
+        var part  = ""
+        if fmt_spec_prec1(spec) != 0 {
+            part = "precision"
+        } else if fmt_spec_base(spec) != 0 || (flags & (FMT_UPPER as u64)) != 0 {
+            part = "a format type"
+        } else if (flags & (FMT_SIGN_PLUS as u64)) != 0 {
+            part = "'+'"
+        } else if (flags & (FMT_ALT as u64)) != 0 {
+            part = "'#'"
+        } else if (flags & (FMT_ZERO as u64)) != 0 {
+            part = "'0'"
+        } else {
+            return true
+        }
+
+        return self._spec_error(
+            n,
+            at,
+            self.dyn()->sc->ctx->sm->get_text(at),
+            t,
+            f"an address takes width, fill and alignment only; {part} does not apply",
+        )
     }
 
     /// # list storage

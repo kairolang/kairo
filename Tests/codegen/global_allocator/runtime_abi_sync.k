@@ -25,7 +25,7 @@ pub class Cell {
 }
 
 fn main() -> i32 {
-    var *c = create<Cell>(7i64)
+    var *c = @create Cell(7i64)
     return 0
 }
 

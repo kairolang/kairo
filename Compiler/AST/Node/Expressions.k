@@ -2054,10 +2054,19 @@ pub class DeleteExpr derives Expr {
 ///  a bare type, so every pass that plans a sizeof operand complete plans T
 ///  complete, as `new T[n]` needs; and the count.
 ///
+///  `@create T(args)` / `@try_create T(args)` and their `in: A` forms are the
+///  single form with a storage call (AllocSugarDesugar): alloc.k's block for
+///  one T, from the allocator in effect or A, whose failure runs the OOM hook
+///  or raises AllocError. The node is then a safe `*T`, and the construction
+///  is built in that block as in `new`, so its arguments bind to T's
+///  constructor exactly as a direct `T(args)` binds them. The storage call is
+///  evaluated first, as a placement argument is.
+///
 pub class CxxNewExpr derives Expr {
     pub var init:      *Expr? = null ///< single form: `T(args)`
     pub var elem_size: *Expr? = null ///< array form: `sizeof T`
     pub var count:     *Expr? = null ///< array form: n
+    pub var storage:   *Expr? = null ///< `@create`: the call that returns the block
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, init: *Expr) -> *CxxNewExpr {
         var *node = unsafe (ctx->alloc<CxxNewExpr>() as *CxxNewExpr)
@@ -2066,7 +2075,18 @@ pub class CxxNewExpr derives Expr {
         node->init      = init
         node->elem_size = &null
         node->count     = &null
+        node->storage   = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
+        return node
+    }
+
+    /// `@create T(args)`: `init` built in the block `storage` returns.
+    pub static fn create_in_storage(ctx:     *ASTContext,
+                                    range:   SourceRange,
+                                    storage: *Expr,
+                                    init:    *Expr) -> *CxxNewExpr {
+        var *node = CxxNewExpr::create(ctx, range, init)
+        node->storage = storage
         return node
     }
 
@@ -2080,6 +2100,7 @@ pub class CxxNewExpr derives Expr {
         node->init      = &null
         node->elem_size = elem_size
         node->count     = count
+        node->storage   = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }
@@ -2092,6 +2113,7 @@ pub class CxxNewExpr derives Expr {
         node->init          = &null
         node->elem_size     = &null
         node->count         = &null
+        node->storage       = &null
         node->init_annotations(unsafe &ctx->ast_alloc)
         return node
     }

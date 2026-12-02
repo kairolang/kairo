@@ -31,7 +31,7 @@ pub import io
 /// The iterator adapters and consumers from `std::iter` (`iter`, `Iter`, `Map`, ...), re-exported
 /// at the std root.
 pub import iter::*
-/// The allocation API from `std::mem` (`create`, `destroy`, `Global`, ...),
+/// The allocation API from `std::mem` (`destroy`, `Global`, ...),
 /// re-exported at the std root.
 pub import mem::*
 /// Explicit value transfer from `std::utility` (`move`, `copy`), re-exported at the std root,

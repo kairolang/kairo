@@ -9,7 +9,7 @@ import inputs::sga_setter::*
 import inputs::sga_lib::*
 
 fn main() -> i32 {
-    var *p = create<i64>(1i64)
+    var *p = @create i64(1i64)
     destroy<i64>(p)
     lib_work()
     return setter_count()

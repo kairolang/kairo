@@ -309,7 +309,8 @@ pub inline fn <T, A impl Allocator> alloc_in() -> Uninitialized<T>? {
     return Uninitialized<T>(p)
 }
 
-/// Storage for n Ts, or null (including when n * sizeof T overflows).
+/// Storage for n Ts from A, or null (including when n * sizeof T overflows):
+/// `@alloc(count: n, in: A) T`. A call by name is an error.
 pub inline fn <T, A impl Allocator> create_slice_in(n: usize) -> UninitializedSlice<T>? {
     var bytes: usize = 0
     if __builtin_mul_overflow(n, sizeof T, &bytes) {
@@ -337,27 +338,74 @@ pub inline fn <T, A impl Allocator> destroy_slice_in(@move s: UninitializedSlice
     free_bytes<A>(s.as_bytes(), s.capacity() * sizeof T, alignof T)
 }
 
-/// T(args...) from A. Constructors never panic, so construction cannot fail
-/// once the storage exists.
-pub inline fn <T, A impl Allocator, ...Args> create_in(...args: Args) -> *T {
+// --- the block `@create` builds in ---------------------------------------
+// The compiler builds `@create T(args)` as a direct `T(args)` in the block one
+// of these returns, so the arguments bind to T's constructor as at any call:
+// an `@inout` parameter takes the caller's object and a move-only argument is
+// handed over once. None of them constructs anything.
+
+/// The block for one T, from the allocator in effect: `@create T(args)`.
+/// Runs the OOM hook on failure.
+pub inline fn <T> __builtin_create_storage() -> unsafe *u8 {
+    var unsafe *p = alloc_raw(sizeof T, alignof T)
+    @unlikely
+    if p == &null {
+        oom(sizeof T, alignof T)
+    }
+
+    return p
+}
+
+/// The block for one T, from A: `@create(in: A) T(args)`. Runs the OOM hook
+/// on failure.
+pub inline fn <T, A impl Allocator> __builtin_create_storage_in() -> unsafe *u8 {
     var unsafe *p = alloc_bytes<A>(sizeof T, alignof T)
     @unlikely
     if p == &null {
         oom(sizeof T, alignof T)
     }
 
-    return Uninitialized<T>(p).construct(args...)
+    return p
 }
 
-/// T(args...) from A; raises an `AllocError` instead of running the OOM
-/// hook, with nothing constructed.
-pub inline fn <T, A impl Allocator, ...Args> try_create_in(...args: Args) panic(AllocError) -> *T {
+/// The block for one T, from the allocator in effect: `@try_create T(args)`.
+/// Raises an `AllocError` instead of running the OOM hook, and then nothing
+/// is constructed.
+pub inline fn <T> __builtin_try_create_storage() panic(AllocError) -> unsafe *u8 {
+    var unsafe *p = alloc_raw(sizeof T, alignof T)
+    if p == &null {
+        panic AllocError::of(sizeof T, alignof T)
+    }
+
+    return p
+}
+
+/// The block for one T, from A: `@try_create(in: A) T(args)`. Raises an
+/// `AllocError` instead of running the OOM hook.
+pub inline fn <T, A impl Allocator> __builtin_try_create_storage_in() panic(AllocError) -> unsafe *u8 {
     var unsafe *p = alloc_bytes<A>(sizeof T, alignof T)
     if p == &null {
         panic AllocError::of(sizeof T, alignof T)
     }
 
-    return Uninitialized<T>(p).construct(args...)
+    return p
+}
+
+/// What the 0.3.0 compiler, which builds every 0.3 compiler, lowers
+/// `@create(in: A) T(args)` to. A call by name is an error. Constructors
+/// never panic, so construction cannot fail once the storage exists.
+pub inline fn <T, A impl Allocator, ...Args> create_in(...args: Args) -> *T {
+    return Uninitialized<T>(__builtin_create_storage_in<T, A>()).construct(
+        args...,
+    )
+}
+
+/// What the 0.3.0 compiler lowers `@try_create(in: A) T(args)` to. A call
+/// by name is an error.
+pub inline fn <T, A impl Allocator, ...Args> try_create_in(...args: Args) panic(AllocError) -> *T {
+    return Uninitialized<T>(__builtin_try_create_storage_in<T, A>()).construct(
+        args...,
+    )
 }
 
 /// Destruct, then free to A, as one step.
@@ -375,26 +423,18 @@ pub inline fn <T, A impl Allocator> destroy_in(p: *T) {
     free_bytes<A>(u.as_bytes(), size, align)
 }
 
-/// A T from the allocator in effect. Runs the OOM hook on failure.
+/// What the 0.3.0 compiler, which builds every 0.3 compiler, lowers
+/// `@create T(args)` to. A call by name is an error.
 pub inline fn <T, ...Args> create(...args: Args) -> *T {
-    var unsafe *p = alloc_raw(sizeof T, alignof T)
-    @unlikely
-    if p == &null {
-        oom(sizeof T, alignof T)
-    }
-
-    return Uninitialized<T>(p).construct(args...)
+    return Uninitialized<T>(__builtin_create_storage<T>()).construct(args...)
 }
 
-/// A T from the allocator in effect; raises an `AllocError` instead of
-/// running the OOM hook, with nothing constructed.
+/// What the 0.3.0 compiler lowers `@try_create T(args)` to. A call by name
+/// is an error.
 pub inline fn <T, ...Args> try_create(...args: Args) panic(AllocError) -> *T {
-    var unsafe *p = alloc_raw(sizeof T, alignof T)
-    if p == &null {
-        panic AllocError::of(sizeof T, alignof T)
-    }
-
-    return Uninitialized<T>(p).construct(args...)
+    return Uninitialized<T>(__builtin_try_create_storage<T>()).construct(
+        args...,
+    )
 }
 
 /// Destroys *p and gives its storage back to the allocator it came from.
@@ -410,7 +450,8 @@ pub inline fn <T> destroy(p: *T) {
     free_raw(u.as_bytes(), size, align)
 }
 
-/// Storage for n Ts from the allocator in effect, or null.
+/// Storage for n Ts from the allocator in effect, or null: `@alloc(count: n)
+/// T`. A call by name is an error.
 pub inline fn <T> create_slice(n: usize) -> UninitializedSlice<T>? {
     var bytes: usize = 0
     if __builtin_mul_overflow(n, sizeof T, &bytes) {

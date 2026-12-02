@@ -15,11 +15,11 @@ class Bump {
     pub static fn range() -> (unsafe *u8, unsafe *u8) { unsafe { return (&buf[0] as unsafe *u8, (&buf[0] as unsafe *u8) + 4096) } }
 }
 
-@no_inline fn k_create() -> *P2 { return create<P2>(1i64, 2i64) }
+@no_inline fn k_create() -> *P2 { return @create P2(1i64, 2i64) }
 @no_inline fn k_destroy(p: *P2) { destroy<P2>(p) }
-@no_inline fn k_create_in() -> *P2 { return create_in<P2, System>(1i64, 2i64) }
+@no_inline fn k_create_in() -> *P2 { return @create(in: System) P2(1i64, 2i64) }
 @no_inline fn k_destroy_in(p: *P2) { destroy_in<P2, System>(p) }
-@no_inline fn k_create_bump() -> *P2 { return create_in<P2, Bump>(1i64, 2i64) }
+@no_inline fn k_create_bump() -> *P2 { return @create(in: Bump) P2(1i64, 2i64) }
 @no_inline @set_scoped_allocator(Bump) fn k_scope_open_close() { }
 @no_inline fn k_alloc_raw(n: usize) -> unsafe *u8 { return alloc_raw(n, 8) }
 @no_inline fn k_free_raw(p: unsafe *u8, n: usize) { free_raw(p, n, 8) }

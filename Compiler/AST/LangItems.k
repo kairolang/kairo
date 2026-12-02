@@ -139,12 +139,11 @@ pub enum WellKnownType derives u8 {
     /// polymorphic with no virtual destructor is ConformanceChecking's error.
     DynamicSize,
     DynamicAlign,
-    /// `create<T>(...args)` / `destroy<T>(p)` (base/alloc.k): what `@create`
-    /// / `@destroy` lower to (AllocSugarDesugar). Bound from alloc.k's
-    /// own TU, which the dependency scan adds to the graph of any file that
-    /// writes the sugar, so the sugar needs no import and a user `create`
-    /// in scope cannot capture it.
-    Create,
+    /// `destroy<T>(p)` (base/alloc.k): what `@destroy` lowers to
+    /// (AllocSugarDesugar). Bound from alloc.k's own TU, which the
+    /// dependency scan adds to the graph of any file that writes the sugar,
+    /// so the sugar needs no import and a user `destroy` in scope cannot
+    /// capture it.
     Destroy,
     /// `interface Hash` (base/hash.k): what a `{K: V}` / `{T}` key conforms
     /// to. An imported C++ type meets its `hash` requirement through
@@ -269,8 +268,6 @@ pub fn to_string(k: WellKnownType) -> string {
             return "__builtin_dynamic_size"
         } case WellKnownType::DynamicAlign {
             return "__builtin_dynamic_align"
-        } case WellKnownType::Create {
-            return "create"
         } case WellKnownType::Destroy {
             return "destroy"
         } case WellKnownType::Hash {
@@ -537,8 +534,8 @@ pub class LangModules {
         return "__builtin_library_edition"
     }
 
-    /// `builtin::base::alloc`: `create` / `destroy`, behind the `@create` /
-    /// `@destroy` sugar.
+    /// `builtin::base::alloc`: what the allocation attributes (`@create`,
+    /// `@destroy`, ...) call.
     pub static fn base_dir() -> string {
         return "base"
     }
@@ -1143,10 +1140,10 @@ pub class LangAttrs {
         return "assume"
     }
 
-    /// `@create T(args)` / `@create T { f: v }` and `@destroy(p)` / `@destroy
-    /// p`: sugar for a call of Lib/builtin/base/alloc.k's `create<T>(args)`
-    /// / `destroy(p)`, spelled with the attribute's own word
-    /// (AllocSugarDesugar). The attribute and the function share it.
+    /// `@create T(args)` / `@create T { f: v }`: the construction built in a
+    /// block from Lib/builtin/base/alloc.k (AllocSugarDesugar). `@destroy(p)`
+    /// / `@destroy p`: a call of alloc.k's `destroy(p)`, which shares the
+    /// attribute's word.
     pub static fn create() -> string {
         return "create"
     }
@@ -1765,7 +1762,7 @@ pub class LangAttrs {
         }
 
         if word == LangAttrs::create() {
-            return "Allocate and construct a `T`: sugar for `create<T>(args)`"
+            return "Allocate a `T` and construct it in place, as `T(args)` would"
         }
 
         if word == LangAttrs::destroy() {
@@ -1866,6 +1863,14 @@ pub enum AllocFn derives u8 {
     ResizeInPlace,
     TryResizeRawInPlace,
     TryResizeInPlace,
+    /// The block `@create` / `@try_create` (and their `in:` forms) build
+    /// the object in: the compiler writes the construction itself
+    /// (AllocSugarDesugar), so Create .. TryCreateIn are only recognized,
+    /// to reject a call by name, as are CreateSlice / CreateSliceIn.
+    CreateStorage,
+    CreateStorageIn,
+    TryCreateStorage,
+    TryCreateStorageIn,
     /// The classes `@set_scoped_allocator(A)` stands for: the guard a
     /// function or block opens; on a class or struct, the first and last
     /// fields it gets (the arena and the end of its life), and the guard
@@ -1932,6 +1937,14 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
             return "try_resize_raw_in_place"
         } case AllocFn::TryResizeInPlace {
             return "try_resize_in_place"
+        } case AllocFn::CreateStorage {
+            return "__builtin_create_storage"
+        } case AllocFn::CreateStorageIn {
+            return "__builtin_create_storage_in"
+        } case AllocFn::TryCreateStorage {
+            return "__builtin_try_create_storage"
+        } case AllocFn::TryCreateStorageIn {
+            return "__builtin_try_create_storage_in"
         } case AllocFn::Scope {
             return "__builtin_set_scoped_allocator"
         } case AllocFn::ObjectArena {
@@ -1947,8 +1960,8 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
 }
 
 /// Lib/builtin/base/alloc.k's names that the compiler reads.
-/// Not lang items (only create / destroy are, for the
-/// sugar: WellKnownType::Create): the builtin root re-exports none of
+/// Not lang items (only destroy is, for the
+/// sugar: WellKnownType::Destroy): the builtin root re-exports none of
 /// alloc.k, so each is matched by spelling AND by the builtin fid of the
 /// declaration found, never by spelling alone.
 pub class AllocNames {
@@ -1989,14 +2002,6 @@ pub class AllocNames {
     }
 
     /// alloc.k's allocation calls, by spelling.
-    pub static fn create() -> string {
-        return "create"
-    }
-
-    pub static fn try_create() -> string {
-        return "try_create"
-    }
-
     pub static fn destroy() -> string {
         return "destroy"
     }

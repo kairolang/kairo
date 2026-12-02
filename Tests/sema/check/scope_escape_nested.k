@@ -31,11 +31,11 @@ class Node {
 
 @set_scoped_allocator(Bump)
 fn nested() -> i64 {
-    var *p = create<Node>(1i64)
+    var *p = @create Node(1i64)
     var q: *Node? = null
     @set_scoped_allocator(Bump) {
         q = p
-        var *r = create<Node>(2i64)
+        var *r = @create Node(2i64)
         q = r
     }
     return 0
@@ -43,7 +43,7 @@ fn nested() -> i64 {
 
 @set_scoped_allocator(Bump)
 fn outer_from_inner() -> *Node {
-    var *p = create<Node>(3i64)
+    var *p = @create Node(3i64)
     @set_scoped_allocator(Bump) {
         return p
     }
@@ -53,7 +53,7 @@ fn outer_from_inner() -> *Node {
 fn kept_across_block(c: bool) -> *Node? {
     var q: *Node? = null
     if c {
-        q = create<Node>(4i64)
+        q = @create Node(4i64)
     }
     return q
 }
@@ -61,10 +61,10 @@ fn kept_across_block(c: bool) -> *Node? {
 fn siblings() -> i64 {
     var keep: *Node? = null
     @set_scoped_allocator(Bump) {
-        var *p = create<Node>(5i64)
+        var *p = @create Node(5i64)
     }
     @set_scoped_allocator(Bump) {
-        var *p = create<Node>(6i64)
+        var *p = @create Node(6i64)
         var mine: *Node? = null
         mine = p
     }

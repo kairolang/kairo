@@ -1,7 +1,7 @@
 // `@ set_global_allocator(A)` with a space after the `@` is the same
 // annotation to the parser, so the driver's pre-parse decision must see it
 // too: the program builds whole with __KAIRO_GLOBAL_ALLOCATOR_SET, and
-// create<T> reaches Counting (exit 1). Missing it refuses the graph build
+// `@create` reaches Counting (exit 1). Missing it refuses the graph build
 // with SC140E, as if the file had been compiled apart.
 import builtin::base::alloc::*
 static n: i32 = 0
@@ -14,7 +14,7 @@ class Counting {
 }
 @ set_global_allocator(Counting)
 fn main() -> i32 {
-    var *p = create<i64>(1i64)
+    var *p = @create i64(1i64)
     destroy<i64>(p)
     return n
 }

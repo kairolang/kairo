@@ -3,8 +3,9 @@
 /// The allocation attributes in expression position (`@create`,
 /// `@try_create`, `@destroy`, `@alloc`, `@alloc_zeroed`, `@free`,
 /// `@resize`, `@resize_in_place`, `@try_resize_in_place`), each rewritten
-/// to the alloc.k call its overload stands for, before anything resolves a
-/// name.
+/// to the alloc.k call its overload stands for (for `@create` and
+/// `@try_create`, the construction built in the block such a call returns),
+/// before anything resolves a name.
 ///
 ///   \detail
 ///     AllocAttrTable holds the overloads, one row each, and picks the row a
@@ -17,20 +18,30 @@
 ///     row's alloc.k function (its `_in` / `_with` form when `in:` is
 ///     given). So every later pass sees an ordinary call:
 ///
-///       @create T(args)               create<T>(args)
-///       @create T{ f: v }             create<T>(T{ f: v })   the object is
-///                                     moved (or copied) from the initializer
-///       @create(in: A) T(args)        create_in<T, A>(args)
 ///       @destroy p / @destroy(p)      destroy(p)
 ///       @alloc(count: n) T            create_slice<T>(n)
 ///       @free(size: n, align: a) p    free_raw(p, n, a)
 ///
-///     and the rest as AllocAttrTable lists them. `@create<T>(args)` /
-///     `@destroy<T>(p)` are S001E at the parser, which builds the call they
-///     were; its callee is bound here like a minted one.
+///     and the rest as AllocAttrTable lists them. A construction is not
+///     passed through a call: the target of `@create` / `@try_create` only
+///     returns the block, and the construction is built in it, a CxxNewExpr
+///     with that storage call. The construction is typed as any `T(args)` /
+///     `T { f: v }`, so an `@inout` parameter binds the caller's object, a
+///     move-only argument is handed over once, and the initializer form is
+///     built in the block, never moved there. A primitive has no
+///     constructor: `@create i64(v)` builds `v as i64`.
+///
+///       @create T(args)               T(args) in __builtin_create_storage<T>()
+///       @create(in: A) T(args)        T(args) in __builtin_create_storage_in<T, A>()
+///       @try_create T { f: v }        T { f: v } in __builtin_try_create_storage<T>()
+///
+///     `@create<T>(args)` / `@destroy<T>(p)` are S001E at the parser, which
+///     builds the call they were; `@destroy`'s callee is bound here like a
+///     minted one, and `@create`'s call is poisoned: no function stands for
+///     it.
 ///
 ///     The callee is alloc.k's own function, which C++ spells
-///     `::builtin::base::alloc::create<T>`, and it needs no import. A path
+///     `::builtin::base::alloc::destroy<T>`, and it needs no import. A path
 ///     cannot say that: `builtin::...` is not nameable in an expression,
 ///     and the builtin prelude does not re-export alloc.k, so the callee
 ///     is minted already BOUND to the declaration (WellKnownDecls::
@@ -38,7 +49,7 @@
 ///     declaration exist: DepScanner puts alloc.k in the graph of a file
 ///     that writes an allocation attribute, and the driver gives that TU an
 ///     import EDGE to it that binds no name (so alloc.k is typed first, and
-///     a hand-written `create<T>(...)` with no import is still R020E). With
+///     a hand-written `destroy(p)` with no import is still R020E). With
 ///     no alloc.k (`--no-prelude`, a custom builtins dir) the callee is
 ///     left to ordinary lookup. A class cannot have its own allocator
 ///     (SC149E), so nothing reroutes the call.
@@ -76,11 +87,14 @@ import AST::Node::Casting::{
 import AST::Node::Expressions::{
     AttributedExpr,
     CallExpr,
+    CxxNewExpr,
+    TypeCastExpr,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types::ChainType
 import AST::Visitor::ASTWriter::ASTWriter
 import Location::SourceRange::SourceRange
+import Parser::DeclParse::expr_as_type
 import Sema::Expand::AllocAttrTable::{
     ALLOC_KW_VALUES,
     AllocAttrTable,
@@ -89,6 +103,7 @@ import Sema::Expand::AllocAttrTable::{
 }
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::SemaContext
+import Token::TokenKind::is_annotation
 
 pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
     pub var  sc:     *SemaContext
@@ -131,10 +146,11 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
             var *c    = cast<CallExpr>(opd)
             var *cid? = dyn_cast<NamedIdentExpr>(c->callee)
             if cid != &null && cid->name.range == n->name.range {
-                self._bind_callee(
-                    cid,
-                    if (nm == LangAttrs::create()) => (AllocFn::Create) else => AllocFn::Destroy,
-                )
+                if nm == LangAttrs::create() {
+                    c->poison()
+                } else {
+                    self._bind_callee(cid, AllocFn::Destroy)
+                }
 
                 return opd
             }
@@ -189,19 +205,16 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
         self._bind_callee(callee, target)
         var *call = CallExpr::create(self.sc->ctx, n->range, callee)
 
-        // `T(args)` passes its constructor arguments; `T { f: v }` is itself
-        // the one argument. No row with a Construction takes a value
+        // `T(args)` / `T { f: v }` is built in the block the call returns,
+        // which takes no argument. No row with a Construction takes a value
         // keyword.
         if row.node == AllocNode::Construction {
-            if isa<CallExpr>(opd) {
-                call->args = cast<CallExpr>(opd)->args
-                return call
-            }
-
-            var unsafe **one = self.sc->ctx->alloc_array<*Expr>(1)
-            one[0] = opd
-            call->args.from_raw(one, 1)
-            return call
+            return CxxNewExpr::create_in_storage(
+                self.sc->ctx,
+                n->range,
+                call,
+                self._primitive_init(opd),
+            )
         }
 
         var argc: usize = 0
@@ -235,6 +248,33 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
 
         call->args.from_raw(av, argc)
         return call
+    }
+
+    /// `@create i64(v)`: a primitive has no constructor and `i64(v)` is
+    /// SC037E, so its one value is converted as `v as i64` is. Any other
+    /// construction is returned as written.
+    priv fn _primitive_init(self, opd: *Expr) -> *Expr {
+        if !isa<CallExpr>(opd) {
+            return opd
+        }
+
+        var *c = cast<CallExpr>(opd)
+        if c->args.size() != 1 || !isa<NamedIdentExpr>(c->callee) {
+            return opd
+        }
+
+        var *head = cast<NamedIdentExpr>(c->callee)
+        if !is_annotation(head->name.kind) {
+            return opd
+        }
+
+        var *ty? = expr_as_type(self.sc->ctx, head)
+        if ty == &null {
+            return opd
+        }
+
+        var *arg = c->args[0]
+        return TypeCastExpr::create(self.sc->ctx, opd->range, arg, ty)
     }
 
     /// Bind the minted (or parser-built) callee to alloc.k's function.

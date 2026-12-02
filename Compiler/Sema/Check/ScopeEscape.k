@@ -17,8 +17,9 @@
 ///         parameter, `self` included).
 ///
 ///     "From the scope" is direct only: a local initialized (or assigned,
-///     inside the block) by a call of create / try_create / create_slice /
-///     alloc_raw / resize_raw while a scope is open, or that call itself,
+///     inside the block) by `@create` / `@try_create` or a call of
+///     create_slice / alloc_raw / resize_raw while a scope is open, or that
+///     expression itself,
 ///     or a local copied from one. A pointer that goes INTO a call is not
 ///     followed, nor one that comes back out of one: that is Tether's
 ///     whole-program job, and so is pairing an `_in<.., A>` allocation with
@@ -31,7 +32,8 @@
 ///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees and the types of
 ///          initializers; before every lowering, so it sees only what the
-///          user wrote, and `@create` is already the call it stands for)
+///          user wrote, and `@create` is already the construction in its
+///          storage call's block)
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -75,6 +77,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
     ClosureExpr,
+    CxxNewExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -378,6 +381,11 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             return self._escapes(cast<TypeCastExpr>(e)->operand)
         }
 
+        // `@create T(args)`: the block is its storage call's.
+        if isa<CxxNewExpr>(e) && cast<CxxNewExpr>(e)->storage != &null {
+            return self._escapes(cast<CxxNewExpr>(e)->storage)
+        }
+
         if isa<CallExpr>(e) {
             if !self._is_producer(cast<CallExpr>(e)) {
                 return 0
@@ -426,8 +434,8 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         var nm = self._tu.decl_name(d)
-        return nm == AllocNames::create()
-            || nm == AllocNames::try_create()
+        return nm == alloc_fn_name(AllocFn::CreateStorage)
+            || nm == alloc_fn_name(AllocFn::TryCreateStorage)
             || nm == AllocNames::create_slice()
             || nm == AllocNames::alloc_raw()
             || nm == AllocNames::resize_raw()

@@ -1,7 +1,7 @@
 // Driver half: a file that sets the global allocator makes the driver
 // define __KAIRO_GLOBAL_ALLOCATOR_SET for every Kairo file it compiles, the
 // builtin included, so Global is the class over the kairo_global_* symbols
-// and create<T> reaches Counting. Without the define Global is System
+// and `@create` reaches Counting. Without the define Global is System
 // inlined, and create would bypass Counting (exit 0).
 import builtin::base::alloc::*
 static n: i32 = 0
@@ -14,7 +14,7 @@ class Counting {
 }
 @set_global_allocator(Counting)
 fn main() -> i32 {
-    var *p = create<i64>(1i64)
+    var *p = @create i64(1i64)
     destroy<i64>(p)
     return n
 }
