@@ -590,6 +590,10 @@ cli/driver/print_cpus.k	drv.target	drv.info
 cli/driver/print_cpus_bad_target.k	drv.target	drv.info
 cli/driver/print_cxx.k	cxx.view	drv.info
 cli/driver/print_imports.k	mod.import-forms	drv.info
+cli/driver/print_ir_exclude.k	cg.backend	drv.info,drv.cli
+cli/driver/print_ir_imports_only.k	cg.backend	drv.info,drv.cli
+cli/driver/print_ir_include.k	cg.backend	drv.info,drv.cli
+cli/driver/print_ir_no_deps.k	cg.backend	drv.info,drv.cli
 cli/driver/print_ir_threads.k	cg.backend	drv.info
 cli/driver/print_lowered.k	lower.core	drv.info
 cli/driver/print_macros.k	pp.options	pp.macros
