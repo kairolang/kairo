@@ -81,7 +81,7 @@ fn main() -> i32 {
 // IR:      struct __kairo_slot<T[N]>
 // IR:      spare{{\[}}2{{\]}}{{ ?}}={{ ?}}{{[{]}}
 // IR-NEXT: __kairo_init0_spare{{ ?}}({{ ?}}){{ ?}},{{ ?}}__kairo_init1_spare{{ ?}}({{ ?}})
-// IR:      __kairo_s{{ ?}}.{{ ?}}head{{ ?}}.{{ ?}}put{{ ?}}(
+// IR:      __kairo_s{{ ?}}.{{ ?}}head{{ ?}}.{{ ?}}init{{ ?}}(
 // IR:      __kairo_s{{ ?}}.{{ ?}}frames{{ ?}}.{{ ?}}init{{ ?}}(
 // IR:      head{{ ?}}({{ ?}}__kairo_s{{ ?}}.{{ ?}}head{{ ?}}.{{ ?}}take{{ ?}}({{ ?}}){{ ?}}){{ ?}},{{ ?}}frames{{ ?}}{{[{]}}
 // IR-NEXT: __kairo_s{{ ?}}.{{ ?}}frames{{ ?}}.{{ ?}}take{{ ?}}({{ ?}}){{\[}}0{{\]}}{{ ?}},{{.*}}take{{ ?}}({{ ?}}){{\[}}2{{\]}}

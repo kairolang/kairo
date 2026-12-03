@@ -402,6 +402,18 @@ pub fn decl_is_imported(d: *Decl?) -> bool {
     return false
 }
 
+/// `d` is written with a foreign linkage (`ffi "c"` / `ffi "c++"`, alone or
+/// in an `ffi { }` block, which stamps every child): C or C++ owns its
+/// spelling.
+pub fn decl_has_ffi_linkage(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    ffi_linkage_of!(d, return, ->has_ffi_linkage())
+    return false
+}
+
 /// The record `d` is a member type of, or null: at namespace scope, in a
 /// function, in an extension body (an extension opens no C++ class scope
 /// a type could live in), or in an enum (its payload structs and layout

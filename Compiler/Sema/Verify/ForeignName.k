@@ -24,6 +24,11 @@
 ///     a file with no module.k above it, is named only by Kairo, and C++
 ///     allows `_count` at class and local scope.
 ///
+///     The same walk reports the naming conventions (SC388W, rules in
+///     NamingStyle.k) through _style: user files only, never on a name C
+///     or C++ spells (FFI linkage, imported, `@export`), a constructor, an
+///     operator, `main` or a compiler-made declaration.
+///
 ///     RecoveryDecl nodes never reach _check: their `kind` is RecoveryDecl,
 ///     so the RAV dispatch never routes them to a visit_*_decl hook.
 ///
@@ -36,20 +41,36 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::AttrFacts::AttrFacts
+import AST::DeclFacts::{
+    decl_has_ffi_linkage,
+    decl_is_ctor,
+    decl_is_imported,
+}
 import AST::ForeignReservedWords::{
     CxxKeywordSet,
     cxx_reserved_everywhere,
     cxx_reserved_reason,
 }
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    entry_point_name,
+}
 import AST::Mixin::Annotation::VisibilityKind
+import AST::Node::Base::Decl
 import AST::Node::Declarations
 import AST::Node::Expressions
 import AST::Node::Patterns::BindingPattern
+import AST::Node::Statements
 import AST::VisibilityFacts::tu_module_dir
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::SemaContext::SemaContext
+import Sema::Verify::NamingStyle::{
+    NameStyle,
+    binding_name_style,
+    name_style_message,
+}
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -62,6 +83,18 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     /// Functions and closures being walked: a variable declared at depth 0
     /// is a module's or a type's, one deeper is a local, which C++ never names.
     priv var _fn_depth: u32 = 0
+    /// Statement blocks being walked (bodies, a script's top-level `if`
+    /// and loops): a binding inside one is a local, for the naming
+    /// conventions (SC005W keeps _fn_depth). A file-scope `eval if` arm is
+    /// not counted: its taken arm's declarations are the file's.
+    priv var _stmt_depth: u32 = 0
+    /// The next block is an arm of a file-scope `eval if`.
+    priv var _eval_arm: bool = false
+    /// Inside a declaration C or C++ spells (an FFI record, a bodiless FFI
+    /// function's parameters): its names are not the user's to choose.
+    priv var _ffi_depth: u32 = 0
+    /// A user file: the library roots are not linted (SemaContext::in_library).
+    priv var _style_on: bool = false
 
     fn CxxNameCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -75,6 +108,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         // Requires a fully-populated imm table: see ForeignReservedWords.k.
         self.kw.build(self.sc->ctx->get_imm_table())
+        self._style_on = !tu->is_foreign && !self.sc->in_library()
 
         self.run(tu)
     }
@@ -162,6 +196,53 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
     }
 
+    /// SC388W when `name` breaks `style`. `what` is the message's noun.
+    priv fn _style(self, name: Token, style: NameStyle, const what: string) {
+        if !self._style_on || self._ffi_depth > 0 {
+            return
+        }
+
+        // Not an identifier (an anonymous or recovered name, a primitive
+        // type's name, which SC331E reports).
+        if self.sc->ctx->get_ident_imm(name) == u32::MAX {
+            return
+        }
+
+        var s   = self.sc->ctx->get_spelling(name)
+        var msg = name_style_message(what, s, style)
+        if msg.is_empty() {
+            return
+        }
+
+        self.sc->diag->report(DiagID::SC388W, name.range.start, msg.copy()).first(
+            name.range,
+        )->emit()
+    }
+
+    /// `d`'s spelling is C's or C++'s: written with an FFI linkage, or
+    /// imported from a header.
+    priv fn _foreign_spelled(self, d: *Decl) -> bool {
+        return decl_has_ffi_linkage(d) || decl_is_imported(d)
+    }
+
+    /// A record whose members C or C++ spell: none of its names are checked.
+    priv fn _enter_record(self, d: *Decl) -> bool {
+        if self._foreign_spelled(d) {
+            self._ffi_depth++
+            return true
+        }
+
+        return false
+    }
+
+    /// A type's name, once: at its definition, so a forward declaration
+    /// before it is not a second report. Compiler-made records are skipped.
+    priv fn _style_type(self, d: *Decl, name: Token, is_definition: bool, const what: string) {
+        if is_definition && !d->is_implicit {
+            self._style(name, NameStyle::Pascal, what)
+        }
+    }
+
     /// Whether C++ can name a declaration of visibility `v` by its spelling:
     /// a `pub` one always; an unmarked, `prot` or internal one when a module.k
     /// is above its file, which shares it with every file of that directory,
@@ -178,7 +259,14 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         return !tu_module_dir(self.sc->tu).is_empty()
     }
 
+    /// A bodiless FFI function's parameter names are usually the header's;
+    /// a body makes them the user's again.
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+        var foreign = !n->has_body() && self._foreign_spelled(n)
+        if foreign {
+            self._ffi_depth++
+        }
+
         self._fn_depth++
         var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_function_decl(
             self,
@@ -186,7 +274,109 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         )
 
         self._fn_depth--
+        if foreign {
+            self._ffi_depth--
+        }
+
         return r
+    }
+
+    fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
+        var foreign = self._enter_record(n)
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_struct_decl(
+            self,
+            n,
+        )
+
+        if foreign {
+            self._ffi_depth--
+        }
+
+        return r
+    }
+
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
+        var foreign = self._enter_record(n)
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_class_decl(self, n)
+        if foreign {
+            self._ffi_depth--
+        }
+
+        return r
+    }
+
+    fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
+        var foreign = self._enter_record(n)
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_union_decl(self, n)
+        if foreign {
+            self._ffi_depth--
+        }
+
+        return r
+    }
+
+    fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
+        var foreign = self._enter_record(n)
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_enum_decl(self, n)
+        if foreign {
+            self._ffi_depth--
+        }
+
+        return r
+    }
+
+    fn traverse_interface_decl(self,
+                               n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
+        var foreign = self._enter_record(n)
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_interface_decl(
+            self,
+            n,
+        )
+
+        if foreign {
+            self._ffi_depth--
+        }
+
+        return r
+    }
+
+    fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
+        var arm = self._eval_arm
+        self._eval_arm = false
+        if !arm {
+            self._stmt_depth++
+        }
+
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_compound_stmt(
+            self,
+            n,
+        )
+
+        if !arm {
+            self._stmt_depth--
+        }
+
+        self._eval_arm = arm
+        return r
+    }
+
+    fn traverse_conditional_stmt(self,
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
+        var saved = self._eval_arm
+        self._eval_arm = n->is_eval && self._at_file_scope()
+        var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_conditional_stmt(
+            self,
+            n,
+        )
+
+        self._eval_arm = saved
+        return r
+    }
+
+    /// No function, closure or statement block encloses the walk: a binding
+    /// here is a global (a script's top-level bindings stay globals).
+    priv fn _at_file_scope(self) -> bool {
+        return self._fn_depth == 0 && self._stmt_depth == 0
     }
 
     fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
@@ -214,7 +404,37 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         self._check(n->name, "function", self._exported(n->visibility))
+        if !self._fn_style_exempt(n) {
+            self._style(n->name, NameStyle::Snake, "function")
+        }
+
         return true
+    }
+
+    /// A function whose name is not the user's to style: compiler-made; C
+    /// or C++ spells it (FFI, imported, `@export`); a constructor (named
+    /// after its type); `main`; an override (its base's name); a prototype
+    /// or out-of-line definition, whose declaration elsewhere is the one
+    /// reported (classes-out-of-line.mdx: an out-of-line method is
+    /// declared in its class).
+    priv fn _fn_style_exempt(self, n: *Declarations::FunctionDecl) -> bool {
+        if n->is_implicit || n->is_out_of_line() || n->abi == Declarations::AbiKind::Override {
+            return true
+        }
+
+        if self._foreign_spelled(n) || !AttrFacts::export_name(n).is_empty() {
+            return true
+        }
+
+        if n->is_method() {
+            return decl_is_ctor(n, self.sc->ctx)
+        }
+
+        if !n->has_body() {
+            return true
+        }
+
+        return self.sc->ctx->get_spelling(n->name) == entry_point_name()
     }
 
     /// A local or field the compiler made before this pass (the guards and
@@ -231,6 +451,20 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             self._fn_depth == 0 && self._exported(n->visibility),
         )
 
+        if !self._foreign_spelled(n) {
+            var style = binding_name_style(
+                n->is_eval(),
+                n->storage == Declarations::StorageClass::Const || n->const_binding,
+                self._at_file_scope(),
+            )
+
+            self._style(
+                n->name,
+                style,
+                if (style == NameStyle::UpperSnake) => ("constant") else => ("variable"),
+            )
+        }
+
         return true
     }
 
@@ -240,6 +474,13 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         self._check(n->name, "field", self._exported(n->visibility))
+        var style = binding_name_style(n->is_eval(), n->is_const(), false)
+        self._style(
+            n->name,
+            style,
+            if (style == NameStyle::UpperSnake) => ("constant") else => ("field"),
+        )
+
         return true
     }
 
@@ -255,31 +496,47 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         self._check(n->name, "parameter", false)
+        self._style(n->name, NameStyle::Snake, "parameter")
         return true
     }
 
     fn visit_generic_param_decl(self, n: *Declarations::GenericParamDecl) -> bool {
         self._check(n->name, "generic parameter", false)
+        // A value parameter (`const N: usize`) is a compile-time constant.
+        if n->is_const_param {
+            self._style(
+                n->name,
+                binding_name_style(true, true, false),
+                "generic parameter",
+            )
+        } else {
+            self._style(n->name, NameStyle::Pascal, "generic parameter")
+        }
+
         return true
     }
 
     fn visit_struct_decl(self, n: *Declarations::StructDecl) -> bool {
         self._check(n->name, "struct", self._exported(n->visibility))
+        self._style_type(n, n->name, n->is_this_definition, "struct")
         return true
     }
 
     fn visit_class_decl(self, n: *Declarations::ClassDecl) -> bool {
         self._check(n->name, "class", self._exported(n->visibility))
+        self._style_type(n, n->name, n->is_this_definition, "class")
         return true
     }
 
     fn visit_interface_decl(self, n: *Declarations::InterfaceDecl) -> bool {
         self._check(n->name, "interface", self._exported(n->visibility))
+        self._style_type(n, n->name, n->is_this_definition, "interface")
         return true
     }
 
     fn visit_enum_decl(self, n: *Declarations::EnumDecl) -> bool {
         self._check(n->name, "enum", self._exported(n->visibility))
+        self._style_type(n, n->name, n->is_this_definition, "enum")
         return true
     }
 
@@ -290,11 +547,16 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
     fn visit_union_decl(self, n: *Declarations::UnionDecl) -> bool {
         self._check(n->name, "union", self._exported(n->visibility))
+        self._style_type(n, n->name, n->is_this_definition, "union")
         return true
     }
 
     fn visit_type_alias_decl(self, n: *Declarations::TypeAliasDecl) -> bool {
         self._check(n->name, "type alias", self._exported(n->visibility))
+        if !self._foreign_spelled(n) {
+            self._style(n->name, NameStyle::Pascal, "type alias")
+        }
+
         return true
     }
 
@@ -311,6 +573,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     /// Pattern bindings become C++ locals after match lowering.
     fn visit_binding_pattern(self, n: *BindingPattern) -> bool {
         self._check(n->name, "binding", false)
+        self._style(n->name, NameStyle::Snake, "binding")
         return true
     }
 }

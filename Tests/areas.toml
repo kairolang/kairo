@@ -1567,6 +1567,19 @@ docs = ["language/c-cpp-calling.mdx"]
 spec = ["Compiler/Spec/Interop.md"]
 
 [[area]]
+id = "names.style"
+title = "Naming conventions"
+summary = "The readability warning on a name that breaks the documented convention: snake_case variables, parameters, fields and functions, UPPER_SNAKE_CASE constants, PascalCase types, and the names it never checks."
+pick_when = "Pick when a test checks SC388W, which names it reports or skips, or its suggested spelling."
+sources = ["Compiler/Sema/Verify/NamingStyle.k"]
+tests = ["sema/check/naming_convention*"]
+codes = ["SC388W"]
+neighbours = ["cxx.names", "diag.rendering"]
+breadth = "narrow"
+docs = ["language/variables.mdx"]
+spec = ["Compiler/Spec/NameResolution.md"]
+
+[[area]]
 id = "cxx.names"
 title = "C++ names and reserved words"
 summary = "Names that clash with C++: C++ keywords, names reserved for interop, the compiler's reserved prefix, primitive type names as declarations and namespace collisions with libc."

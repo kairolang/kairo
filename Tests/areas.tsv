@@ -2992,6 +2992,8 @@ sema/check/movecheck_cxx_arm_entry.k	move.check	cxx.exceptions,panic.try-catch,c
 sema/check/moved_while_borrowed.k	move.check	expr.calls,ptr.kinds
 sema/check/mutable_copy_source.k	move.check	move.copy,life.special-members
 sema/check/mutable_copy_source_ok.k	move.copy	life.special-members,move.check
+sema/check/naming_conventions.k	names.style	cxx.names,diag.rendering
+sema/check/naming_conventions_script.k	names.style	script
 sema/check/no_warn_parser_warning.k	attrs	parse.types,diag.rendering
 sema/check/non_transfer_decl.k	life.special-members	attrs
 sema/check/null_compared_nested.k	ptr.kinds	null.operators

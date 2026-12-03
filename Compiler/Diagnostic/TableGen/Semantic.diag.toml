@@ -8080,3 +8080,45 @@ group = "control-flow"
 
     use a const binder (`for const *x`), or loop over the generator call directly.
     """
+
+[SC388]
+brief = "name does not follow the naming convention"
+group = "lint"
+
+    [SC388.W]
+    explain = """
+    # naming convention
+
+    Kairo recommends one spelling per kind of name. the compiler reports a declaration whose name
+    does not follow it, and suggests the conforming spelling. it is a warning only: the program
+    compiles the same either way.
+
+    - snake_case: variables, parameters, fields, pattern bindings, functions and methods.
+    - UPPER_SNAKE_CASE: constants, which are a `const` at file scope, every `eval` binding and a
+      generic value parameter (`const N: usize`).
+    - PascalCase: structs, classes, enums, unions, interfaces, type aliases and generic type
+      parameters.
+
+    a `const` local or a `const` field follows the variable convention. leading and trailing
+    underscores, the `#` escape and digits are not part of the test, so `_count`, `Vec3` and
+    `HTTPServer` conform.
+
+    not checked: constructors (named after their type), operators, `main`, enum variants, modules,
+    an override (its base names it), and any name C or C++ spells: a declaration with `ffi` linkage,
+    one imported from a header, an `@export` function. the standard and builtin libraries are never
+    reported.
+
+    ## example
+
+    ```kairo
+    const max_size = 64           // warning: constant 'max_size' is not UPPER_SNAKE_CASE
+    struct http_server { }        // warning: struct 'http_server' is not PascalCase
+    fn GetName() -> string = ""   // warning: function 'GetName' is not snake_case
+    ```
+
+    ## how to fix
+
+    rename the declaration to the spelling the message suggests (`MAX_SIZE`, `HttpServer`,
+    `get_name`). to keep a name, put `@no_warn(SC388W)` on its declaration or on an enclosing one,
+    or pass `-A SC388` to turn the warning off for the build.
+    """

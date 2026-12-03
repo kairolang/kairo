@@ -10,7 +10,7 @@ ffi "c++" import "tpl_const.h"
 
 fn use_w() -> i32 {
     var a: W<i32>
-    var b: W<const i32>
+    var b: W<const i32> = W<const i32> { v: 1 }
     return a.tag() + b.tag()
 }
 
