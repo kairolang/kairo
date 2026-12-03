@@ -391,8 +391,8 @@ extend EmitIR {
         // Or one whose `fn` type passes a by-value parameter as `T&&`
         // (Speller::value_param_form: a destructive class) while the
         // function declares its own by value: a function that keeps its
-        // by-value parameters, or a generic one whose parameter names its
-        // own type parameter (DeclFacts::value_param_rule).
+        // by-value parameters, or a generic one whose parameter names an
+        // own type parameter C++ may deduce (DeclFacts::value_param_rule).
         var any = false
         for var i: usize = 0; i < d->params.size(); ++i {
             if Speller::by_ref_value_param(d->params[i]) {

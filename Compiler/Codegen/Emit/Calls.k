@@ -544,6 +544,8 @@ extend EmitIR {
             var ta = ""
             if unwrap!(f)->generic_params.size() > 0 && inst != &null {
                 ta = self._spell.args_str(inst->args)
+            } else if self._spells_dep_args(n, f, callee) {
+                ta = self._spell.args_str(self._dep_list(n))
             } else if inst == &null {
                 ta = self._written_args_str(
                     callee,
@@ -641,7 +643,9 @@ extend EmitIR {
             )
         } else if inst == &null
             && n->dep_args.size() > 0
-            && (self._is_extension_member(callee) || self._deduces_nothing(n, f))
+            && (self._is_extension_member(callee)
+                || self._deduces_nothing(n, f)
+                || Speller::call_names_own_args(f))
             && Speller::template_params(callee).size() == n->dep_args.size()
             && self._plain_callee(n->callee) {
             // The same member called in a generic body, its arguments still
@@ -651,6 +655,8 @@ extend EmitIR {
             // `has(const View<T> *, T const &)` on a `View<const U>` with a
             // `U` argument is T := const U to Sema and a conflict to clang.
             // A free default thunk too: nullary, so C++ deduces nothing.
+            // And a callee whose own `T` is `::__kairo_param<T>`, which
+            // C++ cannot deduce at all.
             self._cg->out()->spell(
                 n->callee->range,
                 self._spell.qual_name(callee) + self._spell.args_str(
@@ -672,9 +678,14 @@ extend EmitIR {
             // too, as a free call's), else the written ones: a dependent
             // call, or an imported template, whose instance args are not
             // the C++ spelling (the imported-template branch above).
+            // A dependent call of a callee whose own `T` is
+            // `::__kairo_param<T>` (not deducible) spells what Sema deduced
+            // (CallExpr::dep_args), the written ones being only a prefix.
             var ta = ""
             if inst != &null && !decl_is_imported(callee) {
                 ta = self._spell.args_str(inst->args)
+            } else if self._spells_dep_args(n, f, callee) {
+                ta = self._spell.args_str(self._dep_list(n))
             } else {
                 var wl = self._written_targs(n->callee)
                 if wl.size() > 0 {
@@ -1191,6 +1202,16 @@ extend EmitIR {
     /// none of its template args (a generic default thunk is one).
     priv fn _deduces_nothing(self, n: *CallExpr, f: *FunctionDecl?) -> bool {
         return f != &null && n->args.size() == 0 && self._written_targs(n->callee).size() == 0
+    }
+
+    /// A dependent call (no instance) of `f`, whose own `T` C++ cannot
+    /// deduce (Speller::call_names_own_args), with every argument of
+    /// `callee` deduced by Sema (CallExpr::dep_args): spelled from those.
+    priv fn _spells_dep_args(self, n: *CallExpr, f: *FunctionDecl?, callee: *Decl?) -> bool {
+        return n->instance == &null
+            && n->dep_args.size() > 0
+            && Speller::call_names_own_args(f)
+            && Speller::template_params(callee).size() == n->dep_args.size()
     }
 
     /// CallExpr::dep_args as a list for Speller::args_str.

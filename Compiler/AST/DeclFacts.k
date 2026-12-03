@@ -2096,14 +2096,50 @@ pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
     }
 }
 
+/// A call of `f` leaves C++ to deduce `f`'s own generic arguments, so a
+/// parameter whose type names one must stay deducible (by value): a
+/// constructor (C++ takes no template arguments on one), and a function
+/// with a pack or a `: type` parameter among its own or its extension's
+/// generic parameters (a dependent call has no CallExpr::dep_args to spell
+/// then: a pack is never bound whole, and a `: type` body's own recursive
+/// call passes values only an instance types, `pow(inv, -(exp + 1))`).
+/// Every other call of a generic function names its arguments: the
+/// instance's, the written ones, or dep_args in a generic body (EmitIR's
+/// callee spelling).
+pub fn fn_deduces_own_params(f: *Declarations::FunctionDecl?) -> bool {
+    if f == &null || decl_is_ctor(f) {
+        return true
+    }
+
+    var *ext? = decl_extension_of(unsafe (f as *Decl))
+    return _generic_params_deduce(decl_generic_params(unsafe (f as *Decl)))
+        || _generic_params_deduce(decl_generic_params(unsafe (ext as *Decl?)))
+}
+
+/// One of `gps` is a pack or `: type` (fn_deduces_own_params).
+priv fn _generic_params_deduce(gps: FrozenList<*Declarations::GenericParamDecl>) -> bool {
+    for var i: usize = 0; i < gps.size(); ++i {
+        if gps[i] == &null
+            || gps[i]->is_pack
+            || gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// How the plain by-value parameter `p` of `f` may be passed: 0 by value
 /// whatever its type, 1 as its type says (`T&&` for a destructive class,
 /// `::__kairo_param<T>` for a type a generic parameter decides), 2 as
 /// `T&&` only, a type that names a generic parameter staying by value.
 /// The last is a parameter C++ deduces template arguments from, which
-/// `::__kairo_param<T>` cannot give (its type names a parameter `f` itself
-/// declares), and any parameter of a member a generic record declares in
-/// its body (fn_keeps_dependent_value_params).
+/// `::__kairo_param<T>` cannot give (its type names a parameter of `f`
+/// itself and a call of `f` may deduce it, fn_deduces_own_params), and any
+/// parameter of a member a generic record declares in its body
+/// (fn_keeps_dependent_value_params). A generic function's own `T`
+/// otherwise takes rule 1: its moved-from argument is handed over at a
+/// destructive instance, as a plain parameter's is.
 /// Codegen/Spell reads the type against the answer
 /// (Speller::value_param_form); MoveCheck follows the same parameters.
 pub fn value_param_rule(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> u8 {
@@ -2111,7 +2147,8 @@ pub fn value_param_rule(f: *Declarations::FunctionDecl?, p: *Declarations::Param
         return 0
     }
 
-    if fn_keeps_dependent_value_params(f) || type_names_param_of(p->type_, f) {
+    if fn_keeps_dependent_value_params(f)
+        || type_names_param_of(p->type_, f) && fn_deduces_own_params(f) {
         return 2
     }
 

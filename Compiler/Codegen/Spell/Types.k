@@ -801,6 +801,26 @@ extend Speller {
         return rule != 0 && form != 0 && !(rule == 2 && form == 2)
     }
 
+    /// A call of `f` must name `f`'s own generic arguments: a parameter
+    /// whose type names one is `::__kairo_param<T>`, a non-deduced context
+    /// (value_param_passed_rref, DeclFacts::value_param_rule).
+    static fn call_names_own_args(f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || f->generic_params.size() == 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p? = f->params[i]
+            if p != &null
+                && Speller::value_param_passed_rref(unwrap!(f), unwrap!(p))
+                && DeclFacts::type_names_param_of(p->type_, f) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// The parameter is spelled as a `const` one: written `const x: T`, or a
     /// by-value COPY record its function never mutates
     /// (ParamPassInference). Only a record is ever inferred, so an inferred

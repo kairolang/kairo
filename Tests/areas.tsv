@@ -1544,6 +1544,8 @@ codegen/lifecycle/finally_transfer_kinds.k	finally	move.copy,life.special-member
 codegen/lifecycle/finally_unwind.k	finally	panic.lowering,cxx.exceptions,life.finally-call,life.destruction
 codegen/lifecycle/generic_dtor_cxx_container_move.k	life.special-members	generics.instantiation,cxx.std-containers,move.copy,life.destruction
 codegen/lifecycle/generic_dtor_cxx_container_move_reject.k	move.check	cxx.std-containers,generics.instantiation,move.copy,life.special-members
+codegen/lifecycle/generic_value_param_handover.k	params.passing	generics.instantiation,life.destruction,move.check
+codegen/lifecycle/generic_value_param_handover_duck.k	params.passing	generics.unbounded,generics.instantiation,life.destruction
 codegen/lifecycle/move_param_generic_caller.k	move.check	params.modes,generics.instantiation,life.special-members,lib.std
 codegen/lifecycle/op_finally.k	life.destruction	life.finally-call,finally,life.special-members,flow.control
 codegen/lifecycle/op_finally_early.k	life.finally-call	finally,life.destruction,life.init,stmt.bindings
