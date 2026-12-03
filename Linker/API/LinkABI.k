@@ -31,10 +31,12 @@
 ///     An object with no note (C, C++, or Kairo code that uses no
 ///     convention) is never part of the comparison.
 ///
-///     The note is found by its bytes rather than by parsing the object
-///     format: one scan reads ELF, Mach-O and COFF objects and every member
-///     of an archive alike. A bitcode object (--lto) holds the record
-///     bit-packed, so it is not found there yet.
+///     In a native object the note is found by its bytes rather than by
+///     parsing the object format: one scan reads ELF, Mach-O and COFF
+///     objects alike. Bitcode (clang's -flto, `kcc -c -emit-llvm`) packs
+///     the record's bytes at whatever bit offset the stream is at, so a
+///     bitcode object, or bitcode member of an archive, is loaded and each
+///     global's constant data scanned instead.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -45,15 +47,29 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Types.hh" // sref
+ffi "c++" import "llvm/ADT/SmallString.h"
+ffi "c++" import "llvm/ADT/StringRef.h"
+ffi "c++" import "llvm/ADT/Twine.h"
+ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
+ffi "c++" import "llvm/IR/Constants.h"
+ffi "c++" import "llvm/IR/GlobalVariable.h"
+ffi "c++" import "llvm/IR/LLVMContext.h"
+ffi "c++" import "llvm/IR/Module.h"
+ffi "c++" import "llvm/Object/Archive.h"
+ffi "c++" import "llvm/Support/Error.h"
+ffi "c++" import "llvm/Support/MemoryBuffer.h"
+ffi "c++" import "system_error"
 ffi "c++" import "vector"
 
-import API::FS::LinkFS
 import API::LinkDiag::{
     LinkDiag,
     LinkMessage,
     LinkSeverity,
 }
 import API::LinkJob::LinkJob
+import std
+import std::c_char
 
 // --- The record's payload --------------------------------------------------
 // One definition for the writer (the compiler's EmitIR::_abi_note) and the
@@ -246,16 +262,158 @@ pub class LinkABI {
     /// global-allocator record to `allocs`. An unreadable input is lld's
     /// to report, not this check's.
     priv static fn _scan(const path: string, @inout out: [AbiNote], @inout allocs: [AllocNote]) {
-        var data: [u8]
-        if !LinkFS::read_bytes(path, &data) {
+        var mb = llvm::MemoryBuffer::getFile( // IsText, RequiresNullTerminator
+            llvm::Twine(kairo::sref(path)),
+            false,
+            false,
+        )
+
+        if mb.getError().value() != 0 {
             return
         }
 
+        var ref = mb.get()->getMemBufferRef()
+        if ref.getBuffer().starts_with(kairo::sref("!<arch>\n"))
+            && LinkABI::_scan_archive(path, ref, &out, &allocs) {
+            return
+        }
+
+        LinkABI::_scan_buffer(path, ref, &out, &allocs)
+    }
+
+    /// _scan_buffer over each member of the archive `ref`, reported under
+    /// the archive's `path`. False when LLVM cannot read it as an archive:
+    /// the caller scans it whole.
+    priv static fn _scan_archive(const path:    string,
+                                 ref:           llvm::MemoryBufferRef,
+                                 @inout out:    [AbiNote],
+                                 @inout allocs: [AllocNote]) -> bool {
+        var ar = llvm::object::Archive::create(ref)
+        if !(ar as bool) {
+            llvm::consumeError(ar.takeError())
+            return false
+        }
+
+        // a success Error typed Error: Error::success() is an ErrorSuccess,
+        // which does not convert
+        var ok: cxx::std::error_code
+        var err                      = llvm::errorCodeToError(ok)
+        for c in ar.get()->children(&err) {
+            var cb = c.getMemoryBufferRef()
+            if !(cb as bool) {
+                llvm::consumeError(cb.takeError())
+                continue
+            }
+
+            LinkABI::_scan_buffer(path, cb.get(), &out, &allocs)
+        }
+
+        // a member past a malformed header is lld's to report
+        llvm::consumeError(std::move(err))
+        return true
+    }
+
+    /// One object's records: its globals' data when it is bitcode, else
+    /// its bytes.
+    priv static fn _scan_buffer(const path:    string,
+                                ref:           llvm::MemoryBufferRef,
+                                @inout out:    [AbiNote],
+                                @inout allocs: [AllocNote]) {
+        var buf = ref.getBuffer()
+        if !llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
+            LinkABI::_scan_bytes(path, buf, &out, &allocs)
+            return
+        }
+
+        // loading a module is far dearer than the byte test, and a program
+        // can link hundreds of MB of bitcode (LLVM's own archives) with no note
+        if !LinkABI::_magic_at_any_bit(buf) {
+            return
+        }
+
+        var mods = llvm::getBitcodeModuleList(ref)
+        if !(mods as bool) {
+            llvm::consumeError(mods.takeError())
+            return
+        }
+
+        for var i: usize = 0; i < mods.get().size(); ++i {
+            // ctx outlives the module it owns: declared first, destroyed last
+            var ctx: llvm::LLVMContext
+            var bm                     = mods.get()[i]
+            var m                      = bm.getLazyModule(&ctx, true, false) // ShouldLazyLoadMetadata, IsImporting
+            if !(m as bool) {
+                llvm::consumeError(m.takeError())
+                continue
+            }
+
+            // a lazy module has every global's initializer; only function
+            // bodies wait for materialization
+            var unsafe *mod = m.get().get()
+            for var it = mod->global_begin(); it != mod->global_end(); ++it {
+                var unsafe *gv = unsafe &*it
+                if !gv->hasInitializer() {
+                    continue
+                }
+
+                var unsafe *cds = llvm::dyn_cast<llvm::ConstantDataSequential>(
+                    gv->getInitializer(),
+                )
+
+                if cds == &null {
+                    continue
+                }
+
+                LinkABI::_scan_bytes(
+                    path,
+                    cds->getRawDataValues(),
+                    &out,
+                    &allocs,
+                )
+            }
+        }
+    }
+
+    /// true when `buf` holds the record magic at some bit offset. Bitcode
+    /// writes a byte array with no trailing NUL as 8-bit fields packed from
+    /// wherever the stream is (CST_CODE_STRING), so the magic's bytes sit 8
+    /// bits apart from a bit offset s in 0..7. At s = 0 the stream holds
+    /// the magic itself; at any other s the whole bytes between its first
+    /// and last are each the high s bits of one magic byte over the low
+    /// 8 - s of the next.
+    priv static fn _magic_at_any_bit(buf: llvm::StringRef) -> bool {
+        var magic = abi_note_magic()
+        var m     = magic.size()
+        if buf.contains(kairo::sref(magic)) {
+            return true
+        }
+
+        for var s: u32 = 1; s < 8; ++s {
+            var needle: llvm::SmallString<8>
+            for var k: usize = 0; k + 1 < m; ++k {
+                var lo = ((magic.data()[k]) as u32) >> ((8 as u32) - s)
+                var hi = (((magic.data()[k + 1]) as u32) << s) & (255 as u32)
+                needle.push_back(((lo | hi) as u8) as c_char)
+            }
+
+            if buf.contains(needle.str()) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Appends each well-formed record whose bytes lie in `buf`.
+    priv static fn _scan_bytes(const path:    string,
+                               buf:           llvm::StringRef,
+                               @inout out:    [AbiNote],
+                               @inout allocs: [AllocNote]) {
         // Magic, kind, one payload byte: the shortest record (the
         // allocator's); the conventions record has one more.
         var magic = abi_note_magic()
         var m     = magic.size()
-        var n     = data.size()
+        var n     = buf.size()
         if n < m + 2 {
             return
         }
@@ -263,7 +421,7 @@ pub class LinkABI {
         for var i: usize = 0; i + m + 2 <= n; ++i {
             var at_magic = true
             for var k: usize = 0; k < m; ++k {
-                if data[i + k] != magic.data()[k] {
+                if (buf.bytes_begin()[i + k] as u8) != magic.data()[k] {
                     at_magic = false
                     break
                 }
@@ -273,8 +431,8 @@ pub class LinkABI {
                 continue
             }
 
-            var ver  = ((data[i + m]) as u32)
-            var bits = ((data[i + m + 1]) as u32)
+            var ver  = (buf.bytes_begin()[i + m] as u32)
+            var bits = (buf.bytes_begin()[i + m + 1] as u32)
             if ver == ABI_NOTE_KIND_ALLOC {
                 if bits == 0 || bits > (ABI_ALLOC_INLINES_SYSTEM | ABI_ALLOC_SETS_GLOBAL) {
                     continue
@@ -292,7 +450,7 @@ pub class LinkABI {
                 continue
             }
 
-            var major = ((data[i + m + 2]) as u32)
+            var major = (buf.bytes_begin()[i + m + 2] as u32)
             // A record of a version this linker does not know, or bytes that
             // only look like the magic, are not a note.
             var all_bits = call_conv_note_bit(CALL_CONV_PRESERVE_MOST) | call_conv_note_bit(

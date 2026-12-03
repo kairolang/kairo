@@ -519,6 +519,7 @@ cli/diag/quiet.k	diag.rendering	resolve.names,cxx.names
 cli/diag/wall.k	drv.cli	diag.clang
 cli/diag/wall_help.k	drv.cli	diag.rendering
 cli/diag/warn_code.k	diag.rendering	drv.cli,cxx.names
+cli/driver/abi_note_bitcode.k	drv.link	callconv,link.core
 cli/driver/abi_note_llvm_major.k	drv.link	callconv,link.core
 cli/driver/backend_startup_failed_fatal.k	cg.backend	drv.cli,diag.rendering,drv.pipeline,drv.target
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
@@ -691,6 +692,7 @@ cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
 cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
+cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
