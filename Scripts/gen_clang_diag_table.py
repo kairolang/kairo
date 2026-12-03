@@ -443,7 +443,7 @@ def render_lookup_k(
         "import Support::EvalHash::*",
         "",
         "pub fn clang_diag_number(group: string) -> u32 {",
-        "    var h = compute_hash(unsafe &group)",
+        "    var h = compute_hash(const &group)",
         "",
         "    match h {",
     ]
