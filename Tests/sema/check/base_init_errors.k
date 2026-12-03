@@ -124,6 +124,7 @@ fn main() -> i32 { return 0 }
 // DIAG-NEXT: {{.*}}:77:8: note [SC180N]: this constructor builds the object itself
 // DIAG: {{.*}}:82:5: error [SC180E]: a constructor is called by name only to initialize a base, as one of the first statements of a constructor of a derived class
 // DIAG-NEXT: {{.*}}:10:8: note [SC180N]: to build an object of 'Animal', call the type by name instead
-// DIAG: {{.*}}:94:33: error [SC181E]: constructor of 'FlagKid' does not initialize its base 'Flag', and 'Flag' has no default constructor: the implicit one cannot build field 'on', which has no initializer ('bool' has no zero state: a default would have to guess true or false)
-// DIAG-NEXT: {{.*}}:94:23: note [SC181N]: 'Flag' is a base here and declares no constructor to call; give it one, or make its implicit one possible
+// DIAG: {{.*}}:93:7: error [SC371E]: 'Flag' declares no constructor, so field 'on' needs a default, and 'bool' has no zero state: a default would have to guess true or false
+// DIAG-NEXT: fix-it:"{{.*}}":{93:26-93:26}:" = false"
+// DIAG-NEXT: {{.*}}:93:14: note [SC371N]: 'on' is declared here without an initializer; give it an initializer, or declare a constructor of 'Flag' that sets it
 // END-GENERATED-CHECKS(DIAG)
