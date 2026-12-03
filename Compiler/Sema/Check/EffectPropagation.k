@@ -361,7 +361,7 @@ pub fn panic_lifecycle_fn(tu: *TypeUtil, f: *Declarations::FunctionDecl?) -> boo
         return false
     }
 
-    return tu->decl_name(unsafe (f as *Decl)) == tu->decl_name(dc->dc_owner)
+    return tu->decl_name(f) == tu->decl_name(dc->dc_owner)
 }
 
 /// One function's own set, a `where` member's included (its body's).
@@ -766,7 +766,7 @@ pub fn panic_bind_call(tu:   *TypeUtil,
             }
 
             if r != &null && isa<RecordType>(r) {
-                d->bind_extension_of(unsafe (f as *Decl), cast<RecordType>(r))
+                d->bind_extension_of(f, cast<RecordType>(r))
             }
         }
     } else if owner != &null && decl_generic_params(owner).size() > 0 {
@@ -778,7 +778,7 @@ pub fn panic_bind_call(tu:   *TypeUtil,
         panic_bind_self(tu, d, owner)
     }
 
-    var *x? = decl_extension_of(unsafe (f as *Decl))
+    var *x? = decl_extension_of(f)
     panic_bind_args(tu, d, f, c)
     if x != &null {
         panic_bind_self(tu, d, x)
@@ -976,8 +976,7 @@ pub fn overridden_at(tu:       *TypeUtil,
                      out_open: *bool) -> *Declarations::FunctionDecl? {
     // An operator has no name to spell (FunctionDecl::name): it is
     // matched by its symbol.
-    var nm = if (m->is_operator) => (OperatorFacts::symbol(m))
-             else => tu->decl_name(unsafe (m as *Decl))
+    var nm = if (m->is_operator) => (OperatorFacts::symbol(m)) else => tu->decl_name(m)
     *out_open = false
     var seen: [*Decl]
     var todo          = llvm::SmallVector<*Type, 2>()
@@ -1050,8 +1049,7 @@ pub fn overridden_at(tu:       *TypeUtil,
                 continue
             }
 
-            var bn = if (b->is_operator) => (OperatorFacts::symbol(b))
-                     else => tu->decl_name(unsafe (b as *Decl))
+            var bn = if (b->is_operator) => (OperatorFacts::symbol(b)) else => tu->decl_name(b)
             if bn != nm {
                 continue
             }
@@ -1555,7 +1553,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return
         }
 
-        self._site(at, unsafe (f as *Decl), &null, &s)
+        self._site(at, f, &null, &s)
     }
 
     /// The function a call selected, or null (CallLowering's rule).
@@ -1785,7 +1783,7 @@ pub fn panic_inferable_fn(f: *Declarations::FunctionDecl?) -> bool {
         return false
     }
 
-    if panic_in_duck(unsafe (f as *Decl)) {
+    if panic_in_duck(f) {
         return false
     }
 

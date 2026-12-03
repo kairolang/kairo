@@ -177,7 +177,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        var *d = unsafe (n as *Decl)
+        var d: *Decl = n
         if !n->is_poisoned() && !decl_is_instance(d) {
             self._methods(d, n->methods, false)
         }
@@ -186,7 +186,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        var *d = unsafe (n as *Decl)
+        var d: *Decl = n
         if !n->is_poisoned() && !decl_is_instance(d) {
             self._methods(d, n->methods, false)
         }
@@ -441,7 +441,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         var *chain = ChainExpr::create(self.sc->ctx, at, self._param(at, p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        steps.push(self._step(at, name, unsafe (field as *Decl)))
+        steps.push(self._step(at, name, field))
         steps.freeze_into(&chain->steps)
         return chain
     }
@@ -488,7 +488,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         var *recv = ChainExpr::create(self.sc->ctx, at, self._param(at, self_p))
 
         var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
-        steps.push(self._step(at, name, unsafe (field as *Decl)))
+        steps.push(self._step(at, name, field))
         steps.push(self._step(at, AllocNames::arena_take(), &null))
         steps.freeze_into(&recv->steps)
 
@@ -545,6 +545,6 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
         vd->init        = call
         vd->is_implicit = true
-        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as *Decl))
+        return DeclStmt::create(self.sc->ctx, at, vd)
     }
 }

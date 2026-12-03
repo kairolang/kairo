@@ -168,7 +168,7 @@ extend EmitPlan {
 
                 var *y? = dyn_cast<Declarations::FunctionDecl>(self._en[i].val)
 
-                if y == &null || (unsafe (y as *Decl)) == x {
+                if y == &null || y == x {
                     continue
                 }
 
@@ -669,7 +669,7 @@ extend EmitPlan {
                 // that wrote the block compiles a body only when it uses the
                 // member, as every other file does, and a header never
                 // carries one.
-                var *mx? = DeclFacts::decl_extension_of(unsafe (m as *Decl))
+                var *mx? = DeclFacts::decl_extension_of(m)
 
                 var own = Speller::fid_of(m) == self._home
                 if mx != &null && mx->gate != &null {
@@ -680,9 +680,7 @@ extend EmitPlan {
                     continue
                 }
 
-                if Speller::template_params(unsafe (m as *Decl)).size() == 0
-                    && !m->is_inline()
-                    && !m->is_eval() {
+                if Speller::template_params(m).size() == 0 && !m->is_inline() && !m->is_eval() {
                     continue
                 }
 

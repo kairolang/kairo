@@ -510,7 +510,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 }
 
                 var *q? = dyn_cast<FunctionDecl>(row->reqs[i])
-                if q != &null && (unsafe (q as *Decl)) != me {
+                if q != &null && q != me {
                     *out_row = row
                     return q
                 }
@@ -595,7 +595,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var links: [*Decl]
-        NameLookup::collect_chain(unsafe (f as *Decl), &links)
+        NameLookup::collect_chain(f, &links)
         for var i: usize = 0; i < links.size(); ++i {
             var *g = cast<FunctionDecl>(links[i])
             if self.tu.fid_of(g) == fid {
@@ -1099,7 +1099,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// object) or read (anything else).
     priv fn _bound(self, at: SourceRange, e: *Expr, out: *[*Stmt]) -> *Expr {
         var *vd = self.synth.local(at, "v", e->type_, e)
-        out->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        out->push(DeclStmt::create(self.ctx, at, vd))
 
         var *use = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
         var *c?  = canon_unqual(e->type_)
@@ -1825,7 +1825,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         self._b.targets.pop()
         // A copy loop's flag (_to_slot), ahead of the body and the label.
         if efj != &null {
-            lb.push(DeclStmt::create(self.ctx, at, unsafe (efj as *Decl)))
+            lb.push(DeclStmt::create(self.ctx, at, efj))
         }
 
         // The C++ `try` holds the body only; a failing site's jump to the
@@ -1954,7 +1954,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             var *efj? = self._b.targets[self._b.targets.size() - 1].efj
             self._b.targets.pop()
             if efj != &null {
-                lb.push(DeclStmt::create(self.ctx, at, unsafe (efj as *Decl)))
+                lb.push(DeclStmt::create(self.ctx, at, efj))
             }
 
             var bv: [*Stmt]
@@ -2233,9 +2233,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 e,
             )
 
-            stmts.push(
-                DeclStmt::create(self.ctx, a->range, unsafe (vd as *Decl)),
-            )
+            stmts.push(DeclStmt::create(self.ctx, a->range, vd))
         }
 
         self._arm_body(a, h, res, &stmts)
@@ -2273,9 +2271,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                            )
 
                 vd->storage = StorageClass::Var
-                stmts.push(
-                    DeclStmt::create(self.ctx, a->range, unsafe (vd as *Decl)),
-                )
+                stmts.push(DeclStmt::create(self.ctx, a->range, vd))
 
                 holder = vd
             }
@@ -2463,7 +2459,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                  @inout lb:  ListBuilder<*Stmt>) -> *VariableDecl {
         var *vd = self.synth.local(at, hint, t, &null)
         vd->raw_slot = true
-        lb.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        lb.push(DeclStmt::create(self.ctx, at, vd))
 
         return vd
     }

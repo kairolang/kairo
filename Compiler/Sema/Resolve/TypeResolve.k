@@ -1341,7 +1341,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return ce.value_node(
                 ValueOp::Call,
                 TokenKind::TkUnknown,
-                unsafe (f as *Decl),
+                f,
                 unsafe &args,
                 &null,
             )
@@ -1593,7 +1593,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var tu = ConstEval(self.sc).tu
-        if tu.decl_name(unsafe (f as *Decl)) != tu.decl_name(owner) {
+        if tu.decl_name(f) != tu.decl_name(owner) {
             return &null
         }
 
@@ -1649,7 +1649,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            if ce.tu.decl_name(unsafe (m as *Decl)) != on {
+            if ce.tu.decl_name(m) != on {
                 continue
             }
 
@@ -3320,19 +3320,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var nm = self.sc->ctx->get_spelling(td->name)
         // A generic associated type is named with its arguments
         // (`Self::Map<K>`), exactly its own arity.
-        if !self._check_arity(unsafe (td as *Decl), td->generic_params, seg, ct) {
+        if !self._check_arity(td, td->generic_params, seg, ct) {
             return &null
         }
 
         var gargs: [*Type]
         if td->generic_params.size() > 0 {
-            if !self._collect_args(
-                seg,
-                ct,
-                unsafe (td as *Decl),
-                td->generic_params,
-                &gargs,
-            ) {
+            if !self._collect_args(seg, ct, td, td->generic_params, &gargs) {
                 ct->poison()
                 return &null
             }
@@ -3402,7 +3396,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var tu   = TypeUtil(self.sc)
-        var *ai? = tu.assoc_iface(self_t, unsafe (req as *Decl))
+        var *ai? = tu.assoc_iface(self_t, req)
         if ai == &null {
             ai = self._declaring_through(self_t, req, 0)
         }
@@ -3413,12 +3407,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._mark_dependent(ct)
-        return Substitution(self.sc).assoc_type(
-            self_t,
-            ai,
-            unsafe (req as *Decl),
-            unsafe &gargs,
-        )
+        return Substitution(self.sc).assoc_type(self_t, ai, req, unsafe &gargs)
     }
 
     /// The instance of requirement `req`'s declaring interface that
@@ -3789,8 +3778,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     continue
                 }
 
-                if NameLookup::representative(unsafe (td as *Decl)) == NameLookup::representative(
-                    unsafe (hit as *Decl),
+                if NameLookup::representative(td) == NameLookup::representative(
+                    hit,
                 ) {
                     continue
                 }
@@ -3856,24 +3845,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // A generic associated type takes exactly its own arity, and a
             // plain one none (GenericArgs' arity error, as any template).
-            if !self._check_arity(
-                unsafe (hit as *Decl),
-                hit->generic_params,
-                seg,
-                ct,
-            ) {
+            if !self._check_arity(hit, hit->generic_params, seg, ct) {
                 return true
             }
 
             var args: [*Type]
             if hit->generic_params.size() > 0 {
-                if !self._collect_args(
-                    seg,
-                    ct,
-                    unsafe (hit as *Decl),
-                    hit->generic_params,
-                    &args,
-                ) {
+                if !self._collect_args(seg, ct, hit, hit->generic_params, &args) {
                     ct->poison()
                     return true
                 }
@@ -3881,7 +3859,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             seg->resolved_decl = hit
             var tu   = TypeUtil(self.sc)
-            var *ai? = tu.assoc_iface(hit_iface, unsafe (hit as *Decl))
+            var *ai? = tu.assoc_iface(hit_iface, hit)
 
             // Inherited from a GENERIC interface: its instance as the bound
             // sees it, walked on the derives edges (T runs before
@@ -3901,7 +3879,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var *at? = Substitution(self.sc).assoc_type(
                 base,
                 ai,
-                unsafe (hit as *Decl),
+                hit,
                 unsafe &args,
             )
 
@@ -3936,7 +3914,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// member named through it (`T::Item::Inner`) is looked up in. An
     /// imported one is already resolved (its TU's T ran first).
     priv fn _ready_assoc_clause(self, ta: *Declarations::TypeAliasDecl?) {
-        if ta == &null || ta->requires_clause == &null || self._foreign(unsafe (ta as *Decl)) {
+        if ta == &null || ta->requires_clause == &null || self._foreign(ta) {
             return
         }
 
@@ -3960,7 +3938,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._readying.push(ta)
-        var sv = self._enter_decl_scope(unsafe (ta as *Decl))
+        var sv = self._enter_decl_scope(ta)
         for var k: usize = 0; k < ta->generic_params.size(); ++k {
             self.dyn()->dispatch_decl(*ta->generic_params.get(k))
         }
@@ -4340,8 +4318,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // A class declared further down the file: its base is resolved
             // here, in the class's own scope, as the walk will find it.
             if self.sc->rstate.type_state(e->base) == ResolveState::Unresolved
-                && !self._foreign(unsafe (cd as *Decl)) {
-                var saved = self._enter_decl_scope(unsafe (cd as *Decl))
+                && !self._foreign(cd) {
+                var saved = self._enter_decl_scope(cd)
                 self.dispatch_type(e->base)
                 self._leave_decl_scope(&saved)
             }
@@ -4847,7 +4825,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var ded    = Deduction(self.sc, &null)
         var owners = llvm::SmallVector<*Decl, 2>()
         owners.push_back(td)
-        var *rep? = NameLookup::representative(unsafe (td as *Decl))
+        var *rep? = NameLookup::representative(td)
 
         if rep != td {
             owners.push_back(unwrap!(rep))
@@ -6265,7 +6243,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// link is visited, so the last visit leaves the whole ring agreed.
     priv fn _merge_enum_open(self, n: *Declarations::EnumDecl) {
         var links: [*Decl]
-        NameLookup::collect_chain(unsafe (n as *Decl), &links)
+        NameLookup::collect_chain(n, &links)
         var any = false
         for var i: usize = 0; i < links.size(); ++i {
             if cast<Declarations::EnumDecl>(links[i])->is_open {
@@ -6373,7 +6351,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.first(unwrap!(n->underlying)->range, f"holds {cap} tag values")
         b.note(
             n->name.range.start,
-            f"'{decl_name((unsafe (n as *Decl)), self.sc->ctx)}' declares {count} variants, tagged 0 to {count - 1}",
+            f"'{decl_name(n, self.sc->ctx)}' declares {count} variants, tagged 0 to {count - 1}",
         )
 
         b.fix(unwrap!(n->underlying)->range, want, f"declare it 'derives {want}'")

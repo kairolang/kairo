@@ -119,7 +119,7 @@ pub fn enum_has_niche_trait(en: *EnumDecl?) -> bool {
         return false
     }
 
-    var *d = unsafe (en as *Decl)
+    var d: *Decl = en
     if decl_is_imported(d) || en->variants.size() == 0 {
         return false
     }

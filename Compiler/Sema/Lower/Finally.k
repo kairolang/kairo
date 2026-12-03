@@ -201,12 +201,7 @@ pub class CaptureRewrite derives ASTWriter<CaptureRewrite> {
             s->type_          = self.guard_ty
             s->value_category = Expr::ValueCategory::LValue
             var *fld = self.fields[i]
-            var *ptr = self.synth.field_of(
-                n->range,
-                s,
-                unsafe (fld as *Decl),
-                fld->type_,
-            )
+            var *ptr = self.synth.field_of(n->range, s, fld, fld->type_)
 
             var *de = UnaryOperatorExpr::create(
                 self.ctx,
@@ -401,17 +396,14 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         )
 
         rec->mark_definition() // synthesized whole (decl_only_forward)
-        self._home(unsafe (rec as *Decl), fdc)
+        self._home(rec, fdc)
         // Implicit: a record the user writes in a body is hoisted to
         // namespace scope (Speller::is_hoisted_local); this one captures
         // the body's locals by address and stays in it.
         rec->is_implicit = true
         var *rdc             = rec
         var no_args: [*Type]
-        var *rec_ty? = self.sc->types->record(
-            unsafe (rec as *Decl),
-            unsafe &no_args,
-        )
+        var *rec_ty?         = self.sc->types->record(rec, unsafe &no_args)
 
         if rec_ty == &null {
             kairo::std::ice_fail(
@@ -477,7 +469,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
                 nf,
             )
 
-            self._home(unsafe (fld as *Decl), rdc)
+            self._home(fld, rdc)
             fields.push(fld)
             nf += 1
             var init = InitField{}
@@ -504,8 +496,8 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         selfp->type_ = rec_ty
         var *dtor = FunctionDecl::create(self.ctx, at, Token(), rdc)
-        self._home(unsafe (dtor as *Decl), rdc)
-        self._home(unsafe (selfp as *Decl), dtor)
+        self._home(dtor, rdc)
+        self._home(selfp, dtor)
 
         dtor->is_operator = true
         var toks = self.list_builder<Token>()
@@ -541,12 +533,12 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
 
         g->type_ = rec_ty
         g->init  = init
-        self._home(unsafe (g as *Decl), fdc)
+        self._home(g, fdc)
 
         var stmts: [*Stmt]
-        stmts.push(DeclStmt::create(self.ctx, at, unsafe (rec as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, at, rec))
 
-        stmts.push(DeclStmt::create(self.ctx, at, unsafe (g as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, at, g))
 
         return stmts
     }

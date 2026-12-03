@@ -191,12 +191,12 @@ pub class FreeVarScan derives RecursiveASTVisitor<FreeVarScan> {
     /// # declarations
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        self._declare(unsafe (n as *Decl))
+        self._declare(n)
         return true
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
-        self._declare(unsafe (n as *Decl))
+        self._declare(n)
         return true
     }
 

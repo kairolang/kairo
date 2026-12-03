@@ -408,8 +408,8 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
             return
         }
 
-        var *d   = unsafe (v as *Decl)
-        var scan = ForCopyScan(d)
+        var d:   *Decl = v
+        var scan       = ForCopyScan(d)
         scan.scan(n->body)
         if !scan.has_write || scan.read_after || scan.escaped {
             return

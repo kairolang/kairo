@@ -1299,7 +1299,7 @@ pub class ConstEval {
     /// order. The test is by POSITION, never by whether the slot is ok, so a
     /// forward reference fails the same way however often the enum is walked.
     priv fn _variant(self, at: *Expr, v: *EnumVariantDecl) -> IntConst {
-        var nm    = self.tu.decl_name(unsafe (v as *Decl))
+        var nm    = self.tu.decl_name(v)
         var *vdc? = v->semantic_dc
         var *owner? = if (vdc != &null) => (dyn_cast_if_present<EnumDecl>(
                           vdc->owner_decl(),
@@ -1339,7 +1339,7 @@ pub class ConstEval {
             return self._fail(
                 at,
                 f"'{nm}' is declared below this variant, so it has no value yet",
-                unsafe (v as *Decl),
+                v,
             )
         }
 

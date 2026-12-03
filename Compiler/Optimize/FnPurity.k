@@ -769,7 +769,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// are undefined when what they state is false, and `compare_mem` and
     /// `prefetch` take addresses nothing vouches for.
     priv fn _assumes_nothing(self, f: *FunctionDecl) -> bool {
-        var nm = self._tu.decl_name(unsafe (f as *Decl))
+        var nm = self._tu.decl_name(f)
         return nm == "__builtin_expect"
             || nm == "__builtin_expect_prob"
             || nm == "__builtin_unpredictable"
@@ -1078,7 +1078,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         // `main`'s signature is the C runtime's, and nothing calls it twice.
-        if !f->is_method() && self._tu.decl_name(unsafe (f as *Decl)) == entry_point_name() {
+        if !f->is_method() && self._tu.decl_name(f) == entry_point_name() {
             return false
         }
 
@@ -1088,7 +1088,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// `d` sits in a generic record or a generic extension, at any depth.
     priv fn _in_generic(self, d: *Decl) -> bool {
         var *ext? = decl_extension_of(d)
-        if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
+        if ext != &null && decl_generic_params(ext).size() > 0 {
             return true
         }
 
@@ -1297,7 +1297,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if !self.sc->implicit_convs.empty() {
             var it = self.sc->implicit_convs.find(n as usize as u64)
             if it != self.sc->implicit_convs.end() {
-                self._callee(n->range, unsafe (it->second as *Decl))
+                self._callee(n->range, it->second)
                 self._hands(n)
             }
         }
@@ -1853,7 +1853,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// pattern is the only trace of until MatchLowering runs.
     fn visit_literal_pattern(self, n: *LiteralPattern) -> bool {
         if self._level != PurityLevel::None && n != &null {
-            self._pattern_eq(unsafe (n as *AstPattern))
+            self._pattern_eq(n)
         }
 
         return true
@@ -1864,7 +1864,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             && n != &null
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
-            self._pattern_eq(unsafe (n as *AstPattern))
+            self._pattern_eq(n)
         }
 
         return true
@@ -1875,7 +1875,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             && n != &null
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
-            self._pattern_eq(unsafe (n as *AstPattern))
+            self._pattern_eq(n)
         }
 
         return true
@@ -1926,7 +1926,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         if t != &null && self._owns(t) {
-            var nm = self._tu.decl_name(unsafe (n as *Decl))
+            var nm = self._tu.decl_name(n)
             self._report(
                 n->name.range,
                 "hold '" + nm + "', a '" + self._tu.str(
@@ -2155,8 +2155,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        if !self.sc->g->is_builtin_fid(self._tu.fid_of(unsafe (f as *Decl)))
-            || self._tu.decl_name(unsafe (f as *Decl)) != "__builtin_copy" {
+        if !self.sc->g->is_builtin_fid(self._tu.fid_of(f))
+            || self._tu.decl_name(f) != "__builtin_copy" {
             return false
         }
 
@@ -2310,11 +2310,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        if !self.sc->g->is_builtin_fid(self._tu.fid_of(unsafe (f as *Decl))) {
+        if !self.sc->g->is_builtin_fid(self._tu.fid_of(f)) {
             return false
         }
 
-        var nm = self._tu.decl_name(unsafe (f as *Decl))
+        var nm = self._tu.decl_name(f)
         if nm == "__builtin_expect"
             || nm == "__builtin_expect_prob"
             || nm == "__builtin_assume"
@@ -2510,9 +2510,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         self._report(
             at,
-            verb.copy() + " the global '" + self._tu.decl_name(
-                unsafe (v as *Decl),
-            ) + "'",
+            verb.copy() + " the global '" + self._tu.decl_name(v) + "'",
         )
     }
 

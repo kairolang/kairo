@@ -378,10 +378,7 @@ extend Speller {
         var cs: [*ConstraintExpr]
         var *x?                   = DeclFacts::decl_extension_of(d)
         if x != &null {
-            Speller::impl_bounds(
-                DeclFacts::decl_requires_clause(unsafe (x as *Decl)),
-                &cs,
-            )
+            Speller::impl_bounds(DeclFacts::decl_requires_clause(x), &cs)
         }
 
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)

@@ -588,7 +588,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var *d = unsafe (n as *Decl)
+        var d: *Decl = n
         if decl_is_instance(d) || NameLookup::representative(d) != d {
             return true
         }
@@ -651,7 +651,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// header, Not lowered). Reported at the initializer, once: an instance
     /// shares its pattern's fields.
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
-        self._no_interface_type(unsafe (n as *Decl), n->type_)
+        self._no_interface_type(n, n->type_)
         if n->init == &null || n->is_poisoned() || unwrap!(n->init)->is_poisoned() || n->type_ == &null {
             return true
         }
@@ -708,20 +708,20 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// codegen would have to spell it. Through a pointer it is virtual
     /// interface dispatch, which is not compiled yet.
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        self._no_interface_type(unsafe (n as *Decl), n->type_)
+        self._no_interface_type(n, n->type_)
         return true
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
         if !n->is_self {
-            self._no_interface_type(unsafe (n as *Decl), n->type_)
+            self._no_interface_type(n, n->type_)
         }
 
         return true
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        self._no_interface_type(unsafe (n as *Decl), n->return_type)
+        self._no_interface_type(n, n->return_type)
         return true
     }
 
@@ -775,7 +775,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var tu = TypeUtil(self.sc)
-        var nm = tu.decl_name(unsafe (iface as *Decl))
+        var nm = tu.decl_name(iface)
         // Only a `virtual interface` has a pointer: dispatch through it is
         // not compiled yet. A plain interface has none at all.
         if via_ptr && iface->is_virtual {
@@ -920,7 +920,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// in generated code). Once per declaration: an instance shares its
     /// pattern's, and a redeclaration is its representative's.
     priv fn _generic_plain_enum(self, n: *EnumDecl) {
-        var *d = unsafe (n as *Decl)
+        var d: *Decl = n
         if decl_is_instance(d) || NameLookup::representative(d) != d {
             return
         }

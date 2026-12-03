@@ -152,7 +152,7 @@ extend IndexWalker {
         var *it = cast<Declarations::InterfaceDecl>(d)
         if depth > 0 {
             for var i: usize = 0; i < it->methods.size(); ++i {
-                var sig = self.signature_(unsafe (it->methods[i] as *Decl))
+                var sig = self.signature_(it->methods[i])
 
                 var dup = false
                 for var k: usize = 0; k < out->size(); ++k {
@@ -185,17 +185,17 @@ extend IndexWalker {
         if isa<Declarations::ClassDecl>(d) {
             var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         } else if isa<Declarations::StructDecl>(d) {
             var *c = cast<Declarations::StructDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
             var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         }
     }
@@ -304,7 +304,7 @@ extend IndexWalker {
             for var i: usize = 0; i < sigs.size(); ++i {
                 var own = false
                 for var k: usize = 0; k < c->methods.size(); ++k {
-                    if self.signature_(unsafe (c->methods[k] as *Decl)) == sigs[i] {
+                    if self.signature_(c->methods[k]) == sigs[i] {
                         own = true
                     }
                 }

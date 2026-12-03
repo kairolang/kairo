@@ -374,7 +374,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     && p->mode == ParamMode::Value
                     && !param_is_type_pack(p)
                     && p->name.range.is_valid() {
-                    self._pl_add(unsafe (p as *Decl), p->type_)
+                    self._pl_add(p, p->type_)
                 }
             }
         }
@@ -763,7 +763,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// `d` sits in a generic record or a generic extension, at any depth.
     priv fn _in_generic(self, d: *Decl) -> bool {
         var *ext? = decl_extension_of(d)
-        if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
+        if ext != &null && decl_generic_params(ext).size() > 0 {
             return true
         }
 
@@ -1437,7 +1437,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             && !n->raw_slot
             && n->name.range.is_valid()
             && (n->storage == StorageClass::Var || n->storage == StorageClass::Const) {
-            self._pl_add(unsafe (n as *Decl), n->type_)
+            self._pl_add(n, n->type_)
         }
 
         if self._pl.size() > 0 && n->init != &null && !n->place_ref && !n->raw_slot {

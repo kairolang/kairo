@@ -433,10 +433,10 @@ pub class BuiltinImport {
             return &null
         }
 
-        var tok  = it->second
-        var at   = tok.range
-        var *dc  = unsafe (self._tu as *DeclContext)
-        var *ctx = self._ctx
+        var tok               = it->second
+        var at                = tok.range
+        var dc:  *DeclContext = self._tu
+        var *ctx              = self._ctx
 
         // Parented, never added: no table binds a builtin, and nothing walks
         // this TU's decls.

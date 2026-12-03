@@ -207,7 +207,7 @@ extend EmitIR {
 
         // From the local's own C++ name: a shadowing local (its rebind)
         // has storage and a hook of its own beside the binding it hides.
-        var nm    = self._local_name(unsafe (n as *Decl))
+        var nm    = self._local_name(n)
         var store = LowerTargets::union_local_store(nm)
         var ul    = "::" + LowerTargets::union_local() + "<" + ty + ">"
         var st = if (m == LocalDtor::Flagged) => ("::" + LowerTargets::union_local_flagged() + "<" + ty + ">")
@@ -332,10 +332,7 @@ extend EmitIR {
                 continue
             }
 
-            var nm = self._spell.tok_name(
-                fd->name,
-                Speller::fid_of(unsafe (fd as *Decl)),
-            )
+            var nm = self._spell.tok_name(fd->name, Speller::fid_of(fd))
 
             // By name: an instance's fields and the pattern's that a
             // moved part's path may hold are different declarations, and
@@ -344,11 +341,7 @@ extend EmitIR {
             var sub:  [usize]
             for var k: usize = 0; k < starts.size(); ++k {
                 var *pf? = n->moved_parts[starts[k] + depth]
-                if pf == &null
-                    || self._spell.tok_name(
-                        pf->name,
-                        Speller::fid_of(unsafe (pf as *Decl)),
-                    ) != nm {
+                if pf == &null || self._spell.tok_name(pf->name, Speller::fid_of(pf)) != nm {
                     continue
                 }
 
@@ -510,10 +503,7 @@ extend EmitIR {
                 continue
             }
 
-            var nm = self._spell.param_name(
-                p,
-                Speller::fid_of(unsafe (f as *Decl)),
-            )
+            var nm = self._spell.param_name(p, Speller::fid_of(f))
 
             self._cg->out()->spell(
                 at,
@@ -642,7 +632,7 @@ extend EmitIR {
                 ) + ">",
             )
 
-            self._local_ref(unsafe (n as *Decl), n->name)
+            self._local_ref(n, n->name)
             return
         }
 
@@ -661,7 +651,7 @@ extend EmitIR {
                 if (n->place_ref) => ("auto&&") else => "auto",
             )
 
-            self._local_ref(unsafe (n as *Decl), n->name)
+            self._local_ref(n, n->name)
             self._cg->out()->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
             self._cg->out()->spell(n->name.range, ")")
@@ -679,7 +669,7 @@ extend EmitIR {
                 ) + ">",
             )
 
-            self._local_ref(unsafe (n as *Decl), n->name)
+            self._local_ref(n, n->name)
             self._cg->out()->spell(n->name.range, " = (")
             self.emit(unwrap!(n->init))
             self._cg->out()->spell(n->name.range, ")")
@@ -745,7 +735,7 @@ extend EmitIR {
             && unwrap!(canon_unqual(cast<PointerType>(c)->pointee))->kind == TypeKind::FixedArrayType
         if c != &null && (c->kind == TypeKind::FixedArrayType || ptr_to_array) {
             // `T name[N]`: the name sits inside the declarator.
-            var nm = self._local_name(unsafe (n as *Decl))
+            var nm = self._local_name(n)
             var ds = if (ptr_const) => (self._spell.const_decl(n->type_, nm))
                      else => self._spell.decl(n->type_, nm)
             self._cg->out()->spell(n->name.range, ds)
@@ -776,7 +766,7 @@ extend EmitIR {
                 self._cg->out()->kw_const(n->name)
             }
 
-            self._local_ref(unsafe (n as *Decl), n->name)
+            self._local_ref(n, n->name)
         }
 
         self._var_init(n, c)
@@ -791,9 +781,9 @@ extend EmitIR {
     /// member is public: Kairo visibility is AccessCheck's. Only the shape
     /// the lowering mints is accepted: plain fields and one `op delete`.
     priv fn _local_record(self, n: *StructDecl) {
-        var *d = unsafe (n as *Decl)
-        var at = Speller::at(d)
-        var nm = self._spell.leaf(d)
+        var d: *Decl = n
+        var at       = Speller::at(d)
+        var nm       = self._spell.leaf(d)
         self._cg->out()->spell(at, "struct " + nm + " {")
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *f = n->fields[i]
@@ -866,7 +856,7 @@ extend EmitIR {
     /// gave it. Definitions come in source order, which is C++'s dynamic
     /// initialization order within a TU: `B = A + 1` after `A` sees it set.
     prot fn _global_var(self, n: *VariableDecl) {
-        if self._in_pch(unsafe (n as *Decl)) { // an eval binding the PCH defines.
+        if self._in_pch(n) { // an eval binding the PCH defines.
             return
         }
 
@@ -877,9 +867,9 @@ extend EmitIR {
             )
         }
 
-        var *d   = unsafe (n as *Decl)
-        var at   = Speller::at(d)
-        var wrap = self._open_ns(d, at)
+        var d:   *Decl = n
+        var at         = Speller::at(d)
+        var wrap       = self._open_ns(d, at)
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.

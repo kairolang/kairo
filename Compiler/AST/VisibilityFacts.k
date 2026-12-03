@@ -299,7 +299,7 @@ pub fn fn_crosses_tu(f: *Declarations::FunctionDecl?) -> bool {
         return false
     }
 
-    var *d = unsafe (f as *Decl)
+    var d: *Decl = f
     while d != &null {
         var v = d->visibility
         if v == VisibilityKind::None {

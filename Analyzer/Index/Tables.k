@@ -288,7 +288,7 @@ extend IndexWalker {
             )
 
             for var i: usize = 0; i < e->methods.size(); ++i {
-                self.t_decl_(w, unsafe (e->methods[i] as *Decl), row, depth + 1)
+                self.t_decl_(w, e->methods[i], row, depth + 1)
             }
 
             return row
@@ -314,7 +314,7 @@ extend IndexWalker {
         if isa<Declarations::ModuleDecl>(d)
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unsafe (unwrap!(mctx->tu)->module_self as *Decl?) == d) {
+            && (unwrap!(mctx->tu)->module_self == d) {
             if mctx->fid == self.fid {
                 return -1
             }

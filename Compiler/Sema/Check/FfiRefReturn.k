@@ -195,7 +195,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || decl_is_imported(unsafe (n as *Decl)) {
+        if n == &null || decl_is_imported(n) {
             return true
         }
 
@@ -218,7 +218,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return true
         }
 
-        var nm = self._tu.decl_name(unsafe (n as *Decl))
+        var nm = self._tu.decl_name(n)
         var b = self.sc->diag->report(
             DiagID::SC293E,
             rt_->range.start,
@@ -238,7 +238,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// Empty when `n` is a place a reference return may be defined; else
     /// why not, worded for the message.
     priv fn _illegal_owner(self, n: *FunctionDecl) -> string {
-        if decl_generic_params(unsafe (n as *Decl)).size() > 0 {
+        if decl_generic_params(n).size() > 0 {
             return "a generic definition cannot spell a C++ reference return yet"
         }
 
@@ -270,12 +270,12 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return "it is declared in Kairo, not C++"
         }
 
-        if decl_generic_params(unsafe (cd as *Decl)).size() > 0 {
+        if decl_generic_params(cd).size() > 0 {
             return "a method of a generic class cannot spell a C++ reference return yet"
         }
 
         var *base? = panic_overridden(&self._tu, cd, n)
-        if base == &null || !decl_is_imported(unsafe (base as *Decl)) {
+        if base == &null || !decl_is_imported(base) {
             return "it overrides no C++ virtual method"
         }
 
@@ -307,7 +307,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// names C++ types and no fix. A reference on either side must match
     /// exactly; any other return as _plain_return_agrees says.
     fn visit_class_decl(self, cd: *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
@@ -326,7 +326,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
                 continue
             }
 
-            if decl_is_imported(unsafe (base as *Decl)) {
+            if decl_is_imported(base) {
                 self._check_override_return(m, base)
             } else {
                 self._check_kairo_override_return(m, base)
@@ -402,7 +402,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return
         }
 
-        var nm   = self._tu.decl_name(unsafe (m as *Decl))
+        var nm   = self._tu.decl_name(m)
         var want = self._tu.return_fix(m->return_type, bc)
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
         if m->return_type != &null && unwrap!(m->return_type)->range.is_valid() {
@@ -551,7 +551,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return
         }
 
-        var nm   = self._tu.decl_name(unsafe (m as *Decl))
+        var nm   = self._tu.decl_name(m)
         var want = if (bc != &null) => (self._tu.return_str(bc)) else => "void"
         var have = if (mc != &null) => (self._tu.return_str(mc)) else => "void"
         if m->return_type != &null && unwrap!(m->return_type)->range.is_valid() {

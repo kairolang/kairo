@@ -161,9 +161,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         var *g  = cast<GenericParamType>(unwrap!(canon_unqual(t->canonical)))
         var gps = decl_generic_params(g->owner)
         if (g->param_index as usize) < gps.size() {
-            return self._tu.decl_name(
-                unsafe (gps[g->param_index as usize] as *Decl),
-            )
+            return self._tu.decl_name(gps[g->param_index as usize])
         }
 
         return "?"
@@ -269,7 +267,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             at = p->range
         }
 
-        var pn = self._tu.decl_name(unsafe (p as *Decl))
+        var pn = self._tu.decl_name(p)
         var d = self.sc->diag->report(
             DiagID::SC204E,
             at.start,
@@ -306,14 +304,14 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     priv fn _enum_rules(self, en: *EnumDecl) {
         var first: *EnumVariantDecl? = null
         var bad                      = false
-        var en_nm                    = self._tu.decl_name(unsafe (en as *Decl))
+        var en_nm                    = self._tu.decl_name(en)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
             if v == &null {
                 continue
             }
 
-            var vn = self._tu.decl_name(unsafe (v as *Decl))
+            var vn = self._tu.decl_name(v)
             if !v->is_pack_expansion {
                 // A pack in an ordinary variant: one variant, many types.
                 for var j: usize = 0; j < v->payload.size(); ++j {
@@ -411,7 +409,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                     continue
                 }
 
-                var fnm = self._tu.decl_name(unsafe (f as *Decl))
+                var fnm = self._tu.decl_name(f)
                 var d = self.sc->diag->report(
                     DiagID::SC116E,
                     unwrap!(f->type_)->range.start,
@@ -433,7 +431,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             }
 
             if first != &null {
-                var fn_ = self._tu.decl_name(unsafe (first as *Decl))
+                var fn_ = self._tu.decl_name(first)
                 var d = self.sc->diag->report(
                     DiagID::SC205E,
                     v->pack_range.start,
@@ -452,9 +450,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
             first = v
             if i + 1 != en->variants.size() {
-                var nx = self._tu.decl_name(
-                    unsafe (en->variants[i + 1] as *Decl),
-                )
+                var nx = self._tu.decl_name(en->variants[i + 1])
 
                 var d = self.sc->diag->report(
                     DiagID::SC205E,
@@ -592,8 +588,8 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         )
 
         d.first(n->range)
-        d.note(unwrap!(unsafe (p as *Decl?))->range.start, "declared as a pack here")->child_first(
-            (unsafe (p as *Decl))->range,
+        d.note(unwrap!(p)->range.start, "declared as a pack here")->child_first(
+            p->range,
         )
 
         d.emit()

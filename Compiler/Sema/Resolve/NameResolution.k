@@ -2338,11 +2338,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            self._declare_local(
-                self._name_imm(gp->name),
-                unsafe (gp as *Decl),
-                gp->range,
-            )
+            self._declare_local(self._name_imm(gp->name), gp, gp->range)
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
@@ -2351,11 +2347,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            self._declare_local(
-                self._name_imm(p->name),
-                unsafe (p as *Decl),
-                p->range,
-            )
+            self._declare_local(self._name_imm(p->name), p, p->range)
         }
 
         self._join_block = n->body_block
@@ -2400,11 +2392,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            self._declare_local(
-                self._name_imm(gp->name),
-                unsafe (gp as *Decl),
-                gp->range,
-            )
+            self._declare_local(self._name_imm(gp->name), gp, gp->range)
         }
 
         for var i: usize = 0; i < n->params.size(); ++i {
@@ -2413,11 +2401,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            self._declare_local(
-                self._name_imm(p->name),
-                unsafe (p as *Decl),
-                p->range,
-            )
+            self._declare_local(self._name_imm(p->name), p, p->range)
         }
 
         self._join_block = n->body_block
@@ -2499,11 +2483,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            self._declare_local(
-                self._name_imm(gp->name),
-                unsafe (gp as *Decl),
-                gp->range,
-            )
+            self._declare_local(self._name_imm(gp->name), gp, gp->range)
         }
 
         return true
@@ -2724,7 +2704,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // keyed into a real SymbolTable at parse time and is found by the
         // unqualified walk instead; declaring it here too would make it
         // visible before its own line.
-        if unsafe (n as *Decl) == self._stmt_var {
+        if n == self._stmt_var {
             self._declare_local_var(n)
         } else if !self.locals.is_empty() {
             self._declare_local(self._name_imm(n->name), n, n->range)

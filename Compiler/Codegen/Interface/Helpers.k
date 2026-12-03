@@ -534,7 +534,7 @@ extend InterfaceEmitter {
         var get = LowerTargets::adt_pack_get()
         if en->adt_site_field == &null {
             self._ice(
-                self._at(unsafe (en as *Decl)),
+                self._at(en),
                 "InterfaceEmitter: the Panic lang item without its site slot; EnumLayoutLowering::_knobs sets it",
             )
         }
@@ -555,17 +555,17 @@ extend InterfaceEmitter {
 
         if ok == &null || err == &null || ok->adt_member == &null || err->adt_member == &null {
             self._ice(
-                self._at(unsafe (en as *Decl)),
+                self._at(en),
                 "InterfaceEmitter: the Panic lang item without its Ok and pack Err variants; lang_item.k pins the shape",
             )
         }
 
         var okn  = self._spell->leaf(ok)
         var okm  = self._spell->leaf(unwrap!(ok)->adt_member)
-        var okf  = self._spell->leaf(unsafe (unwrap!(ok)->payload[0] as *Decl))
+        var okf  = self._spell->leaf(unwrap!(ok)->payload[0])
         var okt  = LowerTargets::adt_payload_type(okn)
         var erm  = self._spell->leaf(unwrap!(err)->adt_member)
-        var erf  = self._spell->leaf(unsafe (unwrap!(err)->payload[0] as *Decl))
+        var erf  = self._spell->leaf(unwrap!(err)->payload[0])
         var ert  = LowerTargets::adt_payload_type(self._spell->leaf(err))
         var npos = "static_cast<" + u + ">(-1)"
         var tp   = "template <class, class...> class P"
@@ -705,11 +705,11 @@ extend InterfaceEmitter {
         var site = self._spell->leaf(en->adt_site_field)
         var okn  = self._spell->leaf(ok)
         var okv = self._spell->leaf(unwrap!(ok)->adt_member) + "." + self._spell->leaf(
-            unsafe (unwrap!(ok)->payload[0] as *Decl),
+            unwrap!(ok)->payload[0],
         )
 
         var erm = self._spell->leaf(unwrap!(err)->adt_member)
-        var erf = self._spell->leaf(unsafe (unwrap!(err)->payload[0] as *Decl))
+        var erf = self._spell->leaf(unwrap!(err)->payload[0])
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
@@ -986,7 +986,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if self._spell->template_head(unsafe (m as *Decl)).size() != 0 {
+            if self._spell->template_head(m).size() != 0 {
                 continue
             }
 
@@ -1004,7 +1004,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var at = self._at(unsafe (m as *Decl))
+            var at = self._at(m)
             var pm = LowerTargets::panic_msg_trait()
             // A template, so its body (which returns a `string`) is compiled
             // where it is used: the string may still be incomplete here.

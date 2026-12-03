@@ -840,7 +840,7 @@ extend Speller {
                           const qual: string,
                           body:       bool) -> [string] {
         var out: [string]
-        if !Speller::call_names_own_args(f) || Speller::is_fn_spec(unsafe (f as *Decl)) {
+        if !Speller::call_names_own_args(f) || Speller::is_fn_spec(f) {
             return out
         }
 
@@ -876,7 +876,7 @@ extend Speller {
                           body:       bool,
                           rvalue:     bool) -> string {
         // `template <` then the head's own parameters, after the pack.
-        var head = self.template_head(unsafe (f as *Decl))
+        var head = self.template_head(f)
         var open = "template <"
         if head.size() <= open.size() {
             return ""
@@ -915,7 +915,7 @@ extend Speller {
             s += qual.copy() + "::"
         }
 
-        var nm = self.leaf(unsafe (f as *Decl))
+        var nm = self.leaf(f)
         s += nm.copy() + "("
         var args       = ""
         var cond       = ""
@@ -973,12 +973,12 @@ extend Speller {
 
         // The head's names: the representative's, as template_head spells
         // them.
-        var *hd? = Speller::rep(unsafe (f as *Decl))
+        var *hd? = Speller::rep(f)
         if hd == &null
             || DeclFacts::decl_generic_params(hd).size() != DeclFacts::decl_generic_params(
-                unsafe (f as *Decl),
+                f,
             ).size() {
-            hd = unsafe (f as *Decl)
+            hd = f
         }
 
         s += " { return " + nm + "<"
@@ -1563,7 +1563,7 @@ extend Speller {
         var out: [*Declarations::GenericParamDecl]
         var *ext? = DeclFacts::decl_extension_of(d)
         if ext != &null {
-            var eps = DeclFacts::decl_generic_params(unsafe (ext as *Decl))
+            var eps = DeclFacts::decl_generic_params(ext)
 
             for var i: usize = 0; i < eps.size(); ++i {
                 out.push(eps[i])

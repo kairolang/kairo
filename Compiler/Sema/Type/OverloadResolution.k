@@ -1388,8 +1388,8 @@ pub class OverloadResolution {
             return false
         }
 
-        var *ext? = decl_extension_of(unsafe (f as *Decl))
-        return ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
+        var *ext? = decl_extension_of(f)
+        return ext != &null && decl_generic_params(ext).size() > 0
     }
 
     /// [temp.func.order]/2-6: `a` is more specialized than `b` when it is
@@ -1465,15 +1465,12 @@ pub class OverloadResolution {
             }
         }
 
-        var *fa? = NameLookup::representative(unsafe (a->f as *Decl?))
+        var *fa? = NameLookup::representative(a->f)
 
         for var k: usize = 0; k < gb.size(); ++k {
-            var *x? = d.lookup(unsafe (b->f as *Decl?), k as u32)
+            var *x? = d.lookup(b->f, k as u32)
             if x == &null {
-                x = d.lookup(
-                    NameLookup::representative(unsafe (b->f as *Decl?)),
-                    k as u32,
-                )
+                x = d.lookup(NameLookup::representative(b->f), k as u32)
             }
 
             if x == &null {
@@ -1814,11 +1811,8 @@ pub class OverloadResolution {
     /// candidate, as in clang (CheckEnableIf). A condition only clang can
     /// decide, one naming a parameter, leaves the candidate viable.
     priv fn _enable_if(self, c: *Candidate) {
-        var why = ""
-        var state = ForeignInstantiate::decl_enable_if(
-            unsafe (c->f as *Decl?),
-            &why,
-        )
+        var why   = ""
+        var state = ForeignInstantiate::decl_enable_if(c->f, &why)
 
         c->enable_if = state
         if state != EnableIfState::Failed as u8 {
@@ -2252,7 +2246,7 @@ pub class OverloadResolution {
                 }
 
                 y->reject()
-                y->reason = f"hidden by '{self.tu.decl_name(ox)}::{self.tu.decl_name((unsafe (x->f as *Decl?)))}', which takes the same parameters"
+                y->reason = f"hidden by '{self.tu.decl_name(ox)}::{self.tu.decl_name(x->f)}', which takes the same parameters"
                 break
             }
         }
@@ -2574,7 +2568,7 @@ pub class OverloadResolution {
             // A specialization is never a candidate: C++ selects among primary
             // templates, and the call names the primary whose body (or a
             // member specialization's, FunctionDecl::member_spec_of) runs.
-            if NameLookup::is_specialization(unsafe (f as *Decl?))
+            if NameLookup::is_specialization(f)
                 || unwrap!(f)->member_spec_of != &null {
                 continue
             }
@@ -2582,7 +2576,7 @@ pub class OverloadResolution {
             var seen = false
             for var j: usize = 0; j < cs->size(); ++j {
                 if NameLookup::representative((*cs)[j].f) == NameLookup::representative(
-                    unsafe (f as *Decl?),
+                    f,
                 ) {
                     seen = true
                     break
@@ -4279,7 +4273,7 @@ pub class OverloadResolution {
 
                 for var i: usize = 0; i < en->variants.size(); ++i {
                     var *v = en->variants[i]
-                    if v != &null && self.tu.decl_name(unsafe (v as *Decl)) == a->lit_name {
+                    if v != &null && self.tu.decl_name(v) == a->lit_name {
                         return ImplicitRank::Exact
                     }
                 }

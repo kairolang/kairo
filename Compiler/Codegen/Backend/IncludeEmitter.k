@@ -522,7 +522,7 @@ pub class IncludeEmitter {
             }
 
             for var i: usize = 0; i < bodies.size(); ++i {
-                _add_set(Speller::tu_of(unsafe (bodies[i] as *Decl)), &sets)
+                _add_set(Speller::tu_of(bodies[i]), &sets)
             }
 
             for var i: usize = 0; i < sets.size(); ++i {

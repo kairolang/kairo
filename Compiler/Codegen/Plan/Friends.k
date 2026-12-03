@@ -402,9 +402,7 @@ extend EmitPlan {
                 continue
             }
 
-            if Speller::fid_of(unsafe (s->anchor as *Decl?)) != Speller::fid_of(
-                c,
-            ) {
+            if Speller::fid_of(s->anchor) != Speller::fid_of(c) {
                 continue
             }
 
@@ -726,7 +724,7 @@ extend EmitPlan {
         }
 
         var *rf = cast<Declarations::FunctionDecl>(unwrap!(Speller::rep(x)))
-        if self._spell.is_main(unsafe (rf as *Decl)) {
+        if self._spell.is_main(rf) {
             if out->main == &null && Speller::c_linkage(rf).size() == 0 {
                 out->main = rf
             }
@@ -777,8 +775,8 @@ extend EmitPlan {
         // template declaration names every specialization of it.
         if f->is_poisoned()
             || f->is_method()
-            || DeclFacts::decl_extension_of(unsafe (f as *Decl)) != &null
-            || Speller::is_fn_spec(unsafe (f as *Decl)) {
+            || DeclFacts::decl_extension_of(f) != &null
+            || Speller::is_fn_spec(f) {
             return 0
         }
 
@@ -802,7 +800,7 @@ extend EmitPlan {
             return 2
         }
 
-        var fns = self._spell.ns_segments(unsafe (f as *Decl))
+        var fns = self._spell.ns_segments(f)
         if !self._same_ns_vec(fns, *ns) {
             return 2
         }
@@ -912,7 +910,7 @@ extend EmitPlan {
             return
         }
 
-        var *idd = unsafe (id as *Decl)
+        var idd: *Decl = id
         for var i: usize = 0; i < out->ifaces.size(); ++i {
             if out->ifaces[i] == idd {
                 return

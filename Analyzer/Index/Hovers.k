@@ -409,7 +409,7 @@ extend IndexWalker {
                 }
 
                 if full {
-                    s += self.head_(unsafe (p as *Decl))
+                    s += self.head_(p)
                 }
 
                 // Only a mode the source wrote: ClassLifecycle makes a
@@ -746,14 +746,9 @@ extend IndexWalker {
             // requirement is the declaration alone (inherited_methods_).
             var own: [string]
             for var i: usize = 0; i < it->methods.size(); ++i {
-                lines.push(
-                    "    " + self.signature_(
-                        unsafe (it->methods[i] as *Decl),
-                        true,
-                    ),
-                )
+                lines.push("    " + self.signature_(it->methods[i], true))
 
-                own.push(self.signature_(unsafe (it->methods[i] as *Decl)))
+                own.push(self.signature_(it->methods[i]))
             }
 
             var inherited: [string]
@@ -779,17 +774,17 @@ extend IndexWalker {
             if isa<Declarations::ClassDecl>(d) {
                 var *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as *Decl))
+                    fields.push(c->fields[i])
                 }
             } else if isa<Declarations::StructDecl>(d) {
                 var *c = cast<Declarations::StructDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as *Decl))
+                    fields.push(c->fields[i])
                 }
             } else {
                 var *c = cast<Declarations::UnionDecl>(d)
                 for var i: usize = 0; i < c->fields.size(); ++i {
-                    fields.push(unsafe (c->fields[i] as *Decl))
+                    fields.push(c->fields[i])
                 }
             }
 
@@ -797,7 +792,7 @@ extend IndexWalker {
             if isa<Declarations::UnionDecl>(d) {
                 var *c = cast<Declarations::UnionDecl>(d)
                 for var i: usize = 0; i < c->methods.size(); ++i {
-                    meths.push(unsafe (c->methods[i] as *Decl))
+                    meths.push(c->methods[i])
                 }
             }
 
@@ -836,10 +831,7 @@ extend IndexWalker {
 
                     for var m: usize = 0; (m < ext->methods.size()) && (lines.size() < 60); ++m {
                         lines.push(
-                            "    " + self.signature_(
-                                unsafe (ext->methods[m] as *Decl),
-                                true,
-                            ) + "  // extend",
+                            "    " + self.signature_(ext->methods[m], true) + "  // extend",
                         )
                     }
                 }
@@ -853,7 +845,7 @@ extend IndexWalker {
 
             for var i: usize = 0; (i < e->variants.size()) && (lines.size() < 60); ++i {
                 lines.push(
-                    "    " + self.head_(unsafe (e->variants[i] as *Decl)) + self.variant_line_(
+                    "    " + self.head_(e->variants[i]) + self.variant_line_(
                         e->variants[i],
                         ctx,
                     ),
@@ -881,7 +873,7 @@ extend IndexWalker {
     /// payload, `Name = 3` for a plain variant whose value Sema computed
     /// (implicit values too: the reader wants the number, not the rule).
     fn variant_line_(self, v: *Declarations::EnumVariantDecl, ctx: *ASTContext) -> string {
-        var s: string = sema_dump_decl_name(ctx, unsafe (v as *Decl))
+        var s: string = sema_dump_decl_name(ctx, v)
         if v->payload.size() > 0 {
             s += " { "
             for var k: usize = 0; k < v->payload.size(); ++k {
@@ -890,7 +882,7 @@ extend IndexWalker {
                     s += ", "
                 }
 
-                s += sema_dump_decl_name(ctx, unsafe (f as *Decl))
+                s += sema_dump_decl_name(ctx, f)
                 var t = self.type_str_(f->type_, ctx)
                 if !t.is_empty() {
                     s += ": "
@@ -1095,7 +1087,7 @@ extend IndexWalker {
     /// file keeps, and only over members size_of answers; a generic union,
     /// or a layout attribute on the union or a member, is not answered.
     fn union_layout_(self, u: *Declarations::UnionDecl, size: *u64, align: *u64) -> bool {
-        var *d = unsafe (u as *Decl)
+        var d: *Decl = u
         if (u->generic_params.size() > 0) || d->has_attribute() {
             return false
         }
@@ -1111,7 +1103,7 @@ extend IndexWalker {
                 continue
             }
 
-            if unsafe (f as *Decl)->has_attribute() {
+            if f->has_attribute() {
                 return false
             }
 

@@ -359,7 +359,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if self._spell->template_head(unsafe (m as *Decl)).size() > 0 {
+            if self._spell->template_head(m).size() > 0 {
                 continue
             }
 
@@ -454,12 +454,12 @@ extend InterfaceEmitter {
 
         if other == &null {
             self._ice(
-                self._at(unsafe (x as *Decl?)),
+                self._at(x),
                 "InterfaceEmitter: a transfer constructor with no `other`; ClassLifecycle gate failure",
             )
         }
 
-        var xat  = self._at(unsafe (x as *Decl?))
+        var xat  = self._at(x)
         var head = self._spell->leaf(d) + "& operator=("
         // noexcept exactly when the transfer constructor it rebuilds through
         // is (a Kairo constructor cannot unwind unless -funwind / @unwind):
@@ -738,7 +738,7 @@ extend InterfaceEmitter {
     /// scope its types are named from. The layout is clang's.
     prot fn _anon_union_field(self, f: *Declarations::FieldDecl, owner: *Decl) {
         var *u? = self._plan->anon_union_of(f)
-        var fat = self._at(unsafe (f as *Decl))
+        var fat = self._at(f)
         // A lang item's aligned payload (EnumDecl::adt_union_align): every
         // payload starts at that boundary, whatever the tag before it.
         var *oe? = dyn_cast<Declarations::EnumDecl>(owner)
@@ -763,11 +763,11 @@ extend InterfaceEmitter {
             if mps != &null && mps->adt_pack_param != &null {
                 // One payload per element of the pack (_pack_union).
                 self._cg->out()->spell(
-                    self._at(unsafe (m as *Decl)),
+                    self._at(m),
                     "::" + LowerTargets::adt_pack_union() + "<" + self._pack_payload(
                         mps,
                         owner,
-                    ) + "...> " + self._spell->leaf(unsafe (m as *Decl)) + ";",
+                    ) + "...> " + self._spell->leaf(m) + ";",
                 )
 
                 continue
@@ -775,13 +775,13 @@ extend InterfaceEmitter {
 
             var ms = self._spell->decl(
                 m->type_,
-                self._spell->leaf(unsafe (m as *Decl)),
+                self._spell->leaf(m),
                 &null,
                 owner,
             )
 
             ms += ";"
-            self._cg->out()->spell(self._at(unsafe (m as *Decl)), ms)
+            self._cg->out()->spell(self._at(m), ms)
         }
 
         self._cg->out()->spell(fat, "};")

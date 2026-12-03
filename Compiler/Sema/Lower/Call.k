@@ -301,7 +301,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             if n->is_out_of_line() {
                 self._append_member(n, th)
             } else {
-                out.push(unsafe (th as *Decl))
+                out.push(th)
             }
         }
 
@@ -373,7 +373,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     priv fn _chain(self, f: *FunctionDecl) -> [*Decl] {
         var links: [*Decl]
-        NameLookup::collect_chain(unsafe (f as *Decl), &links)
+        NameLookup::collect_chain(f, &links)
         if links.size() == 0 {
             links.push(f)
         }
@@ -406,7 +406,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var *rep = cast<FunctionDecl>(
-            unwrap!(NameLookup::representative(unsafe (f as *Decl))),
+            unwrap!(NameLookup::representative(f)),
         )
 
         // Where it lives. Out of line: the owner type, never the file.
@@ -419,7 +419,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var at = if (p->default_val != &null) => (unwrap!(p->default_val)->range) else => p->range
         // a `_` param's thunk is named by position, or two clash
         var name = LowerTargets::default_thunk(
-            self.tu.decl_name(unsafe (f as *Decl)),
+            self.tu.decl_name(f),
             LowerTargets::param_spelling(
                 self.tu.param_name(p),
                 p->index as usize,
@@ -429,7 +429,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // A token's spelling is read through ITS file's table, and `at` is
         // in the carrier's file: minted from another TU of an import cycle,
         // the name must be interned there, or it spells nothing in C++.
-        var *cctx? = NameLookup::ctx_of(unsafe (carrier as *Decl))
+        var *cctx? = NameLookup::ctx_of(carrier)
         if cctx != &null && cctx != self.sc->ctx && cctx->get_imm_table() != &null {
             nt.imm = unwrap!(cctx->get_imm_table())->intern_ident_copy(name)
         }
@@ -485,7 +485,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var name = self.tu.decl_name(unsafe (f as *Decl))
+        var name = self.tu.decl_name(f)
         var ctor = decl_is_ctor(f, self.sc->ctx)
         var cell = if (ctor) => (self.sc->lookup.in_context(
                        dc,
@@ -503,7 +503,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return ""
         }
 
-        var *me?          = NameLookup::representative(unsafe (f as *Decl))
+        var *me?          = NameLookup::representative(f)
         var reps: [*Decl]
         var at            = (0 as usize)
         for var i: usize = 0; i < unwrap!(cell.cell)->size(); ++i {
@@ -882,10 +882,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // its C++ template parameters are the extension's, then its own:
         // the member's instance arguments, in the same order. Nothing in a
         // nullary call deduces them, so they are always spelled.
-        var *ie?  = n->instance
-        var *pt?  = canon_unqual(unwrap!(unwrap!(s->param)->type_)->canonical)
-        var *ext? = decl_extension_of(unsafe (th as *Decl))
-        var ext_generic = ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0
+        var *ie?        = n->instance
+        var *pt?        = canon_unqual(unwrap!(unwrap!(s->param)->type_)->canonical)
+        var *ext?       = decl_extension_of(th)
+        var ext_generic = ext != &null && decl_generic_params(ext).size() > 0
         if th->generic_params.size() > 0 || ext_generic {
             if ie != &null {
                 call->instance = self.sc->instances->instance_for(
@@ -1053,7 +1053,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     priv fn _bind(self, e: *Expr, stmts: *ListBuilder<*Stmt>) -> *Expr {
         var *vd = self.synth.local(e->range, "carg", e->type_, e)
         self.synth.mark_extended(e)
-        stmts->push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
+        stmts->push(DeclStmt::create(self.ctx, e->range, vd))
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }

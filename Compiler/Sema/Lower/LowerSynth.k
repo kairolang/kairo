@@ -244,7 +244,7 @@ pub class LowerSynth {
             init:       *Expr?,
             stmts:      *ListBuilder<*Stmt>) -> *VariableDecl {
         var *vd = self.local(range, hint, ty, init)
-        stmts->push(DeclStmt::create(self.sc->ctx, range, unsafe (vd as *Decl)))
+        stmts->push(DeclStmt::create(self.sc->ctx, range, vd))
 
         return vd
     }
@@ -604,8 +604,8 @@ pub class LowerSynth {
             return init
         }
 
-        var args = ListBuilder<*Expr>(self.sc->ctx)
-        var *cv  = unsafe (it->second as *Decl)
+        var args       = ListBuilder<*Expr>(self.sc->ctx)
+        var cv:  *Decl = it->second
         var *call = self.member_call(
             init->range,
             init,

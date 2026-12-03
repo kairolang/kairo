@@ -1096,7 +1096,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 s += ", "
             }
 
-            s += self.ctx->get_spelling(decl_name_tok(unsafe (gps[i] as *Decl)))
+            s += self.ctx->get_spelling(decl_name_tok(gps[i]))
         }
 
         return s

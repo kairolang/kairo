@@ -678,12 +678,12 @@ extend EmitIR {
         var *body? = if (self._closure != &null) => (self._closure->body_block)
                      else => unwrap!(self._cur_fn)->body_block
         var w = CaptureWrites()
-        w.run_var(unsafe (n as *Decl), body)
+        w.run_var(n, body)
         if w.written {
             return false
         }
 
-        var nm = self._local_name(unsafe (n as *Decl))
+        var nm = self._local_name(n)
         var cl = LowerTargets::closure_direct(nm)
         var wrap = "::" + LowerTargets::fn_value() + "<" + self._spell.fn_signature(
             fp,
@@ -696,13 +696,13 @@ extend EmitIR {
             "; " + (if (n->storage == StorageClass::Const) => ("const ") else => "") + "auto ",
         )
 
-        self._local_ref(unsafe (n as *Decl), n->name)
+        self._local_ref(n, n->name)
         self._cg->out()->spell(
             n->name.range,
             " = " + wrap + "::" + LowerTargets::fn_value_small() + "(" + cl + ")",
         )
 
-        self._dc_decl.push(unsafe (n as *Decl))
+        self._dc_decl.push(n)
         self._dc_ctx.push(self._closure)
         return true
     }

@@ -402,7 +402,7 @@ extend Speller {
             return false
         }
 
-        return self.leaf(unsafe (f as *Decl)) == self.leaf(owner)
+        return self.leaf(f) == self.leaf(owner)
     }
 
     /// The C++ is compiled for the Microsoft C++ ABI.
@@ -906,7 +906,7 @@ extend Speller {
     fn ginit_decl(self, v: *Declarations::VariableDecl) -> string {
         return self.decl(
             v->type_,
-            LowerTargets::global_init_thunk(self.leaf(unsafe (v as *Decl))) + "()",
+            LowerTargets::global_init_thunk(self.leaf(v)) + "()",
         )
     }
 
@@ -1044,7 +1044,7 @@ extend Speller {
             return LowerTargets::attr_tls_model("local-exec")
         }
 
-        if self._toolchain_tu(Speller::tu_of(unsafe (v as *Decl))) {
+        if self._toolchain_tu(Speller::tu_of(v)) {
             return LowerTargets::attr_tls_model(ie)
         }
 
@@ -1052,7 +1052,7 @@ extend Speller {
     }
 
     fn global_var(self, v: *Declarations::VariableDecl) -> string {
-        var nm  = self.leaf(unsafe (v as *Decl))
+        var nm  = self.leaf(v)
         var *c? = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
         var already = c != &null
             && c->kind == TypeKind::QualifiedType

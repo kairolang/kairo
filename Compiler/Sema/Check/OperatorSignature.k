@@ -1010,17 +1010,17 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// # one definition per pair
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        self._table(unsafe (n as *DeclContext), n)
+        self._table(n, n)
         return true
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        self._table(unsafe (n as *DeclContext), n)
+        self._table(n, n)
         return true
     }
 
     fn visit_union_decl(self, n: *UnionDecl) -> bool {
-        self._table(unsafe (n as *DeclContext), n)
+        self._table(n, n)
         return true
     }
 
@@ -1035,7 +1035,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// An extension's table against itself and against the target's own body.
     fn visit_extension_decl(self, n: *ExtensionDecl) -> bool {
-        var *dc = unsafe (n as *DeclContext)
+        var dc: *DeclContext = n
         self._table(dc, n)
         if n->target != &null
             && unwrap!(n->target)->canonical != &null

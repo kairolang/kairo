@@ -659,7 +659,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                       cast_to: *Type? = null) {
         var *f = f0
         var *fr? = dyn_cast_if_present<Declarations::FunctionDecl>(
-            NameLookup::representative(unsafe (f as *Decl)),
+            NameLookup::representative(f),
         )
 
         if fr != &null {
@@ -678,7 +678,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var d = Deduction(self.sc, &null)
         d.bind_from_record(rec)
         if inst != &null {
-            self._bind_instance(&d, inst, unsafe (f as *Decl))
+            self._bind_instance(&d, inst, f)
         }
 
         var vps: [*Expr]
@@ -1366,14 +1366,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// _check_param_bases's; the class itself as its own base and a base
     /// that is only forward-declared are TypeCycleCheck's.
     priv fn _check_bases(self, cd: *Declarations::ClassDecl) {
-        if decl_is_instance(unsafe (cd as *Decl)) || decl_is_imported(unsafe (cd as *Decl)) {
+        if decl_is_instance(cd) || decl_is_imported(cd) {
             return
         }
 
-        var cn = self.tu.decl_name(unsafe (cd as *Decl))
-        var *self_rep? = NameLookup::representative(
-            decl_pattern(unsafe (cd as *Decl)),
-        )
+        var cn         = self.tu.decl_name(cd)
+        var *self_rep? = NameLookup::representative(decl_pattern(cd))
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
@@ -1443,7 +1441,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// An accepted edge reads as its bound's class everywhere the class's
     /// own body is checked.
     priv fn _check_param_bases(self, cd: *Declarations::ClassDecl) {
-        if decl_is_instance(unsafe (cd as *Decl)) || decl_is_imported(unsafe (cd as *Decl)) {
+        if decl_is_instance(cd) || decl_is_imported(cd) {
             return
         }
 
@@ -1459,7 +1457,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             var pn = self.tu.str(g)
-            var cn = self.tu.decl_name(unsafe (cd as *Decl))
+            var cn = self.tu.decl_name(cd)
             var gps = decl_generic_params(g->owner)
             var gp: *Declarations::GenericParamDecl? = null
             if (g->param_index as usize) < gps.size() {
@@ -1469,7 +1467,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var why = ""
             var own = g->owner != &null
                 && NameLookup::representative(g->owner) == NameLookup::representative(
-                    unsafe (cd as *Decl),
+                    cd,
                 )
 
             var ncls = self.tu.bound_classes(g).size()
@@ -1586,9 +1584,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                         continue
                     }
 
-                    var nm = self.tu.decl_name(unsafe (fs[x] as *Decl))
+                    var nm = self.tu.decl_name(fs[x])
                     for var y: usize = 0; y < afs.size(); ++y {
-                        if afs[y] != &null && self.tu.decl_name(unsafe (afs[y] as *Decl)) == nm {
+                        if afs[y] != &null && self.tu.decl_name(afs[y]) == nm {
                             return f"'{bn}' declares a field '{nm}' that hides the one of '{an}'"
                         }
                     }
@@ -1633,7 +1631,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// symbol; empty for a destructor, which hides nothing.
     priv fn _member_name(self, m: *Declarations::FunctionDecl) -> string {
         if !m->is_operator {
-            return self.tu.decl_name(unsafe (m as *Decl))
+            return self.tu.decl_name(m)
         }
 
         if m->op_token.size() > 0 && m->op_token[0].kind == TokenKind::KwFinally {
@@ -1726,9 +1724,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 why = f"'{an}' is not a class"
             } else if ac->is_final || ac->ffi_is_final {
                 why = f"'{an}' is final"
-            } else if decl_only_forward(unsafe (ac as *Decl)) {
+            } else if decl_only_forward(ac) {
                 why = f"'{an}' is only forward-declared, so it is not complete here"
-            } else if !decl_is_imported(unsafe (ac as *Decl)) {
+            } else if !decl_is_imported(ac) {
                 var nd = self.tu.why_no_default(a)
                 if nd.size() > 0 {
                     why = f"the base of '{self._inst_name(e)}' is built by its default constructor, and {nd}"
@@ -1751,7 +1749,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 // one below the bound would be measured without the mixin.
                 if why.size() == 0
                     && bcs.size() > 0
-                    && !decl_is_imported(unsafe (ac as *Decl?))
+                    && !decl_is_imported(ac)
                     && lifecycle_of(self.sc)->facts_of_type(a).virtual_dtor == LifecycleTri::Yes
                     && lifecycle_of(self.sc)->facts_of_type(
                         bcs[0],
@@ -2003,7 +2001,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                              row:   *ConformanceRow) {
         if decl_is_instance(by)
             || decl_is_imported(by)
-            || decl_is_imported(unsafe (idecl as *Decl))
+            || decl_is_imported(idecl)
             || !edge->range.start.is_valid()
             || row->clash != &null
             || !self._reports_clause(by, iface) {
@@ -2312,7 +2310,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                        x:     *Type,
                        iface: *Type?,
                        idecl: *Declarations::InterfaceDecl) -> string {
-        var *ctx? = NameLookup::ctx_of(unsafe (m as *Decl))
+        var *ctx? = NameLookup::ctx_of(m)
         var s     = "pub "
         if m->abi == Declarations::AbiKind::Static {
             s += "static "
@@ -2746,7 +2744,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             args.push(unwrap!(t))
         }
 
-        var *rep? = NameLookup::representative(unsafe (f as *Decl))
+        var *rep? = NameLookup::representative(f)
         var *ie?  = GenericArgs::instance(self.sc, rep, unsafe &args)
 
         self._check_instance(ie, e->range)
@@ -3352,7 +3350,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var *xd? = decl_extension_of(prim)
         if xd != &null {
-            k += decl_generic_params(unsafe (xd as *Decl)).size()
+            k += decl_generic_params(xd).size()
         }
 
         return k
@@ -3641,7 +3639,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var ok                        = true
-        var *xdd                      = unsafe (xd as *Decl)
+        var xdd:    *Decl             = xd
         var bounds: [*ConstraintExpr]
         self._impl_bounds(decl_requires_clause(xdd), &bounds)
         for var i: usize = 0; i < bounds.size(); ++i {
@@ -3761,12 +3759,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
-        var *ext? = decl_extension_of(unsafe (f as *Decl))
+        var *ext? = decl_extension_of(f)
         if ext == &null {
             return &null
         }
 
-        return decl_requires_clause(unsafe (ext as *Decl))
+        return decl_requires_clause(ext)
     }
 
     /// The first conjunct of `req` known false under `d` (clause_false).
@@ -3790,12 +3788,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             if no {
                 out.known = true
                 out.part  = c
-                out.why = self._why_false(
-                    c,
-                    d,
-                    0,
-                    self._bindings_text(unsafe (f as *Decl?), d),
-                )
+                out.why   = self._why_false(c, d, 0, self._bindings_text(f, d))
 
                 return out
             }
@@ -3941,9 +3934,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return f->requires_clause
         }
 
-        return decl_requires_clause(
-            NameLookup::representative(unsafe (f as *Decl)),
-        )
+        return decl_requires_clause(NameLookup::representative(f))
     }
 
     /// P subsumes Q ([temp.constr.order]/1) when every clause of P's
@@ -4148,14 +4139,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 && self._iface_decl(rhs) != &null {
                 a.expr  = &null
                 a.iface = rhs
-                var *ext? = decl_extension_of(unsafe (f as *Decl?))
+                var *ext? = decl_extension_of(f)
                 if NameLookup::representative(gp->owner) == NameLookup::representative(
-                    unsafe (f as *Decl?),
+                    f,
                 ) {
                     a.param = gp->index
                 } else if ext != &null
                     && NameLookup::representative(gp->owner) == NameLookup::representative(
-                        unsafe (ext as *Decl),
+                        ext,
                     ) {
                     // An extension's parameters lead its members' C++ heads,
                     // so two extensions of one record name the same
@@ -4288,7 +4279,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        if decl_generic_params(unsafe (idecl as *Decl)).size() != 0 {
+        if decl_generic_params(idecl).size() != 0 {
             return false
         }
 
@@ -4322,11 +4313,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if self._clause_holds_at(
-                decl_requires_clause(unsafe (ext as *Decl)),
-                &ed,
-                depth + 1,
-            ) {
+            if self._clause_holds_at(decl_requires_clause(ext), &ed, depth + 1) {
                 return true
             }
         }
@@ -4730,7 +4717,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `d` binds one of `f`'s generic parameters to a dependent type: the
     /// call is in a generic body and an argument's type is open there.
     priv fn _binds_open(self, f: *Declarations::FunctionDecl, d: *Deduction) -> bool {
-        var *fd = unsafe (f as *Decl)
+        var fd: *Decl = f
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *x? = d->lookup(fd, i as u32)
             if x == &null {
@@ -5356,7 +5343,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var off: usize = 0
         var *x?        = decl_extension_of(prim)
         if x != &null {
-            var eps = decl_generic_params(unsafe (x as *Decl))
+            var eps = decl_generic_params(x)
             for var i: usize = 0; i < eps.size(); ++i {
                 if eps[i] == gp {
                     off = i
@@ -5415,7 +5402,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             for var i: usize = 0; i < ms.size(); ++i {
                 if ms[i] != &null && !self._dropped_at(ms[i], rt) {
-                    uses.dispatch_decl(unsafe (ms[i] as *Decl))
+                    uses.dispatch_decl(ms[i])
                 }
             }
 
@@ -6310,13 +6297,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if decl_generic_params(unsafe (e as *Decl)).size() == 0 {
+            if decl_generic_params(e).size() == 0 {
                 continue
             }
 
             for var k: usize = 0; k < e->implements.size(); ++k {
                 var *g? = self._covers(
-                    unsafe (e as *Decl),
+                    e,
                     self._canon(e->target),
                     e->implements.get(k)->base,
                     x,
@@ -6347,7 +6334,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *bi? = self._canon(base)
-        if bi == &null || (unsafe (self._iface_decl(bi) as *Decl?)) != row->iface_decl {
+        if bi == &null || self._iface_decl(bi) != row->iface_decl {
             return &null
         }
 
@@ -6463,7 +6450,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var *b? = d.lookup(NameLookup::representative(ext), gp->index)
             if b == &null {
-                b = d.lookup(unsafe (ext as *Decl), gp->index)
+                b = d.lookup(ext, gp->index)
             }
 
             if b == &null || b->is_dependent() && !dep {
@@ -6560,12 +6547,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                   x:    *Type?,
                                   out:  unsafe *[*ConformanceRow],
                                   fail: *ImplBlocker?) -> *ConstraintExpr? {
-        var *ext? = decl_extension_of(unsafe (f as *Decl))
+        var *ext? = decl_extension_of(f)
         if ext == &null || x == &null || x->is_dependent() {
             return &null
         }
 
-        var *xdd                      = unsafe (ext as *Decl)
+        var xdd:    *Decl             = ext
         var bounds: [*ConstraintExpr]
         self._impl_bounds(decl_requires_clause(xdd), &bounds)
         if bounds.size() == 0 {
@@ -6651,7 +6638,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if self._owned_by_interface(unsafe (f as *Decl)) { // a bound's own requirement, never a witness.
+            if self._owned_by_interface(f) { // a bound's own requirement, never a witness.
                 continue
             }
 
@@ -6668,17 +6655,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             // An extension this TU does not import implements nothing here
             // (the extension-visibility rule); kept for the diagnostic.
-            if !self._sees(unsafe (f as *Decl)) {
+            if !self._sees(f) {
                 if self._hidden == &null {
-                    self._hidden = NameLookup::representative(
-                        unsafe (f as *Decl),
-                    )
+                    self._hidden = NameLookup::representative(f)
                 }
 
                 continue
             }
 
-            return NameLookup::representative(unsafe (f as *Decl))
+            return NameLookup::representative(f)
         }
 
         // Member lookup does not return an extension this TU does not
@@ -6695,9 +6680,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
 
                 if self._signature_matches(hf, m, unwrap!(x), iface, idecl) {
-                    self._hidden = NameLookup::representative(
-                        unsafe (hf as *Decl),
-                    )
+                    self._hidden = NameLookup::representative(hf)
 
                     break
                 }
@@ -6896,10 +6879,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               idecl: *Declarations::InterfaceDecl?,
                               m:     *Declarations::FunctionDecl) -> bool {
         var *hd? = self.sc->well_known->get(WellKnownType::Hash)
-        if hd == &null
-            || NameLookup::representative(hd) != NameLookup::representative(
-                unsafe (idecl as *Decl?),
-            ) {
+        if hd == &null || NameLookup::representative(hd) != NameLookup::representative(idecl) {
             return false
         }
 
@@ -6913,7 +6893,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        if self.tu.decl_name(unsafe (m as *Decl)) != "hash" {
+        if self.tu.decl_name(m) != "hash" {
             return false
         }
 
@@ -6952,7 +6932,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
-        if !self._is_lang(unsafe (idecl as *Decl), WellKnownType::Copyable) {
+        if !self._is_lang(idecl, WellKnownType::Copyable) {
             return false
         }
 
@@ -6960,7 +6940,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             && m->is_const()
             && self._arity(m) == 0
             && m->generic_params.size() == 0
-            && self.tu.decl_name(unsafe (m as *Decl)) == "copy"
+            && self.tu.decl_name(m) == "copy"
     }
 
     /// `c` is a COPY type a value of which can be made from another: its
@@ -7133,7 +7113,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if self._ctor_matches(f, m, c, iface, idecl) {
-                return NameLookup::representative(unsafe (f as *Decl))
+                return NameLookup::representative(f)
             }
         }
 
@@ -7242,7 +7222,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var d = Deduction(self.sc, &null)
         d.bind_from_record(x)
-        var *frep? = NameLookup::representative(unsafe (f as *Decl))
+        var *frep? = NameLookup::representative(f)
 
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *gp = f->generic_params[i]
@@ -7365,12 +7345,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // A member of a generic record (`class <T> Holder { fn first() ->
         // T }`) reached through an instance reads T at its argument, as a
         // call on that instance does.
-        if decl_extension_of(unsafe (f as *Decl)) == &null
-            && isa_and_present<RecordType>(canon_unqual(x)) {
+        if decl_extension_of(f) == &null && isa_and_present<RecordType>(canon_unqual(x)) {
             d.bind_from_record(canon_unqual(x))
         }
 
-        var *frep? = NameLookup::representative(unsafe (f as *Decl))
+        var *frep? = NameLookup::representative(f)
 
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *gp = f->generic_params[i]
@@ -7413,14 +7392,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // A dependent x waits: the substitution cannot bind the caller's
         // parameters, and would give up on the whole type.
         if !x->is_dependent() {
-            c = d.replace_self(c, unsafe (idecl as *Decl?), x, true)
+            c = d.replace_self(c, idecl, x, true)
         }
 
         if unwrap!(c)->is_dependent() {
             d.bind_from_record(iface)
-            var *mrep? = NameLookup::representative(unsafe (m as *Decl))
+            var *mrep? = NameLookup::representative(m)
 
-            var *frep? = NameLookup::representative(unsafe (f as *Decl))
+            var *frep? = NameLookup::representative(f)
 
             for var i: usize = 0; i < m->generic_params.size(); ++i {
                 var *gp = m->generic_params[i]
@@ -7445,7 +7424,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        return canon_unqual(d.replace_self(c, unsafe (idecl as *Decl?), x))
+        return canon_unqual(d.replace_self(c, idecl, x))
     }
 
     priv fn _canon(self, t: *Type?) -> *Type? {
@@ -7473,7 +7452,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *imms? = self.sc->ctx->get_imm_table()
         return DeclName::ident(
             unwrap!(imms)->intern_ident_copy(
-                self.tu.decl_name(unsafe (m as *Decl)),
+                self.tu.decl_name(m),
             ),
         )
     }
@@ -7610,10 +7589,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// operator token, which decl_name cannot spell as an identifier.
     priv fn _req_name(self, m: *Declarations::FunctionDecl) -> string {
         if !m->is_operator {
-            return self.tu.decl_name(unsafe (m as *Decl))
+            return self.tu.decl_name(m)
         }
 
-        var *ctx? = NameLookup::ctx_of(unsafe (m as *Decl))
+        var *ctx? = NameLookup::ctx_of(m)
         var s     = "op "
         for var i: usize = 0; i < m->op_token.size(); ++i {
             s += unwrap!(ctx)->get_spelling(m->op_token[i])
@@ -7711,7 +7690,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if areq != &null {
-            var an    = self.tu.decl_name(unsafe (areq as *Decl))
+            var an    = self.tu.decl_name(areq)
             var dd    = Deduction(self.sc, &null)
             var *sup? = dd.assoc_witness(x, unwrap!(row)->iface, areq)
             if sup != &null && !isa_and_present<AssocType>(canon_unqual(sup)) {

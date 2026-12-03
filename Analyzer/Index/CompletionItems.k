@@ -333,7 +333,7 @@ extend IndexWalker {
     /// DeclStmt), so both are read. One list for a completion's items and
     /// for the file's declaration table (Tables.k).
     fn tu_decls_(self, tu: *TranslationUnit, out: *[*Decl]) {
-        var *dc = unsafe (tu as *DeclContext)
+        var dc: *DeclContext = tu
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             out->push(*dc->dc_decls.get(i))
         }
@@ -480,9 +480,7 @@ extend IndexWalker {
     /// bounds of its parameters included (`__builtin_is_declared` is no part
     /// of it: DeclaredQueryFolding moves it to the block's gate).
     fn ext_bounded_(self, e: *Declarations::ExtensionDecl?) -> bool {
-        return (e != &null)
-            && (e->methods.size() > 0)
-            && (decl_requires_clause(unsafe (e as *Decl)) != &null)
+        return (e != &null) && (e->methods.size() > 0) && (decl_requires_clause(e) != &null)
     }
 
     /// Whether the bounds of `extend` block `e` fail for a receiver of
@@ -563,39 +561,39 @@ extend IndexWalker {
         if isa<Declarations::ClassDecl>(d) {
             var *c = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as *Decl))
+                out->push(c->fields[i])
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         } else if isa<Declarations::StructDecl>(d) {
             var *c = cast<Declarations::StructDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as *Decl))
+                out->push(c->fields[i])
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         } else if isa<Declarations::UnionDecl>(d) {
             var *c = cast<Declarations::UnionDecl>(d)
             for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(unsafe (c->fields[i] as *Decl))
+                out->push(c->fields[i])
             }
 
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         } else if isa<Declarations::EnumDecl>(d) {
             var *c = cast<Declarations::EnumDecl>(d)
             for var i: usize = 0; i < c->variants.size(); ++i {
-                out->push(unsafe (c->variants[i] as *Decl))
+                out->push(c->variants[i])
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
             var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(unsafe (c->methods[i] as *Decl))
+                out->push(c->methods[i])
             }
         }
 
@@ -642,7 +640,7 @@ extend IndexWalker {
                 }
 
                 for var m: usize = 0; m < e->methods.size(); ++m {
-                    self.item_(unsafe (e->methods[m] as *Decl), depth)
+                    self.item_(e->methods[m], depth)
                 }
             }
         }
@@ -659,7 +657,7 @@ extend IndexWalker {
             var *mctx? = NameLookup::ctx_of(d)
             if (mctx != &null)
                 && (mctx->tu != &null)
-                && (unsafe (unwrap!(mctx->tu)->module_self as *Decl?) == d) {
+                && (unwrap!(mctx->tu)->module_self == d) {
                 self.items_of_tu_(mctx->tu, depth)
             }
         }
@@ -890,7 +888,7 @@ extend IndexWalker {
             for var i: usize = 0; i < exts->size(); ++i {
                 var *e = (*exts)[i]
                 for var m: usize = 0; m < e->methods.size(); ++m {
-                    self.item_(unsafe (e->methods[m] as *Decl), 0)
+                    self.item_(e->methods[m], 0)
                 }
             }
         }

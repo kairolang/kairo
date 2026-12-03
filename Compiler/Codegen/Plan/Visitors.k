@@ -341,7 +341,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 continue
             }
 
-            var *it? = EarlyNeeds::item_of(unsafe (m as *Decl))
+            var *it? = EarlyNeeds::item_of(m)
             if it == &null {
                 continue
             }
@@ -421,9 +421,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     /// An eval local's initializer is a constant expression C++ evaluates
     /// at the definition (`constexpr T k = g(1);`).
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        var ev = n->is_eval()
-            && n->semantic_dc != &null
-            && Speller::in_function_scope(unsafe (n as *Decl?))
+        var ev = n->is_eval() && n->semantic_dc != &null && Speller::in_function_scope(n)
         if ev {
             self._const += 1
         }
@@ -1070,7 +1068,7 @@ pub fn generator_push_form(f0: *FunctionDecl?, reg: *InstantiationRegistry?) -> 
         return false
     }
 
-    var *d = unsafe (f as *Decl)
+    var d: *Decl = f
     if decl_is_imported(d) || f->call_conv != 0 || f->ci_split > 0 || f->dynamic_layout != 0 {
         return false
     }

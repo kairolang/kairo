@@ -388,10 +388,10 @@ pub class PatternSpace {
 
         // A generic enum's instance may carry its own variant decls: match by
         // name, which is unique within one enum.
-        var want = self.tu.decl_name(unsafe (v as *Decl))
+        var want = self.tu.decl_name(v)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *o = en->variants[i]
-            if o != &null && self.tu.decl_name(unsafe (o as *Decl)) == want {
+            if o != &null && self.tu.decl_name(o) == want {
                 return i as i32
             }
         }
@@ -589,9 +589,7 @@ pub class PatternSpace {
             }
 
             // Open enum: a variant is one value among unlisted others.
-            return self._opaque(
-                f"variant:{self.tu.decl_name((unsafe (v as *Decl)))}",
-            )
+            return self._opaque(f"variant:{self.tu.decl_name(v)}")
         }
 
         if isa<StructDecl>(rd) || isa<ClassDecl>(rd) {
@@ -901,7 +899,7 @@ pub class PatternSpace {
                 var name = "_"
                 var *vv? = adt_variant_at(d.en, c.index as usize)
                 if vv != &null {
-                    name = "." + self.tu.decl_name(unsafe (vv as *Decl))
+                    name = "." + self.tu.decl_name(vv)
                 }
 
                 // An element of a pack-expanded variant reads as the pattern

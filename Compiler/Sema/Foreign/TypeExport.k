@@ -1825,7 +1825,7 @@ pub class TypeExport {
     /// names a Kairo enum's values. Found by name after the first use, like
     /// _standin. PRE: sema_lock() held.
     priv fn _standin_enum(self, en: *EnumDecl) -> clang::QualType {
-        var *d = unsafe (en as *Decl)
+        var d: *Decl = en
         // A member enum (`DiagLabel::Style`) lives in its owner's
         // stand-in, as a member record does (_home_of). Refusing it would make the
         // owner's stand-in fail on that field, and with it every container

@@ -730,7 +730,7 @@ pub class EmitIR {
         }
 
         var n = EarlyNeeds()
-        n.dispatch_decl(unsafe (f as *Decl))
+        n.dispatch_decl(f)
         var last = usize::MAX
         for var i: usize = 0; i < vars->size(); ++i {
             for var k: usize = 0; k < n.items.size(); ++k {
@@ -777,7 +777,7 @@ pub class EmitIR {
     /// Whether compile-time body `f` is already written (the eval pass, or
     /// an early item).
     prot fn _done(self, f: *FunctionDecl) -> bool {
-        return self._marked(unsafe (f as *Decl), BodyMark::Done)
+        return self._marked(f, BodyMark::Done)
     }
 
     prot fn _mark_done(self, f: *FunctionDecl) {

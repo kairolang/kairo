@@ -105,12 +105,12 @@ extend Speller {
 
         // A member's scope lists it among its owner's methods.
         var *ext? = DeclFacts::decl_extension_of(prim)
-        var *own? = if (ext != &null) => (unsafe (ext as *Decl))
+        var *own? = if (ext != &null) => ext
                           else => unwrap!(prim->semantic_dc)->dc_owner
         if own != &null && isa<Declarations::ExtensionDecl>(own) {
             var *ms = &cast<Declarations::ExtensionDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
+                Speller::_fn_spec_in(((*ms)[i]), prim, out)
             }
 
             return
@@ -119,7 +119,7 @@ extend Speller {
         if own != &null && isa<Declarations::ClassDecl>(own) {
             var *ms = &cast<Declarations::ClassDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
+                Speller::_fn_spec_in(((*ms)[i]), prim, out)
             }
 
             return
@@ -128,7 +128,7 @@ extend Speller {
         if own != &null && isa<Declarations::StructDecl>(own) {
             var *ms = &cast<Declarations::StructDecl>(own)->methods
             for var i: usize = 0; i < ms->size(); ++i {
-                Speller::_fn_spec_in(unsafe ((*ms)[i] as *Decl), prim, out)
+                Speller::_fn_spec_in(((*ms)[i]), prim, out)
             }
 
             return

@@ -1457,7 +1457,7 @@ pub class LayoutSpine {
     fn defaults(self, list: *FrozenList<*Declarations::FunctionDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *m = *list->get(i)
-            if m == &null || Speller::template_params(unsafe (m as *Decl)).size() > 0 {
+            if m == &null || Speller::template_params(m).size() > 0 {
                 continue
             }
 

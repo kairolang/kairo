@@ -108,10 +108,7 @@ extend InterfaceEmitter {
     /// The enum's type pack parameter, as its own body names it.
     priv fn _pack_name(self, en: *Declarations::EnumDecl) -> string {
         var *gp = en->generic_params[DeclFacts::adt_pack_param(en)]
-        return self._spell->tok_name(
-            gp->name,
-            Speller::fid_of(unsafe (en as *Decl)),
-        )
+        return self._spell->tok_name(gp->name, Speller::fid_of(en))
     }
 
     /// The payload struct template of pack-expanded variant `v`, applied
@@ -119,7 +116,7 @@ extend InterfaceEmitter {
     /// a `__kairo_pu<...>` expands.
     prot fn _pack_payload(self, ps: *Declarations::StructDecl, en: *Decl?) -> string {
         var *gp? = ps->adt_pack_param
-        return self._spell->leaf(unsafe (ps as *Decl)) + "<" + self._spell->tok_name(
+        return self._spell->leaf(ps) + "<" + self._spell->tok_name(
             unwrap!(gp)->name,
             Speller::fid_of(en),
         ) + ">"
@@ -159,7 +156,7 @@ extend InterfaceEmitter {
 
         var at = self._at(en)
         var s  = "enum class "
-        s += self._spell->leaf(unsafe (en as *Decl))
+        s += self._spell->leaf(en)
         s += " : "
         s += self._enum_underlying(en)
         s += " {"
@@ -219,10 +216,10 @@ extend InterfaceEmitter {
     /// its scope: the record's members belong to it (their semantic_dc), so
     /// its nested types go out by leaf, as a record's own do in _record_def.
     priv fn _adt_def(self, en: *Declarations::EnumDecl, lay: *Declarations::StructDecl) {
-        var *d      = unsafe (en as *Decl)
-        var at      = self._at(d)
-        var nm      = self._spell->leaf(d)
-        var generic = Speller::template_params(d).size() > 0
+        var d:      *Decl = en
+        var at            = self._at(d)
+        var nm            = self._spell->leaf(d)
+        var generic       = Speller::template_params(d).size() > 0
         if en->adt_niche {
             self._niche_record(en, lay, "struct " + nm + " {", false)
             return
@@ -300,7 +297,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var fnm = self._spell->leaf(unsafe (f as *Decl))
+            var fnm = self._spell->leaf(f)
             // A flag: a compile-time constant with no Kairo expression behind
             // it (_adt_flag).
             if f->storage == Declarations::StorageClass::Eval {
@@ -351,7 +348,7 @@ extend InterfaceEmitter {
 
             cur_access = self._access(cur_access, self._cxx_vis(m), false, at)
             self._cg->out()->spell(
-                self._at(unsafe (m as *Decl)),
+                self._at(m),
                 self._adt_member(en, m, nm, generic),
             )
         }
@@ -449,19 +446,19 @@ extend InterfaceEmitter {
                           lay:        *Declarations::StructDecl,
                           const head: string,
                           spec:       bool) {
-        var *d   = unsafe (en as *Decl)
-        var at   = self._at(d)
-        var nm   = self._spell->leaf(d)
-        var p    = adt_niche_payload_variant(en)
-        var *pv  = en->variants[p as usize]
-        var *fld = pv->payload[0]
-        var ft   = self._niche_field_spelling(en)
-        var mem  = self._spell->leaf(pv->adt_member)
-        var fnm  = self._spell->leaf(unsafe (fld as *Decl))
-        var nt   = "::" + LowerTargets::niche_trait() + "<" + ft + ">::"
-        var w    = builtin_info(BuiltinKind::U64)->cxx.copy()
-        var dl   = adt_niche_dataless(en)
-        var tt   = LowerTargets::adt_tag_type()
+        var d:   *Decl = en
+        var at         = self._at(d)
+        var nm         = self._spell->leaf(d)
+        var p          = adt_niche_payload_variant(en)
+        var *pv        = en->variants[p as usize]
+        var *fld       = pv->payload[0]
+        var ft         = self._niche_field_spelling(en)
+        var mem        = self._spell->leaf(pv->adt_member)
+        var fnm        = self._spell->leaf(fld)
+        var nt         = "::" + LowerTargets::niche_trait() + "<" + ft + ">::"
+        var w          = builtin_info(BuiltinKind::U64)->cxx.copy()
+        var dl         = adt_niche_dataless(en)
+        var tt         = LowerTargets::adt_tag_type()
         self._cg->out()->spell(at, head)
 
         var *dc = lay
@@ -493,9 +490,7 @@ extend InterfaceEmitter {
 
             self._cg->out()->spell(
                 f->name.range,
-                "static constexpr bool " + self._spell->leaf(
-                    unsafe (f as *Decl),
-                ) + " = true;",
+                "static constexpr bool " + self._spell->leaf(f) + " = true;",
             )
         }
 
@@ -506,7 +501,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var mat = self._at(unsafe (m as *Decl))
+            var mat = self._at(m)
             if Declarations::adt_role_is_nullable(m->adt_role) {
                 self._cg->out()->spell(
                     mat,
@@ -648,7 +643,7 @@ extend InterfaceEmitter {
 
         if c == &null || !isa<RecordType>(c) {
             self._ice(
-                self._at(unsafe (v as *Decl)),
+                self._at(v),
                 "InterfaceEmitter: an ADT union member whose type is not its payload struct; EnumLayoutLowering gate failure",
             )
         }
@@ -667,10 +662,10 @@ extend InterfaceEmitter {
                                    const mem: string,
                                    const fnm: string,
                                    const ft:  string) -> string {
-        var at  = self._at(unsafe (m as *Decl))
-        var *d  = unsafe (en as *Decl)
-        var nx  = self._adt_noexcept()
-        var val = LowerTargets::nullable_value()
+        var at        = self._at(m)
+        var d:  *Decl = en
+        var nx        = self._adt_noexcept()
+        var val       = LowerTargets::nullable_value()
         var nul = mem.copy() + "{" + nt + LowerTargets::niche_trait_pattern() + "(0)} {}"
         match m->adt_role {
             case Declarations::AdtRole::NullDefault {
@@ -766,7 +761,7 @@ extend InterfaceEmitter {
                 term = "__is_constructible(" + p + ", " + p + "&&)"
             } else {
                 self._ice(
-                    self._at(unsafe (f as *Decl)),
+                    self._at(f),
                     f"InterfaceEmitter: ADT record field '{nm}' is compile-time but none of the five flags",
                 )
             }
@@ -784,7 +779,7 @@ extend InterfaceEmitter {
 
         if s.size() == 0 {
             self._ice(
-                self._at(unsafe (f as *Decl)),
+                self._at(f),
                 "InterfaceEmitter: an ADT record with flags and no payload struct; EnumLayoutLowering gate failure",
             )
         }
@@ -855,15 +850,13 @@ extend InterfaceEmitter {
 
                 for var k: usize = 0; k < en->variants.size() && k < tag->variants.size(); ++k {
                     if en->variants[k] == v {
-                        return self._spell->leaf(
-                            unsafe (tag->variants[k] as *Decl),
-                        )
+                        return self._spell->leaf(tag->variants[k])
                     }
                 }
             }
         }
 
-        return self._spell->leaf(unsafe (v as *Decl))
+        return self._spell->leaf(v)
     }
 
     /// The payload struct holding `v`, by leaf, read off its union member.
@@ -923,7 +916,7 @@ extend InterfaceEmitter {
             case Declarations::AdtRole::VariantCtor {
                 if (m->adt_variant as usize) >= en->variants.size() {
                     self._ice(
-                        self._at(unsafe (m as *Decl)),
+                        self._at(m),
                         "InterfaceEmitter: an ADT variant constructor past the last variant; EnumLayoutLowering gate failure",
                     )
                 }
@@ -946,7 +939,7 @@ extend InterfaceEmitter {
 
                     if v->adt_ctor != Declarations::AdtCtorForm::Fields {
                         self._ice(
-                            self._at(unsafe (m as *Decl)),
+                            self._at(m),
                             "InterfaceEmitter: a prefix-tagged variant without its field constructor; EnumLayoutLowering::_prefix_ok admits only trivial fields",
                         )
                     }
@@ -1110,7 +1103,7 @@ extend InterfaceEmitter {
         }
 
         self._ice(
-            self._at(unsafe (m as *Decl)),
+            self._at(m),
             "InterfaceEmitter: an ADT role function with no rendering; EnumLayoutLowering minted a role this emitter does not know",
         )
 
@@ -1166,13 +1159,13 @@ extend InterfaceEmitter {
                         const nx:    string,
                         constrained: bool,
                         const lead:  string) -> string {
-        var *d    = unsafe (en as *Decl)
-        var ps    = ""
-        var vals  = ""
-        var moves = ""
+        var d:    *Decl = en
+        var ps          = ""
+        var vals        = ""
+        var moves       = ""
         for var i: usize = 0; i < v->payload.size(); ++i {
             var *f  = v->payload[i]
-            var fn_ = self._spell->leaf(unsafe (f as *Decl))
+            var fn_ = self._spell->leaf(f)
             var t   = self._spell->decl(f->type_, "", &null, d)
             ps += ", " + self._spell->decl(f->type_, fn_, &null, d)
             if i > 0 {
@@ -1226,7 +1219,7 @@ extend InterfaceEmitter {
                              en:       *Declarations::EnumDecl,
                              m:        *Declarations::FunctionDecl,
                              const nm: string) -> string {
-        var at = self._at(unsafe (m as *Decl))
+        var at = self._at(m)
         var tag = LowerTargets::adt_tag_field()
         var tt                                    = LowerTargets::adt_tag_type()
         var some: *Declarations::EnumVariantDecl? = null
@@ -1253,14 +1246,14 @@ extend InterfaceEmitter {
             return ""
         }
 
-        var *d        = unsafe (en as *Decl)
-        var mem       = self._spell->leaf(some->adt_member)
-        var *field    = some->payload[0]
-        var fld       = self._spell->leaf(unsafe (field as *Decl))
-        var t         = self._spell->decl(field->type_, "", &null, d)
-        var null_tag  = tt.copy() + "::" + self._tag_leaf(en, none)
-        var is_null   = tag.copy() + " == " + null_tag
-        var null_init = " : " + tag + "(" + null_tag + ") {}"
+        var d:        *Decl = en
+        var mem             = self._spell->leaf(some->adt_member)
+        var *field          = some->payload[0]
+        var fld             = self._spell->leaf(field)
+        var t               = self._spell->decl(field->type_, "", &null, d)
+        var null_tag        = tt.copy() + "::" + self._tag_leaf(en, none)
+        var is_null         = tag.copy() + " == " + null_tag
+        var null_init       = " : " + tag + "(" + null_tag + ") {}"
         var present_init = tag.copy() + "(" + tt + "::" + self._tag_leaf(
             en,
             some,

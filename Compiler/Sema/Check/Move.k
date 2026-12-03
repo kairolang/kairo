@@ -3279,14 +3279,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var *vd? = dyn_cast_if_present<VariableDecl>(n->decl)
         if vd != &null && vd->borrow_inst {
-            self._inst_binders.push(unsafe (vd as *Decl))
+            self._inst_binders.push(vd)
         }
 
         // Each entry into the arm binds it anew: a move out of it on an
         // earlier pass of a loop says nothing about this one.
         if vd != &null && self._pattern_scrut != &null {
             self._match_binders.insert(vd as usize as u64)
-            self._st.clear(unsafe (vd as *Decl), "")
+            self._st.clear(vd, "")
         }
 
         if vd != &null && self._pattern_scrut != &null && self._ctor_depth > 0 {
@@ -4206,9 +4206,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var *ds  = cast<Statements::DeclStmt>(s)
                 var *vd? = dyn_cast<VariableDecl>(ds->decl)
                 if vd != &null && !vd->is_static() && !self._block_locals.is_empty() {
-                    self._block_locals[self._block_locals.size() - 1].push(
-                        unsafe (vd as *Decl),
-                    )
+                    self._block_locals[self._block_locals.size() - 1].push(vd)
 
                     self._ends.declare(
                         vd,
@@ -4226,12 +4224,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     // may leave this local's scope where the walk does not see.
                     for var t: usize = 0; t < self._tries.size(); ++t {
                         if self._tries[t].cxx_arm {
-                            self._ends.spoil_parts(unsafe (vd as *Decl))
-                            self._ends.alive_at_exit(unsafe (vd as *Decl))
+                            self._ends.spoil_parts(vd)
+                            self._ends.alive_at_exit(vd)
 
-                            self._ends.alive_unmoved_at_exit(
-                                unsafe (vd as *Decl),
-                            )
+                            self._ends.alive_unmoved_at_exit(vd)
                         }
                     }
                 }
@@ -5569,7 +5565,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // target names; a constructor's record is the type it builds.
         var *rr? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
         if rr != &null {
-            d.bind_extension_of(unsafe (f as *Decl), rr)
+            d.bind_extension_of(f, rr)
         }
 
         if n->ctor_decl != &null && n->type_ != &null && recv == &null {
@@ -5596,7 +5592,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        if n->args[1] != e || decl_name(unsafe (f as *Decl)) != "__builtin_construct_at" {
+        if n->args[1] != e || decl_name(f) != "__builtin_construct_at" {
             return false
         }
 
@@ -6685,7 +6681,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *ib? = n->bindings.get(i)->decl
             if ib != &null && ib->borrow_inst {
-                self._inst_binders.push(unsafe (ib as *Decl))
+                self._inst_binders.push(ib)
             }
         }
 

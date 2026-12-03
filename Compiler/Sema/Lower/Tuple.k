@@ -172,10 +172,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             }
 
             var f = InitField{}
-            f.name = self.synth.ident(
-                e->range,
-                self.tu.decl_name(unsafe (fd as *Decl)),
-            )
+            f.name = self.synth.ident(e->range, self.tu.decl_name(fd))
 
             // A numeric element converted to the tuple's numeric element
             // type (LiteralTyping::type_tuple_literal, ExprTyper's
@@ -304,7 +301,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
         }
 
         var *tmp = self.synth.local(n->range, "tup", lt, n->value)
-        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (tmp as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, n->range, tmp))
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
@@ -335,7 +332,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             var *place = self.synth.field_of(
                 b->range,
                 self.synth.use_of(tmp, b->range, Expr::ValueCategory::LValue),
-                unsafe (fd as *Decl),
+                fd,
                 elems[i],
             )
 
@@ -350,9 +347,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
             bd->init = self.synth.binder_converted(bd, bd->init)
 
-            stmts.push(
-                DeclStmt::create(self.ctx, b->range, unsafe (bd as *Decl)),
-            )
+            stmts.push(DeclStmt::create(self.ctx, b->range, bd))
         }
 
         return stmts

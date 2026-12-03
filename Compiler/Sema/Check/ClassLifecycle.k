@@ -1264,7 +1264,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *m = ms[i]
             if m != &null
                 && m->transfer == TransferKind::Copy
-                && AttrFacts::find(unsafe (m as *Decl), LangAttrs::deprecated()) != &null {
+                && AttrFacts::find(m, LangAttrs::deprecated()) != &null {
                 out->deprecated_copy = m
                 return
             }
@@ -1341,7 +1341,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var provided = m->body_kind != FnBodyKind::Default && m->body_kind != FnBodyKind::Delete
             if m->transfer == TransferKind::Copy {
                 user_copy = true
-                if AttrFacts::find(unsafe (m as *Decl), LangAttrs::deprecated()) != &null {
+                if AttrFacts::find(m, LangAttrs::deprecated()) != &null {
                     own_deprecated = m
                 }
 
@@ -1898,16 +1898,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         // class's own members, so this sits above the no-base early-out.
         self._check_transfer_shapes(n, self.sc->ctx->get_spelling(n->name))
         self._check_lifecycle_rules(n)
-        self._check_relocatable(unsafe (n as *Decl))
+        self._check_relocatable(n)
         self._derive_assign(n)
-        self.facts_of(unsafe (n as *Decl)) // publishes ClassDecl::destructive.
+        self.facts_of(n) // publishes ClassDecl::destructive.
         if n->derives_list.size() == 0 {
             return true
         }
 
         self.n_checked += 1
 
-        var *df = self.facts_of(unsafe (n as *Decl))
+        var *df = self.facts_of(n)
         // Own work, not `trivial_dtor`: that absorbs the base's destructor,
         // which made every class deriving a non-trivial base an error, even
         // one adding nothing a base-typed `delete` would skip.
@@ -1985,20 +1985,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return true
         }
 
-        self._check_transfer_shapes(
-            unsafe (n as *Decl),
-            self.sc->ctx->get_spelling(n->name),
-        )
+        self._check_transfer_shapes(n, self.sc->ctx->get_spelling(n->name))
 
-        self._check_relocatable(unsafe (n as *Decl))
-        self._derive_assign(unsafe (n as *Decl))
+        self._check_relocatable(n)
+        self._derive_assign(n)
         return true
     }
 
     fn visit_union_decl(self, n: *UnionDecl) -> bool {
         if n != &null && !n->is_poisoned() {
             self._check_union_defaults(n)
-            self._check_relocatable(unsafe (n as *Decl))
+            self._check_relocatable(n)
         }
 
         return true
@@ -2226,7 +2223,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 continue
             }
 
-            if self._tu.decl_name(unsafe (m as *Decl)) != dn { // not a constructor.
+            if self._tu.decl_name(m) != dn { // not a constructor.
                 continue
             }
 
@@ -2377,7 +2374,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// The doc's rules about the lifecycle itself (Classes: Lifecycle
     /// Categories). One error per rule per class, at the offending member.
     priv fn _check_lifecycle_rules(self, n: *ClassDecl) {
-        var *f = self.facts_of(unsafe (n as *Decl))
+        var *f = self.facts_of(n)
         var dn = self.sc->ctx->get_spelling(n->name)
 
         // The first transfer ctor of each kind, and the first one that
@@ -2522,7 +2519,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
 
             if src != &null {
-                var scan = MoveSourceScan(unsafe (src as *Decl))
+                var scan = MoveSourceScan(src)
                 scan.scan(move_ctor->body_block)
                 if !scan.may_write() {
                     self.sc->diag->report(
@@ -2750,7 +2747,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return
         }
 
-        var fields = self._fields(unsafe (n as *Decl))
+        var fields = self._fields(n)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
             if fd == &null || fd->is_static() {
@@ -3082,7 +3079,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return
         }
 
-        var fields = self._fields(unsafe (n as *Decl))
+        var fields = self._fields(n)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
             if fd == &null || fd->is_static() {
@@ -3289,7 +3286,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return &null
         }
 
-        return self._address_field(unsafe (n as *Decl), 0, !empty_counts)
+        return self._address_field(n, 0, !empty_counts)
     }
 
     /// _address_field for one by-value part of type `t_in`.

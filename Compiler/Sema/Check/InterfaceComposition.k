@@ -182,7 +182,7 @@ pub class InterfaceComposition {
             var b = self.sc->diag->report(
                 DiagID::SC164E,
                 id->range.start,
-                f"interface '{self.tu.decl_name((unsafe (id as *Decl)))}' derives from itself",
+                f"interface '{self.tu.decl_name(id)}' derives from itself",
             )
 
             b.first(self._name_range(id))
@@ -209,7 +209,7 @@ pub class InterfaceComposition {
             var b = self.sc->diag->report(
                 DiagID::SC165E,
                 id->range.start,
-                f"interface '{self.tu.decl_name((unsafe (id as *Decl)))}' has no requirements; every type conforms to it, so it constrains nothing. Remove it",
+                f"interface '{self.tu.decl_name(id)}' has no requirements; every type conforms to it, so it constrains nothing. Remove it",
             )
 
             b.first(self._name_range(id))
@@ -222,7 +222,7 @@ pub class InterfaceComposition {
         }
 
         if ok {
-            var        *ctx? = NameLookup::ctx_of(unsafe (id as *Decl))
+            var        *ctx? = NameLookup::ctx_of(id)
             var unsafe *arr  = unwrap!(ctx)->alloc_array<Requirement>(out.size())
             for var i: usize = 0; i < out.size(); ++i {
                 arr[i] = out[i]
@@ -537,7 +537,7 @@ pub class InterfaceComposition {
                 continue
             }
 
-            out->push(self._req(unsafe (m as *Decl), me, &null, &null))
+            out->push(self._req(m, me, &null, &null))
         }
 
         var *dc = id
@@ -768,7 +768,7 @@ pub class InterfaceComposition {
             var *f? = dyn_cast<FunctionDecl>(r->decl)
             if f != &null && other != &null {
                 var *fr?   = NameLookup::representative(r->decl)
-                var *orep? = NameLookup::representative(unsafe (other as *Decl))
+                var *orep? = NameLookup::representative(other)
 
                 for var i: usize = 0; i < f->generic_params.size() && i < other->generic_params.size(); ++i {
                     d.bind(
@@ -798,9 +798,9 @@ pub class InterfaceComposition {
         return canon_unqual(
             d.replace_self(
                 c,
-                unsafe (k as *Decl),
+                k,
                 self.sc->types->record(
-                    NameLookup::representative(unsafe (id as *Decl)),
+                    NameLookup::representative(id),
                     unsafe &empty,
                 ),
             ),
@@ -827,8 +827,8 @@ pub class InterfaceComposition {
             }
 
             var uses = _SelfAssocUses()
-            uses.ctx = NameLookup::ctx_of(unsafe (m as *Decl))
-            uses.dispatch_decl(unsafe (m as *Decl))
+            uses.ctx = NameLookup::ctx_of(m)
+            uses.dispatch_decl(m)
             for var k: usize = 0; k < uses.uses.size(); ++k {
                 var *su     = &uses.uses[k]
                 var present = false
@@ -918,7 +918,7 @@ pub class InterfaceComposition {
                     s += ", "
                 }
 
-                s += self.tu.decl_name(unsafe (f->generic_params[i] as *Decl))
+                s += self.tu.decl_name(f->generic_params[i])
             }
 
             s += "> "
@@ -1045,7 +1045,7 @@ pub class InterfaceComposition {
 
     /// `id`'s own instance: record(id) at its own parameters.
     priv fn _self_instance(self, id: *InterfaceDecl) -> *Type? {
-        var *rep? = NameLookup::representative(unsafe (id as *Decl))
+        var *rep? = NameLookup::representative(id)
 
         var args: [*Type]
         for var i: usize = 0; i < id->generic_params.size(); ++i {

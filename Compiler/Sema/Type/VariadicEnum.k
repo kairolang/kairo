@@ -169,7 +169,7 @@ pub class VariadicEnum {
             return ""
         }
 
-        var vn = self.tu.decl_name(unsafe (v as *Decl))
+        var vn = self.tu.decl_name(v)
         var s  = ""
         for var k: usize = 0; k < es.size(); ++k {
             if k > 0 {

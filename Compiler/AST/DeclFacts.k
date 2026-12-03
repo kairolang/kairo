@@ -2036,7 +2036,7 @@ pub fn fn_keeps_value_params(f: *Declarations::FunctionDecl?) -> bool {
     }
 
     // The entry point's signature is the C runtime's.
-    if !f->is_method() && decl_name(unsafe (f as *Decl)) == entry_point_name() {
+    if !f->is_method() && decl_name(f) == entry_point_name() {
         var *dc? = f->semantic_dc
         var *o?  = if (dc != &null) => (dc->owner_decl()) else => &null
         if o == &null || isa<Declarations::ModuleDecl>(o) {
@@ -2057,7 +2057,7 @@ pub fn fn_keeps_value_params(f: *Declarations::FunctionDecl?) -> bool {
 /// is a template of its own, instantiated where it is called. A parameter
 /// of a type that names no generic parameter is unaffected.
 pub fn fn_keeps_dependent_value_params(f: *Declarations::FunctionDecl?) -> bool {
-    if f == &null || decl_extension_of(unsafe (f as *Decl)) != &null {
+    if f == &null || decl_extension_of(f) != &null {
         return false
     }
 
@@ -2111,7 +2111,7 @@ pub fn type_names_param_of(t:       *Type?,
 
             return of == f
                 || of->canonical_decl() == f->canonical_decl()
-                || decl_pattern(o) == decl_pattern(unsafe (f as *Decl))
+                || decl_pattern(o) == decl_pattern(f)
         } case TypeKind::QualifiedType {
             return type_names_param_of(cast<QualifiedType>(unwrap!(c))->inner, f, unknown)
         } case TypeKind::PointerType {
@@ -2174,9 +2174,9 @@ pub fn fn_deduces_own_params(f: *Declarations::FunctionDecl?) -> bool {
         return true
     }
 
-    var *ext? = decl_extension_of(unsafe (f as *Decl))
-    return _generic_params_deduce(decl_generic_params(unsafe (f as *Decl)))
-        || _generic_params_deduce(decl_generic_params(unsafe (ext as *Decl?)))
+    var *ext? = decl_extension_of(f)
+    return _generic_params_deduce(decl_generic_params(f))
+        || _generic_params_deduce(decl_generic_params(ext))
 }
 
 /// `f` is a method named as a member the C++ coroutine protocol calls on
@@ -2187,7 +2187,7 @@ pub fn fn_is_coroutine_protocol(f: *Declarations::FunctionDecl?) -> bool {
         return false
     }
 
-    var n = decl_name(unsafe (f as *Decl))
+    var n = decl_name(f)
     return n == "await_ready"
         || n == "await_suspend"
         || n == "await_resume"
@@ -2255,8 +2255,8 @@ pub fn fn_body_in_dependents(f: *Declarations::FunctionDecl?) -> bool {
         return true
     }
 
-    var *ext? = decl_extension_of(unsafe (f as *Decl))
-    if ext != &null && decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
+    var *ext? = decl_extension_of(f)
+    if ext != &null && decl_generic_params(ext).size() > 0 {
         return true
     }
 

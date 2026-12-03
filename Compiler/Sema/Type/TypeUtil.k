@@ -1264,7 +1264,7 @@ pub class TypeUtil {
 
         var *gp? = self.op_checked_param(t)
         if gp != &null {
-            return self.decl_name(unsafe (gp as *Decl))
+            return self.decl_name(gp)
         }
 
         return self.str(t)
@@ -1530,7 +1530,7 @@ pub class TypeUtil {
 
     /// Spelling of a param name in the param's own interner.
     fn param_name(self, p: *Declarations::ParamDecl) -> string {
-        var *ctx? = NameLookup::ctx_of(unsafe (p as *Decl))
+        var *ctx? = NameLookup::ctx_of(p)
         if ctx == &null {
             ctx = self.sc->ctx
         }
@@ -1601,7 +1601,7 @@ pub class TypeUtil {
                               const chain:  [*Decl],
                               const depths: [u32],
                               depth:        u32) -> bool {
-        var pname = self.decl_name(unsafe (p as *Decl))
+        var pname = self.decl_name(p)
         for var i: usize = 0; i < chain.size(); ++i {
             if (depths)[i] >= depth {
                 continue
@@ -1622,7 +1622,7 @@ pub class TypeUtil {
                     continue
                 }
 
-                if self.decl_name(unsafe (m as *Decl)) == pname {
+                if self.decl_name(m) == pname {
                     return true
                 }
             }
@@ -2246,7 +2246,7 @@ pub class TypeUtil {
             if m->visibility == VisibilityKind::Private
                 || m->visibility == VisibilityKind::Protected
                 || m->generic_params.size() != 0
-                || self.decl_name(unsafe (m as *Decl)) != name {
+                || self.decl_name(m) != name {
                 continue
             }
 
@@ -3322,7 +3322,7 @@ pub class TypeUtil {
                 if g->owner != &null && (g->param_index as usize) < gps.size() {
                     var *gp = gps[g->param_index as usize]
                     if gp != &null {
-                        return self.decl_name(unsafe (gp as *Decl))
+                        return self.decl_name(gp)
                     }
                 }
 

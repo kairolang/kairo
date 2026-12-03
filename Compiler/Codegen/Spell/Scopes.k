@@ -519,7 +519,7 @@ extend Speller {
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.
     fn scope_ns(self, x: *Declarations::ExtensionDecl) -> [string] {
-        var *dc?                = Speller::dc_of(unsafe (x as *Decl))
+        var *dc?                = Speller::dc_of(x)
         var home: *DeclContext? = null
         if dc != &null {
             home = dc->dc_parent

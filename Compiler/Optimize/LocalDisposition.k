@@ -392,7 +392,7 @@ pub fn part_record_refusal(sc: *SemaContext, t: *Type?, f: *FunctionDecl?) -> st
     }
 
     var *c? = dyn_cast_if_present<ClassDecl>(decl_pattern(r->decl))
-    if c == &null || decl_is_imported(r->decl) || decl_is_imported(unsafe (c as *Decl)) {
+    if c == &null || decl_is_imported(r->decl) || decl_is_imported(c) {
         return "it is not a Kairo class"
     }
 
@@ -564,7 +564,7 @@ pub class LocalEnds {
     /// transfers are followed as a local's are; `guard_ok` as
     /// LocalEndRow::guard_ok.
     pub fn declare_param(self, p: *ParamDecl, dep: bool, guard_ok: bool) {
-        if self.index_of(unsafe (p as *Decl)) != usize::MAX {
+        if self.index_of(p) != usize::MAX {
             return
         }
 

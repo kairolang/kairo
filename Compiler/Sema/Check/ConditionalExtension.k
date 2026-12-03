@@ -115,7 +115,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
         if e != &null && !self.sc->implicit_convs.empty() {
             var it = self.sc->implicit_convs.find(e as usize as u64)
             if it != self.sc->implicit_convs.end() {
-                self._use(unsafe (it->second as *Decl), e->range)
+                self._use(it->second, e->range)
             }
         }
 

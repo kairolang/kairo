@@ -1115,7 +1115,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// its value.
     priv fn _early_read(self, n: *NamedIdentExpr, g: usize) {
         var *v   = self._deferred[g]
-        var name = self.tu.decl_name(unsafe (v as *Decl))
+        var name = self.tu.decl_name(v)
         var b = self.sc->diag->report(
             DiagID::SC236E,
             n->range.start,
@@ -1210,7 +1210,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     /// and aborts (Lib/rt/crash.c), in every build mode.
     priv fn _abort_unless(self, at: SourceRange, g: usize, #test: *Expr) -> *Stmt {
         var *v    = self._deferred[g]
-        var name  = self.tu.decl_name(unsafe (v as *Decl))
+        var name  = self.tu.decl_name(v)
         var full  = self.ctx->sm->get_line_col(v->range.start)
         var file  = self.ctx->sm->program_filename(v->range.start)
         var text  = f"script variable '{name}' used before its line ran ({file}:{full.line})"

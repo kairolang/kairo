@@ -378,7 +378,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
                 n->range,
                 self._absent(n->range, unwrap!(opd.#test)),
                 none,
-                unsafe (some as *Stmt),
+                some,
             ))),
         )
 

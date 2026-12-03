@@ -323,7 +323,7 @@ extend EmitIR {
                     self._spell._type(vd->type_),
                 )
 
-                self._local_ref(unsafe (vd as *Decl), vd->name)
+                self._local_ref(vd, vd->name)
             } else {
                 self._cg->out()->spell(
                     a->range,
@@ -368,7 +368,7 @@ extend EmitIR {
             return false
         }
 
-        if !self._spell.is_main(unsafe (self._cur_fn as *Decl)) {
+        if !self._spell.is_main(self._cur_fn) {
             return false
         }
 

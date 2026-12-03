@@ -319,7 +319,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
         }
 
         // its own TU typed it; null there was reported there (fn_return_type).
-        if self.tu->is_foreign(unsafe (n as *Decl)) {
+        if self.tu->is_foreign(n) {
             return true
         }
 
@@ -327,7 +327,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
             return true
         }
 
-        var nm = self.tu->decl_name(unsafe (n as *Decl))
+        var nm = self.tu->decl_name(n)
         self.sc->diag->report(
             DiagID::I011W,
             n->range.start,
@@ -2192,10 +2192,10 @@ pub class ExprTyper
         }
 
         return self.sc->instances->instance_for(
-            NameLookup::representative(unsafe (f as *Decl)),
+            NameLookup::representative(f),
             unsafe &bound,
             self.sc->ctx->fid,
-            NameLookup::ctx_of(unsafe (f as *Decl)),
+            NameLookup::ctx_of(f),
         )
     }
 

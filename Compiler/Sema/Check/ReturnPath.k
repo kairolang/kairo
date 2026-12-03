@@ -215,7 +215,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
             return "this operator"
         }
 
-        return f"'{self._tu.decl_name((unsafe (f as *Decl)))}'"
+        return f"'{self._tu.decl_name(f)}'"
     }
 
     /// The call a block ends in (`f(x)` as its last statement, through nested

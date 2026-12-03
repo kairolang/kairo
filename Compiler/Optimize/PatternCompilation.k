@@ -1927,7 +1927,7 @@ pub fn decision_occ(sc: *SemaContext, t: *DecisionTree, o: u32) -> string {
             return "$"
         } case OccKind::Field {
             // A tuple's element prints as it is indexed, `$.0`, not `$._0`.
-            var *owner? = unwrap!(unsafe (d.field as *Decl?))->semantic_dc
+            var *owner? = unwrap!(d.field)->semantic_dc
             if owner != &null && tu.is_tuple_decl(owner->dc_owner) {
                 return decision_occ(sc, t, d.parent as u32) + f".{unwrap!(d.field)->index}"
             }

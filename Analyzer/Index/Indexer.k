@@ -802,7 +802,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
             if (!b->is_discard) && (b->decl != &null) {
-                self.declare_(unsafe (b->decl as *Decl?))
+                self.declare_(b->decl)
             }
         }
 

@@ -688,12 +688,12 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// # traversal: records, and the function each assignment sits in
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        self._record(unsafe (n as *Decl), n->fields, n->methods)
+        self._record(n, n->fields, n->methods)
         return true
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        self._record(unsafe (n as *Decl), n->fields, n->methods)
+        self._record(n, n->fields, n->methods)
         return true
     }
 
@@ -1052,7 +1052,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        if decl_generic_params(unsafe (f as *Decl)).size() > 0 {
+        if decl_generic_params(f).size() > 0 {
             self._gate(
                 at,
                 self._t(

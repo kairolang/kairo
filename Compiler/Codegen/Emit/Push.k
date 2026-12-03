@@ -302,7 +302,7 @@ extend EmitIR {
     /// The body of `f` is written in every TU that writes its callers: a
     /// template or an `inline` function.
     priv fn _push_shared(self, f: *FunctionDecl) -> bool {
-        if f->is_inline() || self._spell.template_head(unsafe (f as *Decl)).size() > 0 {
+        if f->is_inline() || self._spell.template_head(f).size() > 0 {
             return true
         }
 
@@ -325,8 +325,8 @@ extend EmitIR {
         }
 
         var fid = unwrap!(self._cg->tu)->fid
-        return Speller::fid_of(unsafe (def as *Decl)) == fid
-            && Speller::fid_of(unsafe (self._cur_fn as *Decl?)) == fid
+        return Speller::fid_of(def) == fid
+            && Speller::fid_of(self._cur_fn) == fid
             && !self._push_shared(unwrap!(self._cur_fn))
     }
 
@@ -408,7 +408,7 @@ extend EmitIR {
         s->spell(
             at,
             "[[maybe_unused]] ::" + LowerTargets::gen_at() + "<" + et + "> " + self._local_name(
-                unsafe (vd as *Decl),
+                vd,
             ) + "{" + LowerTargets::clang_addressof() + "(" + cur + ")};",
         )
 

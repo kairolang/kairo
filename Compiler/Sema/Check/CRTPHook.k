@@ -226,7 +226,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     }
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        var *self_d = unsafe (n as *Decl)
+        var self_d: *Decl = n
         if n->is_poisoned() || decl_is_instance(self_d) || decl_is_imported(self_d) {
             return true
         }
@@ -260,7 +260,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            var name  = self._name(unsafe (m as *Decl))
+            var name  = self._name(m)
             var arity = m->params.size() - 1
             var call  = CRTPCall{}
             if !self._hook_call(n, &bases, &dyns, name, arity, &call) {
@@ -300,7 +300,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
 
             var *bd? = dyn_cast_if_present<ClassDecl>(decl_pattern(rt->decl))
-            if bd == &null || bd == root || decl_is_imported(unsafe (bd as *Decl)) {
+            if bd == &null || bd == root || decl_is_imported(bd) {
                 continue
             }
 
@@ -328,7 +328,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// Some argument of the base instance `rt` is `root` itself or a type
     /// parameter: the shape a dyn method can cast `self` down to.
     priv fn _crtp_args(self, root: *ClassDecl, rt: *RecordType) -> bool {
-        var *want? = NameLookup::representative(unsafe (root as *Decl))
+        var *want? = NameLookup::representative(root)
 
         for var i: usize = 0; i < rt->args.size(); ++i {
             var *a? = canon_unqual(rt->args[i])
@@ -374,7 +374,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 continue
             }
 
-            out->push(self._name(unsafe (m as *Decl)))
+            out->push(self._name(m))
         }
     }
 
@@ -433,7 +433,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         }
 
         var s = CRTPCallScan()
-        s.ctx = NameLookup::ctx_of(unsafe (cd as *Decl))
+        s.ctx = NameLookup::ctx_of(cd)
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
             if m == &null {
@@ -469,7 +469,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                     || b->is_operator
                     || b->generic_params.size() > 0
                     || b->params.size() != arity + 1
-                    || self._name(unsafe (b as *Decl)) != name {
+                    || self._name(b) != name {
                     continue
                 }
 

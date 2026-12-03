@@ -669,7 +669,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         vd->header_scope = true
-        out->push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
+        out->push(DeclStmt::create(self.ctx, e->range, vd))
 
         var *asg = Expressions::AssignOperatorExpr::create(
             self.ctx,
@@ -1498,9 +1498,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 nv->auto_copy = true
             }
 
-            stmts->push(
-                DeclStmt::create(self.ctx, e->range, unsafe (nv as *Decl)),
-            )
+            stmts->push(DeclStmt::create(self.ctx, e->range, nv))
 
             return self.synth.use_of(nv, e->range, Expr::ValueCategory::LValue)
         }
@@ -1519,9 +1517,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             && !self._bitfield(e) {
             var *sv = self.synth.local(e->range, "ord", e->type_, e)
             sv->snap_inst = true
-            stmts->push(
-                DeclStmt::create(self.ctx, e->range, unsafe (sv as *Decl)),
-            )
+            stmts->push(DeclStmt::create(self.ctx, e->range, sv))
 
             return self.synth.use_of(sv, e->range, Expr::ValueCategory::LValue)
         }
@@ -1550,9 +1546,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // prvalue C++ sees (a by-value receiver) extended to the block.
             var *vd = self.synth.local(e->range, "ord", e->type_, e)
             vd->place_ref = true
-            stmts->push(
-                DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)),
-            )
+            stmts->push(DeclStmt::create(self.ctx, e->range, vd))
 
             return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
         }
@@ -1571,9 +1565,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             && (!scalar || unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent()) {
             var *dv = self.synth.local(e->range, "ord", e->type_, e)
             dv->auto_copy = true
-            stmts->push(
-                DeclStmt::create(self.ctx, e->range, unsafe (dv as *Decl)),
-            )
+            stmts->push(DeclStmt::create(self.ctx, e->range, dv))
 
             var *du = self.synth.use_of(
                 dv,
@@ -1812,7 +1804,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var *vd = self.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
         stmts->push(
-            DeclStmt::create(self.ctx, unwrap!(b)->range, unsafe (vd as *Decl)),
+            DeclStmt::create(self.ctx, unwrap!(b)->range, vd),
         )
 
         ch->base = self.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
@@ -2106,9 +2098,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             )
 
             self.synth.mark_extended(u->operand)
-            stmts.push(
-                DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)),
-            )
+            stmts.push(DeclStmt::create(self.ctx, e->range, vd))
 
             var *use = self.synth.use_of(
                 vd,
@@ -2136,7 +2126,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *t? = e->type_
         var *vd = self.synth.local(e->range, "ord", t, e)
         self.synth.mark_extended(e) // a slice literal's backing lives in this block.
-        stmts.push(DeclStmt::create(self.ctx, e->range, unsafe (vd as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, e->range, vd))
 
         return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }

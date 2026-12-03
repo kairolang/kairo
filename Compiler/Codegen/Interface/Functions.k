@@ -196,10 +196,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var nm = self._spell->param_name(
-                p,
-                Speller::fid_of(unsafe (m as *Decl)),
-            )
+            var nm = self._spell->param_name(p, Speller::fid_of(m))
 
             s += ", static_cast<decltype(" + nm + ")&&>(" + nm + ")"
         }
@@ -303,12 +300,7 @@ extend InterfaceEmitter {
 
             s += self._spell->member_requires(m, d)
             s += ";"
-            acc = self._access(
-                acc,
-                self._cxx_vis(unsafe (m as *Decl)),
-                false,
-                at,
-            )
+            acc = self._access(acc, self._cxx_vis(m), false, at)
 
             self._cg->out()->spell(at, s)
         }
@@ -337,7 +329,7 @@ extend InterfaceEmitter {
 
         // A namespace-scope default argument names its thunk at the point of
         // declaration, and the thunk is placed after `f`: declare it first.
-        if ext == &null && Speller::template_params(unsafe (f as *Decl)).size() == 0 {
+        if ext == &null && Speller::template_params(f).size() == 0 {
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
                 if p == &null || self._default_arg(f, i).size() == 0 {
@@ -405,7 +397,7 @@ extend InterfaceEmitter {
             ext != &null,
             ext,
             &null,
-            ext == &null && Speller::template_params(unsafe (f as *Decl)).size() == 0,
+            ext == &null && Speller::template_params(f).size() == 0,
         )
 
         s += ")"
@@ -447,7 +439,7 @@ extend InterfaceEmitter {
         var n = sc->members.size()
         for var k: usize = 0; k < n * 2; ++k {
             var *m = sc->members[k % n]
-            if Speller::is_fn_spec(unsafe (m as *Decl)) != (k >= n) {
+            if Speller::is_fn_spec(m) != (k >= n) {
                 continue
             }
 
@@ -515,7 +507,7 @@ extend InterfaceEmitter {
                               p:   *Declarations::ParamDecl) -> bool {
         if f->generic_params.size() > 0
             || p->is_pack
-            || DeclFacts::decl_generic_params(unsafe (ext as *Decl?)).size() == 0 {
+            || DeclFacts::decl_generic_params(ext).size() == 0 {
             return false
         }
 
@@ -560,8 +552,8 @@ extend InterfaceEmitter {
             }
         }
 
-        var fid = Speller::fid_of(unsafe (f as *Decl))
-        var s   = self._spell->template_head(unsafe (f as *Decl))
+        var fid = Speller::fid_of(f)
+        var s   = self._spell->template_head(f)
         // A forwarder of an eval operator is one too: an `inline` one could
         // not pass its parameters on to a consteval call.
         s += (if (f->is_eval()) => ("consteval ") else => "inline ")
@@ -617,7 +609,7 @@ extend InterfaceEmitter {
         // Explicit template arguments: the forwarder's own parameters are the
         // static member's, so nothing is left for deduction to choose.
         var targs = ""
-        var tps   = Speller::template_params(unsafe (f as *Decl))
+        var tps   = Speller::template_params(f)
         for var i: usize = 0; i < tps.size(); ++i {
             targs += (if (i == 0) => ("<") else => ", ")
             targs += self._spell->tok_name(tps[i]->name, fid)
@@ -636,7 +628,7 @@ extend InterfaceEmitter {
         }
 
         s += " { return " + self._scope_qual(sc) + "::" + self._spell->leaf(
-            unsafe (f as *Decl),
+            f,
         ) + targs + "(" + call + "); }"
         self._cg->out()->spell(self._at(f), s)
     }
@@ -698,10 +690,7 @@ extend InterfaceEmitter {
             first = false
             var nm = ""
             if !p->unname {
-                nm = self._spell->param_name(
-                    p,
-                    Speller::fid_of(unsafe (f as *Decl)),
-                )
+                nm = self._spell->param_name(p, Speller::fid_of(f))
             }
 
             s += self._spell->param_decl(p, nm, &null, scope, f)
@@ -746,7 +735,7 @@ extend InterfaceEmitter {
         }
 
         var *th   = cast<Declarations::FunctionDecl>(unwrap!(p->default_thunk))
-        var fid   = Speller::fid_of(unsafe (f as *Decl))
+        var fid   = Speller::fid_of(f)
         var targs = ""
         var tps   = Speller::template_params(th)
         for var j: usize = 0; j < tps.size(); ++j {
@@ -765,7 +754,7 @@ extend InterfaceEmitter {
     }
 
     prot fn _fn_name(self, f: *Declarations::FunctionDecl) -> string {
-        return self._spell->leaf(unsafe (f as *Decl))
+        return self._spell->leaf(f)
     }
 
     priv fn _body_suffix(self, f: *Declarations::FunctionDecl) -> string {

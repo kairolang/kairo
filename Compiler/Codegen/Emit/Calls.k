@@ -1795,13 +1795,11 @@ extend EmitIR {
             return false
         }
 
-        if self._is_requirement(unsafe (f as *Decl)) {
+        if self._is_requirement(f) {
             return false
         }
 
-        var *body? = dyn_cast_if_present<FunctionDecl>(
-            decl_pattern(unsafe (f as *Decl)),
-        )
+        var *body? = dyn_cast_if_present<FunctionDecl>(decl_pattern(f))
 
         if body == &null {
             body = f
@@ -1827,7 +1825,7 @@ extend EmitIR {
                 return false
             }
 
-            if Speller::fid_of(unsafe (body as *Decl)) != self._owning_fid() {
+            if Speller::fid_of(body) != self._owning_fid() {
                 return false
             }
         }

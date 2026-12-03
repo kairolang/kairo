@@ -648,7 +648,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         self._seen.insert(key)
-        if decl_is_imported(unsafe (f as *Decl)) {
+        if decl_is_imported(f) {
             return true
         }
 
@@ -660,8 +660,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var w = PanicWalk(self.sc)
         w.keep_sites = true
         w.walk_fn(f)
-        var kind = if (self._sr.is_main(unsafe (f as *Decl))) => (PanicBody::Main)
-                   else => PanicBody::Fn
+        var kind = if (self._sr.is_main(f)) => (PanicBody::Main) else => PanicBody::Fn
         var life = self._lifecycle_fn(f)
         if life.size() > 0 {
             if f->is_panic() { // the specifier is the error; one per function.
@@ -749,7 +748,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var w = PanicWalk(self.sc)
         w.keep_sites = true
         w.walk_expr(p->default_val)
-        self._judge(&w, PanicBody::Param, &null, &null, unsafe (p as *Decl))
+        self._judge(&w, PanicBody::Param, &null, &null, p)
 
         return true
     }
@@ -1001,7 +1000,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var at = if (f->panic_range.is_valid()) => (f->panic_range) else => f->range
         var nm = self._fn_name(f)
 
-        if self._sr.is_main(unsafe (f as *Decl)) {
+        if self._sr.is_main(f) {
             var b = self.sc->diag->report(
                 DiagID::SC213E,
                 at.start,
@@ -1309,7 +1308,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// An override's set is a subset of the base method's: a caller through
     /// the base handles only the base's set.
     fn visit_class_decl(self, cd: *Declarations::ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
@@ -1337,7 +1336,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     fn visit_struct_decl(self, sd: *Declarations::StructDecl) -> bool {
         if sd != &null && !sd->is_poisoned() {
-            self._conformances(unsafe (sd as *Decl))
+            self._conformances(sd)
         }
 
         return true
@@ -1345,7 +1344,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     fn visit_extension_decl(self, x: *Declarations::ExtensionDecl) -> bool {
         if x != &null && !x->is_poisoned() {
-            self._conformances(unsafe (x as *Decl))
+            self._conformances(x)
         }
 
         return true
@@ -1460,7 +1459,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         if sup->has_panic_set()
             && sup->panic_range.is_valid()
-            && !decl_is_imported(unsafe (sup as *Decl))
+            && !decl_is_imported(sup)
             && !generic_sup {
             d.insert(
                 sup->panic_range.end.with_offset(-1),
@@ -2518,7 +2517,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return ""
         }
 
-        var *rep? = NameLookup::representative(unsafe (cf as *Decl))
+        var *rep? = NameLookup::representative(cf)
         var *one? = wk->alloc_fn(AllocFn::TryCreateStorage)
         var *two? = wk->alloc_fn(AllocFn::TryCreateStorageIn)
         if one != &null && NameLookup::representative(one) == rep
@@ -2571,7 +2570,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return "op " + OperatorFacts::symbol(f)
         }
 
-        return self._tu.decl_name(unsafe (f as *Decl))
+        return self._tu.decl_name(f)
     }
 
     priv fn _name_range(self, f: *Declarations::FunctionDecl) -> SourceRange {

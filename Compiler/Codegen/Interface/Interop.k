@@ -89,11 +89,11 @@ extend InterfaceEmitter {
             return
         }
 
-        var *d    = unsafe (en as *Decl)
-        var mk    = LowerTargets::adt_factory_param()
-        var nx    = self._adt_noexcept()
-        var vt    = "::" + LowerTargets::adt_variant_tag()
-        var names = self._adt_factory_names(en, lay, nm, mk)
+        var d:    *Decl = en
+        var mk          = LowerTargets::adt_factory_param()
+        var nx          = self._adt_noexcept()
+        var vt          = "::" + LowerTargets::adt_variant_tag()
+        var names       = self._adt_factory_names(en, lay, nm, mk)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
             if v == &null || names[i].is_empty() {
@@ -119,7 +119,7 @@ extend InterfaceEmitter {
             var vals = ""
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *f = v->payload[j]
-                var pn = self._spell->leaf(unsafe (f as *Decl))
+                var pn = self._spell->leaf(f)
                 while pn == nm || pn == mk {
                     pn += "_"
                 }
@@ -467,7 +467,7 @@ extend InterfaceEmitter {
                                lay:      *Declarations::StructDecl,
                                const nm: string,
                                const mk: string) -> [string] {
-        var *d              = unsafe (en as *Decl)
+        var d:     *Decl    = en
         var taken: [string]
         taken.push(nm.copy())
         taken.push(mk.copy())
@@ -497,14 +497,14 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < lay->fields.size(); ++i {
             var *f = lay->fields[i]
             if f != &null && !f->is_anonymous_union {
-                taken.push(self._spell->leaf(unsafe (f as *Decl)))
+                taken.push(self._spell->leaf(f))
             }
         }
 
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
             if m != &null {
-                taken.push(self._spell->leaf(unsafe (m as *Decl)))
+                taken.push(self._spell->leaf(m))
             }
         }
 
@@ -559,7 +559,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            var n   = self._spell->leaf(unsafe (v as *Decl))
+            var n   = self._spell->leaf(v)
             var hit = false
             for var k: usize = 0; k < members; ++k {
                 if taken[k] == n {

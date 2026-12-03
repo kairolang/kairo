@@ -130,7 +130,7 @@ extend Speller {
     /// (Compiler/Spec/Witnesses.md#the-c-shape).
     fn witness_member_name(self, f: *Declarations::FunctionDecl) -> string {
         if !f->is_operator {
-            return self.leaf(unsafe (f as *Decl))
+            return self.leaf(f)
         }
 
         var sym   = self._op_symbol(f)
@@ -198,7 +198,7 @@ extend Speller {
     /// The operator's symbol as C++ spells it: word operators mapped, and
     /// `l`/`r` dropped from `++`/`--` (fixity is op_is_postfix's).
     priv fn _op_symbol(self, f: *Declarations::FunctionDecl) -> string {
-        var *ctx = unwrap!(Speller::tu_of(unsafe (f as *Decl)))->ctx
+        var *ctx = unwrap!(Speller::tu_of(f))->ctx
         var marked = f->op_token.size() == 2
             && f->op_token[0].kind == TokenKind::LitIdentifier
             && (f->op_token[1].kind == TokenKind::OpPlusPlus
@@ -262,7 +262,7 @@ extend Speller {
             return false
         }
 
-        if self.template_head(unsafe (f as *Decl)).size() > 0 {
+        if self.template_head(f).size() > 0 {
             return false
         }
 
@@ -351,7 +351,7 @@ extend Speller {
             return false
         }
 
-        var *ctx = unwrap!(Speller::tu_of(unsafe (f as *Decl)))->ctx
+        var *ctx = unwrap!(Speller::tu_of(f))->ctx
         var s    = ctx->get_spelling(f->op_token[0])
         return s.size() > 0 && s.data()[0] == ('r' as u8)
     }

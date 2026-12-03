@@ -772,7 +772,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 at,
                 self._use(inc, at),
                 self._block(at, &keep),
-                unsafe (self._block(at, &dec) as *Stmt),
+                self._block(at, &dec),
             ),
         )
 
@@ -1110,9 +1110,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 var *b  = n->bindings.get(0)
                 var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = got
-                body.push(
-                    DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
-                )
+                body.push(DeclStmt::create(self.ctx, b->range, vd))
             } else {
                 self._bind(n, &body, at, self._deref(got, pe), true)
             }
@@ -1124,9 +1122,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             var *b  = n->bindings.get(0)
             var *vd = cast<VariableDecl>(unwrap!(b->decl))
             vd->init = got
-            body.push(
-                DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
-            )
+            body.push(DeclStmt::create(self.ctx, b->range, vd))
         } else {
             // A generator's own value, made for this step: the binder
             // takes it. A record's `op in` is asked for its elements,
@@ -1208,9 +1204,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             endv->type_,
         )
 
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (itv as *Decl)))
+        pre->push(DeclStmt::create(self.ctx, at, itv))
 
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (endv as *Decl)))
+        pre->push(DeclStmt::create(self.ctx, at, endv))
 
         var ops     = OperatorLowering(self.sc)
         var *cond?  = ops.transform_expr(n->cxx_cond)
@@ -1422,9 +1418,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             } else if self._binds_pointer(unsafe (b as *Binding?)) {
                 var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = pi
-                body->push(
-                    DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
-                )
+                body->push(DeclStmt::create(self.ctx, b->range, vd))
             } else {
                 self._bind_one(b, body, at, self._deref(pi, pe), true)
             }
@@ -1487,7 +1481,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         vd->init = self.synth.binder_converted(vd, vd->init)
 
-        body->push(DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)))
+        body->push(DeclStmt::create(self.ctx, b->range, vd))
     }
 
     /// `place`, a value a generator yielded, as the initializer of a plain
@@ -1581,7 +1575,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                    ty:         *Type?,
                    init:       *Expr?) -> *VariableDecl {
         var *vd = self.synth.local(at, hint, ty, init)
-        pre->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        pre->push(DeclStmt::create(self.ctx, at, vd))
 
         return vd
     }

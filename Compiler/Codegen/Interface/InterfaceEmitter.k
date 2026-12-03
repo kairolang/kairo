@@ -1035,14 +1035,11 @@ pub class InterfaceEmitter {
         // that defines the record.
         for var j: usize = 0; j < self._plan->friend_early.size(); ++j {
             var *fe = self._plan->friend_early[j]
-            if header && Speller::fid_of(unsafe (fe as *Decl)) != self._plan->home() {
+            if header && Speller::fid_of(fe) != self._plan->home() {
                 continue
             }
 
-            self._wrapped(
-                unsafe (fe as *Decl),
-                fn () { self._free_fn_decl(fe, &null) },
-            )
+            self._wrapped(fe, fn () { self._free_fn_decl(fe, &null) })
         }
 
         // tier 1
@@ -1471,9 +1468,9 @@ pub class InterfaceEmitter {
         var keep:   [*Declarations::FunctionDecl]
         var keep_d: [*Decl?]
         for var k: usize = 0; k < late.size(); ++k {
-            var *f      = (late)[k]
-            var *fd     = unsafe (f as *Decl)
-            var defined = true
+            var *f            = (late)[k]
+            var fd:     *Decl = f
+            var defined       = true
             for var t: usize = 0; t < todo.size(); ++t {
                 if (todo)[t] == fd {
                     defined = false
@@ -1679,8 +1676,6 @@ pub class InterfaceEmitter {
             return false
         }
 
-        return self._spell->leaf(unsafe (m as *Decl)) == self._spell->leaf(
-            owner,
-        )
+        return self._spell->leaf(m) == self._spell->leaf(owner)
     }
 }

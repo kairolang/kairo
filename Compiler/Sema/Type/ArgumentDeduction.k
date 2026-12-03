@@ -112,7 +112,7 @@ pub class Deduction derives Substitution {
     /// parameter.
     fn bind_from_extension(self, f: *FunctionDecl?, receiver: *Type?) -> bool {
         var *ext? = decl_extension_of(f)
-        if ext == &null || self.tu.generic_params_of(unsafe (ext as *Decl)).size() == 0 {
+        if ext == &null || self.tu.generic_params_of(ext).size() == 0 {
             return true
         }
 

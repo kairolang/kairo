@@ -156,7 +156,7 @@ priv fn _foreign_gap(def: *FunctionDecl, cxx: *FunctionDecl, const nm: string) -
         return "a C++ constructor"
     }
 
-    if decl_generic_params(unsafe (def as *Decl)).size() > 0 {
+    if decl_generic_params(def).size() > 0 {
         return "a C++ function template"
     }
 
@@ -442,7 +442,7 @@ extend EmitIR {
             return
         }
 
-        var at          = Speller::at(unsafe (n as *Decl))
+        var at          = Speller::at(n)
         var is_main     = ext == &null && self._spell.is_main(n)
         var wrap:   u32 = 0
         if !is_main {
@@ -470,7 +470,7 @@ extend EmitIR {
         // forwarding definition after it (_export_def).
         // Only in the function's own TU: an `inline` body is written into
         // every TU that imports it, and the C symbol must be defined once.
-        var own = Speller::tu_of(unsafe (n as *Decl)) == self._cg->tu
+        var own = Speller::tu_of(n) == self._cg->tu
         var xname = if (ext == &null && !is_main && own) => (AttrFacts::export_name(n)) else => ""
         var x_self = !xname.is_empty()
             && Speller::c_linkage(n).size() > 0
@@ -516,7 +516,7 @@ extend EmitIR {
             n,
             ext,
             &null,
-            unsafe (n as *Decl),
+            n,
             (if (ext != &null) => (self._spell.ext_scope_name(unwrap!(ext))) else => ""),
             at,
         )
@@ -554,7 +554,7 @@ extend EmitIR {
     /// linkage. AttributeCheck admits only C parameter and return types,
     /// passed by value, so the parameters forward as they are.
     priv fn _export_def(self, n: *FunctionDecl, const xname: string, at: SourceRange) {
-        var ns   = self._spell.ns_segments(unsafe (n as *Decl))
+        var ns   = self._spell.ns_segments(n)
         var qual = "::"
         if ns.size() > 0 {
             qual += self._spell.ns_join(ns) + "::"
@@ -574,10 +574,7 @@ extend EmitIR {
             }
 
             first = false
-            args += self._spell.param_name(
-                p,
-                Speller::fid_of(unsafe (n as *Decl)),
-            )
+            args += self._spell.param_name(p, Speller::fid_of(n))
         }
 
         var s = "namespace " + LowerTargets::export_ns() + " { extern \"C\" "
@@ -612,7 +609,7 @@ extend EmitIR {
             return
         }
 
-        var at   = Speller::at(unsafe (m as *Decl))
+        var at   = Speller::at(m)
         var wrap = self._open_ns(owner, at)
 
         var head = self._spell.owner_template_head(owner)
@@ -731,11 +728,7 @@ extend EmitIR {
     /// arguments, the other the class's) are SC333E in the method's own TU.
     priv fn _member_spec_dispatch(self, f: *FunctionDecl, at: SourceRange) {
         var specs: [*Decl]
-        Speller::member_specs_of(
-            unsafe (f as *Decl),
-            &specs,
-            self._cg->instances,
-        )
+        Speller::member_specs_of(f, &specs, self._cg->instances)
 
         if specs.is_empty() || f->semantic_dc == &null || unwrap!(f->semantic_dc)->dc_owner == &null {
             return
@@ -763,8 +756,8 @@ extend EmitIR {
                 )
             }
 
-            var fixed_t = decl_generic_params(unsafe (ext as *Decl?)).size() == 0
-            var ct = ""
+            var fixed_t = decl_generic_params(ext).size() == 0
+            var ct      = ""
             for var k: usize = 0; fixed_t && k < cgs.size() && k < unwrap!(rt)->args.size(); ++k {
                 if ct.size() > 0 {
                     ct += " && "
@@ -785,7 +778,7 @@ extend EmitIR {
 
                     cu += "__is_same(" + self._spell.tparam_name(
                         fgs[k],
-                        unsafe (f as *Decl),
+                        f,
                     ) + ", " + self._spell._type(s->spec_args[k]->canonical) + ")"
                 }
             }
@@ -804,9 +797,7 @@ extend EmitIR {
 
                 if s->spec_kind != SpecKind::Explicit {
                     for var k: usize = 0; k < fgs.size(); ++k {
-                        names.push_back(
-                            self._spell.tparam_name(fgs[k], unsafe (f as *Decl)),
-                        )
+                        names.push_back(self._spell.tparam_name(fgs[k], f))
                     }
                 }
 
@@ -827,7 +818,7 @@ extend EmitIR {
                 args = "this"
             }
 
-            var fid = Speller::fid_of(unsafe (f as *Decl))
+            var fid = Speller::fid_of(f)
             for var k: usize = 0; k < f->params.size(); ++k {
                 var *p = f->params[k]
                 if p == &null || p->is_self {
@@ -851,7 +842,7 @@ extend EmitIR {
 
         // Overlap: one fixing only the method's arguments beside one fixing
         // only the class's, with none fixing both of theirs; or two alike.
-        var home = Speller::fid_of(unsafe (f as *Decl)) == self._cg->ctx->fid
+        var home = Speller::fid_of(f) == self._cg->ctx->fid
         for var i: usize = 0; home && i < specs.size(); ++i {
             for var j: usize = 0; j < specs.size(); ++j {
                 if i == j {
@@ -875,10 +866,7 @@ extend EmitIR {
                     continue
                 }
 
-                var nm = self._spell.tok_name(
-                    f->name,
-                    Speller::fid_of(unsafe (f as *Decl)),
-                )
+                var nm = self._spell.tok_name(f->name, Speller::fid_of(f))
 
                 self._cg->ctx->diag_sink.report(
                     DiagCode(DiagID::SC333E),
@@ -948,7 +936,7 @@ extend EmitIR {
 
         head += self._spell.member_requires(m, owner)
         var args = ""
-        var fid  = Speller::fid_of(unsafe (m as *Decl))
+        var fid  = Speller::fid_of(m)
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
             if p == &null || p->is_self {
@@ -965,7 +953,7 @@ extend EmitIR {
 
         self._cg->out()->spell(
             at,
-            head + " { return " + self._spell.leaf(unsafe (m as *Decl)) + "(" + args + "); }",
+            head + " { return " + self._spell.leaf(m) + "(" + args + "); }",
         )
     }
 
@@ -983,7 +971,7 @@ extend EmitIR {
         }
 
         var unsafe *cxx = f->first_decl()
-        var        at   = Speller::at(unsafe (f as *Decl))
+        var        at   = Speller::at(f)
         // The C++ name as imported; qual_name would go through Speller::rep,
         // which is this Kairo definition, and spell it under the module.
         var nm = decl_cxx_spelling(unsafe (cxx as *FunctionDecl))
@@ -1046,7 +1034,7 @@ extend EmitIR {
             first = false
             head += self._spell.decl(
                 cxx->params[fp]->type_,
-                self._spell.param_name(p, Speller::fid_of(unsafe (f as *Decl))),
+                self._spell.param_name(p, Speller::fid_of(f)),
             )
 
             fp += 1
@@ -1089,7 +1077,7 @@ extend EmitIR {
             }
 
             var q  = self._spell.owner_qual(owner)
-            var nm = q.copy() + "::" + self._spell.leaf(unsafe (f as *Decl))
+            var nm = q.copy() + "::" + self._spell.leaf(f)
 
             var s = self._spell.owner_template_head(owner) + "inline constexpr const "
             s += self._spell.decl(f->type_, nm)
@@ -1144,7 +1132,7 @@ extend EmitIR {
             first = false
             s += self._spell.param_decl(
                 p,
-                self._spell.param_name(p, Speller::fid_of(unsafe (f as *Decl))),
+                self._spell.param_name(p, Speller::fid_of(f)),
                 &null,
                 &null,
                 f,
@@ -1322,20 +1310,14 @@ extend EmitIR {
             )
         }
 
-        var p = self._spell.param_name(
-            f->params[0],
-            Speller::fid_of(unsafe (f as *Decl)),
-        )
+        var p = self._spell.param_name(f->params[0], Speller::fid_of(f))
 
-        var t = self._spell.tparam_name(
-            f->generic_params[0],
-            Speller::rep(unsafe (f as *Decl)),
-        )
+        var t = self._spell.tparam_name(f->generic_params[0], Speller::rep(f))
 
         var lv = LowerTargets::layout_virtual()
         var k  = if (which == 1) => ("0") else => "1"
         var kw = if (which == 1) => ("sizeof") else => "alignof"
-        var nm = self._spell.leaf(unsafe (f as *Decl))
+        var nm = self._spell.leaf(f)
         self._cg->out()->spell(
             b->range,
             "if constexpr (requires { " + p + "->" + lv + "(); }) { return " + p + "->" + lv + "()[" + k + "]; }" + " else { static_assert(!__is_polymorphic(" + t + "), \"" + nm + ": T is polymorphic but has no virtual destructor, so the size of what p points at is unknown\");" + " return " + kw + "(" + t + "); }",

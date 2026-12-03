@@ -312,7 +312,7 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st->name == &null {
                 continue
             }
@@ -331,7 +331,7 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
 
     fn visit_chain_type(self, n: *Types::ChainType) -> bool {
         for var i: usize = 0; i < n->segments.size(); ++i {
-            var unsafe *seg = n->segments.get(i)
+            var *seg = n->segments.get(i)
             if seg->name != &null {
                 self._add(seg->name->name, seg->resolved_decl)
             }
@@ -373,7 +373,7 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
 
     fn visit_named_initializer_expr(self, n: *Expressions::NamedInitializerExpr) -> bool {
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *fi = n->fields.get(i)
+            var *fi = n->fields.get(i)
             self._add(fi->name, fi->field_decl)
         }
 
@@ -382,7 +382,7 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
 
     fn visit_anon_initializer_expr(self, n: *Expressions::AnonInitializerExpr) -> bool {
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *fi = n->fields.get(i)
+            var *fi = n->fields.get(i)
             self._add(fi->name, fi->field_decl)
         }
 

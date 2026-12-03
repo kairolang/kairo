@@ -803,7 +803,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var at   = n->range
         var tu   = TypeUtil(self.sc)
         var full = self.ctx->sm->get_line_col(at.start)
-        var nm   = tu.decl_name(unsafe (en as *Decl))
+        var nm   = tu.decl_name(en)
         var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
         return self.synth.crash_if(
             at,
@@ -817,7 +817,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     priv fn _ctor_cast(self, n: *TypeCastExpr) -> *Expr {
         var *f = self._fn(n->resolved_ctor)
         // Spelled through the decl's own context, interned into this file's.
-        var *c? = NameLookup::ctx_of(unsafe (f as *Decl))
+        var *c? = NameLookup::ctx_of(f)
         if c == &null {
             c = self.ctx
         }
@@ -1014,7 +1014,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         mv->value_category = Expr::ValueCategory::RValue
 
         var stmts = self.list_builder<*Stmt>()
-        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (vd as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, n->range, vd))
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, mut))
         stmts.push(ExpressionStmt::create(self.ctx, n->range, mv))
@@ -1110,7 +1110,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         asg->adopt_sema(n)
 
         var stmts = self.list_builder<*Stmt>()
-        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (vd as *Decl)))
+        stmts.push(DeclStmt::create(self.ctx, n->range, vd))
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, asg))
 
@@ -1142,15 +1142,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         toks.push(_op)
         var fl = create_empty_frozen_list<Token>()
         toks.freeze_into(&fl)
-        return self._call_tokens(
-            orig,
-            recv,
-            fl,
-            unsafe (f as *Decl),
-            via_free,
-            *args,
-            inst,
-        )
+        return self._call_tokens(orig, recv, fl, f, via_free, *args, inst)
     }
 
     /// The call node. Member: `recv.op<toks>(args)`. Free: `op<toks>(recv, args)`.

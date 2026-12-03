@@ -358,7 +358,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
-        self._loop_binder.push(unsafe (vd as *Decl))
+        self._loop_binder.push(vd)
         self._loop_hi.push(if (r->is_inclusive) => (hi.mag + 1) else => hi.mag)
 
         return true

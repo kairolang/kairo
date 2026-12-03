@@ -280,7 +280,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
             return out
         }
 
-        var *d = unsafe (n as *Decl)
+        var d: *Decl = n
 
         var origin = self._escapes(n->init)
         if n->storage == StorageClass::Static || n->is_thread {

@@ -183,7 +183,7 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
     }
 
     var *ct? = dyn_cast_if_present<ChainType>(e->target)
-    var *ec? = NameLookup::ctx_of(unsafe (e as *Decl))
+    var *ec? = NameLookup::ctx_of(e)
     if ct == &null || ec == &null || ct->segments.size() == 0 {
         return ""
     }
@@ -1010,7 +1010,7 @@ pub class MemberLookup {
             return
         }
 
-        var *dc = unsafe (tu as *DeclContext)
+        var dc: *DeclContext = tu
         if !self._has_dc(*out, dc) {
             out->push(dc)
         }

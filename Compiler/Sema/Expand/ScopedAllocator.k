@@ -393,7 +393,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return out
         }
 
-        var guards = self._guards(unsafe (n as *Decl))
+        var guards = self._guards(n)
         if guards.size() == 0 {
             return out
         }
@@ -437,7 +437,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             n,
         )
 
-        self._add_arena(unsafe (n as *Decl))
+        self._add_arena(n)
         return out
     }
 
@@ -447,7 +447,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             n,
         )
 
-        self._add_arena(unsafe (n as *Decl))
+        self._add_arena(n)
         return out
     }
 
@@ -576,7 +576,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         vd->init        = call
         vd->is_implicit = true
-        return DeclStmt::create(self.sc->ctx, at, unsafe (vd as *Decl))
+        return DeclStmt::create(self.sc->ctx, at, vd)
     }
 
     /// # the fields

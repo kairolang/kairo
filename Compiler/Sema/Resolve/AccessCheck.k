@@ -524,7 +524,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                     continue
                 }
 
-                self._check(unsafe (f as *Decl), fi->range, &null)
+                self._check(f, fi->range, &null)
                 break
             }
         }

@@ -464,10 +464,7 @@ pub fn field_in_eval_class(sc: *SemaContext, f: *Declarations::FieldDecl) -> boo
     var on = tu.decl_name(owner)
     for var i: usize = 0; i < ms->size(); ++i {
         var *m = (*ms)[i]
-        if m != &null
-            && m->is_eval()
-            && !m->is_operator
-            && tu.decl_name(unsafe (m as *Decl)) == on {
+        if m != &null && m->is_eval() && !m->is_operator && tu.decl_name(m) == on {
             return true
         }
     }
@@ -664,7 +661,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 continue
             }
 
-            if self.tu.decl_name(unsafe (m as *Decl)) != on {
+            if self.tu.decl_name(m) != on {
                 continue
             }
 
@@ -926,7 +923,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// The signature of an eval fn: no `where`, no pointer parameter.
     priv fn _check_eval_fn(self, n: *Declarations::FunctionDecl) {
-        var nm = self.tu.decl_name(unsafe (n as *Decl))
+        var nm = self.tu.decl_name(n)
         // eval.mdx: a compile-time object is never destroyed, so an eval
         // destructor never runs. C++ would reject a `consteval` destructor on
         // the emitted text, so the error is reported here, at the Kairo source.
@@ -2138,7 +2135,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             }
 
             if def != &null {
-                n.dispatch_decl(unsafe (def as *Decl))
+                n.dispatch_decl(def)
             }
         }
 
@@ -2648,8 +2645,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var cl: [*Decl]
         self._closure(&seeds, &cl)
-        var *me = unsafe (v as *Decl)
-        var hit = false
+        var me: *Decl = v
+        var hit       = false
         for var i: usize = 0; i < cl.size(); ++i {
             if cl[i] == me {
                 hit = true

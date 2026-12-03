@@ -598,7 +598,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         vd->type_ = lt
         vd->init  = e
-        pre->push(DeclStmt::create(self.ctx, self._at, unsafe (vd as *Decl)))
+        pre->push(DeclStmt::create(self.ctx, self._at, vd))
 
         if occ >= 0 {
             self._locals[occ as usize] = vd
@@ -835,13 +835,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 s.var_->type_ = self.sc->types->pointer(pt)
 
                 s.var_->init = &null
-                pre.push(
-                    DeclStmt::create(
-                        self.ctx,
-                        self._at,
-                        unsafe (s.var_ as *Decl),
-                    ),
-                )
+                pre.push(DeclStmt::create(self.ctx, self._at, s.var_))
 
                 self._slots.push(s)
             }
@@ -861,7 +855,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 DeclStmt::create(
                     self.ctx,
                     self._at,
-                    unwrap!(unsafe (self._arm_ix as *Decl?)),
+                    unwrap!(self._arm_ix),
                 ),
             )
         }
@@ -880,7 +874,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 DeclStmt::create(
                     self.ctx,
                     self._at,
-                    unwrap!(unsafe (self._cont as *Decl?)),
+                    unwrap!(self._cont),
                 ),
             )
         }
@@ -994,9 +988,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 vd->type_ = vt
             }
 
-            out.push(
-                DeclStmt::create(self.ctx, b.pat->range, unsafe (vd as *Decl)),
-            )
+            out.push(DeclStmt::create(self.ctx, b.pat->range, vd))
         }
     }
 
@@ -1240,9 +1232,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             )
 
             g->init = self._binder_init(arm, vd)
-            out.push(
-                DeclStmt::create(self.ctx, b.pat->range, unsafe (g as *Decl)),
-            )
+            out.push(DeclStmt::create(self.ctx, b.pat->range, g))
         }
     }
 
@@ -1812,10 +1802,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return self.layout.tag_case(self._at, ty, en, index)
         }
 
-        return self._decl_ref(
-            unsafe (en->variants[index as usize] as *Decl),
-            ty,
-        )
+        return self._decl_ref(en->variants[index as usize], ty)
     }
 
     /// Strings: `switch (s.len)` into one bucket per length, each a run of
@@ -2386,7 +2373,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var *callee = NamedIdentExpr::create(
             self.ctx,
             self._at,
-            self.synth.ident(self._at, self.tu.decl_name(unsafe (f as *Decl))),
+            self.synth.ident(self._at, self.tu.decl_name(f)),
         )
 
         callee->resolved_decl = f

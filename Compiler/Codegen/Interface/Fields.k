@@ -681,10 +681,7 @@ extend InterfaceEmitter {
                 owner,
                 m,
             ) + "> "
-            s += self._spell->param_name(
-                p,
-                Speller::fid_of(unsafe (m as *Decl)),
-            )
+            s += self._spell->param_name(p, Speller::fid_of(m))
         }
 
         return s
@@ -835,9 +832,7 @@ extend InterfaceEmitter {
 
         // The class body declared it `static const T s;` (`static const`
         // member); C++ rejects a definition whose type drops the const.
-        var nm = self._spell->owner_qual(owner) + "::" + self._spell->leaf(
-            unsafe (f as *Decl),
-        )
+        var nm = self._spell->owner_qual(owner) + "::" + self._spell->leaf(f)
 
         s += if (f->is_const() || f->is_eval()) => (self._spell->const_decl(
                  f->type_,

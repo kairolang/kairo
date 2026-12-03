@@ -272,11 +272,7 @@ extend EmitPlan {
             }
 
             var ms: [*Decl]
-            Speller::member_specs_of(
-                unsafe (m as *Decl),
-                &ms,
-                self._cg->instances,
-            )
+            Speller::member_specs_of(m, &ms, self._cg->instances)
 
             for var k: usize = 0; k < ms.size(); ++k {
                 self._admit(ms[k], PlanNeed::Fwd)
@@ -672,7 +668,7 @@ extend EmitPlan {
     /// parameter: a signature alone only names it. Function templates carry
     /// no C++ default (their friend line declares them first), so they add nothing.
     priv fn _admit_default_returns(self, n: *Declarations::FunctionDecl) {
-        if Speller::template_params(unsafe (n as *Decl)).size() > 0 {
+        if Speller::template_params(n).size() > 0 {
             return
         }
 
@@ -691,7 +687,7 @@ extend EmitPlan {
     }
 
     fn _expand_fn(self, n: *Declarations::FunctionDecl) {
-        self._witness_bounds(unsafe (n as *Decl))
+        self._witness_bounds(n)
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
@@ -859,7 +855,7 @@ extend EmitPlan {
     /// method returning a type that returns this one is two definitions in
     /// either order, not a tier-1 cycle.
     priv fn _expand_member_sig(self, n: *Declarations::FunctionDecl) {
-        self._witness_bounds(unsafe (n as *Decl)) // a bounded member template's head.
+        self._witness_bounds(n) // a bounded member template's head.
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)

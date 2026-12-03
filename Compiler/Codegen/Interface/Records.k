@@ -445,7 +445,7 @@ extend InterfaceEmitter {
 
             cur_access = self._access(
                 cur_access,
-                self._cxx_vis(unsafe (f as *Decl)),
+                self._cxx_vis(f),
                 is_class,
                 at,
             )
@@ -458,7 +458,7 @@ extend InterfaceEmitter {
 
             var fs = ""
             // `@align(N)` on the field: GNU `aligned` leads its declaration.
-            fs += AttrFacts::decl_align_attr(unsafe (f as *Decl))
+            fs += AttrFacts::decl_align_attr(f)
             if f->is_static() {
                 fs += "static "
             }
@@ -476,14 +476,14 @@ extend InterfaceEmitter {
             if f->is_const() || f->is_eval() {
                 fs += self._spell->const_decl(
                     f->type_,
-                    self._spell->leaf(unsafe (f as *Decl)),
+                    self._spell->leaf(f),
                     &null,
                     d,
                 )
             } else {
                 fs += self._spell->decl(
                     f->type_,
-                    self._spell->leaf(unsafe (f as *Decl)),
+                    self._spell->leaf(f),
                     &null,
                     d,
                 )
@@ -515,16 +515,11 @@ extend InterfaceEmitter {
         // primary it may specialize, wherever it was written.
         for var k: usize = 0; k < methods.size() * 2; ++k {
             var *m = methods[k % methods.size()]
-            if m == &null || Speller::is_fn_spec(unsafe (m as *Decl)) != (k >= methods.size()) {
+            if m == &null || Speller::is_fn_spec(m) != (k >= methods.size()) {
                 continue
             }
 
-            cur_access = self._access(
-                cur_access,
-                self._cxx_vis(unsafe (m as *Decl)),
-                false,
-                at,
-            )
+            cur_access = self._access(cur_access, self._cxx_vis(m), false, at)
 
             // A method defined out of line (EmitIR::_method) is declared on
             // its first byte, not its name, as _fwd_decl declares a type:
@@ -537,12 +532,12 @@ extend InterfaceEmitter {
             // Only where this stream writes the definition: a class another
             // TU defines, or a header's, keeps the name for the declaration,
             // which is all the C++ that includes it sees.
-            var mat = self._at(unsafe (m as *Decl))
+            var mat = self._at(m)
             if m->has_body()
                 && m->body_kind == Declarations::FnBodyKind::Block
                 && m->ci_split == 0
                 && (self._is_ctor(m, d) || self._defines_methods(d)) {
-                mat = self._fwd_at(unsafe (m as *Decl))
+                mat = self._fwd_at(m)
             }
 
             self._cg->out()->spell(mat, self._method_decl(m, d))
@@ -651,7 +646,7 @@ extend InterfaceEmitter {
     /// is its own class's).
     priv fn _base_usings(self, d: *Declarations::ClassDecl, cur_in: u8, at: SourceRange) -> u8 {
         var cur  = cur_in
-        var own  = self._spell->leaf(unsafe (d as *Decl))
+        var own  = self._spell->leaf(d)
         var done = llvm::SmallVector<string, 32>()
         for var i: usize = 0; i < d->methods.size(); ++i {
             var *m = d->methods[i]
@@ -689,7 +684,7 @@ extend InterfaceEmitter {
                     nm,
                     &seen,
                     0,
-                    Speller::fid_of(unsafe (d as *Decl)),
+                    Speller::fid_of(d),
                 )
 
                 if found == 0 || found == 255 {
@@ -732,18 +727,18 @@ extend InterfaceEmitter {
     /// narrowest of the edge's and the members' own.
     priv fn _edge_narrowing(self, d: *Declarations::ClassDecl, cur_in: u8, at: SourceRange) -> u8 {
         var cur            = cur_in
-        var *dd            = unsafe (d as *Decl)
+        var dd:   *Decl    = d
         var fid            = Speller::fid_of(dd)
         var mine: [string]
         for var i: usize = 0; i < d->fields.size(); ++i {
             if d->fields[i] != &null {
-                mine.push(self._spell->leaf(unsafe (d->fields[i] as *Decl)))
+                mine.push(self._spell->leaf(d->fields[i]))
             }
         }
 
         for var i: usize = 0; i < d->methods.size(); ++i {
             if d->methods[i] != &null {
-                mine.push(self._spell->leaf(unsafe (d->methods[i] as *Decl)))
+                mine.push(self._spell->leaf(d->methods[i]))
             }
         }
 
@@ -823,7 +818,7 @@ extend InterfaceEmitter {
         var members = llvm::SmallVector<*Decl, 8>()
         for var i: usize = 0; i < cd->fields.size(); ++i {
             if cd->fields[i] != &null {
-                members.push_back(unsafe (cd->fields[i] as *Decl))
+                members.push_back(cd->fields[i])
             }
         }
 
@@ -1013,7 +1008,7 @@ extend InterfaceEmitter {
         self._plan->friend_scopes_of(d, &fs)
         for var i: usize = 0; i < fs.size(); ++i {
             self._cg->out()->spell(
-                self._at(unsafe (fs[i]->anchor as *Decl?)),
+                self._at(fs[i]->anchor),
                 "friend struct " + self._scope_qual(fs[i]) + ";",
             )
         }
@@ -1110,12 +1105,12 @@ extend InterfaceEmitter {
             return self._fn_name(f)
         }
 
-        return "(" + self._spell->qual_name(unsafe (f as *Decl)) + ")"
+        return "(" + self._spell->qual_name(f) + ")"
     }
 
     /// The push form of generator `f` as a friend (_friend_fn_text).
     priv fn _push_friend_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
-        var s = self._spell->template_head(unsafe (f as *Decl)) + "friend bool "
+        var s = self._spell->template_head(f) + "friend bool "
         s += self._friend_declarator(f, qualified)
         var ps = self._params(f, false, &null)
         if ps.size() > 0 {
@@ -1134,7 +1129,7 @@ extend InterfaceEmitter {
     /// `qualified`, it names one declared ahead of the record
     /// (EmitPlan::friend_early).
     priv fn _friend_fn_text(self, f: *Declarations::FunctionDecl, qualified: bool) -> string {
-        var s = self._spell->template_head(unsafe (f as *Decl))
+        var s = self._spell->template_head(f)
         s += "friend "
         // The calling convention is no attribute in that sense: it is part
         // of the function's type, so every redeclaration must repeat it.
@@ -1339,7 +1334,7 @@ extend InterfaceEmitter {
                 return "false"
             }
 
-            var ft = "decltype(" + self._spell->leaf(unsafe (f as *Decl)) + ")"
+            var ft = "decltype(" + self._spell->leaf(f) + ")"
             s += " && (__is_trivially_destructible(" + ft + ") || " + dm + "<__remove_cv(" + ft + ")>)"
         }
 

@@ -3219,7 +3219,7 @@ pub class NullnessFlow {
         }
 
         // `var p = &x`, `var clear = fn ()|*x| { ... }`: a carrier (3.7).
-        self._carry_into(unsafe (v as *Decl), v->init, unwrap!(v->type_)->canonical)
+        self._carry_into(v, v->init, unwrap!(v->type_)->canonical)
 
         if !null_flow_type_is_nullable(unwrap!(v->type_)->canonical) {
             return

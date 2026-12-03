@@ -290,7 +290,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 )
 
                 var *vd = self.synth.local(at, "arg", str_t, call)
-                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+                stmts.push(DeclStmt::create(self.ctx, at, vd))
 
                 lens.push(vd)
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -301,7 +301,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // it is (a temporary lives to the end of the block), so it
                 // is put at its turn when a later hole could write it.
                 vd->place_ref = self.sc->well_known->two_word()
-                stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+                stmts.push(DeclStmt::create(self.ctx, at, vd))
 
                 lens.push(vd)
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
@@ -452,7 +452,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        stmts->push(DeclStmt::create(self.ctx, n->range, unsafe (buf as *Decl)))
+        stmts->push(DeclStmt::create(self.ctx, n->range, buf))
         return buf
     }
 
@@ -560,7 +560,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                    stmts:     *ListBuilder<*Stmt>) -> *Expr {
         var *vd = self.synth.local(at, "arg", t, init)
         vd->place_ref = place_ref
-        stmts->push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        stmts->push(DeclStmt::create(self.ctx, at, vd))
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
     }
 

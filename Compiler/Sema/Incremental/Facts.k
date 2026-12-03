@@ -389,9 +389,9 @@ pub fn incr_decl_id(d_in: *Decl?, psym: *PreprocessorSymbolTable?) -> string {
         return "c++:" + sema_dump_decl_name(ctx, d)
     }
 
-    var chain                    = _incr_seg(ctx, d)
-    var *self_mod?               = unsafe (unwrap!(ctx->tu)->module_self as *Decl?)
-    var dc:        *DeclContext? = d->semantic_dc
+    var chain                   = _incr_seg(ctx, d)
+    var self_mod: *Decl?        = unwrap!(ctx->tu)->module_self
+    var dc:       *DeclContext? = d->semantic_dc
     if dc == &null {
         dc = d->lexical_dc
     }
@@ -617,7 +617,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             out->path = self.ctx->sm->get_filename(self.ctx->fid)
         }
 
-        var *root = unsafe (tu as *DeclContext)
+        var root: *DeclContext = tu
         self._scope(root, "", "")
         self._extensions(root)
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {

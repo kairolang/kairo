@@ -3154,8 +3154,7 @@ pub class FrontendAction {
                 }
 
                 kairo_tus += 1
-                if self._global_scope->is_builtin_fid(fid)
-                    || _declares_specs(unsafe (tu as *DeclContext)) {
+                if self._global_scope->is_builtin_fid(fid) || _declares_specs(tu) {
                     serial = true
                 } else {
                     tu->no_extensions = true
@@ -5569,7 +5568,7 @@ pub class FrontendAction {
     }
 
     priv fn _dump_symbols(self, tu: *TranslationUnit, ctx: *ASTContext, opts: PrintOptions) {
-        var *tu_dc = unsafe (tu as *DeclContext)
+        var tu_dc: *DeclContext = tu
         self._dump_symbols_dc(tu_dc, ctx, opts, "<tu>")
     }
 

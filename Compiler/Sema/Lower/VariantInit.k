@@ -202,8 +202,8 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
         var fl = self.list_builder<*Expr>()
         var ol = self.list_builder<u32>()
         for var k: usize = 0; k < np; ++k {
-            var *want     = unsafe (v->payload[k] as *Decl)
-            var at:   i32 = -1
+            var want: *Decl = v->payload[k]
+            var at:   i32   = -1
             for var i: usize = 0; i < fields.size(); ++i {
                 if fields.get(i)->field_decl == want {
                     at = (i as i32)

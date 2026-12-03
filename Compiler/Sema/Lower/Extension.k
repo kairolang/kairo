@@ -207,7 +207,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         // (`v.size()` on a `View<U>`) has no instance: it carries the
         // dependent arguments, and each instance of the body deduces them
         // from the receiver it passes.
-        var generic = decl_generic_params(unsafe (ext as *Decl)).size() > 0
+        var generic = decl_generic_params(ext).size() > 0
             || unwrap!(f)->generic_params.size() > 0
         if generic
             && n->instance == &null
@@ -566,7 +566,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         if req != &null && req->generic_params.size() == 0 {
             var none: [*Type]
             return self.sc->types->record(
-                NameLookup::representative(unsafe (req as *Decl)),
+                NameLookup::representative(req),
                 unsafe &none,
             )
         }
@@ -592,7 +592,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return false
         }
 
-        var *fr? = NameLookup::representative(unsafe (f as *Decl?))
+        var *fr? = NameLookup::representative(f)
         for var i: usize = 0; i < d->requirements.size(); ++i {
             if NameLookup::representative(d->requirements.get(i)->decl) == fr {
                 return true
@@ -729,7 +729,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// itself (a member found through a base), or null. A generic
     /// extension's target is matched exactly by X's seed, so it never needs one.
     priv fn _upcast_to(self, f: *FunctionDecl, ext: *ExtensionDecl, obj: *Type?) -> *Type? {
-        if decl_generic_params(unsafe (ext as *Decl)).size() > 0 {
+        if decl_generic_params(ext).size() > 0 {
             return &null
         }
 

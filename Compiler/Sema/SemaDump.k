@@ -1930,7 +1930,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             var *vi = cast<VariantInitExpr>(n)
             var *en = cast<Declarations::EnumDecl>(unwrap!(vi->en))
             var s = "  [variant=" + self._variant_name(
-                unsafe (en->variants[vi->variant as usize] as *Decl),
+                en->variants[vi->variant as usize],
             )
 
             if vi->source_order.size() > 0 {

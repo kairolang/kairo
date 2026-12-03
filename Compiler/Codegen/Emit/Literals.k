@@ -711,7 +711,7 @@ extend EmitIR {
                 continue
             }
 
-            var fname = self._spell.leaf(unsafe (fd as *Decl))
+            var fname = self._spell.leaf(fd)
             for var i: usize = 0; i < fields.size(); ++i {
                 var *f = fields.get(i)
                 if self._spell.tok_name(f->name, self._owning_fid()) != fname {
@@ -813,9 +813,7 @@ extend EmitIR {
             return
         }
 
-        var leaf = LowerTargets::adt_payload_type(
-            self._spell.leaf(unsafe (v as *Decl)),
-        )
+        var leaf = LowerTargets::adt_payload_type(self._spell.leaf(v))
 
         var pt = self._spell.dependent_member_type(n->type_, leaf)
         // A pack-expanded variant's element K: the constructor takes the

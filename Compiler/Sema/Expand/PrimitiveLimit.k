@@ -390,7 +390,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
 
         // Parenthesized: the chain was a primary, and `i32::MIN.abs()` must
         // stay the call on the negated value.
-        return ParenExpr::create(self.sc->ctx, range, unsafe (neg as *Expr))
+        return ParenExpr::create(self.sc->ctx, range, neg)
     }
 
     priv fn _float(self, range: SourceRange, b: BuiltinKind, k: PrimLimit) -> *Expr {

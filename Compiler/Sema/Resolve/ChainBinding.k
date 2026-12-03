@@ -2438,7 +2438,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return a
         }
 
-        var pname = decl_name(unsafe (gp as *Decl), self.sc->ctx)
+        var pname = decl_name(gp, self.sc->ctx)
         if b.interfaces.size() == 0 && b.bases.size() == 0 {
             var what = "this member"
             if st->name != &null {

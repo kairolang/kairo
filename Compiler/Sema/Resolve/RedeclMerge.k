@@ -559,11 +559,11 @@ pub class RedeclMerge {
     /// constrained C++ templates, ordered by constraint, so only unbounded
     /// pairs are compared.
     priv fn _ext_unbounded(self, e: *Declarations::ExtensionDecl) -> bool {
-        if decl_requires_clause(unsafe (e as *Decl)) != &null {
+        if decl_requires_clause(e) != &null {
             return false
         }
 
-        var gps = decl_generic_params(unsafe (e as *Decl))
+        var gps = decl_generic_params(e)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
             if gp == &null || gp->impl_bounds.size() > 0 || gp->derives_bounds.size() > 0 {
@@ -597,8 +597,8 @@ pub class RedeclMerge {
             return
         }
 
-        var *da = unsafe (ea as *Decl)
-        var *db = unsafe (eb as *Decl)
+        var da: *Decl = ea
+        var db: *Decl = eb
         if self.sc->eval_branches.exclusive(da, db) {
             return
         }
@@ -948,12 +948,12 @@ pub class RedeclMerge {
                 continue
             }
 
-            if NameLookup::is_specialization(unsafe (f as *Decl)) || f->generic_params.size() == 0 {
+            if NameLookup::is_specialization(f) || f->generic_params.size() == 0 {
                 continue
             }
 
             var *r = cast<Declarations::FunctionDecl>(
-                unwrap!(NameLookup::representative(unsafe (f as *Decl))),
+                unwrap!(NameLookup::representative(f)),
             )
 
             var seen = false
@@ -981,7 +981,7 @@ pub class RedeclMerge {
                 && !f->is_poisoned()
                 && f->spec_kind != Declarations::SpecKind::Explicit
                 && f->member_spec_of == &null
-                && decl_extension_of(unsafe (f as *Decl)) != &null {
+                && decl_extension_of(f) != &null {
                 self._pair_instance_member(f)
             }
         }
@@ -1034,8 +1034,8 @@ pub class RedeclMerge {
     priv fn _same_spec(self,
                        a: *Declarations::FunctionDecl,
                        b: *Declarations::FunctionDecl) -> bool {
-        var *pa? = decl_instantiated_from(unsafe (a as *Decl))
-        var *pb? = decl_instantiated_from(unsafe (b as *Decl))
+        var *pa? = decl_instantiated_from(a)
+        var *pb? = decl_instantiated_from(b)
         if pa == &null || pa != pb || a->spec_args.size() != b->spec_args.size() {
             return false
         }
@@ -1058,7 +1058,7 @@ pub class RedeclMerge {
                        const name: string,
                        s:          *Declarations::FunctionDecl,
                        prims:      *[*Declarations::FunctionDecl]) {
-        var *sd = unsafe (s as *Decl)
+        var sd: *Decl = s
         // `extend <T> G<T> { fn <> m<i32>(self) ... }`: a specialization of a
         // class-body method, written in an extension of the class.
         if prims->is_empty() && decl_extension_of(sd) != &null {
@@ -1156,7 +1156,7 @@ pub class RedeclMerge {
             return
         }
 
-        decl_set_instantiated_from(sd, unsafe (p as *Decl))
+        decl_set_instantiated_from(sd, p)
         // Away from its primary's module the specialization is in no scope
         // the primary's users read: the registry carries it to every TU that
         // declares the primary (EmitPlan::_admit_specs).
@@ -1164,7 +1164,7 @@ pub class RedeclMerge {
             p->semantic_dc,
         ) {
             self.sc->instances->register_fn_spec(
-                NameLookup::representative(unsafe (p as *Decl)),
+                NameLookup::representative(p),
                 sd,
             )
         }
@@ -1176,7 +1176,7 @@ pub class RedeclMerge {
                             s:     *Declarations::FunctionDecl,
                             imm:   u32,
                             prims: *[*Declarations::FunctionDecl]) {
-        var *dc?                 = (unsafe (s as *Decl))->semantic_dc
+        var *dc?                 = s->semantic_dc
         var *tu?                 = self.sc->tu
         var tu_dc: *DeclContext? = tu
         if dc == &null || tu == &null || dc != tu_dc {
@@ -1200,12 +1200,12 @@ pub class RedeclMerge {
             if f == &null
                 || f->is_poisoned()
                 || f->generic_params.size() == 0
-                || NameLookup::is_specialization(unsafe (f as *Decl)) {
+                || NameLookup::is_specialization(f) {
                 continue
             }
 
             var *r = cast<Declarations::FunctionDecl>(
-                unwrap!(NameLookup::representative(unsafe (f as *Decl))),
+                unwrap!(NameLookup::representative(f)),
             )
 
             var seen = false
@@ -1230,7 +1230,7 @@ pub class RedeclMerge {
     /// supplies it. Null otherwise.
     priv fn _member_owner(self, f: *Declarations::FunctionDecl) -> *Decl? {
         self._mo_rt = &null
-        var *ext? = decl_extension_of(unsafe (f as *Decl))
+        var *ext? = decl_extension_of(f)
         if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return &null
         }
@@ -1271,7 +1271,7 @@ pub class RedeclMerge {
                                  f:   *Declarations::FunctionDecl,
                                  out: *[*Declarations::FunctionDecl]) {
         var tu = TypeUtil(self.sc)
-        var nm = tu.decl_name(unsafe (f as *Decl))
+        var nm = tu.decl_name(f)
         var ms = decl_methods(cls)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
@@ -1279,12 +1279,12 @@ pub class RedeclMerge {
                 continue
             }
 
-            if tu.decl_name(unsafe (m as *Decl)) != nm {
+            if tu.decl_name(m) != nm {
                 continue
             }
 
             var *r = cast<Declarations::FunctionDecl>(
-                unwrap!(NameLookup::representative(unsafe (m as *Decl))),
+                unwrap!(NameLookup::representative(m)),
             )
 
             var seen = false
@@ -1329,7 +1329,7 @@ pub class RedeclMerge {
         }
 
         var links: [*Decl]
-        NameLookup::collect_chain(unsafe (m as *Decl), &links)
+        NameLookup::collect_chain(m, &links)
         for var l: usize = 0; l < links.size(); ++l {
             var *cur = cast<Declarations::FunctionDecl>(links[l])
             for var j: usize = 0; j < ys->size() && j < cur->generic_params.size(); ++j {
@@ -1387,7 +1387,7 @@ pub class RedeclMerge {
                                  m:   *Declarations::FunctionDecl,
                                  ext: *Declarations::ExtensionDecl?) -> string {
         var tu = TypeUtil(self.sc)
-        if tu.decl_name(unsafe (m as *Decl)) == tu.decl_name(cls) {
+        if tu.decl_name(m) == tu.decl_name(cls) {
             return "of a constructor"
         }
 
@@ -1397,7 +1397,7 @@ pub class RedeclMerge {
             return "of a virtual method"
         }
 
-        if m->requires_clause != &null || decl_requires_clause(unsafe (ext as *Decl?)) != &null {
+        if m->requires_clause != &null || decl_requires_clause(ext) != &null {
             return "under a `requires` clause or bounds"
         }
 
@@ -1450,7 +1450,7 @@ pub class RedeclMerge {
                                 xs:    *[*Type],
                                 fixed: *bool) -> bool {
         var cgs = decl_generic_params(cls)
-        var egs = decl_generic_params(unsafe (ext as *Decl?))
+        var egs = decl_generic_params(ext)
         if rt->args.size() != cgs.size() {
             return false
         }
@@ -1472,7 +1472,7 @@ pub class RedeclMerge {
             return false
         }
 
-        var *xr? = NameLookup::representative(unsafe (ext as *Decl?))
+        var *xr? = NameLookup::representative(ext)
 
         for var i: usize = 0; i < egs.size(); ++i {
             var *gp? = self.sc->types->generic_param(xr, i as u32, false)
@@ -1493,7 +1493,7 @@ pub class RedeclMerge {
     priv fn _pair_member_spec(self, const name: string, s: *Declarations::FunctionDecl) {
         var *cls? = self._member_owner(s)
         var *rt?  = self._mo_rt
-        var *ext? = decl_extension_of(unsafe (s as *Decl))
+        var *ext? = decl_extension_of(s)
         if cls == &null {
             self.sc->diag->report(
                 DiagID::R042E,
@@ -1574,12 +1574,9 @@ pub class RedeclMerge {
         }
 
         s->member_spec_of = m
-        decl_set_instantiated_from(unsafe (s as *Decl), unsafe (m as *Decl))
+        decl_set_instantiated_from(s, m)
 
-        self.sc->instances->register_fn_spec(
-            unsafe (m as *Decl),
-            unsafe (s as *Decl),
-        )
+        self.sc->instances->register_fn_spec(m, s)
     }
 
     /// An extension member of one instance of a generic class (`extend
@@ -1594,7 +1591,7 @@ pub class RedeclMerge {
             return
         }
 
-        var *ext?         = decl_extension_of(unsafe (f as *Decl))
+        var *ext?         = decl_extension_of(f)
         var xs:   [*Type]
         var fixed         = false
         if !self._member_target_args(cls, unwrap!(rt), ext, &xs, &fixed) || !fixed {
@@ -1603,7 +1600,7 @@ pub class RedeclMerge {
 
         var ms: [*Declarations::FunctionDecl]
         self._class_methods_named(cls, f, &ms)
-        var *fr? = NameLookup::representative(unsafe (f as *Decl))
+        var *fr? = NameLookup::representative(f)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
             if m->generic_params.size() != f->generic_params.size() {
@@ -1622,7 +1619,7 @@ pub class RedeclMerge {
             var tu  = TypeUtil(self.sc)
             var why = self._member_spec_refused(cls, m, ext)
             if why.size() > 0 {
-                self._member_refuse(f, tu.decl_name(unsafe (f as *Decl)), why)
+                self._member_refuse(f, tu.decl_name(f), why)
 
                 return
             }
@@ -1632,7 +1629,7 @@ pub class RedeclMerge {
                 if gp == &null || gp->is_pack || gp->is_const_param {
                     self._member_refuse(
                         f,
-                        tu.decl_name(unsafe (f as *Decl)),
+                        tu.decl_name(f),
                         "of a method with a pack or value parameter",
                     )
 
@@ -1641,10 +1638,7 @@ pub class RedeclMerge {
             }
 
             f->member_spec_of = m
-            self.sc->instances->register_fn_spec(
-                unsafe (m as *Decl),
-                unsafe (f as *Decl),
-            )
+            self.sc->instances->register_fn_spec(m, f)
 
             return
         }
@@ -1715,7 +1709,7 @@ pub class RedeclMerge {
 
         self._spec_sub = Substitution(self.sc)
         var links: [*Decl]
-        NameLookup::collect_chain(unsafe (p as *Decl), &links)
+        NameLookup::collect_chain(p, &links)
         for var l: usize = 0; l < links.size(); ++l {
             var *cur = cast<Declarations::FunctionDecl>(links[l])
             for var i: usize = 0; i < cur->generic_params.size(); ++i {
@@ -2023,7 +2017,7 @@ pub class RedeclMerge {
         }
 
         var sub = Substitution(self.sc)
-        if !sub.bind_alpha(a, unsafe (b as *Decl)) {
+        if !sub.bind_alpha(a, b) {
             return false
         }
 
@@ -2274,7 +2268,7 @@ pub class RedeclMerge {
 
         var sub = Substitution(self.sc)
         sub.keep_unbound = true // an enclosing type's param: _same_signature
-        if !sub.bind_redecl(unsafe (a as *Decl), unsafe (b as *Decl)) {
+        if !sub.bind_redecl(a, b) {
             return t
         }
 
@@ -2301,7 +2295,7 @@ pub class RedeclMerge {
 
         var sub = Substitution(self.sc)
         sub.keep_unbound = true // an enclosing type's param: _same_signature
-        if !sub.bind_redecl(unsafe (prev as *Decl), unsafe (cur as *Decl)) {
+        if !sub.bind_redecl(prev, cur) {
             return ""
         }
 

@@ -596,7 +596,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// outside every namespace and names the function through its module's,
     /// which reaches such a function whatever its visibility.
     priv fn _is_free_fn(self, f: *FunctionDecl) -> bool {
-        var *d = unsafe (f as *Decl)
+        var d: *Decl = f
         if f->is_method() || decl_extension_of(d) != &null {
             return false
         }
@@ -853,7 +853,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            var pname = self._tu.decl_name(unsafe (p as *Decl))
+            var pname = self._tu.decl_name(p)
             if p->is_pack {
                 self._not_exportable(
                     e,

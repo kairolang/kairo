@@ -372,12 +372,7 @@ pub class HeaderIndex {
         var start = self._sm->get_loc(t->fid, 0)
         var at    = SourceRange(start, start)
         var tok   = t->ctx->make_token(at, TokenKind::LitIdentifier, ident)
-        var *m = ModuleDecl::create(
-            t->ctx,
-            at,
-            tok,
-            unsafe (t->tu as *DeclContext),
-        )
+        var *m    = ModuleDecl::create(t->ctx, at, tok, t->tu)
 
         m->set_symbols(t->tu->dc_symbols)
         m->is_implicit = true

@@ -164,8 +164,7 @@ extend EmitIR {
         )
 
         // The binding: a constant in each copy.
-        var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
-                 else => LowerTargets::eval_for_unused()
+        var nm = if (vd != &null) => (self._local_name(vd)) else => LowerTargets::eval_for_unused()
         self._cg->out()->spell(
             at,
             "[[maybe_unused]] constexpr " + et + " " + nm + " = ",
@@ -286,7 +285,7 @@ extend EmitIR {
         if nb == 1 {
             var *b = n->bindings.get(0)
             if (!b->is_discard) && b->decl != &null {
-                var nm = self._local_name(unsafe (b->decl as *Decl?))
+                var nm = self._local_name(b->decl)
                 if b->shorthand.has(BindingShorthand::Pointer) {
                     ptr = "auto* " + nm + " = " + LowerTargets::clang_addressof() + "(" + el + ");"
                 } else {
@@ -306,7 +305,7 @@ extend EmitIR {
                 if b->is_discard || b->decl == &null {
                     head = head + LowerTargets::unused_binding(i)
                 } else {
-                    head = head + self._local_name(unsafe (b->decl as *Decl?))
+                    head = head + self._local_name(b->decl)
                 }
             }
 
@@ -411,9 +410,7 @@ extend EmitIR {
         var bind = ""
         var *b   = n->bindings.get(0)
         if (!b->is_discard) && b->decl != &null {
-            bind = "[[maybe_unused]] __kairo_rt " + self._local_name(
-                unsafe (b->decl as *Decl?),
-            ) + " = __kairo_cur;"
+            bind = "[[maybe_unused]] __kairo_rt " + self._local_name(b->decl) + " = __kairo_cur;"
         }
 
         if r->is_inclusive {
@@ -482,8 +479,7 @@ extend EmitIR {
             }
         }
 
-        var nm = if (vd != &null) => (self._local_name(unsafe (vd as *Decl)))
-                 else => LowerTargets::eval_for_unused()
+        var nm = if (vd != &null) => (self._local_name(vd)) else => LowerTargets::eval_for_unused()
         self._cg->out()->spell(
             at,
             "(void)(... && [&]([[maybe_unused]] auto& " + nm + ") -> bool {",

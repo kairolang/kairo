@@ -267,7 +267,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             )
         }
 
-        var name = self.tu.decl_name(unsafe (lead as *Decl))
+        var name = self.tu.decl_name(lead)
         // The guards, and the parameters each was written against, before
         // the candidates take the parameters away.
         var guards: [*Expr?]
@@ -452,8 +452,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
                       const to:   FrozenList<*ParamDecl>) -> *Expr {
         var rm = WhereGuardRemap(self.ctx)
         for var i: usize = 0; i < from.size() && i < to.size(); ++i {
-            rm.from.push(unsafe ((from)[i] as *Decl))
-            rm.to.push(unsafe ((to)[i] as *Decl))
+            rm.from.push(((from)[i]))
+            rm.to.push(((to)[i]))
         }
 
         return rm.run_on_expr(g)
@@ -482,15 +482,9 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         var *rt?         = self.synth.result_type(c)
         var call: *Expr? = null
         if recv != &null {
-            call = self.synth.member_call(
-                at,
-                recv,
-                unsafe (c as *Decl),
-                &args,
-                rt,
-            )
+            call = self.synth.member_call(at, recv, c, &args, rt)
         } else {
-            call = self.synth.free_call(at, unsafe (c as *Decl), &args, rt)
+            call = self.synth.free_call(at, c, &args, rt)
         }
 
         if c->generic_params.size() > 0 {
@@ -528,7 +522,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             )
         }
 
-        var *rep? = NameLookup::representative(unsafe (lead as *Decl))
+        var *rep? = NameLookup::representative(lead)
 
         var v: [ChainType::GenericArg]
         for var i: usize = 0; i < lead->generic_params.size(); ++i {

@@ -209,13 +209,11 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     /// # the class: every base that needs it is built
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        if n->is_poisoned()
-            || decl_is_instance(unsafe (n as *Decl))
-            || decl_is_imported(unsafe (n as *Decl)) {
+        if n->is_poisoned() || decl_is_instance(n) || decl_is_imported(n) {
             return true
         }
 
-        var cname    = self._tu.decl_name(unsafe (n as *Decl))
+        var cname    = self._tu.decl_name(n)
         var any_ctor = false
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]

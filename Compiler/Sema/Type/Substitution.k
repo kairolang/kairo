@@ -1246,7 +1246,7 @@ pub class Substitution {
                     s._bind_extension_args(ta, cast<RecordType>(x))
                 }
 
-                var *tr? = NameLookup::representative(unsafe (ta as *Decl))
+                var *tr? = NameLookup::representative(ta)
 
                 for var k: usize = 0; k < nargs && k < arity; ++k {
                     s.bind(tr, k as u32, (*args)[k])
@@ -1334,7 +1334,7 @@ pub class Substitution {
     /// not the record's: each one the extension's target names as a bare
     /// argument (`D<I>`) is `x`'s argument in that position.
     priv fn _bind_extension_args(self, ta: *TypeAliasDecl, x: *RecordType) {
-        self.bind_extension_of(unsafe (ta as *Decl), x)
+        self.bind_extension_of(ta, x)
     }
 
     /// The parameters of the generic extension that declares `d`
@@ -1636,7 +1636,7 @@ pub class Substitution {
                     continue
                 }
 
-                if self.tu.decl_name(unsafe (ta as *Decl)) != name {
+                if self.tu.decl_name(ta) != name {
                     continue
                 }
 

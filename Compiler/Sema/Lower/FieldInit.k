@@ -306,7 +306,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             f,
             unwrap!(e),
             LowerTargets::field_init_thunk(
-                self.tu.decl_name(unsafe (f as *Decl)),
+                self.tu.decl_name(f),
             ),
             f->type_,
         )
@@ -380,7 +380,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
             &leaves,
         )
 
-        var nm  = self.tu.decl_name(unsafe (f as *Decl))
+        var nm  = self.tu.decl_name(f)
         var out = self.list_builder<*Decl>()
         for var i: usize = 0; i < leaves.size(); ++i {
             var *e = leaves[i]
@@ -423,10 +423,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         var on = self.tu.decl_name(owner)
         for var i: usize = 0; i < ms->size(); ++i {
             var *m = (*ms)[i]
-            if m != &null
-                && m->is_eval()
-                && !m->is_operator
-                && self.tu.decl_name(unsafe (m as *Decl)) == on {
+            if m != &null && m->is_eval() && !m->is_operator && self.tu.decl_name(m) == on {
                 return true
             }
         }

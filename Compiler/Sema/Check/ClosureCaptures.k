@@ -225,7 +225,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         }
 
         var inner = FreeVarScan()
-        inner.dispatch_decl(unsafe (f as *Decl))
+        inner.dispatch_decl(f)
         for var i: usize = 0; i < inner.free.size(); ++i {
             var *d  = inner.free[i]
             var *at = inner.free_at[i]
@@ -247,7 +247,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
             self._reported.push(at)
             var nm  = self._tu.decl_name(d)
-            var fnm = self._tu.decl_name(unsafe (f as *Decl))
+            var fnm = self._tu.decl_name(f)
             var b = self.sc->diag->report(
                 DiagID::SC151E,
                 at->range.start,

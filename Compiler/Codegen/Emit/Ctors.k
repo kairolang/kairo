@@ -101,7 +101,7 @@ extend EmitIR {
         var pre_blk:  *CompoundStmt = unwrap!(pre)
         var post_blk: *CompoundStmt = unwrap!(post)
 
-        var at   = Speller::at(unsafe (m as *Decl))
+        var at   = Speller::at(m)
         var wrap = self._open_ns(owner, at)
         var oh   = self._spell.owner_template_head(owner)
         var q    = self._spell.owner_qual(owner)
@@ -204,11 +204,11 @@ extend EmitIR {
             if ext == usize::MAX {
                 var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
                 pre_run = true
-                h += self._spell.leaf(unsafe (f as *Decl)) + "(" + src + slot + ")"
+                h += self._spell.leaf(f) + "(" + src + slot + ")"
             } else {
                 // A member array cannot be initialized from an array, only
                 // from its elements, each moved out of the slot's.
-                h += self._spell.leaf(unsafe (f as *Decl)) + "{"
+                h += self._spell.leaf(f) + "{"
                 for var k: usize = 0; k < ext; ++k {
                     if k > 0 {
                         h += ", "
@@ -244,7 +244,7 @@ extend EmitIR {
             self._cg->out()->spell(
                 post_blk->range,
                 "if (" + sa + "." + nm + "." + LowerTargets::ctor_slot_set() + ") { this->" + self._spell.leaf(
-                    unsafe (f as *Decl),
+                    f,
                 ) + " = " + sa + "." + nm + "." + LowerTargets::ctor_slot_take() + "(); }",
             )
         }
@@ -447,7 +447,7 @@ extend EmitIR {
                 &null,
                 m,
             ) + "> "
-            s += self._spell.param_name(p, Speller::fid_of(unsafe (m as *Decl)))
+            s += self._spell.param_name(p, Speller::fid_of(m))
         }
 
         return s
@@ -463,10 +463,7 @@ extend EmitIR {
                 continue
             }
 
-            s += ", " + self._spell.param_name(
-                p,
-                Speller::fid_of(unsafe (m as *Decl)),
-            )
+            s += ", " + self._spell.param_name(p, Speller::fid_of(m))
         }
 
         return s

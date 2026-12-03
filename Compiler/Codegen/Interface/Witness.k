@@ -331,7 +331,7 @@ pub class EmitWitness {
 
             // The requirement as its own witness: the primary's member
             // forwards to a member the conformer does not have.
-            if decl_is_requirement(unsafe (w as *Decl)) {
+            if decl_is_requirement(w) {
                 return true
             }
 
@@ -564,7 +564,7 @@ pub class EmitWitness {
             }
 
             var decl  = self._member_decl(m, subs[i], me)
-            var leaf  = self._spell->leaf(unsafe (m as *Decl))
+            var leaf  = self._spell->leaf(m)
             var own   = self._own_args(m)
             var targs = if (own.size() > 0) => ("<" + own + ">") else => ""
             var gate  = ""
@@ -592,7 +592,7 @@ pub class EmitWitness {
 
             var call = self._member_call(m, me, LowerTargets::witness_receiver_name(), (if (targs.size() > 0) => ("template " + leaf + targs) else => leaf))
             self._cg->out()->spell(
-                Speller::at(unsafe (m as *Decl)),
+                Speller::at(m),
                 decl.copy() + " " + gate + " { return " + call + "; }",
             )
 
@@ -826,13 +826,13 @@ pub class EmitWitness {
                 var *at_t? = if (i < unwrap!(row)->assoc_types.size()) => (unwrap!(row)->assoc_types[i]) else => &null
                 if at_t == &null {
                     self._ice(
-                        Speller::at(unsafe (ta as *Decl)),
+                        Speller::at(ta),
                         "EmitWitness: a row with no type for an associated type; ConformanceChecking records only complete rows on an instance",
                     )
                 }
 
                 self._cg->out()->spell(
-                    Speller::at(unsafe (ta as *Decl)),
+                    Speller::at(ta),
                     self._assoc_head(ta, row, i) + "using " + self._spell->leaf(
                         ta,
                     ) + " = " + self._spell->_type(at_t, subst) + ";",
@@ -867,7 +867,7 @@ pub class EmitWitness {
 
             // The requirement as its own witness: the conformer's builtin
             // operator (ConformanceChecking::_native_implementation).
-            if decl_is_requirement(unsafe (w as *Decl?)) && m->is_operator {
+            if decl_is_requirement(w) && m->is_operator {
                 self._native_member(
                     m,
                     decl,
@@ -942,7 +942,7 @@ pub class EmitWitness {
         var gps = decl_generic_params(Speller::rep(w))
         if gps.size() != ta->generic_params.size() {
             self._ice(
-                Speller::at(unsafe (ta as *Decl)),
+                Speller::at(ta),
                 "EmitWitness: a generic associated type supplied by a decl of another arity; ConformanceChecking matches arities",
             )
         }
@@ -990,11 +990,11 @@ pub class EmitWitness {
 
             if !self._is_lang_slot(m, WellKnownType::Hash) {
                 self._ice(
-                    Speller::at(unsafe (m as *Decl)),
+                    Speller::at(m),
                     "EmitWitness: requirement `" + decl_name(
                         (unwrap!(m->semantic_dc))->owner_decl(),
                     ) + "::" + decl_name(
-                        unsafe (m as *Decl),
+                        m,
                     ) + "` stands as its own witness and is neither the Hash lang item's `hash` nor the Copyable lang item's `copy`; ConformanceChecking admits no other named requirement",
                 )
             }
@@ -1025,7 +1025,7 @@ pub class EmitWitness {
         if x_ext != &null {
             // A generic extension's member takes the extension's arguments
             // first, as the row bound them (Speller::template_params order).
-            var ne = decl_generic_params(unsafe (x_ext as *Decl)).size()
+            var ne = decl_generic_params(x_ext).size()
             if ne > 0 && ext_args->size() != ne {
                 self._ice(
                     Speller::at(w),
@@ -1154,7 +1154,7 @@ pub class EmitWitness {
     /// `decl { return <the builtin operator>; }` for operator requirement
     /// `m`, its receiver and operand as the member declares them.
     priv fn _native_member(self, m: *FunctionDecl, const decl: string, const ret: string) {
-        var at = Speller::at(unsafe (m as *Decl))
+        var at = Speller::at(m)
         self._cg->out()->spell(at, decl.copy() + " { return ")
         WrapForms::witness_op(
             self._cg->out(),
@@ -1192,7 +1192,7 @@ pub class EmitWitness {
     /// `U, V`: a generic requirement's own parameters as arguments, without
     /// the angle brackets, or "".
     priv fn _own_args(self, m: *FunctionDecl) -> string {
-        var fid = Speller::fid_of(unsafe (m as *Decl))
+        var fid = Speller::fid_of(m)
         var s   = ""
         for var i: usize = 0; i < m->generic_params.size(); ++i {
             if i > 0 {
@@ -1247,7 +1247,7 @@ pub class EmitWitness {
         // parameters and result are.
         var *saved_p? = self._spell->pred_subst
         self._spell->pred_subst = subst
-        var head = self._spell->template_head(unsafe (m as *Decl))
+        var head = self._spell->template_head(m)
         self._spell->pred_subst = saved_p
         var s = head + "static " + Speller::call_conv_attr(m->call_conv) + self._ret(
             m,
@@ -1376,7 +1376,7 @@ pub class EmitWitness {
             }
         }
 
-        return self._spell->param_name(p, Speller::fid_of(unsafe (m as *Decl)))
+        return self._spell->param_name(p, Speller::fid_of(m))
     }
 
     /// Spell the bare Self of `m`'s interface as `self_s` until restored.

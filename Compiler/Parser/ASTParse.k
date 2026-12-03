@@ -720,8 +720,8 @@ pub class ASTParse
             name_tok.imm = self.ctx->module_leaf_imm
         }
 
-        var *tu_dc = unsafe (self.tu as *DeclContext)
-        var *md    = ModuleDecl::create(self.ctx, at, name_tok, tu_dc)
+        var tu_dc: *DeclContext = self.tu
+        var *md = ModuleDecl::create(self.ctx, at, name_tok, tu_dc)
 
         // A2: share the TU's symbol table rather than owning a second one, so
         // member lookup through the module hits the same frozen decls. A file
@@ -1043,7 +1043,7 @@ pub class ASTParse
     priv fn _wire_scopes(self) {
         var *root = self.ctx->hoisted->root()
         self.tu->set_scope(root)
-        self._wire_dc_children(unsafe (self.tu as *DeclContext), root)
+        self._wire_dc_children(self.tu, root)
     }
 
     priv fn _wire_dc_children(self, dc: *DeclContext, node: *DisambigNode) {
@@ -1135,7 +1135,7 @@ pub class ASTParse
     /// MEANS FROZEN: later phases grow overlays, node links, or
     /// registries never these tables.
     priv fn _build_symbols(self) {
-        var *tu_dc = unsafe (self.tu as *DeclContext)
+        var tu_dc: *DeclContext = self.tu
         self._collect_symbols(tu_dc, tu_dc, u32::MAX)
 
         // top-level DeclStmt-wrapped decls (script-style `var x = 5`).
@@ -1559,12 +1559,7 @@ pub class ASTParse
             for var mi: usize = 0; mi < n->methods.size(); ++mi {
                 var *md = n->methods[mi]
                 if md != &null {
-                    self._index_symbol_decl(
-                        unsafe (md as *Decl),
-                        dc,
-                        dc,
-                        u32::MAX,
-                    )
+                    self._index_symbol_decl(md, dc, dc, u32::MAX)
                 }
             }
 
@@ -3289,8 +3284,8 @@ pub class ASTParse
             LowerTargets::global_allocator_alias(),
         )
 
-        var *ta = TypeAliasDecl::create(self.ctx, whole, tok, ty)
-        var *d  = unsafe (ta as *Decl)
+        var *ta       = TypeAliasDecl::create(self.ctx, whole, tok, ty)
+        var d:  *Decl = ta
         // Private: the alias is this file's, never part of its module's
         // interface, so two modules that each name one cannot collide.
         var vis: Self::PendingAnnotations

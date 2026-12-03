@@ -217,7 +217,7 @@ pub class FieldOrderLint {
             return
         }
 
-        if NameLookup::representative(unsafe (en as *Decl)) != en {
+        if NameLookup::representative(en) != en {
             return
         }
 
@@ -254,7 +254,7 @@ pub class FieldOrderLint {
 
             var was = self._size(declared, sizes, aligns, start, sal)
             var now = was
-            if self._may_gain(fields.size(), start) && !self._pinned(unsafe (v as *Decl), fields) {
+            if self._may_gain(fields.size(), start) && !self._pinned(v, fields) {
                 var best = self._best(sizes, aligns, start, sal)
                 var size = self._size(best, sizes, aligns, start, sal)
                 if size < now {

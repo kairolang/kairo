@@ -396,8 +396,8 @@ pub class BodilessNearMissCheck {
             && (!f->is_out_of_line())
             && f->generic_params.size() == 0
             && f->ffi_linkage == LinkageKind::None
-            && (!decl_is_imported(unsafe (f as *Decl)))
-            && (!decl_is_instance(unsafe (f as *Decl)))
+            && (!decl_is_imported(f))
+            && (!decl_is_instance(f))
             && (!self._nm.dependent_sig(f, 0))
     }
 
@@ -412,16 +412,13 @@ pub class BodilessNearMissCheck {
                 || (!d->has_body())
                 || d->is_method()
                 || d->is_out_of_line()
-                || decl_is_instance(unsafe (d as *Decl))
+                || decl_is_instance(d)
                 || d->is_operator
                 || d->is_variadic
                 || d->generic_params.size() > 0
                 || d->params.size() != f->params.size()
                 || ctx->get_spelling(d->name) != name
-                || self.sc->eval_branches.exclusive(
-                    unsafe (f as *Decl),
-                    unsafe (d as *Decl),
-                )
+                || self.sc->eval_branches.exclusive(f, d)
                 || self._nm.dependent_sig(d, 0) {
                 continue
             }

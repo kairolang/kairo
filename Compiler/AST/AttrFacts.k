@@ -214,7 +214,7 @@ pub class AttrFacts {
         }
 
         return AttrFacts::export_value(
-            AttrFacts::find(unsafe (f as *Decl), LangAttrs::export_fn()),
+            AttrFacts::find(f, LangAttrs::export_fn()),
         )
     }
 

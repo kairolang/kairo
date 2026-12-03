@@ -538,7 +538,7 @@ extend IndexWalker {
 
     /// True when `f` shares its name with another declaration in its scope.
     fn is_overloaded_(self, f: *Declarations::FunctionDecl) -> bool {
-        var *d = unsafe (f as *Decl)
+        var d: *Decl = f
         if (d->semantic_dc == &null) || (unwrap!(d->semantic_dc)->dc_symbols == &null) {
             return false
         }

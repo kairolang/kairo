@@ -544,10 +544,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                 }
 
                 var f = InitField{}
-                f.name = self.synth.ident(
-                    e->range,
-                    self.tu.decl_name(unsafe (fd as *Decl)),
-                )
+                f.name = self.synth.ident(e->range, self.tu.decl_name(fd))
 
                 f.value      = e
                 f.range      = e->range
@@ -767,9 +764,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             // The bound key lives for its own entry only.
             var *blk = CompoundStmt::create(self.ctx, v->range)
             var body = self.list_builder<*Stmt>()
-            body.push(
-                DeclStmt::create(self.ctx, kd->range, unsafe (kd as *Decl)),
-            )
+            body.push(DeclStmt::create(self.ctx, kd->range, kd))
 
             body.push(add)
             body.freeze_into(&blk->body)
@@ -914,15 +909,15 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         if self._ns_owner != &null {
             var *gv = self.synth.local(
                 at,
-                "slice_" + self.tu.decl_name(unsafe (self._ns_owner as *Decl)) + "_",
+                "slice_" + self.tu.decl_name(self._ns_owner) + "_",
                 arr_ty,
                 il,
             )
 
-            gv->adopt_sema(unsafe (self._ns_owner as *Decl))
+            gv->adopt_sema(self._ns_owner)
             gv->is_implicit = true
 
-            self._ns_pending.push(unsafe (gv as *Decl))
+            self._ns_pending.push(gv)
             return self.synth.use_of(gv, at, Expr::ValueCategory::LValue)
         }
 
@@ -943,7 +938,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             vd->is_thread = self._local_owner->is_thread
         }
 
-        self._pending.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
+        self._pending.push(DeclStmt::create(self.ctx, at, vd))
 
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
     }

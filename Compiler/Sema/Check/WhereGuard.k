@@ -246,7 +246,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             return
         }
 
-        var name = self._tu.decl_name(unsafe (lead as *Decl))
+        var name = self._tu.decl_name(lead)
 
         var ok = true
         for var i: usize = 0; i < members.size(); ++i {
@@ -493,7 +493,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                        sub:        *Substitution?,
                        @inout idx: [u32],
                        @inout tys: [*Type]) {
-        var rep: *Decl? = NameLookup::representative(unsafe (f as *Decl))
+        var rep: *Decl? = NameLookup::representative(f)
         var it = self.sc->bounds.find((if (rep != null) => (unwrap!(rep) as usize) else => (0 as usize)) as u64)
 
         if it == self.sc->bounds.end() {
@@ -543,7 +543,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             var sub     = Substitution(self.sc)
             var generic = a->generic_params.size() > 0
             if generic {
-                sub.bind_alpha(unsafe (a as *Decl), b)
+                sub.bind_alpha(a, b)
             }
 
             var *rb? = self._ret(b)

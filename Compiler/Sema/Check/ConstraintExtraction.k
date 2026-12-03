@@ -182,7 +182,7 @@ pub class ConstraintExtraction {
     /// flat `methods` list (grouped ones included), so they are walked here.
     priv fn _recurse_methods(self, ms: *FrozenList<*FunctionDecl>) {
         for var i: usize = 0; i < ms->size(); i++ {
-            self._visit_decl(unsafe ((*ms->get(i)) as *Decl))
+            self._visit_decl(((*ms->get(i))))
         }
     }
 

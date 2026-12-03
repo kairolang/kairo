@@ -379,7 +379,7 @@ pub class EnumLayoutQuery {
                      en:         *Declarations::EnumDecl?,
                      const args: FrozenList<*Type>,
                      ft:         *Type?) -> *Type? {
-        return self._type_at(unsafe (en as *Decl?), args, ft)
+        return self._type_at(en, args, ft)
     }
 
     /// field_type_at for any generic record `owner`: its parameters read
@@ -1303,13 +1303,13 @@ pub class EnumLayoutQuery {
         var *sd? = dyn_cast<Declarations::StructDecl>(d)
         if cd != &null {
             for var i: usize = 0; i < cd->fields.size(); ++i {
-                if cd->fields[i] != &null && unsafe (cd->fields[i] as *Decl)->has_attribute() {
+                if cd->fields[i] != &null && cd->fields[i]->has_attribute() {
                     return true
                 }
             }
         } else if sd != &null {
             for var i: usize = 0; i < sd->fields.size(); ++i {
-                if sd->fields[i] != &null && unsafe (sd->fields[i] as *Decl)->has_attribute() {
+                if sd->fields[i] != &null && sd->fields[i]->has_attribute() {
                     return true
                 }
             }
@@ -1986,7 +1986,7 @@ pub class EnumLayoutQuery {
             return 1
         }
 
-        var *fdl = unsafe (f as *Decl)
+        var fdl: *Decl = f
         if fdl->is_implicit {
             return -1
         }
@@ -2018,7 +2018,7 @@ pub class EnumLayoutQuery {
             return false
         }
 
-        return sema_dump_decl_name(self.sc->ctx, unsafe (m as *Decl)) == sema_dump_decl_name(
+        return sema_dump_decl_name(self.sc->ctx, m) == sema_dump_decl_name(
             self.sc->ctx,
             owner,
         )
@@ -2464,7 +2464,7 @@ pub class EnumLayoutQuery {
         return self.synth.member_call(
             at,
             x,
-            unsafe (en->adt_which as *Decl?),
+            en->adt_which,
             &args,
             unwrap!(en->adt_tag_field)->type_,
         )
@@ -2746,7 +2746,7 @@ pub class EnumLayoutQuery {
         var *n = VariantInitExpr::create(
             self.sc->ctx,
             at,
-            unsafe (en as *Decl),
+            en,
             adt_variant_pos(en, ok) as u32,
         )
 
@@ -3264,7 +3264,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return false
         }
 
-        var *d = unsafe (en as *Decl)
+        var d: *Decl = en
         if decl_is_instance(d) {
             return false
         }
@@ -3326,7 +3326,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         var knobs = self._knobs(en)
         var *tag  = self._tag_enum(en, at, edc, &knobs)
-        ldc->add_decl(unsafe (tag as *Decl))
+        ldc->add_decl(tag)
 
         // The layout's shape, decided before anything is minted: a
         // niche-filled ADT has no tag at all, a prefix-tagged one keeps it
@@ -3376,7 +3376,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                 continue
             }
 
-            var vn = self.tu.decl_name(unsafe (v as *Decl))
+            var vn = self.tu.decl_name(v)
             var *ps = self._payload_struct(
                 v,
                 vn,
@@ -3673,20 +3673,18 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         // name and nothing else sees the change.
         var taken: [string]
         for var i: usize = 0; i < en->generic_params.size(); ++i {
-            taken.push(
-                self.tu.decl_name(unsafe (en->generic_params[i] as *Decl)),
-            )
+            taken.push(self.tu.decl_name(en->generic_params[i]))
         }
 
         var nparams = taken.size()
         for var i: usize = 0; i < en->variants.size(); ++i {
-            taken.push(self.tu.decl_name(unsafe (en->variants[i] as *Decl)))
+            taken.push(self.tu.decl_name(en->variants[i]))
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v    = en->variants[i]
             var nm    = v->name
-            var vn    = self.tu.decl_name(unsafe (v as *Decl))
+            var vn    = self.tu.decl_name(v)
             var clash = false
             for var k: usize = 0; k < nparams; ++k {
                 if taken[k] == vn {
@@ -4010,7 +4008,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             // one (EmitPlan::_member_owner) must find it. This is the only
             // writer: a scope already here means a second one exists, and
             // whichever ran last would silently decide where the field lives.
-            var *fd = unsafe (f as *Decl)
+            var fd: *Decl = f
             if fd->semantic_dc != &null || fd->lexical_dc != &null {
                 kairo::std::ice_fail(
                     "EnumLayoutLowering: payload field already has a scope; this pass is its only writer",
@@ -4384,7 +4382,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                     ldc:     *DeclContext,
                     methods: *ListBuilder<*Declarations::FunctionDecl>,
                     f:       *Declarations::FunctionDecl) {
-        ldc->add_decl(unsafe (f as *Decl))
+        ldc->add_decl(f)
         methods->push(f)
     }
 

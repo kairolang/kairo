@@ -201,7 +201,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// override, keyword or not. A plain virtual with no base has nothing to
     /// agree with.
     fn visit_class_decl(self, cd: *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(unsafe (cd as *Decl)) {
+        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
@@ -289,7 +289,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         var *x?         = b
         var hops: usize = 0
         while x != &null && hops < 64 {
-            if decl_is_imported(unsafe (x as *Decl)) || x->overrides_cxx {
+            if decl_is_imported(x) || x->overrides_cxx {
                 return true
             }
 
@@ -320,7 +320,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         var open           = false
         var *meant?        = overridden_at(&self._tu, cd, m, &bt, true, &open)
 
-        var nm = self._tu.decl_name(unsafe (m as *Decl))
+        var nm = self._tu.decl_name(m)
 
         if meant == &null {
             if !open {
@@ -371,7 +371,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// `override` with no virtual of that name and parameter count in any
     /// base: there is no vtable slot for it to replace.
     priv fn _no_base_method(self, cd: *ClassDecl, m: *FunctionDecl, const nm: string) {
-        var cn = self._tu.decl_name(unsafe (cd as *Decl))
+        var cn = self._tu.decl_name(cd)
         var n  = m->params.size()
         for var p: usize = 0; p < m->params.size(); ++p {
             var *x? = m->params[p]
@@ -432,7 +432,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             return
         }
 
-        var *dc? = (unsafe (n as *Decl))->semantic_dc
+        var *dc? = n->semantic_dc
         if dc == &null || !dc->is_type_scope() {
             self._report_dispatch_without_slot(
                 n,
@@ -447,7 +447,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// null for a function no record owns.
     priv fn _report_dispatch_without_slot(self, n: *FunctionDecl, const what: string, td: *Decl?) {
         var kw = if (n->abi == AbiKind::Virtual) => ("virtual") else => "override"
-        var nm = self._tu.decl_name(unsafe (n as *Decl))
+        var nm = self._tu.decl_name(n)
         var b = self.sc->diag->report(
             DiagID::SC375E,
             n->range.start,
@@ -571,10 +571,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         if dc != &null && dc->is_type_scope() && f->is_method() {
             var *owner? = dc->owner_decl()
-            if owner != &null
-                && self._tu.decl_name(unsafe (f as *Decl)) == self._tu.decl_name(
-                    owner,
-                ) {
+            if owner != &null && self._tu.decl_name(f) == self._tu.decl_name(owner) {
                 return "a constructor"
             }
         }
