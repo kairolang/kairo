@@ -859,18 +859,37 @@ extend CompilerInstance {
             @destroy be
         }
 
-        var line = "clang -cc1"
-        for *a in be->invocation_args() {
-            line = line + " " + shell_quote(a->copy())
+        // --print-jobs (kcc's -###) lists the jobs that run, as clang's does:
+        // the Kairo backend's cc1 only when the run compiles Kairo code.
+        // _inputs first: _discover_includes, _compiles_kairo and the link's
+        // kairo_object_stem and _links_kairo_lib all read it.
+        var n_in = self.invocation()->input_files.size()
+        if with_link {
+            for var i: usize = 0; i < n_in; ++i {
+                self._inputs.push(
+                    classify_input(
+                        self.invocation()->input_files[i],
+                        self.invocation()->input_lang(i),
+                    ),
+                )
+            }
+
+            self._discover_includes()
         }
 
-        io::println(f"{line}")
+        if !with_link || self._compiles_kairo() {
+            var line = "clang -cc1"
+            for *a in be->invocation_args() {
+                line = line + " " + shell_quote(a->copy())
+            }
+
+            io::println(f"{line}")
+        }
 
         // Then, per C/C++ input, the cc1 line clang's driver plans for it
         // (its -###), as the input's object would be compiled. Only these
         // start clang: a Kairo-only line still starts nothing.
-        var n_in = self.invocation()->input_files.size()
-        var exe  = Path::join_str(Path::parent_of(env::exe_path()), "clang")
+        var exe = Path::join_str(Path::parent_of(env::exe_path()), "clang")
         for var i: usize = 0; i < n_in; ++i {
             var k = classify_input(
                 self.invocation()->input_files[i],
@@ -912,17 +931,13 @@ extend CompilerInstance {
             var job = LinkJob(&self.invocation()->target, lk)
             job.output = if (!self.invocation()->frontend.output.is_empty()) => (self.invocation()->frontend.output.copy())
                          else => "a.out"
-            // _inputs first: kairo_object_stem and _links_kairo_lib both read it.
-            for var i: usize = 0; i < n_in; ++i {
-                self._inputs.push(
-                    classify_input(
-                        self.invocation()->input_files[i],
-                        self.invocation()->input_lang(i),
-                    ),
-                )
-            }
-
             for *k in self._inputs {
+                // objects of the command line's inputs only; a .k a C++
+                // input includes is no input of the link line
+                if k->discovered {
+                    continue
+                }
+
                 if k->cls == InputClass::Source {
                     job.add_object(
                         Path(k->path).stem() + self._native_obj_ext(),
@@ -939,7 +954,6 @@ extend CompilerInstance {
             // Same gate as execute's library build: a link with no Kairo code
             // (no Kairo input, no .k included by a C++ input, no object carrying
             // the ABI note) does not show the library.
-            self._discover_includes()
             if self._links_kairo_lib() {
                 job.lazy_objects.push("<kairo-library>/*.o")
             }

@@ -2,10 +2,8 @@
 // (inputs/out_of_line_eval_other_file): gauge_impl.k defines Gauge::sq and
 // its body calls twice(), which only gauge_impl.k imports. An eval body is
 // written in every TU that declares the member, gauge.k's and app.k's
-// included, and those TUs do not declare twice(): clang rejects the body
-// (CL001E "no member named 'twice'"). Waits on eval member bodies defined
-// in another file being written with the defining file's imports; a
-// member of a generic class defined in another file has the same gap.
+// included, and those TUs do not declare twice(): the body is written
+// with gauge_impl.k's imports.
 
 // REQUIRES: clang
 // RUN: rm -f %t.exe

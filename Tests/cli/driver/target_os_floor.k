@@ -13,7 +13,7 @@ fn main() -> i32 { return 0 }
 // RUN: printf 'int main(void) { return 0; }\n' > %t/c.c
 // RUN: for t in x86_64-apple-macosx arm64-apple-macosx arm64-apple-darwin arm64e-apple-macosx \
 // RUN:     x86_64-apple-macosx12.0 arm64-apple-darwin25.6.0 x86_64-unknown-freebsd; do \
-// RUN:   echo "== $t"; %kcc --target=$t --sysroot=%t/sdk -### -c %t/c.c 2>&1 | grep -o -- '-triple [^ ]*' | head -1; done \
+// RUN:   echo "== $t"; %kcc --target=$t --sysroot=%t/sdk -### -c %s 2>&1 | grep -o -- '-triple [^ ]*' | head -1; done \
 // RUN:   | %FileCheck %s
 // CHECK:      == x86_64-apple-macosx
 // CHECK-NEXT: -triple x86_64-apple-macosx10.15{{(.0)?$}}

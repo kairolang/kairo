@@ -15,9 +15,9 @@ fn main() -> i32 { return 0 }
 // RUN: ln -s ../sysroots/k1 %t/cache/by-name/aarch64-linux-gnu-glibc2.28
 // RUN: printf 'int main(void) { return 0; }\n' > %t/c.c
 //
-// RUN: env KAIRO_SYSROOT_CACHE=%t/cache %kcc --target=aarch64-linux-gnu.2.28 -### -c %t/c.c > %t/zig.out 2>&1
+// RUN: env KAIRO_SYSROOT_CACHE=%t/cache %kcc --target=aarch64-linux-gnu.2.28 -### -c %s %t/c.c > %t/zig.out 2>&1
 // RUN: %FileCheck %s --check-prefix=CANON < %t/zig.out
-// RUN: env KAIRO_SYSROOT_CACHE=%t/cache %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %t/c.c > %t/ours.out 2>&1
+// RUN: env KAIRO_SYSROOT_CACHE=%t/cache %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %s %t/c.c > %t/ours.out 2>&1
 // RUN: %FileCheck %s --check-prefix=CANON < %t/ours.out
 // CANON-NOT: 2.28
 // CANON:     -triple aarch64-unknown-linux-gnu{{ }}

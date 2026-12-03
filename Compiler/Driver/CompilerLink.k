@@ -440,16 +440,30 @@ extend CompilerInstance {
     /// alone. A `-l` library is not opened; one that holds Kairo objects
     /// needs a Kairo input or note-carrying object beside it.
     priv fn _link_has_kairo(self) -> bool {
+        if self._compiles_kairo() {
+            return true
+        }
+
+        for *k in self._inputs {
+            if k->cls == InputClass::LinkInput && LinkABI::carries_note(k->path) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// True when the run compiles Kairo code, so the Kairo backend's cc1
+    /// runs: a Kairo input, or a .k a C/C++ input includes. Reads _inputs
+    /// after _discover_includes. kcc -### prints that cc1 line on this alone,
+    /// as clang's -### lists only the jobs that run.
+    prot fn _compiles_kairo(self) -> bool {
         if self._includes_kairo {
             return true
         }
 
         for *k in self._inputs {
             if k->cls == InputClass::Kairo {
-                return true
-            }
-
-            if k->cls == InputClass::LinkInput && LinkABI::carries_note(k->path) {
                 return true
             }
         }

@@ -1,8 +1,8 @@
 // A read past the end of a Kairo stack array, built with -fsanitize-address,
 // stops at run time with AddressSanitizer's report. Without the flag the same
-// program runs to its end. --heaplib=libc: under the default heap mimalloc
-// replaces malloc in the executable and the instrumented program crashes
-// before main.
+// program runs to its end. --heaplib=libc keeps this test on the C heap;
+// asan_default_heap_run.k covers the default heap.
+//
 
 fn read_at(p: unsafe *i32, i: usize) -> i32 {
     var v: i32 = 0

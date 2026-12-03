@@ -1,7 +1,7 @@
 // Two threads writing one global with nothing ordering them, built with
 // -fsanitize-thread, get ThreadSanitizer's data race report and its nonzero
-// exit status. --heaplib=libc: mimalloc's operator new clashes with the
-// runtime's at the link under the default heap.
+// exit status. --heaplib=libc keeps this test on the C heap;
+// tsan_default_heap_run.k covers the default heap.
 
 ffi "c" import "pthread.h"
 

@@ -578,6 +578,7 @@ cli/driver/incremental_target.k	drv.caches	drv.target
 cli/driver/incremental_warnings.k	ops.semantics	drv.caches,diag.rendering
 cli/driver/input_encoding.k	drv.cli	drv.pipeline
 cli/driver/invalid_utf8_args.k	drv.cli	lex.utf8
+cli/driver/kcc_print_jobs_c_only.k	drv.target	tools.kcc
 cli/driver/library_cache_cap.k	drv.caches	-
 cli/driver/library_cache_copy_leftover.k	drv.caches	-
 cli/driver/library_cache_lock.k	drv.caches	-
@@ -696,6 +697,7 @@ cli/kcc/kcc_host_gcc_libdir.k	drv.target	link.core,tools.kcc
 cli/kcc/kcc_host_header_named_root.k	cxx.headers	tools.kcc,drv.target
 cli/kcc/kcc_include_bitint_wide.k	cxx.types	cxx.view,types.primitives,tools.kcc
 cli/kcc/kcc_include_order.k	tools.kcc	cxx.headers,interop.include-k
+cli/kcc/kcc_jobs_kairo_cc1_when_compiled.k	tools.kcc	interop.include-k
 cli/kcc/kcc_interface_kinds.k	cxx.view	interop.include-k,cxx.types
 cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
 cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view

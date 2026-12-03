@@ -1,9 +1,9 @@
 // A read past the end of a malloc'd block, built with -fsanitize-address and
 // --heaplib=libc, stops with AddressSanitizer's heap report. --heaplib=libc
-// leaves malloc to the C library, which the runtime intercepts; under the
-// default heap, mimalloc defines malloc in the executable and the runtime
-// never sees the block. Kairo's own allocations go through mimalloc either
-// way and are not checked.
+// leaves malloc to the C library, which the runtime intercepts.
+// asan_default_heap_run.k covers the same report on the default heap.
+//
+//
 
 ffi "c" import "stdlib.h"
 

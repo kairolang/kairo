@@ -1,16 +1,16 @@
 // Two functions one macro invocation declares. Every token of an expansion
 // is located at the invocation, so both declarations are written at one
-// file position, and the Sema agreement pass, which tells declarations
-// apart by where they are written, cannot tell these two apart: a call
-// clang bound to the sibling of the function Kairo chose counts as agreed
-// (by range), and nothing is reported.
+// file position. The Sema agreement check tells them apart by name and by
+// their order in the invocation, so a call clang bound to the sibling of
+// the function Kairo chose is reported.
 //
 //
-// Waiting on a second component of a declaration's identity for the pass
-// (its name and parameter types, or its ordinal among the declarations at
-// one position), recorded by EmitIR::_agree and compared by
-// SemaAgreeConsumer. When this passes, the XFAIL line goes and the checks
-// below are the assertion.
+//
+//
+//
+//
+//
+//
 //
 // The hidden --test-sema-agreement-swap=chosen:other tells the pass that
 // Kairo bound every call of `chosen` to `other`.
