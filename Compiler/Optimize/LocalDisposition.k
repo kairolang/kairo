@@ -474,6 +474,13 @@ pub class LocalEndRow {
     /// Visits of its sites, loop passes included: an assignment to it
     /// compares the count before and after its right-hand side.
     pub var visits: usize = 0
+    /// LocalEnds::clock at the last visit of one of its sites, captures
+    /// or part moves; 0 when none was visited.
+    pub var stamp: usize = 0
+    /// Some move of it stands among operands the walk cannot place
+    /// (LocalEnds::unplaced_since): where the walk calls it moved on every
+    /// path it may still be alive.
+    pub var unplaced: bool = false
     /// Some exit of its scope is reached with it neither finalized nor
     /// moved by a real transfer on every path.
     pub var alive_unmoved: bool = false
@@ -540,6 +547,10 @@ pub class LocalEndRow {
 /// body (saved and restored around a nested one).
 pub class LocalEnds {
     pub var rows: [LocalEndRow]
+    /// Counts the visits of every row's sites, captures and part moves:
+    /// a row moved since a point of the walk has a later stamp than the
+    /// clock read there (unplaced_since).
+    pub var clock: usize = 0
     pub fn LocalEnds(self) { }
 
     /// `d` is a local this body declares (a DeclStmt of one of its blocks);
@@ -648,6 +659,7 @@ pub class LocalEnds {
             return
         }
 
+        self._stamp(i)
         if !ok {
             self.rows[i].pbad = true
         }
@@ -739,6 +751,7 @@ pub class LocalEnds {
         }
 
         self.rows[i].visits += 1
+        self._stamp(i)
         if !ok {
             self.rows[i].bad = true
         }
@@ -761,6 +774,7 @@ pub class LocalEnds {
         }
 
         self.rows[i].visits += 1
+        self._stamp(i)
         if !ok {
             self.rows[i].bad = true
         }
@@ -799,6 +813,52 @@ pub class LocalEnds {
     pub fn visits_of(self, d: *Decl) -> usize {
         var i = self.index_of(d)
         return if (i != usize::MAX) => (self.rows[i].visits) else => 0
+    }
+
+    /// Row `i` is moved here: a site, a capture or a part move.
+    priv fn _stamp(self, i: usize) {
+        self.clock += 1
+        self.rows[i].stamp = self.clock
+    }
+
+    /// The walk cannot place the moves among the operands walked since the
+    /// clock read `mark`: one of the operands can leave and a lowering
+    /// computes it ahead of the rest, or C++ runs them in another order
+    /// than the walk's.
+    ///
+    /// `ordered`: an operand never runs before one written ahead of it
+    /// that can leave. A row moved among them may then be alive where the
+    /// must-set calls it moved, at that exit and on the path that goes on
+    /// from it (a catch arm), and never the reverse: it takes the flag (a
+    /// parameter, a guard or its caller), an assignment to it tests the
+    /// flag (settle), and no part of it is left out of its destruction.
+    /// Not `ordered`, it may also be moved where the walk calls it alive,
+    /// which no flag makes safe (a store into it would never be
+    /// destroyed): none of its moves disarms.
+    pub fn unplaced_since(self, mark: usize, ordered: bool) {
+        for var i: usize = 0; i < self.rows.size(); ++i {
+            if self.rows[i].stamp <= mark {
+                continue
+            }
+
+            self.rows[i].alive_unmoved = true
+            self.rows[i].pbad          = true
+            self.rows[i].unplaced      = true
+            if !ordered {
+                self.rows[i].bad = true
+            }
+        }
+    }
+
+    /// `d` was last moved (a site, a capture or a part move) after the
+    /// clock read `lo` and no later than it read `hi`. `lo` usize::MAX: no.
+    pub fn moved_between(self, d: *Decl?, lo: usize, hi: usize) -> bool {
+        var i = self.index_of(d)
+        if i == usize::MAX || lo == usize::MAX {
+            return false
+        }
+
+        return self.rows[i].stamp > lo && self.rows[i].stamp <= hi
     }
 
     /// None of `d`'s real transfers may disarm.
@@ -890,8 +950,13 @@ pub class LocalEnds {
 
             for var k: usize = 0; k < r->mremakes.size(); ++k {
                 var *asn = r->mremakes[k]
-                asn->remake = asn->remake | (if (managed) => (r->mbits[k])
-                                             else => Expressions::REMAKE_LIVE)
+                var bit  = if (managed) => (r->mbits[k]) else => Expressions::REMAKE_LIVE
+                // Dead for the walk is maybe alive for an unplaced row.
+                if managed && r->unplaced {
+                    bit = Expressions::REMAKE_MAYBE
+                }
+
+                asn->remake = asn->remake | bit
             }
 
             // A construction that may find an object there tests `live`.

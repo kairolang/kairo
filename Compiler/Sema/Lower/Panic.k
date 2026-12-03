@@ -201,6 +201,10 @@ import Sema::Check::EffectPropagation::{
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Lower::Operator::OperatorLowering
+import Sema::Lower::Sequence::{
+    SeqMoves,
+    SeqPlan,
+}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
@@ -291,6 +295,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
     priv var q:     EnumLayoutQuery
+    /// The binding rule for an operand bound to keep its order against a
+    /// move (_ahead).
+    priv var seq: SeqPlan
 
     /// What belongs to the body being lowered (PanicBody): a function's or a
     /// closure's. Saved and restored as one value around each body.
@@ -330,6 +337,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
         self.q     = EnumLayoutQuery(sc)
+        self.seq   = SeqPlan(sc)
     }
 
     fn run(self) {
@@ -998,7 +1006,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// the block behind. The operands up to the last such one are computed
     /// first, in the order written, into locals the construction then
     /// takes, and the block is allocated after them. A pure operand and an
-    /// `@inout` place stay where they are.
+    /// `@inout` place stay where they are, but for a pure operand that has
+    /// an order to keep against a move among the operands (_ahead).
     fn transform_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expr {
         var last: usize = 0
         if n->storage != &null {
@@ -1011,23 +1020,24 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         }
 
         var stmts: [*Stmt]
+        var moves          = SeqMoves()
         var *c?            = dyn_cast_if_present<Expressions::CallExpr>(n->init)
         var *ini? = dyn_cast_if_present<Expressions::NamedInitializerExpr>(
             n->init,
         )
 
         if c != &null {
+            for var i: usize = 0; i < c->args.size(); ++i {
+                if c->args[i] != &null {
+                    moves.add(i, c->args[i])
+                }
+            }
+
             var args = self.list_builder<*Expr>()
             for var i: usize = 0; i < c->args.size(); ++i {
-                var *a     = c->args[i]
-                var marker = false
-                var *mk?   = dyn_cast<Expressions::UnaryOperatorExpr>(a)
-                if mk != &null {
-                    marker = mk->is_mode_marker
-                }
-
-                if i < last && !marker && !LowerSynth::pure(a) {
-                    a = self._bound(a->range, a, &stmts)
+                var *a = c->args[i]
+                if i < last && a != &null {
+                    a = self._ahead(a, i, &moves, &stmts)
                 }
 
                 args.push(a)
@@ -1035,10 +1045,17 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
             args.freeze_into(&c->args)
         } else if ini != &null {
+            for var i: usize = 0; i < ini->fields.size(); ++i {
+                var *v? = ini->fields.get(i)->value
+                if v != &null {
+                    moves.add(i, v)
+                }
+            }
+
             for var i: usize = 0; i < ini->fields.size() && i < last; ++i {
                 var *f = ini->fields.get(i)
-                if f->value != &null && !LowerSynth::pure(f->value) {
-                    f->value = self._bound(f->range, unwrap!(f->value), &stmts)
+                if f->value != &null {
+                    f->value = self._ahead(unwrap!(f->value), i, &moves, &stmts)
                 }
             }
         } else {
@@ -1052,6 +1069,39 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         lb.push(ExpressionStmt::create(self.ctx, n->range, n))
         return self.synth.stmt_expr(n, &lb, n->type_)
+    }
+
+    /// Operand `a` of a `@create` construction, written at position `i`
+    /// ahead of an operand that can leave: computed into a local on `out`
+    /// when it has an effect. A pure one stays where it is, and so runs
+    /// after every operand bound here, unless that changes what it does
+    /// (`moves`, the construction's operands scanned by SeqMoves): one
+    /// that reads a binding another operand moves, and a move whose
+    /// binding a later operand names (it may assign it again). Those are
+    /// bound in their place too, a move by value (SeqPlan::hoist_value).
+    priv fn _ahead(self, a: *Expr, i: usize, moves: *SeqMoves, out: *[*Stmt]) -> *Expr {
+        var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(a)
+        if mk != &null && mk->is_mode_marker {
+            return a
+        }
+
+        if !LowerSynth::pure(a) {
+            return self._bound(a->range, a, out)
+        }
+
+        if !moves->reader(i) && !moves->named_later(i) {
+            return a
+        }
+
+        var lb    = self.list_builder<*Stmt>()
+        var *use  = self.seq.hoist_value(a, &lb, true, false, "pre")
+        var bound = FrozenList<*Stmt>()
+        lb.freeze_into(&bound)
+        for var k: usize = 0; k < bound.size(); ++k {
+            out->push(bound[k])
+        }
+
+        return use
     }
 
     /// One past the last operand of a construction `@create` builds that

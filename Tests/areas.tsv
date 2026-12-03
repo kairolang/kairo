@@ -1536,6 +1536,9 @@ codegen/lifecycle/destructive_moves_closures.k	life.destruction	closures,move.ch
 codegen/lifecycle/destructive_moves_cxx_vector.k	life.destruction	cxx.std-containers,cxx.args
 codegen/lifecycle/destructive_moves_exits.k	life.destruction	panic.lowering,generators,finally
 codegen/lifecycle/destructive_moves_forms.k	life.destruction	null.operators,move.check
+codegen/lifecycle/destructive_moves_init_field_run.k	life.destruction	move.check,enum.adt
+codegen/lifecycle/destructive_moves_init_field_leave_run.k	life.destruction	move.check,panic.lowering,alloc.create,lower.sequencing
+codegen/lifecycle/destructive_moves_init_field_order_run.k	life.destruction	move.check,lower.sequencing,alloc.create,generics.instantiation
 codegen/lifecycle/destructive_moves_part_store.k	life.destruction	life.init,move.check
 codegen/lifecycle/destructive_moves_partial.k	life.destruction	move.check,life.init
 codegen/lifecycle/destructive_moves_partial_exits.k	life.destruction	panic.lowering,generators
@@ -2026,6 +2029,7 @@ codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
+codegen/sequence/init_field_read_before_move_run.k	lower.sequencing	move.check,life.init,enum.adt
 codegen/sequence/named_arg_borrow_read_run.k	lower.sequencing	expr.calls,expr.default-args,move.copy,generics.instantiation
 codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
 codegen/sequence/no_transfer_borrow_run.k	lower.sequencing	move.copy,generics.unbounded
@@ -3296,6 +3300,7 @@ sema/expr_typer/typeof_type_operand.k	expr.type-queries	generics.instantiation
 sema/expr_typer/typeof_type_operand_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/expr_typer/variant_init.k	enum.adt	expr.control
 sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
+sema/expr_typer/init_field_given_twice.k	life.init	move.check,enum.adt
 sema/expr_typer/vector_len_field_call.k	expr.calls	resolve.members,lib.vector
 sema/extend/ctor_in_extension.k	extend	life.special-members,diag.registry,diag.rendering
 sema/extend/virtual_in_extension.k	extend	class.virtual,diag.registry,diag.rendering
@@ -3884,6 +3889,8 @@ sema/move_check/ported/patterns_and_binders.k	move.check	match.patterns,iter.for
 sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
+sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
+sema/move_check/init_field_use_after_move.k	move.check	life.init,enum.adt,generics.instantiation
 sema/move_check/variadic_enum_reuse.k	move.check	enum.adt,packs,generics.instantiation
 sema/move_check/yield_const_element_move_only.k	move.copy	generators,lib.vector,sema.const
 sema/move_check/yield_const_move_only.k	move.copy	generators,sema.const,diag.clang

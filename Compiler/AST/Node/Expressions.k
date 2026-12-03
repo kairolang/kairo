@@ -708,9 +708,13 @@ pub struct InitField {
     pub var name:  Token       ///< field name token
     pub var value: *Expr?      ///< initializer expression
     pub var range: SourceRange ///< range covering `name: value`
-    /// On a variant construction's field: the payload FieldDecl it fills.
-    /// Null on a record's initializer, whose fields EmitIR matches by name.
-    /// One writer: X (ControlTyping); read by VariantInitLowering.
+    /// The FieldDecl this field fills: a variant's payload field, or a
+    /// record's field (EmitIR still matches a record's fields by name).
+    /// Null until X (ControlTyping) checks the field, and left null on a
+    /// field the record does not have or that an earlier field already
+    /// gave. A lowering that mints an initializer writes its own. Read by
+    /// VariantInitLowering, MoveCheck, LowerSynth (the order a variant's
+    /// fields are written in) and NamingFixIts.
     pub var field_decl: *Decl? = null
 }
 

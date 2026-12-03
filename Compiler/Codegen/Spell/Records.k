@@ -73,6 +73,29 @@ extend Speller {
         return DeclFacts::decl_instantiated_from(d) != &null
     }
 
+    /// The declaration whose fields a value of record `d0` has, in layout
+    /// order: `d0` itself, and for an instance the partial specialization
+    /// the registry selected for it (InstanceEntry::pattern, the body Sema
+    /// typed the instance against), else its primary. An instance's own
+    /// node declares no field, and the primary of a partial's instance
+    /// declares other ones (`Store<*i64> { wide: p }` names a field only
+    /// the partial has). EmitIR writes an initializer's fields in this
+    /// order, and LowerSynth compares the order they are written in with
+    /// it.
+    pub static fn layout_of(d0: *Decl?, reg: *InstantiationRegistry?) -> *Decl? {
+        var *d? = Speller::rep(d0)
+        if !DeclFacts::decl_is_instance(d) {
+            return d
+        }
+
+        var *pat? = if (reg != &null) => (reg->pattern_of(d, &null)) else => &null
+        if pat != &null {
+            return Speller::rep(pat)
+        }
+
+        return Speller::rep(DeclFacts::decl_pattern(d))
+    }
+
     /// `d` is a full specialization of a generic function (`fn <> p<i32>`)
     /// paired with its primary (RedeclMerge sets `instantiated_from`): C++'s
     /// explicit specialization `template <> R p<int>(...)` of that primary,

@@ -30,7 +30,10 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::SymbolTable::DeclName
-import AST::DeclFacts::decl_pattern
+import AST::DeclFacts::{
+    decl_fields,
+    decl_pattern,
+}
 import AST::Kind::ExprKind::{
     ExprKind,
     to_string,
@@ -62,12 +65,11 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     AdtRole,
-    ClassDecl,
     EnumDecl,
+    EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
     StorageClass,
-    StructDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
@@ -75,9 +77,9 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     ImplicitBoundaryCastExpr,
+    InitField,
     ListLiteralExpr,
     ListStorage,
-    NamedInitializerExpr,
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
@@ -85,6 +87,7 @@ import AST::Node::Expressions::{
     UnaryOperatorExpr,
     UnsafeExpr,
     VariantInitExpr,
+    variant_decl_of,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -105,6 +108,7 @@ import AST::Node::Types::{
 }
 import AST::Visitor::ASTWriter::ListBuilder
 import Codegen::CodegenICE::codegen_ice
+import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::{
     Immediate,
     string_chain_bytes,
@@ -117,6 +121,14 @@ import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Token::Token::Token
 import Token::TokenKind::TokenKind
+
+/// What LowerSynth::_field_order tells of an initializer's written fields
+/// against the order their record declares them in.
+const FIELDS_UNKNOWN: u8 = 0
+
+const FIELDS_DECLARED: u8 = 1
+
+const FIELDS_REORDERED: u8 = 2
 
 pub class LowerSynth {
     pub var  sc:       *SemaContext
@@ -396,45 +408,99 @@ pub class LowerSynth {
         }
     }
 
-    /// `n` names its fields in an order other than the one its struct or
-    /// class declares them in. False when that cannot be told: no record
-    /// type, or a field that names no declared field.
-    fn out_of_order(self, n: *NamedInitializerExpr) -> bool {
+    /// SequenceLowering puts the fields of the initializer `n` in the order
+    /// written: it has a type for `n` and for every field value to declare
+    /// a local with, and `n` is not left for its instances.
+    static fn orders_fields(n: *Expr, fields: FrozenList<InitField>) -> bool {
+        if n->is_poisoned() || n->is_instantiation_dependent() || n->type_ == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            if v != &null && v->type_ == &null {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `fields`, the fields of the initializer `n`, are written in an order
+    /// other than the one its record or variant declares them in, which is
+    /// the order C++ runs them in. False when that cannot be told
+    /// (_field_order).
+    fn out_of_order(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
+        return self._field_order(n, fields) == FIELDS_REORDERED
+    }
+
+    /// The fields of the initializer `n` run in the order written: they
+    /// are written in the order declared, or in another one that
+    /// SequenceLowering puts them in (orders_fields). MoveCheck asks
+    /// before the lowerings run whether its walk, which is in written
+    /// order, is the order the fields run in. An order that cannot be told
+    /// is never taken for the written one.
+    fn runs_as_written(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
+        var o = self._field_order(n, fields)
+        return o == FIELDS_DECLARED || o == FIELDS_REORDERED && LowerSynth::orders_fields(n, fields)
+    }
+
+    /// Unknown with no record type or with a field that names no declared
+    /// field. A variant's payload fields are matched as VariantInitLowering
+    /// matches them (InitField::field_decl); a record's by name against
+    /// the fields its values have (Speller::layout_of), as EmitIR writes
+    /// them.
+    priv fn _field_order(self, n: *Expr, fields: FrozenList<InitField>) -> u8 {
+        var *vd? = dyn_cast_if_present<EnumVariantDecl>(variant_decl_of(n))
+        if vd != &null {
+            return self._order_in(fields, vd->payload, true)
+        }
+
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
         if rt == &null || rt->decl == &null {
-            return false
+            return FIELDS_UNKNOWN
         }
 
-        var *rd?                                        = rt->decl
-        var decl_fields: unsafe *FrozenList<*FieldDecl> = &null
-        if isa_and_present<StructDecl>(rd) {
-            decl_fields = unsafe &cast<StructDecl>(unwrap!(rd))->fields
-        } else if isa_and_present<ClassDecl>(rd) {
-            decl_fields = unsafe &cast<ClassDecl>(unwrap!(rd))->fields
-        }
+        return self._order_in(
+            fields,
+            decl_fields(Speller::layout_of(rt->decl, self.sc->instances)),
+            false,
+        )
+    }
 
-        if decl_fields == &null {
-            return false
-        }
-
+    /// `fields` against `declared`, the fields in declaration order; a
+    /// written field is found by the declaration it was bound to
+    /// (`by_decl`) or by its name.
+    priv fn _order_in(self,
+                      fields:   FrozenList<InitField>,
+                      declared: FrozenList<*FieldDecl>,
+                      by_decl:  bool) -> u8 {
         // Each written field's declaration position; written order is
         // declaration order when those rise.
         var in_order       = true
         var prev:    usize = 0
         var any            = false
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            var nm = self.sc->ctx->get_spelling(n->fields.get(i)->name)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields.get(i)
+            var nm = self.sc->ctx->get_spelling(f->name)
             var at = usize::MAX
-            for var j: usize = 0; j < decl_fields->size(); ++j {
-                var *fd = (*decl_fields)[j]
-                if fd != &null && self.sc->ctx->get_spelling(fd->name) == nm {
+            for var j: usize = 0; j < declared.size(); ++j {
+                var *fd = declared[j]
+                if fd == &null {
+                    continue
+                }
+
+                var want: *Decl = fd
+                var same = if (by_decl) => (f->field_decl == want)
+                           else => self.sc->ctx->get_spelling(fd->name) == nm
+                if same {
                     at = j
                     break
                 }
             }
 
             if at == usize::MAX {
-                return false
+                return FIELDS_UNKNOWN
             }
 
             if any && at < prev {
@@ -445,7 +511,7 @@ pub class LowerSynth {
             any  = true
         }
 
-        return !in_order
+        return if (in_order) => (FIELDS_DECLARED) else => FIELDS_REORDERED
     }
 
     /// `n`'s field indices in the order the fields were written.

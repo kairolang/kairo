@@ -23,9 +23,7 @@ ffi "c++" import "vector"
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_fields,
-    decl_is_instance,
     decl_methods,
-    decl_pattern,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -692,8 +690,11 @@ extend EmitIR {
             self._ice(e->range, "EmitIR: initializer of a non-record type")
         }
 
-        var *rd?     = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
-        var *layout? = self._layout_of(rd)
+        var *layout? = Speller::layout_of(
+            cast<RecordType>(unwrap!(c))->decl,
+            self._cg->instances,
+        )
+
         if self._has_user_ctor(layout) {
             self._ice(
                 e->range,
@@ -880,25 +881,6 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(n->range, "}; })")
-    }
-
-    /// The declaration whose members an instance's C++ has: the partial
-    /// specialization the registry selected for it (InstanceEntry::pattern,
-    /// the same body Sema typed the instance against), else the primary.
-    /// Reading the primary for a partial's instance dropped every field of
-    /// an initializer the partial declares (`Store<*i64> { wide: p }`
-    /// emitted `{}`).
-    priv fn _layout_of(self, d: *Decl?) -> *Decl? {
-        if decl_is_instance(d) {
-            var *e? = unwrap!(self._cg->instances)->entry_of(d)
-            if e != &null && e->pattern != &null {
-                return Speller::rep(e->pattern)
-            }
-
-            return Speller::rep(decl_pattern(d))
-        }
-
-        return d
     }
 
     priv fn _has_user_ctor(self, d: *Decl?) -> bool {

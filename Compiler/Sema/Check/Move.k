@@ -320,6 +320,7 @@ import Sema::Foreign::ForeignInstantiate::{
     CxxMoveKind,
     CxxMoveVerdict,
 }
+import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -570,6 +571,18 @@ pub fn read_touches(const moved: string, const read: string) -> bool {
 /// `a` and `b` are the same range.
 pub fn same_range(a: SourceRange, b: SourceRange) -> bool {
     return a.start == b.start && a.end == b.end
+}
+
+/// The declared type of the field an initializer field fills, the `dest`
+/// a transfer into it is judged against; null before ControlTyping bound
+/// it, which keeps the transfer not real (the safe direction).
+priv fn _init_field_type(fl: *Expressions::InitField) -> *Type? {
+    var *fd? = dyn_cast_if_present<FieldDecl>(fl->field_decl)
+    if fd == &null {
+        return &null
+    }
+
+    return unwrap!(fd)->type_
 }
 
 /// A local initialised from a call (`var ok = q.push(&t)`, `var r? =
@@ -1139,18 +1152,20 @@ pub struct CondStates {
 /// starts without: saved and restored as one value (MoveCheck::_enter_body /
 /// _leave_body), so neither walker can restore part of it.
 pub struct BodyFlow {
-    pub var st:     MoveState
-    pub var loops:  [LoopFrame]
-    pub var blocks: [[*Statements::FinallyStmt]]
-    pub var tries:  [TryFrame]
-    pub var locals: [[*Decl]]
-    pub var ends:   LocalEnds
-    pub var leaves: usize                        = 0
+    pub var st:        MoveState
+    pub var loops:     [LoopFrame]
+    pub var blocks:    [[*Statements::FinallyStmt]]
+    pub var tries:     [TryFrame]
+    pub var locals:    [[*Decl]]
+    pub var ends:      LocalEnds
+    pub var leaves:    usize                        = 0
+    pub var list_mark: usize                        = usize::MAX
 }
 
 pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     pub var  sc:     *SemaContext
     priv var _tu:    TypeUtil
+    priv var _synth: LowerSynth
     priv var _st:    MoveState
     priv var _loops: [LoopFrame]
     /// Pending finally bodies per open block, innermost block last (file
@@ -1192,6 +1207,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// call itself, so none of them hands its storage over
     /// (SemaContext::hand_sites).
     priv var _leaves: usize = 0
+    /// LocalEnds::clock where the outermost operand list being walked
+    /// began (an initializer's fields, the operands of a `@create`
+    /// construction, a call's arguments); usize::MAX outside one. A
+    /// lowering or C++ may run one operand of such a list ahead of a move
+    /// written before it, so a whole assignment met in the list to a
+    /// local moved since then may run on a live object: that local keeps
+    /// its destructor (dispatch_expr), and the assignment its value.
+    priv var _list_mark: usize = usize::MAX
     /// No call of the body being walked hands storage to its callee
     /// (SemaContext::hand_sites): its frame can be destroyed at a point the
     /// walk has no exit for (an `async` function, suspended at an `await`),
@@ -1349,8 +1372,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _derived_read:  llvm::DenseMap<u64, u64>
 
     fn MoveCheck(self, sc: *SemaContext) {
-        self.sc  = sc
-        self._tu = TypeUtil(sc)
+        self.sc     = sc
+        self._tu    = TypeUtil(sc)
+        self._synth = LowerSynth(sc)
     }
 
     /// PRE: TypesResolved (ExprTyper has run in this stage: callees promoted,
@@ -3045,6 +3069,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         saved.locals       = move(self._block_locals)
         saved.ends         = move(self._ends)
         saved.leaves       = self._leaves
+        saved.list_mark    = self._list_mark
+        self._list_mark    = usize::MAX
         self._block_locals = []
         self._ends         = LocalEnds()
         self._st           = MoveState()
@@ -3067,6 +3093,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._block_locals = move(saved.locals)
         self._ends         = move(saved.ends)
         self._leaves       = saved.leaves
+        self._list_mark    = saved.list_mark
     }
 
     /// The modes of the locals of the body whose walk ends here: a C++
@@ -3406,29 +3433,90 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// A field of a struct literal or a variant's payload is initialized
-    /// from its value, as a variable is.
+    /// from its value, as a variable is: a whole local moved into a field
+    /// of its own type is a real transfer (the field is move-constructed
+    /// from it in place).
     fn traverse_named_initializer_expr(self,
                                        n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
         if n == &null {
             return n
         }
 
-        var *out = RecursiveASTVisitor<MoveCheck>::traverse_named_initializer_expr(
-            self,
-            n,
-        )
-
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            var *fl = n->fields.get(i)
-            if fl->value != &null {
-                self._transfer(
-                    fl->value,
-                    f"into the field '{self.sc->ctx->get_spelling(fl->name)}'",
-                )
-            }
+        if n->type_expr != &null {
+            self.dispatch_expr(n->type_expr)
         }
 
-        return out
+        self._init_fields(n, n->fields, true)
+        return n
+    }
+
+    fn traverse_anon_initializer_expr(self,
+                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
+        if n == &null {
+            return n
+        }
+
+        self._init_fields(n, n->fields, false)
+        return n
+    }
+
+    /// The fields of the initializer `n`, in the order written: each value
+    /// is read, then transferred into its field, so a field written later
+    /// meets the binding moved-from (a read of it is SC052E, a second
+    /// move of it too). `named` puts the field's name in the note.
+    ///
+    /// The fields do not always run as the walk does. C++ runs them in
+    /// declaration order; SequenceLowering binds the ones with an effect
+    /// ahead of the rest, in the order written, and PanicLowering a
+    /// variant's. So a field that can leave may run before a moved local
+    /// written ahead of it, and once one can leave no move among the
+    /// fields is placed (LocalEnds::unplaced_since). Where the fields are
+    /// not known to run in the order written (LowerSynth::runs_as_written:
+    /// no lowering orders them, or the order they are declared in cannot
+    /// be told), a move may also run before a field written ahead of it,
+    /// whether one leaves or not.
+    priv fn _init_fields(self, n: *Expr, fields: FrozenList<Expressions::InitField>, named: bool) {
+        var mark    = self._ends.clock
+        var leaves0 = self._leaves
+        var outer   = self._open_list()
+        for var i: usize = 0; i < fields.size(); ++i {
+            if self.stop {
+                break
+            }
+
+            var *fl = fields.get(i)
+            if fl->value == &null {
+                continue
+            }
+
+            var how: string = "into a field"
+            if named {
+                how = f"into the field '{self.sc->ctx->get_spelling(fl->name)}'"
+            }
+
+            self.dispatch_expr(fl->value)
+            self._transfer(fl->value, how, _init_field_type(fl))
+        }
+
+        self._list_mark = outer
+        var written = self._synth.runs_as_written(n, fields)
+        if self._leaves != leaves0 || !written {
+            self._ends.unplaced_since(
+                mark,
+                written && LowerSynth::orders_fields(n, fields),
+            )
+        }
+    }
+
+    /// An operand list opens here (_list_mark); returns what to put back
+    /// in _list_mark where it closes.
+    priv fn _open_list(self) -> usize {
+        var outer = self._list_mark
+        if outer == usize::MAX {
+            self._list_mark = self._ends.clock
+        }
+
+        return outer
     }
 
     /// `@create T(v)` with `v` already a T builds `v` in the block
@@ -3436,18 +3524,43 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `v` as a `var` is, so a MOVE local or param is moved in and a const
     /// or pointer-reached MOVE place is refused. A construction (`T(args)`,
     /// an initializer) is never a place and is checked as itself.
+    ///
+    /// PanicLowering computes an operand of the construction that can
+    /// leave ahead of the block, and so ahead of every pure operand written
+    /// before it (a moved local among them): once one can leave, no move
+    /// among the operands is placed (LocalEnds::unplaced_since).
     fn traverse_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
         if n == &null {
             return n
         }
 
-        var *out = RecursiveASTVisitor<MoveCheck>::traverse_cxx_new_expr(
-            self,
-            n,
-        )
+        // The storage call first, as C++ evaluates it.
+        if n->storage != &null {
+            self.dispatch_expr(n->storage)
+        }
+
+        var mark    = self._ends.clock
+        var leaves0 = self._leaves
+        var outer   = self._open_list()
+        if !self.stop && n->init != &null {
+            self.dispatch_expr(n->init)
+        }
+
+        self._list_mark = outer
+        if self._leaves != leaves0 {
+            self._ends.unplaced_since(mark, true)
+        }
+
+        if !self.stop && n->elem_size != &null {
+            self.dispatch_expr(n->elem_size)
+        }
+
+        if !self.stop && n->count != &null {
+            self.dispatch_expr(n->count)
+        }
 
         if n->is_array() || n->init == &null || n->type_ == &null {
-            return out
+            return n
         }
 
         var *x? = self._tu.strip_parens(n->init)
@@ -3459,28 +3572,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             )
         }
 
-        return out
-    }
-
-    fn traverse_anon_initializer_expr(self,
-                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
-        if n == &null {
-            return n
-        }
-
-        var *out = RecursiveASTVisitor<MoveCheck>::traverse_anon_initializer_expr(
-            self,
-            n,
-        )
-
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            var *fl = n->fields.get(i)
-            if fl->value != &null {
-                self._transfer(fl->value, "into a field")
-            }
-        }
-
-        return out
+        return n
     }
 
     /// # expressions
@@ -3563,6 +3655,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                         var visits = self._ends.visits_of(pl.d)
                         var hands  = self._hand_log_e.size()
+                        var before = self._ends.clock
                         self.dispatch_expr(asn->rhs)
                         // `x = f(x)`: the call's result is built in `x`'s
                         // storage where the assignment constructs it
@@ -3593,6 +3686,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                                 || rx->value_category != Expr::ValueCategory::RValue {
                                 self._ends.spoil(pl.d)
                             }
+                        }
+
+                        // Moved by an operand of a list still being
+                        // walked: this assignment may run ahead of that
+                        // move, on the live object (_list_mark).
+                        if pl.path.size() == 0
+                            && self._ends.moved_between(
+                                pl.d,
+                                self._list_mark,
+                                before,
+                            ) {
+                            self._ends.spoil(pl.d)
                         }
 
                         // A store into a part of a local moved (or maybe
@@ -4728,9 +4833,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             self._no_must += 1
         }
 
-        var leaves0              = self._leaves
-        var hand_e: [*Expr]
-        var hand_p: [*ParamDecl]
+        var leaves0                 = self._leaves
+        var hand_e:    [*Expr]
+        var hand_p:    [*ParamDecl]
+        var outer_list              = self._open_list()
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if a == &null {
@@ -4826,7 +4932,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         }
 
-        self._handoff = saved_handoff
+        self._list_mark = outer_list
+        self._handoff   = saved_handoff
         if no_must {
             self._no_must -= 1
         }

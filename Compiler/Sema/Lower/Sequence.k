@@ -152,6 +152,52 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
+/// The name a place is rooted at: `x` of `x`, `x.f`, `x[i]`, parens aside.
+/// Null when it is rooted at no name.
+priv fn _place_root(e: *Expr?) -> *NamedIdentExpr? {
+    var *x? = e
+    while x != &null {
+        if isa<Expressions::ParenExpr>(x) {
+            x = cast<Expressions::ParenExpr>(x)->inner
+            continue
+        }
+
+        if isa<ChainExpr>(x) {
+            x = cast<ChainExpr>(x)->base
+            continue
+        }
+
+        if isa<Expressions::SubscriptExpr>(x) {
+            x = cast<Expressions::SubscriptExpr>(x)->base
+            continue
+        }
+
+        break
+    }
+
+    return dyn_cast_if_present<NamedIdentExpr>(x)
+}
+
+/// The place `e` moves out of when `e` is a move, `x as T&&`: the cast
+/// CopyMoveLowering makes at a move site, or a lowering's own of a local
+/// it minted. Null for anything else.
+priv fn _moved_place(e: *Expr) -> *Expr? {
+    var *c? = dyn_cast<Expressions::TypeCastExpr>(e)
+    if c == &null || c->resolved_op != &null || c->resolved_ctor != &null {
+        return &null
+    }
+
+    if c->instance_move {
+        return c->operand
+    }
+
+    if c->type_ == &null || !isa_and_present<CXXRValueRefType>(canon_unqual(c->type_)) {
+        return &null
+    }
+
+    return c->operand
+}
+
 /// The locals a function's body can change other than by assigning them by
 /// name: their address is taken (`&x`, `&x.f`, `&x[i]`, an `inout` marker)
 /// or a closure names them. Conservative: one such use anywhere counts for
@@ -178,28 +224,9 @@ pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
 
     /// The local an address-of reaches: `x`, `x.f`, `x[i]`, parens aside.
     priv fn _root(self, e: *Expr) {
-        var *x = e
-        while x != &null {
-            if isa<Expressions::ParenExpr>(x) {
-                x = cast<Expressions::ParenExpr>(x)->inner
-                continue
-            }
-
-            if isa<ChainExpr>(x) {
-                x = unwrap!(cast<ChainExpr>(x)->base)
-                continue
-            }
-
-            if isa<Expressions::SubscriptExpr>(x) {
-                x = cast<Expressions::SubscriptExpr>(x)->base
-                continue
-            }
-
-            break
-        }
-
-        if x != &null && isa<NamedIdentExpr>(x) {
-            self._add(cast<NamedIdentExpr>(x)->resolved_decl)
+        var *r? = _place_root(e)
+        if r != &null {
+            self._add(r->resolved_decl)
         }
     }
 
@@ -228,6 +255,155 @@ pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
 
         self._closures -= 1
         return r
+    }
+}
+
+/// What the moves inside an expression empty, and what it reads besides:
+/// `moved` gets the binding each move is rooted at (`x` of `x as T&&`, of
+/// `x.f as T&&`), `read` every other name the expression uses.
+pub class SeqMoveScan derives RecursiveASTVisitor<SeqMoveScan> {
+    pub var moved: [*Decl]
+    pub var read:  [*Decl]
+    /// The name the move being walked is rooted at: the move, not a read.
+    priv var _at: *NamedIdentExpr? = null
+
+    fn SeqMoveScan(self) { }
+
+    fn traverse_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> *Expressions::TypeCastExpr {
+        var *p? = _moved_place(n)
+        var *r? = if (p != &null) => (_place_root(p)) else => &null
+        if r != &null {
+            var *d? = r->resolved_decl
+            if d != &null {
+                self.moved.push(d)
+                self._at = r
+            }
+        }
+
+        return RecursiveASTVisitor<SeqMoveScan>::traverse_type_cast_expr(
+            self,
+            n,
+        )
+    }
+
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        if n == self._at {
+            self._at = &null
+            return true
+        }
+
+        var *d? = n->resolved_decl
+        if d != &null {
+            self.read.push(d)
+        }
+
+        return true
+    }
+}
+
+/// The operands of one node whose order C++ does not take from the source
+/// (an initializer's fields, which run in declaration order), each scanned
+/// by SeqMoveScan under the position it is written at. A move has no
+/// other effect, so an operand that only moves stays where it is unless
+/// another operand names the binding it empties:
+///
+///   - an operand that reads the binding (`reader`) is bound ahead of the
+///     node, so it reads the value and not what the move left. MoveCheck
+///     refuses a read of what was moved written after the move: it is
+///     written before it, or reads another part.
+///   - an operand written after the move that names the binding
+///     (`named_later`) may assign it again, which MoveCheck accepts. The
+///     move is then bound too, by value, at the position it is written,
+///     so the assignment meets the binding moved-from.
+///   - an operand written after the move that only reads state
+///     (`state_read`) may read what the move's constructor wrote there.
+///     The move is bound the same way (`read_later`), so it has run by
+///     then. An operand with an effect does not count: it is bound
+///     ahead of a move written before it, which stays where it is.
+pub class SeqMoves {
+    priv var _moved: [*Decl]
+    priv var _m_at:  [usize]
+    priv var _read:  [*Decl]
+    priv var _r_at:  [usize]
+    /// The last position state_read() was told of; usize::MAX for none.
+    priv var _sr: usize = usize::MAX
+
+    fn SeqMoves(self) { }
+
+    /// The operand written at position `i` is `e`.
+    pub fn add(self, i: usize, e: *Expr) {
+        var scan = SeqMoveScan()
+        scan.dyn()->dispatch_expr(e)
+        for var k: usize = 0; k < scan.moved.size(); ++k {
+            self._moved.push(scan.moved[k])
+            self._m_at.push(i)
+        }
+
+        for var k: usize = 0; k < scan.read.size(); ++k {
+            self._read.push(scan.read[k])
+            self._r_at.push(i)
+        }
+    }
+
+    /// The operand written at position `i` reads state and has no effect.
+    /// Positions are given in rising order.
+    pub fn state_read(self, i: usize) {
+        self._sr = i
+    }
+
+    /// Some operand moves a binding.
+    pub fn any(self) -> bool {
+        return self._moved.size() != 0
+    }
+
+    /// Operand `i` reads a binding another operand moves.
+    pub fn reader(self, i: usize) -> bool {
+        for var r: usize = 0; r < self._read.size(); ++r {
+            if self._r_at[r] != i {
+                continue
+            }
+
+            for var m: usize = 0; m < self._moved.size(); ++m {
+                if self._moved[m] == self._read[r] && self._m_at[m] != i {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Operand `i` moves a binding an operand written after it names.
+    pub fn named_later(self, i: usize) -> bool {
+        for var m: usize = 0; m < self._moved.size(); ++m {
+            if self._m_at[m] != i {
+                continue
+            }
+
+            for var r: usize = 0; r < self._read.size(); ++r {
+                if self._read[r] == self._moved[m] && self._r_at[r] > i {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Operand `i` moves a binding and an operand written after it reads
+    /// state (state_read).
+    pub fn read_later(self, i: usize) -> bool {
+        if self._sr == usize::MAX || self._sr <= i {
+            return false
+        }
+
+        for var m: usize = 0; m < self._moved.size(); ++m {
+            if self._m_at[m] == i {
+                return true
+            }
+        }
+
+        return false
     }
 }
 
@@ -412,10 +588,59 @@ pub class SeqPlan {
                 }
 
                 return self.pointer_typed(r) || self.reads_state(r)
+            } case ExprKind::ListLiteralExpr {
+                // As stateful as its elements: the list itself is built
+                // where it stands.
+                var *l = cast<Expressions::ListLiteralExpr>(e)
+                for var i: usize = 0; i < l->elements.size(); ++i {
+                    if self.reads_state(l->elements[i]) {
+                        return true
+                    }
+                }
+
+                return false
             } default {
                 return true
             }
         }
+    }
+
+    /// `e` has an effect or reads state: where it runs against another
+    /// effect can be told.
+    pub fn observes(self, e: *Expr) -> bool {
+        return !self.synth.pure_read(e) || self.reads_state(e)
+    }
+
+    /// `e` is the same value wherever it runs: it has no effect, reads no
+    /// state and names no binding, which a move or an assignment by name
+    /// written beside it could change.
+    pub fn fixed(self, e: *Expr) -> bool {
+        if self.observes(e) {
+            return false
+        }
+
+        var scan = SeqMoveScan()
+        scan.dyn()->dispatch_expr(e)
+        return scan.moved.size() == 0 && scan.read.size() == 0
+    }
+
+    /// `e` when it is a list literal that builds a fixed array, else null.
+    /// An array is built in place from its literal and is never copied, so
+    /// no local can hold one: where the literal is to be bound ahead of
+    /// its node its elements are, each as a value of its own, and the
+    /// literal stays where it is (hoist_value).
+    pub fn array_literal(self, e: *Expr) -> *Expressions::ListLiteralExpr? {
+        var *l? = dyn_cast_if_present<Expressions::ListLiteralExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if l == &null
+            || l->type_ == &null
+            || !isa_and_present<FixedArrayType>(canon_unqual(l->type_)) {
+            return &null
+        }
+
+        return l
     }
 
     /// Pure place `e` (bound by address, not read) may name another object
@@ -548,6 +773,24 @@ pub class SeqPlan {
                 true,
                 hint,
             )
+
+            return e
+        }
+
+        // An array literal: its elements, the ones that are not the same
+        // value wherever they run.
+        var al: *Expressions::ListLiteralExpr? = null
+        if !place {
+            al = self.array_literal(e)
+        }
+
+        if al != &null {
+            for var i: usize = 0; i < al->elements.size(); ++i {
+                var **slot = al->elements.get(i)
+                if *slot != &null && !self.fixed(*slot) {
+                    *slot = self.hoist_value(*slot, stmts, true, false, hint)
+                }
+            }
 
             return e
         }
@@ -1609,58 +1852,113 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// EmitIR writes a designated initializer in declaration order, which
     /// C++ evaluates in; Kairo evaluates the fields as written. When the two
     /// differ, every field that has an effect or reads state is bound in
-    /// written order.
+    /// written order (_order_fields).
     fn transform_named_initializer_expr(self, n: *Expressions::NamedInitializerExpr) -> *Expr {
         var *out = ASTWriter<SequenceLowering>::transform_named_initializer_expr(
             self,
             n,
         )
 
-        if n->is_poisoned() || n->is_instantiation_dependent() || n->type_ == &null {
-            return out
-        }
+        return self._order_fields(n, n->fields, out)
+    }
 
-        if !self.plan.synth.out_of_order(n) {
+    /// `{ .b: f(), .a: g() }`: the same initializer with its type taken
+    /// from where it is used, ordered the same way.
+    fn transform_anon_initializer_expr(self, n: *Expressions::AnonInitializerExpr) -> *Expr {
+        var *out = ASTWriter<SequenceLowering>::transform_anon_initializer_expr(
+            self,
+            n,
+        )
+
+        return self._order_fields(n, n->fields, out)
+    }
+
+    /// The initializer `n` with its `fields` bound in the order written,
+    /// where that is not declaration order and has to be kept; `out`, the
+    /// node as it stands, otherwise. Bound: a field with an effect and,
+    /// once one has an effect, a field that reads state. A field that
+    /// moves a local has no effect of that kind and stays where it is,
+    /// but the fields it has an order against are bound (_move_ordered).
+    priv fn _order_fields(self,
+                          n:      *Expr,
+                          fields: FrozenList<Expressions::InitField>,
+                          out:    *Expr) -> *Expr {
+        if !LowerSynth::orders_fields(n, fields) || !self.plan.synth.out_of_order(n, fields) {
             return out
         }
 
         var impure = false
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            var *v? = n->fields.get(i)->value
+        var moves  = SeqMoves()
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
             if v == &null {
                 continue
-            }
-
-            if v->type_ == &null {
-                return out
             }
 
             if !self.plan.synth.pure_read(v) {
                 impure = true
             }
+
+            self._scan_operand(&moves, i, v)
         }
 
-        if !impure {
+        var binds: [u8]
+        var any         = false
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v?  = fields.get(i)->value
+            var bind = false
+            if v != &null {
+                bind = self._move_ordered(&moves, i, v) || impure && self.plan.observes(v)
+            }
+
+            var flag: u8 = 0
+            if bind {
+                flag = 1
+                any  = true
+            }
+
+            binds.push(flag)
+        }
+
+        if !any {
             return out
         }
 
         var stmts = self.list_builder<*Stmt>()
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            var *f = n->fields.get(i)
-            if f->value == &null {
+        for var i: usize = 0; i < fields.size(); ++i {
+            if binds[i] == 0 {
                 continue
             }
 
-            if self.plan.synth.pure_read(f->value) && !self.plan.reads_state(f->value) {
-                continue
-            }
-
+            var *f = fields.get(i)
             f->value = self._hoist(unwrap!(f->value), &stmts, true, false)
         }
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
         return self.plan.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// Operand `e`, written at position `at`, scanned into `moves`.
+    priv fn _scan_operand(self, moves: *SeqMoves, at: usize, e: *Expr) {
+        moves->add(at, e)
+        if self.plan.synth.pure_read(e) && self.plan.reads_state(e) {
+            moves->state_read(at)
+        }
+    }
+
+    /// With no effect among the operands scanned into `moves`, operand
+    /// `e`, written at position `at`, still has an order to keep against
+    /// a move among them: it reads the moved binding; it is the move and
+    /// a later operand names its binding or reads state (SeqMoves); or it
+    /// reads state, which the move's constructor may write and through
+    /// which a pointer may reach the binding. Such an operand is bound in
+    /// written order.
+    priv fn _move_ordered(self, moves: *SeqMoves, at: usize, e: *Expr) -> bool {
+        return moves->reader(at)
+            || moves->named_later(at)
+            || moves->read_later(at)
+            || moves->any() && self.plan.reads_state(e)
     }
 
     /// # the hoisting rule
@@ -1739,6 +2037,24 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(e)
         if mk != &null && mk->is_mode_marker {
             mk->operand = self._hoist(mk->operand, stmts, false, true)
+            return e
+        }
+
+        // An array literal is bound by its elements (SeqPlan::array_literal),
+        // each through here: it may hold temporaries of its own to keep.
+        var al: *Expressions::ListLiteralExpr? = null
+        if !place {
+            al = self.plan.array_literal(e)
+        }
+
+        if al != &null {
+            for var i: usize = 0; i < al->elements.size(); ++i {
+                var **slot = al->elements.get(i)
+                if *slot != &null && !self.plan.fixed(*slot) {
+                    *slot = self._hoist(*slot, stmts, true, false)
+                }
+            }
+
             return e
         }
 
@@ -2075,6 +2391,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     ///   Shape::Rect { h: g(), w: f() }
     /// ->
     ///   ({ i32 __kairo_ord0 = g(); i32 __kairo_ord1 = f(); Shape::Rect { w: __kairo_ord1, h: __kairo_ord0 }; })
+    ///
+    /// With no effect among the fields, a field that has an order to keep
+    /// against a move among them is still bound, as in a designated
+    /// initializer (_move_ordered); the rest stay where they are.
     fn transform_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> *Expr {
         var *out = ASTWriter<SequenceLowering>::transform_variant_init_expr(
             self,
@@ -2098,7 +2418,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
         }
 
-        if in_order || !impure {
+        if in_order {
             return out
         }
 
@@ -2109,19 +2429,38 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             }
         }
 
+        var order = self.plan.synth.written_order(n)
+        var moves = SeqMoves()
+        for var k: usize = 0; k < order.size(); ++k {
+            self._scan_operand(&moves, k, n->fields[order[k]])
+        }
+
+        var any = impure
+        for var k: usize = 0; k < order.size(); ++k {
+            any = any || self._move_ordered(&moves, k, n->fields[order[k]])
+        }
+
+        if !any {
+            return out
+        }
+
         var stmts = self.list_builder<*Stmt>()
         var bound = llvm::SmallVector<*Expr, 8>()
-        // One placeholder per field: the written order rebinds every slot below.
+        // One placeholder per field: the written order rebinds each slot
+        // it binds below, and a field left where it is keeps its own.
         for var i: usize = 0; i < count; ++i {
             bound.push_back(n->fields[i])
         }
 
-        var order = self.plan.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
             var i = order[k]
-            bound[i] = self.plan.moved(
-                self.plan.bind(n->fields[i], &stmts, "ord"),
-            )
+            if impure {
+                bound[i] = self.plan.moved(
+                    self.plan.bind(n->fields[i], &stmts, "ord"),
+                )
+            } else if self._move_ordered(&moves, k, n->fields[i]) {
+                bound[i] = self._hoist(n->fields[i], &stmts, true, false)
+            }
         }
 
         return self.plan.synth.variant_over(
@@ -2331,20 +2670,34 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
             return true
         }
 
-        if !self.synth.out_of_order(n) {
+        self._check_fields(n, n->fields)
+        return true
+    }
+
+    /// One SequenceLowering orders (LowerSynth::orders_fields); the rest
+    /// run in declaration order.
+    fn visit_anon_initializer_expr(self, n: *Expressions::AnonInitializerExpr) -> bool {
+        if self._skip(n) || !LowerSynth::orders_fields(n, n->fields) {
             return true
         }
 
+        self._check_fields(n, n->fields)
+        return true
+    }
+
+    priv fn _check_fields(self, n: *Expr, fields: FrozenList<Expressions::InitField>) {
+        if !self.synth.out_of_order(n, fields) {
+            return
+        }
+
         var c: u32 = 0
-        for var i: usize = 0; i < n->fields.size(); ++i {
-            c += self._fx(n->fields.get(i)->value)
+        for var i: usize = 0; i < fields.size(); ++i {
+            c += self._fx(fields.get(i)->value)
         }
 
         if c >= (2 as u32) {
             self._fail(n, "an initializer written out of declaration order", c)
         }
-
-        return true
     }
 
     fn visit_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> bool {

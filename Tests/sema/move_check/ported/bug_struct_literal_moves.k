@@ -26,9 +26,6 @@ fn field_reads_the_value_an_earlier_field_moved() -> i32 {
     return t.n
 }
 
-// XFAIL: *
-
-// XFAIL: *
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_struct_literal_moves.k:19:{{[0-9]+}}: error [SC052E]:

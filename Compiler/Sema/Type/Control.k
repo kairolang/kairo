@@ -1468,6 +1468,9 @@ pub class <T: type> ControlTyping {
                 fd = dyn_cast_if_present<FieldDecl>(cell.first())
             }
 
+            // Bound below, once the field is known to be given here first:
+            // an earlier check's answer does not stand in for this one's.
+            f->field_decl = &null
             if fd == &null {
                 self.dyn()->type_of(f->value, &null)
                 self.dyn()->sc->diag->report(
@@ -1479,6 +1482,32 @@ pub class <T: type> ControlTyping {
                 continue
             }
 
+            // A field given twice: C++ keeps the last initializer and never
+            // runs the others, so a value moved into one would be lost.
+            var as_decl: *Decl? = fd
+            var dup             = usize::MAX
+            for var j: usize = 0; j < i; ++j {
+                if fields.get(j)->field_decl == as_decl {
+                    dup = j
+                    break
+                }
+            }
+
+            if dup != usize::MAX {
+                self.dyn()->type_of(f->value, &null)
+                self._given_twice(
+                    spelled,
+                    self.dyn()->tu.decl_name(d),
+                    f->range,
+                    fields.get(dup)->range,
+                    false,
+                )
+
+                ok = false
+                continue
+            }
+
+            f->field_decl = fd
             var *ft? = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
             if ft != &null {
                 ft = self.dyn()->ded_scratch()->member_through(rec, ft)
@@ -1520,6 +1549,37 @@ pub class <T: type> ControlTyping {
         }
 
         return rec
+    }
+
+    /// The initializer gives the field `spelled` of `nm` (a record, or a
+    /// variant `E::V`) again at `at`; `first` is where it gave it before.
+    /// A variant's is part of its payload rule (SC131E); a record's has no
+    /// code of its own.
+    priv fn _given_twice(self,
+                         const spelled: string,
+                         const nm:      string,
+                         at:            SourceRange,
+                         first:         SourceRange,
+                         variant:       bool) {
+        var id   = DiagID::SC001E
+        var note = DiagID::SC001N
+        if variant {
+            id   = DiagID::SC131E
+            note = DiagID::SC131N
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            id,
+            at.start,
+            f"field '{spelled}' of '{nm}' is given twice",
+        )
+
+        b.first(at)
+        b.note(DiagCode(note), first.start, "first given here")->child_first(
+            first,
+        )
+
+        b.emit()
     }
 
     /// `T::Node { }`: a generic body builds an associated type only through
@@ -1875,15 +1935,7 @@ pub class <T: type> ControlTyping {
             var uk = (k as usize)
             if given[uk] != &null {
                 self.dyn()->type_of(f->value, &null)
-                self.dyn()->sc->diag->report(
-                    DiagID::SC131E,
-                    f->range.start,
-                    f"field '{spelled}' of '{nm}' is given twice",
-                ).first(f->range)->note(
-                    DiagCode(DiagID::SC131N),
-                    given[uk]->range.start,
-                    "first given here",
-                )->emit()
+                self._given_twice(spelled, nm, f->range, given[uk]->range, true)
                 ok = false
                 continue
             }
