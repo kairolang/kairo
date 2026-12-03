@@ -129,6 +129,7 @@ import Lexer::Immediate::{
     Immediate,
     ImmediateTable,
 }
+import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Parser::DeclParse::DeclParse
@@ -184,6 +185,7 @@ pub struct PendingComment {
 ///            on purpose (_depth_aborted) and is not rewound either.
 pub struct ParserCheckpoint {
     pub var cursor:          usize = 0
+    pub var pack_slips:      usize = 0
     pub var nl_depth:        u32   = 0
     pub var comments:        usize = 0
     pub var angle_debt:      u8    = 0
@@ -191,6 +193,21 @@ pub struct ParserCheckpoint {
     pub var expr_depth:      u32   = 0
     pub var ffi_decl_depth:  u32   = 0
     pub var no_comment_skip: bool  = false
+}
+
+/// A pack written with its `...` on the wrong side of the name, or with `..`
+/// for `...`. Held while a TentativeGuard drops diagnostics, so a
+/// speculation that commits still reports it; a rollback forgets it.
+pub struct PackSlip {
+    /// The `...` or `..` as written.
+    pub var bad: Token = Token()
+    /// Where the `...` belongs; `bad`'s own start when only its spelling is
+    /// wrong.
+    pub var want_at: SourceLocation = SourceLocation()
+    /// The pack's name or the expanded type, quoted in the message.
+    pub var subject: SourceRange = SourceRange::invalid()
+    /// A pack is declared here (`...T`), not expanded (`T...`).
+    pub var declared: bool = false
 }
 
 /// the primary recursive-descent parser for the Kairo language.
@@ -271,6 +288,7 @@ pub class ASTParse
     pub var  nl_depth:           u32              = 0 ///< if non-zero, the parser ignores newlines.
     priv var _no_comment_skip:   bool             = false
     priv var _pending_trailing:  [PendingComment]
+    priv var _pack_slips:        [PackSlip] ///< report_pack_slip's, held under a TentativeGuard.
     priv var _last_exp_diag_loc: u32              = 0 ///< raw loc of the last expansion-site diagnostic;
     ///  collapses repeated backtraces for one invocation.
 
@@ -350,6 +368,10 @@ pub class ASTParse
 
         fn op finally (self) {
             self._parser->diag->pop_suppress()
+            if self._committed && !self._parser->diag->is_suppressed() {
+                self._parser->flush_pack_slips()
+            }
+
             if !self._committed {
                 self._parser->rewind(self._cp)
                 self._parser->nl_depth = self._cp.nl_depth
@@ -2651,6 +2673,89 @@ pub class ASTParse
     /// macro's body carries an `invoke_range` pointing into the outer
     /// macro's body rather than the user's file; the chain notes cover
     /// the remaining hops.
+    /// A pack spelled the other way round (`T...` where it is declared,
+    /// `...T` where it is expanded) or with `..` for `...`. The caller has
+    /// already read it as the fix-it spells it, so this reports and nothing
+    /// downstream sees the slip. `want_at` is where the `...` goes:
+    /// `bad`'s own start when only `..` has to become `...`.
+    pub fn report_pack_slip(self,
+                            bad:      Token,
+                            want_at:  SourceLocation,
+                            subject:  SourceRange,
+                            declared: bool) {
+        // an index pass reports nothing, and the full parse that follows
+        // runs in a parser of its own
+        if self.mode == Self::ParseMode::Index {
+            return
+        }
+
+        var s = PackSlip{}
+        s.bad      = bad
+        s.want_at  = want_at
+        s.subject  = subject
+        s.declared = declared
+        // under a TentativeGuard the report would be dropped even if the
+        // speculation commits; held until the guard knows
+        if self.diag->is_suppressed() {
+            self._pack_slips.push(s)
+            return
+        }
+
+        self._emit_pack_slip(s)
+    }
+
+    /// Reports the slips a committed TentativeGuard held.
+    pub fn flush_pack_slips(self) {
+        for var i: usize = 0; i < self._pack_slips.size(); ++i {
+            self._emit_pack_slip(self._pack_slips[i])
+        }
+
+        self._pack_slips.clear()
+    }
+
+    priv fn _emit_pack_slip(self, s: PackSlip) {
+        var name    = self.ctx->get_spelling(s.subject)
+        var range   = s.bad.kind == TokenKind::OpRange
+        var in_situ = s.want_at == s.bad.range.start
+        var wanted  = f"{name}..."
+        if s.declared {
+            wanted = f"...{name}"
+        }
+
+        var id  = DiagID::S107E
+        var msg = f"a pack is expanded with '...' after it: '{wanted}'"
+        if range {
+            id  = DiagID::S108E
+            msg = f"'..' is a range; a pack is expanded with '...': '{wanted}'"
+            if s.declared {
+                msg = f"'..' is a range; a pack is declared with '...' before its name: '{wanted}'"
+            }
+        } else if s.declared {
+            id  = DiagID::S106E
+            msg = f"a pack is declared with '...' before its name: '{wanted}'"
+        }
+
+        var drop = "remove the '...'"
+        if range {
+            drop = "remove the '..'"
+        }
+
+        var b = self.diag->report(id, s.bad.range.start, msg)
+        b.first(s.bad.range)
+        if in_situ {
+            b.fix(s.bad.range, "...", "write '...'")
+        } else if s.declared {
+            // fix-its in source order: the name comes before the stray marker
+            b.insert(s.want_at, "...", "write '...' before the name")
+            b.remove(s.bad.range, drop)
+        } else {
+            b.remove(s.bad.range, drop)
+            b.insert(s.want_at, "...", "write '...' after it")
+        }
+
+        b.emit()
+    }
+
     pub inline fn report_tok(self, id: DiagID, tok: *Token, const msg: string) {
         if self._is_end_token(tok) {
             self.diag->report(id, msg.copy()).emit()
@@ -4056,6 +4161,7 @@ pub class ASTParse
     inline fn checkpoint(self) -> ParserCheckpoint {
         var cp = ParserCheckpoint{}
         cp.cursor     = self.c_idx
+        cp.pack_slips = self._pack_slips.size()
         cp.nl_depth   = self.nl_depth
         cp.comments   = self._pending_trailing.size()
         cp.angle_debt = self._angle_debt
@@ -4081,6 +4187,10 @@ pub class ASTParse
 
         self._restore_cursor(cp.cursor)
         self._angle_debt = cp.angle_debt
+        // slips held past the checkpoint were read by the parse being undone
+        while self._pack_slips.size() > cp.pack_slips {
+            self._pack_slips.pop()
+        }
     }
 
     /// the debug half of rewind(): a speculation that returns with a

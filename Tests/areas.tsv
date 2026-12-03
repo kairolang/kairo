@@ -2562,6 +2562,12 @@ parser/grammar/op_subscript_set.k	ops.subscript	parse.decl,ops.overloading,parse
 parser/grammar/panic_set.k	panic.sets	parse.types,parse.decl
 parser/grammar/panic_set_disambiguation.k	panic.sets	parse.types,parse.expr,parse.decl
 parser/grammar/panic_set_errors.k	panic.sets	parse.types
+parser/grammar/pack_spelling_correct.k	parse.decl	packs,parse.types
+parser/grammar/pack_spelling_declared.k	parse.decl	packs,parse.types
+parser/grammar/pack_spelling_expanded.k	parse.decl	packs,parse.types
+parser/grammar/pack_spelling_multi.k	parse.decl	packs,parse.types
+parser/grammar/pack_spelling_open_range.k	parse.decl	packs,parse.types
+parser/grammar/pack_spelling_range.k	parse.decl	packs,parse.types
 parser/grammar/partial_specialization.k	generics.specialization	parse.decl
 parser/grammar/pointer_shorthand.k	ptr.kinds	parse.stmt,null.operators
 parser/grammar/postfix_question.k	null.operators	parse.expr

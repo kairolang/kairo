@@ -2441,3 +2441,83 @@ group = "syntax"
     use a string literal for several characters. when the literal is plain, a fix-it offers
     the string form.
     """
+
+[S106]
+brief = "pack declared with '...' after its name"
+group = "declarations"
+
+    [S106.E]
+    explain = """
+    # a pack is declared with '...' before its name
+
+    a pack is declared with a prefix `...` and expanded with a postfix `...`. where a pack is
+    declared (a generic parameter list, a pack parameter) the `...` goes before the name.
+
+    ```kairo
+    fn <T...> f() {}              // error
+    fn <...T> f() {}              // ok
+
+    fn <...T> g(xs: T...) {}      // error: an ordinary parameter cannot be a pack
+    fn <...T> g(xs: ...T) {}      // error
+    fn <...T> g(...xs: T) {}      // ok
+    ```
+
+    the declaration is read as the fixed spelling, so the rest of the file is checked as if it
+    were written that way.
+
+    ## how to fix
+
+    move the `...` in front of the name; the fix-it does this.
+    """
+
+[S107]
+brief = "pack expanded with '...' before it"
+group = "syntax"
+
+    [S107.E]
+    explain = """
+    # a pack is expanded with '...' after it
+
+    a pack is declared with a prefix `...` and expanded with a postfix `...`. where a pack is
+    expanded (a generic argument list, a function type's parameters) the `...` goes after it.
+
+    ```kairo
+    struct <...T> Box {}
+    fn <...T> f(...xs: T) -> Box<...T> {}     // error
+    fn <...T> f(...xs: T) -> Box<T...> {}     // ok
+    ```
+
+    the type is read as the fixed spelling, so the rest of the file is checked as if it were
+    written that way.
+
+    ## how to fix
+
+    move the `...` after the type; the fix-it does this.
+    """
+
+[S108]
+brief = "'..' written where a pack needs '...'"
+group = "syntax"
+
+    [S108.E]
+    explain = """
+    # '..' is a range; a pack uses '...'
+
+    `..` is the range operator. a pack is declared and expanded with three dots: `...T` where it
+    is declared, `T...` where it is expanded. in a generic parameter list, a generic argument
+    list and a parameter a range cannot stand, so `..` there is read as the pack's `...`.
+
+    ```kairo
+    fn <..T> f(...xs: T) {}                   // error
+    fn <...T> g(xs..: T) {}                   // error
+    fn <...T> h(...xs: T) -> Box<T..> {}      // error
+    fn <...T> k(...xs: T) -> Box<T...> {}     // ok
+    ```
+
+    in an expression `xs..` stays an open range, since it is one there.
+
+    ## how to fix
+
+    write `...`, before the name where the pack is declared and after it where it is expanded;
+    the fix-it does this.
+    """

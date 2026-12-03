@@ -72,6 +72,7 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     ChainType,
     NullableType,
+    PackExpansionType,
 }
 import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
@@ -1441,11 +1442,20 @@ pub class <T: type> DeclParse {
             return gp
         }
 
-        // variadic pack: `...T`
-        var is_pack = false
+        // variadic pack: `...T`. `..T`, `T...` and `T..` are slips, each read
+        // as `...T` after its report so nothing past it cascades.
+        var is_pack  = false
+        var has_slip = false
+        var slip     = Token()
         if self.dyn()->check(TokenKind::OpEllipsis) {
             is_pack = true
             self.dyn()->advance() // consume `...`
+        } else if self.dyn()->check(TokenKind::OpRange)
+            && self.dyn()->check_peek(TokenKind::LitIdentifier) {
+            is_pack  = true
+            has_slip = true
+            slip     = self.dyn()->current()
+            self.dyn()->advance() // consume `..`
         }
 
         if !self.dyn()->check_is_ident() {
@@ -1459,6 +1469,23 @@ pub class <T: type> DeclParse {
 
         var name = self.dyn()->current()
         self.dyn()->advance()
+
+        if !is_pack
+            && (self.dyn()->check(TokenKind::OpEllipsis) || self.dyn()->check(TokenKind::OpRange)) {
+            is_pack  = true
+            has_slip = true
+            slip     = self.dyn()->current()
+            self.dyn()->advance() // consume the trailing `...` / `..`
+        }
+
+        if has_slip {
+            var want = name.range.start
+            if slip.range.start.raw() < want.raw() {
+                want = slip.range.start // `..T`: only the spelling is wrong
+            }
+
+            self.dyn()->report_pack_slip(slip, want, name.range, true)
+        }
 
         var gp = Declarations::GenericParamDecl::create(
             self.dyn()->ctx,
@@ -2519,6 +2546,23 @@ pub class <T: type> DeclParse {
     ///
     /// ### Returns
     /// true if a trailing variadic pack `...name: T` was seen.
+    /// `xs...: T` / `xs..: T`: a parameter name followed by a pack marker
+    /// and the `:`. Lookahead only; the cursor does not move.
+    priv fn _name_then_pack_marker(self) -> bool {
+        if !self.dyn()->check(TokenKind::LitIdentifier)
+            || !(self.dyn()->check_peek(TokenKind::OpEllipsis)
+                || self.dyn()->check_peek(TokenKind::OpRange)) {
+            return false
+        }
+
+        var cp = self.dyn()->tentative_begin()
+        self.dyn()->advance() // the name
+        self.dyn()->advance() // the marker
+        var ok = self.dyn()->check(TokenKind::OpColon)
+        self.dyn()->tentative_rollback(cp)
+        return ok
+    }
+
     priv fn _parse_param_list(self,
                               @inout out: llvm::SmallVector<*Declarations::ParamDecl, 4>) -> bool {
         var lparen_tok = self.dyn()->current() // kept whole: expansion-aware diags below need the token, not just the range
@@ -2642,7 +2686,18 @@ pub class <T: type> DeclParse {
             /// `...const s: T`: diagnosed below, but the `const` is consumed
             /// and kept, so it still reaches the ParamDecl.
             var p_const_pre = false
-            if self.dyn()->check(TokenKind::OpEllipsis) {
+            // a pack marker spelled wrong (`..xs: T`, `xs...: T`, `xs: ...T`,
+            // `xs: T...` and their `..` forms): reported once the name is
+            // known, and the parameter read as `...xs: T`
+            var p_has_slip = false
+            var p_slip     = Token()
+            if self.dyn()->check(TokenKind::OpRange)
+                && self.dyn()->check_peek(TokenKind::LitIdentifier) {
+                p_pack     = true
+                p_has_slip = true
+                p_slip     = self.dyn()->current()
+                self.dyn()->advance() // consume `..`
+            } else if self.dyn()->check(TokenKind::OpEllipsis) {
                 p_pack = true
                 self.dyn()->advance() // consume `...`
                 // `...const s: T`: the marker is where the qualifier belongs.
@@ -2693,9 +2748,15 @@ pub class <T: type> DeclParse {
                     self.dyn()->advance()
                 }
 
-                if self.dyn()->check(TokenKind::LitIdentifier)
-                    && self.dyn()->check_peek(TokenKind::OpColon)
-                    && !self.dyn()->check_peek(TokenKind::OpColonColon) {
+                // `const ...T` with no name is a pack too, and its `const` the
+                // binding's; rolled back, the `...` would reach parse_type
+                // and read as a misspelled expansion. `const xs...: T` keeps
+                // its `const` for the slip below.
+                if c_pack
+                    || self.dyn()->check(TokenKind::LitIdentifier)
+                        && self.dyn()->check_peek(TokenKind::OpColon)
+                        && !self.dyn()->check_peek(TokenKind::OpColonColon)
+                    || self._name_then_pack_marker() {
                     self.dyn()->tentative_commit(probe)
                     p_const = true
                     if c_pack {
@@ -2715,14 +2776,36 @@ pub class <T: type> DeclParse {
                 && self.dyn()->check_peek(TokenKind::OpColon)
                 && !self.dyn()->check_peek(TokenKind::OpColonColon)
 
+            var name_slip = !is_named && !p_pack && self._name_then_pack_marker()
+
             var pname = Token()
-            if is_named {
+            if is_named || name_slip {
+                is_named  = true
                 saw_named = true
                 pname     = self.dyn()->current()
-                self.dyn()->advance()                 // consume name
+                self.dyn()->advance() // consume name
+                if name_slip { // `xs...: T` / `xs..: T`
+                    p_pack     = true
+                    p_has_slip = true
+                    p_slip     = self.dyn()->current()
+                    self.dyn()->advance()
+                }
+
                 self.dyn()->advance(T::SkipNL::After) // consume `:`
             } else {
                 saw_unnamed = true
+            }
+
+            // `xs: ...T` / `xs: ..T`
+            if is_named
+                && !p_pack
+                && (self.dyn()->check(TokenKind::OpEllipsis)
+                    || self.dyn()->check(TokenKind::OpRange)
+                        && self.dyn()->check_peek(TokenKind::LitIdentifier)) {
+                p_pack     = true
+                p_has_slip = true
+                p_slip     = self.dyn()->current()
+                self.dyn()->advance()
             }
 
             // Prevent parse_type from consuming delimiters on error
@@ -2750,6 +2833,38 @@ pub class <T: type> DeclParse {
                 }
 
                 break
+            }
+
+            // `xs: T...` / `xs: T..`: an ordinary parameter cannot be a pack,
+            // so the expansion is the declaration's `...` on the wrong side
+            if is_named && !p_pack {
+                if isa<PackExpansionType>(pty) && self.dyn()->prev().kind == TokenKind::OpEllipsis {
+                    p_pack     = true
+                    p_has_slip = true
+                    p_slip     = self.dyn()->prev()
+                    pty        = cast<PackExpansionType>(pty)->pattern
+                } else if self.dyn()->check(TokenKind::OpRange)
+                    && (self.dyn()->check_peek(TokenKind::OpComma)
+                        || self.dyn()->check_peek(TokenKind::OpRParen)
+                        || self.dyn()->check_peek(TokenKind::OpEqual)) {
+                    p_pack     = true
+                    p_has_slip = true
+                    p_slip     = self.dyn()->current()
+                    self.dyn()->advance() // consume `..`
+                }
+            }
+
+            if p_has_slip {
+                var want    = p_slip.range.start  // `..xs: T`: only the spelling is wrong
+                var subject = unwrap!(pty)->range
+                if is_named {
+                    subject = pname.range
+                    if p_slip.range.start.raw() > pname.range.start.raw() {
+                        want = pname.range.start
+                    }
+                }
+
+                self.dyn()->report_pack_slip(p_slip, want, subject, true)
             }
 
             var pd = Declarations::ParamDecl::create(

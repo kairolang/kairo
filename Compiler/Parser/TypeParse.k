@@ -60,6 +60,7 @@ import Parser::ExprParse::{
 import Parser::LexicalScope::PendingQuals
 import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Support::FlagSet::FlagSet
+import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
     is_builtin,
@@ -1910,10 +1911,11 @@ pub class <T: type> TypeParse {
         }
     }
 
-    priv inline fn _parse_variadic_type(self) -> *Types::VariadicPackType {
+    priv inline fn _parse_variadic_type(self) -> *Type? {
         // ...T, const ...T
         // cur token == `...`
-        var start_range = self.dyn()->current_ptr()->range
+        var dots        = self.dyn()->current()
+        var start_range = dots.range
         self.dyn()->advance() // consume '...'
 
         if !self.dyn()->check(
@@ -1953,52 +1955,22 @@ pub class <T: type> TypeParse {
             )
         }
 
-        // variadic pack must be a single unqualified name no generics, no scoping
-        if !chain->is_simple() {
-            self.dyn()->diag->report(
-                DiagID::S055E,
-                chain->range.start,
-                "variadic pack type must be a single type parameter name, "
-                "not a qualified or generic type path",
-            ).first(chain->range)->emit()
-            return Types::VariadicPackType::create_error(
-                self.dyn()->ctx,
-                start_range | chain->range,
-            )
-        }
-
-        if chain->has_generic_args() {
-            self.dyn()->diag->report(
-                DiagID::S055E,
-                chain->range.start,
-                "variadic pack type cannot have generic arguments",
-            ).first(chain->range)->emit()
-            return Types::VariadicPackType::create_error(
-                self.dyn()->ctx,
-                start_range | chain->range,
-            )
-        }
-
-        // wrap the identifier as a GenericParamType
-        // param_index is 0 here sema resolves the actual index during
-        // generic parameter binding when it matches this name against the
-        // enclosing generic parameter list
-        var name_expr: *NamedIdentExpr? = chain->trailing_name()
-        var gpt = Types::GenericParamType::create(
-            self.dyn()->ctx,
+        // no type is written `...T`: a pack is declared that way only by a
+        // generic or value parameter, and both parsers take the `...` (and a
+        // `const` before it) themselves, so here it is an expansion with its
+        // `...` on the wrong side; any pattern (`...Box<T>`) reads `Box<T>...`
+        self.dyn()->report_pack_slip(
+            dots,
+            chain->range.end,
             chain->range,
-            unwrap!(name_expr),
-            0,     // param_index placeholder, sema resolves
-            true   // is_pack
+            false,
         )
 
-        var vpt = Types::VariadicPackType::create(
+        return Types::PackExpansionType::create(
             self.dyn()->ctx,
             start_range | chain->range,
-            gpt,
+            chain,
         )
-
-        return vpt
     }
 
     priv inline fn _parse_pack_expansion_type(self, ty: *Type?) -> *Types::PackExpansionType? {
@@ -2262,6 +2234,17 @@ pub class <T: type> TypeParse {
             // parse_type via the gen_arg fall-through, so this only catches
             // identifier-led value exprs. a clean name parse emits no
             // diagnostics, so the rollback is side-effect free.
+            // `<..T>`: `..` for the expansion's `...`, before it as well.
+            // A range cannot stand in a generic argument list.
+            var has_slip = false
+            var slip     = Token()
+            if self.dyn()->check(TokenKind::OpRange)
+                && self.dyn()->check_peek(TokenKind::LitIdentifier) {
+                has_slip = true
+                slip     = self.dyn()->current()
+                self.dyn()->advance() // consume `..`
+            }
+
             var saved        = self.dyn()->tentative_begin()
             var ty:   *Type? = self.parse_type(false, true, true)
             if ty == &null {
@@ -2288,6 +2271,32 @@ pub class <T: type> TypeParse {
             // "expected ',' or '>'" error -> whole generic list bails -> the
             // tentative guard rolls back -> `Lookup < string` reparses as `<`.
             self.dyn()->advance(T::SkipNL::Only) // skip NLs, do not move past real tokens
+
+            // `<T..>`: `..` for the expansion's `...`. Taken before the
+            // value-continuation check, which would read it as a range.
+            if !has_slip
+                && self.dyn()->check(TokenKind::OpRange)
+                && (self.dyn()->check_peek(TokenKind::OpComma)
+                    || self.dyn()->check_peek(TokenKind::OpGreater)
+                    || self.dyn()->check_peek(TokenKind::OpGreaterGreater)) {
+                has_slip = true
+                slip     = self.dyn()->current()
+                self.dyn()->advance() // consume `..`
+            }
+
+            if has_slip {
+                var want = slip.range.start // `T..`: only the spelling is wrong
+                if slip.range.start.raw() < unwrap!(ty)->range.start.raw() {
+                    want = unwrap!(ty)->range.end
+                }
+
+                self.dyn()->report_pack_slip(slip, want, unwrap!(ty)->range, false)
+                ty = Types::PackExpansionType::create(
+                    self.dyn()->ctx,
+                    slip.range | unwrap!(ty)->range,
+                    unwrap!(ty),
+                )
+            }
 
             // skip the value-continuation check when a nested generic already
             // consumed our closing `>>` (owes_close()): the list is
