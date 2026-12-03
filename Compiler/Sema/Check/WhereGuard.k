@@ -86,7 +86,10 @@
 
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_extension_of
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_is_ctor,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -404,7 +407,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
             gate = "an extension member"
         } else if f->is_operator {
             gate = "an operator"
-        } else if self._is_ctor(f) {
+        } else if decl_is_ctor(f, self.sc->ctx) {
             gate = "a constructor"
         } else if f->is_out_of_line() {
             gate = "an out-of-line definition"
@@ -628,19 +631,6 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         }
 
         return dc->dc_owner
-    }
-
-    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
-        if f->is_operator || !f->is_method() {
-            return false
-        }
-
-        var *owner? = self._owner(f)
-        if owner == &null {
-            return false
-        }
-
-        return self._tu.decl_name(f) == self._tu.decl_name(owner)
     }
 
     priv fn _has_default(self, f: *FunctionDecl) -> bool {

@@ -44,8 +44,8 @@
 import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::{
     decl_has_ffi_linkage,
-    decl_is_ctor,
     decl_is_imported,
+    decl_is_written_ctor,
 }
 import AST::ForeignReservedWords::{
     CxxKeywordSet,
@@ -90,6 +90,9 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     priv var _stmt_depth: u32 = 0
     /// The next block is an arm of a file-scope `eval if`.
     priv var _eval_arm: bool = false
+    /// Walking an out-of-line definition's signature: its parameter names
+    /// repeat the declaration in the class, which is the one reported.
+    priv var _ool_sig: bool = false
     /// Inside a declaration C or C++ spells (an FFI record, a bodiless FFI
     /// function's parameters): its names are not the user's to choose.
     priv var _ffi_depth: u32 = 0
@@ -202,6 +205,12 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             return
         }
 
+        // A macro expansion made the name: the user never spelled it here.
+        // The decl keeps the wrapped token; get_ident_imm unwraps it.
+        if name.kind == TokenKind::TkMacroExpand {
+            return
+        }
+
         // Not an identifier (an anonymous or recovered name, a primitive
         // type's name, which SC331E reports).
         if self.sc->ctx->get_ident_imm(name) == u32::MAX {
@@ -267,6 +276,8 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             self._ffi_depth++
         }
 
+        var sig = self._ool_sig
+        self._ool_sig = n->is_out_of_line()
         self._fn_depth++
         var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_function_decl(
             self,
@@ -274,6 +285,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         )
 
         self._fn_depth--
+        self._ool_sig = sig
         if foreign {
             self._ffi_depth--
         }
@@ -342,7 +354,9 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
     fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
         var arm = self._eval_arm
+        var sig = self._ool_sig
         self._eval_arm = false
+        self._ool_sig  = false
         if !arm {
             self._stmt_depth++
         }
@@ -357,6 +371,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         self._eval_arm = arm
+        self._ool_sig  = sig
         return r
     }
 
@@ -380,6 +395,8 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     }
 
     fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
+        var sig = self._ool_sig
+        self._ool_sig = false
         self._fn_depth++
         var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_closure_expr(
             self,
@@ -387,6 +404,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         )
 
         self._fn_depth--
+        self._ool_sig = sig
         return r
     }
 
@@ -427,7 +445,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         if n->is_method() {
-            return decl_is_ctor(n, self.sc->ctx)
+            return decl_is_written_ctor(n, self.sc->ctx)
         }
 
         if !n->has_body() {
@@ -496,13 +514,20 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         self._check(n->name, "parameter", false)
-        self._style(n->name, NameStyle::Snake, "parameter")
+        if !self._ool_sig {
+            self._style(n->name, NameStyle::Snake, "parameter")
+        }
+
         return true
     }
 
     fn visit_generic_param_decl(self, n: *Declarations::GenericParamDecl) -> bool {
         self._check(n->name, "generic parameter", false)
-        // A value parameter (`const N: usize`) is a compile-time constant.
+        // A value parameter (`eval N: usize`) is a compile-time constant.
+        if self._ool_sig {
+            return true
+        }
+
         if n->is_const_param {
             self._style(
                 n->name,

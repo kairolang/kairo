@@ -97,6 +97,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_is_ctor,
     param_is_type_pack,
 }
 import AST::Kind::TypeKind::TypeKind
@@ -485,7 +486,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var name = self.tu.decl_name(unsafe (f as *Decl))
-        var ctor = self._is_ctor(f)
+        var ctor = decl_is_ctor(f, self.sc->ctx)
         var cell = if (ctor) => (self.sc->lookup.in_context(
                        dc,
                        DeclName::ctor(),
@@ -613,7 +614,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var *f? = self._callee(n)
-        if f != &null && self._is_ctor(f) {
+        if f != &null && decl_is_ctor(f, self.sc->ctx) {
             return true
         }
 
@@ -625,20 +626,6 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return ch->steps.get(ch->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
     }
 
-    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
-        if f->is_operator || !f->is_method() { // an operator has no name token to spell.
-            return false
-        }
-
-        var *dc? = f->semantic_dc
-        if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
-            return false
-        }
-
-        return self.tu.decl_name(unsafe (f as *Decl)) == self.tu.decl_name(
-            dc->dc_owner,
-        )
-    }
 
     /// A call an earlier lowering minted is positional and must be whole.
     priv fn _check_positional(self, n: *CallExpr, f: *FunctionDecl) {

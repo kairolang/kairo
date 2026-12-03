@@ -64,10 +64,16 @@ class Parser {
     fn op finally(self) { }
     fn PeekAt(const self) -> i32
     // CHECK: naming_conventions.k:[[@LINE-1]]:{{[0-9]+}}: warning [SC388W]: function 'PeekAt' is not snake_case; the convention is 'peek_at'
+    fn seek(self, NewPos: i32)
+    // CHECK: naming_conventions.k:[[@LINE-1]]:{{[0-9]+}}: warning [SC388W]: parameter 'NewPos' is not snake_case; the convention is 'new_pos'
 }
 
-// Out of line: reported at the declaration in the class, above.
+// Out of line: reported at the declaration in the class, above, parameters
+// included.
 fn Parser::PeekAt(const self) -> i32 = self.pos
+fn Parser::seek(self, NewPos: i32) {
+    self.pos = NewPos
+}
 
 enum color_kind {
     // CHECK: naming_conventions.k:[[@LINE-1]]:{{[0-9]+}}: warning [SC388W]: enum 'color_kind' is not PascalCase; the convention is 'ColorKind'

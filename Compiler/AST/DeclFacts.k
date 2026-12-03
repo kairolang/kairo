@@ -77,6 +77,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    ChainType,
     FixedArrayType,
     FunctionPointerType,
     GenericParamType,
@@ -1336,12 +1337,57 @@ pub fn decl_is_ctor(f: *Declarations::FunctionDecl?, fallback: *ASTContext? = nu
 pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
                        owner:    *Decl?,
                        fallback: *ASTContext? = null) -> bool {
-    if f == &null || owner == &null || f->is_operator || !f->is_method() {
+    if owner == &null {
         return false
     }
 
-    var ot = decl_name_tok(owner)
-    if ot.kind == TokenKind::TkUnknown {
+    return _ctor_named(f, decl_name_tok(owner), decl_ctx(owner), fallback)
+}
+
+/// `f` is written as a constructor: decl_is_ctor, or a method of an
+/// extension named after the type the extension names (`extend S { fn
+/// S(self) }`, which is SC376E). Read off the written target, so it holds
+/// before the target is resolved.
+pub fn decl_is_written_ctor(f:        *Declarations::FunctionDecl?,
+                            fallback: *ASTContext? = null) -> bool {
+    if decl_is_ctor(f, fallback) {
+        return true
+    }
+
+    if f == &null || f->semantic_dc == &null {
+        return false
+    }
+
+    var *dc = unwrap!(f->semantic_dc)
+    if dc->dc_kind != DeclContextKind::Extension {
+        return false
+    }
+
+    var *ext? = dyn_cast_if_present<Declarations::ExtensionDecl>(dc->dc_owner)
+    if ext == &null {
+        return false
+    }
+
+    var *ct? = dyn_cast_if_present<ChainType>(ext->target)
+    if ct == &null || ct->segments.size() == 0 {
+        return false
+    }
+
+    var *nm? = ct->segments.get(ct->segments.size() - 1)->name
+    if nm == &null {
+        return false
+    }
+
+    return _ctor_named(f, nm->name, decl_ctx(ext), fallback)
+}
+
+/// `f` is a method, not an operator, spelled as `ot` (read in `oc`, or
+/// `fallback` when either side has no file).
+priv fn _ctor_named(f:        *Declarations::FunctionDecl?,
+                    ot:       Token,
+                    oc:       *ASTContext?,
+                    fallback: *ASTContext?) -> bool {
+    if f == &null || f->is_operator || !f->is_method() || ot.kind == TokenKind::TkUnknown {
         return false
     }
 
@@ -1350,16 +1396,16 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
         fc = fallback
     }
 
-    var *oc? = decl_ctx(owner)
-    if oc == &null {
-        oc = fallback
+    var *tc? = oc
+    if tc == &null {
+        tc = fallback
     }
 
-    if fc == &null || oc == &null {
+    if fc == &null || tc == &null {
         return false
     }
 
-    return fc->get_spelling(f->name) == oc->get_spelling(ot)
+    return fc->get_spelling(f->name) == tc->get_spelling(ot)
 }
 
 /// `f` is the explicit C++ hand-off of its argument: an imported `move` /
