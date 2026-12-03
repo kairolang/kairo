@@ -519,7 +519,9 @@ extend EmitIR {
     /// `x = e` that constructs a finalized local again
     /// (AssignOperatorExpr::remake): `e` built in place in the storage, as
     /// `T x = e` would build it, and `live` set when flagged. Maybe dead,
-    /// the object a flagged `live` says is there is destroyed first.
+    /// the object a flagged `live` says is there is destroyed first. A value
+    /// read (`(x = e).f`, an operand) is the rebuilt object, as an ordinary
+    /// assignment's is; void only as a statement.
     prot fn _remake(self, n: *AssignOperatorExpr) {
         var *ni? = dyn_cast<NamedIdentExpr>(n->lhs)
         var r = if (ni != &null) => (self._ul_use(ni->resolved_decl)) else => usize::MAX
@@ -549,7 +551,13 @@ extend EmitIR {
             t += ", " + st + ".live = true"
         }
 
-        self._cg->out()->spell(n->range, t + ", void())")
+        if self._stmt_node == n {
+            t += ", void())"
+        } else {
+            t += ", " + obj + ")"
+        }
+
+        self._cg->out()->spell(n->range, t)
     }
 
     prot fn _decl(self, n: *DeclStmt) {

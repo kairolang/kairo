@@ -311,6 +311,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// mints stay unique.
     priv var _ol:       OperatorLowering
     priv var _ol_ready: bool             = false
+    /// The trailing statement of the innermost statement expression whose
+    /// value is read: a panicking call there is held as that value (_held),
+    /// never tested and dropped (transform_expression_stmt), or the block
+    /// yields void where its type promises one.
+    priv var _se_value: *ExpressionStmt? = null
 
     // Never transferred: the pass is built where it runs.
     @copy fn PanicLowering(self, const other: Self) = delete
@@ -1331,11 +1336,31 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return false
     }
 
+    fn transform_stmt_expr(self, n: *Expressions::StmtExpr) -> *Expr {
+        var *saved? = self._se_value
+        self._se_value = &null
+        var *b? = n->body
+        if b != &null && b->body.size() != 0 && n->type_ != &null {
+            var *t? = canon_unqual(n->type_)
+            if !self.tu.is_void(t) && !self.tu.is_never(t) {
+                self._se_value = dyn_cast<ExpressionStmt>(
+                    b->body[b->body.size() - 1],
+                )
+            }
+        }
+
+        var *out = ASTWriter<PanicLowering>::transform_stmt_expr(self, n)
+        self._se_value = saved
+        return out
+    }
+
     /// A statement that IS a panicking call: the held result is tested and
-    /// dropped, with no statement expression around it.
+    /// dropped, with no statement expression around it. A statement
+    /// expression's value (_se_value) is not dropped: its call is held as
+    /// any operand's is.
     fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
         var pc = self._as_call(n->expr)
-        if pc.call == &null {
+        if pc.call == &null || n == self._se_value {
             return ASTWriter<PanicLowering>::transform_expression_stmt(self, n)
         }
 

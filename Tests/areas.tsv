@@ -1599,6 +1599,7 @@ codegen/lifecycle/ported/panic_exits.k	panic.lowering	life.destruction,panic.try
 codegen/lifecycle/ported/partial_moves_run.k	move.check	life.destruction,tuples
 codegen/lifecycle/ported/raw_destructor_counts.k	life.destruction	life.special-members,expr.calls
 codegen/lifecycle/ported/temporaries.k	lower.sequencing	life.destruction,expr.calls
+codegen/lifecycle/remade_local_assign_value.k	life.destruction	move.check,life.init,lower.sequencing
 codegen/lifecycle/sequenced_no_copy.k	move.copy	generics.instantiation,lower.sequencing
 codegen/lifecycle/untyped_local_last_use.k	move.check	generics.unbounded,life.destruction,params.modes
 codegen/lifecycle/untyped_local_last_use_bounded.k	move.check	generics.instantiation,life.destruction,params.modes
@@ -1908,6 +1909,7 @@ codegen/panic/plain_enum_not_moved.k	enum.plain	panic.lowering
 codegen/panic/register_cliff.k	panic.lowering	null.layout,cg.options
 codegen/panic/register_cliff_builtin.k	null.layout	panic.lowering,lib.num
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
+codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
 codegen/panic/values.k	panic.lowering	life.destruction,flow.control
 codegen/panic/where.k	where	panic.sets,panic.lowering
 codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
