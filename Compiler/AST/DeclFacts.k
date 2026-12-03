@@ -2103,17 +2103,42 @@ pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
 /// generic parameters (a dependent call has no CallExpr::dep_args to spell
 /// then: a pack is never bound whole, and a `: type` body's own recursive
 /// call passes values only an instance types, `pow(inv, -(exp + 1))`).
-/// Every other call of a generic function names its arguments: the
-/// instance's, the written ones, or dep_args in a generic body (EmitIR's
-/// callee spelling).
+/// A method the C++ coroutine protocol calls (fn_is_coroutine_protocol)
+/// too: clang makes that call itself (`await_suspend(handle)`), so nothing
+/// names its arguments. Every other call of a generic function names its
+/// arguments: the instance's, the written ones, or dep_args in a generic
+/// body (EmitIR's callee spelling).
 pub fn fn_deduces_own_params(f: *Declarations::FunctionDecl?) -> bool {
-    if f == &null || decl_is_ctor(f) {
+    if f == &null || decl_is_ctor(f) || fn_is_coroutine_protocol(f) {
         return true
     }
 
     var *ext? = decl_extension_of(unsafe (f as *Decl))
     return _generic_params_deduce(decl_generic_params(unsafe (f as *Decl)))
         || _generic_params_deduce(decl_generic_params(unsafe (ext as *Decl?)))
+}
+
+/// `f` is a method named as a member the C++ coroutine protocol calls on
+/// an awaiter or a promise ([dcl.fct.def.coroutine], [expr.await]): clang
+/// writes that call, never Kairo, so its template arguments are deduced.
+pub fn fn_is_coroutine_protocol(f: *Declarations::FunctionDecl?) -> bool {
+    if f == &null || !f->is_method() || f->is_operator {
+        return false
+    }
+
+    var n = decl_name(unsafe (f as *Decl))
+    return n == "await_ready"
+        || n == "await_suspend"
+        || n == "await_resume"
+        || n == "await_transform"
+        || n == "yield_value"
+        || n == "return_value"
+        || n == "return_void"
+        || n == "initial_suspend"
+        || n == "final_suspend"
+        || n == "get_return_object"
+        || n == "get_return_object_on_allocation_failure"
+        || n == "unhandled_exception"
 }
 
 /// One of `gps` is a pack or `: type` (fn_deduces_own_params).

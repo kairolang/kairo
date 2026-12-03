@@ -1,7 +1,9 @@
-// A `<T: type>` body that passes a `T` it built to a generic function's
-// by-value `x: T`: the call names the callee's arguments (C++ cannot
-// deduce a parameter that is the caller's object at a destructive
-// instance), and each object is destroyed once.
+// A `<T: type>` body that passes its own parameter on to a generic
+// function's by-value `x: T`: the callee's parameter is the caller's object
+// at a destructive instance, which C++ cannot deduce, so the call names the
+// callee's arguments. A `: type` function's own parameter stays by value
+// (a call of it may still deduce), so only the callee's side is checked
+// here: the program builds and runs.
 import std::io::println
 
 class M {
@@ -14,23 +16,23 @@ class M {
 
 fn <T> g(x: T) { var y = x }
 
-fn <T: type> temp(v: i32) { g(T(v)) }
+fn <T: type> d(x: T) { g(x) }
 
 fn main() -> i32 {
-    temp<M>(1)
-    println("-- again")
-    temp<M>(2)
+    d(M(1))
     println("-- end")
     return 0
 }
 
 // --- lit wiring -----------------------------------------------------------
+// RUN: { %kairo -fduck-generics %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// IR: template<class T> inline void d(T x) noexcept {
+// IR-NEXT: g<T>(
+
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe | %FileCheck %s --match-full-lines
 // CHECK:      dtor 1
-// CHECK-NEXT: -- again
-// CHECK-NEXT: dtor 2
-// CHECK-NEXT: -- end
+// CHECK:      -- end

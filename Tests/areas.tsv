@@ -1546,6 +1546,7 @@ codegen/lifecycle/generic_dtor_cxx_container_move.k	life.special-members	generic
 codegen/lifecycle/generic_dtor_cxx_container_move_reject.k	move.check	cxx.std-containers,generics.instantiation,move.copy,life.special-members
 codegen/lifecycle/generic_value_param_handover.k	params.passing	generics.instantiation,life.destruction,move.check
 codegen/lifecycle/generic_value_param_handover_duck.k	params.passing	generics.unbounded,generics.instantiation,life.destruction
+codegen/lifecycle/generic_value_param_protocol.k	params.passing	generators,generics.instantiation,life.destruction
 codegen/lifecycle/move_param_generic_caller.k	move.check	params.modes,generics.instantiation,life.special-members,lib.std
 codegen/lifecycle/op_finally.k	life.destruction	life.finally-call,finally,life.special-members,flow.control
 codegen/lifecycle/op_finally_early.k	life.finally-call	finally,life.destruction,life.init,stmt.bindings
