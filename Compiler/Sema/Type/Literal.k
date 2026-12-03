@@ -118,8 +118,10 @@ import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
     ImplicitRank,
+    LiteralRound,
     literal_fits_float,
     literal_fits_int,
+    round_literal_at,
     untyped_float_kind,
 }
 import Sema::Type::OverloadResolution::{
@@ -842,9 +844,10 @@ pub class <T: type> LiteralTyping {
             return target
         }
 
-        return self.dyn()->tu.builtin(
-            untyped_float_kind(self.dyn()->sc->ctx, self._float_number_text(n)),
-        )
+        var text = self._float_number_text(n)
+        var uk   = untyped_float_kind(self.dyn()->sc->ctx, text)
+        self._warn_rounded(n, text, n->get_source_text(), uk)
+        return self.dyn()->tu.builtin(uk)
     }
 
     /// `n`'s number text (FloatData::number_text), or "" when it has no
@@ -860,22 +863,57 @@ pub class <T: type> LiteralTyping {
 
     /// A literal must fit the float it takes (primitives.mdx, Floating-Point):
     /// SC075E at `n` (written `src`) when `text` rounds to an infinity at `k`.
+    /// One that fits is still reported when it does not keep its value
+    /// (_warn_rounded).
     priv fn _float_fits(self,
                         n:          *Expr,
                         const text: string,
                         const src:  string,
                         k:          BuiltinKind) -> bool {
-        if literal_fits_float(text, k, false) {
-            return true
+        if !literal_fits_float(text, k, false) {
+            self.dyn()->fail(
+                n,
+                DiagID::SC075E,
+                f"literal '{src}' does not fit in '{builtin_info(k)->spelling}': it rounds to infinity",
+            )
+
+            return false
         }
 
-        self.dyn()->fail(
-            n,
-            DiagID::SC075E,
-            f"literal '{src}' does not fit in '{builtin_info(k)->spelling}': it rounds to infinity",
+        self._warn_rounded(n, text, src, k)
+        return true
+    }
+
+    /// A literal is rounded once, to its type, and the backend gets that
+    /// rounded value. A nonzero literal too small for its type becomes 0.0,
+    /// which is warned about, with a fix-it writing that 0.0 in the literal's
+    /// own suffix so the type stays. Any other rounding is silent: a decimal
+    /// fraction no binary float holds (0.1), an integer the type does not
+    /// hold exactly (65519 is 65504 at f16). An integer literal never
+    /// rounds to 0.
+    priv fn _warn_rounded(self, n: *Expr, const text: string, const src: string, k: BuiltinKind) {
+        if round_literal_at(text, k) != LiteralRound::Zero {
+            return
+        }
+
+        var zero = "0.0"
+        if isa_and_present<FloatingLiteralExpr>(n) {
+            var fl = cast_present<FloatingLiteralExpr>(n)
+            if fl->has_suffix() {
+                zero += fl->get_suffix_text()
+            }
+        }
+
+        var ty = builtin_info(k)->spelling.copy()
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC001W,
+            n->range.start,
+            f"literal '{src}' rounds to 0.0 at '{ty}': it is too small for '{ty}'",
         )
 
-        return false
+        b.first(n->range)
+        b.fix(n->range, zero, "write the value it rounds to")
+        b.emit()
     }
 
     /// The N of a suffix spelled `<lead>N` (`lead` or `up`, then N, all

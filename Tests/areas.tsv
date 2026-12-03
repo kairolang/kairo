@@ -948,6 +948,7 @@ codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,ge
 codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
 codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
+codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
 codegen/arrays/fixed_array_literal_compare_run.k	arrays	lib.slice,ops.overloading,conv.primitive,generics.instantiation,expr.literals
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
@@ -1322,6 +1323,7 @@ codegen/f256_literals.k	lib.num	expr.literals,lex.literals
 codegen/f256_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f512_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f8_ops.k	lib.num	ops.semantics,fmt.fstrings,expr.literals
+codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/f8_widening.k	conv.primitive	lib.num
 codegen/ffi_block_in_body_unsupported.k	sema.unsupported	ffi.declarations
 codegen/ffi_c/main.k	cxx.headers	ffi.declarations,cxx.native-inputs
@@ -3882,6 +3884,7 @@ sema/lookup/field_hides_base_member.k	resolve.members	class.virtual
 sema/lookup/finally_names.k	resolve.names	finally
 sema/lookup/fixed_array_members_extension_run.k	arrays	extend,lib.slice
 sema/lookup/fixed_array_members_reject.k	resolve.members	arrays,extend
+sema/lookup/optional_chain_array_members_reject.k	resolve.members	arrays,null.operators,conv.user
 sema/lookup/fixed_array_members_run.k	arrays	lib.slice,extend
 sema/lookup/generic_array_members_reject.k	resolve.members	arrays,generics.instantiation
 sema/lookup/lookup_module_reopen.k	resolve.redecl	resolve.names,mod.import-forms
@@ -4225,6 +4228,7 @@ sema/types/float_literal_overload_fit_reject.k	expr.overloads	expr.literals,type
 sema/types/float_literal_overload_fit_run.k	expr.overloads	expr.literals,types.primitives
 sema/types/float_literal_range_reject.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_range_run.k	expr.literals	types.primitives,conv.primitive
+sema/types/float_literal_round_warn.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_untyped_wide_reject.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_untyped_wide_run.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_widening_table.k	conv.primitive	types.primitives

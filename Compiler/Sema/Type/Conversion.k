@@ -128,6 +128,58 @@ pub enum RefRel derives u8 {
     Converts, ///< converts implicitly: binding goes through a temporary.
 }
 
+/// Where a literal with number text `text` (FloatData::number_text, or
+/// IntData::float_text for an integer) lands once rounded to the float `bk`.
+/// Only the formats APFloat has: f256 / f512, non-floats and text APFloat
+/// does not read are Finite, left to the code that spells them.
+pub enum LiteralRound derives u8 {
+    Finite = 0, ///< its own value or the nearest one (0.1), nonzero unless written 0.
+    Zero,       ///< a nonzero literal below the format's least magnitude: 0.
+    Overflow,   ///< an infinity, or E4M3's saturation (APFloat's NaN there).
+}
+
+/// Rounds `text` once to nearest even at `bk`, as the backend rounds the
+/// literal, and says where it landed.
+pub fn round_literal_at(const text: string, bk: BuiltinKind) -> LiteralRound {
+    var v = llvm::APFloat(llvm::APFloat::IEEEdouble())
+    match bk {
+        case BuiltinKind::F16 {
+            v = llvm::APFloat(llvm::APFloat::IEEEhalf())
+        } case BuiltinKind::BF16 {
+            v = llvm::APFloat(llvm::APFloat::BFloat())
+        } case BuiltinKind::F32 {
+            v = llvm::APFloat(llvm::APFloat::IEEEsingle())
+        } case BuiltinKind::F64 {
+            v = llvm::APFloat(llvm::APFloat::IEEEdouble())
+        } case BuiltinKind::F80 {
+            v = llvm::APFloat(llvm::APFloat::x87DoubleExtended())
+        } case BuiltinKind::F128 {
+            v = llvm::APFloat(llvm::APFloat::IEEEquad())
+        } case BuiltinKind::F8E4M3 {
+            // E4M3FN: APFloat flags the overflow and gives NaN, no inf.
+            v = llvm::APFloat(llvm::APFloat::Float8E4M3FN())
+        } case BuiltinKind::F8E5M2 {
+            v = llvm::APFloat(llvm::APFloat::Float8E5M2())
+        } default {
+            return LiteralRound::Finite
+        }
+    }
+
+    var st = read_float_text(&v, kairo::sref(text))
+    if st < 0 {
+        return LiteralRound::Finite
+    }
+
+    var bits = st as u32
+    if (bits & (llvm::APFloat::opOverflow as u32)) != 0 {
+        return LiteralRound::Overflow
+    }
+
+    // A literal written as 0 is exact; only a nonzero one is inexact at 0.
+    return if (bits & (llvm::APFloat::opInexact as u32)) != 0 && v.isZero() => LiteralRound::Zero
+           else => LiteralRound::Finite
+}
+
 /// Can a literal whose number text is `text` (FloatData::number_text, or
 /// IntData::float_text for an integer) take the float `bk`: is it finite once
 /// rounded to it? Only IEEE overflow fails. Text APFloat does not read is
@@ -139,50 +191,15 @@ pub enum RefRel derives u8 {
 /// an f8 fits only inside its finite range and f256 only inside binary256's,
 /// or an f8 / f256 overload would outrank one whose float holds the value.
 pub fn literal_fits_float(const text: string, bk: BuiltinKind, strict: bool) -> bool {
-    var st: i32 = 0
-    var s       = kairo::sref(text)
-    match bk {
-        case BuiltinKind::F16 {
-            var v = llvm::APFloat(llvm::APFloat::IEEEhalf())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::BF16 {
-            var v = llvm::APFloat(llvm::APFloat::BFloat())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F32 {
-            var v = llvm::APFloat(llvm::APFloat::IEEEsingle())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F64 {
-            var v = llvm::APFloat(llvm::APFloat::IEEEdouble())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F80 {
-            var v = llvm::APFloat(llvm::APFloat::x87DoubleExtended())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F128 {
-            var v = llvm::APFloat(llvm::APFloat::IEEEquad())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F8E4M3 {
-            if !strict {
-                return true
-            }
-
-            // E4M3FN: APFloat flags the overflow and gives NaN, no inf.
-            var v = llvm::APFloat(llvm::APFloat::Float8E4M3FN())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F8E5M2 {
-            if !strict {
-                return true
-            }
-
-            var v = llvm::APFloat(llvm::APFloat::Float8E5M2())
-            st = read_float_text(&v, s)
-        } case BuiltinKind::F256 {
-            return !strict || literal_fits_f256(text)
-        } default {
-            return true
-        }
+    if !strict && (bk == BuiltinKind::F8E4M3 || bk == BuiltinKind::F8E5M2) {
+        return true
     }
 
-    return st < 0 || ((st as u32) & (llvm::APFloat::opOverflow as u32)) == 0
+    if bk == BuiltinKind::F256 {
+        return !strict || literal_fits_f256(text)
+    }
+
+    return round_literal_at(text, bk) != LiteralRound::Overflow
 }
 
 /// f256 is binary256: a 237-bit significand (236 fraction bits) and emax

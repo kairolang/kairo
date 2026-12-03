@@ -87,6 +87,10 @@ import Sema::Foreign::MacroConst::CTypes::{
     CIntType,
     CRank,
 }
+import Sema::Type::Conversion::{
+    LiteralRound,
+    round_literal_at,
+}
 import Support::Escape::c_string_literal
 import Token::TokenKind::TokenKind
 
@@ -627,8 +631,20 @@ extend EmitIR {
         var sep    = false
         var digits = d->number_text(self._cg->ctx->sm, &sep)
 
+        // Sema already rounded a literal below its type's least magnitude to
+        // 0 and said so (SC001W); the backend gets that 0, not digits it
+        // would round and warn about again.
+        var zero = round_literal_at(digits, k) == LiteralRound::Zero
+        if zero {
+            digits = "0.0"
+        }
+
         var suffixed = d->has_flag(Immediate::FloatFlags::HasSuffix)
-        if !wrapped && !suffixed && !sep && (k == BuiltinKind::F64 || k == BuiltinKind::COUNT) {
+        if !zero
+            && !wrapped
+            && !suffixed
+            && !sep
+            && (k == BuiltinKind::F64 || k == BuiltinKind::COUNT) {
             self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
         }

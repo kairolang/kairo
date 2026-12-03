@@ -105,6 +105,7 @@ import AST::Visitor::ASTWriter::{
     ListBuilder,
 }
 import Location::SourceRange::SourceRange
+import Sema::Lower::ImplicitConv::ImplicitConvLowering
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
@@ -598,6 +599,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             then_ty               = call->safe_result
         }
 
+        then = self._through_hop(then, call)
+
         var cond: *Expr? = null
         for var i: usize = 0; i < tests.size(); ++i {
             cond = self._and(orig->range, cond, tests[i])
@@ -633,6 +636,46 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         stmts.push(ExpressionStmt::create(self.ctx, orig->range, result))
         return self.synth.stmt_expr(orig, &stmts, ty)
+    }
+
+    /// `then`, the then-arm of a `?.` / `?->` chain (the call `call`, when
+    /// not null), with a member reached through a conversion or a fixed
+    /// array's slice view (ChainExpr::Step::hop_type) read from the cast or
+    /// the view, as ImplicitConvLowering writes it for a chain with no `?`:
+    /// `p?->size()` on a `*[T; 4]?` is `if p? => 4 else null`,
+    /// `p?->first()` is `if p? => (*p as [T;]).first() else null`. That
+    /// pass left such a chain alone, its receiver being the nullable until
+    /// now.
+    priv fn _through_hop(self, then: *Expr, call: *CallExpr?) -> *Expr {
+        var ic = ImplicitConvLowering(self.sc)
+        if call != &null {
+            var *lit? = ic.extent_literal(unwrap!(call))
+            if lit != &null {
+                return unwrap!(lit)
+            }
+
+            var *ce? = dyn_cast_if_present<ChainExpr>(unwrap!(call)->callee)
+            if self._hops(ce) {
+                unwrap!(call)->callee = ic.through_hop(unwrap!(ce))
+            }
+
+            return then
+        }
+
+        var *ce? = dyn_cast_if_present<ChainExpr>(then)
+        if self._hops(ce) {
+            return ic.through_hop(unwrap!(ce))
+        }
+
+        return then
+    }
+
+    /// `c`'s last step is read from a conversion's result or an array's
+    /// slice view.
+    priv fn _hops(self, c: *ChainExpr?) -> bool {
+        return c != &null
+            && c->steps.size() > 0
+            && c->steps.get(c->steps.size() - 1)->hop_type != &null
     }
 
     /// A new read of `c`'s base: the bound local, or the name again.

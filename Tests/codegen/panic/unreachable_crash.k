@@ -1,5 +1,5 @@
-// `unreachable!()` crashes like `crash!()`: with no message nothing reaches
-// stderr, and the process dies of SIGABRT (134). Bare `unreachable!` (no
+// `unreachable!()` with no message writes `entered unreachable code` and its
+// file:line:col to stderr, then dies of SIGABRT (134). Bare `unreachable!` (no
 // parentheses) is the same call. `unreachable_unchecked!` on a path that is
 // never taken compiles and leaves the program alone.
 
@@ -45,7 +45,8 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe > %t.out 2> %t.err; test $? -eq 134
 // RUN: %FileCheck %s --check-prefix=OUT --match-full-lines < %t.out
-// RUN: test ! -s %t.err
+// RUN: %FileCheck %s --check-prefix=ERR --match-full-lines < %t.err
 // OUT: sign -1 0 1
 // OUT-NEXT: pick 10
 // OUT-NOT: after
+// ERR: entered unreachable code ({{.*}}unreachable_crash.k:33:5)

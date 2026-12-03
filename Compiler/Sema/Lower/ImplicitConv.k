@@ -22,7 +22,10 @@
 ///     same way, through the view: the receiver becomes the
 ///     ImplicitBoundaryCastExpr `var s: [T;] = a` converts with, a view over
 ///     the array's own storage. `a.size()` and `a.is_empty()` on one are
-///     its extent, and are written as the constant.
+///     its extent, and are written as the constant. In a chain with a
+///     `?.` / `?->` the cast, the view and the constant wait for
+///     CoalesceLowering, which writes them in the then-arm, past the null
+///     test (through_hop, extent_literal).
 ///
 ///   Phase: LOWER, first: the record is keyed by the expression node, and
 ///   every later lowering may replace nodes.
@@ -121,12 +124,30 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        var k     = n->steps.size() - 1
-        var *mark = n->steps.get(k)
+        var *mark = n->steps.get(n->steps.size() - 1)
         if mark->hop_type == &null {
             return out
         }
 
+        // In a chain with a `?.` / `?->` the cast or view is
+        // CoalesceLowering's to write, in its then-arm: here the receiver
+        // still holds the `?` steps, and a cast of it would be one of the
+        // nullable, which the null test has not split off yet.
+        if n->has_optional_chaining() {
+            return out
+        }
+
+        return self.through_hop(n)
+    }
+
+    /// `n`, whose last step is read from what its receiver converts to or
+    /// from a fixed array's slice view (ChainExpr::Step::hop_type), with
+    /// that step read from the cast or the view; every separator before
+    /// it is a plain one. CoalesceLowering calls it for the then-arm of a
+    /// `?.` / `?->` chain.
+    pub fn through_hop(self, n: *ChainExpr) -> *Expr {
+        var k      = n->steps.size() - 1
+        var *mark  = n->steps.get(k)
         var *recv? = n->base
         if k > 0 {
             var *last = n->steps.get(k - 1)
@@ -210,6 +231,18 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     /// the view nor the call is emitted, and an eval context that reads it
     /// is a C++ constant expression.
     pub fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *lit? = self.extent_literal(n)
+        if lit != &null {
+            return unwrap!(lit)
+        }
+
+        return ASTWriter<ImplicitConvLowering>::transform_call_expr(self, n)
+    }
+
+    /// The constant `n` is when it is `a.size()` / `a.is_empty()` on a
+    /// fixed array; null for any other call. CoalesceLowering asks it of
+    /// the then-arm of `p?->size()`.
+    pub fn extent_literal(self, n: *CallExpr) -> *Expr? {
         var extent: u64 = 0
         var which       = ConstEval(self.sc).array_extent_call(n, &extent)
 
@@ -221,7 +254,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return self.synth.bool_literal(n->range, extent == (0 as u64))
         }
 
-        return ASTWriter<ImplicitConvLowering>::transform_call_expr(self, n)
+        return &null
     }
 
     /// `[T; N]` `recv` viewed as the slice `view`, a value over its

@@ -1260,10 +1260,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        // A fixed array's member is its slice view's, for the separators a
-        // conversion's is written for (_hop_separator): ImplicitConvLowering
-        // views the receiver of a `.` or of a pointer's `->` only.
-        if cands.is_empty() && self._viewable_array(ty) && self._hop_separator(a, st) {
+        // A fixed array's member is its slice view's, through `.` and a
+        // pointer's `->`, and through `?.` and a nullable pointer's `?->`:
+        // ImplicitConvLowering writes the view for the plain separators,
+        // CoalesceLowering in the then-arm of a `?` one.
+        if cands.is_empty() && self._viewable_array(ty) && self._hop_separator(a, st, true) {
             var va = Anchor()
             if self._bind_array_view(st, loc, at, a, ty, name, spelled, &va) {
                 return va
@@ -1281,8 +1282,17 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 name,
             )
 
-            if hop.any && self._hop_separator(a, st) {
+            if hop.any && self._hop_separator(a, st, false) {
                 return self._bind_hop(st, loc, at, a, ty, spelled, &hop)
+            }
+
+            if hop.conv != &null && !hop.ambiguous() && self._maybe_step(st) {
+                self._err_hop_through_maybe(at, st, ty, spelled, &hop)
+                unwrap!(st->name)->poison()
+                self._record(loc, MemberOutcome::Errored, &null, 0, a.decl)
+                var r = Anchor()
+                r.kind = AnchorKind::Errored
+                return r
             }
 
             var tn = self._type_name_str(ty)
@@ -1332,19 +1342,62 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     }
 
     /// A conversion of the receiver is written for `x.m` and for `p->m`
-    /// on a pointer. A `?.` / `?->` step, and `->` through a record's
-    /// `op ->`, keep the plain miss.
-    priv fn _hop_separator(self, const a: Anchor, st: *ChainExpr::Step) -> bool {
-        if st->access_kind == ChainExpr::AccessKind::Dot {
+    /// on a pointer; with `maybe` (a fixed array's slice view) for `x?.m`
+    /// and `p?->m` on a nullable pointer as well. A conversion through a
+    /// `?.` / `?->` step, and `->` through a record's `op ->`, keep the
+    /// miss.
+    priv fn _hop_separator(self, const a: Anchor, st: *ChainExpr::Step, maybe: bool) -> bool {
+        var dot = st->access_kind == ChainExpr::AccessKind::Dot
+            || maybe && st->access_kind == ChainExpr::AccessKind::QuestionDot
+        if dot {
             return true
         }
 
-        if st->access_kind != ChainExpr::AccessKind::Arrow {
+        var arrow = st->access_kind == ChainExpr::AccessKind::Arrow
+            || maybe && st->access_kind == ChainExpr::AccessKind::QuestionArrow
+        if !arrow {
             return false
         }
 
         var *p? = self._peel_maybe(self.ml.peel_ref(a.ty), st)
         return p != &null && isa<PointerType>(p)
+    }
+
+    /// `st` is a `?.` or `?->` step.
+    priv fn _maybe_step(self, st: *ChainExpr::Step) -> bool {
+        return st->access_kind == ChainExpr::AccessKind::QuestionDot
+            || st->access_kind == ChainExpr::AccessKind::QuestionArrow
+    }
+
+    /// R025E for `spelled`, a member of what `ty` converts to (`hop`),
+    /// named through a `?.` / `?->` step, which applies no conversion: the
+    /// note points at the conversion and says how to reach the member.
+    priv fn _err_hop_through_maybe(self,
+                                   at:            SourceRange,
+                                   st:            *ChainExpr::Step,
+                                   ty:            *Type,
+                                   const spelled: string,
+                                   hop:           *ConversionHop) {
+        self.sc->contained_errors += 1
+        self.n_errored += 1
+        var tu = TypeUtil(self.sc)
+        var tn = self._type_name_str(ty)
+        var sep = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("?->")
+                  else => "?."
+        var pl = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("->") else => "."
+        var b = self.sc->diag->report(
+            DiagID::R025E,
+            at.start,
+            f"no member named '{spelled}' in '{tn}'",
+        )
+
+        b.first(at)
+        b.note(
+            unwrap!(hop->conv)->range.start,
+            f"'{tu.str(hop->target)}' has '{spelled}', and '{tn}' converts to it here, but '{sep}' applies no conversion; test for null first and use '{pl}'",
+        )
+
+        b.emit()
     }
 
     /// Binds `st`, a name `ty` lacks, to the member `hop` found on a
@@ -1770,9 +1823,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// non-nullable proceeds as-is here; MemberTyping reports it (SC001E,
     /// Compiler/Spec/Nullables.md#safe-access).
     priv fn _peel_maybe(self, t: *Type?, st: *ChainExpr::Step) -> *Type? {
-        var maybe = st->access_kind == ChainExpr::AccessKind::QuestionDot
-            || st->access_kind == ChainExpr::AccessKind::QuestionArrow
-        if !maybe || t == &null {
+        if !self._maybe_step(st) || t == &null {
             return t
         }
 

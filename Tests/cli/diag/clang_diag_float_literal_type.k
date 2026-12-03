@@ -13,9 +13,10 @@ fn main() -> i32 {
 // --- lit wiring ---
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe 2>&1 | %FileCheck %s
-// CHECK: clang_diag_float_literal_type.k:6:18: warning [C556W]: magnitude of floating-point constant too small for type 'f16'; minimum is
-// CHECK: clang_diag_float_literal_type.k:7:18: warning [C556W]: magnitude of floating-point constant too small for type 'f32'; minimum is
-// CHECK: clang_diag_float_literal_type.k:8:18: warning [C556W]: magnitude of floating-point constant too small for type 'f64'; minimum is
+// CHECK: clang_diag_float_literal_type.k:6:18: warning [SC001W]: literal '1e-10' rounds to 0.0 at 'f16': it is too small for 'f16'
+// CHECK: clang_diag_float_literal_type.k:7:18: warning [SC001W]: literal '1e-50' rounds to 0.0 at 'f32': it is too small for 'f32'
+// CHECK: clang_diag_float_literal_type.k:8:18: warning [SC001W]: literal '1e-400' rounds to 0.0 at 'f64': it is too small for 'f64'
+// CHECK-NOT: C556W
 // CHECK-NOT: clang_diag_float_literal_type.k:9:
 // CHECK-NOT: _Float16
 // CHECK-NOT: 'float'
