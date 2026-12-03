@@ -80,6 +80,7 @@ import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
 }
+import Codegen::Debug::NameMap::DebugNameIndex
 // Backend/ is the ONLY directory that imports emitters (see header).
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
@@ -187,6 +188,9 @@ pub class CodegenBackend derives TokenFiller {
     /// What Kairo's LLVM passes are told about this TU (the pass context,
     /// Optimize/PassBridge.hh): set per run(), read during its action.
     priv var _passes_ctx: DebugPassContext
+    /// The build's records by backend name, which the debug-info pass
+    /// renames from; null when the build emits no debug info.
+    priv var _dbg_names: *DebugNameIndex? = null
 
     fn CodegenBackend(self,
                       be:        *ClangBackend,
@@ -238,6 +242,12 @@ pub class CodegenBackend derives TokenFiller {
     /// This TU's plan, run ahead of the fan-out, or null to plan in fill().
     fn set_plan(self, p: *EmitPlan?) {
         self._pre = p
+    }
+
+    /// The build's debug-name index, or null: the TU's debug info then
+    /// keeps the backend's names.
+    fn set_debug_names(self, index: *DebugNameIndex?) {
+        self._dbg_names = index
     }
 
     /// The object's cache record (ObjectCache::record_asm), or "".
@@ -533,6 +543,7 @@ pub class CodegenBackend derives TokenFiller {
             kfid:      self._kfid,
             psym:      self._psym,
             instances: self._instances,
+            names:     self._dbg_names,
         }
 
         var unsafe *pass_ctx = unsafe (&self._passes_ctx as unsafe *void)
@@ -729,6 +740,9 @@ pub class CodegenRun {
     pub var instances: *InstantiationRegistry
     pub var merged:    *CodegenPCH?             = null
     pub var mounts:    CodegenMounts
+    /// Every record of the build by its C++ name, for the debug-name
+    /// rewrite; null when the build emits no debug info.
+    pub var dbg_names: *DebugNameIndex? = null
 
     /// Collects every byte the TUs' VFSs will hold, and marks what it found
     /// mounted (the flags CodegenBackend::run checks). Driver thread, before
@@ -888,6 +902,7 @@ pub class CodegenJob {
         cg.set_print_cg(self.print, self.path.copy())
         cg.set_printed_streams(self.streams, self.slot)
         cg.set_record(self.record)
+        cg.set_debug_names(r->dbg_names)
         cg.set_header_sets(self.sets.copy())
         cg.set_codegen_pch(r->merged)
         cg.set_interface_pch(self.iface)

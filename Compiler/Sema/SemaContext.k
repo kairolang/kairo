@@ -660,7 +660,7 @@ pub class SemaContext {
         self.error_count_base = 0
     }
 
-    fn SemaContext(self, ctx: *ASTContext, g: *GlobalDisambigTable?) {
+    pub fn SemaContext(self, ctx: *ASTContext, g: *GlobalDisambigTable?) {
         self.ctx = ctx
         self.g     = unwrap!(g)
         self.tu    = ctx->tu

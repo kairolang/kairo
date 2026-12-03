@@ -3323,6 +3323,154 @@ pub class LowerTargets {
         return f"__kairo_rebind{n}_" + name
     }
 
+    /// # Source spellings (readers: Codegen/Debug/NameMap.k, Optimize/DebugHide.k)
+
+    /// The digits at `at` in `s` as a number, `at` left after them. False
+    /// when there is none there.
+    priv static fn _number(const s: string, @inout at: usize, @inout out: u32) -> bool {
+        var from = at
+        out = 0
+        while at < s.size() && s.data()[at] >= ('0' as u8) && s.data()[at] <= ('9' as u8) {
+            out = out * 10 + ((s.data()[at] - ('0' as u8)) as u32)
+            at += 1
+        }
+
+        return at > from
+    }
+
+    /// The name the source gave the local spelled `name`: an extension
+    /// member's receiver, a union-stored local's storage (which stands
+    /// where the local does), or a local source_name reads back. "" for a
+    /// name the source did not write (a lowering's temporary).
+    pub static fn source_local(const name: string) -> string {
+        if name == LowerTargets::ext_self() {
+            return LowerTargets::ext_receiver_name()
+        }
+
+        var store = LowerTargets::union_local_store("")
+        if name.starts_with(store) && name.size() > store.size() {
+            var stored = name.subslice(store.size(), name.size() - store.size())
+            if stored.starts_with(LowerTargets::reserved_prefix()) {
+                return LowerTargets::source_local(stored)
+            }
+
+            return stored
+        }
+
+        return LowerTargets::source_name(name)
+    }
+
+    /// The name the source gave a declaration that local_decl, member_spec
+    /// or rebound_local spelled `name`, or "" when none of them did. Each
+    /// candidate is checked by spelling it again, so this follows the three
+    /// builders above.
+    pub static fn source_name(const name: string) -> string {
+        var probe = LowerTargets::rebound_local("", 0)
+        var stem  = probe.subslice(0, probe.size() - 2)
+        if name.starts_with(stem) {
+            var at     = stem.size()
+            var n: u32 = 0
+            if LowerTargets::_number(name, &at, &n) && at < name.size() {
+                var nm = name.subslice(at + 1, name.size() - at - 1)
+                if LowerTargets::rebound_local(nm, n) == name {
+                    return nm
+                }
+            }
+        }
+
+        for var k: usize = 0; k < 2; ++k {
+            var head = if (k == 0) => (LowerTargets::local_decl("", 0, 0))
+                       else => LowerTargets::member_spec("", 0, 0)
+            // `<stem>0_0_`: the stem is what precedes the position.
+            stem = head.subslice(0, head.size() - 4)
+            if !name.starts_with(stem) {
+                continue
+            }
+
+            var at        = stem.size()
+            var line: u32 = 0
+            var col:  u32 = 0
+            if !LowerTargets::_number(name, &at, &line) || at >= name.size() {
+                continue
+            }
+
+            at += 1
+            if !LowerTargets::_number(name, &at, &col) || at >= name.size() {
+                continue
+            }
+
+            var nm = name.subslice(at + 1, name.size() - at - 1)
+            var back = if (k == 0) => (LowerTargets::local_decl(nm, line, col))
+                       else => LowerTargets::member_spec(nm, line, col)
+            if back == name {
+                return nm
+            }
+        }
+
+        return ""
+    }
+
+    /// The operator, as Kairo writes it after `op` (`+`, `[]`, `in`), that
+    /// a member named `name` implements, or "" when `name` is no operator's
+    /// lowered name. Read off the builders: the names above, the
+    /// subscript and witness forms, and ext_op's rows.
+    pub static fn source_op(const name: string) -> string {
+        if name == LowerTargets::op_contains() || name == LowerTargets::op_iter() {
+            return "in"
+        }
+
+        if name == LowerTargets::op_pow() {
+            return "^^"
+        }
+
+        if name == LowerTargets::op_await() {
+            return "await"
+        }
+
+        if name == LowerTargets::op_spawn() {
+            return "spawn"
+        }
+
+        if name == LowerTargets::op_thread() {
+            return "thread"
+        }
+
+        if name == LowerTargets::op_panic() {
+            return "panic"
+        }
+
+        if name == LowerTargets::subscript_get() || name == LowerTargets::witness_subscript() {
+            return "[]"
+        }
+
+        if name == LowerTargets::subscript_set()
+            || name == LowerTargets::subscript_put()
+            || name == LowerTargets::witness_subscript_set()
+            || name == LowerTargets::witness_subscript_put() {
+            return "[]="
+        }
+
+        if name.starts_with(LowerTargets::witness_conversion("")) {
+            return "as"
+        }
+
+        var marked = ["l++", "r++", "l--", "r--"]
+        for var i: usize = 0; i < marked.size(); ++i {
+            if LowerTargets::ext_op(marked[i]) == name {
+                return marked[i].subslice(1, 2)
+            }
+        }
+
+        var *t = operator_table()
+        for var i: usize = 0; i < t->size(); ++i {
+            if (*t)[i].ext.size() > 0 && LowerTargets::ext_op((*t)[i].cxx) == name {
+                return (*t)[i].cxx.copy()
+            }
+        }
+
+        return ""
+    }
+
     /// # finally (writer: FinallyLowering)
 
     /// `__kairo_FinK` is the record a `finally` becomes, `__kairo_finK` the

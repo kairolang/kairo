@@ -118,6 +118,11 @@ pub class KairoIncludeSource {
 
     /// The host TU is done: everything kept alive for its tokens may go.
     virtual fn end_tu(self) { }
+
+    /// Fills what the debug-info pass renames from (`names` and `ast` of
+    /// `ctx`) for a host TU compiled with debug info. A source with no
+    /// analysed Kairo build behind it leaves them null.
+    virtual fn debug_names(self, ctx: *DebugPassContext) { }
 }
 
 /// The table the consumer of a host action walks with, null for none.
@@ -678,6 +683,10 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
         ) {
             var src: *KairoIncludeSource = unwrap!(source)
             dbg_ctx.owner = unsafe (src as unsafe *void)
+            if cgo->getDebugInfo() != llvm::codegenoptions::NoDebugInfo {
+                src->debug_names(&dbg_ctx)
+            }
+
             kairo_register_pass(
                 &*cgo,
                 dbg.point as u8,

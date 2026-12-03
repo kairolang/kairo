@@ -23,6 +23,7 @@
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
+import Codegen::Debug::NameMap::DebugNameIndex
 import Location::SourceManager::FileID
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 
@@ -39,6 +40,10 @@ pub struct DebugPassContext {
     pub var kfid:      FileID                    = 0
     pub var psym:      *PreprocessorSymbolTable? = null
     pub var instances: *InstantiationRegistry?   = null
+    /// The build's records by their backend name (Codegen/Debug/NameMap.k),
+    /// which the renaming reads; null when the build emits no debug info.
+    /// With it or `ast` null nothing is renamed.
+    pub var names: *DebugNameIndex? = null
     /// A foreign unit's KairoIncludeSource (Interop/Clang/KairoInclude.k),
     /// the Kairo build behind the .k files it includes; null for a Kairo
     /// TU, whose state is the fields above. Opaque here: that file imports

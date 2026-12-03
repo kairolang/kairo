@@ -34,27 +34,20 @@ ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/Transforms/Utils/ValueMapper.h"
 ffi "c++" import "utility"
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "Optimize/DebugInfoEdit.hh"
 
 /// Whether `f` is a Kairo source file: its name ends in `.k`. A node is
 /// Kairo's when its file is; C++ code in the same unit (an imported
 /// header's inline functions and templates) keeps its C++ shape.
 pub fn is_kairo_file(f: unsafe *llvm::DIFile) -> bool {
-    if f == &null {
-        return false
-    }
-
-    return f->getFilename().ends_with(kairo::sref(r".k"))
+    return kairo::dbg::is_kairo_file(f)
 }
 
 /// Whether a local (a variable or a label) of `scope` is declared in a .k
 /// file: `file` when it has one, else `scope`'s. A local clang adds itself
 /// (a method's `this`, a coroutine's promise) names no file.
 pub fn is_kairo_local(file: unsafe *llvm::DIFile, scope: unsafe *llvm::DIScope) -> bool {
-    if file == &null && scope != &null {
-        return is_kairo_file(scope->getFile())
-    }
-
-    return is_kairo_file(file)
+    return kairo::dbg::is_kairo_local(file, scope)
 }
 
 /// The module's compile units with debug info to rewrite: the operands of

@@ -170,8 +170,26 @@ pub fn constraint_conjuncts(e: *Expr?, out: *[*ConstraintExpr]) -> bool {
     return only
 }
 
+/// Says where a record is declared, for a spelling that has to tell two
+/// records of one name apart. Debug info is one: a debugger joins a type's
+/// declaration in one unit to its definition in another by name.
+pub class RecordPaths {
+    fn RecordPaths(self) = default
+
+    virtual fn op finally(self) { }
+
+    /// What goes in front of `d`'s name, its `::` included, or "".
+    virtual fn prefix(self, d: *Decl?) -> string {
+        return ""
+    }
+}
+
 pub class TypeUtil {
     pub var sc: *SemaContext
+    /// When set, str() spells every record with the path `paths` gives it
+    /// (`left::Circle`, `[left::Circle]`). Null for a diagnostic, which
+    /// prints a name as it is written.
+    pub var paths: *RecordPaths? = null
 
     fn TypeUtil(self) { }
 
@@ -3045,8 +3063,11 @@ pub class TypeUtil {
                 var *r = cast<RecordType>(t)
                 var s  = self.decl_name(r->decl)
                 // `L<i32>::P`: named through its enclosing instance.
+                var *paths? = self.paths
                 if r->outer != &null {
                     s = self.str(r->outer) + "::" + s
+                } else if paths != &null {
+                    s = paths->prefix(r->decl) + s
                 }
 
                 if r->args.size() > 0 {

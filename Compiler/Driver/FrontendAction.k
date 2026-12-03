@@ -143,6 +143,7 @@ import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
 }
+import Codegen::Debug::NameMap::DebugNameIndex
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
@@ -151,6 +152,7 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Sink::TextSink::TextSink
 import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
+import Command::FlagTranslator::FlagTranslator
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::FileDiagnostics::FileDiagConsumer
@@ -4442,6 +4444,17 @@ pub class FrontendAction {
                 todo[i]->streams = &printed
                 todo[i]->slot    = i
             }
+        }
+
+        // The debug-name rewrite's index (Codegen/Debug/DebugNames.k), when
+        // the build emits debug info: every record by its C++ name, built
+        // here so the TUs' passes only read it.
+        var dbg_names = DebugNameIndex(self._global_scope)
+        if todo.size() > 0
+            && todo[0]->ctx->ci != &null
+            && FlagTranslator::debug_on(todo[0]->ctx->ci->codegen) {
+            dbg_names.build(todo[0]->ctx, psym, insts)
+            crun.dbg_names = &dbg_names
         }
 
         // Every mount is in (the interface PCHs above added theirs): build the

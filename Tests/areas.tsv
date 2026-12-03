@@ -2161,7 +2161,15 @@ debugger/debug_info_hidden.k	dbg.info	opt.pipeline
 debugger/debug_info_kcc_host.k	dbg.info	tools.kcc,interop.include-k
 debugger/debug_info_lldb_self.k	dbg.info	tools.debugger
 debugger/gdb_formatters.k	tools.debugger	cg.options
+debugger/host_include.k	dbg.info	interop.include-k
+debugger/kairo_names.k	dbg.info	cg.options
+debugger/kairo_names_gdb.k	dbg.info	cg.options
+debugger/kairo_names_lldb.k	dbg.info	cg.options
+debugger/kairo_names_local_records.k	dbg.info	cg.options
 debugger/lldb_formatters.k	tools.debugger	cg.options
+debugger/same_name_records/app.k	dbg.info	cg.options
+debugger/same_name_records/values_gdb.k	dbg.info	cg.options
+debugger/same_name_records/values_lldb.k	dbg.info	cg.options
 debugger/source_lines.k	cg.options	cg.core,enum.adt
 demo/blink.k	target.freestanding	cg.options
 demo/countdown.k	target.freestanding	cg.options

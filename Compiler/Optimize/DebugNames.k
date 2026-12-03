@@ -173,11 +173,12 @@ pub class DebugNames impl KairoPass {
         var dctx: *DebugPassContext = if raw != &null => unsafe (raw as *DebugPassContext)
                                       else => &own
         // Its own row under --time-passes: it runs at every -O level with -g.
-        var _t      = TimeRegion("DebugInfo")
-        var hide    = DebugHide()
+        var _t   = TimeRegion("DebugInfo")
+        var hide = DebugHide()
+        hide.named = dctx->names != &null && dctx->ast != &null
         var changed = hide.collect(m)
         var remap   = DebugRemap()
-        if debug_rename(m, dctx, &remap) {
+        if debug_rename(m, dctx, &remap, &hide) {
             changed = true
         }
 

@@ -9,10 +9,14 @@
 ///     dropped     the compiler's temporaries: locals and labels named
 ///                 `__kairo_<hint><N>` (lowering), `__ka` `__kb` `__kt` (the
 ///                 operator lambdas of generic bodies), `__promise` (clang's
-///                 coroutine promise) and `__coro_*` (LLVM's coroutine frame
-///                 and resume labels). Their debug records, their entries in
-///                 a subprogram's retained nodes, the `__kairo_*` static
-///                 flag members of a type, and `__kairo_*` globals.
+///                 coroutine promise), `__coro_*` (LLVM's coroutine frame
+///                 and resume labels) and `__k_h_*` (a union-stored
+///                 local's cleanup hook). Not a local of the source under
+///                 a lowered spelling (LowerTargets::source_local): the
+///                 renaming names that one back. Their debug records,
+///                 their entries in a subprogram's retained nodes, the
+///                 `__kairo_*` static flag members of a type, and
+///                 `__kairo_*` globals.
 ///     artificial  helper subprograms: a `__kairo_*` function (the user's
 ///                 operators, spelled `__kairo_op_*` and the like, are not
 ///                 helpers), every member of a `__kairo_*` type (but an
@@ -75,9 +79,22 @@ fn operand_index(n: unsafe *llvm::MDNode, target: unsafe *llvm::Metadata) -> u32
 }
 
 pub class DebugHide {
+    /// The subprograms a dropped temporary was a formal parameter of, and
+    /// that parameter's name: what tells a loop body's lambda and a
+    /// lowering's own from a closure the source wrote. Read by the
+    /// renaming, which runs once the records are gone.
+    pub var temp_param_fns:   [unsafe *llvm::DISubprogram]
+    pub var temp_param_names: [string]
+    /// Whether the renaming runs on this module (it has the build's names):
+    /// a local of the source under a lowered spelling is then kept for it
+    /// to name back. Set before collect().
+    pub var named: bool = false
+
     priv var _reserved:  string                          ///< `__kairo_`
     priv var _ext:       string                          ///< `__kairo_ext_`
     priv var _witness:   string                          ///< `_witness`
+    priv var _store:     string                          ///< `__k_s_`
+    priv var _hook:      string                          ///< `__k_h_`
     priv var _lambda:    [string]                        ///< `__ka`, `__kb`, `__kt`
     priv var _helpers:   [unsafe *llvm::DISubprogram]    ///< to mark artificial
     priv var _selves:    [unsafe *llvm::DILocalVariable] ///< `this` parameters
@@ -88,6 +105,8 @@ pub class DebugHide {
         self._reserved = LowerTargets::reserved_prefix()
         self._ext      = LowerTargets::ext_scope_prefix()
         self._witness  = LowerTargets::witness_suffix()
+        self._store    = LowerTargets::union_local_store("")
+        self._hook     = LowerTargets::union_local_hook_var("")
         self._lambda = [
             LowerTargets::op_lambda_lhs(),
             LowerTargets::op_lambda_rhs(),
@@ -205,10 +224,21 @@ pub class DebugHide {
         }
     }
 
-    /// Whether `name` is a compiler temporary's (see the header).
+    /// Whether `name` is a compiler temporary's (see the header). A local
+    /// of the source under a lowered spelling (a rebound or hoisted one, an
+    /// extension member's receiver) is not when the renaming runs, which
+    /// names it back; without the renaming a reserved name is dropped and a
+    /// union-stored local keeps its storage's name.
     priv fn _is_temporary(self, name: llvm::StringRef) -> bool {
-        if name.starts_with(kairo::sref(self._reserved))
-            || name.starts_with(kairo::sref(r"__coro_")) {
+        if name.starts_with(kairo::sref(self._reserved)) {
+            return !self.named || LowerTargets::source_local(string_from_ref(name)).is_empty()
+        }
+
+        if name.starts_with(kairo::sref(self._store)) {
+            return self.named && LowerTargets::source_local(string_from_ref(name)).is_empty()
+        }
+
+        if name.starts_with(kairo::sref(r"__coro_")) || name.starts_with(kairo::sref(self._hook)) {
             return true
         }
 
@@ -300,7 +330,13 @@ pub class DebugHide {
             return
         }
 
-        var name = v->getName()
+        var        name   = v->getName()
+        var unsafe *owner = v->getScope()->getSubprogram()
+        if owner != &null {
+            self.temp_param_fns.push(owner)
+            self.temp_param_names.push(string_from_ref(name))
+        }
+
         if name == kairo::sref(self._lambda[0]) || name == kairo::sref(self._lambda[1]) {
             var unsafe *sp = v->getScope()->getSubprogram()
             if sp != &null {
@@ -365,10 +401,15 @@ pub class DebugHide {
         for var i: u32 = 0; i < tup->getNumOperands(); ++i {
             var unsafe *n = tup->getOperand(i).get()
             var unsafe *v = llvm::dyn_cast_or_null<llvm::DILocalVariable>(n)
-            if self._temporary_var(v)
-                || self._temporary_label(
-                    llvm::dyn_cast_or_null<llvm::DILabel>(n),
-                ) {
+            if self._temporary_var(v) {
+                // An optimised function keeps its parameters here and may
+                // have no record left for one.
+                self._note_lambda(v)
+                cut = true
+                continue
+            }
+
+            if self._temporary_label(llvm::dyn_cast_or_null<llvm::DILabel>(n)) {
                 cut = true
                 continue
             }

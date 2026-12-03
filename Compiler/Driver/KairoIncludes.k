@@ -40,6 +40,7 @@ import Codegen::Backend::IncludeEmitter::{
     IncludedDecls,
 }
 import Codegen::Backend::SemaAgreeReport::AgreeFinding
+import Codegen::Debug::NameMap::DebugNameIndex
 import Codegen::Sink::TokenSink::{
     AgreeSite,
     TokenSink,
@@ -50,6 +51,7 @@ import Location::SourceManager::{
     FileID,
     SourceManager,
 }
+import Optimize::DebugContext::DebugPassContext
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::FileIO::Path::Path
 
@@ -77,6 +79,10 @@ pub class DriverIncludeSource derives KairoIncludeSource {
     /// call, never a diagnostic of the C++ file.
     pub var agree_found: [AgreeFinding]
     pub var agree_ctx:   [*ASTContext]
+    /// The build's records by backend name, for the debug info of host
+    /// TUs: owned, built by the first one compiled with debug info.
+    priv var _dbg_names: *DebugNameIndex? = null
+    priv var _dbg_ast:   *ASTContext?     = null
 
     fn DriverIncludeSource(self,
                            ksm:     *SourceManager,
@@ -182,6 +188,39 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         return true
     }
 
+    override fn debug_names(self, ctx: *DebugPassContext) {
+        if !self._lowered || self._psym == &null {
+            return
+        }
+
+        if self._dbg_names == &null {
+            // Any Kairo file's context names every file's declarations.
+            var fids = self._scope->all_fids()
+            for var i: usize = 0; i < fids.size() && self._dbg_ast == &null; ++i {
+                var *c? = self._scope->get_context(fids[i])
+                if c == &null {
+                    continue
+                }
+
+                var *tu? = c->tu
+                if tu != &null && !tu->is_foreign {
+                    self._dbg_ast = c
+                }
+            }
+
+            if self._dbg_ast == &null {
+                return
+            }
+
+            var *index = @create DebugNameIndex(self._scope)
+            index->build(unwrap!(self._dbg_ast), unwrap!(self._psym), self._scope->instances())
+            self._dbg_names = index
+        }
+
+        ctx->names = self._dbg_names
+        ctx->ast   = self._dbg_ast
+    }
+
     override fn end_tu(self) {
         // While this host TU's map and sinks live.
         if self.agree != &null {
@@ -241,6 +280,11 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         if self._locmap != &null {
             @destroy unsafe (self._locmap as *ClangLocMap)
             self._locmap = &null
+        }
+
+        if self._dbg_names != &null {
+            @destroy unwrap!(self._dbg_names)
+            self._dbg_names = &null
         }
     }
 }

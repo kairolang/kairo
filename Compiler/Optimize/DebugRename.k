@@ -15,7 +15,9 @@
 
 ffi "c++" import "llvm/IR/Module.h"
 
+import Codegen::Debug::NameMap::rename_debug_info
 import Optimize::DebugContext::DebugPassContext
+import Optimize::DebugHide::DebugHide
 import Optimize::DebugInfo::DebugRemap
 
 /// Renames `m`'s debug info to Kairo spellings. Called once per module by
@@ -24,7 +26,9 @@ import Optimize::DebugInfo::DebugRemap
 ///
 ///   1. the hiding rules (Optimize/DebugHide.k) classify nodes by clang's
 ///      spellings and drop the compiler's temporaries, so a rename never
-///      changes what they match;
+///      changes what they match. `hide` holds what they read off the
+///      dropped records that the renaming still needs: the parameters that
+///      tell a loop body's lambda from a closure of the source;
 ///   2. this function;
 ///   3. the compile unit's replacement (Kairo TUs) and every replacement
 ///      seeded in `remap`, in one DebugRemap::run.
@@ -45,6 +49,19 @@ import Optimize::DebugInfo::DebugRemap
 /// from the definition in another, by name).
 ///
 /// True when it changed anything.
-pub fn debug_rename(m: unsafe *llvm::Module, ctx: *DebugPassContext, remap: *DebugRemap) -> bool {
-    return false
+pub fn debug_rename(m:     unsafe *llvm::Module,
+                    ctx:   *DebugPassContext,
+                    remap: *DebugRemap,
+                    hide:  *DebugHide) -> bool {
+    if ctx->names == &null || ctx->ast == &null {
+        return false
+    }
+
+    return rename_debug_info(
+        m,
+        unwrap!(ctx->ast),
+        unwrap!(ctx->names),
+        unsafe &hide->temp_param_fns,
+        unsafe &hide->temp_param_names,
+    )
 }
