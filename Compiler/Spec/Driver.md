@@ -11,6 +11,9 @@ The driver turns a command line into a batch: it parses the flags, finds the roo
 | `kairo` | the compiler driver |
 | `kcc` | a driver that takes a clang command line ([Interop.md](Interop.md)) |
 | `kld` | the linker, run as a separate process ([Linking.md](Linking.md)) |
+| `ksys` | the sysroot generator ([SysRoot.md](SysRoot.md)) |
+| `kfmt` | the formatter |
+| `kals` | the language server ([LanguageServer.md](LanguageServer.md)) |
 
 ### A run
 
@@ -18,7 +21,7 @@ The driver turns a command line into a batch: it parses the flags, finds the roo
 2. The info queries print and exit without compiling, among them `--print-target-info`, `--print-dirs` and `--print-runtimes-revision`. `--print-target-info` needs no input.
 3. A flag error is reported, and the run exits with status 1.
 4. `--init` creates a project and exits, before any input is read ([Project templates](#project-templates)).
-5. An `--input-encoding` other than UTF-8 is U009E. `--working-dir` changes the working directory before anything reads it, and is U010E if it cannot.
+5. An `--input-encoding` other than UTF-8 is U009E. `--working-dir` changes the working directory before anything reads it, and is U010E if it cannot. A current directory that cannot be read (removed after the process entered it) is U001E, checked after `--working-dir` applies, so `--working-dir` rescues the run; `--init` runs after both.
 6. The batch runs ([Batch execution](#batch-execution)).
 7. The outputs of `--stats-file` and `--time-trace` are written. A path that cannot be written is U023E.
 

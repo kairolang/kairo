@@ -18,9 +18,15 @@ The language word is matched without case. `"c"` is C. `"c++"`, `"cpp"`, `"cxx"`
 
 The headers that the Kairo files of a build import are parsed together, all those of one file in one C++ translation unit at the least. Two imports whose headers both define one `struct Base` are therefore a redefinition error from clang, and its note names both files. One program sees one definition of each C or C++ entity whichever Kairo files import the headers, so importing the two from different Kairo files is still an error; the ways out are to import only one of the headers, to put one definition in a namespace, or to give it a different name.
 
+A function or variable that an imported header defines without `inline` is defined by each Kairo file that imports the header, as by each C++ file that includes it. A file that reaches it only through another module references it. Two files that import such a header define it twice, a duplicate symbol at the link.
+
 ### Headers that fail
 
-The diagnostics of a header are reported through Kairo's engine ([Diagnostics.md](Diagnostics.md#backend-diagnostics)); a header that is not found is the backend's error at the import. Headers that clang rejects import nothing, and R020E and R021E for a name of that file then carry a note saying that its C++ headers did not compile.
+The diagnostics of a header are reported through Kairo's engine ([Diagnostics.md](Diagnostics.md#backend-diagnostics)); a header that is not found is the backend's error at the import. Headers that clang rejects import nothing, and R020E and R021E for a name of that file then carry a note saying that its C++ headers did not compile. The macros such a set defines are still known to `defined!`.
+
+When the headers of several import lists are parsed together and the parse fails, only the lists that hold a header clang blames (an error inside a header it includes, or a header that is not found) are parsed alone and report their errors. The remaining lists are parsed together again, a bounded number of times, and then alone if that fails too.
+
+Clang's offsets into a header map to Kairo locations only while the compiler holds exactly as many bytes for that header as clang's offsets cover. A header whose size differs (it was rewritten during the compile) is I102F at the import that names it, and the set imports nothing, as for a set clang rejected. A clang diagnostic located in such a file is reported without a location. A rewrite that keeps the size is not detected.
 
 ### `cxx::std`
 
@@ -59,7 +65,44 @@ A name that clang knows as a builtin is a foreign function that the TU did not i
 
 ### Macros
 
-Kairo never expands a C or C++ macro, and no macro crosses the boundary. A header is imported as declarations. A macro that a program needs is wrapped in a header, as a function or as a `constexpr` value. Testing that a macro exists is supported: `eval if defined!(X)` ([Eval.md](Eval.md#defined)).
+Kairo never expands a C or C++ macro into Kairo source. A header is imported as declarations, and two forms read its macros: `defined!(X)` tests that a macro exists ([Eval.md](Eval.md#defined)), and `NAME!` reads an object-like macro as an integer constant ([Macro constants](#macro-constants)). Any other macro that a program needs is wrapped in a header, as a function or as a `constexpr` value.
+
+### Macro constants
+
+```kairo
+ffi "c" import "fcntl.h"
+
+var flags = O_CREAT! | O_WRONLY!
+eval MODE: u32 = S_IRUSR! | S_IWUSR!
+```
+
+In a file with an `ffi` import, `NAME!` with no arguments, where `NAME` is neither a Kairo macro the file can see nor a builtin macro, is a use of the C macro `NAME`. In a file with no `ffi` import it is R013E, as any unknown macro is. Kairo macros are looked up first, so a Kairo macro of the same name hides the C one.
+
+The macros a use reads are those the headers of the file's own `ffi` imports define, with every header they include. Among those headers the last directive for `NAME` decides: a `#define` gives the macro, an `#undef` makes the name undefined. A directive in a header the file does not import is not read, even when another file of the program imports that header. When such a directive comes later in a header set the files share, the use is R001W, with notes at that directive and at the definition used. Predefined macros and those of `-D` or `--cxx-define` are never read: such a name is R001E, with a note saying what it is.
+
+The body is evaluated as an integer constant expression of C, on the target:
+
+- a literal has the type C gives its value, radix and suffix, `long` included, which is 32 bits on an LLP64 target; with Microsoft extensions the `i8`, `i16`, `i32`, `i64` suffixes and their `ui` forms are read;
+- integer promotion and the usual arithmetic conversions apply, unsigned arithmetic wraps, and a signed result that overflows its type is an error;
+- a cast to an integer type converts, through a typedef too; a character constant is an `int`;
+- an enumerator of an imported header has its value; a comparison or a logical operator is an `int`; `?:` evaluates only the operand it chooses;
+- a name in the body is expanded as the C preprocessor expands it, with the definitions the use sees, so the body may name a macro its header defines after it.
+
+The value has the macro's C type, as the Kairo integer of the same width and signedness. Where a context decides a type, the value converts as an unsuffixed literal does: it must fit the type. With no context it keeps its C type, so `var x = W!` is an `i32` for an `int` macro. In an overload set, a use whose C type is `long` ranks a `long` parameter above a `long long` one of the same width.
+
+A macro that is no integer constant is R001E at the use, with a note at its `#define`: a function-like macro, a floating or string literal, a wide or multi-character constant, an empty body, a body that is a type, `true` or `false`, a body that expands to itself, a name that is neither a macro nor an enumerator of the file's headers, a cast to a type that is not an integer, a literal no C integer type holds, `sizeof` or another token no constant expression contains, division by zero, a shift by a negative count or by the width of its type or more, or a signed operation that overflows. A body that names a function-like macro has a further note at that macro. A use is reported once, where its value is first read; a use in an `eval if` branch that is discarded reports nothing. A use that names a macro only a header the file does not import defines is R001E, with a note at that definition. The macros of a file are decided in Sema, so `--syntax-only` reports nothing for a use.
+
+A `NAME!` written in a Kairo macro's body is read where the Kairo macro is used, with the headers of the using file. A module that exports a C macro's value declares it as an `eval` constant:
+
+```kairo
+ffi "c" import "fcntl.h"
+
+pub eval O_CREAT_FLAG: i32 = O_CREAT!
+```
+
+A bare `NAME` that names no declaration but is a macro of the file's headers is the error for an unknown name, with a fix-it that inserts the `!`.
+
+A file that reads a header's macros depends on that header: when the header changes, the file is compiled again.
 
 ## Type mapping
 
@@ -84,6 +127,8 @@ A C or C++ type is mapped through its canonical type, so two spellings of one C+
 | anything else | an opaque type: usable as a value, never looked into |
 
 Integers map by width and signedness, and never by the keyword of C. In the other direction `i64` and `u64` are the `int64_t` and `uint64_t` of the target. A C integer type of the same width that is not that type (`long` beside `int` on a 64-bit Windows target, `unsigned long` beside `uint64_t` on Darwin) is an alias: overload resolution prefers the natural parameter on a tie, and an argument that is passed by pointer or by non-const reference to an alias parameter is converted to the type of the parameter at the call.
+
+`usize` and `isize` reach C++ as the target's `size_t` and `ptrdiff_t` on every target, as C++ template arguments too. Where `size_t` is not the fixed-width integer (Darwin, wasm32), `C<usize>` and `C<u64>` are two specializations.
 
 One C++ entity that is reached through several imports is one Kairo declaration. Not imported, among others: friend classes, using-directives, `static_assert`, deduction guides, variable templates, the widths of bit-fields, and the expressions of default arguments.
 
@@ -110,11 +155,14 @@ A C++ reference return is written in Kairo only where Kairo defines a function t
 | `T&&` | `ffi::mref<T>` |
 
 - It is legal only as the whole return type of an out-of-line definition of an imported declaration (`fn Widget::at`, `fn ns::f`), or of a method of a Kairo class that overrides an imported virtual. Anywhere else it is SC293E: on a parameter, a variable, a field, an alias, a generic argument, inside another type, on a closure, in an interface or an extension, and on a function that Kairo declares. Any other name after `ffi::`, a missing argument list and more than one argument are S092E.
+- A name that a C++ header declares as a reference (`using IntRef = int&;`, a typedef, an alias template) may stand only where `ffi::ref` may; elsewhere it is SC293E, and a parameter written with one is told the mode that binds the same argument (`@inout` for `T&`, none for `const T&`, `@move` for `T&&`). A generic Kairo alias whose definition depends on its parameters is judged at each use.
 - A definition whose return disagrees with that of the C++ declaration, when either is a reference, is SC294E, with the right spelling as a fix-it; the older form `-> *T` with `return &x` for a `T&` declaration is still accepted. The return of an override is compared as well, reference or not.
 - In the body, `return a` is written with no `&`. `a` must be an lvalue (an xvalue as well for `ffi::mref`) whose storage outlives the call: a temporary, a local that is not `static` or `thread`, a by-value parameter, and a part of one that is reached with no pointer or reference step, are SC295E.
 - A call of such a function has the type of the reference: an lvalue of `T`, or an xvalue for `T&&`. So `f() = x` and `&f()` work, and `var y = f()` copies.
 
 ### Kairo definitions of functions that C++ declares
+
+A plain free `fn` in a file whose module path is a C++ namespace is a Kairo function there, not that namespace's C++ function. When a header declares a function in that namespace with the same C++ parameter types, the plain `fn` would be a second declaration of it, and it is R001E with the qualified name as the fix-it. The C++ parameter types decide the match: a `const` parameter of a class type is `const T&`, and a plain one of a `pub` function is `T`, so `pub fn twice(it: lib::Item)` is an overload beside a header's `twice(const lib::Item&)`.
 
 An out-of-line definition that is attached to an imported declaration (`fn Widget::get(self)`, `fn ns::Widget::get(self)`, `static fn Widget::make()`, `fn ns::f(...)`) defines that C++ function. Its parameter types are those of the C++ declaration, and it is `noexcept` only when the declaration is. Constructors, destructors, function templates and the members of class templates cannot be defined in this way; such a definition is SC116E.
 

@@ -47,6 +47,8 @@ An array whose extent is a value parameter, `[u8; N]` or `[u8; N + 1]`, views as
 
 The identity of a computed extent or value argument is structural: `[i32; f(3)]` is the same type as `[i32; f(3)]`, and not the same type as `[i32; 3]`, even when `f(3)` is 3. After substitution a value whose operands are all values folds, so `[T; N + 1]` in `Buf<3>` is `[T; 4]`. A computed extent or argument is a non-deduced context.
 
+A computed call keeps the explicit generic arguments of its callee name, and they take precedence over deduction from its value arguments. Two calls to one eval function are the same value only when both their generic arguments and their value arguments are the same: `[i32; sz<i32>()]` and `[i32; sz<i64>()]` are different types.
+
 - A call of a function that is not `eval` in an extent or an argument is SC192E, with a fix-it that adds `eval`. A `const` name there is SC192E too, since a `const` is not evaluated at compile time.
 - An extent or an argument that is negative or too wide is SC193E.
 - An `eval` constructor call is a value argument, as in `Grid<Pt(2, 3)>`. An eval binding whose initializer is a constructor call over literals or such calls stands for that call, so `Grid<P>` with `eval P = Pt(2, 3)` and `Grid<Pt(2, 3)>` are one type. A binding that an `eval fn` computes is identified by its name.
@@ -89,7 +91,7 @@ With `WIDE` true, the declarations of the first branch stand where the `eval if`
 | class body | each `var` becomes a field, laid out where the branch is written, and each `fn` a method |
 | function body | its statements are spliced into the enclosing block, with no scope of their own; a branch that is decided late stays a block |
 
-A condition folds from literals, `!`, `&&`, `||`, comparisons, integer arithmetic, parentheses, an `eval` name whose initializer folds, `defined!` and `__builtin_is_declared`. `~`, an `as` cast and a `const` name do not fold in a condition (SC230E), and a shift there is exact. A local of a function body is not visible to the fold, so a body `eval if` on a local eval constant does not fold.
+A condition folds from literals, `!`, `&&`, `||`, comparisons, integer arithmetic, parentheses, an `eval` name whose initializer folds, a C macro use ([Interop.md](Interop.md#macro-constants)), `defined!` and `__builtin_is_declared`. `~`, an `as` cast and a `const` name do not fold in a condition (SC230E), and a shift there is exact. A local of a function body is not visible to the fold, so a body `eval if` on a local eval constant does not fold.
 
 An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided.
 
@@ -102,6 +104,19 @@ An interface body and an extension body are declaration scopes too. In an interf
 ### `defined!`
 
 `defined!(NAME)` answers from Kairo's macro table and from the macros of the C and C++ headers the file imports. A file with no such headers gets the target's predefined macros. The result is a `bool`; `defined!(X) as i32` gives the integer. A platform test is written `defined!(__linux__)`.
+
+An `ffi import` inside an `eval if` branch whose condition uses only `defined!`, `true`, `false`, `!`, `&&`, `||` and parentheses is read only for the targets where the branch is taken. The condition is decided as the C preprocessor decides `#if`: from the target's predefined macros, Kairo and `-D` macros, and the macros of every `ffi` import of the file that is not under such a condition, wherever those imports sit in the file. An `else` branch takes the negation of the earlier conditions, and nested branches combine their conditions. A header imported under several conditions is read where any of them holds. Under any other condition the import is unconditional.
+
+Imports under a condition are read after the unconditional ones, in source order, so a condition also sees the macros of the guarded imports written before it. Sema then folds the same `eval if` with the macros of every header the file imports, and that fold decides which declarations exist. The two answers differ only where a guarded header defines a macro its own condition, or a later one, reads. In that case the header is read as the preprocessor decided and the branch follows Sema's fold:
+
+```kairo
+eval if !defined!(HAVE_FOO) {
+    ffi "c" import "foo_fallback.h"     // defines HAVE_FOO
+    fn foo() -> i32 { return fallback_foo() }
+}
+// foo_fallback.h is read (HAVE_FOO is undefined at its condition), and
+// foo() does not exist (Sema folds !defined!(HAVE_FOO) to false)
+```
 
 ### Deferred conditions
 
@@ -138,6 +153,8 @@ The rules of the table apply to the body of an `eval fn`, to the initializer of 
 Eval-able: literals; `null`; a variant of a plain enum; `sizeof`, `alignof`, `typeof`, the triviality facts and an `impl` test; builtin operators and casts over eval-able operands; `a.size()` on a fixed array; an `eval` variable or field; an imported C++ `constexpr` variable, a static data member included; a generic value parameter; the binding of an enclosing `eval for`; and a call of an `eval fn`, or of a C++ `constexpr` or `consteval` function, with eval-able arguments. An imported `constexpr` variable of integer or enumeration type also folds where Kairo needs the number: `Buf<K>` is `Buf<4>` when the header has `constexpr unsigned K = 4;`. A C++ variable that is not `constexpr` is a run-time value, a `const int` and an in-class `static const` member included. A declaration-scope `eval if` cannot read an imported `constexpr` variable (SC230E).
 
 The body of an `eval fn` is part of its interface, as the body of an `inline` function is: an importer needs it to evaluate a call.
+
+A use of an `eval fn` that no file of the build defines is an error at the use, with a note at the declaration; so is a use of a member template of a record that is not generic. A free generic function and a member of a generic record are not checked, since a specialization may serve them.
 
 An early eval item that needs its own declaring record complete (through `sizeof`, a local, a member of it, or a record that holds it by value) is SC195E, and an eval binding whose value reaches itself is SC196E, each with a note. A generic record is checked on its primary.
 

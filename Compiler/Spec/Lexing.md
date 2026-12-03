@@ -205,12 +205,14 @@ Visibility depends on order and on scope: a macro is visible after its definitio
 
 Unqualified lookup of a macro searches the open blocks, innermost first, then the current module scope, named imports, wildcard imports, the prelude, and the global scope. An imported macro is visible once its file has been preprocessed.
 
+A `pub import` re-exports the macros it brings in, as it re-exports declarations ([Re-exports](Imports.md#re-exports)): a wildcard import re-exports every `pub` macro of its target, a named or braced macro item re-exports that one macro, and a re-export of a re-export carries them on, an import cycle included.
+
 `import Foo::mac!`, `import Foo::{mac!}` and `import Foo::*` make a macro that `Foo` defines visible by its bare name, and a plain or aliased import of a module makes it visible as `Foo::mac!`. An `as` on a macro import is an error. The bare `import Foo::mac` names a declaration: when `Foo` defines only the macro, the import is R015E and a use `mac!` is R013E, each with a note and a fix-it that inserts the `!`.
 
 ### Expansion
 
 1. An unqualified name is tried as a builtin before anything else: `file`, `line`, `column`, `module_path`, `count`, `first`, `last`, `rest`, `butlast`, `paste`, `stringify`, `unstringify`, `defined`, `todo`, `unreachable`, `unreachable_unchecked`, `unique_id`, `include`, `embed_str`, `embed`, `compile_error`, `compile_warn` and `compile_note`. The names `label`, `jump` and `unwrap` are reserved as well and are passed to the parser.
-2. Otherwise the name is looked up. An unknown macro is R013E. A macro with parameters that is written without arguments, or with fewer than its required parameters, is R006E, and the reverse is R007E.
+2. Otherwise the name is looked up. An unknown macro is R013E, except a bare `NAME!` in a file with an `ffi` import, which is a C macro use that Sema decides ([Interop.md](Interop.md#macro-constants)). The preprocessor decides this at the end of the file, since an `ffi` import may follow the use. A macro with parameters that is written without arguments, or with fewer than its required parameters, is R006E, and the reverse is R007E.
 3. An expansion deeper than `--cmax-macro-depth` (default 128), more than `--cmax-macro-expansions` expansions in a file (default 65536), a macro that reaches itself, and a call with more arguments than the macro has parameters are each R008E. The depth error is reported once per outermost invocation.
 4. Arguments are expanded first, in the context of the caller, so `square!(square!(x))` is not a cycle. A user macro splits its arguments before any of them is expanded, so expansion never changes how many arguments it has. A value-position builtin (`count!`, `first!`, `last!`, `rest!`, `butlast!`, `paste!`, `unstringify!`) expands its arguments and then splits them at top-level commas, so `count!(rest!(a, b, c))` is 2.
 5. The expanded body is scanned again, so invocations inside it are expanded in turn.

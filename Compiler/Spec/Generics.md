@@ -148,6 +148,8 @@ An error about an instance (an unmet bound, a failed lifecycle rule, an undecide
 
 `--cmax-generic-backtrace` (default 5, 0 for all) caps the notes: past N hops the report shows the first ceil(N/2), one note saying how many more instantiations are in the chain and naming the flag, then the last floor(N/2).
 
+A list literal whose array type has a value parameter as its extent is counted at each instance that takes the body: a wrong element count is SC079E at the use. An instance with several such literals gets one report, the first literal's message with a note at it, and one note for each further bad literal.
+
 A failing instance is reported once: a second use of it, or a second chain that reaches it, reports nothing. The depth error names its chain in the message and has no hop notes.
 
 ## Generics across modules
@@ -180,9 +182,9 @@ Two generic candidates that are still tied after partial ordering are ordered by
 - each candidate is at least as specialized as the other, and their generic parameter lists are equivalent: as many parameters, of the same kinds, with the second's deducible from the first's parameter types position for position;
 - both clauses are known to hold for the call's arguments;
 - the function parameter lists have the same length, defaulted parameters included;
-- both clauses consist only of conformances to a concrete interface and of value predicates over literals, value parameters, `sizeof` and `alignof` under builtin operators. Overloads that differ only by a `derives` test, a call or a trait test are not ordered by this rule.
+- both clauses consist only of conformances to a concrete interface, `derives` bounds on the function's own type parameters, and value predicates over literals, value parameters, `sizeof` and `alignof` under builtin operators. Overloads that differ only by a call or a trait test are not ordered by this rule.
 
-A candidate's constraints are its own clause together with the clause of its extension. A candidate is at least as constrained as another when the other has no clause, or when both have one and its clause subsumes the other's: every clause of its disjunctive normal form shares an atom with every clause of the other's conjunctive normal form. More constrained means at least as constrained one way only.
+A candidate's constraints are its own clause together with the clause of its extension. A candidate is at least as constrained as another when the other has no clause, or when both have one and its clause subsumes the other's: every clause of its disjunctive normal form shares an atom with every clause of the other's conjunctive normal form. A `derives` bound is one atom per (parameter, base): `requires T derives B` beats no clause, and `requires T derives B && X` beats `requires T derives B`. Bounds on two different bases, and negations, are not ordered. More constrained means at least as constrained one way only.
 
 `P impl I` with a concrete `I` is one atom wherever it is written, identified by the position of `P` in the candidate's parameter list, or by the parameter itself when it belongs to an enclosing record; a parameter of an extension is identified by its position in the extension. Every other atom (a negation, a value predicate, a dependent bound, a conformance of a pack parameter) is identified by where it is written, so `!(T impl I)` in one overload is never the same atom as in another. A normal form of more than 256 clauses orders nothing.
 

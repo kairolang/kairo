@@ -10,6 +10,7 @@ Expansion rewrites the tree so that verification, name resolution and type resol
 |---|---|
 | `@no_warn(CODE, ...)` on a declaration | a warning with one of those codes that the parser or Sema reports inside the declaration is dropped ([Diagnostics.md](Diagnostics.md#policy)) |
 | a primitive's associated constant | becomes a literal ([Primitive limits](#primitive-limits)) |
+| a C macro use `NAME!` | becomes a literal with the macro's value ([C macro uses](#c-macro-uses)) |
 | an allocation attribute | becomes a call of a function of the builtin library ([Allocation attributes](#allocation-attributes)) |
 | `eval if` | is folded when its condition folds, and deferred otherwise ([`eval if`](#eval-if)) |
 | `@set_scoped_allocator(A)` on a function, a block, a class or a struct | opens an allocator scope ([Scoped allocators](#scoped-allocators)) |
@@ -19,6 +20,10 @@ Expansion rewrites the tree so that verification, name resolution and type resol
 ### Primitive limits
 
 Every `<primitive>::NAME` that is one of the associated constants of a primitive, such as `i32::MAX`, `f64::NAN` or `u8::BITS`, becomes the literal it denotes, with its type fixed as a suffix would fix it. No name lookup is involved: a primitive keyword is in no scope, and every value follows from the type and the target. A generic argument such as `Buf<u8::BITS>` is a value argument. A limit that the type lacks, as in `f8e4m3::INFINITY`, is R024E with a note, and so is a name that is no limit at all. A constant wider than 128 bits is SC232E. The limits are replaced first, so `eval if i32::MAX > N` folds.
+
+### C macro uses
+
+Every `NAME!` that the preprocessor left as a C macro use becomes an integer literal holding the macro's value, with the macro's C type as its type where no context decides one ([Interop.md](Interop.md#macro-constants)). All uses of a file are decided together, from the headers of the file's own `ffi` imports, before `eval if` folds, so `eval if W! > 8` folds. A use whose macro is no integer constant becomes a literal with no value. Its error is reported where the literal is first read, by expression typing or by constant evaluation, so a use in a discarded branch reports nothing and the error is the only one for the use.
 
 ### Allocation attributes
 
@@ -109,6 +114,8 @@ A record that is named with two of `class`, `struct` and `union` across a forwar
 Specializations take no part: they are linked during type resolution, on their arguments. Redeclarations of functions are merged there as well ([TypeResolution.md](TypeResolution.md#redeclaration-merging)).
 
 Modules reopen. Every `module Foo { }` block is a definition, so a module may have several, where a type may have one. Unqualified lookup treats a module scope as all of its blocks. A type name that two blocks of one module share is judged as one name: a forward declaration in one block is linked to its definition in another. This covers the blocks of one TU.
+
+A name that is followed by `::` and that is both a module and a function in scope (`import util` beside `import other::util`, or a module beside a C function of the same name) names the module. The same name followed by a call is the function.
 
 Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
 

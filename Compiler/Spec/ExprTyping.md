@@ -32,7 +32,7 @@ An expected type flows into an expression only where the expression uses it: a l
 
 The language rules for literal inference are in the language reference (primitives, "Literal inference").
 
-- A literal is untyped until it is assigned. The expected type is tried first, and the fit is checked at the literal. With none, an integer is `i32`, then `i64`, then `i128`, and is then too large without a suffix. A leading `-` is part of the fit.
+- A literal is untyped until it is assigned. The expected type is tried first, and the fit is checked at the literal. With none, an integer is `i32`, then `i64`, then `i128`, and is then too large without a suffix. A leading `-` is part of the fit. At a float type the fit is the rounded value being finite, so `70000` at `f16` is SC075E and `65519` rounds to `65504` and fits; `f256` and `f512` are not checked, and the `f8` formats saturate or go to infinity instead. A literal is rounded once, from its digits, to the type it is used at.
 - A suffixed literal is typed from its suffix: `iN` and `uN`, `usize` and `isize`, `fN` and `bf16`. A float suffix on an integer body, as in `5f32`, makes that float. Any other suffix is SC074E.
 - Against a parameter, an untyped literal ranks Exact for any type it fits: it takes the type and is not converted. Non-negative builtin integer arithmetic over untyped literals, as in `ArenaAllocator(256 * 1024)`, ranks as one literal of the folded value.
 - A byte string literal has the type `[const u8;]` whatever is expected, and no C string parameter takes it. In an eval context it is SC116E.
@@ -234,8 +234,8 @@ The asserting downcast, `p as *D` with `D` below the polymorphic pointee of `p`,
 - `a..b` is a `Range` of its element type; `await` on a `Future<T>` is a `T`; `spawn` and `thread` give a `Future<T>`; `sizeof` and `alignof` are `usize`.
 - `typeof x` denotes a type. As a value it is SC271E. `var x: typeof x` is SC043E. A `typeof` type that is not the whole declared type of a variable (nested, or in a parameter, a return, a field or a cast) is SC270E.
 - `unsafe e` is an unsafe context for `e`. `x.finally()` has the type `void`; a receiver that is not a plain name is SC305E, and arguments are SC382E ([Ownership.md](Ownership.md#destruction-and-freeing)). `@cxx::delete p` needs a pointer.
-- `({ s...; e })` types its statements in order and then `e` against the expected type. The result is a temporary of the type of `e`, with top-level constness dropped; a fixed array is an error.
-- A named initializer looks its fields up by name in the record and types each value against the type of the field, read through the receiver. An anonymous initializer needs an expected record type.
+- `({ s...; e })` types its statements in order and then `e` against the expected type. The result is a temporary of the type of `e`, with top-level constness dropped; a fixed array is an error. Its value is the value of `e` as an expression, so a postfix `++` or `--` yields the old value and a compound assignment the stored one. A statement expression used as a whole statement has no value.
+- A named initializer looks its fields up by name in the record and types each value against the type of the field, read through the receiver. An anonymous initializer needs an expected record type. A record initializer names each field at most once, and a variant's payload likewise (SC131E); the duplicate is the error and its value is typed but not bound to the field.
 
 ### Statements
 
@@ -377,7 +377,7 @@ The parameters of a member can be bound from the receiver before any argument is
 
 ### Deduction
 
-Deduction is a structural unification of the type of the parameter against the type of the argument. Conflicting bindings fail, and there is no search for a common type. At the top level, for a parameter that is not dependent, unification may succeed through the implicit relation, as Converted; inside a structure it is exact or nothing. A defaulted type parameter of an imported function template that no argument deduced is bound to its default.
+Deduction is a structural unification of the type of the parameter against the type of the argument. Conflicting bindings fail, and there is no search for a common type. At the top level, for a parameter that is not dependent, unification may succeed through the implicit relation, as Converted; inside a structure it is exact or nothing. A defaulted type parameter of an imported function template that no argument deduced is bound to its default. Inside a parameter's pattern, an argument of an imported class template that its C++ default supplies (the allocator of `vector<T>`) is not deduced from: it is that default over the deduced arguments, and the argument's type must match it. While those arguments are still dependent, it stays dependent.
 
 ### Deferred constructor calls
 
