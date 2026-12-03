@@ -1016,7 +1016,7 @@ extend Speller {
     /// `const T&` (a concrete record, `const` or inferred): its `fn` type's
     /// by-value parameter is a different C++ type, so a `fn` value of `f`
     /// goes through an adapter (EmitIR::_fn_ref_adapter).
-    static fn by_ref_value_param(p: *Declarations::ParamDecl?) -> bool {
+    pub static fn by_ref_value_param(p: *Declarations::ParamDecl?) -> bool {
         if p == &null || p->is_self || p->is_pack || p->mode != ParamMode::Value {
             return false
         }

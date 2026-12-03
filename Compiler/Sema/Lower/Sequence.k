@@ -131,12 +131,14 @@ import AST::Node::Types::{
     FunctionPointerType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::CodegenICE::codegen_ice
+import Codegen::Spell::Spell::Speller
 import Sema::Check::ClassLifecycle::{
     cannot_copy,
     moves_on_pass,
@@ -498,6 +500,16 @@ pub class SeqPlan {
             && !dc->is_function()
             && dc->dc_kind != DeclContextKind::Block
             && dc->dc_kind != DeclContextKind::Lambda {
+            return false
+        }
+
+        // A parameter passed as a reference (`@inout`, `@move`, a `const`
+        // record as `const T&`) names the caller's object: a write through
+        // another name, a global or a pointer, changes what it reads.
+        var *p? = dyn_cast<ParamDecl>(d)
+        if p != &null
+            && !p->is_self
+            && (p->mode != ParamMode::Value || Speller::by_ref_value_param(p)) {
             return false
         }
 

@@ -2,8 +2,8 @@
 // constructor builds every member (a const member with an initializer
 // included): a field of it that a constructor leaves out and a local with
 // no initializer are built by it. A field of an aggregate with no default
-// is built by the constructor's first whole write, and a local of one by
-// a brace initializer.
+// is built by the constructor's first whole write (one in each branch
+// too), never assigned, and a local of one by a brace initializer.
 
 ffi "c++" import "cxx_aggregate_default.h"
 
@@ -17,7 +17,11 @@ class Holder {
     fn Holder(self, v: i32) {
         self.k = v
         self.c = make_const(v + 1)
-        self.b = ConstAgg { c: v }
+        if v > 0 {
+            self.b = ConstAgg { c: v }
+        } else {
+            self.b = ConstAgg { c: -v }
+        }
     }
 }
 

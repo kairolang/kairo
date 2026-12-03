@@ -13,6 +13,10 @@ fn show() -> string {
     return f"{S}{set_s()}{S}"
 }
 
+fn main() -> i32 {
+    return show().size() as i32
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: %kairo %s --print-ir 2>/dev/null | %FileCheck %s
 // CHECK-LABEL: show() noexcept {

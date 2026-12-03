@@ -1084,6 +1084,12 @@ pub class AssignOperatorExpr derives Expr {
     /// so S_pre spells it `init_at(k, e)` on f's slot, not an assignment.
     /// One writer: CtorInitCheck. Read by EmitIR.
     pub var ci_elem_init: bool = false
+    /// `self.f = e` in S_pre where f is unassigned on every path and no
+    /// loop encloses the write: it builds f, so S_pre spells it `init(e)` on
+    /// f's slot, not `put`, whose assignment arm needs T's `op =` (a C++
+    /// aggregate with a const member has none). One writer: CtorInitCheck.
+    /// Read by EmitIR.
+    pub var ci_init: bool = false
     /// `<<=` / `>>=` whose count is proven in [0, W) (SHIFT spec §4): EmitIR
     /// leaves the count mask out (see BinaryOperatorExpr::no_wrap). Written by
     /// X (OperatorTyping, a constant or masked count) and IterLowering.

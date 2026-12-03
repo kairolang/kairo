@@ -471,7 +471,8 @@ pub struct CtorEvent {
     pub var kind:  CtorEventKind = CtorEventKind::Read
     pub var field: *FieldDecl?   = null
     pub var at:    SourceRange
-    /// ElemWrite: the write itself (its subscript is the index).
+    /// ElemWrite, Write: the write itself (for ElemWrite its subscript is
+    /// the index).
     pub var node: *AssignOperatorExpr? = null
 }
 
@@ -524,7 +525,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
 
         var k = if (n->op_token.kind == TokenKind::OpEqual) => (CtorEventKind::Write)
                 else => CtorEventKind::CompoundWrite
-        self._push(k, f, n->range)
+        self._push(k, f, n->range, n)
         return false
     }
 
@@ -1518,9 +1519,9 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             var e = (*ev)[i]
             match e.kind {
                 case CtorEventKind::Write {
-                    self._on_write(unwrap!(e.field), e.at, false)
+                    self._on_write(unwrap!(e.field), e.at, false, e.node)
                 } case CtorEventKind::CompoundWrite {
-                    self._on_write(unwrap!(e.field), e.at, true)
+                    self._on_write(unwrap!(e.field), e.at, true, e.node)
                 } case CtorEventKind::Read {
                     self._on_read(unwrap!(e.field), e.at)
                 } case CtorEventKind::PartWrite {
@@ -1537,7 +1538,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
     /// # events replayed from the expression scan
 
     /// `self.f = e` (`compound`: `self.f op= e`), after e was scanned.
-    priv fn _on_write(self, f: *FieldDecl, at: SourceRange, compound: bool) {
+    priv fn _on_write(self,
+                      f:        *FieldDecl,
+                      at:       SourceRange,
+                      compound: bool,
+                      node:     *AssignOperatorExpr?) {
         var i = self._index(f)
         if i == usize::MAX {
             return
@@ -1641,6 +1646,14 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } else if ctor_init_is_array(f) {
                 self._array_gate(f, at)
             }
+        }
+
+        // unassigned on every path and outside a loop: this write builds f
+        if node != &null && !self._quiet {
+            node->ci_init = !compound
+                && i < self._own
+                && self._loops == 0
+                && self._st.fields[i] == FieldInit::No
         }
 
         if self._st.fields[i] == FieldInit::No {
