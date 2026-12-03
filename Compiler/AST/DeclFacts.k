@@ -2571,11 +2571,24 @@ pub fn value_param_rule(f: *Declarations::FunctionDecl?, p: *Declarations::Param
 /// to one of those, or an `inline` function. Every other body is compiled
 /// once, into the object of the file that defines it.
 pub fn fn_body_in_dependents(f: *Declarations::FunctionDecl?) -> bool {
+    return _fn_in_dependents(f, true)
+}
+
+/// `f`'s body is a template's: a generic function, a member of a generic
+/// record or extension, or a function local to one of those. Such a body is
+/// instantiated only where its definition has been seen, so a constant
+/// expression reaching it needs it written ahead of every non-template body
+/// that names it (EmitIR::emit_tu).
+pub fn fn_body_is_template(f: *Declarations::FunctionDecl?) -> bool {
+    return _fn_in_dependents(f, false)
+}
+
+priv fn _fn_in_dependents(f: *Declarations::FunctionDecl?, with_inline: bool) -> bool {
     if f == &null {
         return false
     }
 
-    if f->is_inline() || f->generic_params.size() > 0 {
+    if (with_inline && f->is_inline()) || f->generic_params.size() > 0 {
         return true
     }
 
@@ -2597,7 +2610,7 @@ pub fn fn_body_in_dependents(f: *Declarations::FunctionDecl?) -> bool {
         }
 
         var *of? = dyn_cast<Declarations::FunctionDecl>(o)
-        if of != &null && of->is_inline() {
+        if with_inline && of != &null && of->is_inline() {
             return true
         }
 

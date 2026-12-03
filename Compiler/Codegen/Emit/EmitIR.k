@@ -733,7 +733,7 @@ pub class EmitIR {
 
     /// `f` is an eval field's initializer thunk (FieldInitLowering): a
     /// compiler-made consteval function the field's definition calls.
-    priv fn _eval_thunk(self, f: *FunctionDecl) -> bool {
+    prot fn _eval_thunk(self, f: *FunctionDecl) -> bool {
         return f->is_eval() && f->is_implicit
     }
 

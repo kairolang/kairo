@@ -603,6 +603,24 @@ pub class <T> Vector {
         }
     }
 
+    /// Moves the value out of `*p` into a `T?`, leaving the slot raw. A
+    /// copy-constructible element is copied into the result from its slot:
+    /// one copy. Through take_ it would be copied into a `T` and again into
+    /// the `T?`, since such a type has no move to take the temporary with.
+    prot static inline fn take_some_(p: unsafe *T) -> T? {
+        eval if __builtin_is_constructible<T, const T>() {
+            unsafe {
+                var out: T? = *p
+                Vector<T>::destroy_(p, 1)
+                return out
+            }
+        } else {
+            unsafe {
+                return Vector<T>::take_(p)
+            }
+        }
+    }
+
     /// Destroys `n` live elements from `p`, back to front.
     prot static inline fn destroy_(p: unsafe *T, n: usize) {
         eval if !__builtin_is_trivially_destructible<T>() {
@@ -844,7 +862,7 @@ extend <T> Vector<T> {
 
         self.len -= 1
         unsafe {
-            return Vector<T>::take_(self.base_() + self.len)
+            return Vector<T>::take_some_(self.base_() + self.len)
         }
     }
 
@@ -1258,7 +1276,7 @@ extend <T> Drain<T> impl DoubleEnded {
         var i = self.head
         self.head = i + 1
         unsafe {
-            return Vector<T>::take_(self.vec->base_() + i)
+            return Vector<T>::take_some_(self.vec->base_() + i)
         }
     }
 
@@ -1273,7 +1291,7 @@ extend <T> Drain<T> impl DoubleEnded {
         self.tail -= 1
         unsafe {
             var p = self.vec->base_() + self.tail
-            var t = Vector<T>::take_(p)
+            var t = Vector<T>::take_some_(p)
             Vector<T>::relocate_(p, p + 1, self.end - self.tail - 1)
             self.end -= 1
             return t

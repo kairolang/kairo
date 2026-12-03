@@ -4369,3 +4369,4 @@ sema/ffi/macro_const/consistency.k	cxx.macro-const	cxx.headers,cxx.types
 sema/ffi/macro_const/consistency_per_list.k	cxx.macro-const	cxx.headers,cxx.types
 sema/ffi/macro_const/fixit.k	cxx.macro-const	resolve.names,diag.rendering
 sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema
+codegen/eval/generic_ctor_in_eval_fn_run.k	eval.constants	generics.instantiation,resolve.types

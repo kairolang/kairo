@@ -32,6 +32,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_in_cxx_template,
     decl_methods,
+    fn_body_is_template,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -87,6 +88,7 @@ import Codegen::Emit::Exprs
 import Codegen::Emit::Locals
 import Codegen::Emit::Push
 import Codegen::Emit::Stmts
+import Codegen::Plan::Visitors::EarlyNeeds
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
@@ -203,8 +205,9 @@ extend EmitIR {
                     && self._pass != EmitPass::EvalRecords
                     && !self._done(cast<FunctionDecl>(d))
                     && Speller::member_owner(cast<FunctionDecl>(d)) == &null {
-                    self._free_fn(cast<FunctionDecl>(d), &null)
                     self._mark_done(cast<FunctionDecl>(d))
+                    self._needs_first(cast<FunctionDecl>(d))
+                    self._free_fn(cast<FunctionDecl>(d), &null)
                 }
 
                 return
@@ -301,6 +304,52 @@ extend EmitIR {
         }
     }
 
+    /// What compile-time body `f` needs DEFINED where it is written, written
+    /// first, each with its own needs: the template bodies it calls (clang
+    /// instantiates one only where its definition is already written, so
+    /// `Box<i64>(4)` in an eval fn above Box's members leaves that instance
+    /// without a body when a constant expression runs the fn), and what its
+    /// eval locals evaluate (evaluated at f's definition). Each is marked
+    /// done before its own needs are walked, so a cycle ends. Foreign bodies
+    /// are already written (emit_tu); the rest keep their place.
+    priv fn _needs_first(self, f: *FunctionDecl) {
+        var n = EarlyNeeds()
+        n.dispatch_decl(f)
+        for var i: usize = 0; i < n.items.size(); ++i {
+            var *g? = dyn_cast<FunctionDecl>(n.items[i])
+            if g == &null || g == f || self._done(unwrap!(g)) {
+                continue
+            }
+
+            var *gd    = unwrap!(g)
+            var needed = fn_body_is_template(gd)
+            for var k: usize = 0; k < n.const_items.size(); ++k {
+                if n.const_items[k] == n.items[i] {
+                    needed = true
+                }
+            }
+
+            if !needed
+                || !self._compile_time(gd)
+                || self._eval_thunk(gd)
+                || Speller::tu_of(gd) != self._cg->tu
+                || decl_extension_of(gd) != &null
+                || Speller::is_hoisted_local(gd)
+                || Speller::ool_body_owner(gd) != &null {
+                continue
+            }
+
+            self._mark_done(gd)
+            self._needs_first(gd)
+            var *owner? = Speller::member_owner(gd)
+            if owner == &null {
+                self._free_fn(gd, &null)
+            } else {
+                self._method(gd, owner)
+            }
+        }
+    }
+
     /// The methods of a record, out of line, then its nested records'.
     priv fn _record_bodies(self, d: *Decl) {
         var methods = decl_methods(d)
@@ -336,6 +385,7 @@ extend EmitIR {
                 }
 
                 self._mark_done(m)
+                self._needs_first(m)
             }
 
             self._method(m, d)
