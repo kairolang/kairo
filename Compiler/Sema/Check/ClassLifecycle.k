@@ -514,6 +514,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// since a derived class may follow the call.
     priv var _plain_bases:   [*Decl?]
     priv var _destroy_calls: [*CallExpr]
+    /// The function whose body the walk is in (ctor_own_field_write).
+    priv var _fn: *FunctionDecl? = null
 
     /// Unwired. Exists for the by-value member Sema::lifecycle, which is
     /// assigned the wired form once the SemaContext it borrows sits at its
@@ -546,6 +548,18 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         self.run(tu)
         self._check_destroy_calls()
+    }
+
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        var *saved? = self._fn
+        self._fn = n
+        var *r = RecursiveASTVisitor<ClassLifecycle>::traverse_function_decl(
+            self,
+            n,
+        )
+
+        self._fn = saved
+        return r
     }
 
     /// # destroy through a base
@@ -1548,11 +1562,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 )
 
                 self._absorb(f, bf, f"its base '{self._tu.decl_name(bd)}'")
-                self._absorb_assign(
-                    f,
-                    bf,
-                    f"its base '{self._tu.decl_name(bd)}'",
-                )
+                // The derived `op =` may call an imported base's protected
+                // one: only a missing, deleted or private one stops it.
+                var *blay? = decl_layout(bd)
+                if blay == &null || !blay->known || blay->no_assign {
+                    self._absorb_assign(
+                        f,
+                        bf,
+                        f"its base '{self._tu.decl_name(bd)}'",
+                    )
+                }
             }
         }
 
@@ -1688,8 +1707,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         // indestructible record cannot take. An imported record's
         // assignment is its own, never derived.
         if lay != &null && lay->known {
-            f->assignable         = LifecycleTri::Yes
-            f->why_not_assignable = ""
+            f->assignable = lifecycle_tri(!lay->no_public_assign)
+            f->why_not_assignable = if (lay->no_public_assign) => ("it has no usable assignment operator")
+                                    else => ""
         } else if copy_deleted || move_deleted {
             f->assignable         = LifecycleTri::No
             f->why_not_assignable = "its transfer constructor is deleted"
@@ -3471,7 +3491,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     priv fn _declares_ctor(self, n: *ClassDecl) -> bool {
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m != &null && m->adt_role == AdtRole::None && decl_is_ctor(m, self.sc->ctx) {
+            if m != &null && ctor_init_is_ctor(self.sc, m) {
                 return true
             }
         }
@@ -3500,31 +3520,6 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// # assignment
 
-    /// `self.k` naming a const field of the record (CtorInitCheck's
-    /// ctor_init_self_field, restated: this pass does not import it).
-    priv fn _is_self_const_field(self, e: *Expr) -> bool {
-        var *c? = dyn_cast<ChainExpr>(e)
-        if c == &null || c->steps.size() != 1 {
-            return false
-        }
-
-        var *ni? = dyn_cast_if_present<NamedIdentExpr>(c->base)
-        if ni == &null || ni->resolved_decl == &null {
-            return false
-        }
-
-        var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
-        if p == &null || !p->is_self {
-            return false
-        }
-
-        var *fd? = dyn_cast_if_present<FieldDecl>(
-            c->steps.get(0)->resolved_decl,
-        )
-
-        return fd != &null && !fd->is_static() && fd->is_const()
-    }
-
     /// `a = b` where the derived `op =` of a's record does not exist (file
     /// header, Assignment): an error here, in Kairo's terms, rather than
     /// clang's about a deleted operator. A definite No only. A compound
@@ -3534,32 +3529,70 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return true
         }
 
-        if n->op_token.kind != TokenKind::OpEqual {
-            return true
+        if self.assign_refused_here(self._fn, n) != &null {
+            self.refuse_assign(n)
         }
 
-        if n->lhs == &null || n->lhs->type_ == &null {
-            return true
-        }
+        return true
+    }
 
-        var *c?  = canon_unqual(n->lhs->type_)
-        var *rd? = self._tu.record_decl(c)
-        if rd == &null {
-            return true
-        }
-
-        var *f = self.facts_of(rd)
-        if f->assignable != LifecycleTri::No {
-            return true
+    /// The record `n` assigns when this pass reports `n` (SC071E) in a body
+    /// of `fn_`, else null. MoveCheck asks before its own SC182E on the
+    /// right-hand side, so one of the two reports it.
+    pub fn assign_refused_here(self, fn_: *FunctionDecl?, n: *AssignOperatorExpr) -> *Decl? {
+        if n->lhs == &null {
+            return &null
         }
 
         // `self.k = v` on a const field is its one initialization, a
         // mem-initializer (Compiler/Spec/Codegen.md#emitir split) that constructs rather than
         // assigns; CtorInitCheck reports any other write to it.
-        if self._is_self_const_field(n->lhs) {
-            return true
+        var *sf? = ctor_init_self_field(n->lhs)
+        if sf != &null && unwrap!(sf)->is_const() {
+            return &null
         }
 
+        // A constructor's own field may be built by this write rather than
+        // assigned (AssignOperatorExpr::ci_init), which CtorInitCheck
+        // decides after this pass and MoveCheck; it calls refuse_assign for
+        // the rest.
+        if ctor_own_field_write(self.sc, fn_, n->lhs) != &null {
+            return &null
+        }
+
+        return self._unassigned_record(n)
+    }
+
+    /// The record of `n`'s left side when `n` is a plain `a = b` and that
+    /// record has no `op =` at all (facts `assignable` No), else null. A
+    /// `T?` or any other non-record left side is never this.
+    priv fn _unassigned_record(self, n: *AssignOperatorExpr) -> *Decl? {
+        if n->op_token.kind != TokenKind::OpEqual {
+            return &null
+        }
+
+        if n->lhs == &null || n->lhs->type_ == &null {
+            return &null
+        }
+
+        var *rd? = self._tu.record_decl(canon_unqual(n->lhs->type_))
+        if rd == &null || self.facts_of(unwrap!(rd))->assignable != LifecycleTri::No {
+            return &null
+        }
+
+        return rd
+    }
+
+    /// SC071E at `n`, a plain `a = b` whose record has no `op =` at all
+    /// (facts `assignable` No). True when reported.
+    pub fn refuse_assign(self, n: *AssignOperatorExpr) -> bool {
+        var *rd? = self._unassigned_record(n)
+        if rd == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(n->lhs->type_)
+        var *f  = self.facts_of(unwrap!(rd))
         var b = self.sc->diag->report(
             DiagID::SC071E,
             n->range.start,
@@ -3816,6 +3849,59 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var *c? = canon_unqual(self._through(canon_unqual(t->canonical)))
         return unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent()
     }
+}
+
+/// `self` as a ParamDecl, the one place the question is answered.
+pub fn ctor_init_is_self(e: *Expr?) -> bool {
+    var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
+    if ni == &null || ni->resolved_decl == &null {
+        return false
+    }
+
+    var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
+    return p != &null && p->is_self
+}
+
+/// The field `e` names when it is exactly `self.f` (one step), else null.
+pub fn ctor_init_self_field(e: *Expr) -> *FieldDecl? {
+    var *c? = dyn_cast<ChainExpr>(e)
+    if c == &null || c->steps.size() != 1 || !ctor_init_is_self(c->base) {
+        return &null
+    }
+
+    var *st = c->steps.get(0)
+    if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
+        return &null
+    }
+
+    var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
+    if f->is_static() {
+        return &null
+    }
+
+    return f
+}
+
+/// A constructor: a method named after the type it is declared in
+/// (StmtTyping's rule), not an ADT's generated member.
+pub fn ctor_init_is_ctor(sc: *SemaContext, f: *FunctionDecl) -> bool {
+    return f->adt_role == AdtRole::None && decl_is_ctor(f, sc->ctx)
+}
+
+/// The field `lhs` names when it is `self.f` inside `fn_`, a constructor of
+/// f's own record, else null. Such a write builds f or assigns it, which
+/// only CtorInitCheck knows (AssignOperatorExpr::ci_init).
+pub fn ctor_own_field_write(sc: *SemaContext, fn_: *FunctionDecl?, lhs: *Expr) -> *FieldDecl? {
+    var *f? = ctor_init_self_field(lhs)
+    if f == &null || fn_ == &null || !ctor_init_is_ctor(sc, unwrap!(fn_)) {
+        return &null
+    }
+
+    if unwrap!(fn_)->semantic_dc != unwrap!(f)->semantic_dc {
+        return &null
+    }
+
+    return f
 }
 
 /// THE ClassLifecycle of `sc`'s run: Sema owns it and publishes it on

@@ -2199,6 +2199,8 @@ pub class DeclImport {
             lay.trivial_default_ctor = cxx_v->hasTrivialDefaultConstructor()
             lay.no_default_ctor      = self._no_default_ctor(cxx_v)
             lay.empty_list_init      = self._empty_list_init(cxx_v)
+            lay.no_assign            = self._no_assign(cxx_v, false)
+            lay.no_public_assign     = self._no_assign(cxx_v, true)
             // The Itanium rule on every target: the Microsoft ABI's own
             // (canPassInRegisters there) refuses a move-only record and
             // admits a small one with a destructor.
@@ -2237,13 +2239,47 @@ pub class DeclImport {
             return false
         }
 
-        var        slock = kairo::std::LockGuard(*hs->sema_lock())
-        var unsafe *dc   = hs->sema()->LookupDefaultConstructor(rd)
-        if dc == &null {
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        return self._unusable_member(
+            hs->sema()->LookupDefaultConstructor(rd),
+            true,
+        )
+    }
+
+    /// ForeignLayout::no_assign (`public_only` false: a derived class's
+    /// `op =` may call a protected one) or no_public_assign: neither
+    /// `a = b` from a const lvalue nor `a = T()` finds an assignment
+    /// operator Kairo may call. clang's own lookups, so the implicit ones
+    /// are declared here and come back deleted when a member can't be
+    /// assigned. A move-only record keeps its move assignment and is
+    /// assignable. No Sema on the set: unknown, false.
+    priv fn _no_assign(self, rd: unsafe *clang::CXXRecordDecl, public_only: bool) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *ca = hs->sema()->LookupCopyingAssignment(
+            rd,
+            (clang::Qualifiers::Const as u64) as u32,
+            false,
+            0,
+        )
+
+        var unsafe *ma = hs->sema()->LookupMovingAssignment(rd, 0, false, 0)
+        return self._unusable_member(ca, public_only) && self._unusable_member(ma, public_only)
+    }
+
+    /// A special member clang's lookup returned is missing (no viable or an
+    /// ambiguous pick), deleted, private, or with `public_only` protected.
+    priv fn _unusable_member(self, m: unsafe *clang::CXXMethodDecl, public_only: bool) -> bool {
+        if m == &null || m->isDeleted() {
             return true
         }
 
-        return dc->isDeleted() || dc->getAccess() != clang::AS_public
+        var acc = m->getAccess()
+        return acc == clang::AS_private || (public_only && acc != clang::AS_public)
     }
 
     /// ForeignLayout::empty_list_init: clang's own check of `T t = {};`.

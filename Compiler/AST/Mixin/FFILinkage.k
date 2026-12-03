@@ -59,6 +59,15 @@ pub class ForeignLayout {
     /// constructor is explicit refuses it where `T t;` is fine. True for a
     /// C record; false when no clang Sema could be asked.
     pub var empty_list_init: bool = false
+    /// Not assignable even from a derived class: clang's lookup finds no
+    /// copy assignment (`const T&`) and no move assignment that is not
+    /// missing, deleted (`std::mutex`, a const or reference member) or
+    /// private. A derived class's `op =` may call a protected one. False
+    /// when no clang Sema could be asked.
+    pub var no_assign: bool = false
+    /// Not assignable by `a = b` or as a field: no_assign, or the only
+    /// usable copy and move assignments are protected.
+    pub var no_public_assign: bool = false
     /// Passed and returned as its bytes under the Itanium C++ ABI: no copy
     /// constructor, move constructor or destructor that is non-trivial for
     /// calls, which a `trivial_abi` record has with a destructor. The same

@@ -2994,6 +2994,8 @@ sema/check/cxx_aggregate_default_ok.k	life.init	cxx.types,life.special-members
 sema/check/cxx_aggregate_no_default.k	life.init	cxx.types,life.special-members
 sema/check/cxx_default_ctor_lookup.k	life.init	cxx.types,life.special-members
 sema/check/cxx_default_ctor_lookup_ok.k	life.init	cxx.types,life.special-members
+sema/check/cxx_field_no_copy_assign.k	move.copy	life.special-members,cxx.types,life.init
+sema/check/cxx_field_no_copy_assign_ok.k	life.init	move.copy,cxx.types,life.special-members
 sema/check/cxx_keyword_language_filter.k	cxx.names	-
 sema/check/cxx_name_check.k	cxx.names	ast.printer,parse.decl
 sema/check/cxx_no_default_reject.k	life.init	cxx.types,life.special-members

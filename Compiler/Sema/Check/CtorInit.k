@@ -108,7 +108,6 @@ import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
 import AST::DeclFacts::{
     decl_generic_params,
-    decl_is_ctor,
     decl_is_instance,
 }
 import AST::Kind::StmtKind::StmtKind
@@ -127,12 +126,10 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    AdtRole,
     ClassDecl,
     FieldDecl,
     FnBodyKind,
     FunctionDecl,
-    ParamDecl,
     StructDecl,
     TransferKind,
     VariableDecl,
@@ -155,6 +152,13 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::BaseInit::base_init_stmt
+import Sema::Check::ClassLifecycle::{
+    ctor_init_is_ctor,
+    ctor_init_is_self,
+    ctor_init_self_field,
+    ctor_own_field_write,
+    lifecycle_of,
+}
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::{
     SemaContext,
@@ -163,37 +167,6 @@ import Sema::SemaContext::{
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 import std
-
-/// `self` as a ParamDecl, the one place the question is answered.
-pub fn ctor_init_is_self(e: *Expr?) -> bool {
-    var *ni? = dyn_cast_if_present<NamedIdentExpr>(e)
-    if ni == &null || ni->resolved_decl == &null {
-        return false
-    }
-
-    var *p? = dyn_cast_if_present<ParamDecl>(ni->resolved_decl)
-    return p != &null && p->is_self
-}
-
-/// The field `e` names when it is exactly `self.f` (one step), else null.
-pub fn ctor_init_self_field(e: *Expr) -> *FieldDecl? {
-    var *c? = dyn_cast<ChainExpr>(e)
-    if c == &null || c->steps.size() != 1 || !ctor_init_is_self(c->base) {
-        return &null
-    }
-
-    var *st = c->steps.get(0)
-    if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
-        return &null
-    }
-
-    var *f = cast<FieldDecl>(unwrap!(st->resolved_decl))
-    if f->is_static() {
-        return &null
-    }
-
-    return f
-}
 
 /// An array-typed field: assigned once, by its initialization.
 pub fn ctor_init_is_array(f: *FieldDecl?) -> bool {
@@ -717,6 +690,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         self._array_write(n)
+        self._field_assign(n)
         var *c? = dyn_cast<ChainExpr>(n->lhs)
         if c == &null || c->steps.size() == 0 {
             return true
@@ -732,10 +706,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return true
         }
 
-        if ctor_init_self_field(n->lhs) == f
-            && self._fn != &null
-            && self._is_ctor(self._fn)
-            && unwrap!(self._fn)->semantic_dc == f->semantic_dc {
+        if ctor_own_field_write(self.sc, self._fn, n->lhs) == f {
             return true
         }
 
@@ -764,12 +735,8 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return
         }
 
-        var *f? = ctor_init_self_field(n->lhs)
-        if !ctor_init_is_array(f) || self._fn == &null || !self._is_ctor(self._fn) {
-            return
-        }
-
-        if unwrap!(self._fn)->semantic_dc != unwrap!(f)->semantic_dc {
+        var *f? = ctor_own_field_write(self.sc, self._fn, n->lhs)
+        if !ctor_init_is_array(f) {
             return
         }
 
@@ -794,6 +761,25 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         b.emit()
     }
 
+    /// `self.f = e` in a constructor of f's record that does not build f
+    /// (not ci_init: after f exists, or in a constructor that is not
+    /// split) assigns it. ClassLifecycle leaves these writes here, since
+    /// only this pass knows which one builds; a const or array field has
+    /// its own rules above. A poisoned right side is MoveCheck's SC182E
+    /// (an lvalue that cannot be copied), which already covers the write.
+    priv fn _field_assign(self, n: *AssignOperatorExpr) {
+        if n->ci_init || n->op_token.kind != TokenKind::OpEqual || n->rhs->is_poisoned() {
+            return
+        }
+
+        var *f? = ctor_own_field_write(self.sc, self._fn, n->lhs)
+        if f == &null || unwrap!(f)->is_const() || ctor_init_is_array(f) {
+            return
+        }
+
+        lifecycle_of(self.sc)->refuse_assign(n)
+    }
+
     /// # one record
 
     priv fn _record(self,
@@ -807,7 +793,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var index: u32 = 0
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->is_poisoned() || !self._is_ctor(m) {
+            if m == &null || m->is_poisoned() || !ctor_init_is_ctor(self.sc, m) {
                 continue
             }
 
@@ -904,11 +890,6 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         return clean
-    }
-
-    /// A method named after the type it is declared in (StmtTyping's rule).
-    priv fn _is_ctor(self, f: *FunctionDecl) -> bool {
-        return f->adt_role == AdtRole::None && decl_is_ctor(f, self.sc->ctx)
     }
 
     /// Analyze one constructor body; true when it was split (facts written).

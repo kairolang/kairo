@@ -1642,8 +1642,10 @@ group = "operators"
     constants and whole arrays are not, and neither is a value of a class that derives no
     assignment from its transfer constructor: a polymorphic class whose transfer constructor
     has a body (assigning it would destroy it and rebuild it in place, which a base or a
-    derived object does not survive), a class whose transfer constructor is deleted, or a
-    class assigned member by member over a member that cannot be assigned. a place that is
+    derived object does not survive), a class whose transfer constructor is deleted, an
+    imported C++ type with no usable (public, non-deleted) copy or move assignment operator
+    (`std::mutex`, a struct with a `const` or reference member), or a class assigned member by
+    member over a member or base that cannot be assigned. a place that is
     read-only is not assignable either: a `const` place, and a binder or parameter that borrows
     its element because the element type cannot be copied; such a target cannot be written or
     changed.

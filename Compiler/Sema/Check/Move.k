@@ -1283,9 +1283,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _ret_expr: *Expr? = null
     /// The label of the LabeledStmt being entered, for the loop it wraps
     /// to take onto its frame (_loop); cleared there.
-    /// The transfer being checked is an assignment's right-hand side
-    /// (_uncopyable_place leaves a Kairo NON_TRANSFER record to SC071E).
-    priv var _assigning: bool = false
+    /// The assignment whose right-hand side is the transfer being checked
+    /// (_uncopyable_place leaves one ClassLifecycle refuses to its SC071E).
+    priv var _assigning: *Expressions::AssignOperatorExpr? = null
     /// The arguments being passed are those of `cxx::std::move` /
     /// `cxx::std::forward`: an explicit hand-off, which may move out of any
     /// place it names (_unowned_move).
@@ -1531,7 +1531,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var saved_pty   = self._out_pty.copy()
         var saved_pany  = move(self._out_pany)
         var saved_exits = self._exits
-        var saved_asg   = self._assigning
+        var *saved_asg? = self._assigning
         var saved_hl    = self._pending_has_label
         var saved_label = self._pending_label
         var *saved_ret? = self._ret_expr
@@ -1548,7 +1548,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._out_pty.clear()
         self._out_pany          = []
         self._exits             = 0
-        self._assigning         = false
+        self._assigning         = &null
         self._pending_has_label = false
         self._ret_expr          = &null
         // `fn f(p: Pair) -> Str = p.a` is `{ return p.a }` (ExprBodyDesugar,
@@ -3666,14 +3666,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                             self._unhand(pl.d, hands)
                         }
 
-                        self._assigning = true
+                        self._assigning = asn
                         self._transfer(
                             asn->rhs,
                             f"into '{self._spelled(asn->lhs)}'",
                             asn->lhs->type_,
                         )
 
-                        self._assigning = false
+                        self._assigning = &null
                         // `x = x`, or a value that may be `x` itself: built
                         // in place it would be built from its own storage.
                         // Only a function's result is a new object for
@@ -3772,13 +3772,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         return e
                     }
 
-                    self._assigning = true
+                    self._assigning = asn
                     self._transfer(
                         asn->rhs,
                         f"into '{self._spelled(asn->lhs)}'",
                     )
 
-                    self._assigning = false
+                    self._assigning = &null
                     return e
                 }
 
@@ -6320,13 +6320,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return conv->is_operator && conv->is_method()
     }
 
-    /// A transfer of an lvalue of a record whose copy constructor is
-    /// deleted: an imported C++ one (`var o = llvm::outs()`,
-    /// `take(get_nc())`), or a Kairo class whose `@copy` is `= delete`
-    /// clang rejects the copy at codegen, so Kairo refuses it first
-    /// (the semantic-independence rule). A prvalue is elided, never copied,
-    /// and a reference parameter takes no transfer, so neither reaches here;
-    /// a MOVE record moves (moves_on_pass) and never asks.
+    /// A transfer of an lvalue of a record that cannot be copied: an
+    /// imported C++ one whose copy constructor is deleted
+    /// (`var o = llvm::outs()`, `take(get_nc())`), a Kairo class whose
+    /// `@copy` is `= delete`, or one that declares no transfer and holds a
+    /// part that cannot be copied (a `std::mutex` field). clang rejects the
+    /// copy at codegen, so Kairo refuses it first (the semantic-independence
+    /// rule). A prvalue is elided, never copied, and a reference parameter
+    /// takes no transfer, so neither reaches here; a MOVE record moves
+    /// (moves_on_pass) and never asks.
     priv fn _uncopyable_place(self, e: *Expr, const how: string) -> bool {
         var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
@@ -6346,14 +6348,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return self._dropped_copy_place(e, c, rd, how)
         }
 
-        // A Kairo record's deleted `@copy` is where the fix goes. Such a
-        // record transfers no way at all (NON_TRANSFER), so assigning one is
-        // already SC071E ("its transfer constructor is deleted"): not twice.
-        var *del? = self._deleted_copy_ctor(rd)
-        if del != &null && self._assigning {
+        // `a = b` of a record with no `op =` at all is ClassLifecycle's
+        // SC071E ("its transfer constructor is deleted", a part that cannot
+        // be assigned): not twice. Only where that pass reports: a
+        // constructor's own-field write may build the field (ci_init, not
+        // known yet), and a `T?` or a converting `op =` assigns another type.
+        if self._assigning != &null
+            && lifecycle_of(self.sc)->assign_refused_here(self._fn, unwrap!(self._assigning)) == rd {
             return false
         }
 
+        // A Kairo record's deleted `@copy` is where the fix goes.
+        var *del? = self._deleted_copy_ctor(rd)
         if del != &null {
             var kb = self.sc->diag->report(
                 DiagID::SC182E,
@@ -6373,18 +6379,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return true
         }
 
-        if !decl_is_imported(rd) {
-            // A Kairo record that cannot be copied, reached through a C++
-            // `T&` (an imported container's element, `cv[0]`, or a `*it`):
-            // MoveCheck moves only out of storage it tracks, never out of a
-            // reference, so the transfer stays a copy, which clang rejected
-            // An assignment of a record with no `op =` at all is
-            // ClassLifecycle's SC071E.
-            if !self._is_lref(e->type_)
-                || self._assigning && facts->assignable == LifecycleTri::No {
-                return false
-            }
-
+        // A Kairo record that cannot be copied, reached through a C++ `T&`
+        // (an imported container's element, `cv[0]`, or a `*it`): MoveCheck
+        // moves only out of storage it tracks, never out of a reference, so
+        // the transfer stays a copy; the reason names the reference.
+        if !decl_is_imported(rd) && self._is_lref(e->type_) {
             return self._no_copy(
                 e,
                 f"'{self._spelled(x)}' is a reference into storage this code does not own (a C++ 'T&'), which is never moved from, so the transfer {how} copies it",
@@ -6434,7 +6433,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var konst = lvalue
             && (self._const_place(x) || self._const_root(e) || place_has_const_root(x))
         var moved = returned && !konst && self._returned_local(x)
-        if !konst && !moved && (lvalue || !self._assigning) {
+        if !konst && !moved && (lvalue || self._assigning == &null) {
             return false
         }
 
