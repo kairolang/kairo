@@ -2869,6 +2869,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
+    /// ADTs whose _build is on the stack: adt_layout is set only at its end,
+    /// so without this a payload reaching its own enum (`Loop { body: [Op] }`)
+    /// re-enters _build until the stack runs out
+    priv var building: [*Declarations::EnumDecl]
 
     fn EnumLayoutLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -3276,7 +3280,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return false
         }
 
-        if en->adt_layout != &null {
+        if en->adt_layout != &null || en in self.building {
             return false
         }
 
@@ -3325,6 +3329,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         lay->generic_params = en->generic_params
         lay->adt_of         = en
         var *ldc = lay
+        self.building.push(en)
 
         var knobs = self._knobs(en)
         var *tag  = self._tag_enum(en, at, edc, &knobs)
@@ -3637,6 +3642,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         en->adt_layout    = lay
         en->adt_tag_field = tf
+        self.building.pop()
     }
 
     /// `enum class __kairo_Tag : u8 { V0, V1, ... }`: every variant, payload
@@ -3853,8 +3859,10 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
     /// Build the layout of every ADT `t` holds by value first, so a
     /// non-generic enum's verdict reads its field's real shape whatever
-    /// order the walk meets the declarations in. By-value ADT cycles are
-    /// TypeCycleCheck's to reject, so this terminates.
+    /// order the walk meets the declarations in. Every template argument is
+    /// walked, a vector's or a map's element too, which no layout holds by
+    /// value: an enum met again while its own _build runs is skipped
+    /// (_wants_layout). A by-value cycle is SC002 before this pass runs.
     priv fn _prebuild(self, t: *Type?) {
         if t == &null || t->canonical == &null {
             return

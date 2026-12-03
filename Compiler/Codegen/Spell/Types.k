@@ -818,18 +818,20 @@ extend Speller {
         return false
     }
 
-    /// The overload C++ can deduce of a generic function whose own `T` is
+    /// The overloads C++ can deduce of a generic function whose own `T` is
     /// `::__kairo_param<T>` (call_names_own_args), or "" for any other.
     /// Kairo names `f`'s arguments at every call it can; C++ code, a call
     /// clang resolves per instance (a `: type` body) and a pack element's
-    /// call deduce, and land here. Each such parameter is a `const&` here
-    /// (deduced as by value would be) and is passed on as `f`'s parameter
-    /// takes it: one copy into a by-value one, a move into a `T&&` (what a
-    /// deducing call hands over is an rvalue). The leading empty pack takes
-    /// every named argument, so a call that names them never picks it.
-    /// `ext`: an extension member (a static of its scope, receiver first);
-    /// `owner`: a method's record. `body`: the definition, its name
-    /// qualified by `qual` (an out-of-line member), else the declaration.
+    /// call deduce, and land here. Each forwards to `f` with its arguments
+    /// named, deducing each such parameter as by value would: one takes it
+    /// as a `const&` and copies it, viable only where it can be copied, so
+    /// a type that cannot is an error at the call as a by-value parameter's
+    /// copy is; the other takes an rvalue as `T&&` and moves it on (only
+    /// where every such parameter is a bare `T`). The leading empty pack
+    /// takes every named argument, so a call that names them never picks
+    /// either. `ext`: an extension member (a static of its scope, receiver
+    /// first); `owner`: a method's record. `body`: the definitions, the
+    /// name qualified by `qual` (an out-of-line member), else declarations.
     fn deducing_overload(self,
                          f:          *Declarations::FunctionDecl,
                          ext:        *Declarations::ExtensionDecl?,
@@ -840,6 +842,32 @@ extend Speller {
             return ""
         }
 
+        var s = self._deducing_one(f, ext, owner, qual, body, false)
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if Speller::own_param_not_deduced(f, p) && !isa_and_present<GenericParamType>(
+                canon_unqual(unwrap!(p->type_)->canonical),
+            ) {
+                return s
+            }
+        }
+
+        var r = self._deducing_one(f, ext, owner, qual, body, true)
+        if s.size() == 0 || r.size() == 0 {
+            return s
+        }
+
+        return s + " " + r
+    }
+
+    /// One of deducing_overload's two: `rvalue` the `T&&` one.
+    priv fn _deducing_one(self,
+                          f:          *Declarations::FunctionDecl,
+                          ext:        *Declarations::ExtensionDecl?,
+                          owner:      *Decl?,
+                          const qual: string,
+                          body:       bool,
+                          rvalue:     bool) -> string {
         // `template <` then the head's own parameters, after the pack.
         var head = self.template_head(unsafe (f as *Decl))
         var open = "template <"
@@ -883,6 +911,7 @@ extend Speller {
         var nm = self.leaf(unsafe (f as *Decl))
         s += nm.copy() + "("
         var args       = ""
+        var cond       = ""
         var k:   usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
@@ -900,9 +929,17 @@ extend Speller {
                 s += self.ext_receiver(f, unwrap!(ext)) + " " + an
                 args += an
             } else if Speller::own_param_not_deduced(f, p) {
-                var t = "__remove_cvref(decltype(" + an + "))"
-                s += self.decl(unwrap!(p->type_), "const& " + an, &null, owner)
-                args += "static_cast<::" + LowerTargets::value_param() + "<" + t + ">>(const_cast<" + t + "&>(" + an + "))"
+                var ty = self.decl(unwrap!(p->type_), "", &null, owner)
+                var pv = "static_cast<::" + LowerTargets::value_param() + "<" + ty + ">>("
+                if rvalue {
+                    s += self.decl(unwrap!(p->type_), "&& " + an, &null, owner)
+                    args += pv + "static_cast<" + ty + "&&>(" + an + "))"
+                    cond += " && !__is_reference(" + ty + ")"
+                } else {
+                    s += self.decl(unwrap!(p->type_), "const& " + an, &null, owner)
+                    args += pv + "const_cast<" + ty + "&>(" + an + "))"
+                    cond += " && ::" + LowerTargets::copyable_trait() + "<" + ty + ">"
+                }
             } else {
                 s += self.param_decl(p, an, &null, owner, f)
                 args += "static_cast<decltype(" + an + ")&&>(" + an + ")"
@@ -922,7 +959,7 @@ extend Speller {
 
         // No `=` in it: a header layout reads a line holding one as no plain
         // prototype (TextSink::_chunk_kind_).
-        s += " requires (!sizeof...(" + dd + "))"
+        s += " requires (!sizeof...(" + dd + ")" + cond + ")"
         if !body {
             return s + ";"
         }

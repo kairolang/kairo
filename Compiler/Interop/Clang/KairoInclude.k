@@ -65,11 +65,17 @@ ffi "c++" import "memory"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
 ffi "c++" import "vector"
 ffi "c++" import "optional"
+ffi "c++" import "Optimize/PassBridge.hh"
 
 import Interop::Clang::ClangInstance::parse_llvm_args
 import Interop::Clang::HostInclude::{
     HostIncludeCallbacks,
     HostIncludeCheck,
+}
+import Optimize::DebugContext::DebugPassContext
+import Optimize::PassRegistry::{
+    debug_names_pass,
+    kairo_pass_runs,
 }
 import std
 
@@ -604,9 +610,15 @@ pub class KairoHostPCH derives clang::GeneratePCHAction {
 /// analyzer's listings): plugins, then -mllvm, which the driver
 /// puts on this line and nowhere else (-masm=intel becomes
 /// `-mllvm -x86-asm-syntax=intel`).
-pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
-                                   source: *KairoIncludeSource?,
-                                   host:   *HostIncludeCheck? = null) -> bool {
+///
+/// A job that makes code from a host with a Kairo build behind it
+/// runs the debug-info pass (Optimize/DebugNames.k) in its foreign
+/// mode: the unit stays C++, the nodes of the .k files it includes
+/// are Kairo's. `pass_off` is --disable-kairo-pass.
+pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstance,
+                                   source:         *KairoIncludeSource?,
+                                   host:           *HostIncludeCheck? = null,
+                                   const pass_off: [string]       = []) -> bool {
     var *fo = &ci->getFrontendOpts()
     var wrapped = ci->getLangOpts().HLSL != 0
         || fo->FixAndRecompile != 0
@@ -646,6 +658,32 @@ pub fn execute_with_kairo_includes(ci:     unsafe *clang::CompilerInstance,
         if source != &null {
             var src: *KairoIncludeSource = unwrap!(source)
             src->end_tu()
+        }
+    }
+
+    // Read by the pass inside ExecuteAction below, which it outlives.
+    var dbg_ctx = DebugPassContext { foreign: true }
+    var emits = pa == clang::frontend::EmitObj
+        || pa == clang::frontend::EmitAssembly
+        || pa == clang::frontend::EmitLLVM
+        || pa == clang::frontend::EmitBC
+    if source != &null && emits {
+        var *cgo = &ci->getCodeGenOpts()
+        var dbg  = debug_names_pass()
+        if kairo_pass_runs(
+            dbg,
+            cgo->OptimizationLevel as i32,
+            cgo->OptimizeSize as i32,
+            pass_off,
+        ) {
+            var src: *KairoIncludeSource = unwrap!(source)
+            dbg_ctx.owner = unsafe (src as unsafe *void)
+            kairo_register_pass(
+                &*cgo,
+                dbg.point as u8,
+                dbg.run,
+                unsafe (&dbg_ctx as unsafe *void),
+            )
         }
     }
 

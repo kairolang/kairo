@@ -11,9 +11,12 @@
  *   (Optimize/PassRegistry.k): a plain function that builds a fresh pass,
  *   runs it, and says whether the IR changed. At a module point it gets
  *   the module and a null function; at a function point, the function's
- *   module and the function. Which passes run, and at which -O, is decided
- *   in Kairo before kairo_register_pass is called: this header registers
- *   what it is given.
+ *   module and the function. Every call also gets the context pointer the
+ *   registration was given, unchanged: what the registering code knows
+ *   about the unit (Optimize/DebugContext.k), or null. It must outlive the
+ *   clang action whose pipeline runs the pass. Which passes run, and at
+ *   which -O, is decided in Kairo before kairo_register_pass is called:
+ *   this header registers what it is given.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  */
@@ -29,63 +32,66 @@
 #include <cstdint>
 
 /// A registry entry's run function (KairoPassInfo::run).
-using KairoPassRunFn = bool (*)(llvm::Module *, llvm::Function *);
+using KairoPassRunFn = bool (*)(llvm::Module *, llvm::Function *, void *);
 
 struct KairoModulePass : llvm::PassInfoMixin<KairoModulePass> {
     KairoPassRunFn Run;
+    void *Ctx;
 
-    explicit KairoModulePass(KairoPassRunFn R) : Run(R) {}
+    KairoModulePass(KairoPassRunFn R, void *C) : Run(R), Ctx(C) {}
 
     llvm::PreservedAnalyses run(llvm::Module &M, llvm::ModuleAnalysisManager &) {
-        return Run(&M, nullptr) ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+        return Run(&M, nullptr, Ctx) ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
     }
 };
 
 struct KairoFunctionPass : llvm::PassInfoMixin<KairoFunctionPass> {
     KairoPassRunFn Run;
+    void *Ctx;
 
-    explicit KairoFunctionPass(KairoPassRunFn R) : Run(R) {}
+    KairoFunctionPass(KairoPassRunFn R, void *C) : Run(R), Ctx(C) {}
 
     llvm::PreservedAnalyses run(llvm::Function &F, llvm::FunctionAnalysisManager &) {
-        return Run(F.getParent(), &F) ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+        return Run(F.getParent(), &F, Ctx) ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
     }
 };
 
 /// Registers `run` at `point`, a PassPoint value (Optimize/PassRegistry.k):
 /// 0 pipeline start, 1 peephole, 2 scalar optimizer late, 3 vectorizer
 /// start, 4 optimizer last. Each is the PassBuilder extension point of the
-/// same name, the same in LLVM 22 and 23.
-inline void kairo_register_pass(clang::CodeGenOptions &Opts, std::uint8_t point, KairoPassRunFn run) {
-    Opts.PassBuilderCallbacks.push_back([point, run](llvm::PassBuilder &PB) {
+/// same name, the same in LLVM 22 and 23. `ctx` reaches every run as is.
+inline void kairo_register_pass(clang::CodeGenOptions &Opts, std::uint8_t point, KairoPassRunFn run,
+                                void *ctx) {
+    Opts.PassBuilderCallbacks.push_back([point, run, ctx](llvm::PassBuilder &PB) {
         switch (point) {
         case 0:
             PB.registerPipelineStartEPCallback(
-                [run](llvm::ModulePassManager &MPM, llvm::OptimizationLevel) {
-                    MPM.addPass(KairoModulePass(run));
+                [run, ctx](llvm::ModulePassManager &MPM, llvm::OptimizationLevel) {
+                    MPM.addPass(KairoModulePass(run, ctx));
                 });
             return;
         case 1:
             PB.registerPeepholeEPCallback(
-                [run](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
-                    FPM.addPass(KairoFunctionPass(run));
+                [run, ctx](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
+                    FPM.addPass(KairoFunctionPass(run, ctx));
                 });
             return;
         case 2:
             PB.registerScalarOptimizerLateEPCallback(
-                [run](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
-                    FPM.addPass(KairoFunctionPass(run));
+                [run, ctx](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
+                    FPM.addPass(KairoFunctionPass(run, ctx));
                 });
             return;
         case 3:
             PB.registerVectorizerStartEPCallback(
-                [run](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
-                    FPM.addPass(KairoFunctionPass(run));
+                [run, ctx](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
+                    FPM.addPass(KairoFunctionPass(run, ctx));
                 });
             return;
         case 4:
             PB.registerOptimizerLastEPCallback(
-                [run](llvm::ModulePassManager &MPM, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
-                    MPM.addPass(KairoModulePass(run));
+                [run, ctx](llvm::ModulePassManager &MPM, llvm::OptimizationLevel, llvm::ThinOrFullLTOPhase) {
+                    MPM.addPass(KairoModulePass(run, ctx));
                 });
             return;
         default:

@@ -426,7 +426,12 @@ pub class ClangJobs {
             return false
         }
 
-        var ok = execute_with_kairo_includes(ci, self.includes, &self.host)
+        var ok = execute_with_kairo_includes(
+            ci,
+            self.includes,
+            &self.host,
+            self._be->kairo_pass_off(),
+        )
 
         // The CLIENT's count, as ExecuteAction's own verdict: under -verify
         // the client is clang's VerifyDiagnosticConsumer, which keeps the

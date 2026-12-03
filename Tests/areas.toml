@@ -1804,6 +1804,19 @@ breadth = "narrow"
 docs = []
 spec = ["Compiler/Spec/Codegen.md"]
 
+[[area]]
+id = "dbg.info"
+title = "Debug information for Kairo programs"
+summary = "The debug-info pass that makes a Kairo TU's debug info describe the Kairo program: the compile unit's language, file and producer, compiler temporaries left out, helpers marked artificial, self in methods and Kairo names; and what stock debuggers show for it."
+pick_when = "Pick when a test reads a program's debug info (llvm-dwarfdump) or runs lldb or gdb on it (the debugger tests); pick cg.options when only a -g flag's spelling is checked."
+sources = ["Compiler/Optimize/Debug*.k"]
+tests = ["debugger/**"]
+codes = []
+neighbours = ["cg.options", "opt.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Codegen.md"]
+
 # =========================================================================
 # Targets
 # =========================================================================

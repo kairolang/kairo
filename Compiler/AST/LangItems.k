@@ -2586,6 +2586,12 @@ pub class LowerTargets {
         return "__kairo_dd"
     }
 
+    /// True where a `T` can be copied from a `T&`: the constraint of a
+    /// deducing overload that copies (InterfaceEmitter::_value_param_helpers).
+    pub static fn copyable_trait() -> string {
+        return "__kairo_copyable"
+    }
+
     /// # Witnesses (writer: EmitWitness)
 
     /// The `k-th` parameter of a witness member whose requirement leaves it

@@ -67,6 +67,9 @@ pub interface KairoPass {
     /// 0 (no size optimisation), 1 (-Os) or 2 (-Oz).
     static fn enabled(opt_level: i32, size_level: i32) -> bool
     /// Runs the pass. At a module point `f` is null; at a function point it
-    /// is the function to transform, one of `m`'s. True when the IR changed.
-    fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function) -> bool
+    /// is the function to transform, one of `m`'s. `ctx` is what the code
+    /// that registered the pass gave it for this unit, or null: a
+    /// DebugPassContext (Optimize/DebugContext.k) from codegen and from a
+    /// kcc host compile. True when the IR changed.
+    fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsafe *void) -> bool
 }

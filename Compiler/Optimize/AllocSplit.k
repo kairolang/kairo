@@ -175,7 +175,10 @@ pub class AllocSplit impl KairoPass {
     }
 
     /// Splits every eligible scope test of `f`; true when one was split.
-    pub fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function) -> bool {
+    pub fn run(self,
+               m:   unsafe *llvm::Module,
+               f:   unsafe *llvm::Function,
+               ctx: unsafe *void) -> bool {
         if f == &null || f->isDeclaration() || f->isPresplitCoroutine() || f->hasOptSize() {
             return false
         }

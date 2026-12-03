@@ -122,7 +122,10 @@ pub class SpecDevirt impl KairoPass {
     }
 
     /// Versions every eligible virtual call in `m`; true when one changed.
-    pub fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function) -> bool {
+    pub fn run(self,
+               m:   unsafe *llvm::Module,
+               f:   unsafe *llvm::Function,
+               ctx: unsafe *void) -> bool {
         var unsafe *pub_test = llvm::Intrinsic::getDeclarationIfExists(
             m,
             llvm::Intrinsic::public_type_test as u32,

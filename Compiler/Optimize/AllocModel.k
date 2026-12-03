@@ -237,7 +237,10 @@ pub class AllocModel impl KairoPass {
 
     /// Annotates every entry point `m` declares, and every call of one;
     /// true when it declares any.
-    pub fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function) -> bool {
+    pub fn run(self,
+               m:   unsafe *llvm::Module,
+               f:   unsafe *llvm::Function,
+               ctx: unsafe *void) -> bool {
         var changed = false
         var entries = heap_entries()
         for *e in entries {

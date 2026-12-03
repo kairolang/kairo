@@ -375,6 +375,25 @@ extend InterfaceEmitter {
             "template <class T> using " + vp + " = typename " + vp + "_<(" + dm + "<T> && !" + vf + "<T>), T>::t;",
         )
 
+        // A deducing overload's copy (Speller::deducing_overload): its
+        // constraint names this, so the overload's own line has no braces
+        // and a header layout still reads it as a prototype. A requires-
+        // expression, not __is_constructible: clang reports a deleted copy
+        // inside that trait as an error of its own.
+        if header {
+            self._cg->out()->directive(at, "#if __cplusplus >= 202002L")
+        }
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr bool " + LowerTargets::copyable_trait() + " = requires (T& c) { static_cast<T>(c); };",
+        )
+
+        if header {
+            self._cg->out()->directive(at, "#endif")
+        }
+
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,

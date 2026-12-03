@@ -893,6 +893,7 @@ codegen/adt/nongeneric.k	enum.adt	life.special-members,move.copy,layout.records
 codegen/adt/packed_record_member_layout.k	layout.records	enum.adt,attrs
 codegen/adt/packed_record_member_layout_reject.k	layout.records	enum.adt
 codegen/adt/payload_underlying_type.k	enum.adt	enum.plain,layout.records
+codegen/adt/self_container_payload_run.k	enum.adt	null.layout,types.cycles,lib.vector,generics.instantiation
 codegen/adt/smoke.k	enum.adt	life.special-members,generics.instantiation
 codegen/adt/stress.k	enum.adt	life.destruction,move.check,match.patterns
 codegen/adt/tag_eq.k	enum.adt	ops.overloading,ops.builtin

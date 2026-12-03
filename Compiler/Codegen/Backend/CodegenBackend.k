@@ -115,6 +115,7 @@ import Native::ClangTime::{
     ktime_clang_end,
 }
 import Native::Progress::ProgressMeter
+import Optimize::DebugContext::DebugPassContext
 import Optimize::PassRegistry::{
     kairo_pass_runs,
     kairo_passes,
@@ -181,6 +182,9 @@ pub class CodegenBackend derives TokenFiller {
     /// (PrintedStreams). Nothing prints without one.
     priv var _streams: *PrintedStreams? = null
     priv var _slot:    usize            = 0
+    /// What Kairo's LLVM passes are told about this TU (the pass context,
+    /// Optimize/PassBridge.hh): set per run(), read during its action.
+    priv var _passes_ctx: DebugPassContext
 
     fn CodegenBackend(self,
                       be:        *ClangBackend,
@@ -505,9 +509,17 @@ pub class CodegenBackend derives TokenFiller {
         var size_level = cgo->OptimizeSize as i32
         var pass_off   = self._be->kairo_pass_off()
         var passes     = kairo_passes()
+        self._passes_ctx = DebugPassContext {
+            ast:       self._ctx,
+            kfid:      self._kfid,
+            psym:      self._psym,
+            instances: self._instances,
+        }
+
+        var unsafe *pass_ctx = unsafe (&self._passes_ctx as unsafe *void)
         for *p in passes {
             if kairo_pass_runs(*p, opt_level, size_level, pass_off) {
-                kairo_register_pass(&*cgo, (*p).point as u8, (*p).run)
+                kairo_register_pass(&*cgo, (*p).point as u8, (*p).run, pass_ctx)
             }
         }
 
