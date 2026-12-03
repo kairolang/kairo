@@ -497,7 +497,6 @@ fn main() -> i32 {
 // OUT-NEXT: generic 7
 // OUT-NEXT: ~Res 21
 // OUT-NEXT: ~Res 0
-// OUT-NEXT: ~Res 0
 // OUT-NEXT: coalesce 1
 // OUT-NEXT: ~Res 22
 // OUT-NEXT: ~Res 22

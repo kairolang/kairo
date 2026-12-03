@@ -86,7 +86,7 @@ fn main() -> i32 {
 // payload and inside the generic body; the concrete Opt<i32> braced.
 // RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}field_ctor.k
-// IR:        Opt<T> wrap(T x) noexcept {
+// IR:        Opt<T> wrap({{ ?}}::__kairo_param<T> x) noexcept {
 // IR-NEXT:   return{{.*}}::Opt<T>( ::__kairo_vt<0> {
 // IR-NEXT:   }
 // IR-NEXT:   ,[&]() noexcept->

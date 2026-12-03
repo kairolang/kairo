@@ -20,10 +20,10 @@ fn main() -> i32 {
 // DIAG-NOT: error
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX:      template<class T> inline::generic_init::Box<T> boxed(T x) noexcept {
+// CXX:      template<class T> inline::generic_init::Box<T> boxed({{ ?}}::__kairo_param<T> x) noexcept {
 // CXX-NEXT: return::generic_init::Box<T> {
 // CXX-NEXT: .v = static_cast<T &&>(x),.n = 1
-// CXX:      template::generic_init::Box<signed int>({{ *}}::generic_init::boxed<signed int>)(signed int);
+// CXX:      template::generic_init::Box<signed int>({{ *}}::generic_init::boxed<signed int>)({{ ?}}::__kairo_param<signed int>);
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

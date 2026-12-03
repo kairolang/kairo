@@ -61,6 +61,5 @@ fn main() -> i32 {
 // OUT-NEXT: ended 2
 // OUT-NEXT: ~Mv 3
 // OUT-NEXT: ended 3
-// OUT-NEXT: ~Mv 0
 // OUT-NEXT: sum 6
 // OUT-EMPTY:

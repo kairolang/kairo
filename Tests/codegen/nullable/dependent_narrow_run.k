@@ -136,9 +136,9 @@ fn main() -> i32 {
 
 // The narrowed place is read through `__value()`, never passed whole.
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX-LABEL: inline T plain(T z,
+// CXX-LABEL: inline T plain({{ ?}}::__kairo_param<T> z,
 // CXX:       b.put({{.*}}x.__value()
-// CXX-LABEL: inline T tested(J it, T z)
+// CXX-LABEL: inline T tested({{ ?}}::__kairo_param<J> it, {{ ?}}::__kairo_param<T> z)
 // CXX:       b.put({{.*}}x.__value()
 
 // REQUIRES: clang

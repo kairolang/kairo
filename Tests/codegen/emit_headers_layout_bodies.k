@@ -42,14 +42,14 @@ pub inline fn plus(a: Counter, b: i32) -> i32 { return a.count() + b }
 // RUN: %FileCheck %s --check-prefix=PLAIN < %t.d/p/emit_headers_layout_bodies.hh
 
 // L12: signed int count() const noexcept;
-// L16: template<class T> T first(T a, T b) noexcept;
+// L16: template<class T> T first({{ ?}}::__kairo_param<T> a,{{ ?}}::__kairo_param<T> b) noexcept;
 // L20: static signed int twice(const signed int* self) noexcept;
 // L27: signed int plus(::emit_headers_layout_bodies::Counter a, signed int b) noexcept;
 
 // LAY: consteval signed int square(signed int x) noexcept {
 
 // NOBODY-NOT: Counter::count() const noexcept {
-// NOBODY-NOT: first(T a, T b) noexcept {
+// NOBODY-NOT: first({{ ?}}::__kairo_param<T> a,{{ ?}}::__kairo_param<T> b) noexcept {
 // NOBODY-NOT: __kairo_ext_i32::twice(const signed int* self) noexcept {
 // NOBODY-NOT: plus(::emit_headers_layout_bodies::Counter a, signed int b) noexcept {
 
@@ -57,6 +57,6 @@ pub inline fn plus(a: Counter, b: i32) -> i32 { return a.count() + b }
 // CXX-NOT: {{\.(hh|cc|prelude):[0-9]+:[0-9]+: warning}}
 
 // PLAIN-DAG: Counter::count() const noexcept {
-// PLAIN-DAG: T first(T a, T b) noexcept {
+// PLAIN-DAG: T first({{ ?}}::__kairo_param<T> a,{{ ?}}::__kairo_param<T> b) noexcept {
 // PLAIN-DAG: __kairo_ext_i32::twice(const signed int* self) noexcept {
 // PLAIN-DAG: plus(::emit_headers_layout_bodies::Counter a, signed int b) noexcept {

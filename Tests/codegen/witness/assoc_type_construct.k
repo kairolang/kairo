@@ -43,7 +43,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
 // CXX: typename::assoc_type_construct::Iface_witness<T>::Node x = ::assoc_type_construct::Iface_witness<T>::template foo<signed int>((& y), 42);
-// CXX: typename::assoc_type_construct::Iface_witness<T>::Node z = ::assoc_type_construct::baz(typename::assoc_type_construct::Iface_witness<T>::Node {
+// CXX: typename::assoc_type_construct::Iface_witness<T>::Node z = ::assoc_type_construct::baz<typename::assoc_type_construct::Iface_witness<T>::Node>({{ ?}}::__kairo_pass<typename::assoc_type_construct::Iface_witness<T>::Node>(typename::assoc_type_construct::Iface_witness<T>::Node {
 // CXX: typename::assoc_type_construct::Iface_witness<T>::Node w = typename::assoc_type_construct::Iface_witness<T>::Node();
 
 // REQUIRES: clang

@@ -32,7 +32,7 @@ fn main() -> i32 {
 // HDR: template<class T> struct Scalable_witness<{{ ?}}::lib::Pod<T>> {
 // HDR-NEXT: static signed int scale(const{{ ?}}::lib::Pod<T>{{ ?}}* self, signed int factor) noexcept {
 // HDR-NEXT: return{{ ?}}::lib::__kairo_ext_Pod::scale<T>(self,
-// HDR: signed int twice(T a) noexcept;
+// HDR: signed int twice({{ ?}}::__kairo_param<T> a) noexcept;
 
 // Main's own TU reaches Wrap<i32>'s row, which the partial covers.
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX

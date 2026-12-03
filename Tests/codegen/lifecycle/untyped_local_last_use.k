@@ -76,7 +76,6 @@ fn main() -> i32 {
 
 // CHECK:      dtor 1
 // CHECK-NEXT: dtor 1
-// CHECK-NEXT: dtor 1
 // CHECK-NEXT: --
 // CHECK-NEXT: dtor 2
 // CHECK-NEXT: dtor 2

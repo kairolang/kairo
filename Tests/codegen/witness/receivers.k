@@ -38,10 +38,10 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/receivers.k
 // CXX: static void bump(__kairo_Self * self) noexcept requires requires {
-// CXX: requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<T> && {{ ?}}::{{.*}}::Bumpable_c<U>) signed int both(T a, U b) noexcept;
+// CXX: requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<T> && {{ ?}}::{{.*}}::Bumpable_c<U>) signed int both({{ ?}}::__kairo_param<T> a, {{ ?}}::__kairo_param<U> b) noexcept;
 // CXX: Bumpable_witness<U>::bump((& c));
 // CXX: Scalable_witness<T>::scale((& a), 2);
-// CXX: Scalable_witness<T>::scale({{ ?}}::__kairo_tmp({{.*}}::same(static_cast<T &&>(a))), 3);
+// CXX: Scalable_witness<T>::scale({{ ?}}::__kairo_tmp({{.*}}::same<T>(static_cast<T &&>(a))), 3);
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

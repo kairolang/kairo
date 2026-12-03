@@ -66,7 +66,7 @@ fn main() -> i32 { caller(true); return 0 }
 // A reader may be `pure`, never `const`: it reads the caller's object.
 // CXX: __attribute((pure)) signed int reads({{.*}}C{{ ?}}&&{{ ?}}c) noexcept;
 // CXX: {{.*}}C moves({{.*}}C{{ ?}}&&{{ ?}}c) noexcept;
-// CXX: template{{ ?}}<class T{{ ?}}>{{ ?}}T own(T x) noexcept;
+// CXX: template{{ ?}}<class T{{ ?}}>{{ ?}}T own({{ ?}}::__kairo_param<T> x) noexcept;
 // Its own callee only reads, so `passes` gives it an object of the call's.
 // CXX: signed int passes({{.*}}C{{ ?}}&&{{ ?}}c) noexcept {
 // CXX-NEXT: return{{.*}}reads(static_cast<{{.*}}C{{ ?}}>(static_cast<{{.*}}C{{ ?}}&&>(c)));
@@ -82,7 +82,7 @@ fn main() -> i32 { caller(true); return 0 }
 // CXX: inline Stack<T>::Stack(T first) noexcept {
 // CXX: inline void Stack<T>::put(T v) noexcept {
 // CXX: inline void __kairo_ext_Stack::add({{.*}}Stack<T>{{ ?}}*{{ ?}}self, ::__kairo_param<T> v) noexcept {
-// CXX: inline T own(T x) noexcept {
+// CXX: inline T own({{ ?}}::__kairo_param<T> x) noexcept {
 // CXX: void caller(bool pick) noexcept {
 // CXX: reads(static_cast<{{.*}}C{{ ?}}>(static_cast<{{.*}}C{{ ?}}&&>(__k_s_a.v)));
 // CXX: C c ={{.*}}moves(static_cast<{{.*}}C{{ ?}}&&>(__k_s_b.v));
@@ -92,7 +92,7 @@ fn main() -> i32 { caller(true); return 0 }
 // CXX-NEXT: call({{.*}}C(6));
 // CXX: s.put({{.*}}C(8));
 // CXX: __kairo_ext_Stack::add<{{.*}}C{{ ?}}>((& s), ::__kairo_pass<{{.*}}C{{ ?}}>({{.*}}C(10)));
-// CXX: C h ={{.*}}own<{{.*}}C{{ ?}}>({{.*}}C(9));
+// CXX: C h ={{.*}}own<{{.*}}C{{ ?}}>({{ ?}}::__kairo_pass<{{.*}}C{{ ?}}>({{.*}}C(9)));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

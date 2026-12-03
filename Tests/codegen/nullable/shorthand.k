@@ -59,7 +59,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX:      template<class T> inline signed int gen(T t) noexcept {
+// CXX:      template<class T> inline signed int gen({{ ?}}::__kairo_param<T> t) noexcept {
 // CXX-NEXT:     ::builtin::Null<T> x = static_cast<T &&>(t);
 // CXX:      ::builtin::Null<signed int> g = static_cast< ::builtin::Null<signed int>>(4);
 // CXX:      ::builtin::Null<signed int> a = static_cast< ::builtin::Null<signed int>>(10);
