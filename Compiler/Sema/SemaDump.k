@@ -1123,18 +1123,18 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < tr->rows.size(); ++i {
-            var unsafe *r = unsafe &tr->rows[i]
+            var *r = &tr->rows[i]
             match r->kind {
                 case TraceRowKind::ScopeOpen {
-                    self._trace_scope_open(unsafe (r as *TraceRow))
+                    self._trace_scope_open(r)
                 } case TraceRowKind::ScopeClose {
                     0
                 } case TraceRowKind::Declare {
-                    self._trace_declare(unsafe (r as *TraceRow))
+                    self._trace_declare(r)
                 } case TraceRowKind::Use {
-                    self._trace_use(unsafe (r as *TraceRow))
+                    self._trace_use(r)
                 } case TraceRowKind::Member {
-                    self._trace_member(unsafe (r as *TraceRow))
+                    self._trace_member(r)
                 }
             }
         }

@@ -2042,34 +2042,30 @@ pub class DeclImport {
         }
     }
 
-    /// ForeignLayout::no_default_ctor. A constructor template may take no
-    /// arguments (`template <class... A> X(A&&...)`), so one leaves it
-    /// to clang, as does an implicit default constructor, declared yet or
-    /// not: clang may define it deleted (a const member) where `X{}` still
-    /// builds an aggregate.
+    /// ForeignLayout::no_default_ctor: clang's own lookup for `T t;`, so a
+    /// constructor template that takes no arguments counts, and an implicit
+    /// default constructor is declared here, deleted when a base or field
+    /// can't be built. No viable one, an ambiguous pick, a deleted or a
+    /// non-public one: no default. An aggregate whose implicit one is
+    /// deleted is left out: its local is built from `{}`, which may still
+    /// compile (a const member does). No Sema on the set: unknown, false.
     priv fn _no_default_ctor(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
-        if rd->needsImplicitDefaultConstructor() || rd->isAggregate() {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
             return false
         }
 
-        for d in rd->decls() {
-            var unsafe *ft = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)
-            if ft != &null && llvm::isa<clang::CXXConstructorDecl>(ft->getTemplatedDecl()) {
-                return false
-            }
+        var        slock = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *dc   = hs->sema()->LookupDefaultConstructor(rd)
+        if dc == &null {
+            return true
         }
 
-        for c in rd->ctors() {
-            if !c->isDefaultConstructor() {
-                continue
-            }
-
-            if c->isImplicit() || (!c->isDeleted() && c->getAccess() == clang::AS_public) {
-                return false
-            }
+        if dc->isDeleted() {
+            return !rd->isAggregate()
         }
 
-        return true
+        return dc->getAccess() != clang::AS_public
     }
 
     /// ## templates

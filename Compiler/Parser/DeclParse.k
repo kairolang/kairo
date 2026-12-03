@@ -880,7 +880,7 @@ pub class <T: type> DeclParse {
             }
 
             var m_annot: T::PendingAnnotations
-            self.dyn()->consume_leading_annotations(unsafe &m_annot)
+            self.dyn()->consume_leading_annotations(&m_annot)
             if self.dyn()->check(TokenKind::OpRBrace) {
                 break
             }
@@ -937,7 +937,7 @@ pub class <T: type> DeclParse {
 
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (fm as *Decl),
-                        unsafe &m_annot,
+                        &m_annot,
                     )
 
                     fm->set_visibility(vis_kind, start)
@@ -960,7 +960,7 @@ pub class <T: type> DeclParse {
                 if !is_recovery(unsafe (f as *Decl)) {
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (f as *Decl),
-                        unsafe &m_annot,
+                        &m_annot,
                     )
 
                     f->set_visibility(vis_kind, start)
@@ -977,7 +977,7 @@ pub class <T: type> DeclParse {
             // nested types etc.
             var nested: *Decl? = self._dispatch_decl()
             if nested != &null {
-                self.dyn()->apply_annotations_to_decl(nested, unsafe &m_annot)
+                self.dyn()->apply_annotations_to_decl(nested, &m_annot)
                 nested->set_visibility(vis_kind, start)
                 owner->add_decl(nested)
                 members.push_back(unwrap!(nested))
@@ -4409,7 +4409,7 @@ pub class <T: type> DeclParse {
 
             // leading annotations on a member (doc comments, @attr, visibility)
             var m_annot: T::PendingAnnotations
-            self.dyn()->consume_leading_annotations(unsafe &m_annot)
+            self.dyn()->consume_leading_annotations(&m_annot)
 
             // annotations can run to EOF (`class C { @`): the missing `}` is
             // reported after the loop, there is no member left to dispatch.
@@ -4453,7 +4453,7 @@ pub class <T: type> DeclParse {
                     || self.dyn()->check_peek(TokenKind::KwFor)) {
                 var *ev = self._parse_eval_stmt_decl()
                 if ev != &null {
-                    self.dyn()->apply_annotations_to_decl(ev, unsafe &m_annot)
+                    self.dyn()->apply_annotations_to_decl(ev, &m_annot)
                     owner->add_decl(ev)
                 }
 
@@ -4477,7 +4477,7 @@ pub class <T: type> DeclParse {
                         var *fm = cast<Declarations::FunctionDecl>(m)
                         self.dyn()->apply_annotations_to_decl(
                             unsafe (fm as *Decl),
-                            unsafe &m_annot,
+                            &m_annot,
                         )
 
                         methods_out->push_back(fm)
@@ -4509,7 +4509,7 @@ pub class <T: type> DeclParse {
                     if fm->is_operator || self._is_ctor_of(fm, owner_name) {
                         self.dyn()->apply_annotations_to_decl(
                             unsafe (fm as *Decl),
-                            unsafe &m_annot,
+                            &m_annot,
                         )
 
                         methods_out->push_back(fm)
@@ -4540,10 +4540,7 @@ pub class <T: type> DeclParse {
                 || k == TokenKind::KwType {
                 var *nested? = self._dispatch_decl()
                 if nested != &null {
-                    self.dyn()->apply_annotations_to_decl(
-                        nested,
-                        unsafe &m_annot,
-                    )
+                    self.dyn()->apply_annotations_to_decl(nested, &m_annot)
 
                     owner->add_decl(nested)
                 }
@@ -4564,7 +4561,7 @@ pub class <T: type> DeclParse {
                 if !is_recovery(unsafe (f as *Decl)) {
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (f as *Decl),
-                        unsafe &m_annot,
+                        &m_annot,
                     )
 
                     fields_out->push_back(f)
@@ -5244,7 +5241,7 @@ pub class <T: type> DeclParse {
             }
 
             var v_annot: T::PendingAnnotations
-            self.dyn()->consume_leading_annotations(unsafe &v_annot)
+            self.dyn()->consume_leading_annotations(&v_annot)
             if self.dyn()->check(TokenKind::OpRBrace) {
                 break
             }
@@ -5258,10 +5255,7 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            self.dyn()->apply_annotations_to_decl(
-                unsafe (v as *Decl),
-                unsafe &v_annot,
-            )
+            self.dyn()->apply_annotations_to_decl(unsafe (v as *Decl), &v_annot)
 
             if v->is_adt() {
                 any_adt = true

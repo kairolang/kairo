@@ -1069,7 +1069,7 @@ pub class InterfaceEmitter {
         self._vp_declared.clear()
         while i < n && self._plan->entries[i].tier == PlanTier::Definitions {
             self._vp_fwd_decls(t0_end, i, header)
-            var unsafe *e = unsafe &self._plan->entries[i]
+            var *e = &self._plan->entries[i]
             i += 1
             if header && !e->own { // its header was included.
                 continue

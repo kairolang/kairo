@@ -513,7 +513,7 @@ pub class ModuleRecords {
             var p = e->path.copy()
             m += self._file_line("file", p, e->hash)
             if p.ends_with(".k") {
-                self._dirs_of(p, &dirs, unsafe &dir_list)
+                self._dirs_of(p, &dirs, &dir_list)
             }
         }
 
@@ -770,7 +770,7 @@ pub class ModuleRecords {
     priv fn _dirs_of(self,
                      const p: string,
                      set:     *llvm::StringSet<llvm::MallocAllocator>,
-                     list:    unsafe *[string]) {
+                     list:    *[string]) {
         var own = LinkFS::parent(p)
         ModuleRecords::_add_dir(own, set, list)
         var best = ""
@@ -812,7 +812,7 @@ pub class ModuleRecords {
 
     priv static fn _add_dir(const d: string,
                             set:     *llvm::StringSet<llvm::MallocAllocator>,
-                            list:    unsafe *[string]) {
+                            list:    *[string]) {
         if d.is_empty() || set->contains(kairo::sref(d)) {
             return
         }

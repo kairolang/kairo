@@ -2966,7 +2966,7 @@ pub class <T: type> CallTyping {
         // The receiver's category likewise (ChainInfo::receiver_cat).
         var ok = false
         {
-            var _ctx            = OvlCallScope(unsafe &self.dyn()->ovl)
+            var _ctx            = OvlCallScope(&self.dyn()->ovl)
             var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
             eargs->clear()
             self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
@@ -3273,7 +3273,7 @@ pub class <T: type> CallTyping {
         // Judged as the call will be (OverloadResolution::call_syntax).
         var ok_as_is = false
         {
-            var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
             self.dyn()->ovl.call_syntax = true
             ok_as_is = self.dyn()->ovl.any_viable(
                 cands,
@@ -3780,7 +3780,7 @@ pub class <T: type> CallTyping {
                 unwrap!(rec),
             )
         } else {
-            var _ctx = OvlCallScope(unsafe &self.dyn()->ovl)
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
             self.dyn()->ovl.call_syntax = true
             r = self.dyn()->ovl.resolve(
                 &cands,

@@ -2971,7 +2971,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var ops: [*FunctionDecl]
-        self.dyn()->conv.implicit_ops(unwrap!(fu), tv, unsafe &ops)
+        self.dyn()->conv.implicit_ops(unwrap!(fu), tv, &ops)
         if ops.size() == 0 || decl_extension_of(unsafe (ops[0] as *Decl)) == &null {
             return
         }

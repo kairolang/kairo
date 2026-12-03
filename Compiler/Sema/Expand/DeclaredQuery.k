@@ -845,7 +845,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             if bound.size() > 0 {
                 g->local = false
                 self.sc->conditional_blocks += 1
-                self._bind_paths(n, &bound, unsafe &bdecl)
+                self._bind_paths(n, &bound, &bdecl)
             }
         }
 
@@ -902,7 +902,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     priv fn _bind_paths(self,
                         n:     *Declarations::ExtensionDecl,
                         paths: *[[string]],
-                        decls: unsafe *[[*Decl]]) {
+                        decls: *[[*Decl]]) {
         var        *dc   = n
         var        *old? = dc->dc_symbols
         var unsafe *nt   = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
@@ -942,7 +942,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                         parent:       *DeclContext,
                         n:            *Declarations::ExtensionDecl,
                         paths:        *[[string]],
-                        decls:        unsafe *[[*Decl]],
+                        decls:        *[[*Decl]],
                         depth:        usize,
                         const prefix: string) {
         var done: [string]

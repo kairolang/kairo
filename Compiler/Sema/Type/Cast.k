@@ -850,7 +850,7 @@ pub class <T: type> CastTyping {
                     n->range,
                     unwrap!(src),
                     unwrap!(target),
-                    unsafe &ops,
+                    &ops,
                 ) {
                     self.dyn()->poison_only(n)
                     return &null

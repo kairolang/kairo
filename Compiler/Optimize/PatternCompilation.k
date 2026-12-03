@@ -561,7 +561,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                  field:  *FieldDecl,
                  t:      *Type?) -> u32 {
         for var i: usize = 0; i < self._occs.size(); ++i {
-            var unsafe *o = unsafe &self._occs[i]
+            var *o = &self._occs[i]
             if o->parent == (parent as i32)
                 && o->kind == kind
                 && o->index == index
@@ -795,7 +795,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 c.arity = d.arity
                 return self._through(&rows2, &o, c, d)
             } case DomainKind::ClosedEnum {
-                return self._switch_enum(&rows2, unsafe &o, d)
+                return self._switch_enum(&rows2, &o, d)
             } case DomainKind::Bool {
                 return self._switch_bool(&rows2, &o, d)
             } case DomainKind::Int {
@@ -803,7 +803,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
                 // an integer column; segments cannot place it, so the column
                 // is tested head by head instead.
                 if self._all_heads(rows2, CtorKind::Int) {
-                    return self._switch_int(&rows2, unsafe &o, d)
+                    return self._switch_int(&rows2, &o, d)
                 }
 
                 return self._test(rows2, &o)
@@ -1006,7 +1006,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// a switch over n heads is O(rows) and not O(rows * edges).
     priv fn _specialize_idx(self,
                             const rows: [CRow],
-                            occs:       unsafe *[u32],
+                            occs:       *[u32],
                             const c:    Ctor,
                             const idx:  [u32]) -> [CRow] {
         var sub: [CRow]
@@ -1115,7 +1115,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         return self._push(n)
     }
 
-    priv fn _switch_enum(self, rows: *[CRow], occs: unsafe *[u32], d: Domain) -> u32 {
+    priv fn _switch_enum(self, rows: *[CRow], occs: *[u32], d: Domain) -> u32 {
         var n = (d.nctors as usize) // a pack-expanded variant counts once per element.
         // Edges in first-appearance order; each edge's rows bucketed in the
         // same pass (wildcard rows join every edge at _specialize_idx).
@@ -1254,7 +1254,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         return self._switch_node((*occs)[0], kids, other, false)
     }
 
-    priv fn _switch_int(self, rows: *[CRow], occs: unsafe *[u32], d: Domain) -> u32 {
+    priv fn _switch_int(self, rows: *[CRow], occs: *[u32], d: Domain) -> u32 {
         if self._all_points(*rows) {
             return self._switch_points(rows, occs, d)
         }
@@ -1335,7 +1335,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// own heads, so the rows are bucketed by key in one pass instead of
     /// rescanned per segment. Same edges, merges and order as the general
     /// form: ascending keys, a gap a hole that breaks a merge run.
-    priv fn _switch_points(self, rows: *[CRow], occs: unsafe *[u32], d: Domain) -> u32 {
+    priv fn _switch_points(self, rows: *[CRow], occs: *[u32], d: Domain) -> u32 {
         var at:      llvm::StringMap<u32>
         var buckets: [[u32]]
         var bkey:    [u64]

@@ -5091,7 +5091,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var worst:     *Decl? = null
         var worst_rank        = alias_rank
-        self._narrowest_in_type(td->aliased, &worst, unsafe &worst_rank)
+        self._narrowest_in_type(td->aliased, &worst, &worst_rank)
         if worst == &null {
             return
         }
@@ -5134,7 +5134,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// over a `priv type B` leaks through B; `pub type D = M::T` leaks through a
     /// priv M. Every component counts too: a pointer, vector, tuple, map or
     /// generic argument hands the target over just as directly.
-    priv fn _narrowest_in_type(self, t: *Type?, worst: *(*Decl?), worst_rank: unsafe *i32) {
+    priv fn _narrowest_in_type(self, t: *Type?, worst: *(*Decl?), worst_rank: *i32) {
         if t == &null {
             return
         }
@@ -5242,7 +5242,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    priv fn _consider_vis(self, d: *Decl?, worst: *(*Decl?), worst_rank: unsafe *i32) {
+    priv fn _consider_vis(self, d: *Decl?, worst: *(*Decl?), worst_rank: *i32) {
         if d == &null {
             return
         }

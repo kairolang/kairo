@@ -627,7 +627,7 @@ pub class <T: type> OperatorTyping {
                     other:        *Type?,
                     want_postfix: i32,
                     cands:        *[*Decl],
-                    frees:        unsafe *[*Decl]) {
+                    frees:        *[*Decl]) {
         // A bounded parameter offers its bounds' requirements and nothing
         // else: no ADL, no free operator, since neither can be known to apply
         // to every T the bound admits. A base's free operators are no
@@ -732,7 +732,7 @@ pub class <T: type> OperatorTyping {
     }
 
     /// Move the non-methods member lookup found (hidden friends) to `frees`.
-    priv fn _move_friends(self, @inout cands: [*Decl], frees: unsafe *[*Decl]) {
+    priv fn _move_friends(self, @inout cands: [*Decl], frees: *[*Decl]) {
         var keep: [*Decl]
         for var i: usize = 0; i < cands.size(); ++i {
             var *f? = dyn_cast<FunctionDecl>((cands)[i])
@@ -914,7 +914,7 @@ pub class <T: type> OperatorTyping {
         var name           = DeclName::op_name(k0, k1)
         var cands: [*Decl]
         var frees: [*Decl]
-        self._gather(name, recv_ty, other, want_postfix, &cands, unsafe &frees)
+        self._gather(name, recv_ty, other, want_postfix, &cands, &frees)
 
         // Nothing declares the operator for the left operand's type: the
         // result of one of its `@implicit op as` conversions may
@@ -979,7 +979,7 @@ pub class <T: type> OperatorTyping {
             || k0 == TokenKind::OpQuestionQuestion
         if !takes_nullable
             && !self.dyn()->narrow_args(
-                unsafe &cands,
+                &cands,
                 &margs,
                 true,
                 rcv,
@@ -1616,7 +1616,7 @@ pub class <T: type> OperatorTyping {
                 lt,
                 -1,
                 &in_cands,
-                unsafe &in_frees,
+                &in_frees,
             )
 
             if in_cands.size() == 0 && in_frees.size() == 0 {
@@ -2279,7 +2279,7 @@ pub class <T: type> OperatorTyping {
                 self.dyn()->tu.strip_nullable(rt),
                 -1,
                 &theirs,
-                unsafe &tfrees,
+                &tfrees,
             )
         }
 
@@ -2418,7 +2418,7 @@ pub class <T: type> OperatorTyping {
             t,
             -1,
             &c,
-            unsafe &f,
+            &f,
         )
 
         self._gather(
@@ -2430,7 +2430,7 @@ pub class <T: type> OperatorTyping {
             t,
             -1,
             &c,
-            unsafe &f,
+            &f,
         )
 
         return c.size() > 0 || f.size() > 0
@@ -2558,7 +2558,7 @@ pub class <T: type> OperatorTyping {
             rt,
             -1,
             &cands,
-            unsafe &frees,
+            &frees,
         )
 
         if cands.size() == 0 || frees.size() > 0 {
@@ -2875,7 +2875,7 @@ pub class <T: type> OperatorTyping {
             ri,
             -1,
             &cands,
-            unsafe &frees,
+            &frees,
         )
 
         if cands.size() == 0 && frees.size() == 0 {
@@ -4549,7 +4549,7 @@ pub class <T: type> OperatorTyping {
             rt,
             -1,
             &c_cands,
-            unsafe &c_frees,
+            &c_frees,
         )
 
         if !foreign {
@@ -4559,7 +4559,7 @@ pub class <T: type> OperatorTyping {
                 rt,
                 -1,
                 &b_cands,
-                unsafe &b_frees,
+                &b_frees,
             )
         }
 

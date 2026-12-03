@@ -1370,7 +1370,7 @@ pub class <T: type> MemberTyping {
                 // place is read for the setters, an unproven one is left to
                 // the form that resolves.
                 self.dyn()->narrow_args(
-                    unsafe &setters,
+                    &setters,
                     &sargs,
                     true,
                     so,
@@ -1412,7 +1412,7 @@ pub class <T: type> MemberTyping {
             probe.push(self.dyn()->arg_info(n->index))
             var *ro = obj
             self.dyn()->narrow_args(
-                unsafe &places,
+                &places,
                 &probe,
                 true,
                 ro,

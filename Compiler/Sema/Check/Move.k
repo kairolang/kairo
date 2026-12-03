@@ -6333,7 +6333,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var *ctor? = lifecycle_of(self.sc)->mutable_source_copy(
             rd,
             &via,
-            unsafe &owner,
+            &owner,
         )
 
         if ctor == &null {

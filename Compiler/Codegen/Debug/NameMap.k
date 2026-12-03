@@ -1202,7 +1202,7 @@ class DebugNamer {
 
     /// `fns[i]` had a parameter named `names[i]` that is the compiler's own
     /// (Optimize/DebugHide.k dropped it).
-    fn run(self, fns: *[unsafe *llvm::DISubprogram], names: unsafe *[string]) {
+    fn run(self, fns: *[unsafe *llvm::DISubprogram], names: *[string]) {
         var unsafe *ed = self._ed
         for var i: usize = 0; i < fns->size(); ++i {
             ed->note_param((*fns)[i], kairo::sref((*names)[i]))
@@ -1302,7 +1302,7 @@ pub fn rename_debug_info(m:          unsafe *llvm::Module,
                          ctx:        *ASTContext,
                          index:      *DebugNameIndex,
                          temp_fns:   *[unsafe *llvm::DISubprogram],
-                         temp_names: unsafe *[string]) -> bool {
+                         temp_names: *[string]) -> bool {
     if m == &null {
         return false
     }

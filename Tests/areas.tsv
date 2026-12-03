@@ -2842,6 +2842,8 @@ sema/check/ctor_field_init.k	life.init	arrays,life.special-members
 sema/check/ctor_generic_bound.k	iface.conformance	life.special-members,generics.instantiation
 sema/check/ctor_inherited_field.k	life.init	class.virtual,arrays
 sema/check/custom_dtor_category.k	life.special-members	life.destruction,finally
+sema/check/cxx_default_ctor_lookup.k	life.init	cxx.types,life.special-members
+sema/check/cxx_default_ctor_lookup_ok.k	life.init	cxx.types,life.special-members
 sema/check/cxx_keyword_language_filter.k	cxx.names	-
 sema/check/cxx_name_check.k	cxx.names	ast.printer,parse.decl
 sema/check/cxx_no_default_reject.k	life.init	cxx.types,life.special-members

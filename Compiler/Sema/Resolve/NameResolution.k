@@ -4044,14 +4044,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// default), a note at the declaration, a fix-it making it `pub`, and
     /// SC272W chained when a `prot` failed for want of a module.k.
     priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr) {
-        var        nm        = self.sc->ctx->get_spelling(n->name)
-        var        *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
-        var unsafe *t        = unsafe &unwrap!(entry)->targets[0]
-        var        *d?       = self._target_decl(unsafe (t as *OverlayTarget?))
-        var        *home?    = self._target_tu(unsafe (t as *OverlayTarget))
-        var        in_module = !tu_module_dir(home).is_empty()
-        var        msg       = f"'{nm}' is imported but is declared private in its module"
-        var        written   = VisibilityKind::None
+        var nm        = self.sc->ctx->get_spelling(n->name)
+        var *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
+        var *t        = &unwrap!(entry)->targets[0]
+        var *d?       = self._target_decl(unsafe (t as *OverlayTarget?))
+        var *home?    = self._target_tu(t)
+        var in_module = !tu_module_dir(home).is_empty()
+        var msg       = f"'{nm}' is imported but is declared private in its module"
+        var written   = VisibilityKind::None
         if d != &null {
             written = d->visibility
         }

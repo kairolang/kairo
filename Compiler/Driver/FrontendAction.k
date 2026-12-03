@@ -2154,7 +2154,7 @@ pub class FrontendAction {
         var nt = self._global_scope->types()->sweep(
             dead,
             &shells,
-            unsafe &types,
+            &types,
             false,
         )
 
@@ -2188,7 +2188,7 @@ pub class FrontendAction {
         var types  = llvm::DenseSet<u64>()
         var *reg   = self._global_scope->instances()
         reg->dead_shells(&shells)
-        self._global_scope->types()->sweep(&dead, &shells, unsafe &types, true)
+        self._global_scope->types()->sweep(&dead, &shells, &types, true)
 
         reg->sweep_dead(&dead, &types, true)
     }

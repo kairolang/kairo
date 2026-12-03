@@ -522,10 +522,10 @@ pub class DisambigTable {
         for var unsafe *it = node->entries.begin(); it != node->entries.end(); ++it {
             var list: unsafe *[DisambigEntry] = it->second
             for var i: usize = 0; i < list->size(); ++i {
-                var unsafe *entry = unsafe &(*list)[i]
+                var *entry = &(*list)[i]
                 if entry->extended {
                     if entry->extend_of_name == type_name {
-                        result->push(unsafe (entry as *DisambigEntry))
+                        result->push(entry)
                     }
                 }
             }

@@ -2141,7 +2141,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var caught: [*Type]
         var bare:   i64     = -1
         for var i: usize = 0; i < arms.size(); ++i {
-            var unsafe *a = unsafe &(arms)[i]
+            var *a = &(arms)[i]
             if a->filter == &null {
                 bare = (i as i64)
                 continue
@@ -2181,14 +2181,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var k = typed.size()
         while k > 0 {
             k -= 1
-            var unsafe *a = unsafe &(arms)[typed[k]]
-            var *arm = self._typed_arm(
-                at,
-                h,
-                unsafe (a as *PanicArm),
-                caught[k],
-                res,
-            )
+            var *a   = &(arms)[typed[k]]
+            var *arm = self._typed_arm(at, h, a, caught[k], res)
 
             if tail == &null {
                 tail = arm

@@ -358,19 +358,14 @@ pub class InterfaceComposition {
                 continue
             }
 
-            var unsafe *a = unsafe &(*l)[j]
-            var unsafe *b = unsafe &(r)[i]
+            var *a = &(*l)[j]
+            var *b = &(r)[i]
             if a->decl == b->decl { // one decl reached twice (a diamond).
                 continue
             }
 
             if isa<TypeAliasDecl>(a->decl) {
-                if !self._merge_assoc(
-                    id,
-                    unsafe (a as *Requirement),
-                    unsafe (b as *Requirement),
-                    at,
-                ) {
+                if !self._merge_assoc(id, a, b, at) {
                     ok = false
                 }
 
@@ -379,12 +374,12 @@ pub class InterfaceComposition {
 
             var *fa = cast<FunctionDecl>(a->decl)
             var *fb = cast<FunctionDecl>(b->decl)
-            if self._norm(
+            if self._norm(id, a, fa->return_type, &null) != self._norm(
                 id,
-                unsafe (a as *Requirement),
-                fa->return_type,
-                &null,
-            ) != self._norm(id, unsafe (b as *Requirement), fb->return_type, fa) {
+                b,
+                fb->return_type,
+                fa,
+            ) {
                 var nm = self._name(a->decl)
                 var d = self.sc->diag->report(
                     DiagID::SC167E,
@@ -395,11 +390,11 @@ pub class InterfaceComposition {
                 d.first(at)
                 d.note(
                     a->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, unsafe (a as *Requirement), fa->return_type)}' is declared here",
+                    f"'{nm}' returning '{self._type_text(id, a, fa->return_type)}' is declared here",
                 )->child_first(a->decl->range)
                 d.note(
                     b->decl->range.start,
-                    f"'{nm}' returning '{self._type_text(id, unsafe (b as *Requirement), fb->return_type)}' is declared here",
+                    f"'{nm}' returning '{self._type_text(id, b, fb->return_type)}' is declared here",
                 )->child_first(b->decl->range)
                 d.emit()
                 ok = false

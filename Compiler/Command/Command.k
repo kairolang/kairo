@@ -377,7 +377,7 @@ pub class Command {
     /// key fallback lets --opt=2 find a flag defined with long_=""
     priv fn _find(self, const name: string) -> *FlagDef? {
         for var i: usize = 0; i < self._table.size(); ++i {
-            var unsafe *def = unsafe &self._table[i]
+            var *def = &self._table[i]
             if def->kind == FlagKind::PathList {
                 continue
             }
@@ -387,15 +387,15 @@ pub class Command {
             }
 
             if def->short_ == name {
-                return unsafe (def as *FlagDef)
+                return def
             }
 
             if def->long_ == name {
-                return unsafe (def as *FlagDef)
+                return def
             }
 
             if def->long_.size() == 0 && def->key == name { // key as long fallback
-                return unsafe (def as *FlagDef)
+                return def
             }
         }
 
@@ -405,13 +405,13 @@ pub class Command {
     /// find a Feature flag by feature key (without the 'f' / 'fno-' prefix)
     priv fn _find_feature(self, const name: string) -> *FlagDef? {
         for var i: usize = 0; i < self._table.size(); ++i {
-            var unsafe *def = unsafe &self._table[i]
+            var *def = &self._table[i]
             if def->kind != FlagKind::Feature {
                 continue
             }
 
             if def->key == name {
-                return unsafe (def as *FlagDef)
+                return def
             }
         }
 
@@ -423,9 +423,9 @@ pub class Command {
     priv fn _find_cfg(self, const name: string) -> *FlagDef? {
         var k = f"c:{name}"
         for var i: usize = 0; i < self._table.size(); ++i {
-            var unsafe *def = unsafe &self._table[i]
+            var *def = &self._table[i]
             if def->key == k {
-                return unsafe (def as *FlagDef)
+                return def
             }
         }
 

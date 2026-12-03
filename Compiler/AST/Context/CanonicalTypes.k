@@ -2032,7 +2032,7 @@ pub class CanonicalTypeStore {
     pub fn sweep(self,
                  dead:      *kairo::AddrRanges,
                  shells:    *llvm::DenseSet<u64>,
-                 gone:      unsafe *llvm::DenseSet<u64>,
+                 gone:      *llvm::DenseSet<u64>,
                  mark_only: bool) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
         var all  = llvm::SmallVector<*Type, 8>()

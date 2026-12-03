@@ -3614,14 +3614,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     pub fn mutable_source_copy(self,
                                d_in:  *Decl?,
                                via:   *(*FieldDecl?),
-                               owner: unsafe *(*Decl?)) -> *FunctionDecl? {
+                               owner: *(*Decl?)) -> *FunctionDecl? {
         return self._mutable_source_copy(d_in, via, owner, 0)
     }
 
     priv fn _mutable_source_copy(self,
                                  d_in:  *Decl?,
                                  via:   *(*FieldDecl?),
-                                 owner: unsafe *(*Decl?),
+                                 owner: *(*Decl?),
                                  depth: u32) -> *FunctionDecl? {
         if d_in == &null || depth > 8 {
             return &null

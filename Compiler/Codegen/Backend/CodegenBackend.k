@@ -324,13 +324,13 @@ pub class CodegenBackend derives TokenFiller {
         if pch != &null {
             var kept: [PlanEntry]
             for var i: usize = 0; i < plan->entries.size(); ++i {
-                var unsafe *e = unsafe &plan->entries[i]
+                var *e = &plan->entries[i]
                 if e->tier != PlanTier::Instantiations {
                     if e->eval_item != &null && pch->has_body(e->eval_item) {
                         continue
                     }
 
-                    if pch->has(plan, unsafe (e as *PlanEntry)) {
+                    if pch->has(plan, e) {
                         if e->tier == PlanTier::Definitions
                             && e->scope == &null
                             && e->witness == &null {

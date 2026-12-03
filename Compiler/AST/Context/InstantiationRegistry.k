@@ -814,7 +814,7 @@ pub class InstantiationRegistry {
         var rlock        = kairo::std::SharedLock(self._mu)
         var a:    *Decl? = null
         var b:    *Decl? = null
-        return self._select(primary, args, out_args, &a, unsafe &b)
+        return self._select(primary, args, out_args, &a, &b)
     }
 
     /// ## matching (under the lock; pure: reads canonical types only)
@@ -830,7 +830,7 @@ pub class InstantiationRegistry {
                     args:      *[*Type],
                     out_args:  *[*Type?],
                     amb_a:     *(*Decl?),
-                    amb_b:     unsafe *(*Decl?),
+                    amb_b:     *(*Decl?),
                     undecided: unsafe *(*Decl?) = &null) -> *Decl? {
         if decl_is_imported(primary) {
             return &null
@@ -922,7 +922,7 @@ pub class InstantiationRegistry {
             &e->args,
             &e->pattern_args,
             &a,
-            unsafe &b,
+            &b,
             unsafe &u,
         )
 
@@ -1774,7 +1774,7 @@ pub class InstantiationRegistry {
                       dead:   *kairo::AddrRanges,
                       types:  *llvm::DenseSet<u64>,
                       shells: *llvm::DenseSet<u64>,
-                      rows:   unsafe *llvm::DenseSet<u64>) -> bool {
+                      rows:   *llvm::DenseSet<u64>) -> bool {
         if types->contains(type_word(r->conformer) as u64)
             || types->contains(type_word(r->iface) as u64) {
             return true
@@ -1926,7 +1926,7 @@ pub class InstantiationRegistry {
                     continue
                 }
 
-                if self._row_dead(all[i], dead, types, &shells, unsafe &rows) {
+                if self._row_dead(all[i], dead, types, &shells, &rows) {
                     rows.insert(all[i] as usize as u64)
                     grew = true
                 }
