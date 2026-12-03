@@ -1101,13 +1101,31 @@ pub class ClangBackend {
     ///          The sysroot's -D macros are here, not per TU: every compile
     ///          copies this invocation, and the header-set PCH reader rejects
     ///          a predefines mismatch.
-    pub fn sysroot_words(self, is_c: bool, sp: ClangSpelling) -> [string] {
-        var o:  [string]
-        var cc1          = sp == ClangSpelling::CC1
-        var sr           = self._cfg.sysroot.copy()
-        var rd           = self._cfg.resource_dir.copy()
-        o.push(if (cc1) => ("-nostdsysteminc") else => "-nostdlibinc")
-        o.push("-nostdinc++")
+    ///
+    ///          `user`: the user's own driver words for this line (--cxx-flags).
+    ///          Their -nostdinc / -nostdlibinc / -nostdinc++ turn off the
+    ///          standard roots as they do under clang: -nostdinc every root
+    ///          and the builtins, -nostdlibinc every root but the builtins,
+    ///          -nostdinc++ libc++. kcc's own isolation words are left off
+    ///          when the user's already imply them: under -nostdinc clang's
+    ///          driver never reads -nostdlibinc / -nostdinc++ and warns both
+    ///          unused. Empty for the cc1 line.
+    pub fn sysroot_words(self, is_c: bool, sp: ClangSpelling, const user: [string]) -> [string] {
+        var o:     [string]
+        var cc1             = sp == ClangSpelling::CC1
+        var sr              = self._cfg.sysroot.copy()
+        var rd              = self._cfg.resource_dir.copy()
+        var no_all          = "-nostdinc" in user
+        var no_lib          = no_all || ("-nostdlibinc" in user)
+        var no_cxx          = no_lib || ("-nostdinc++" in user)
+        if !no_lib {
+            o.push(if (cc1) => ("-nostdsysteminc") else => "-nostdlibinc")
+        }
+
+        if !no_cxx {
+            o.push("-nostdinc++")
+        }
+
         if !rd.is_empty() {
             o.push("-resource-dir")
             o.push(rd.copy())
@@ -1115,26 +1133,36 @@ pub class ClangBackend {
 
         var kinds: [u8]
         var roots       = self._system_roots(is_c, &kinds)
-        for *d in roots {
+        for var i: usize = 0; i < roots.size(); ++i {
+            var k = kinds[i]
+            if (k == ROOT_CXX_LIB && no_cxx)
+                || (k == ROOT_C_LIB && no_lib)
+                || (k == ROOT_BUILTINS && no_all) {
+                continue
+            }
+
             o.push("-isystem")
-            o.push(d->copy())
+            o.push(roots[i].copy())
         }
 
-        for *d in self._cfg.after_dirs {
-            o.push("-idirafter")
-            o.push(d->copy())
-        }
+        // The host dirs and the SDK frameworks are system roots too.
+        if !no_lib {
+            for *d in self._cfg.after_dirs {
+                o.push("-idirafter")
+                o.push(d->copy())
+            }
 
-        // Those dirs sit beside a sysroot on purpose; clang reads any
-        // /usr/include next to a --sysroot as a cross-compile accident and
-        // says so under -Weverything (-Wpoison-system-directories).
-        if !self._cfg.after_dirs.is_empty() {
-            o.push("-Wno-poison-system-directories")
-        }
+            // Those dirs sit beside a sysroot on purpose; clang reads any
+            // /usr/include next to a --sysroot as a cross-compile accident and
+            // says so under -Weverything (-Wpoison-system-directories).
+            if !self._cfg.after_dirs.is_empty() {
+                o.push("-Wno-poison-system-directories")
+            }
 
-        for *d in self._cfg.framework_dirs {
-            o.push("-iframework")
-            o.push(d->copy())
+            for *d in self._cfg.framework_dirs {
+                o.push("-iframework")
+                o.push(d->copy())
+            }
         }
 
         if !sr.is_empty() {
@@ -1307,7 +1335,8 @@ pub class ClangBackend {
 
         // Header search and the sysroot's macros: the one root model,
         // shared with C/C++ inputs (sysroot_words says why it is explicit).
-        for var a in self.sysroot_words(is_c, ClangSpelling::CC1) {
+        var none: [string]
+        for var a in self.sysroot_words(is_c, ClangSpelling::CC1, none) {
             self._arg(&*argv, a)
         }
 

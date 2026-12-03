@@ -842,6 +842,14 @@ pub class SourceManager {
         return self.program_filename((res.fid as u32))
     }
 
+    /// `file:line:col` of `loc` as a compiled program embeds it in a crash
+    /// message (unwrap!, todo!(), the asserting casts, assert): the file
+    /// through program_filename, so --remap-path-prefix applies.
+    pub fn program_location(self, loc: SourceLocation) -> string {
+        var lc = self.get_line_col(loc)
+        return f"{self.program_filename(loc)}:{lc.line}:{lc.column}"
+    }
+
     /// returns file extension (if any).
     fn get_file_extension(self, file_id: FileID) -> string? {
         if (file_id as usize) >= self._files.size() || self._files[file_id as usize] == &null {

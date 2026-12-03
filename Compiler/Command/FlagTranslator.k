@@ -1447,11 +1447,26 @@ pub class FlagTranslator {
             _fx_push(&o, a)
         }
 
-        if cgo->clang_cl() {
-            return FlagTranslator::cl_line(o, cgo->cxx_flags)
+        // clang claims a link word on its link job. kcc compiles each input
+        // with -c and links through its own lld, so on a run that links,
+        // -fuse-ld=lld is already honoured and the compile line must not see
+        // it: clang would warn it unused there. A run that stops before the
+        // link keeps it, warned about as `clang -c` does.
+        var links           = inv.plans_link()
+        var given: [string]
+        for *a in cgo->cxx_flags {
+            if links && *a == "-fuse-ld=lld" {
+                continue
+            }
+
+            given.push(a->copy())
         }
 
-        for *a in cgo->cxx_flags {
+        if cgo->clang_cl() {
+            return FlagTranslator::cl_line(o, given)
+        }
+
+        for *a in given {
             _fx_push(&o, (*a))
         }
 

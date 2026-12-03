@@ -3533,7 +3533,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::Todo,
-                true,
+                "not yet implemented",
             )
         }
 
@@ -3541,7 +3541,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::Unreachable,
-                true,
+                "entered unreachable code",
             )
         }
 
@@ -3549,7 +3549,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::UnreachableUnchecked,
-                false,
+                "",
             )
         }
 
@@ -3826,21 +3826,26 @@ pub class PPWalker {
 
     //  Source-location builtins
 
+    /// A plain string literal of `text` (no escapes read, no f-string) at `range`.
+    priv fn _string_token(self, const text: string, range: SourceRange) -> Token {
+        var tok = Token()
+        tok.kind  = TokenKind::LitString
+        tok.range = range
+
+        if self._imm != &null {
+            tok.imm = self._imm->intern_string_copy(text)
+        }
+
+        return tok
+    }
+
     priv fn _builtin_file(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
 
         var loc      = self._sm->get_full_loc(invoke->name.range.start)
         var filename = self._sm->program_filename((loc.file_id as u32))
 
-        var tok = Token()
-        tok.kind  = TokenKind::LitString
-        tok.range = invoke->name.range
-
-        if self._imm != &null {
-            tok.imm = self._imm->intern_string_copy(filename)
-        }
-
-        out->append(tok)
+        out->append(self._string_token(filename, invoke->name.range))
         return out
     }
 
@@ -4349,18 +4354,22 @@ pub class PPWalker {
     /// `(` the invocation's raw arguments `)`, always (a bare `todo!` too), so
     /// the parser reads the sentinel as a callee and the rest as an ordinary
     /// call. The splice is rescanned, so a macro inside the message expands.
-    /// `takes_message` false: any argument is R009E and none is passed on.
+    /// `default_message` non-empty: the macro takes a message, and with none
+    /// written it gets `"<default_message> (file:line:col)"` of the macro
+    /// name, a literal built here so the crash formats nothing at run time.
+    /// Empty: any argument is R009E and none is passed on.
     priv fn _builtin_crash_sentinel(self,
-                                    invoke:        *Self::InvocationInfo,
-                                    sentinel:      MacroSentinel,
-                                    takes_message: bool) -> *(TokenBuffer<512>) {
+                                    invoke:                *Self::InvocationInfo,
+                                    sentinel:              MacroSentinel,
+                                    const default_message: string) -> *(TokenBuffer<512>) {
         var *out = self._builtin_sentinel(
             invoke,
             TokenKind::TkMacroExpand,
             sentinel,
         )
 
-        var pass_args = invoke->arg_toks.size() > 0
+        var takes_message = !default_message.is_empty()
+        var pass_args     = invoke->arg_toks.size() > 0
         if pass_args && !takes_message {
             var nm = self._sym_name(invoke->name_sym)
             var b = self._diag->report(
@@ -4386,6 +4395,14 @@ pub class PPWalker {
             for var i: usize = 0; i < invoke->arg_toks.size(); ++i {
                 out->append(invoke->arg_toks[i])
             }
+        } else if takes_message {
+            var at = invoke->name.range
+            out->append(
+                self._string_token(
+                    f"{default_message} ({self._sm->program_location(at.start)})",
+                    at,
+                ),
+            )
         }
 
         out->append(self._punct(TokenKind::OpRParen, invoke->range))

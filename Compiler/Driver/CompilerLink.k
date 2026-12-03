@@ -245,9 +245,7 @@ extend CompilerInstance {
             }
         }
 
-        var links = !lk->compile_only
-            && !self.invocation()->frontend.stops_before_codegen()
-            && linkable
+        var links = self.invocation()->plans_link() && linkable
         if !links {
             if self._obj_dir.is_empty() {
                 self._obj_dir = "."

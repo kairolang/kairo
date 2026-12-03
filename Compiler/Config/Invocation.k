@@ -121,6 +121,12 @@ pub class CompilerInvocation {
         return out
     }
 
+    /// Whether the run ends in a link once it has a linkable input: no -c,
+    /// -S or --emit stop, and no stop before codegen.
+    pub fn plans_link(self) -> bool {
+        return !self.linker.compile_only && !self.frontend.stops_before_codegen()
+    }
+
     /// The -x language of input `i`, "" when none was given.
     pub fn input_lang(self, i: usize) -> string {
         if i < self.input_langs.size() {

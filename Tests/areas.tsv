@@ -474,6 +474,7 @@ cli/codegen/pic_level_base.k	cg.options	drv.cli
 cli/codegen/profile.k	cg.options	drv.cli
 cli/codegen/remap_path_prefix.k	cg.options	-
 cli/codegen/remap_path_prefix_panic.k	cg.options	source.locations,panic.sets,null.operators,pp.macros
+cli/codegen/remap_path_prefix_todo.k	cg.options	panic.crash,source.locations,pp.macros
 cli/codegen/rtti.k	cg.options	-
 cli/codegen/signed_wrap.k	cg.options	-
 cli/codegen/soft_float.k	cg.options	-
@@ -704,6 +705,7 @@ cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
+cli/kcc/kcc_no_unused_arg_warnings.k	tools.kcc	cxx.headers,drv.link
 cli/kcc/kcc_nostdlib_c_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_ns_collision.k	cxx.names	interop.include-k,cxx.calls
 cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
@@ -1956,6 +1958,7 @@ codegen/panic/register_cliff_builtin.k	null.layout	panic.lowering,lib.num
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
 codegen/panic/todo_crash.k	panic.crash	pp.macros,parse.expr
+codegen/panic/todo_unreachable_default_message.k	panic.crash	pp.macros,source.locations
 codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/values.k	panic.lowering	life.destruction,flow.control
 codegen/panic/where.k	where	panic.sets,panic.lowering
@@ -2166,6 +2169,8 @@ codegen/vectors/api.k	lib.vector	arrays,lib.slice
 codegen/vectors/api_reject.k	lib.vector	resolve.members,conv.primitive,expr.overloads
 codegen/vectors/emplace_copies.k	lib.vector	life.special-members,life.destruction
 codegen/vectors/lifecycle.k	lib.vector	life.destruction,alloc.heap
+codegen/vectors/pop_copies.k	lib.vector	life.special-members,life.destruction
+codegen/vectors/pop_moves.k	lib.vector	life.special-members,life.destruction
 codegen/vectors/move_only_copy.k	lib.vector	move.check,move.copy
 codegen/vectors/perf.k	lib.vector	lib.bounds,cg.options
 codegen/void_main_bare_return.k	stmt.bindings	flow.control,cg.core

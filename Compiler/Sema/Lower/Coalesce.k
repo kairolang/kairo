@@ -794,9 +794,8 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `if !test? { unwrap_failed("<message>", <len>) }` for `n`.
     priv fn _abort_unless(self, n: *UnwrapExpr, #test: *Expr) -> *Stmt {
         // The message, whole: the expression as written and where it is.
-        var at   = n->range
-        var full = self.ctx->sm->get_line_col(at.start)
-        var text = f"{self.ctx->get_spelling(at)} on null at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
+        var at = n->range
+        var text = f"{self.ctx->get_spelling(at)} on null at {self.ctx->sm->program_location(at.start)}"
         var *call = self.synth.crash_call(at, text, "CoalesceLowering")
         return self.synth.crash_if(at, self._absent(at, #test), call)
     }

@@ -908,7 +908,7 @@ extend CompilerInstance {
         // input's imports are only known after preprocessing, so a graph
         // run lists its entries and the library, not each module it reaches.
         var *lk = &self.invocation()->linker
-        if with_link && !lk->compile_only && !self.invocation()->frontend.stops_before_codegen() {
+        if with_link && self.invocation()->plans_link() {
             var job = LinkJob(&self.invocation()->target, lk)
             job.output = if (!self.invocation()->frontend.output.is_empty()) => (self.invocation()->frontend.output.copy())
                          else => "a.out"

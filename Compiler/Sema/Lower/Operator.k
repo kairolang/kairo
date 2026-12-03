@@ -774,10 +774,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             TokenKind::OpAmpAmp,
         )
 
-        var full = self.ctx->sm->get_line_col(at.start)
         var *tp? = tu.pointee(dt)
         var tn   = if (tp != &null) => (tu.str(tp)) else => tu.str(dt)
-        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
+        var text = f"{self.ctx->get_spelling(at)}: the object is not a '{tn}' (static type '{tu.str(st)}') at {self.ctx->sm->program_location(at.start)}"
         stmts.push(
             self.synth.crash_if(
                 at,
@@ -800,11 +799,10 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
     /// `if miss { unwrap_failed("<message>", <len>) }`: the message names
     /// the cast as written, the enum and where.
     priv fn _crash_if(self, n: *TypeCastExpr, en: *EnumDecl, miss: *Expr?) -> *Stmt {
-        var at   = n->range
-        var tu   = TypeUtil(self.sc)
-        var full = self.ctx->sm->get_line_col(at.start)
-        var nm   = tu.decl_name(en)
-        var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->program_filename(at.start)}:{full.line}:{full.column}"
+        var at = n->range
+        var tu = TypeUtil(self.sc)
+        var nm = tu.decl_name(en)
+        var text = f"{self.ctx->get_spelling(at)}: the value is no variant of the closed enum '{nm}' at {self.ctx->sm->program_location(at.start)}"
         return self.synth.crash_if(
             at,
             unwrap!(miss),

@@ -475,7 +475,7 @@ extend CompilerInstance {
         // IR and already-preprocessed input search no headers: the roots would
         // only draw clang's "argument unused" warning, once per root.
         if k.needs_headers() {
-            for var a in be->sysroot_words(k.is_c_family_c(), ClangSpelling::Driver) {
+            for var a in be->sysroot_words(k.is_c_family_c(), ClangSpelling::Driver, self.invocation()->codegen.cxx_flags) {
                 w.push(if (cl) => (FlagTranslator::cl_word(a)) else => a.copy())
             }
         }
