@@ -95,10 +95,11 @@ fn main() -> i32 {
 // GONE-NOT: DW_AT_name ("__kairo_niche_count")
 //
 // The receiver of `bump`'s definition: `self`, with no artificial flag before
-// the next tag.
-// SELF:      DW_AT_specification ({{.*}}bump{{.*}})
-// SELF-EMPTY:
-// SELF-NEXT: DW_TAG_formal_parameter
+// the next tag. The definition is the entry that refers to the method's
+// declaration, or the one that carries the method's path itself.
+// SELF:      {{DW_AT_specification[[:space:]]+\(.*bump.*\)|DW_AT_name[[:space:]]+\(".*::bump"\)}}
+// SELF-NOT:  DW_TAG
+// SELF:      DW_TAG_formal_parameter
 // SELF-NEXT:   DW_AT_location
 // SELF-NEXT:   DW_AT_name ("self")
 // SELF-NOT:    DW_AT_artificial

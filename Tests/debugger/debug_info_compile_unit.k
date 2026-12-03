@@ -16,7 +16,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -g -O2 -c -o %t.d/o2.o --cache-dir %t.d/c
 // RUN: %dwarfdump --debug-info %t.d/o2.o | %FileCheck %s
 // CHECK:      DW_TAG_compile_unit
-// CHECK-NEXT:   DW_AT_producer ("kairo {{[^ ]+}}")
+// CHECK-NEXT:   DW_AT_producer ("clang LLVM (kairo {{[^ )]+}})")
 // CHECK-NEXT:   DW_AT_language (DW_LANG_C11)
 // CHECK-NEXT:   DW_AT_name ("{{.*}}debug_info_compile_unit.k")
 // CHECK-NOT:  DW_LANG_C_plus_plus

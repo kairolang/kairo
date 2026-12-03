@@ -50,17 +50,20 @@ import Support::Ascii::string_from_ref
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
 
-/// A Kairo compile unit's producer: `kairo <version>`, the version
-/// --version prints (`kairo-0.3.2` there, `kairo 0.3.2` here, as a C
-/// compiler's producer is its name, a space and its version).
+/// A Kairo compile unit's producer: `clang LLVM (kairo <version>)`, the
+/// version --version prints (`kairo-0.3.2` there, `kairo 0.3.2` here).
+/// Must start with `clang `: gdb's x86-64 prologue skip trusts the line
+/// table only for an LLVM producer, and without it `step` stops before
+/// the arguments are stored.
 pub fn debug_producer() -> string {
     var v    = kairo_version()
     var stem = "kairo-"
     if v.starts_with(stem) {
-        return "kairo " + v.subslice(stem.size(), v.size() - stem.size())
+        const tail = v.subslice(stem.size(), v.size() - stem.size())
+        return "clang LLVM (kairo " + tail + ")"
     }
 
-    return "kairo " + v
+    return "clang LLVM (kairo " + v + ")"
 }
 
 /// The file a Kairo compile unit names: the DIFile of its functions in the
