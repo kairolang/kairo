@@ -1600,6 +1600,7 @@ codegen/lifecycle/ported/partial_moves_run.k	move.check	life.destruction,tuples
 codegen/lifecycle/ported/raw_destructor_counts.k	life.destruction	life.special-members,expr.calls
 codegen/lifecycle/ported/temporaries.k	lower.sequencing	life.destruction,expr.calls
 codegen/lifecycle/remade_local_assign_value.k	life.destruction	move.check,life.init,lower.sequencing
+codegen/lifecycle/remade_local_stmt_expr_tail.k	life.destruction	move.check,expr.control,move.copy
 codegen/lifecycle/sequenced_no_copy.k	move.copy	generics.instantiation,lower.sequencing
 codegen/lifecycle/untyped_local_last_use.k	move.check	generics.unbounded,life.destruction,params.modes
 codegen/lifecycle/untyped_local_last_use_bounded.k	move.check	generics.instantiation,life.destruction,params.modes
@@ -2048,6 +2049,7 @@ codegen/static_assert_generic_fail.k	generics.instantiation	eval.constants
 codegen/static_field.k	storage.globals	class.out-of-line
 codegen/std_alloc.k	lib.std	ptr.kinds
 codegen/stmt_expr_pairs.k	diag.clang	expr.control
+codegen/stmt_expr_tail_forms.k	expr.control	ops.builtin,cg.core
 codegen/string_fill_ctor.k	lib.string	-
 codegen/string_literal_escapes.k	strings.literals	lex.literals
 codegen/strings/adjacent_mixed_prefix.k	strings.literals	fmt.fstrings,lex.literals
@@ -3373,6 +3375,8 @@ sema/ffi/cxx_template_errors/define_template_static.k	cxx.templates	sema.unsuppo
 sema/ffi/cxx_template_errors/header_error_kept.k	cxx.templates	cxx.headers,diag.rendering
 sema/ffi/cxx_template_errors/missing_member.k	cxx.templates	cxx.headers
 sema/ffi/cxx_template_errors/vector_const_copy_ok.k	cxx.std-containers	cxx.calls,cxx.args
+sema/ffi/cxx_template_errors/vector_move_only_const_copy.k	move.check	cxx.std-containers,cxx.templates,cxx.args
+sema/ffi/cxx_template_errors/vector_move_only_copy_ok.k	cxx.std-containers	move.check,cxx.args
 sema/ffi/cxx_template_errors/vector_mutable_copy.k	move.check	cxx.std-containers,diag.rendering
 sema/ffi/cxx_template_string_literal.k	cxx.templates	strings.literals
 sema/ffi/cxx_user_conversion.k	conv.user	cxx.calls,expr.overloads

@@ -20,6 +20,7 @@ ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
 import AST::DeclFacts::place_has_const_root
+import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
 import AST::Kind::StmtKind::{
@@ -153,7 +154,11 @@ extend EmitIR {
             } case StmtKind::ExpressionStmt {
                 var *n           = cast<ExpressionStmt>(s)
                 var *saved_stmt? = self._stmt_node
-                self._stmt_node = n->expr
+                self._stmt_node = &null
+                if n != self._se_value {
+                    self._stmt_node = strip_parens(n->expr)
+                }
+
                 self.emit(n->expr)
                 self._stmt_node = saved_stmt
                 self._cg->out()->synth_at_end(n->range, clang::tok::semi)

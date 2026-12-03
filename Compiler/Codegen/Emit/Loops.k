@@ -21,6 +21,7 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
+import AST::ExprFacts::strip_parens
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
@@ -628,7 +629,7 @@ extend EmitIR {
         self._cg->out()->spell(n->range, ";")
         if n->update != &null {
             var *saved_stmt? = self._stmt_node
-            self._stmt_node = n->update
+            self._stmt_node = strip_parens(n->update)
             self.emit(n->update)
             self._stmt_node = saved_stmt
         }

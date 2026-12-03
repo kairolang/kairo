@@ -837,10 +837,20 @@ pub fn release_all(ci: *CompilerInstance?, from: TUStage) -> usize {
     return ci->release_set(ci->global_scope()->all_fids(), from)
 }
 
-/// The arena blocks of every tree in `ci`'s table, into `out`.
-priv fn _test_trees(ci: *CompilerInstance, out: *kairo::AddrRanges) {
+/// The arena blocks of the trees in `ci`'s table, into `out`: every
+/// tree, or with `kairo_only` every tree but an imported header's.
+///
+/// release() refuses a header's tree (its declarations are every
+/// importer's), and a check gives the instance one whatever the files
+/// import: the tree of the compiler's builtin names. It is in the table
+/// before and after a release of everything, so it is no released tree.
+priv fn _test_trees(ci: *CompilerInstance, out: *kairo::AddrRanges, kairo_only: bool) {
     out->label(kairo::std::to_std_string("a tree"))
     for var f: u32 in ci->global_scope()->all_fids() {
+        if kairo_only && ci->is_foreign_fid(f) {
+            continue
+        }
+
         var *c? = ci->global_scope()->get_context(f)
         if c != &null {
             c->ranges_into(out, 0)
@@ -870,6 +880,15 @@ priv fn _test_shared(a: *kairo::AddrRanges, b: *kairo::AddrRanges) -> usize {
     }
 
     return n
+}
+
+/// Whether every block of `trees` is a block of a tree `ci` took out of
+/// its table and keeps allocated (CompilerInstance::retired): an address
+/// a store still holds is then no other declaration's.
+priv fn _test_kept(ci: *CompilerInstance, trees: *kairo::AddrRanges) -> bool {
+    var kept = kairo::AddrRanges()
+    ci->retired_ranges(&kept, &null, false)
+    return _test_shared(trees, &kept) == trees->ranges.size()
 }
 
 /// The command line of Test()'s instances: `entry` over the files of
@@ -937,11 +956,12 @@ priv fn _test_parsed_only(words: [string], const entry: string) -> i32 {
 ///
 /// The build-wide stores are keyed by declaration addresses, so what is
 /// checked here is by address: after a release no instance names the
-/// released tree, no store names an address in an arena the file's next
-/// parse fills, and the tree parsed next shares no arena block with the
-/// released one (a block handed out again puts a new declaration on a
-/// stale key). Then the same instance checks further entries against the
-/// files it kept, and reports what their text says.
+/// released tree, the released tree stays allocated (every block of it
+/// is a kept tree's), no store names an address in an arena the file's
+/// next parse fills, and the tree parsed next shares no arena block with
+/// the released one (a block handed out again puts a new declaration on
+/// a stale key). Then the same instance checks further entries against
+/// the files it kept, and reports what their text says.
 pub fn Test() -> i32 {
     // clang's targets, as every tool's main registers them before an
     // instance exists
@@ -1044,8 +1064,13 @@ pub fn Test() -> i32 {
         instances_naming(gs, &entry_old) == 0,
     )
 
+    errors += check(
+        "the released entry's tree stays allocated",
+        _test_kept(ci, &entry_old),
+    )
+
     var table_1 = kairo::AddrRanges()
-    _test_trees(ci, &table_1)
+    _test_trees(ci, &table_1, false)
     errors += check(
         "the released entry's arena is not the one its next parse fills",
         _test_shared(&table_1, &entry_old) == 0,
@@ -1138,6 +1163,11 @@ pub fn Test() -> i32 {
         instances_naming(gs, &other_old) == 0,
     )
 
+    errors += check(
+        "the reparsed entry's old tree stays allocated",
+        _test_kept(ci, &other_old),
+    )
+
     var other_new = kairo::AddrRanges()
     other_new.label(kairo::std::to_std_string("the second entry's new tree"))
     r2ctx->ranges_into(&other_new, 0)
@@ -1152,11 +1182,13 @@ pub fn Test() -> i32 {
         _test_named(ci, &other_new) == 0,
     )
 
-    // 4: everything, released at Parsing.
+    // 4: everything, released at Parsing. the builtin names' tree is a
+    // header's, release refuses it so its in the table before and after:
+    // the released trees are the Kairo files' only (_test_trees)
     var all_old = kairo::AddrRanges()
-    _test_trees(ci, &all_old)
+    _test_trees(ci, &all_old, true)
     errors += check(
-        "release_all releases the five files of the table",
+        "release_all releases the five Kairo files of the table",
         release_all(ci, TUStage::Parsing) == 5,
     )
 
@@ -1165,8 +1197,13 @@ pub fn Test() -> i32 {
         instances_naming(gs, &all_old) == 0,
     )
 
+    errors += check(
+        "every released tree stays allocated",
+        _test_kept(ci, &all_old),
+    )
+
     var table_4 = kairo::AddrRanges()
-    _test_trees(ci, &table_4)
+    _test_trees(ci, &table_4, false)
     errors += check(
         "no released arena is one a next parse fills",
         _test_shared(&table_4, &all_old) == 0,

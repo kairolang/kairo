@@ -178,7 +178,10 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Program::TopLevelKind
-import AST::Node::Statements::DeclStmt
+import AST::Node::Statements::{
+    DeclStmt,
+    ExpressionStmt,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -263,9 +266,12 @@ pub class EmitIR {
     /// inner form shadows: saved and restored around each, as _ef_depth is.
     prot var _bind_depth: u32 = 0
     /// The expression that is a whole statement (an ExpressionStmt's, a C
-    /// for's update): a binding form there leaves its trailing value out,
-    /// which clang warns is unused.
+    /// for's update), parens stripped: a binding form there leaves its
+    /// trailing value out, which clang warns is unused.
     prot var _stmt_node: *Expr? = null
+    /// The innermost statement expression's value statement
+    /// (stmt_expr_value): read, so never a _stmt_node.
+    prot var _se_value: *ExpressionStmt? = null
     /// A namespace-scope initializer is being emitted in place: no statement
     /// expression is allowed there, so a binding form is the body of a
     /// lambda called on the spot instead (no capture: nothing at namespace

@@ -1,12 +1,13 @@
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -o %t.exe
+// RUN: %kairo %s -o %t.exe 2>&1 | %FileCheck %s --check-prefix=BUILD --allow-empty
 // RUN: %t.exe | %FileCheck %s
 // Assigning a whole value to a moved-from local builds it in place, and the
 // assignment's value is the rebuilt object, as any assignment's is: a
 // member read through it, an argument, a copy into another local. The
 // local is moved in an earlier statement, on every path or on one path
-// only. As a statement the same assignment has no value. Each value is
-// destroyed once.
+// only. As a statement the same assignment has no value, in parentheses
+// too, and the build warns about nothing. Each value is destroyed once.
+// BUILD-NOT: warning
 import std::io::println
 
 var live:   i32 = 0
@@ -63,10 +64,24 @@ fn argument(c: bool) -> i32 {
     return id_of((r = mk(6)))
 }
 
+fn copy_out() -> i32 {
+    var r = mk(1)
+    take(r)
+    var q = (r = mk(2))
+    return q.id * 10 + r.id
+}
+
 fn statement() -> i32 {
     var r = mk(7)
     take(r)
     r = mk(8)
+    return r.id
+}
+
+fn statement_paren() -> i32 {
+    var r = mk(7)
+    take(r)
+    (r = mk(9))
     return r.id
 }
 
@@ -79,7 +94,9 @@ fn main() -> i32 {
     report("call", member_after_call_move())
     report("maybe moved", argument(true))
     report("not moved", argument(false))
+    report("copy", copy_out())
     report("statement", statement())
+    report("statement paren", statement_paren())
     return 0
 }
 
@@ -87,4 +104,6 @@ fn main() -> i32 {
 // CHECK-NEXT: call 8 live 0
 // CHECK-NEXT: maybe moved 6 live 0
 // CHECK-NEXT: not moved 6 live 0
+// CHECK-NEXT: copy 20 live 0
 // CHECK-NEXT: statement 8 live 0
+// CHECK-NEXT: statement paren 9 live 0

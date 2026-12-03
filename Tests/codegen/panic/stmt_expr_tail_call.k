@@ -5,8 +5,9 @@
 // expression is a call that can panic, the call's result is the block's
 // value and its panic goes to the enclosing handler, in an initializer, an
 // argument, an `@create` operand and a `try` operand, with and without
-// parentheses around the call. A statement expression of type void still
-// runs a panicking call at its end for effect only.
+// parentheses around the call. The call reads the block's own local, so it
+// stays inside the block. A statement expression of type void still runs a
+// panicking call at its end for effect only.
 import std::io::println
 
 struct Oops { var code: i32 }
@@ -17,12 +18,12 @@ class W {
     }
 }
 
-fn boom(c: bool) panic(Oops) -> i32 {
+fn boom(c: bool, k: i32) panic(Oops) -> i32 {
     if c {
         panic Oops { code: 1 }
     }
 
-    return 7
+    return 6 + k
 }
 
 var hits: i32 = 0
@@ -39,21 +40,21 @@ fn take(n: i32) -> i32 {
 }
 
 fn init_paren(c: bool) panic(Oops) -> i32 {
-    var n: i32 = ({ var k = 1; (boom(c)); })
+    var n: i32 = ({ var k = 1; (boom(c, k)); })
     return n
 }
 
 fn init_bare(c: bool) panic(Oops) -> i32 {
-    var n: i32 = ({ var k = 2; boom(c); })
+    var n: i32 = ({ var k = 1; boom(c, k); })
     return n + 1
 }
 
 fn arg(c: bool) panic(Oops) -> i32 {
-    return take(({ var k = 1; (boom(c)); })) + 2
+    return take(({ var k = 1; (boom(c, k)); })) + 2
 }
 
 fn created(c: bool) panic(Oops) -> i32 {
-    var *p = @create W(({ var k = 1; (boom(c)); }))
+    var *p = @create W(({ var k = 1; (boom(c, k)); }))
     var n  = p->n + 3
     @destroy p
     return n
@@ -89,7 +90,7 @@ fn main() -> i32 {
         println(f"{w}: ok {run(false, w)} panicked {run(true, w)}")
     }
 
-    var v = try ({ var k = 1; boom(true); }) catch e: Oops => 40 + e.code
+    var v = try ({ var k = 1; boom(true, k); }) catch e: Oops => 40 + e.code
     println(f"try operand {v}")
     return 0
 }

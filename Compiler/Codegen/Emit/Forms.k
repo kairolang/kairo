@@ -21,7 +21,7 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
-import AST::Kind::StmtKind::StmtKind
+import AST::ExprFacts::stmt_expr_value
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Expr,
@@ -287,36 +287,57 @@ extend EmitIR {
         self._cg->out()->spell(at, "static_cast<" + ty + ">(")
     }
 
-    /// A statement expression in a namespace-scope initializer (`var c =
-    /// unwrap!(one())`, a checked `as` into a closed enum): C++ allows no
-    /// statement expression there, so it is the body of a lambda
-    /// called on the spot, as a binding form is (_form_open), its last
-    /// expression statement returned. No capture: nothing at namespace
-    /// scope needs one. Inside the lambda is a function body again.
-    prot fn _ns_stmt_expr(self, se: *StmtExpr) {
-        var *e = se
-        var *b = se->body
+    /// `({ ... })`: clang's statement expression. Unless the block is a whole
+    /// statement, its value statement (stmt_expr_value, an untyped block's
+    /// counted as one) is emitted as a value, never as a whole statement:
+    /// `({ ...; i++; })` is the old `i`.
+    /// In a namespace-scope initializer (`var c = unwrap!(one())`, a checked
+    /// `as` into a closed enum) C++ allows no statement expression, so it is
+    /// the body of a lambda called on the spot, as a binding form is
+    /// (_form_open), its value statement returned. No capture: nothing at
+    /// namespace scope needs one. Inside the lambda is a function body again.
+    prot fn _stmt_expr(self, se: *StmtExpr) {
+        var *b? = se->body
         if b == &null {
-            self._ice(e->range, "EmitIR: statement expression with no block")
+            self._ice(se->range, "EmitIR: statement expression with no block")
+            return
         }
 
-        self._cg->out()->spell(e->range, "[]() { ")
-        var saved = self._ns_init
+        // a block that is a whole statement has no value to read
+        var *saved_se? = self._se_value
+        self._se_value = &null
+        if self._stmt_node != se {
+            self._se_value = stmt_expr_value(se, true)
+        }
+
+        if !self._ns_init {
+            self._cg->out()->spell(se->range, "(")
+            self.emit_block(b)
+            self._cg->out()->spell(se->range, ")")
+            self._se_value = saved_se
+            return
+        }
+
+        self._cg->out()->spell(se->range, "[]() { ")
         self._ns_init = false
         var n = b->body.size()
         for var i: usize = 0; i < n; ++i {
             var *s = b->body[i]
-            if i + 1 == n && s != &null && s->kind == StmtKind::ExpressionStmt {
+            if i + 1 == n && self._se_value != &null {
+                var *saved_stmt? = self._stmt_node
+                self._stmt_node = &null
                 self._cg->out()->spell(s->range, "return ")
                 self.emit(cast<ExpressionStmt>(s)->expr)
                 self._cg->out()->spell(s->range, ";")
+                self._stmt_node = saved_stmt
             } else {
                 self.emit(s)
             }
         }
 
-        self._ns_init = saved
-        self._cg->out()->spell(e->range, " }()")
+        self._ns_init  = true
+        self._se_value = saved_se
+        self._cg->out()->spell(se->range, " }()")
     }
 
     /// A binding form's brackets: a statement expression, or at namespace

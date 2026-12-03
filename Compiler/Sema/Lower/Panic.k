@@ -113,7 +113,10 @@ import AST::DeclFacts::{
     decl_generic_params,
     is_global_storage,
 }
-import AST::ExprFacts::setter_store_target
+import AST::ExprFacts::{
+    setter_store_target,
+    stmt_expr_value,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
@@ -1338,16 +1341,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     fn transform_stmt_expr(self, n: *Expressions::StmtExpr) -> *Expr {
         var *saved? = self._se_value
-        self._se_value = &null
-        var *b? = n->body
-        if b != &null && b->body.size() != 0 && n->type_ != &null {
-            var *t? = canon_unqual(n->type_)
-            if !self.tu.is_void(t) && !self.tu.is_never(t) {
-                self._se_value = dyn_cast<ExpressionStmt>(
-                    b->body[b->body.size() - 1],
-                )
-            }
-        }
+        // an untyped block's call has no type to be held as
+        self._se_value = stmt_expr_value(n, false)
 
         var *out = ASTWriter<PanicLowering>::transform_stmt_expr(self, n)
         self._se_value = saved

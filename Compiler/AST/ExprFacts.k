@@ -29,7 +29,11 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    BuiltinType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -42,12 +46,14 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
     ParenExpr,
+    StmtExpr,
     SubscriptExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::ExpressionStmt
 import AST::Node::Types::{
     ChainType,
     FixedArrayType,
@@ -67,6 +73,34 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// The statement whose value statement expression `se` yields: its last
+/// statement when that is an expression statement and the block's type is
+/// neither void nor `!`, else null. That statement is read, not run for
+/// effect: a lowering that drops its result, or a form that leaves its
+/// trailing value out, makes the block void where its type promises a
+/// value. `untyped` is what a block with no type yet (a `: type` body's)
+/// counts as: a value or not.
+pub fn stmt_expr_value(se: *StmtExpr, untyped: bool) -> *ExpressionStmt? {
+    var *b? = se->body
+    if b == &null || b->body.size() == 0 {
+        return &null
+    }
+
+    var *t? = canon_unqual(se->type_)
+    if t == &null {
+        if !untyped {
+            return &null
+        }
+    } else if isa<BuiltinType>(t) {
+        var k = cast<BuiltinType>(t)->builtin
+        if k == BuiltinKind::Void || k == BuiltinKind::Never {
+            return &null
+        }
+    }
+
+    return dyn_cast_if_present<ExpressionStmt>(b->body[b->body.size() - 1])
 }
 
 /// `e` was left untyped for the instance to decide (a duck call or

@@ -338,15 +338,7 @@ extend EmitIR {
             } case ExprKind::VariantInitExpr {
                 self._variant_init(cast<VariantInitExpr>(e))
             } case ExprKind::StmtExpr {
-                // `({ ... })`: clang's statement expression. The block is
-                // emitted as any block; the parens make it a value.
-                if self._ns_init {
-                    self._ns_stmt_expr(cast<StmtExpr>(e))
-                } else {
-                    self._cg->out()->spell(e->range, "(")
-                    self.emit_block(cast<StmtExpr>(e)->body)
-                    self._cg->out()->spell(e->range, ")")
-                }
+                self._stmt_expr(cast<StmtExpr>(e))
             } case ExprKind::SetLiteralExpr {
                 self._ice(
                     e->range,
