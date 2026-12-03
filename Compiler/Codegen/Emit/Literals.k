@@ -193,7 +193,7 @@ extend EmitIR {
     ///
     /// A value of 2^64 or more is never borrowed either: C++ has no integer
     /// literal wider than unsigned long long, so clang rejects the bytes
-    /// whatever the target type. _int_text builds it from its halves.
+    /// whatever the target type. _lit_text builds it from its 64-bit limbs.
     ///
     /// A literal Sema typed at a float (`var h: f16 = 65519`, `5f32`, a
     /// 200-bit literal at f256) is spelled as a float literal of that type
@@ -219,15 +219,7 @@ extend EmitIR {
             return
         }
 
-        if n->is_big() {
-            self._ice(
-                t.range,
-                "EmitIR: integer literal wider than 128 bits; limb composition is not emitted yet",
-            )
-        }
-
-        var hi = n->get_value_hi()
-        if hi != 0 {
+        if n->is_big() || n->get_value_hi() != 0 {
             if n->type_ == &null {
                 self._ice(
                     t.range,
@@ -235,11 +227,7 @@ extend EmitIR {
                 )
             }
 
-            self._cg->out()->spell(
-                t.range,
-                self._int_text(n->type_, hi, n->get_value_lo(), false),
-            )
-
+            self._cg->out()->spell(t.range, self._lit_text(n, false))
             return
         }
 
@@ -358,6 +346,61 @@ extend EmitIR {
         return true
     }
 
+    /// The C++ for the typed literal `n` (negated when `neg`): _int_text's
+    /// spelling up to 128 bits. A wider one (`is_big`, the magnitude in
+    /// limbs) is composed limb by limb in the unsigned type of its width,
+    /// negated there, and cast to its type: the unsigned wrap is the signed
+    /// value, and `i512::MIN`'s magnitude has no positive signed form to
+    /// negate.
+    prot fn _lit_text(self, n: *IntegerLiteralExpr, neg: bool) -> string {
+        if !n->is_big() {
+            return self._int_text(
+                n->type_,
+                n->get_value_hi(),
+                n->get_value_lo(),
+                neg,
+            )
+        }
+
+        var bits: usize = 0
+        var *c?         = canon_unqual(n->type_)
+        if c != &null && isa<BuiltinType>(c) {
+            var *info = cast<BuiltinType>(c)->info()
+            if info->is_integer() {
+                bits = info->bits as usize
+            }
+        }
+
+        if bits <= 128 || n->imm->big == &null {
+            self._ice(
+                n->range,
+                "EmitIR: an integer literal wider than 128 bits is not typed as a wide integer",
+            )
+        }
+
+        var *big  = unwrap!(n->imm->big)
+        var ukind = if (bits > 256) => (BuiltinKind::U512) else => BuiltinKind::U256
+        var u     = builtin_info(ukind)->cxx.copy()
+        var top   = big->limbs.size()
+        while top > 1 && big->limbs[top - 1] == 0 {
+            --top
+        }
+
+        var head: u64 = if (top == 0) => (0 as u64) else => big->limbs[top - 1]
+        var v         = "static_cast<" + u + f">({head}ULL)"
+        // multiplication, not `<<`: spell() fuses `<<` only after `operator`
+        for var i = top; i > 1; --i {
+            var limb: u64 = big->limbs[i - 2]
+            v = "(" + v + f") * 4294967296ULL * 4294967296ULL + {limb}ULL"
+        }
+
+        if neg {
+            v = "static_cast<" + u + ">(0) - (" + v + ")"
+        }
+
+        return f"(static_cast<{self._spell._type(n->type_)}>({v}))"
+    }
+
     /// The C++ for the integer `hi:lo` (negated when `neg`), cast to `ty`
     /// when one is given. Every piece is a literal C++ reads at its full
     /// width: a magnitude of 2^64 or more is composed in `unsigned
@@ -432,7 +475,7 @@ extend EmitIR {
         }
 
         var *lit = cast<IntegerLiteralExpr>(opnd)
-        if lit->imm == &null || lit->is_big() || lit->type_ == &null {
+        if lit->imm == &null || lit->type_ == &null {
             return &null
         }
 
@@ -446,7 +489,10 @@ extend EmitIR {
             return &null
         }
 
-        if lit->has_suffix() || lit->get_value_hi() != 0 || lit->get_value_lo() >> 63 != 0 {
+        if lit->has_suffix()
+            || lit->is_big()
+            || lit->get_value_hi() != 0
+            || lit->get_value_lo() >> 63 != 0 {
             return lit
         }
 

@@ -355,15 +355,7 @@ extend EmitIR {
 
         var *neg_lit? = self._negated_int_lit(n)
         if neg_lit != &null {
-            self._cg->out()->spell(
-                n->range,
-                self._int_text(
-                    neg_lit->type_,
-                    neg_lit->get_value_hi(),
-                    neg_lit->get_value_lo(),
-                    true,
-                ),
-            )
+            self._cg->out()->spell(n->range, self._lit_text(unwrap!(neg_lit), true))
 
             return
         }

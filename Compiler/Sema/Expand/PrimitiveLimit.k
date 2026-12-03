@@ -27,8 +27,7 @@
 ///     What is refused, here, at the spelling: a limit the type does not
 ///     have (`f8e4m3::INFINITY`: the FN format has none; `bool::MAX`), f80
 ///     where the target has no x87 long double (the same P003E as spelling
-///     it as a type), and an integer limit wider than 128 bits, which C++
-///     output cannot write yet. A name that is no limit at all (`i32::FOO`)
+///     it as a type). A name that is no limit at all (`i32::FOO`)
 ///     is left alone for ChainBinding's "no member" error.
 ///
 ///     A limit at the head of a longer chain (`f64::NAN.is_nan()`) is the
@@ -84,6 +83,7 @@ import AST::PrimitiveLimits::{
 }
 import AST::Visitor::ASTWriter::ASTWriter
 import Diagnostic::Registry::DiagID
+import Lexer::ImmBig::ImmBigInt
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
@@ -294,15 +294,6 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             }
         }
 
-        if k != PrimLimit::Bits && builtin_info(b)->is_integer() && width > 128 {
-            self.sc->diag->report(
-                DiagID::SC232E,
-                range.start,
-                f"'{sp}::{name}' is not supported yet: integer constants wider than 128 bits are not emitted",
-            ).first(range)->emit()
-            return &null
-        }
-
         return self._int(
             range,
             rk,
@@ -335,8 +326,8 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
-        d->value_lo = v.lo
-        d->value_hi = v.hi
+        d->value_lo = PrimitiveLimits::limb(v, 0)
+        d->value_hi = PrimitiveLimits::limb(v, 1)
         d->bits     = (builtin_info(rk)->bits as u16)
         d->base     = 10
         // Suffixed: a typed literal to every reader (overload ranking does
@@ -344,6 +335,18 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         var fl = FlagSet<Immediate::IntFlags, u8>(
             Immediate::IntFlags::HasSuffix,
         )
+
+        // Wider than 128 bits: the magnitude in `big`, as the lexer holds a
+        // literal that long, so range checks and EmitIR read one shape.
+        if v.limbs > 2 {
+            var *big = @create ImmBigInt((v.limbs as usize) * 64)
+            for var i: u32 = 0; i < v.limbs; ++i {
+                big->limbs[i as usize] = PrimitiveLimits::limb(v, i)
+            }
+
+            d->big = big
+            fl.set(Immediate::IntFlags::IsBig)
+        }
 
         if !builtin_info(rk)->is_signed() {
             fl.set(Immediate::IntFlags::Unsigned)

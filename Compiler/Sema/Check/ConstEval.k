@@ -879,7 +879,8 @@ pub class ConstEval {
                 return self._fail(e, "this literal has no value")
             }
 
-            if lit->get_value_hi() != (0 as u64) {
+            // a big literal's hi:lo is only its low 128 bits (`i512::MIN`'s are 0)
+            if lit->is_big() || lit->get_value_hi() != (0 as u64) {
                 return self.too_wide()
             }
 

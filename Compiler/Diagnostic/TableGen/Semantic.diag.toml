@@ -4919,21 +4919,6 @@ group = "eval"
     move the declaration.
     """
 
-[SC232]
-brief = "integer constant wider than 128 bits"
-group = "literals"
-
-    [SC232.E]
-    explain = """
-    # integer constant wider than 128 bits
-
-    constants wider than 128 bits are not emitted yet.
-
-    ## how to fix
-
-    use a narrower constant.
-    """
-
 [SC233]
 brief = "intrinsic needs a concrete type"
 group = "intrinsics"

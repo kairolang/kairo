@@ -1254,6 +1254,7 @@ codegen/eval/if_declarations.k	eval.if	eval.constants,mod.import-forms
 codegen/eval/if_impl_per_instance.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_impl_per_instance_reject.k	resolve.members	eval.if,iface.conformance
 codegen/eval/if_positions.k	eval.if	class.out-of-line,stmt.bindings,eval.constants
+codegen/eval/if_wide_literal.k	eval.if	eval.constants,expr.literals
 codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
 codegen/eval/late_fold_extent.k	eval.if	resolve.types,arrays,generics.instantiation,layout.records,resolve.redecl
 codegen/eval/late_fold_holder.k	eval.if	layout.records,eval.constants
@@ -2174,6 +2175,7 @@ codegen/where/generic.k	where	generics.instantiation,cxx.view
 codegen/where/generic_explicit.k	where	generics.instantiation,expr.overloads
 codegen/where/method_explicit.k	where	generics.instantiation,class.out-of-line
 codegen/wide_float_from_str.k	lib.num	lib.text-numbers
+codegen/wide_int_limits.k	types.primitives	expr.literals,lib.num
 codegen/windows_run/allocator_loop.k	target.windows	alloc.heap
 codegen/windows_run/arithmetic.k	target.windows	ops.semantics,lib.fmt
 codegen/windows_run/class_lifecycle.k	target.windows	life.special-members,life.destruction
@@ -3280,6 +3282,7 @@ sema/eval/eval_if_interface_untaken.k	iface.conformance	eval.if
 sema/eval/eval_if_interface_var.k	eval.if	iface.conformance
 sema/eval/eval_if_sizeof.k	eval.if	types.primitives,expr.type-queries
 sema/eval/eval_if_typeof_taken_branch_error.k	eval.if	expr.type-queries,conv.primitive
+sema/eval/eval_if_wide_literal.k	eval.if	eval.constants,expr.literals
 sema/eval/eval_literal_gaps.k	sema.unsupported	eval.constants,lib.fmt
 sema/eval/eval_needs_init.k	eval.constants	life.init
 sema/eval/eval_order_cycle.k	eval.constants	types.cycles
@@ -4243,6 +4246,7 @@ sema/types/primitive_in_scope_reject.k	resolve.members	types.primitives
 sema/types/primitive_limit_chain.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limit_chain_errors.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limits_errors.k	types.primitives	sema.unsupported,diag.rendering
+sema/types/primitive_limits_wide.k	types.primitives	conv.primitive
 sema/types/qualifier_extension_members.k	resolve.members	extend,iface.conformance,generics.instantiation
 sema/types/qualifier_instance_errors.k	resolve.members	iface.conformance,generics.specialization
 sema/types/qualifier_instance_members.k	resolve.members	extend,generics.instantiation,resolve.types

@@ -68,16 +68,41 @@ pub enum PrimLimit derives u8 {
     Radix,          ///< always 2
 }
 
-/// An integer limit as sign and 128-bit magnitude: the shape a
-/// literal (plus a leading `-`) carries, so `i64::MIN` needs no
-/// value that overflows on the way.
+/// An integer limit as sign and magnitude: the shape a literal (plus a
+/// leading `-`) carries, so `i64::MIN` needs no value that overflows on
+/// the way.
+///
+/// Up to 128 bits the magnitude is `hi:lo`. Wider (`limbs` > 2) it is
+/// `limbs` 64-bit limbs, least significant first: `top` is the last one
+/// and every limb below it equals `lo` (a wide limit is all ones, all
+/// zeros, or one of those under a different top limb), so
+/// `PrimitiveLimits::limb` reads any of them.
 pub struct PrimLimitInt {
-    pub var neg: bool = false
-    pub var lo:  u64
-    pub var hi:  u64
+    pub var neg:   bool = false
+    pub var lo:    u64
+    pub var hi:    u64
+    pub var limbs: u32  = 2
+    pub var top:   u64  = 0
 }
 
 pub class PrimitiveLimits {
+    /// Limb `i` of `v`'s magnitude, least significant first.
+    pub static fn limb(const v: PrimLimitInt, i: u32) -> u64 {
+        if i == 0 {
+            return v.lo
+        }
+
+        if v.limbs <= 2 {
+            return if (i == 1) => (v.hi) else => (0 as u64)
+        }
+
+        if i + 1 == v.limbs {
+            return v.top
+        }
+
+        return if (i < v.limbs) => (v.lo) else => (0 as u64)
+    }
+
     /// log10(2), in fixed point over LOG_DEN.
     priv static fn _log_num() -> i64 {
         return 30102999566
@@ -341,8 +366,8 @@ pub class PrimitiveLimits {
     /// An integer-valued limit: any limit of an integer or `char`, BITS of
     /// anything, and the descriptive counts and exponents of a float.
     /// `width` is `b`'s value width (the target's for usize / isize);
-    /// `storage_bits` a float's storage width, for its BITS. Integers wider
-    /// than 128 bits are the caller's to refuse.
+    /// `storage_bits` a float's storage width, for its BITS. A limit of an
+    /// integer wider than 128 bits fills `limbs` and `top`.
     pub static fn int_value(b:            BuiltinKind,
                             k:            PrimLimit,
                             width:        usize,
@@ -375,13 +400,17 @@ pub class PrimitiveLimits {
 
         if info->is_integer() {
             var signed_ = info->is_signed()
+            var wide    = width > 128
             if k == PrimLimit::Min {
                 if !signed_ {
                     return r
                 }
 
                 r.neg = true
-                if width >= 128 {
+                if wide {
+                    r.limbs = ((width + 63) / 64) as u32
+                    r.top   = one << 63
+                } else if width == 128 {
                     r.hi = one << 63
                 } else {
                     r.lo = one << ((width - 1) as u64)
@@ -392,8 +421,13 @@ pub class PrimitiveLimits {
 
             // Max
             if width >= 128 {
-                r.lo = ones
-                r.hi = if (signed_) => (ones >> 1) else => ones
+                if wide {
+                    r.limbs = ((width + 63) / 64) as u32
+                }
+
+                r.lo  = ones
+                r.hi  = if (signed_ && !wide) => (ones >> 1) else => ones
+                r.top = if (signed_) => (ones >> 1) else => ones
                 return r
             }
 
