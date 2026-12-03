@@ -329,12 +329,13 @@ extend InterfaceEmitter {
             // C++'s `new X` / `delete p` on a Kairo record go to Kairo's
             // allocator (_cxx_alloc_ops). Public in a class, whose C++
             // default is private, and back: what follows assumes it.
-            if is_class && self._plan->mode() != PlanMode::Preamble {
+            var here = is_class && self._cxx_alloc_here(d)
+            if here {
                 self._cg->out()->spell(at, "public:")
             }
 
             self._cxx_alloc_ops(d, name, at)
-            if is_class && self._plan->mode() != PlanMode::Preamble {
+            if here {
                 self._cg->out()->spell(at, "private:")
             }
         }

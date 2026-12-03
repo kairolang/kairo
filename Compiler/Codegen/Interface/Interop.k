@@ -168,9 +168,9 @@ extend InterfaceEmitter {
     /// `delete p` / `new X[n]` / `delete[] p` takes its storage from Kairo's
     /// allocator rather than C++'s global heap, and a C++ global `operator
     /// new` override does not reach a Kairo object. Written where the record
-    /// is C++-facing (PlanMode Header / Include), like _adt_factories, never
-    /// in the module's own object: no Kairo code spells a C++ new-expression
-    /// on a record (create / destroy call the allocator themselves).
+    /// is C++-facing (PlanMode Header / Include), like _adt_factories, and in
+    /// the module's own object only for a class with a virtual destructor
+    /// (_cxx_alloc_here).
     ///
     /// Which allocator: the program's GLOBAL one, the kairo_global_* symbols
     /// (Lib/rt/global_alloc.h) Kairo's `Global` calls when a program sets
@@ -204,7 +204,7 @@ extend InterfaceEmitter {
     /// instantiate them itself (the reason _adt_factories are templates;
     /// an allocation function may not be one).
     prot fn _cxx_alloc_ops(self, d: *Decl, const nm: string, at: SourceRange) {
-        if self._plan->mode() == PlanMode::Preamble {
+        if !self._cxx_alloc_here(d) {
             return
         }
 
@@ -269,6 +269,24 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < forms.size(); ++i {
             self._cg->out()->spell(at, forms[i])
         }
+    }
+
+    /// Record `d` gets _cxx_alloc_ops in this text. Every record in C++-facing
+    /// text. In the module's own object (Preamble) only a class with a
+    /// virtual destructor: C++ emits its deleting destructor there, beside
+    /// the vtable, and a `delete` of it from C++ (through a base or not)
+    /// runs that one, which must free through the class's `operator delete`
+    /// or a block `operator new` took from Kairo's allocator goes back to the
+    /// global heap. So a `@cxx::new` / `@cxx::delete` of such a class in Kairo
+    /// code finds them too, and pairs with a C++ `delete` / `new` of it. No
+    /// other record needs them there: create / destroy call the allocator
+    /// themselves, and a non-virtual `delete` is resolved at the C++ call.
+    prot fn _cxx_alloc_here(self, d: *Decl?) -> bool {
+        if self._plan->mode() != PlanMode::Preamble {
+            return true
+        }
+
+        return Speller::has_virtual_dtor(d)
     }
 
     /// What _cxx_alloc_ops calls, once per header or host TU: the allocator
@@ -399,13 +417,9 @@ extend InterfaceEmitter {
         }
     }
 
-    /// A record C++-facing text defines (as _needs_niche_helpers asks): it
-    /// gets _cxx_alloc_ops. Never in the module's own object.
+    /// A record this text defines (as _needs_niche_helpers asks) that gets
+    /// _cxx_alloc_ops (_cxx_alloc_here).
     priv fn _needs_cxx_alloc(self) -> bool {
-        if self._plan->mode() == PlanMode::Preamble {
-            return false
-        }
-
         var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
@@ -417,6 +431,10 @@ extend InterfaceEmitter {
             }
 
             if header && !e->own {
+                continue
+            }
+
+            if !self._cxx_alloc_here(e->decl) {
                 continue
             }
 

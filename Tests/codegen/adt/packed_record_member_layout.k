@@ -22,7 +22,7 @@ class C { var a: i32  fn C(self) { self.a = 1 } }
 @packed struct PS2 { var a: u8; var s: CPt }             // C struct, POD: packed
 @packed struct PS3 { var a: u8; var s: [S1; 2] }         // array of a non-POD record
 @packed struct PS4 { var a: u8; var s: i32? }            // a nullable
-@packed struct PS5 { var a: u8; var s: E }               // an ADT
+@packed struct PS5 { var a: u8; var s: E = E::B }               // an ADT
 @packed struct PS6 { var a: u8; var s: C }               // a class with a constructor
 @packed struct PS7 { var a: u8; var s: PI }              // a packed member class: packed
 @packed struct PS8 { var a: u8; @align(2) var s: S1 }    // a member @align

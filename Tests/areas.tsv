@@ -662,6 +662,7 @@ cli/kcc/kcc_concept_bound.k	cxx.view	iface.conformance,interop.include-k
 cli/kcc/kcc_const_ref_params.k	cxx.view	params.passing,cxx.args,interop.include-k
 cli/kcc/kcc_ctor_field_init.k	life.init	cxx.view,enum.adt,life.special-members,tools.kcc
 cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
+cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
 cli/kcc/kcc_cxx_programs.k	tools.kcc	drv.link,cxx.native-inputs
 cli/kcc/kcc_derives_cxx_base.k	class.virtual	cxx.args,cxx.calls
