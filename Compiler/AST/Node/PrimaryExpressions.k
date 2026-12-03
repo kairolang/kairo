@@ -956,17 +956,17 @@ pub struct FormatHole {
     pub var put:     *Decl? ///< FmtBuf::put_<kind>, bound by X.
     pub var conv:    *Decl? ///< the `repr` / `op as -> string` applied first, or null.
     pub var cast_to: *Type? ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
-    pub var by_addr: bool ///< Ptr with no pointer: the value's ADDRESS is printed.
+    pub var by_addr: bool       = false ///< Ptr with no pointer: the value's ADDRESS is printed.
     /// `put` is the VALUE's method, called `v.put(&buf, spec)`: f256 / f512,
     /// whose classes format themselves (F256::fmt_put_), so FmtBuf never
     /// names them.
-    pub var on_value: bool
+    pub var on_value: bool        = false
     pub var doc:      SourceRange ///< `{x=}`: source bytes printed before the value; invalid otherwise.
     /// The value's type is a generic body's (a `T`, or a member result
     /// through a `: type` parameter): no put is chosen here. FStringLowering
     /// mints a `fmt_dyn` call and C++ picks the put per instance
     /// (LowerTargets::fmt_dyn). `kind` is None and `put` null.
-    pub var deferred: bool
+    pub var deferred: bool = false
 }
 
 ///
@@ -1485,7 +1485,7 @@ pub class CharacterLiteralExpr derives Expr {
 ///  true | false
 ///
 pub class BooleanLiteralExpr derives Expr {
-    pub var value: bool
+    pub var value: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, value: bool) -> *BooleanLiteralExpr {
         var *node = unsafe (ctx->alloc<BooleanLiteralExpr>() as *BooleanLiteralExpr)
@@ -1519,7 +1519,7 @@ pub class BooleanLiteralExpr derives Expr {
 ///  null | &null
 ///
 pub class NullLiteralExpr derives Expr {
-    pub var is_ref: bool ///< true for &null (null pointer literal).
+    pub var is_ref: bool = false ///< true for &null (null pointer literal).
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, is_ref: bool) -> *NullLiteralExpr {
         var *node = unsafe (ctx->alloc<NullLiteralExpr>() as *NullLiteralExpr)

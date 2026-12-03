@@ -1,6 +1,7 @@
 ffi "c++" import "<mutex>";
 class Guard {
     var m: cxx::std::mutex;
+    fn Guard(self) = default
     @copy
     fn Guard(self, const other: Self) { }
 }
@@ -12,6 +13,7 @@ class HoldsGuard {
 class ImplGuard { var g: Guard; }
 class Mover {
     var m: cxx::std::mutex;
+    fn Mover(self) = default
     @move
     fn Mover(self, other: Self) { }
 }

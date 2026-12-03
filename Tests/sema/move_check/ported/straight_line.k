@@ -26,7 +26,7 @@ class Holder {
     fn Holder(self, t: Tok) { self.t = t }
 }
 
-struct Wrap { var t: Tok }
+struct Wrap { var t: Tok = Tok(0) }
 
 fn eat(t: Tok) -> i32 { return t.id }
 fn eat2(a: Tok, b: Tok) -> i32 { return a.id + b.id }

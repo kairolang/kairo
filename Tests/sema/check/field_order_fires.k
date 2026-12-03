@@ -7,7 +7,7 @@ struct S { var a: u8; var b: u64; var c: u8 }
 class Node {
     var tag:  u8
     var id:   u64
-    var flag: bool
+    var flag: bool = false
     var hash: u32
 }
 

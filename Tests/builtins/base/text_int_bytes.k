@@ -22,7 +22,7 @@ struct Want {
     var kind: ParseErrorKind
     var at:   u32
     var mag:  u64
-    var neg:  bool
+    var neg:  bool = false
 }
 
 fn is_digit(b: u8) -> bool {

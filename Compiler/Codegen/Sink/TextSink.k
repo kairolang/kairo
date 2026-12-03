@@ -1077,10 +1077,22 @@ pub class TextSink derives EmitSink {
                         && (!TextSink::_has_word_(t, "friend"))
                         && TextSink::_class_name_(TextSink::_untemplate_all_(t)).is_empty()
                 } else {
-                    held = (self._c_kind[c] == 2)
-                        && (TextSink::_proto_key_(t) == TextSink::_proto_key_(
-                            head,
-                        ))
+                    // Any prototype on that line: an overload declared beside
+                    // its function (a deducing one, Speller::
+                    // deducing_overloads) shares the function's line, and the
+                    // line's first claimer is the function's prototype.
+                    held = false
+                    var key = TextSink::_proto_key_(head)
+                    for var q = c; (q < n) && (q < (c + 16)) && (!held); ++q {
+                        held = (q != h)
+                            && (self._rec_line[q] == k)
+                            && (self._c_kind[q] == 2)
+                            && (self._rec_file[q] == self._home)
+                            && (!self._rec_dir[q])
+                            && (TextSink::_proto_key_(
+                                TextSink::_trim_(self._rec_text[q]),
+                            ) == key)
+                    }
                 }
             }
 

@@ -83,9 +83,9 @@ extend BindingShorthand impl FlagBit<u8> {
 ///
 pub struct Binding {
     pub var name:        *NamedIdentExpr? ///< null when is_discard.
-    pub var is_const:    bool ///< resolved mutability (default + override).
-    pub var is_explicit: bool ///< this element wrote its own var/const.
-    pub var is_discard:  bool ///< `_` placeholder; name is null.
+    pub var is_const:    bool                          = false ///< resolved mutability (default + override).
+    pub var is_explicit: bool                          = false ///< this element wrote its own var/const.
+    pub var is_discard:  bool                          = false ///< `_` placeholder; name is null.
     pub var shorthand:   FlagSet<BindingShorthand, u8> ///< *, unsafe *, ? shorthands.
     pub var type_:       *Type?                        = null ///< explicit `: T` ascription; null if none.
     pub var range:       SourceRange ///< span of this binding element.
@@ -383,8 +383,8 @@ pub class ReturnStmt derives Stmt {
 ///  Grammar:  'break' | 'break' identifier
 ///
 pub class BreakStmt derives Stmt {
-    pub var has_label: bool  ///< true if a loop label follows.
-    pub var label:     Token ///< meaningful only when has_label.
+    pub var has_label: bool  = false ///< true if a loop label follows.
+    pub var label:     Token         ///< meaningful only when has_label.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -424,7 +424,7 @@ pub class BreakStmt derives Stmt {
 ///  Grammar:  'continue' | 'continue' identifier
 ///
 pub class ContinueStmt derives Stmt {
-    pub var has_label: bool
+    pub var has_label: bool  = false
     pub var label:     Token
 
     pub static fn create(ctx:       *ASTContext,
@@ -811,12 +811,12 @@ pub class ConditionalStmt derives Stmt {
     pub var else_: *Stmt?        ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
     /// `eval if`, and every `else if` of its chain: folded by EvalIfFolding
     /// where its condition folds, else C++ `if constexpr` (Compiler/Spec/Eval.md#folding-eval-if).
-    pub var is_eval: bool
+    pub var is_eval: bool = false
     /// The head of an `eval if` whose condition reads a type fact: E left
     /// it in place for EvalIfLateFolding (Compiler/Spec/Eval.md#deferred-conditions).
     /// In a function body it is cleared when the late fold leaves the
     /// statement as `if constexpr`. One writer: EvalIfFolding.
-    pub var eval_deferred: bool
+    pub var eval_deferred: bool = false
     /// `@likely` / `@unlikely` written between the previous branch's `}` and
     /// the `else` of this statement's else_ (a BranchHint as u8: 0 none, 1
     /// likely, 2 unlikely):
@@ -1027,13 +1027,13 @@ pub class RangedForStmt derives Stmt {
     pub var bindings: FrozenList<Binding>
     pub var iterable: *Expr?
     pub var body:     *CompoundStmt
-    pub var is_eval:  bool
+    pub var is_eval:  bool                = false
     /// An `eval for` over `lo..hi` / `lo..=hi`: the bounds, moved here by
     /// IterLowering (the RangeExpr would otherwise become a Range record),
     /// for EmitIR's expansion (Compiler/Spec/Eval.md#eval-for). Null otherwise.
     pub var ev_lo:     *Expr?
     pub var ev_hi:     *Expr?
-    pub var ev_incl:   bool
+    pub var ev_incl:   bool            = false
     pub var iter_kind: IterKind        = IterKind::None
     pub var iter_op:   *Decl?          = null ///< User: the selected `op in (self)`; null when the iterable is a Yield<T> itself.
     pub var iter_elem: *Type?          = null ///< the element type, canonical and unqualified.
@@ -1132,11 +1132,11 @@ pub class RangedForStmt derives Stmt {
 ///  compile-time unroll form.
 ///
 pub class IndexedForStmt derives Stmt {
-    pub var init:    *Stmt?        ///< the loop-variable declaration (DeclStmt).
+    pub var init:    *Stmt?                ///< the loop-variable declaration (DeclStmt).
     pub var cond:    *Expr
     pub var update:  *Expr
     pub var body:    *CompoundStmt
-    pub var is_eval: bool
+    pub var is_eval: bool          = false
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
@@ -1488,7 +1488,7 @@ pub class DestructuringDeclStmt derives Stmt {
     pub var kind_:            DestructureKind ///< Tuple vs Struct. (kind_ to avoid Stmt::kind clash.)
     pub var bindings:         FrozenList<Binding>
     pub var value:            *Expr
-    pub var leading_is_const: bool
+    pub var leading_is_const: bool                = false
 
     pub static fn create(ctx:              *ASTContext,
                          range:            SourceRange,
@@ -1658,12 +1658,12 @@ pub class CompoundStmt derives Stmt {
 ///  (Kairo has no fall-through; comma is the only way to share a body).
 ///
 pub struct MatchCase {
-    pub var patterns:   FrozenList<*AstPattern> ///< empty when is_default.
-    pub var guard:      *Expr?                  ///< optional `where` guard; null if none.
+    pub var patterns:   FrozenList<*AstPattern>         ///< empty when is_default.
+    pub var guard:      *Expr?                          ///< optional `where` guard; null if none.
     pub var body:       *CompoundStmt?
-    pub var expression: *Expr?                  ///< expr only path invalidates the body.
+    pub var expression: *Expr?                          ///< expr only path invalidates the body.
     pub var range:      SourceRange
-    pub var is_default: bool
+    pub var is_default: bool                    = false
 }
 
 /// The first arm of a match that is a row of its pattern matrix: 1 when

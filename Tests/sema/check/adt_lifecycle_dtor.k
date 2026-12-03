@@ -3,10 +3,10 @@ enum Mode { Read, Write }
 enum Text { Some { s: string }, None }
 enum Num { One { n: i32 }, Two { p: *i32 } }
 enum <T> Opt { Some { v: T }, None }
-class HasText derives Base { var t: Text; }     // expect: error -- a string payload makes the enum non-trivially destroyed
+class HasText derives Base { var t: Text = Text::None; }     // expect: error -- a string payload makes the enum non-trivially destroyed
 class HasMode derives Base { var m: Mode; }     // expect: clean -- a plain enum is an integer
-class HasNum derives Base { var p: Num; }       // expect: clean -- builtin and pointer payloads are trivial
-class HasOpt derives Base { var o: Opt<i32>; }  // expect: clean -- a dependent payload is unknown, and unknown is not diagnosed
+class HasNum derives Base { var p: Num = Num::One { n: 0 }; }       // expect: clean -- builtin and pointer payloads are trivial
+class HasOpt derives Base { var o: Opt<i32> = Opt<i32>::None; }  // expect: clean -- a dependent payload is unknown, and unknown is not diagnosed
 
 // --- lit wiring -----------------------------------------------------------
 // ClassLifecycle's facts for an enum, observed through the one rule that

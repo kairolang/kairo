@@ -105,7 +105,7 @@ pub enum MatchForm derives u8 {
 /// what _parse_match_core hands back to the statement and the
 /// expression parser, which each build their own node from it.
 pub struct MatchCore {
-    var ok:          bool ///< false after a reported structural failure.
+    var ok:          bool                              = false ///< false after a reported structural failure.
     var scrutinee:   *Expr?
     var cases:       FrozenList<Statements::MatchCase>
     var form:        MatchForm

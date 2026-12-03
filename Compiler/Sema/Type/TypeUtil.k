@@ -36,6 +36,7 @@ import AST::DeclFacts::{
     decl_only_forward,
     decl_pattern,
     decl_requires_clause,
+    decl_type_owner,
     for_each_unwrapped_decl,
     param_is_type_pack,
     peel_ref,
@@ -2493,7 +2494,7 @@ pub class TypeUtil {
     /// that has no initializer: a local, a static (InitCheck) and a field a
     /// constructor must build (CtorInitCheck).
     fn why_no_default(self, t: *Type?) -> string {
-        return self._why_no_default(t, 0)
+        return self._why_no_default(t, 0, false)
     }
 
     /// True when whether `t` has a default is the instance's to answer:
@@ -2541,15 +2542,18 @@ pub class TypeUtil {
 
     /// `depth` bounds the walk into fields: a by-value cycle is
     /// TypeCycleCheck's error, but this question may be asked before it
-    /// poisons the cycle, and must not recurse forever meanwhile.
-    priv fn _why_no_default(self, t: *Type?, depth: u32) -> string {
+    /// poisons the cycle, and must not recurse forever meanwhile. `edge`:
+    /// `t` is held by value by a field or a base, where a record that is
+    /// only forward-declared is already TypeCycleCheck's SC227E, so it
+    /// answers empty instead of a second error for the same edge.
+    priv fn _why_no_default(self, t: *Type?, depth: u32, edge: bool) -> string {
         if depth > 16 {
             return ""
         }
 
         var *el? = self.element_of(t)
         if el != &null {
-            return self._why_no_default(canon_unqual(el), depth + 1)
+            return self._why_no_default(canon_unqual(el), depth + 1, edge)
         }
 
         if self.is_bool(t) {
@@ -2580,6 +2584,10 @@ pub class TypeUtil {
 
         var nm = self.decl_name(rd)
         if decl_only_forward(rd) {
+            if edge {
+                return ""
+            }
+
             return f"'{nm}' is only forward-declared, so there is nothing to build"
         }
 
@@ -2609,6 +2617,11 @@ pub class TypeUtil {
     /// it exists; otherwise why not, naming the first base or field that
     /// stops it. A dependent field (`var v: T`) answers empty, as every
     /// dependent type does: the instance decides.
+    ///
+    /// A field whose type has no default makes the record itself ill-formed
+    /// where fields_checked_at_decl holds (InitCheck reports it at the
+    /// field), so it answers empty here: a use of the record is not a second
+    /// error for the one field.
     priv fn _why_no_implicit(self, rd: *Decl, depth: u32) -> string {
         var nm = self.decl_name(rd)
         if isa<Declarations::ClassDecl>(rd) {
@@ -2622,6 +2635,7 @@ pub class TypeUtil {
                 var bw = self._why_no_default(
                     canon_unqual(e->base->canonical),
                     depth + 1,
+                    true,
                 )
 
                 if !bw.is_empty() {
@@ -2630,21 +2644,11 @@ pub class TypeUtil {
             }
         }
 
-        var fs = decl_fields(rd)
+        var at_decl = self.fields_checked_at_decl(rd)
+        var fs      = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
-            if f == &null || f->is_anonymous_union {
-                continue
-            }
-
-            if f->storage == Declarations::StorageClass::Static
-                || f->storage == Declarations::StorageClass::Eval {
-                continue
-            }
-
-            if f->init != &null
-                || f->init_thunk != &null
-                || f->init_fold != Declarations::FieldFold::None {
+            if !self._built_from_nothing(f) {
                 continue
             }
 
@@ -2653,21 +2657,99 @@ pub class TypeUtil {
                 return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
             }
 
-            if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            if at_decl {
                 continue
             }
 
-            var fw = self._why_no_default(
-                canon_unqual(unwrap!(f->type_)->canonical),
-                depth + 1,
-            )
-
+            var fw = self._why_field_has_no_default(f, depth + 1)
             if !fw.is_empty() {
                 return f"'{nm}' has no default constructor: the implicit one cannot build field '{fnm}', which has no initializer ({fw})"
             }
         }
 
         return ""
+    }
+
+    /// `rd` is a Kairo class or struct whose fields are held to a default
+    /// at its declaration: it declares no constructor, so every field the
+    /// implicit default constructor builds from nothing needs a type with a
+    /// default (why_field_has_no_default), and one without is an error at
+    /// the field. A generic record is checked once, at its pattern: a
+    /// dependent field answers empty there, as every dependent type does.
+    /// Not an instance or a member of one (its pattern is checked), an
+    /// imported record (clang decides), an enum's payload or layout record,
+    /// or a tuple. The one predicate InitCheck reports by and
+    /// _why_no_implicit stays quiet by, so a record never gets the error at
+    /// both or at neither.
+    fn fields_checked_at_decl(self, rd: *Decl?) -> bool {
+        if rd == &null || decl_is_instance(rd) || decl_is_imported(rd) || decl_only_forward(rd) {
+            return false
+        }
+
+        if isa<Declarations::StructDecl>(rd) {
+            var *sd = cast<Declarations::StructDecl>(rd)
+            if sd->is_adt_payload || sd->tuple_arity > 0 {
+                return false
+            }
+        } else if !isa<Declarations::ClassDecl>(rd) {
+            return false
+        }
+
+        var *dc? = rd->semantic_dc
+        if dc != &null && dc->dc_kind == DeclContextKind::Enum {
+            return false
+        }
+
+        // A member record of an instance is checked once, in its pattern.
+        var *owner? = decl_type_owner(rd)
+        while owner != &null {
+            if decl_is_instance(owner) {
+                return false
+            }
+
+            owner = decl_type_owner(owner)
+        }
+
+        return !self.declares_ctor(rd)
+    }
+
+    /// Why field `f` cannot be built from nothing by its record's implicit
+    /// default constructor: its type has no default (why_no_default). Empty
+    /// when `f` has an initializer, is static, eval or an anonymous union's,
+    /// is `const` (an aggregate initializer gives it its one value,
+    /// structures.mdx; _why_no_implicit answers for it at a use), or its
+    /// type has a default.
+    fn why_field_has_no_default(self, f: *Declarations::FieldDecl) -> string {
+        if f->storage == Declarations::StorageClass::Const {
+            return ""
+        }
+
+        return self._why_field_has_no_default(f, 0)
+    }
+
+    priv fn _why_field_has_no_default(self, f: *Declarations::FieldDecl, depth: u32) -> string {
+        if !self._built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            return ""
+        }
+
+        return self._why_no_default(canon_unqual(unwrap!(f->type_)->canonical), depth, true)
+    }
+
+    /// `f` is an instance field with no initializer of any kind, which the
+    /// implicit default constructor has to build from nothing.
+    priv fn _built_from_nothing(self, f: *Declarations::FieldDecl?) -> bool {
+        if f == &null || f->is_anonymous_union {
+            return false
+        }
+
+        if f->storage == Declarations::StorageClass::Static
+            || f->storage == Declarations::StorageClass::Eval {
+            return false
+        }
+
+        return f->init == &null
+            && f->init_thunk == &null
+            && f->init_fold == Declarations::FieldFold::None
     }
 
     /// `d` (class or struct) declares a constructor of any kind: one named

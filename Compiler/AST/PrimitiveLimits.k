@@ -72,7 +72,7 @@ pub enum PrimLimit derives u8 {
 /// literal (plus a leading `-`) carries, so `i64::MIN` needs no
 /// value that overflows on the way.
 pub struct PrimLimitInt {
-    pub var neg: bool
+    pub var neg: bool = false
     pub var lo:  u64
     pub var hi:  u64
 }

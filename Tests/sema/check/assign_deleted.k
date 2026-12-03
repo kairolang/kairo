@@ -59,7 +59,7 @@ fn f(a: P, b: Q, c: R, h: H, k: H) {
 }
 
 class W {
-    pub var p: P
+    pub var p: P = P(0)
     pub fn set(self, o: P) { self.p = o }
 }
 

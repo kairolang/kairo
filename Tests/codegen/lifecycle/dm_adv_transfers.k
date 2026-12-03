@@ -50,7 +50,7 @@ fn two_r(x: i32, r: R) { println(f"two_r {r.id} {x}") }
 fn bump(r: R) -> R { return R(r.id + 100) }
 fn pass(r: R) -> R { return r }
 
-struct S { var r: R }
+struct S { var r: R = R(0) }
 class H { var r: R; var n: i32 = 0; fn H(self, x: i32) { self.r = R(x) } }
 enum Slot { Full { r: R }, Empty }
 class <T> Box { var v: T; fn Box(self, v: T) { self.v = v } }

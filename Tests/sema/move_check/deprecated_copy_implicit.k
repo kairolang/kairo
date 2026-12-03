@@ -36,7 +36,7 @@ class Plain {
 }
 
 struct Holder {
-    var b: Box
+    var b: Box = Box(0)
 }
 
 fn take(b: Box) -> i32 {

@@ -183,8 +183,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     struct Window {
         var mark:   usize
         var fill:   usize
-        var window: bool
-        var scalar: bool
+        var window: bool           = false
+        var scalar: bool           = false
         var owner:  *VariableDecl?
         var local:  *VariableDecl?
     }

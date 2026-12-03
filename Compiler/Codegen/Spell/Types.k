@@ -819,7 +819,7 @@ extend Speller {
     }
 
     /// The overloads C++ can deduce of a generic function whose own `T` is
-    /// `::__kairo_param<T>` (call_names_own_args), or "" for any other.
+    /// `::__kairo_param<T>` (call_names_own_args), none for any other.
     /// Kairo names `f`'s arguments at every call it can; C++ code, a call
     /// clang resolves per instance (a `: type` body) and a pack element's
     /// call deduce, and land here. Each forwards to `f` with its arguments
@@ -832,35 +832,42 @@ extend Speller {
     /// either. `ext`: an extension member (a static of its scope, receiver
     /// first); `owner`: a method's record. `body`: the definitions, the
     /// name qualified by `qual` (an out-of-line member), else declarations.
-    fn deducing_overload(self,
-                         f:          *Declarations::FunctionDecl,
-                         ext:        *Declarations::ExtensionDecl?,
-                         owner:      *Decl?,
-                         const qual: string,
-                         body:       bool) -> string {
+    /// One string each.
+    fn deducing_overloads(self,
+                          f:          *Declarations::FunctionDecl,
+                          ext:        *Declarations::ExtensionDecl?,
+                          owner:      *Decl?,
+                          const qual: string,
+                          body:       bool) -> [string] {
+        var out: [string]
         if !Speller::call_names_own_args(f) || Speller::is_fn_spec(unsafe (f as *Decl)) {
-            return ""
+            return out
         }
 
         var s = self._deducing_one(f, ext, owner, qual, body, false)
+        if s.size() == 0 {
+            return out
+        }
+
+        out.push(s)
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if Speller::own_param_not_deduced(f, p) && !isa_and_present<GenericParamType>(
                 canon_unqual(unwrap!(p->type_)->canonical),
             ) {
-                return s
+                return out
             }
         }
 
         var r = self._deducing_one(f, ext, owner, qual, body, true)
-        if s.size() == 0 || r.size() == 0 {
-            return s
+        if r.size() > 0 {
+            out.push(r)
         }
 
-        return s + " " + r
+        return out
     }
 
-    /// One of deducing_overload's two: `rvalue` the `T&&` one.
+    /// One of deducing_overloads' two: `rvalue` the `T&&` one.
     priv fn _deducing_one(self,
                           f:          *Declarations::FunctionDecl,
                           ext:        *Declarations::ExtensionDecl?,

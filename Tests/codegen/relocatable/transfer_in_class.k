@@ -58,8 +58,8 @@ class <> G<i32> {
 }
 
 struct H {
-    var r: R
-    var g: G<i32>
+    var r: R      = R(0)
+    var g: G<i32> = G<i32>(0)
     var a: u64
     var b: u64
 }

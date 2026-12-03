@@ -16,9 +16,9 @@ class Tok {
     @move fn Tok(self, other: Self) { self.id = other.id; other.id = 0 }
 }
 
-struct Two { var a: Tok; var b: Tok }
+struct Two { var a: Tok = Tok(0); var b: Tok = Tok(0) }
 
-struct Box2 { var a: Tok; var n: i32 }
+struct Box2 { var a: Tok = Tok(0); var n: i32 }
 
 fn eat(t: Tok) -> i32 { return t.id }
 fn both(a: Tok, n: i32) -> i32 { return a.id + n }

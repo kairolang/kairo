@@ -1,5 +1,6 @@
 class NoCopy {
     var n: i32;
+    fn NoCopy(self) = default
     @copy
     fn NoCopy(self, const other: Self) = delete
 }

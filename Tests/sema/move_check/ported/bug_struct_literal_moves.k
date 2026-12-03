@@ -11,8 +11,8 @@ class Tok {
     @move fn Tok(self, other: Self) { self.id = other.id; other.id = 0 }
 }
 
-struct Two { var a: Tok; var b: Tok }
-struct Box2 { var a: Tok; var n: i32 }
+struct Two { var a: Tok = Tok(0); var b: Tok = Tok(0) }
+struct Box2 { var a: Tok = Tok(0); var n: i32 }
 
 fn same_value_in_two_fields() -> i32 {
     var a = Tok(1)

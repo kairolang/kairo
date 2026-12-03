@@ -62,8 +62,8 @@ pub class DisambigEntry {
     pub var decl:           Self::DeclEntry
     pub var extend_of:      Self::DeclEntry
     pub var generic:        bool            = false ///< See class docs; from TemplateParams::is_generic().
-    pub var is_foreign:     bool ///< True if introduced via import.
-    pub var extended:       bool ///< True if this is an extended impl of an existing type, not a new declaration.
+    pub var is_foreign:     bool            = false ///< True if introduced via import.
+    pub var extended:       bool            = false ///< True if this is an extended impl of an existing type, not a new declaration.
 
     fn is_type(self) -> bool {
         match self.kind {

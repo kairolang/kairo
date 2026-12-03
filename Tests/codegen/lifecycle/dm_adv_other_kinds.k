@@ -49,7 +49,7 @@ fn two_r(x: i32, r: R) { println(f"two_r {r.id} {x}") }
 fn bump(r: R) -> R { return R(r.id + 100) }
 fn pass(r: R) -> R { return r }
 
-struct S { var r: R; var n: i32 }
+struct S { var r: R = R(0); var n: i32 }
 enum Slot { Full { r: R }, Empty }
 class Base1 {
     var r: R

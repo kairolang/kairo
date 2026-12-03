@@ -107,7 +107,7 @@ fn <T> wide(x: T, f: bool) panic(T, A, IOError) -> i32 {
 }
 
 class <T> Cell impl Src<T> {
-    pub var bad: bool
+    pub var bad: bool = false
     pub var err: T
     fn read(self) panic(T) -> i32 {
         if self.bad { panic self.err }

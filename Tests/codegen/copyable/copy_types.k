@@ -80,7 +80,7 @@ class <T> Cell {
 }
 
 struct Holder {
-    var c: Counted
+    var c: Counted = Counted(0)
 }
 
 fn make() -> Counted {

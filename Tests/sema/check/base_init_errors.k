@@ -88,8 +88,8 @@ class Plain { pub var p: i32 = 1 }
 class PlainKid derives Plain { fn PlainKid(self) { } }
 fn build() -> i32 { var a = Animal(4); return a.legs }
 
-// A base that declares no constructor has the implicit one only when that
-// can build it (TypeUtil::why_no_default): an uninitialized `bool` cannot.
+// A base whose own field has no default is an error at the base, and a
+// derived constructor that builds that base implicitly is no second error.
 class Flag { var on: bool }
 class FlagKid derives Flag { fn FlagKid(self) { } }
 

@@ -1,5 +1,5 @@
 pub class Gate {
-    pub var open: bool
+    pub var open: bool = false
     pub inline fn is_open(self) -> bool { return self.open }
 }
 

@@ -21,8 +21,8 @@ extend Shape {
 }
 
 struct Pair {
-    var a: Opt<i32>
-    var b: Opt<i32>
+    var a: Opt<i32> = Opt<i32>::None
+    var b: Opt<i32> = Opt<i32>::None
     fn op ==(self, other: Pair) -> bool { return (self.a == other.a) && (self.b == other.b) }
 }
 

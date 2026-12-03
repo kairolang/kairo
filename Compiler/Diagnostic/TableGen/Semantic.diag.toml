@@ -7581,3 +7581,43 @@ group = "allocation"
 
     [SC368.N]
     explain = "Points at the scope the value was allocated in, at the attribute that gives each object its arena, or at the declaration of a value that outlives the scope."
+
+[SC371]
+brief = "a field of a record with no constructor has no default"
+group = "initialization"
+
+    [SC371.E]
+    explain = """
+    # a field of a record with no constructor has no default
+
+    A class or struct that declares no constructor is built by its implicit
+    default constructor or by a brace initializer. Either way a field with no
+    initializer starts from its type's default, so its type needs one. `bool`
+    has none (a default would have to guess true or false), and neither has
+    an enum with payloads, a record with no default constructor, or an array
+    of any of these. The record is an error at its declaration, once for each
+    such field.
+
+    ```kairo
+    struct Flag {
+        var on: bool                   // error: 'bool' has no zero state
+    }
+
+    class Holder {
+        var mode: Mode                 // error: 'Mode' is an enum with payloads
+        var k: i32                     // fine: 0
+    }
+    ```
+
+    A `const` field with no initializer is not this error: a brace
+    initializer gives it its one value. A field whose type is a generic
+    parameter is not checked here.
+
+    ## how to fix
+
+    give the field an initializer (`var on: bool = false`). A class may
+    declare a constructor that sets the field instead.
+    """
+
+    [SC371.N]
+    explain = "Points at the field that has no initializer."

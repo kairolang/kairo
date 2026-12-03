@@ -71,9 +71,9 @@ pub class GenericParamType derives Type {
     /// ALWAYS set on canonical nodes from CanonicalTypeStore, which unique on
     /// (owner, param_index). *Decl: the owner is any generic decl kind.
     pub var owner:       *Decl?           = null
-    pub var param_name:  *NamedIdentExpr?        ///< The declared param name, e.g. T.
-    pub var param_index: u32                     ///< Index in the generic param list.
-    pub var is_pack:     bool                    ///< True if this is a variadic pack param ...T.
+    pub var param_name:  *NamedIdentExpr?         ///< The declared param name, e.g. T.
+    pub var param_index: u32                      ///< Index in the generic param list.
+    pub var is_pack:     bool             = false ///< True if this is a variadic pack param ...T.
 
 
     pub static fn create(ctx:         *ASTContext,
@@ -458,8 +458,8 @@ pub class TupleType derives Type {
 ///
 pub class FixedArrayType derives Type {
     pub var element:       *Type
-    pub var size_expr:     *Expr? ///< Null if is_incomplete.
-    pub var is_incomplete: bool   ///< True for C-style int buf[].
+    pub var size_expr:     *Expr?         ///< Null if is_incomplete.
+    pub var is_incomplete: bool   = false ///< True for C-style int buf[].
     /// CANONICAL only: the generic value parameter the extent is (`[i32; N]`
     /// in `class <eval N: usize>`), a GenericParamType; null when the
     /// extent is the value in size_bits. Substituted per instance (Compiler/Spec/Eval.md#generic-value-parameters).
@@ -689,13 +689,13 @@ pub class SelfType derives Type {
 pub class FunctionPointerType derives Type {
     pub var params:          FrozenList<*Type>
     pub var return_type:     *Type?
-    pub var is_unprototyped: bool              ///< True for C-style no-proto fn imports.
+    pub var is_unprototyped: bool              = false ///< True for C-style no-proto fn imports.
     /// `unsafe fn(A) -> R`: the plain function pointer `R(*)(A)`, which no
     /// capturing closure can be, instead of the `fn` value (`__kairo_fn`)
     /// that holds either. In the canonical key (CanonicalTypeStore::func).
     /// Imported C/C++ function pointers are raw (TypeImport), and so are the
     /// `fn` parameters and result of an `ffi "c"` function (TypeResolve).
-    pub var is_raw: bool
+    pub var is_raw: bool = false
     /// `fn(A) @preserve_most -> R`: the calling convention, as
     /// FunctionDecl::call_conv (0 the default). In the canonical key, and a
     /// type with one is always raw: a closure cannot carry a convention, so
@@ -1002,8 +1002,8 @@ pub class TypeExpr derives Type {
     /// interned expression over value parameters (GenericParamType
     /// operands), eval names and eval calls (Compiler/Spec/Eval.md#value-nodes). The syntax node
     /// has `expr` and is_value false.
-    pub var is_value: bool
-    pub var vneg:     bool
+    pub var is_value: bool              = false
+    pub var vneg:     bool              = false
     pub var vmag:     u64
     pub var vop:      ValueOp           = ValueOp::Literal
     pub var vtok:     TokenKind         = TokenKind::TkUnknown

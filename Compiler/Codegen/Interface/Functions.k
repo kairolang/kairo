@@ -419,18 +419,19 @@ extend InterfaceEmitter {
         return s
     }
 
-    /// `f`'s deducing overload, declared (Speller::deducing_overload);
+    /// `f`'s deducing overload, declared (Speller::deducing_overloads);
     /// EmitIR defines it after `f`'s body.
     priv fn _deducing_overload(self,
                                f:     *Declarations::FunctionDecl,
                                ext:   *Declarations::ExtensionDecl?,
                                owner: *Decl?) -> string {
-        var s = self._spell->deducing_overload(f, ext, owner, "", false)
-        if s.size() == 0 {
-            return s
+        var all = self._spell->deducing_overloads(f, ext, owner, "", false)
+        var s   = ""
+        for var i: usize = 0; i < all.size(); ++i {
+            s += " " + all[i]
         }
 
-        return " " + s
+        return s
     }
 
     /// # Extension scopes

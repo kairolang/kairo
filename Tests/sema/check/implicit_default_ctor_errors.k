@@ -1,11 +1,11 @@
 // The implicit default constructor exists only when every base and field
-// can be built from nothing. When one cannot, `var x: R` (and `R()`, and a
-// field of type R a constructor leaves unbuilt) is an error naming the
-// field or base that stops it: a field with no initializer whose type has
-// no default (bool, a record with none, recursively), a `const` field with
-// no initializer, a base with no default. Any declared constructor -- a
-// transfer one included -- means there is no implicit one at all, as in
-// C++. A dependent field answers per instance, so a generic record is only
+// can be built from nothing. A field with no initializer whose type has no
+// default (bool, a record with none) is an error at the record itself, and
+// a use of the record, or of one holding it, is no second error. A `const`
+// field with no initializer, or a base with no default, is reported at a
+// use (`var x: R`, `R()`) instead. Any declared constructor -- a transfer
+// one included -- means there is no implicit one at all, as in C++. A
+// dependent field answers per instance, so a generic record is only
 // refused where its own non-dependent fields refuse it.
 
 struct HasBool { var ok: bool }

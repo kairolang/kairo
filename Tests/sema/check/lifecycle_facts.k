@@ -1,6 +1,7 @@
 ffi "c++" import "<mutex>";
 class Unique {
     var n: i32;
+    fn Unique(self) = default;
     @move fn Unique(self, other: Self) = default;
 }
 class ScopeLock {

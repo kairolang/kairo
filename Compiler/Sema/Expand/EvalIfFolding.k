@@ -211,7 +211,7 @@ pub enum FoldKind derives u8 {
 /// _int, so `kind` always says which payload is meaningful.
 pub struct FoldVal {
     var kind: FoldKind               = FoldKind::Failed
-    var b:    bool
+    var b:    bool                   = false
     var i:    Declarations::IntConst
 }
 

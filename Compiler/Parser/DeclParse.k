@@ -574,10 +574,10 @@ pub class <T: type> DeclParse {
     /// leading modifiers consumed before the decl keyword.
     struct LeadMods {
         var abi:         Declarations::AbiKind
-        var is_final:    bool
-        var any:         bool ///< true if any modifier was consumed.
+        var is_final:    bool                     = false
+        var any:         bool                     = false ///< true if any modifier was consumed.
         var fn_mods:     Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
-        var is_const_fn: bool ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
+        var is_const_fn: bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
         var const_range: SourceRange ///< that `const`, for the fix-it that removes it.
         var abi_range:   SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
         var range:       SourceRange
@@ -3407,9 +3407,9 @@ pub class <T: type> DeclParse {
     /// the keywords that open a binding, read by _parse_storage_head.
     struct StorageHead {
         var storage:       Declarations::StorageClass
-        var is_thread:     bool
-        var const_binding: bool ///< `static const` / `thread const`: the binding itself is const.
-        var saw_const:     bool ///< a `const` was read, whatever it meant (`eval const` sets nothing else).
+        var is_thread:     bool                       = false
+        var const_binding: bool                       = false ///< `static const` / `thread const`: the binding itself is const.
+        var saw_const:     bool                       = false ///< a `const` was read, whatever it meant (`eval const` sets nothing else).
     }
 
     /// reads the keywords that open a binding or a field, in either

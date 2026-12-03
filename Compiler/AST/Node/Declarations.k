@@ -184,7 +184,7 @@ pub struct MoveOut {
     pub var count: u32
     /// Moved-from at every exit of the body, each return and each panic
     /// that leaves it; false when only at some.
-    pub var always: bool
+    pub var always: bool = false
     /// The outcomes on which the part may be moved-from: the MOVE_ON_* bits
     /// of every exit that leaves it so. A caller marks it on a path only
     /// when the outcomes that reach the path meet these bits.
@@ -397,9 +397,9 @@ pub enum ComposeState derives u8 {
 
 /// Inheritance edge: base type + how its members are re-exposed + virtual.
 pub struct InheritEdge {
-    pub var base:       *Type       ///< the base/interface type reference.
-    pub var visibility: u8          ///< 0 None / pub / prot / priv (matches VisibilityKind).
-    pub var is_virtual: bool        ///< `derives virtual A`.
+    pub var base:       *Type ///< the base/interface type reference.
+    pub var visibility: u8 ///< 0 None / pub / prot / priv (matches VisibilityKind).
+    pub var is_virtual: bool        = false ///< `derives virtual A`.
     pub var range:      SourceRange
 }
 
@@ -2378,12 +2378,12 @@ pub enum ImportKind derives u8 {
 /// (e.g. ["File"] or ["stat", "Status"]). `alias` renames it (`as FILE`);
 /// `has_alias` gates it. A wildcard item (`{ * }`) sets is_wildcard.
 pub struct ImportItem {
-    pub var sub_path:    FrozenList<Token> ///< path relative to the base path.
-    pub var alias:       Token             ///< `as <name>`; meaningful iff has_alias.
+    pub var sub_path:    FrozenList<Token>         ///< path relative to the base path.
+    pub var alias:       Token                     ///< `as <name>`; meaningful iff has_alias.
     pub var range:       SourceRange
-    pub var has_alias:   bool
-    pub var is_wildcard: bool              ///< `*` inside the brace list.
-    pub var is_macro:    bool
+    pub var has_alias:   bool              = false
+    pub var is_wildcard: bool              = false ///< `*` inside the brace list.
+    pub var is_macro:    bool              = false
 }
 
 pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {

@@ -390,7 +390,7 @@ extend <I impl DoubleEnded> Skip<I> impl DoubleEnded requires I impl ExactSize {
 pub class <I impl Iterator> TakeWhile {
     priv var it:   I
     priv var f:    fn(*const I::Item) -> bool
-    priv var done: bool
+    priv var done: bool = false
 }
 
 extend <I impl Iterator> TakeWhile<I> impl Iterator {
@@ -418,7 +418,7 @@ extend <I impl Iterator> TakeWhile<I> impl Iterator {
 pub class <I impl Iterator> SkipWhile {
     priv var it:   I
     priv var f:    fn(*const I::Item) -> bool
-    priv var done: bool
+    priv var done: bool = false
 }
 
 extend <I impl Iterator> SkipWhile<I> impl Iterator {
@@ -448,7 +448,7 @@ extend <I impl Iterator> SkipWhile<I> impl Iterator {
 pub class <I impl Iterator> StepBy {
     priv var it:    I
     priv var step:  usize
-    priv var first: bool
+    priv var first: bool = false
 }
 
 extend <I impl Iterator> StepBy<I> impl Iterator {
@@ -632,6 +632,10 @@ extend <I impl Iterator> Copied<I> impl ExactSize requires I impl ExactSize && I
 /// whose own parameter is the target.
 pub class <U> Pointed {
     priv var it: Yield<*const U>
+
+    inline fn Pointed(self, it: Yield<*const U>) {
+        self.it = move(it)
+    }
 }
 
 extend <U> Pointed<U> impl Iterator {
@@ -729,7 +733,7 @@ priv interface <T> Sink {
 /// raw storage by it.
 priv class Bound {
     var lo:    usize
-    var exact: bool
+    var exact: bool = false
 }
 
 priv inline fn least(a: usize, b: usize) -> usize {
@@ -1373,7 +1377,7 @@ class <I> Drive<Enumerate<I>> derives EnumerateDrive<I> { }
 priv class <T, J impl Iterator, S impl Sink<(T, J::Item)>> ZipSink impl Sink<T> {
     var b:       *J
     var next:    *S
-    var refused: bool
+    var refused: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         var y = self.b->next()
@@ -1494,7 +1498,7 @@ class <I, J> DriveBack<Chain<I, J>> derives ChainBackDrive<I, J> requires sizeof
 priv class <T, S impl Sink<T>> TakeSink impl Sink<T> {
     var n:       usize
     var next:    *S
-    var refused: bool
+    var refused: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         self.n -= 1
@@ -1616,7 +1620,7 @@ class <I> Drive<Skip<I>> derives SkipDrive<I> { }
 priv class <T, S impl Sink<T>> TakeWhileSink impl Sink<T> {
     var f:       *const (fn(*const T) -> bool)
     var next:    *S
-    var refused: bool
+    var refused: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         if !(*self.f)(&x) {
@@ -1920,7 +1924,7 @@ priv class <T> FindSink impl Sink<T> {
 priv class <T> TestSink impl Sink<T> {
     var f:   *const (fn(*const T) -> bool)
     var i:   usize
-    var hit: bool
+    var hit: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
@@ -1936,7 +1940,7 @@ priv class <T> TestSink impl Sink<T> {
 /// `ok` is cleared by the first item the predicate refuses (`all`).
 priv class <T> AllSink impl Sink<T> {
     var f:  *const (fn(*const T) -> bool)
-    var ok: bool
+    var ok: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         if !(*self.f)(&x) {
@@ -2327,7 +2331,7 @@ extend <I impl DoubleEnded> Iter<I> impl DoubleEnded {
 /// The items a generator of pointers points at, copied.
 extend <U impl Copyable> Iter<Yield<*const U>> {
     pub inline fn copied(self) -> Iter<Copied<Pointed<U>>> {
-        return Iter<Copied<Pointed<U>>> { it: Copied<Pointed<U>> { it: Pointed<U> { it: move(self.it) } } }
+        return Iter<Copied<Pointed<U>>> { it: Copied<Pointed<U>> { it: Pointed<U>(move(self.it)) } }
     }
 }
 
@@ -2443,7 +2447,7 @@ extend <I impl Iterator> Iter<I> requires I::Item impl Add && I::Item impl Defau
 priv class <T impl Append> JoinSink impl Sink<T> {
     var out:   string
     var sep:   *const string
-    var first: bool
+    var first: bool = false
 
     inline fn put(self, @inout x: T) -> bool {
         if !self.first {

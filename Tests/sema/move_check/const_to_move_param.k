@@ -18,7 +18,7 @@ class Res {
 }
 
 struct Pair {
-    pub var r: Res
+    pub var r: Res = Res(0)
 }
 
 fn eat(@move r: Res) -> i32 {

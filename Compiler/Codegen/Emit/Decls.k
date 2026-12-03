@@ -527,11 +527,11 @@ extend EmitIR {
     }
 
     /// The definition of `f`'s deducing overload (Speller::
-    /// deducing_overload), after `f`'s own: every TU that has `f`'s body
+    /// deducing_overloads), after `f`'s own: every TU that has `f`'s body
     /// has the overload's. In namespaces of its own (`ns` names them): a
     /// header layout leaves out a chunk holding one definition whose
     /// declaration holds its line (TextSink::_mark_drops_), and two
-    /// definitions in one chunk would keep `f`'s body.
+    /// definitions in one chunk would keep both. One block each.
     priv fn _deducing_def(self,
                           f:          *FunctionDecl,
                           ext:        *ExtensionDecl?,
@@ -539,14 +539,12 @@ extend EmitIR {
                           ns:         *Decl?,
                           const qual: string,
                           at:         SourceRange) {
-        var s = self._spell.deducing_overload(f, ext, owner, qual, true)
-        if s.size() == 0 {
-            return
+        var all = self._spell.deducing_overloads(f, ext, owner, qual, true)
+        for var i: usize = 0; i < all.size(); ++i {
+            var wrap = self._open_ns(ns, at)
+            self._cg->out()->spell(at, all[i])
+            self._close_ns(f->range, wrap)
         }
-
-        var wrap = self._open_ns(ns, at)
-        self._cg->out()->spell(at, s)
-        self._close_ns(f->range, wrap)
     }
 
     /// The C function `@export(xname)` asks for: `extern "C"`, so its

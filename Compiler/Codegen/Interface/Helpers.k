@@ -375,7 +375,7 @@ extend InterfaceEmitter {
             "template <class T> using " + vp + " = typename " + vp + "_<(" + dm + "<T> && !" + vf + "<T>), T>::t;",
         )
 
-        // A deducing overload's copy (Speller::deducing_overload): its
+        // A deducing overload's copy (Speller::deducing_overloads): its
         // constraint names this, so the overload's own line has no braces
         // and a header layout still reads it as a prototype. A requires-
         // expression, not __is_constructible: clang reports a deleted copy

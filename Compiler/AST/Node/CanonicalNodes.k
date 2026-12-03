@@ -405,8 +405,8 @@ pub struct FloatLayout {
     var mant: u16 ///< STORED mantissa bits, excluding any implicit bit (488 for f512).
     var bias: i32 ///< f512's is 4194303; signed, as FNUZ biases arriving through FFI may be.
 
-    var has_inf:          bool ///< false for E4M3FN, whose all-ones exponent is NaN.
-    var explicit_int_bit: bool ///< x87 only. Not an IEEE interchange format.
+    var has_inf:          bool = false ///< false for E4M3FN, whose all-ones exponent is NaN.
+    var explicit_int_bit: bool = false ///< x87 only. Not an IEEE interchange format.
 }
 
 pub eval fn float_layout_none() -> FloatLayout {

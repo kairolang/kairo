@@ -78,7 +78,7 @@ fn p_keep(x: i32) panic { var a = R(1); two(a, may(x)) }
 fn p_late(x: i32) panic { var a = R(1); late(a, x); late(R(2), x) }
 fn p_early(x: i32) panic { var a = R(1); early(a, x); early(R(2), x) }
 
-struct Box { var r: R }
+struct Box { var r: R = R(0) }
 class Own {
     var r: R
     var rs: [R]

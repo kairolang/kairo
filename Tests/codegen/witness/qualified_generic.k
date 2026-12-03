@@ -20,7 +20,7 @@ pub class Box impl Sub<i32> {
     fn put(self, v: i32) -> i32 { self.n = v; return v * 2 }
     fn size(const self) -> i32 = 7
 }
-pub struct Flag { pub var on: bool }
+pub struct Flag { pub var on: bool = false }
 extend Flag impl Container<bool> {
     pub fn get(const self, i: i32) -> bool = self.on
     pub fn put(self, v: bool) -> bool = v

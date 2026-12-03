@@ -200,7 +200,7 @@ fn labeled() -> i32 {
 }
 
 class Holder {
-    pub var s: Slot<Cp>
+    pub var s: Slot<Cp> = Slot<Cp>::Empty
     pub var tag: i32
 }
 
@@ -215,8 +215,8 @@ class HolderD {
 }
 
 struct Pair {
-    var a: Outer<Cp>
-    var b: Slot<Cp>
+    var a: Outer<Cp> = Outer<Cp>::Nil
+    var b: Slot<Cp> = Slot<Cp>::Empty
 }
 
 // Classes and a struct holding ADTs: the derived `op =` assigns each member,

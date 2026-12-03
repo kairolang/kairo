@@ -36,6 +36,13 @@
 ///     reached only through defaulted arguments is legal but not compiled
 ///     yet (SC116E, fix-it `= T()`): the defaults are CallLowering's.
 ///
+///     A class or struct that declares no constructor holds every field
+///     to the same rule at its declaration: a field with no initializer
+///     starts from its type's default whether the record is built by the
+///     implicit constructor or by braces, so a field whose type has none
+///     is SC371E at the record. A `var x: R` of such a record is then not
+///     a second error (TypeUtil::fields_checked_at_decl).
+///
 ///     One read that is allowed is not compiled yet: an earlier sibling read
 ///     in a GENERIC record's default. The thunk's body names it qualified,
 ///     and Speller spells that name without the record's template
@@ -55,6 +62,7 @@
 
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
+    decl_fields,
     decl_generic_params,
     decl_is_instance,
 }
@@ -86,7 +94,9 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::DeclStmt
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 
@@ -257,6 +267,16 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         return true
     }
 
+    fn visit_class_decl(self, n: *ClassDecl) -> bool {
+        self._check_fields_have_defaults(n)
+        return true
+    }
+
+    fn visit_struct_decl(self, n: *StructDecl) -> bool {
+        self._check_fields_have_defaults(n)
+        return true
+    }
+
     fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
         self._check_brace_init(n)
         return true
@@ -358,6 +378,55 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         v->poison()
     }
 
+    /// A record that declares no constructor is built by its implicit
+    /// default constructor or by braces, and either way a field left
+    /// without an initializer starts from its type's default, so the type
+    /// needs one (variables.mdx). One error per such field, at the record,
+    /// with the field's initializer as the fix: a use of the record is
+    /// then no second error (TypeUtil::fields_checked_at_decl).
+    priv fn _check_fields_have_defaults(self, rd: *Decl) {
+        if rd->is_poisoned() || !self._tu.fields_checked_at_decl(rd) {
+            return
+        }
+
+        // A struct cannot declare a constructor: its only fix is the initializer.
+        var nm  = self._record_name(rd)
+        var how = "give it an initializer"
+        if isa<ClassDecl>(rd) {
+            how = f"give it an initializer, or declare a constructor of '{nm}' that sets it"
+        }
+
+        var fs = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if f == &null || f->is_poisoned() {
+                continue
+            }
+
+            var why = self._tu.why_field_has_no_default(f)
+            if why.is_empty() {
+                continue
+            }
+
+            var fnm = self.sc->ctx->get_spelling(f->name)
+            var init = if (self._tu.is_bool(unwrap!(f->type_)->canonical)) => (" = false") else => (" = ...")
+            var b = self.sc->diag->report(
+                DiagID::SC371E,
+                self._record_name_range(rd).start,
+                f"'{nm}' declares no constructor, so field '{fnm}' needs a default, and {why}",
+            )
+
+            b.first(self._record_name_range(rd))
+            b.note(
+                DiagCode(DiagID::SC371N),
+                f->range.start,
+                f"'{fnm}' is declared here without an initializer; {how}",
+            )->child_first(f->range)
+            b.insert(f->range.end, init, "initialize the field")
+            b.emit()
+        }
+    }
+
     /// A static field with no initializer is defined as `T R::s{}`
     /// (InterfaceEmitter::_static_def): the same default a `var x: T` gets,
     /// so the same rule. An instance's statics are its pattern's.
@@ -407,6 +476,14 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         }
 
         return self.sc->ctx->get_spelling(cast<StructDecl>(d)->name)
+    }
+
+    priv fn _record_name_range(self, d: *Decl) -> SourceRange {
+        if isa<ClassDecl>(d) {
+            return cast<ClassDecl>(d)->name.range
+        }
+
+        return cast<StructDecl>(d)->name.range
     }
 
     priv fn _methods(self, d: *Decl) -> unsafe *FrozenList<*FunctionDecl> {

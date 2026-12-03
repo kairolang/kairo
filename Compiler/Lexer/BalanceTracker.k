@@ -21,9 +21,9 @@ import Token::TokenKind::TokenKind
 
 pub class BalanceTracker {
     struct Entry {
-        var kind:     TokenKind      // 32
-        var loc:      SourceLocation // 32
-        var is_macro: bool           // 1
+        var kind:     TokenKind              // 32
+        var loc:      SourceLocation         // 32
+        var is_macro: bool           = false // 1
     }
 
     enum BalanceErrorKind derives u8 {
@@ -38,7 +38,7 @@ pub class BalanceTracker {
         var expected: TokenKind
         var found:    TokenKind
         var kind:     BalanceErrorKind
-        var is_macro: bool
+        var is_macro: bool             = false
     }
 
     var     stack:          [Self::Entry; 512] // a static const initialized in the class is not supported here

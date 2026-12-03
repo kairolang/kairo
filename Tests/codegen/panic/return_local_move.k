@@ -41,7 +41,7 @@ fn four() -> i32 {
     return outer.id + d.id
 }
 enum Slot { Empty, Full { kept: Cp } }
-struct Shelf { var slot: Slot }
+struct Shelf { var slot: Slot = Slot::Empty }
 fn five(sh: *Shelf) panic(E) -> Cp {
     match sh->slot {
         case .Full(var kept) { return kept }

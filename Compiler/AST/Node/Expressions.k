@@ -1311,11 +1311,11 @@ pub class PanicOpExpr derives Expr {
 ///
 pub class TryCatchExpr derives Expr {
     pub struct CatchArm {
-        pub var has_binding: bool             ///< false for bare `catch { }`.
-        pub var is_const:    bool             ///< `const e`; false for `e` / `var e`.
-        pub var binding:     *NamedIdentExpr? ///< null when !has_binding.
-        pub var filter:      *Type?           ///< null for a default (untyped) arm.
-        pub var body:        *Expr?           ///< single-expression branch value.
+        pub var has_binding: bool             = false ///< false for bare `catch { }`.
+        pub var is_const:    bool             = false ///< `const e`; false for `e` / `var e`.
+        pub var binding:     *NamedIdentExpr?         ///< null when !has_binding.
+        pub var filter:      *Type?                   ///< null for a default (untyped) arm.
+        pub var body:        *Expr?                   ///< single-expression branch value.
         pub var range:       SourceRange
         /// Declaration introduced by `binding`; see Statements.k Binding::decl.
         /// Null when !has_binding.
@@ -1432,7 +1432,7 @@ pub class MatchExpr derives Expr {
 pub class RangeExpr derives Expr {
     pub var begin:        *Expr ///< null for `..y` or `..`
     pub var end:          *Expr ///< null for `x..` or `..`
-    pub var is_inclusive: bool ///< true for `..=`
+    pub var is_inclusive: bool  = false ///< true for `..=`
     pub var as_index:     bool  = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
     pub var as_iterable:  bool  = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
 
@@ -2007,7 +2007,7 @@ pub class UnsafeExpr derives Expr {
 ///
 pub class DeleteExpr derives Expr {
     pub var operand:  *Expr
-    pub var is_array: bool
+    pub var is_array: bool  = false
     /// Written `@cxx::delete`: the only form that reaches codegen.
     pub var is_cxx: bool = false
 
@@ -2207,7 +2207,7 @@ pub class TypeCastExpr derives Expr {
 
     /// Mirrors `mode == CastMode::Unsafe`; the printer and ClangDiagAdapter
     /// still read the bool.
-    pub var is_unsafe: bool
+    pub var is_unsafe: bool     = false
     pub var mode:      CastMode = CastMode::Default
     /// A lowering's `T&&` that moves only where the value cannot be copied
     /// (SemaContext::instance_move_sites): the instance of the generic body

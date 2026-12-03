@@ -42,9 +42,9 @@ ffi "c" import "string.h"
 /// (EF BF BD) decodes to the same `chr` as an error, so testing `chr` for
 /// 0xFFFD would reject valid input.
 pub struct DecodeResult {
-    pub var chr: char ///< decoded codepoint or 0xFFFD on error.
-    pub var len: u8   ///< number of bytes consumed from input.
-    pub var ok:  bool ///< true iff `chr` was decoded from a well-formed sequence.
+    pub var chr: char         ///< decoded codepoint or 0xFFFD on error.
+    pub var len: u8           ///< number of bytes consumed from input.
+    pub var ok:  bool = false ///< true iff `chr` was decoded from a well-formed sequence.
 }
 
 /// Nothing decoded: end of input, or a slot past it.
