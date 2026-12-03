@@ -1401,7 +1401,7 @@ pub class <T: type> DeclParse {
 
                 b.first(kw.range)
                 b.fix(kw.range, "eval", "write 'eval'")
-                b.emit()
+                self.dyn()->emit_repaired(&b)
             }
 
             self.dyn()->advance(T::SkipNL::After) // consume `eval` / `const`
@@ -1749,7 +1749,7 @@ pub class <T: type> DeclParse {
 
                         b.first(eq.range)
                         b.remove(gap, "remove the space")
-                        b.emit()
+                        self.dyn()->emit_repaired(&b)
                     }
 
                     out->push_back(self._stored_op_token(eq))
@@ -3345,11 +3345,15 @@ pub class <T: type> DeclParse {
             // to make that promise about.
             var *dc? = fd->parent_context()
             if dc != &null && dc->is_type_scope() {
-                self.dyn()->diag->report(
+                var sb = self.dyn()->diag->report(
                     DiagID::S047E,
                     c_range.start,
                     "a method cannot be const; 'const self' is how a method promises not to change its object",
-                ).first(c_range)->remove(c_range, "remove the trailing 'const'")->emit()
+                )
+
+                sb.first(c_range)
+                sb.remove(c_range, "remove the trailing 'const'")
+                self.dyn()->emit_repaired(&sb)
                 return
             }
 
@@ -3359,11 +3363,15 @@ pub class <T: type> DeclParse {
         }
 
         if recv->is_const {
-            self.dyn()->diag->report(
+            var rb = self.dyn()->diag->report(
                 DiagID::S047E,
                 c_range.start,
                 "a trailing 'const' is not valid; the receiver is already 'const self'",
-            ).first(c_range)->remove(c_range, "remove the trailing 'const'")->emit()
+            )
+
+            rb.first(c_range)
+            rb.remove(c_range, "remove the trailing 'const'")
+            self.dyn()->emit_repaired(&rb)
             return
         }
 
@@ -3587,7 +3595,7 @@ pub class <T: type> DeclParse {
 
             b.first(extra.range)
             b.remove(extra.range, "remove it")
-            b.emit()
+            self.dyn()->emit_repaired(&b)
             self.dyn()->advance() // consume the extra keyword
         }
 
@@ -3766,7 +3774,7 @@ pub class <T: type> DeclParse {
 
                 b.first(vd->pointer_range)
                 b.remove(vd->pointer_range, "remove the shorthand")
-                b.emit()
+                self.dyn()->emit_repaired(&b)
                 vd->pointer_depth  = 0
                 vd->pointer_unsafe = false
             }
@@ -3796,7 +3804,7 @@ pub class <T: type> DeclParse {
                     )
                 }
 
-                b.emit()
+                self.dyn()->emit_repaired(&b)
                 vd->nullable_shorthand = false
                 if !already {
                     ty = NullableType::create(self.dyn()->ctx, ty->range, unwrap!(ty))
@@ -5114,7 +5122,7 @@ pub class <T: type> DeclParse {
 
             b.first(it)
             b.fix(it, "derives", "replace 'impl' with 'derives'")
-            b.emit()
+            self.dyn()->emit_repaired(&b)
         }
 
         if self.dyn()->check(TokenKind::KwDerives) || self.dyn()->check(TokenKind::KwImpl) {

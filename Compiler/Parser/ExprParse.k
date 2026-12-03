@@ -1595,7 +1595,7 @@ pub class <T: type> ExprParse {
                     "write 'unsafe const'",
                 )
 
-                b.emit()
+                self.dyn()->emit_repaired(&b)
                 self.dyn()->advance() // `unsafe`
                 var unsafe *inner = self._parse_const_addr(const_range, stop)
 
@@ -4234,7 +4234,7 @@ pub class <T: type> ExprParse {
     /// kin) at `range`, already resolved to `imm`; &null for any other
     /// token, which the caller reports.
     ///
-    /// `todo!` and `unreachable!` become the callee `crash_with`, and
+    /// `crash!`, `todo!` and `unreachable!` become the callee `crash_with`, and
     /// `unreachable_unchecked!` `__builtin_unreachable`: the PP put the
     /// `( args )` after the sentinel, so the postfix loop makes the call.
     /// Both return `!`, so the flow checks treat the path as ended. The
@@ -4242,7 +4242,9 @@ pub class <T: type> ExprParse {
     /// user function or local of the same name never takes the call.
     priv fn _parse_builtin_sentinel(self, imm: u32, range: SourceRange) -> *Expr? {
         var callee = WellKnownType::COUNT
-        if imm == (MacroSentinel::Todo as u32) || imm == (MacroSentinel::Unreachable as u32) {
+        if imm == (MacroSentinel::Crash as u32)
+            || imm == (MacroSentinel::Todo as u32)
+            || imm == (MacroSentinel::Unreachable as u32) {
             callee = WellKnownType::CrashWith
         } else if imm == (MacroSentinel::UnreachableUnchecked as u32) {
             callee = WellKnownType::Unreachable

@@ -20,6 +20,7 @@ pub enum MacroSentinel derives u32 {
     Embed       = ((-6) as i32 as u32),
     Poison      = ((-7) as i32 as u32),
     UnreachableUnchecked = ((-8) as i32 as u32),
+    Crash       = ((-9) as i32 as u32),
 
     /// any imm >= Threshold is a sentinel, not an imm table index
     Threshold   = ((-16) as i32 as u32),

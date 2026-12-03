@@ -404,18 +404,29 @@ pub class FrontendAction {
             return
         }
 
-        // --check-past-syntax-errors (kals): the files the errors leave sound
-        // go on to Sema, and the check after it fails the action as this one
-        // would have. Never for an action that stops at the parse anyway.
-        if self._ci->diag()->error_count() > self.errors_at_start
-            && (fe->stops_at_parse()
-                || !self._ci->admit_past_syntax_errors(
-                    self._global_scope,
+        // Syntax errors the parser repaired exactly (the tree is what their
+        // fix-its spell), or --check-past-syntax-errors (kals): the files the
+        // errors leave sound go on to Sema, and the check after it fails the
+        // action as this one would have. Never for an action that stops at
+        // the parse anyway.
+        if self._ci->diag()->error_count() > self.errors_at_start {
+            var gs = self._global_scope
+            var go_on = !fe->stops_at_parse()
+                && (self._ci->admit_repaired_syntax_errors(
+                    gs,
                     self._fids,
                     self.errors_at_start,
-                )) {
-            self._stage = TUStage::Failed
-            return
+                )
+                    || self._ci->admit_past_syntax_errors(
+                        gs,
+                        self._fids,
+                        self.errors_at_start,
+                    ))
+
+            if !go_on {
+                self._stage = TUStage::Failed
+                return
+            }
         }
 
         if fe->stops_at_parse() && !feed {

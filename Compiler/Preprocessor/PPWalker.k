@@ -486,8 +486,7 @@ pub class PPWalker {
     }
 
     /// the prelude for macros: the file behaves as though it wrote
-    /// `import builtin::*` (Compiler/Spec/Panic.md#where-nothing-may-leave: `crash!` is a plain macro
-    /// in Lib/builtin), searched after its own imports so an explicit
+    /// `import builtin::*`, searched after its own imports so an explicit
     /// import, or the file's own macro, of the same name wins.
     fn set_prelude_scope(self, const scope: ModulePath) {
         eval if defined!(DEBUG) {
@@ -2580,6 +2579,18 @@ pub class PPWalker {
 
         var *entry? = self._resolve(*inv)
         if entry == &null {
+            var *late? = self._try_shadowable_builtin(inv)
+            if late != &null {
+                self._push_splice(
+                    late,
+                    inv->name_sym,
+                    inv->range,
+                    unsafe &inv->parent_chain,
+                )
+
+                return
+            }
+
             // `import lib::getter` then `getter!`: the import named the
             // macro without its `!`. Said at the import, with the
             // `!` as the fix.
@@ -3533,6 +3544,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::Todo,
+                true,
                 "not yet implemented",
             )
         }
@@ -3541,6 +3553,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::Unreachable,
+                true,
                 "entered unreachable code",
             )
         }
@@ -3549,6 +3562,7 @@ pub class PPWalker {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::UnreachableUnchecked,
+                false,
                 "",
             )
         }
@@ -3597,15 +3611,37 @@ pub class PPWalker {
         return &null
     }
 
+    /// A shadowable builtin (LangMacros::shadowable) at an unqualified use
+    /// no macro resolved: `crash!` is `todo!`'s sentinel shape, its callee
+    /// bound by lang item, so a user `crash_with` in scope never takes it.
+    priv fn _try_shadowable_builtin(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>)? {
+        if invoke->is_qualified {
+            return &null
+        }
+
+        if self._sym_name(invoke->name_sym) == LangMacros::crash() {
+            return self._builtin_crash_sentinel(
+                invoke,
+                MacroSentinel::Crash,
+                true,
+                "",
+            )
+        }
+
+        return &null
+    }
+
     /// Builtin names are reserved unqualified: a user definition would never
     /// be reachable (dispatch checks builtins first), so `_handle_macro_def`
     /// rejects the definition outright instead of silently hijacking it.
     /// Every LangMacros row is reserved through LangMacros::known, so a row
     /// added there is reserved here; `_try_builtin` dispatches the same rows.
+    /// A shadowable row is not reserved: `_try_shadowable_builtin` runs it
+    /// only after the user's macros.
     priv fn _is_builtin_name(self, const name: string) -> bool {
         var i: usize = 0
         while !LangMacros::known(i).is_empty() {
-            if name == LangMacros::known(i) {
+            if name == LangMacros::known(i) && !LangMacros::shadowable(name) {
                 return true
             }
 
@@ -4292,7 +4328,10 @@ pub class PPWalker {
                 probe.range        = name_tok->range
                 probe.found        = true
 
-                if self._resolve(probe) != &null {
+                // a shadowable builtin exists at every use with no macro
+                // of its name, as the library macro it stands for did
+                if self._resolve(probe) != &null
+                    || LangMacros::shadowable(self._sym_name(name_sym)) {
                     found = 1
                 } else {
                     // Not a Kairo macro: it may be clang's (predefined, or
@@ -4350,17 +4389,19 @@ pub class PPWalker {
         return out
     }
 
-    /// `todo!`, `unreachable!` and `unreachable_unchecked!`: the sentinel, then
-    /// `(` the invocation's raw arguments `)`, always (a bare `todo!` too), so
-    /// the parser reads the sentinel as a callee and the rest as an ordinary
-    /// call. The splice is rescanned, so a macro inside the message expands.
-    /// `default_message` non-empty: the macro takes a message, and with none
-    /// written it gets `"<default_message> (file:line:col)"` of the macro
-    /// name, a literal built here so the crash formats nothing at run time.
-    /// Empty: any argument is R009E and none is passed on.
+    /// `crash!`, `todo!`, `unreachable!` and `unreachable_unchecked!`: the
+    /// sentinel, then `(` the invocation's raw arguments `)`, always (a bare
+    /// `todo!` too), so the parser reads the sentinel as a callee and the
+    /// rest as an ordinary call. The splice is rescanned, so a macro inside
+    /// the message expands. `takes_message` false: any argument is R009E and
+    /// none is passed on. With no message written, a non-empty
+    /// `default_message` becomes `"<default_message> (file:line:col)"` of the
+    /// macro name, a literal built here so the crash formats nothing at run
+    /// time; an empty one passes no argument (`crash!()` prints nothing).
     priv fn _builtin_crash_sentinel(self,
                                     invoke:                *Self::InvocationInfo,
                                     sentinel:              MacroSentinel,
+                                    takes_message:         bool,
                                     const default_message: string) -> *(TokenBuffer<512>) {
         var *out = self._builtin_sentinel(
             invoke,
@@ -4368,8 +4409,7 @@ pub class PPWalker {
             sentinel,
         )
 
-        var takes_message = !default_message.is_empty()
-        var pass_args     = invoke->arg_toks.size() > 0
+        var pass_args = invoke->arg_toks.size() > 0
         if pass_args && !takes_message {
             var nm = self._sym_name(invoke->name_sym)
             var b = self._diag->report(
@@ -4395,7 +4435,7 @@ pub class PPWalker {
             for var i: usize = 0; i < invoke->arg_toks.size(); ++i {
                 out->append(invoke->arg_toks[i])
             }
-        } else if takes_message {
+        } else if takes_message && !default_message.is_empty() {
             var at = invoke->name.range
             out->append(
                 self._string_token(

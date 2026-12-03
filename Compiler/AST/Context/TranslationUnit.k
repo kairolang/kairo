@@ -308,6 +308,11 @@ pub class TranslationUnit derives DeclContext {
     /// the file is checked without the bodies (Driver/CompilerRecovery.k).
     pub var recovered_bodies: ArenaList<*Decl>
     pub var recovered_errors: u32              = 0
+    /// How many of the file's syntax errors were exact repairs: the parser
+    /// built the tree the error's fix-it spells (ASTParse::emit_repaired).
+    /// When that is every error of the file, Sema may still check it
+    /// (Driver/CompilerRecovery.k, admit_repaired_syntax_errors).
+    pub var repaired_errors: u32 = 0
 
     pub var global_scope:   *GlobalDisambigTable
     pub var out_of_line:    ArenaList<*Decl>
@@ -546,6 +551,7 @@ pub class TranslationUnit derives DeclContext {
         self.warn_count  = 0
         self.recovered_bodies.clear()
         self.recovered_errors = 0
+        self.repaired_errors  = 0
         self.out_of_line.clear()
         self.module_self     = &null
         self.has_eval_if     = false

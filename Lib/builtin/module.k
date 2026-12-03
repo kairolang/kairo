@@ -140,21 +140,3 @@ pub eval fn <T> __builtin_is_struct() -> bool = false
 pub eval fn <T> __builtin_is_tuple() -> bool = false
 /// Returns the number of elements of the tuple type `T`.
 pub eval fn <T> __builtin_tuple_arity() -> usize = 0
-
-/// Ends the process with an optional message: `crash!()` or `crash!("why")`.
-///
-/// Not a panic: it joins no panic set and no `try` catches it, so a function that calls it needs
-/// no `panic` specifier and `main` may use it. The message and a newline go to stderr (nothing
-/// when empty), then the process aborts. It expands to `crash_with(msg...)`, so the call never
-/// returns and ends its path for the flow checks. What it reports is not final; rely only on "it
-/// does not return". A file's own `crash!` shadows this one.
-///
-/// See crash_with
-/// \example
-/// ```kairo
-/// fn main() -> i32 {
-/// if false { crash!("unreachable state") }
-/// return 0
-/// }
-/// ```.
-pub macro crash!(...msg) { crash_with(msg...) }

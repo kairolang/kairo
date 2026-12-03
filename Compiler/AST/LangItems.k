@@ -173,7 +173,7 @@ pub enum WellKnownType derives u8 {
     F8E4M3,
     F8E5M2,
     /// `fn crash_with(msg: string = "") -> !` (errors/crash.k): the callee
-    /// the parser makes for `todo!` and `unreachable!`, and
+    /// the parser makes for `crash!`, `todo!` and `unreachable!`, and
     /// `fn __builtin_unreachable() -> !` (base/intrinsics.k), the one it
     /// makes for `unreachable_unchecked!`. Bound by kind
     /// (NamedIdentExpr::lang_head), so a user name in scope cannot capture
@@ -2229,6 +2229,10 @@ pub class LangMacros {
     }
 
     // deferred code generation
+    pub static fn crash() -> string {
+        return "crash"
+    }
+
     pub static fn todo() -> string {
         return "todo"
     }
@@ -2319,10 +2323,20 @@ pub class LangMacros {
                 return LangMacros::compile_warn()
             } case 21 {
                 return LangMacros::compile_note()
+            } case 22 {
+                return LangMacros::crash()
             } default {
                 return ""
             }
         }
+    }
+
+    /// `word` is a builtin a macro of the same name may shadow: the PP
+    /// expands it only when no macro of that name resolves at the use, and
+    /// a definition of that name is no redefinition of a builtin. Every
+    /// other row is reserved and dispatched before any user macro.
+    pub static fn shadowable(const word: string) -> bool {
+        return word == LangMacros::crash()
     }
 
     /// How builtin macro `word` is invoked, with its parameters named
@@ -2374,6 +2388,10 @@ pub class LangMacros {
 
         if word == LangMacros::unstringify() {
             return "unstringify!(s)"
+        }
+
+        if word == LangMacros::crash() {
+            return "crash!(msg)"
         }
 
         if word == LangMacros::todo() {
@@ -2467,6 +2485,10 @@ pub class LangMacros {
 
         if word == LangMacros::unstringify() {
             return "Convert a string literal back to tokens"
+        }
+
+        if word == LangMacros::crash() {
+            return "End the process with an optional message; never returns"
         }
 
         if word == LangMacros::todo() {

@@ -75,30 +75,16 @@ extend CompilerInstance {
             }
         }
 
-        var broken       = llvm::DenseSet<u64>()
-        var in_graph     = llvm::DenseSet<u64>()
-        var owned:   u32 = 0
-        for var f: u32 in fids {
-            if self.is_foreign_fid(f) {
-                continue
-            }
-
-            var *ctx? = gs->get_context(f)
-            if ctx == &null || ctx->tu == &null {
-                continue
-            }
-
-            in_graph.insert(f as u64)
-            var n = ctx->diag_sink.error_count()
-            if n > 0 {
-                broken.insert(f as u64)
-                owned += n
-            }
-        }
-
-        // Exact, not at most: a sink that counted an error the engine never
-        // got (or the reverse) means the attribution is not what this assumes.
-        if (self.diag()->error_count() - errors_at_start) != owned || owned == 0 {
+        var broken   = llvm::DenseSet<u64>()
+        var in_graph = llvm::DenseSet<u64>()
+        if !self._errors_by_file(
+            gs,
+            fids,
+            errors_at_start,
+            &broken,
+            &in_graph,
+            false,
+        ) {
             return false
         }
 
@@ -218,6 +204,80 @@ extend CompilerInstance {
         }
 
         return true
+    }
+
+    /// whether an action whose parse reported errors may still run Sema
+    /// because every one of them was an exact repair: the parser built the
+    /// tree the error's fix-it spells (ASTParse::emit_repaired), so Sema
+    /// sees the program the fixes would give and its own errors show in
+    /// the same run. The action still fails at the check after Sema.
+    ///
+    /// Outside --check-past-syntax-errors only: in that mode
+    /// admit_past_syntax_errors alone decides.
+    prot fn admit_repaired_syntax_errors(self,
+                                         gs:              *GlobalDisambigTable,
+                                         const fids:      [u32],
+                                         errors_at_start: u32) -> bool {
+        if self.invocation()->frontend.check_past_syntax || gs == &null {
+            return false
+        }
+
+        var broken   = llvm::DenseSet<u64>()
+        var in_graph = llvm::DenseSet<u64>()
+        return self._errors_by_file(
+            gs,
+            fids,
+            errors_at_start,
+            &broken,
+            &in_graph,
+            true,
+        )
+    }
+
+    /// Sorts the errors reported since `errors_at_start` by the file of
+    /// `fids` whose parse sink counted them: `in_graph` gets every parsed
+    /// file, `broken` each one with errors. False when there are none, or
+    /// when they are not exactly the files' own: an error the dependency
+    /// scan or the PP reported straight to the engine belongs to no file.
+    /// With `repaired_only`, also false unless every error of every broken
+    /// file is an exact repair (TranslationUnit::repaired_errors).
+    priv fn _errors_by_file(self,
+                            gs:              *GlobalDisambigTable,
+                            const fids:      [u32],
+                            errors_at_start: u32,
+                            broken:          *llvm::DenseSet<u64>,
+                            in_graph:        *llvm::DenseSet<u64>,
+                            repaired_only:   bool) -> bool {
+        var owned: u32 = 0
+        for var f: u32 in fids {
+            if self.is_foreign_fid(f) {
+                continue
+            }
+
+            var *ctx? = gs->get_context(f)
+            if ctx == &null || ctx->tu == &null {
+                continue
+            }
+
+            in_graph->insert(f as u64)
+            var n = ctx->diag_sink.error_count()
+            if n == 0 {
+                continue
+            }
+
+            // exact, like the total below: one error the parser did not
+            // repair leaves a tree that is not the fixed program
+            if repaired_only && unwrap!(ctx->tu)->repaired_errors != n {
+                return false
+            }
+
+            broken->insert(f as u64)
+            owned += n
+        }
+
+        // Exact, not at most: a sink that counted an error the engine never
+        // got (or the reverse) means the attribution is not what this assumes.
+        return (self.diag()->error_count() - errors_at_start) == owned && owned != 0
     }
 
     /// `f`'s functions whose bodies hold its syntax errors become their

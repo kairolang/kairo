@@ -1509,7 +1509,7 @@ codegen/globals/storage.k	storage.globals	cxx.view,sema.const
 codegen/globals/thread_constinit/main.k	storage.globals	cxx.view
 codegen/globals/thread_constinit_kinds.k	storage.globals	cxx.view
 codegen/globals/thread_local.k	storage.globals	class.out-of-line
-codegen/globals/toolchain_priv_hidden.k	storage.globals	cg.core
+codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args
 codegen/hash_map/keys.k	lib.map-set	iface.conformance,types.primitives
@@ -1935,6 +1935,7 @@ codegen/panic/crash_macro_callee_not_captured.k	panic.crash	pp.macros,parse.expr
 codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import-forms
 codegen/panic/crash_silent.k	panic.crash	lib.fmt
 codegen/panic/crash_under_handler.k	panic.crash	panic.lowering
+codegen/panic/crash_user_crash_with.k	panic.crash	pp.macros,parse.expr
 codegen/panic/duck_discard.k	panic.lowering	generics.unbounded,panic.sets,diag.registry,diag.rendering
 codegen/panic/duck_operators.k	panic.lowering	generics.unbounded,ops.overloading,diag.registry,diag.rendering
 codegen/panic/edge.k	panic.lowering	panic.try-catch,class.virtual
@@ -2680,6 +2681,13 @@ parser/grammar/pointer_shorthand.k	ptr.kinds	parse.stmt,null.operators
 parser/grammar/postfix_question.k	null.operators	parse.expr
 parser/grammar/postfix_question_ast.k	null.operators	parse.expr
 parser/grammar/pure_virtual_spelling.k	class.virtual	parse.decl,diag.rendering
+parser/grammar/repaired_const_generic_then_sema.k	parse.recovery	parse.decl,drv.pipeline
+parser/grammar/repaired_slip_call_then_sema.k	parse.recovery	packs,parse.expr,drv.pipeline
+parser/grammar/repaired_slip_no_output.k	parse.recovery	packs,drv.pipeline
+parser/grammar/repaired_slip_only_no_output.k	parse.recovery	packs,drv.pipeline
+parser/grammar/repaired_slip_tentative_then_sema.k	parse.recovery	packs,parse.expr,drv.pipeline
+parser/grammar/repaired_slip_then_sema.k	parse.recovery	packs,parse.decl,drv.pipeline
+parser/grammar/repaired_slip_with_syntax_error.k	parse.recovery	packs,parse.decl,drv.pipeline
 parser/grammar/requires_on_continuation_line.k	requires	parse.decl
 parser/grammar/rooted_path_bound.k	parse.decl	mod.paths,iface.conformance,parse.types,resolve.types
 parser/grammar/set_global_allocator_missing_type.k	parse.decl	parse.types
@@ -4088,6 +4096,7 @@ sema/operators/unsafe_return_dependent.k	ptr.kinds	generics.instantiation,ops.ov
 sema/panic/arm_order.k	panic.try-catch	parse.stmt
 sema/panic/arm_order_expr.k	parse.expr.control	panic.try-catch
 sema/panic/closures.k	panic.sets	closures,panic.try-catch
+sema/panic/crash_callee_not_captured.k	panic.crash	pp.macros,eval.constants
 sema/panic/cross_tu.k	panic.sets	mod.paths,panic.try-catch
 sema/panic/ctor_dtor.k	panic.sets	life.special-members
 sema/panic/cxx_arm_no_exceptions.k	cxx.exceptions	panic.try-catch

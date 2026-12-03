@@ -1036,7 +1036,7 @@ pub class <T: type> StmtParse {
 
             d.first(ptr_range)
             d.remove(ptr_range, "remove the shorthand")
-            d.emit()
+            self.dyn()->emit_repaired(&d)
             b->shorthand.clear(Statements::BindingShorthand::Pointer)
             b->shorthand.clear(Statements::BindingShorthand::Unsafe)
         }
@@ -1055,7 +1055,7 @@ pub class <T: type> StmtParse {
                 d.insert(ty->range.end, "?", "make the annotated type nullable")
             }
 
-            d.emit()
+            self.dyn()->emit_repaired(&d)
             b->shorthand.clear(Statements::BindingShorthand::Nullable)
             if !already {
                 b->type_ = NullableType::create(self.dyn()->ctx, ty->range, unwrap!(ty))
@@ -1400,7 +1400,7 @@ pub class <T: type> StmtParse {
                     "remove the attribute",
                 )
 
-                b.emit()
+                self.dyn()->emit_repaired(&b)
             } else {
                 else_hint = if (hint_kind == T::ElseAttr::Likely) => (Statements::BranchHint::Likely as u8)
                             else => (Statements::BranchHint::Unlikely as u8)
@@ -1944,7 +1944,7 @@ pub class <T: type> StmtParse {
 
                 b.first(comma)
                 b.remove(comma, "remove ','")
-                b.emit()
+                self.dyn()->emit_repaired(&b)
                 self.dyn()->advance() // consume `,`
             }
         }

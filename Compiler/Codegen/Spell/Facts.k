@@ -1142,15 +1142,38 @@ extend Speller {
         return ""
     }
 
-    /// The hidden-visibility attribute of a builtin / std `priv` global, or
-    /// "". Under PIC a default-visibility global is preemptible, so every
-    /// access loads its address from the GOT and adds the offset at run
-    /// time (`&EMPTY.b[0]` is a GOT load and an `add $8`); hidden makes it
-    /// local to its image and the address one `lea sym+off(%rip)`. Safe
-    /// only for the toolchain's: its objects are never a shared object of
-    /// their own, each image links its own copy, and `priv` means no other
-    /// module names the symbol. A user's `priv` global can be reached from
-    /// a generic instantiated in another image, so it keeps the default.
+    /// Whether a global's declared type is const-qualified
+    /// (`static X: const T`, and `static const X: T`, which reaches codegen
+    /// with a const type): the backend spells its `const` with the type.
+    static fn const_type(v: *Declarations::VariableDecl) -> bool {
+        var *c? = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
+        return c != &null
+            && c->kind == TypeKind::QualifiedType
+            && (cast<QualifiedType>(c)->quals & QUAL_CONST) != 0
+    }
+
+    /// Whether nothing writes a global: `const`, `eval` or of a const type.
+    /// Exactly the globals the backend declares `const`.
+    static fn read_only(v: *Declarations::VariableDecl) -> bool {
+        return v->is_const() || v->is_eval() || Speller::const_type(v)
+    }
+
+    /// The hidden-visibility attribute of a builtin / std global that is
+    /// `const` or `eval` and not `pub`, or "". Under PIC a default-visibility
+    /// global is preemptible, so every access loads its address from the GOT
+    /// and adds the offset at run time (`&EMPTY.b[0]` is a GOT load and an
+    /// `add $8`); hidden makes it local to its image and the address one
+    /// `lea sym+off(%rip)`. Hidden means one copy per image: the toolchain's
+    /// objects are never a shared object of their own, so an executable and
+    /// a `--shared` library each link their own. Only a global nothing writes
+    /// can be split that way unseen, so a mutable one keeps the default and
+    /// the dynamic linker binds every image to one copy: `oom_handler`, the
+    /// hash seed, the empty table block and the freestanding arena are
+    /// process-wide. Any keyword short of `pub` (`priv`, `prot`, `internal`,
+    /// none) qualifies; user code can name an unmarked one (an unmarked
+    /// library global is public), and its reference binds inside its own
+    /// image like the library's. A user's global keeps the default whatever
+    /// it is, since a generic instantiated in another image can reach it.
     /// Follows the decl alone, never the TU writing it: the definition and
     /// every extern declaration must agree. `thread` globals are left to
     /// tls_model. ELF only, as tls_model.
@@ -1159,7 +1182,11 @@ extend Speller {
             return ""
         }
 
-        if Speller::vis_of(v) != VIS_PRIV() || !self._toolchain_tu(Speller::tu_of(v)) {
+        if !Speller::read_only(v) || Speller::vis_of(v) == VIS_PUB() {
+            return ""
+        }
+
+        if !self._toolchain_tu(Speller::tu_of(v)) {
             return ""
         }
 
@@ -1167,12 +1194,8 @@ extend Speller {
     }
 
     fn global_var(self, v: *Declarations::VariableDecl) -> string {
-        var nm  = self.leaf(v)
-        var *c? = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
-        var already = c != &null
-            && c->kind == TypeKind::QualifiedType
-            && (cast<QualifiedType>(c)->quals & QUAL_CONST) != 0
-        if (v->is_const() || v->is_eval()) && !already {
+        var nm = self.leaf(v)
+        if Speller::read_only(v) && !Speller::const_type(v) {
             nm = "const " + nm
         }
 

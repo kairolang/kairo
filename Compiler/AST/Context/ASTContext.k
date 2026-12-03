@@ -517,7 +517,7 @@ pub class ASTContext {
         }
 
         // An identifier from a macro body written in ANOTHER file (an
-        // imported `pub macro`, the prelude's `crash!`) indexes THAT file's
+        // imported `pub macro`) indexes THAT file's
         // table; read against this one the same index is some other name
         // (a call to `helper` bound `main`). Re-key it here, finding first:
         // intern_ident_copy stores a fresh copy on every call, and this

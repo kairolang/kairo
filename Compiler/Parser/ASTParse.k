@@ -2791,7 +2791,21 @@ pub class ASTParse
             b.insert(s.want_at, "...", "write '...' after it")
         }
 
-        b.emit()
+        self.emit_repaired(&b)
+    }
+
+    /// Emits `b`, a syntax error whose fix-it spells exactly the tree the
+    /// parser built in its place: Sema may run past it, the action still
+    /// fails (Driver/CompilerRecovery.k, admit_repaired_syntax_errors).
+    /// Counted only when the sink counted it as an error (not held by a
+    /// TentativeGuard, quieted or demoted), and only by the full parse, so
+    /// the count matches the file's errors one for one.
+    pub fn emit_repaired(self, b: *DiagBuilder) {
+        var before = self.diag->error_count()
+        b->emit()
+        if self.mode == Self::ParseMode::Full {
+            self.tu->repaired_errors += self.diag->error_count() - before
+        }
     }
 
     pub inline fn report_tok(self, id: DiagID, tok: *Token, const msg: string) {

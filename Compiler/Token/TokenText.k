@@ -157,6 +157,10 @@ pub fn sentinel_text(imm: u32) -> string {
         return "<unreachable_unchecked>"
     }
 
+    if imm == (MacroSentinel::Crash as u32) {
+        return "<crash>"
+    }
+
     return "<unknown_macro>"
 }
 
