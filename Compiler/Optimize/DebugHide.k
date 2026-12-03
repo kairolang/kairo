@@ -160,16 +160,12 @@ pub class DebugHide {
             }
 
             var flags = (((*sp)->getFlags() as u32) | art) as llvm::DINode::DIFlags
-            var repl: unsafe *llvm::DISubprogram = &null
-            if (*sp)->isDistinct() {
-                repl = llvm::MDNode::replaceWithDistinct(
-                    (*sp)->cloneWithFlags(flags),
-                )
-            } else {
-                repl = llvm::MDNode::replaceWithUniqued(
-                    (*sp)->cloneWithFlags(flags),
-                )
-            }
+            // Distinct even for a declaration: a member of a type with an
+            // ODR identifier is uniqued by its scope and linkage name alone,
+            // so a uniqued copy with other flags is the old node again.
+            var repl: unsafe *llvm::DISubprogram = llvm::MDNode::replaceWithDistinct(
+                (*sp)->cloneWithFlags(flags),
+            )
 
             remap->seed(*sp, repl)
         }

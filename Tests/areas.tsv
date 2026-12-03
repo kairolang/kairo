@@ -2155,6 +2155,10 @@ codegen/yield/literal_reject.k	conv.primitive	generators,expr.literals
 codegen/yield/upto.k	generators	iter.for-loops,cxx.view
 codegen/yield_const_place.k	generators	life.init,params.passing
 codegen/yield_prvalue.k	generators	tuples,life.init
+debugger/debug_info_compile_unit.k	dbg.info	cg.options,opt.pipeline
+debugger/debug_info_hidden.k	dbg.info	opt.pipeline
+debugger/debug_info_kcc_host.k	dbg.info	tools.kcc,interop.include-k
+debugger/debug_info_lldb_self.k	dbg.info	tools.debugger
 debugger/gdb_formatters.k	tools.debugger	cg.options
 debugger/lldb_formatters.k	tools.debugger	cg.options
 demo/blink.k	target.freestanding	cg.options
