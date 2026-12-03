@@ -73,6 +73,7 @@ import Sema::Check::ForCopyLint::ForCopyLint
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
 import Sema::Check::Move::MoveCheck
+import Sema::Check::NamingFixIts::NamingFixIts
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
 import Sema::Check::Pack::PackChecking
 import Sema::Check::PanicEffect::PanicEffectChecking
@@ -228,6 +229,8 @@ pub class Sema {
 
     /// The only way into Stopped.
     priv fn _stop(self) -> bool {
+        // SC388W held for NamingFixIts, which will not run: report it plain.
+        NamingFixIts::flush(&self.sc)
         self._stop_phase = self.sc.phase
         self._run        = SemaRun::Stopped
         return false
@@ -825,6 +828,10 @@ pub class Sema {
         // needs them mid-typing); this verifies that assignment is total and
         // ICEs on a typed expression without one.
         self._pass<ValueCategoryPass>("ValueCategory")
+
+        // SC388W, held since Verify: every use is bound now, so each warning
+        // carries the rename of its declaration and of those uses.
+        self._pass<NamingFixIts>("NamingFixIts")
 
         // Runs late: it REQUIRES ExprTyper to be complete.
 

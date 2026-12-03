@@ -316,6 +316,22 @@ pub class UncheckedAssumption {
     fn UncheckedAssumption(self) { }
 }
 
+/// A name SC388W reports, found by CxxNameCheck (Verify) and held until
+/// NamingFixIts, after ExprTyper, has bound the names that refer to it: the
+/// warning then carries the rename of the declaration and of every use.
+/// For a parameter, `fn_of` and `param_index` reach the same parameter of
+/// the function's other declarations (an out-of-line definition's).
+pub class NamingPending {
+    pub var decl:        *Decl?         = null
+    pub var at:          SourceRange    = SourceRange::invalid()
+    pub var orig:        string         = "" ///< the name as written.
+    pub var good:        string         = "" ///< the conforming spelling; "" for none.
+    pub var msg:         string         = ""
+    pub var fn_of:       *FunctionDecl? = null
+    pub var param_index: u32            = 0
+    fn NamingPending(self) { }
+}
+
 pub struct OnceMention {
     pub var sc:    *SemaContext?   = null ///< the TU whose T met it; the report goes in its sink.
     pub var entry: *InstanceEntry? = null
@@ -634,6 +650,9 @@ pub class SemaContext {
     /// This TU's unchecked assumptions, in the order the checks made them,
     /// each once; --print-unchecked-assumptions prints them.
     pub var unchecked: [UncheckedAssumption]
+
+    /// SC388W findings waiting for their fix-its (NamingPending).
+    pub var naming_pending: [NamingPending]
 
     /// Adds `text` at `at` to `unchecked` unless it is there already.
     fn assume(self, at: SourceRange, const text: string) {

@@ -47,23 +47,33 @@ pub fn binding_name_style(is_eval: bool, is_const: bool, file_scope: bool) -> Na
 }
 
 /// The message for `what` named `s` when the name breaks `style`, else "".
-/// The conforming spelling is offered only when it really conforms, differs
-/// from `s` and is not a C++ keyword (which SC004E would refuse).
+/// It names the conforming spelling when name_style_suggestion has one.
 pub fn name_style_message(const what: string, const s: string, style: NameStyle) -> string {
     if follows_name_style(s, style) {
         return ""
     }
 
     var msg  = f"{what} '{s}' is not {name_style_word(style)}"
-    var good = spell_in_name_style(s, style)
-    if !good.is_empty()
-        && good != s
-        && follows_name_style(good, style)
-        && !is_cxx_keyword(_core(good)) {
+    var good = name_style_suggestion(s, style)
+    if !good.is_empty() {
         msg += f"; the convention is '{good}'"
     }
 
     return msg
+}
+
+/// The spelling `s` is renamed to, or "" for none: it must conform, differ
+/// from `s` and not be a C++ keyword (which SC004E would refuse).
+pub fn name_style_suggestion(const s: string, style: NameStyle) -> string {
+    var good = spell_in_name_style(s, style)
+    if good.is_empty()
+        || good == s
+        || !follows_name_style(good, style)
+        || is_cxx_keyword(_core(good)) {
+        return ""
+    }
+
+    return good
 }
 
 pub fn name_style_word(style: NameStyle) -> string {

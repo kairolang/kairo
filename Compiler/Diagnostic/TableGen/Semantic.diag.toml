@@ -8119,6 +8119,14 @@ group = "lint"
     ## how to fix
 
     rename the declaration to the spelling the message suggests (`MAX_SIZE`, `HttpServer`,
-    `get_name`). to keep a name, put `@no_warn(SC388W)` on its declaration or on an enclosing one,
-    or pass `-A SC388` to turn the warning off for the build.
+    `get_name`). the warning carries that rename as fix-its: the declaration and every name in the
+    same file bound to it (uses, calls, member accesses, type names, named arguments, initializer
+    fields, other declarations of it such as an out-of-line definition, and the constructors of a
+    renamed type). uses in other files are not edited and keep the old name. no fix-it is offered
+    when the rename could leave the file broken: a use a macro expansion makes, a same-spelled
+    name nothing is bound to (a use in a generic body), or the new spelling already naming
+    something else in the file.
+
+    to keep a name, put `@no_warn(SC388W)` on its declaration or on an enclosing one, or pass
+    `-A SC388` to turn the warning off for the build.
     """

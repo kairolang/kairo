@@ -58,6 +58,10 @@ import AST::LangItems::{
 }
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::Decl
+import AST::Node::Casting::{
+    cast,
+    isa_and_present,
+}
 import AST::Node::Declarations
 import AST::Node::Expressions
 import AST::Node::Patterns::BindingPattern
@@ -65,11 +69,15 @@ import AST::Node::Statements
 import AST::VisibilityFacts::tu_module_dir
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
-import Sema::SemaContext::SemaContext
+import Sema::SemaContext::{
+    NamingPending,
+    SemaContext,
+}
 import Sema::Verify::NamingStyle::{
     NameStyle,
     binding_name_style,
     name_style_message,
+    name_style_suggestion,
 }
 import Token::Token::Token
 import Token::TokenKind::{
@@ -93,6 +101,8 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     /// Walking an out-of-line definition's signature: its parameter names
     /// repeat the declaration in the class, which is the one reported.
     priv var _ool_sig: bool = false
+    /// The function whose parameters are being walked; null in a closure.
+    priv var _cur_fn: *Declarations::FunctionDecl? = null
     /// Inside a declaration C or C++ spells (an FFI record, a bodiless FFI
     /// function's parameters): its names are not the user's to choose.
     priv var _ffi_depth: u32 = 0
@@ -112,6 +122,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         // Requires a fully-populated imm table: see ForeignReservedWords.k.
         self.kw.build(self.sc->ctx->get_imm_table())
         self._style_on = !tu->is_foreign && !self.sc->in_library()
+        self.sc->naming_pending.clear()
 
         self.run(tu)
     }
@@ -200,7 +211,10 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     }
 
     /// SC388W when `name` breaks `style`. `what` is the message's noun.
-    priv fn _style(self, name: Token, style: NameStyle, const what: string) {
+    /// Holds SC388W for `d` named `name` when the name breaks `style`;
+    /// NamingFixIts reports it once the uses are bound. `what` is the
+    /// message's noun.
+    priv fn _style(self, d: *Decl?, name: Token, style: NameStyle, const what: string) {
         if !self._style_on || self._ffi_depth > 0 {
             return
         }
@@ -223,9 +237,18 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             return
         }
 
-        self.sc->diag->report(DiagID::SC388W, name.range.start, msg.copy()).first(
-            name.range,
-        )->emit()
+        var p = NamingPending()
+        p.decl = d
+        p.at   = name.range
+        p.orig = s.copy()
+        p.good = name_style_suggestion(s, style)
+        p.msg  = msg.copy()
+        if self._cur_fn != &null && isa_and_present<Declarations::ParamDecl>(d) {
+            p.fn_of = self._cur_fn
+            p.param_index = cast<Declarations::ParamDecl>(unwrap!(d))->index
+        }
+
+        self.sc->naming_pending.push(p)
     }
 
     /// `d`'s spelling is C's or C++'s: written with an FFI linkage, or
@@ -248,7 +271,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     /// before it is not a second report. Compiler-made records are skipped.
     priv fn _style_type(self, d: *Decl, name: Token, is_definition: bool, const what: string) {
         if is_definition && !d->is_implicit {
-            self._style(name, NameStyle::Pascal, what)
+            self._style(d, name, NameStyle::Pascal, what)
         }
     }
 
@@ -276,8 +299,10 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             self._ffi_depth++
         }
 
-        var sig = self._ool_sig
+        var sig     = self._ool_sig
+        var *outer? = self._cur_fn
         self._ool_sig = n->is_out_of_line()
+        self._cur_fn  = n
         self._fn_depth++
         var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_function_decl(
             self,
@@ -286,6 +311,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         self._fn_depth--
         self._ool_sig = sig
+        self._cur_fn  = outer
         if foreign {
             self._ffi_depth--
         }
@@ -395,8 +421,10 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     }
 
     fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
-        var sig = self._ool_sig
+        var sig     = self._ool_sig
+        var *outer? = self._cur_fn
         self._ool_sig = false
+        self._cur_fn  = &null
         self._fn_depth++
         var *r = RecursiveASTVisitor<CxxNameCheck>::traverse_closure_expr(
             self,
@@ -405,6 +433,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         self._fn_depth--
         self._ool_sig = sig
+        self._cur_fn  = outer
         return r
     }
 
@@ -423,7 +452,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         self._check(n->name, "function", self._exported(n->visibility))
         if !self._fn_style_exempt(n) {
-            self._style(n->name, NameStyle::Snake, "function")
+            self._style(n, n->name, NameStyle::Snake, "function")
         }
 
         return true
@@ -477,6 +506,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             )
 
             self._style(
+                n,
                 n->name,
                 style,
                 if (style == NameStyle::UpperSnake) => ("constant") else => ("variable"),
@@ -494,6 +524,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         self._check(n->name, "field", self._exported(n->visibility))
         var style = binding_name_style(n->is_eval(), n->is_const(), false)
         self._style(
+            n,
             n->name,
             style,
             if (style == NameStyle::UpperSnake) => ("constant") else => ("field"),
@@ -515,7 +546,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         self._check(n->name, "parameter", false)
         if !self._ool_sig {
-            self._style(n->name, NameStyle::Snake, "parameter")
+            self._style(n, n->name, NameStyle::Snake, "parameter")
         }
 
         return true
@@ -530,12 +561,13 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
 
         if n->is_const_param {
             self._style(
+                n,
                 n->name,
                 binding_name_style(true, true, false),
                 "generic parameter",
             )
         } else {
-            self._style(n->name, NameStyle::Pascal, "generic parameter")
+            self._style(n, n->name, NameStyle::Pascal, "generic parameter")
         }
 
         return true
@@ -579,7 +611,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     fn visit_type_alias_decl(self, n: *Declarations::TypeAliasDecl) -> bool {
         self._check(n->name, "type alias", self._exported(n->visibility))
         if !self._foreign_spelled(n) {
-            self._style(n->name, NameStyle::Pascal, "type alias")
+            self._style(n, n->name, NameStyle::Pascal, "type alias")
         }
 
         return true
@@ -598,7 +630,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     /// Pattern bindings become C++ locals after match lowering.
     fn visit_binding_pattern(self, n: *BindingPattern) -> bool {
         self._check(n->name, "binding", false)
-        self._style(n->name, NameStyle::Snake, "binding")
+        self._style(n->decl, n->name, NameStyle::Snake, "binding")
         return true
     }
 }

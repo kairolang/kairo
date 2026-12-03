@@ -444,8 +444,11 @@ config.substitutions.append(
         _sh(sys.executable),
         _sh(os.path.join(config.test_source_root, "overlay_builtins.py")),
         _sh(os.path.normpath(os.path.join(config.test_source_root, "..", "Lib"))))))
-config.substitutions.append(("%kairo_overlay", _sh(kairo_bin) + " --error-format=basic" + _kairo_threads + _kairo_cpu + _clang_roots(with_builtins=False)))
-config.substitutions.append(("%kairo", _sh(kairo_bin) + " --error-format=basic" + _kairo_threads + _kairo_cpu + kairo_roots))
+# SC388W (naming conventions) is off suite-wide: tests spell names freely.
+# The tests of the warning turn it back on with `-W SC388`, which lifts -A.
+_kairo_naming = " -A SC388"
+config.substitutions.append(("%kairo_overlay", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + _clang_roots(with_builtins=False)))
+config.substitutions.append(("%kairo", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + kairo_roots))
 
 # --- kcc ----------------------------------------------------------------------
 # The clang drop-in, built beside kairo (Compiler/Driver/Kcc.k). It takes
@@ -455,7 +458,7 @@ import shlex as _shlex
 kcc_bin = os.path.join(os.path.dirname(kairo_bin), "kcc")
 if os.path.isfile(kcc_bin):
     config.available_features.add("kcc")
-    _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(kairo_roots))
+    _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(_kairo_naming) + _shlex.split(kairo_roots))
     config.substitutions.append(("%kcc", _sh(kcc_bin) + _kcc_x))
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
