@@ -35,6 +35,7 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "vector"
 ffi "c++" import "chrono"
 
@@ -80,6 +81,30 @@ pub class RetractStats {
     pub fn RetractStats(self) = default
 }
 
+/// The declarations `e` names, into `out`: its primary, its pattern, an
+/// explicit specialization, and the records in its arguments. An entry
+/// that names a declaration of a tree goes with that tree.
+priv fn _entry_names(e: *InstanceEntry, out: *[*Decl?]) {
+    out->push(e->primary)
+    out->push(e->pattern)
+    if e->is_explicit {
+        out->push(e->decl)
+    }
+
+    var recs: [*Decl]
+    for var k: usize = 0; k < e->args.size(); ++k {
+        incr_type_records(e->args[k], 0, &recs)
+    }
+
+    for var k: usize = 0; k < e->pattern_args.size(); ++k {
+        incr_type_records(e->pattern_args[k], 0, &recs)
+    }
+
+    for var k: usize = 0; k < recs.size(); ++k {
+        out->push(recs[k])
+    }
+}
+
 /// takes the files `fids` (their contexts still in `gs`: call
 /// before they are detached) out of the registry.
 pub fn retract_instances(gs:         *GlobalDisambigTable,
@@ -104,19 +129,13 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
     reg->collect(&all)
     st.entries = all.size()
 
-    // The records each entry's arguments name, once.
-    var arg_decls: [[*Decl]]
+    // The declarations each entry names, once: the loop below asks again
+    // on every pass.
+    var names: [[*Decl?]]
     for var i: usize = 0; i < all.size(); ++i {
-        var ds: [*Decl]
-        for var k: usize = 0; k < all[i]->args.size(); ++k {
-            incr_type_records(all[i]->args[k], 0, &ds)
-        }
-
-        for var k: usize = 0; k < all[i]->pattern_args.size(); ++k {
-            incr_type_records(all[i]->pattern_args[k], 0, &ds)
-        }
-
-        arg_decls.push(ds)
+        var own: [*Decl?]
+        _entry_names(all[i], &own)
+        names.push(own)
     }
 
     // Dead: names a declaration of the set, or an instance that does.
@@ -134,21 +153,10 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                 continue
             }
 
-            var *e            = all[i]
-            var hit           = false
-            var own: [*Decl?]
-            own.push(e->primary)
-            own.push(e->pattern)
-            if e->is_explicit {
-                own.push(e->decl)
-            }
-
-            for var k: usize = 0; k < arg_decls[i].size(); ++k {
-                own.push(arg_decls[i][k])
-            }
-
-            for var k: usize = 0; k < own.size() && !hit; ++k {
-                var *d? = own[k]
+            var *e  = all[i]
+            var hit = false
+            for var k: usize = 0; k < names[i].size() && !hit; ++k {
+                var *d? = names[i][k]
                 if d == &null {
                     continue
                 }
@@ -246,7 +254,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             //    that checked the instance found: the kept files' part
             //    stands, the set's is added again by its re-check (the
             //    same rows, by identity), and a row that named the set is
-            //    out already (FrontendAction::_retract_rows).
+            //    out already (retract_rows).
             //  - `panic_done`, `panic_result`, `panic_types` are computed
             //    from the primary and the arguments alone (PanicInstances,
             //    by substitution, no report): both are kept declarations,
@@ -406,6 +414,81 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
 }
 
 
+/// a retraction's part of the stores' sweep: the conformance rows
+/// that name a declaration of `fids` (a witness, the declaring
+/// `impl`, a conformer that is one of its records) leave the
+/// tables NOW, while the files' trees are still allocated.
+///
+/// A row is found by (conformer, interface), and `extend i32
+/// impl I` in a file of the set is found by every later
+/// question about i32: left in, a re-check is answered from
+/// the old text (a witness that was renamed away still
+/// conforms), and the file's own re-check adds nothing, the
+/// row being there.
+pub fn retract_rows(gs: *GlobalDisambigTable, const fids: [u32]) {
+    var dead = kairo::AddrRanges()
+    dead.label(kairo::std::to_std_string("a file being re-read"))
+    for var f: u32 in fids {
+        var *c? = gs->get_context(f)
+        if c != &null {
+            c->ranges_into(&dead, 0)
+        }
+    }
+
+    dead.seal()
+    var shells = llvm::DenseSet<u64>()
+    var types  = llvm::DenseSet<u64>()
+    var *reg   = gs->instances()
+    reg->dead_shells(&shells)
+    gs->types()->sweep(&dead, &shells, &types, true)
+
+    reg->sweep_dead(&dead, &types, true)
+}
+
+/// before `fids` are re-read or released: they are taken out of
+/// the build-wide stores that outlive a tree and are read by a
+/// later check (the instantiation registry, the foreign registry,
+/// the conformance rows). Their contexts are still in `gs`, and
+/// every file that imports one of them is in `fids` or has gone
+/// the same way.
+///
+/// What is keyed by an address of theirs and merely unreachable
+/// while they stay allocated (a canonical record type, a dropped
+/// entry) is left: the trees are kept, or swept before they are
+/// freed (CompilerInstance::release, FrontendAction::sweep_retired).
+pub fn retract_files(gs:         *GlobalDisambigTable,
+                     sm:         *SourceManager,
+                     freg:       *ForeignRegistry?,
+                     const fids: [u32]) -> RetractStats {
+    var st = retract_instances(gs, sm, freg, fids)
+    retract_rows(gs, fids)
+    return st
+}
+
+
+/// How many entries of the instantiation registry name a declaration
+/// whose address is in `where_` (the arena blocks of some trees). By
+/// address alone: nothing in `where_` is read, so the trees may be gone.
+pub fn instances_naming(gs: *GlobalDisambigTable, where_: *kairo::AddrRanges) -> usize {
+    var n:   usize            = 0
+    var all: [*InstanceEntry]
+    gs->instances()->collect(&all)
+    for var i: usize = 0; i < all.size(); ++i {
+        var own: [*Decl?]
+        _entry_names(all[i], &own)
+        for var k: usize = 0; k < own.size(); ++k {
+            var *d? = own[k]
+            if d != &null && where_->has(unsafe (d as unsafe *const void)) {
+                n += 1
+                break
+            }
+        }
+    }
+
+    return n
+}
+
+
 /// the self-check of a live check (KAIRO_LIVE_DEBUG): once a
 /// re-check is done, nothing the purged stores still hold may name a
 /// declaration of a REPLACED tree (`retired`: the contexts
@@ -439,25 +522,7 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
     for var i: usize = 0; i < all.size(); ++i {
         var *e            = all[i]
         var own: [*Decl?]
-        own.push(e->primary)
-        own.push(e->pattern)
-        if e->is_explicit {
-            own.push(e->decl)
-        }
-
-        var recs: [*Decl]
-        for var k: usize = 0; k < e->args.size(); ++k {
-            incr_type_records(e->args[k], 0, &recs)
-        }
-
-        for var k: usize = 0; k < e->pattern_args.size(); ++k {
-            incr_type_records(e->pattern_args[k], 0, &recs)
-        }
-
-        for var k: usize = 0; k < recs.size(); ++k {
-            own.push(recs[k])
-        }
-
+        _entry_names(e, &own)
         for var k: usize = 0; k < own.size(); ++k {
             if own[k] == &null {
                 continue

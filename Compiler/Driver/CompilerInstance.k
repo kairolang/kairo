@@ -289,11 +289,17 @@ pub class CompilerInstance {
     /// Incremental Sema, phase 2: the records this run checks and writes.
     /// The FrontendAction adds its modules, object keys and header files.
     pub var incr: ModuleRecords
-    /// Contexts a live check took out of the table when it re-checked their
-    /// files (detach_for_refresh): kept until release_retired.
-    pub var  retired:  [unsafe *void]
-    prot var _obj_dir: string         = ""    ///< where objects go; always set by _plan_outputs
-    prot var _obj_tmp: bool           = false ///< _obj_dir is a temp dir this run owns and removes
+    /// Contexts taken out of the table and kept: those a live check
+    /// replaced when it re-checked their files (detach_for_refresh), and
+    /// those release() could not free because the build-wide stores may
+    /// name their declarations. Kept until release_retired.
+    pub var retired: [unsafe *void]
+    /// The owner's word that the instance is destroyed next (LiveCheck's
+    /// drop, OwnedUnit's): a release from here on frees a tree outright,
+    /// because the stores that name it are read by nothing again.
+    pub var  ending:   bool   = false
+    prot var _obj_dir: string = ""    ///< where objects go; always set by _plan_outputs
+    prot var _obj_tmp: bool   = false ///< _obj_dir is a temp dir this run owns and removes
     /// A linking run whose --emit lists more than the object: the entry
     /// TUs' outputs are the user's, so they go beside the executable rather
     /// than into a temp _obj_dir (emit_beside).
@@ -610,6 +616,9 @@ pub class CompilerInstance {
             self._pp = &null
         }
 
+        // The trees release() and a live check kept go where the table's
+        // own do: an owner that never asked (release_retired) leaks none.
+        self.release_retired(false)
         if self._g_scope != &null {
             @destroy self._g_scope
         }

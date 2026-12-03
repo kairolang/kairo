@@ -45,6 +45,7 @@ import Native::HostCPU::Test as host_cpu_test
 import Support::FileIO::AtomicFile::Test as atomic_file_test
 import Support::TermRenderer::Test as term_renderer_test
 import Threading::ThreadPool::Test as thread_pool_test
+import Tooling::ParseAPI::Test as parse_release_test
 import std::c_char
 import std::io
 
@@ -162,5 +163,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("ClangTime", clang_time_test)
     runner.run("Homes", homes_test)
     runner.run("HeaderSetCache", header_set_cache_test)
+    runner.run("ParseRelease", parse_release_test)
     return runner.finish()
 }

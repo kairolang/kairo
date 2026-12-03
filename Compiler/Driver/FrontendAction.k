@@ -214,7 +214,7 @@ import Sema::Incremental::Facts::{
 import Sema::Incremental::Plan::PlanModule
 import Sema::Incremental::Retract::{
     RetractStats,
-    retract_instances,
+    retract_files,
     verify_retired,
 }
 import Sema::Resolve::ImportResolution::ImportResolution
@@ -2162,37 +2162,6 @@ pub class FrontendAction {
         return f"{nt} canonical types, {nr} conformance rows, {shells.size()} instance nodes"
     }
 
-    /// a retraction's part of the same: the conformance rows that
-    /// name a declaration of `set` (a witness, the declaring
-    /// `impl`, a conformer that is one of its records) leave the
-    /// tables NOW, while the files are still to be re-read.
-    ///
-    /// A row is found by (conformer, interface), and `extend i32
-    /// impl I` in a file of the set is found by every later
-    /// question about i32: left in, the re-check is answered from
-    /// the old text (a witness that was renamed away still
-    /// conforms), and the file's own re-check adds nothing, the
-    /// row being there.
-    priv fn _retract_rows(self, const set: [u32]) {
-        var dead = kairo::AddrRanges()
-        dead.label(kairo::std::to_std_string("a file being re-read"))
-        for var f: u32 in set {
-            var *c? = self._global_scope->get_context(f)
-            if c != &null {
-                c->ranges_into(&dead, 0)
-            }
-        }
-
-        dead.seal()
-        var shells = llvm::DenseSet<u64>()
-        var types  = llvm::DenseSet<u64>()
-        var *reg   = self._global_scope->instances()
-        reg->dead_shells(&shells)
-        self._global_scope->types()->sweep(&dead, &shells, &types, true)
-
-        reg->sweep_dead(&dead, &types, true)
-    }
-
     /// `fids` in the order their Sema runs (import order over the graph).
     pub fn order_of(self, fids: [const u32;]) -> [u32] {
         var want = llvm::DenseSet<u64>()
@@ -2303,14 +2272,13 @@ pub class FrontendAction {
             }
         }
 
-        var st = retract_instances(
+        var st = retract_files(
             self._global_scope,
             self._ci->sm(),
             self._ci->foreign_registry(),
             set,
         )
 
-        self._retract_rows(set)
         if !self.tiered {
             self._rearmed = st.rearmed_list.copy()
             self._rearmed_was.clear()

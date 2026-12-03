@@ -307,7 +307,9 @@ pub class CanonicalTypeStore {
         self._ready = true
     }
 
-    fn is_ready(self) -> bool {
+    /// Whether init() has run: a Sema context exists, so the table may
+    /// hold more than nothing.
+    pub fn is_ready(self) -> bool {
         return self._ready
     }
 

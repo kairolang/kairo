@@ -34,6 +34,8 @@ import Driver::InputKinds::{
 import Driver::TUStage::TUStage
 import Interop::Clang::KairoIncludeScan::KairoIncludeScan
 import Parser::ASTParse::ASTParse
+import Resolution::ModulePath::ModulePath
+import Sema::Incremental::Retract::retract_files
 import Support::FileIO::Path::Path
 
 extend CompilerInstance {
@@ -305,26 +307,130 @@ extend CompilerInstance {
     /// file's arena, so releasing it out from under a live importer
     /// dangles those edges. Release leaves of the import graph first, or
     /// release the whole batch.
+    ///
+    /// **Note:** a tree the build-wide stores may name (_stores_name) is
+    /// not reset or destroyed by a release at Parsing or below: it is
+    /// taken out of the stores a later check reads and KEPT until the
+    /// instance ends (_retire). Its tokens, walked mark and macros go
+    /// whatever `from` says, so the file is lexed and preprocessed again
+    /// by the next parse, under the module path it had (module_path_of).
+    ///
+    /// **Warning:** that retraction covers the instantiation registry,
+    /// the foreign registry and the conformance rows, and nothing else.
+    /// What a released file wrote into a KEPT file's tree, or into a
+    /// table the retraction does not walk, stays (valid memory, the
+    /// tree being kept, but a declaration of a file that is gone):
+    ///   - a specialization it declares: the registry's specialization
+    ///     tables hold the declaration and match every later use,
+    ///   - a member of another file's class it defines out of line: the
+    ///     definition is spliced into that class's redeclaration ring,
+    ///     which a later check of the class walks,
+    ///   - an extension of a record another file declares: it is
+    ///     visible in the record's own file with or without an import,
+    ///     so that file's checked tree may name its members. A later
+    ///     check's member lookup does not index it.
+    /// A live check asks first (FrontendAction::refresh_blocker refuses
+    /// the first two, refresh_extends re-checks the record's file for
+    /// the third); release() does not ask. A tool that re-checks an
+    /// edited file uses Tooling::LiveCheck.
     pub fn release(self, fid: u32, from: TUStage) -> bool {
-        // A header TU is nobody's to reclaim alone: its decls are shared by
-        // every importer through the ForeignRegistry, and tearing down its
-        // context would dangle all of them. It lives as long as the build.
-        if self.is_foreign_fid(fid) {
+        var why = self._release_refusal(fid)
+        if !why.is_empty() {
             kairo::Logger::warn(
                 kairo::Logger::Stage::Driver,
-                f"CompilerInstance::release: fid={fid} is an imported C++ header; refusing",
+                f"CompilerInstance::release: fid={fid} {why}; refusing",
             )
 
             return false
         }
 
-        if self._has_inbound_edges(fid) {
-            kairo::Logger::warn(
-                kairo::Logger::Stage::Driver,
-                f"CompilerInstance::release: fid={fid} still imported by a live TU; refusing",
-            )
+        return self._release(fid, from, false)
+    }
 
-            return false
+    /// Why release() refuses `fid` as the table stands, "" when it does
+    /// not.
+    priv fn _release_refusal(self, fid: u32) -> string {
+        // A header TU is nobody's to reclaim alone: its decls are shared by
+        // every importer through the ForeignRegistry, and tearing down its
+        // context would dangle all of them. It lives as long as the build.
+        if self.is_foreign_fid(fid) {
+            return "is an imported C++ header"
+        }
+
+        if self._has_inbound_edges(fid) {
+            return "still imported by a live TU"
+        }
+
+        return ""
+    }
+
+    /// release() of each file of `fids`; the count released.
+    ///
+    /// release() refuses a file another loaded file imports, so the
+    /// files go in passes: a pass takes those nothing imports any more
+    /// and exposes the next layer, until a pass frees nothing. A file
+    /// is released once: a release above Preprocessing keeps the
+    /// context in the table and reports it released every time it is
+    /// asked, so a loop that asked again would not end.
+    ///
+    /// The files of a pass that the stores may name are retracted
+    /// together, in one retract_files call. A retraction walks the
+    /// whole instantiation registry, the whole foreign registry and the
+    /// canonical table whatever the size of its set, so one per file
+    /// costs files x stores; one per pass costs import depth x stores.
+    pub fn release_set(self, const fids: [u32], from: TUStage) -> usize {
+        var freed:   usize = 0
+        var progress       = true
+        var done           = llvm::DenseSet<u64>()
+
+        while progress {
+            progress = false
+            // No file of a pass imports another of it (that one would be
+            // refused), so releasing one gets no other refused: every
+            // file retracted here is released below.
+            var wave:  [u32]
+            var named: [u32]
+            for var f: u32 in fids {
+                if done.contains(f as u64) || !self._release_refusal(f).is_empty() {
+                    continue
+                }
+
+                wave.push(f)
+                if self._retires(f, from) {
+                    named.push(f)
+                }
+            }
+
+            if !named.is_empty() {
+                retract_files(
+                    self._g_scope,
+                    self._sm,
+                    self.foreign_registry(),
+                    named,
+                )
+            }
+
+            for var f: u32 in wave {
+                if self._release(f, from, true) {
+                    done.insert(f as u64)
+                    freed += 1
+                    progress = true
+                }
+            }
+        }
+
+        return freed
+    }
+
+    /// release() past its refusals.
+    ///
+    /// ### Parameters
+    /// - `retracted`: the caller has taken `fid` out of the stores
+    ///   (release_set, for a whole pass); read only for a tree that is
+    ///   kept (_retires).
+    priv fn _release(self, fid: u32, from: TUStage, retracted: bool) -> bool {
+        if self._retires(fid, from) {
+            return self._retire(fid, from, retracted)
         }
 
         var did = self._g_scope->release_from(fid, from)
@@ -357,6 +463,132 @@ extend CompilerInstance {
         )
 
         return did
+    }
+
+    /// Whether a build-wide store may hold an address of `fid`'s tree.
+    ///
+    /// Sema fills them, keyed by declaration addresses (a canonical
+    /// record type by its declaration, an instance by its primary and
+    /// the records in its arguments, a conformance row by its `impl`),
+    /// and with the declarations of every file a check reads, not only
+    /// the checked file's own. So once a check has run in this instance,
+    /// every parsed tree counts. Before one (a tool that only parses)
+    /// the stores are empty and none does.
+    ///
+    /// False once `ending` is set: the stores die with the instance, and
+    /// nothing reads them again.
+    priv fn _stores_name(self, fid: u32) -> bool {
+        if self.ending || !self._g_scope->types()->is_ready() {
+            return false
+        }
+
+        var *ctx? = self._g_scope->get_context(fid)
+        if ctx == &null {
+            return false
+        }
+
+        var *tu? = ctx->tu
+        return tu != &null && (tu->stage() as u8) >= (TUStage::Parsing as u8)
+    }
+
+    /// Whether a release of `fid` at `from` keeps its tree (_retire)
+    /// instead of resetting or destroying it.
+    priv fn _retires(self, fid: u32, from: TUStage) -> bool {
+        return (from as u8) <= (TUStage::Parsing as u8) && self._stores_name(fid)
+    }
+
+    /// release() of a tree the build-wide stores may name.
+    ///
+    /// Resetting its arena in place (a Parsing release) or freeing it
+    /// hands its addresses out again: the next parse puts a new
+    /// declaration on the key of an old canonical type or instance, and
+    /// the registry's walks read the old tree. So the tree leaves the
+    /// stores a later check reads (retract_files, unless the caller
+    /// has: `retracted`) and is then taken out of the table and kept
+    /// (_take): what is still keyed by an address of it stays
+    /// unreachable. The instance's end frees it (release_retired).
+    ///
+    /// retract_files is the retraction a live check runs before a
+    /// re-read, but a live check runs it only over a set its plan has
+    /// approved (FrontendAction::refresh_blocker, refresh_extends).
+    /// Nothing approves `fid` here: release()'s warning lists what
+    /// such a file leaves reachable.
+    ///
+    /// The context goes whatever `from` is, and the preprocessor made
+    /// it: the walked mark and the tokens go with it (_take), the
+    /// buffer only when `from` says so.
+    priv fn _retire(self, fid: u32, from: TUStage, retracted: bool) -> bool {
+        if !retracted {
+            var set: [u32]
+            set.push(fid)
+            retract_files(self._g_scope, self._sm, self.foreign_registry(), set)
+        }
+
+        if !self._take(fid) {
+            return false
+        }
+
+        if (from as u8) <= (TUStage::Loading as u8) {
+            if self._sm != &null {
+                self._sm->release(fid)
+            }
+        }
+
+        kairo::Logger::info(
+            kairo::Logger::Stage::Driver,
+            f"CompilerInstance::release: fid={fid} checked, its tree kept until the instance ends",
+        )
+
+        return true
+    }
+
+    /// takes `fid`'s context out of the table and keeps it (`retired`);
+    /// its walked mark, macros and tokens are dropped. False for a fid
+    /// with no context.
+    ///
+    /// Kept, not destroyed: the build-wide stores are keyed by addresses
+    /// of its declarations, and a freed arena is handed out again
+    /// (GlobalDisambigTable::detach). release_retired ends it.
+    priv fn _take(self, fid: u32) -> bool {
+        var *old? = self._g_scope->detach(fid)
+        if old == &null {
+            return false
+        }
+
+        self.retired.push(unsafe (old as unsafe *void))
+        if self._pp != &null {
+            self._pp->forget(fid)
+        }
+
+        if self._tcm != &null {
+            self._tcm->release(fid)
+        }
+
+        return true
+    }
+
+    /// The module path `fid` is preprocessed under: its context's, or,
+    /// for a file whose tree a release kept (_take), the kept
+    /// context's, the newest first. Empty for a file with neither.
+    ///
+    /// The path is the file's place in the import graph, not a property
+    /// of one tree, so it outlives the context that left the table: a
+    /// re-parse of a released file is preprocessed under it again
+    /// (Tooling::reparse).
+    pub fn module_path_of(self, fid: u32) -> ModulePath {
+        var *ctx? = self._g_scope->get_context(fid)
+        if ctx != &null {
+            return ctx->module_base.copy()
+        }
+
+        for var i: usize = self.retired.size(); i > 0; --i {
+            var unsafe *c = unsafe (self.retired[i - 1] as unsafe *ASTContext)
+            if c != &null && c->fid == fid {
+                return c->module_base.copy()
+            }
+        }
+
+        return ModulePath()
     }
 
     /// re-reads `fid` from disk and drops everything derived from it.
@@ -396,25 +628,10 @@ extend CompilerInstance {
         // text. Stale-but-coherent is recoverable; this is not.
         var dependents = self.transitive_importers(fid)
 
-        // Importers can import each other, so a single sweep can hit a file
-        // whose own importer has not gone yet and be refused. Repeat until a
-        // full pass frees nothing: same shape as release_all.
-        // Bounded by the worklist size: each sweep must free at least one more
-        // file or there is nothing left to unblock, and a dependency chain can
-        // be at most as long as the list. Belt-and-braces against a release()
-        // that over-reports progress: an unbounded "until no progress" loop
-        // over a FIXED list hangs outright if it ever does.
-        var sweeps:  usize = 0
-        var progress       = true
-        while progress && sweeps <= dependents.size() {
-            progress = false
-            sweeps += 1
-            for var d: u32 in dependents {
-                if self.release(d, TUStage::Lexing) {
-                    progress = true
-                }
-            }
-        }
+        // Importers can import each other, so one sweep can hit a file whose
+        // own importer has not gone yet and be refused: release_set goes in
+        // passes, and releases each file once.
+        self.release_set(dependents, TUStage::Lexing)
 
         // Only a REFUSAL aborts. release() returning false is ambiguous: it also
         // means "nothing to release", which is the normal state for a file whose
@@ -472,18 +689,8 @@ extend CompilerInstance {
             return false
         }
 
-        var *old? = self._g_scope->detach(fid)
-        if old == &null {
+        if !self._take(fid) {
             return false
-        }
-
-        self.retired.push(unsafe (old as unsafe *void))
-        if self._pp != &null {
-            self._pp->forget(fid)
-        }
-
-        if self._tcm != &null {
-            self._tcm->release(fid)
         }
 
         if self._sm == &null {
@@ -548,10 +755,11 @@ extend CompilerInstance {
         }
     }
 
-    /// ends the contexts detach_for_refresh kept. The caller has
-    /// taken every address of theirs out of the build-wide stores
-    /// (FrontendAction::sweep_retired) and no file still to be
-    /// re-checked holds a tree that points into one.
+    /// ends the contexts detach_for_refresh and release kept. The
+    /// caller has taken every address of theirs out of the build-wide
+    /// stores (FrontendAction::sweep_retired) and no file still to be
+    /// re-checked holds a tree that points into one; or the instance is
+    /// ending, and the stores with it.
     ///
     /// ### Parameters
     /// - `quarantine`: overwrite and keep them instead of freeing

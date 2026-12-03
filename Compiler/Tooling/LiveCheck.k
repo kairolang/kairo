@@ -1444,6 +1444,8 @@ pub class LiveCheck {
 
         // Every tree, token run and buffer the check made: nothing else
         // reclaims them before the instance dies, and its end leaves some.
+        // `ending`: freed outright, no retraction per file.
+        self._ci->ending = true
         release_all(self._ci, TUStage::Lexing)
         // The trees re-checks replaced and kept (a re-check that turned
         // into this full check): nothing of the instance outlives it.

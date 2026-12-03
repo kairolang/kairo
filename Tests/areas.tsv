@@ -4186,6 +4186,7 @@ std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
 unit/doc_comment.k	kals.features	tooling.api,parse.comments
 unit/host_cpu.k	cg.target-cpu	tooling.api
+unit/parse_release.k	tooling.api	incr.sema
 unit/unit_tests.k	tooling.api	build.infra
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
 sema/check/cxx_same_size_fold_r052.k	resolve.redecl	ptr.kinds,cxx.types

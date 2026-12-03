@@ -36,12 +36,16 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "utility"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
 ffi "c++" import "string"
 
+import API::FS::LinkFS
 import AST::Context::ASTContext::ASTContext
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Node::Program::Program
@@ -57,6 +61,7 @@ import Driver::TUStage::TUStage
 import Location::SourceManager::SourceManager
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
+import Sema::Incremental::Retract::instances_naming
 import Support::FileIO::Path::Path
 import Tooling::ToolDiagnostics::{
     ToolDiag,
@@ -64,6 +69,7 @@ import Tooling::ToolDiagnostics::{
 }
 import std
 import std::c_char
+import std::io
 
 /// what the caller needs the AST to be faithful TO.
 ///
@@ -294,6 +300,8 @@ pub class OwnedUnit {
             return
         }
 
+        // `ending`: the trees are freed outright, the stores die next
+        self._ci->ending = true
         release_all(self._ci, TUStage::Lexing)
         self._ci->diag()->clear_retained()
         if self._ci != &null {
@@ -489,6 +497,22 @@ pub fn parse_fid(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> Parsed
 ///
 /// **Warning:** Invalidates unit.ctx, unit.tu, and every node reached through
 /// them. Refuses while another live TU still imports this fid.
+///
+/// **Note:** once Sema has run in the instance, the build-wide stores
+/// (canonical types, instances, conformance rows) are keyed by addresses
+/// of the trees it read. A release at Parsing or below then takes the
+/// file out of what a later check reads and KEEPS its tree until the
+/// instance ends, with its context gone from the table whatever `from`
+/// is (CompilerInstance::release): the tokens and buffers are given
+/// back, the tree's memory is not. A tool that re-checks edited files
+/// and wants the old trees freed uses Tooling::LiveCheck.
+///
+/// **Warning:** a released file's specializations and its out-of-line
+/// definitions of another file's members are NOT taken back: a later
+/// check in the instance still finds them. A kept file that was checked
+/// against its extensions still names them (CompilerInstance::release
+/// says where each lives). Only a live check refuses or widens its set
+/// over these.
 pub fn release(ci: *CompilerInstance?, const unit: ParsedUnit, from: TUStage) -> bool {
     if ci == &null {
         return false
@@ -685,12 +709,10 @@ pub fn reparse(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUn
 
     // The module path is a property of the file's position in the import graph,
     // not of its bytes, so it has to survive the release   and the context that
-    // holds it is about to be destroyed. Capture before invalidating.
-    var mod_path  = ModulePath()
-    var *old_ctx? = ci->global_scope()->get_context(fid)
-    if old_ctx != &null {
-        mod_path = old_ctx->module_base.copy()
-    }
+    // holds it is about to be destroyed. Capture before invalidating. A file
+    // released before this call has no context in the table: the tree the
+    // release kept still says it (module_path_of).
+    var mod_path = ci->module_path_of(fid)
 
     var err0 = ci->diag()->error_count()
     var wrn0 = ci->diag()->warn_count()
@@ -791,12 +813,19 @@ pub fn reparse(ci: *CompilerInstance?, fid: u32, opts: ParseOptions) -> ParsedUn
 /// release() refuses while another live TU still imports the fid, so
 /// a caller sweeping a whole batch has to release LEAVES LAST   the
 /// importers first. Rather than make every caller know the graph
-/// order, repeat until a full pass frees nothing: each pass removes
-/// the current importers and exposes the next layer.
+/// order, CompilerInstance::release_set goes in passes until one
+/// frees nothing: each pass removes the current importers and exposes
+/// the next layer.
 ///
 ///          A tool walking a directory needs this. Nothing is reclaimed until
 ///          the CompilerInstance dies otherwise, so kfmt over a large tree
 ///          would hold every AST it has ever parsed.
+///
+/// **Note:** over files Sema has checked, at Parsing or below, each pass
+/// walks the build-wide stores once to take its files out of them
+/// (release): the cost is import depth x the stores' size, not one walk
+/// per file. An owner that destroys the instance next sets
+/// CompilerInstance::ending first and pays none of it.
 ///
 /// ### Returns
 /// the number of fids released.
@@ -805,18 +834,343 @@ pub fn release_all(ci: *CompilerInstance?, from: TUStage) -> usize {
         return 0
     }
 
-    var freed:   usize = 0
-    var progress       = true
+    return ci->release_set(ci->global_scope()->all_fids(), from)
+}
 
-    while progress {
-        progress = false
-        for var f: u32 in ci->global_scope()->all_fids() {
-            if ci->release(f, from) {
-                freed += 1
-                progress = true
-            }
+/// The arena blocks of every tree in `ci`'s table, into `out`.
+priv fn _test_trees(ci: *CompilerInstance, out: *kairo::AddrRanges) {
+    out->label(kairo::std::to_std_string("a tree"))
+    for var f: u32 in ci->global_scope()->all_fids() {
+        var *c? = ci->global_scope()->get_context(f)
+        if c != &null {
+            c->ranges_into(out, 0)
         }
     }
 
-    return freed
+    out->seal()
+}
+
+/// How many canonical types and instances name an address in `where_`.
+/// Nothing in `where_` is read.
+priv fn _test_named(ci: *CompilerInstance, where_: *kairo::AddrRanges) -> usize {
+    var shells = llvm::DenseSet<u64>()
+    var gone   = llvm::DenseSet<u64>()
+    var types = ci->global_scope()->types()->sweep(where_, &shells, &gone, true)
+    return types + instances_naming(ci->global_scope(), where_)
+}
+
+/// How many blocks of `a` start inside a block of `b`: the same memory,
+/// handed out twice.
+priv fn _test_shared(a: *kairo::AddrRanges, b: *kairo::AddrRanges) -> usize {
+    var n: usize = 0
+    for var i: usize = 0; i < (a->ranges.size()); ++i {
+        if b->has(unsafe ((a->ranges[i].lo) as unsafe *const void)) {
+            n += 1
+        }
+    }
+
+    return n
+}
+
+/// The command line of Test()'s instances: `entry` over the files of
+/// `dir`, with no library root (nothing here needs one, and no header is
+/// read).
+priv fn _test_words(const dir: string, const entry: string) -> [string] {
+    var words: [string]
+    words.push(entry.copy())
+    words.push("-I")
+    words.push(dir.copy())
+    words.push("--no-prelude")
+    words.push("--no-stdlib")
+    words.push("--threads=1")
+    words.push("--type-check-only")
+    return words
+}
+
+/// Test()'s first part: a graph that was only parsed. No store is keyed
+/// by its trees, so a Parsing release resets the tree in place and keeps
+/// nothing, and release_all returns.
+priv fn _test_parsed_only(words: [string], const entry: string) -> i32 {
+    var *ci   = @create CompilerInstance(words)
+    var owner = OwnedUnit()
+    owner.adopt(ci)
+    if !ci->args_ok() {
+        io::println("FAIL: the command line was refused")
+        return 1
+    }
+
+    ci->initialize(Path::cwd())
+    var to_parse = ParseOptions{}
+    to_parse.as_module = true
+    var u = parse_file(ci, Path(entry), to_parse)
+    if !u.clean() {
+        io::println(f"FAIL: the entry does not parse: {u.first_error()}")
+        return 1
+    }
+
+    var errors = 0
+    if release_all(ci, TUStage::Parsing) < 1 {
+        io::println(
+            "FAIL: release_all at Parsing released nothing of a parsed graph",
+        )
+
+        errors += 1
+    }
+
+    if ci->global_scope()->get_context(u.fid) == &null {
+        io::println(
+            "FAIL: a parsed, unchecked file lost its context to a Parsing release",
+        )
+
+        errors += 1
+    }
+
+    if !ci->retired.is_empty() {
+        io::println("FAIL: a tree no store is keyed by was kept")
+        errors += 1
+    }
+
+    return errors
+}
+
+/// release(), release_all() and reparse() over files Sema has checked.
+///
+/// The build-wide stores are keyed by declaration addresses, so what is
+/// checked here is by address: after a release no instance names the
+/// released tree, no store names an address in an arena the file's next
+/// parse fills, and the tree parsed next shares no arena block with the
+/// released one (a block handed out again puts a new declaration on a
+/// stale key). Then the same instance checks further entries against the
+/// files it kept, and reports what their text says.
+pub fn Test() -> i32 {
+    // clang's targets, as every tool's main registers them before an
+    // instance exists
+    llvm::InitializeAllTargetInfos()
+    llvm::InitializeAllTargets()
+    llvm::InitializeAllTargetMCs()
+    llvm::InitializeAllAsmParsers()
+    llvm::InitializeAllAsmPrinters()
+
+    var errors = 0
+    var check = fn (what: string, ok: bool) -> i32 {
+        if ok {
+            return 0
+        }
+
+        io::println(f"FAIL: {what}")
+        return 1
+    }
+
+    var dir = Path::make_temp_dir("kairo-release-test")
+    if dir.is_empty() {
+        io::println("FAIL: no temp dir")
+        return 1
+    }
+
+    finally {
+        Path::remove_tree(dir)
+    }
+
+    // Three entries over three shared files: a record others name as
+    // Box<Point> and [Point; 2], a generic and a record of each entry's
+    // own, and a conformance whose conformer is no file's.
+    var gen_text = "pub class <T> Box {\n    pub var v: T\n\n    pub fn get(self) -> T {\n        return self.v\n    }\n}\n"
+    var iface_text = "pub interface Named {\n    fn name_len(const self) -> i32\n}\n\npub fn <T impl Named> len_of(v: T) -> i32 {\n    return v.name_len()\n}\n"
+    var rec_text = "import iface::*\n\npub struct Point {\n    pub var x: i32\n    pub var y: i32\n}\n\nextend i32 impl Named {\n    pub fn name_len(const self) -> i32 = 4\n}\n\npub fn origin(shift: i32) -> Point {\n    return Point{x: shift, y: shift}\n}\n"
+    var main_text = "import gen::*\nimport iface::*\nimport rec::*\n\nstruct Local {\n    var p: Point\n}\n\nfn <T> same(v: T) -> T {\n    return v\n}\n\nfn first(const ps: [Point; 2]) -> i32 {\n    return ps[0].y\n}\n\nfn main() -> i32 {\n    var b = Box<Point>{v: origin(2)}\n    var l = Box<Local>{v: Local{p: origin(1)}}\n    var n: i32 = same(7)\n    return b.get().x + l.get().p.x + len_of(n)\n}\n"
+    var other_text = "import gen::*\nimport iface::*\nimport rec::*\n\nfn <T> twice(v: T) -> T {\n    return v\n}\n\nfn other() -> i32 {\n    var b = Box<Point>{v: origin(3)}\n    return b.get().y + len_of(twice(5))\n}\n"
+    // `q` is no member of Point
+    var bad_text = "import rec::*\n\nfn bad() -> i32 {\n    return origin(1).q\n}\n"
+
+    var main_path  = dir.copy() + "/main.k"
+    var other_path = dir.copy() + "/other.k"
+    var bad_path   = dir.copy() + "/bad.k"
+    if !(LinkFS::write(dir.copy() + "/gen.k", gen_text)
+        && LinkFS::write(dir.copy() + "/iface.k", iface_text)
+        && LinkFS::write(dir.copy() + "/rec.k", rec_text)
+        && LinkFS::write(main_path, main_text)
+        && LinkFS::write(other_path, other_text)
+        && LinkFS::write(bad_path, bad_text)) {
+        io::println("FAIL: the files could not be written")
+        return 1
+    }
+
+    errors += _test_parsed_only(_test_words(dir, main_path), main_path)
+
+    var *ci = @create CompilerInstance(_test_words(dir, main_path))
+    // the instance's end is OwnedUnit's: a release of everything, then the destroy
+    var owner = OwnedUnit()
+    owner.adopt(ci)
+    if !ci->args_ok() {
+        io::println("FAIL: the command line was refused")
+        return 1
+    }
+
+    ci->initialize(Path::cwd())
+    var *gs = ci->global_scope()
+
+    // Each entry is the module the driver would name it, as the inputs of
+    // one `kairo` run are.
+    var to_sema = ParseOptions{}
+    to_sema.stop_at   = TUStage::Sema
+    to_sema.as_module = true
+    var to_parse = ParseOptions{}
+
+    var u      = parse_file(ci, Path(main_path), to_sema)
+    var *uctx? = u.ctx
+    if !u.clean() || uctx == &null {
+        io::println(f"FAIL: the first entry does not check: {u.first_error()}")
+        return 1
+    }
+
+    // 1: the first entry, released at Parsing and parsed again.
+    var entry_mod = uctx->module_base.copy()
+    var entry_old = kairo::AddrRanges()
+    entry_old.label(kairo::std::to_std_string("the entry's checked tree"))
+    uctx->ranges_into(&entry_old, 0)
+    entry_old.seal()
+    errors += check(
+        "the check keys the stores by the entry's declarations",
+        _test_named(ci, &entry_old) > 0,
+    )
+
+    errors += check(
+        "a checked file nothing imports is released at Parsing",
+        release(ci, u, TUStage::Parsing),
+    )
+
+    errors += check(
+        "no instance names the released entry",
+        instances_naming(gs, &entry_old) == 0,
+    )
+
+    var table_1 = kairo::AddrRanges()
+    _test_trees(ci, &table_1)
+    errors += check(
+        "the released entry's arena is not the one its next parse fills",
+        _test_shared(&table_1, &entry_old) == 0,
+    )
+
+    var r      = reparse(ci, u.fid, to_parse)
+    var *rctx? = r.ctx
+    if !r.ok || rctx == &null {
+        io::println(
+            f"FAIL: the released entry does not parse again: {r.first_error()}",
+        )
+
+        return errors + 1
+    }
+
+    // The release took the entry's context out of the table, and the
+    // re-parse is preprocessed under the path the kept tree has: a file
+    // checked as a module does not come back as a pathless one.
+    errors += check(
+        "the entry is checked under a module path (-I names its directory)",
+        entry_mod.segments.size() > 0,
+    )
+
+    errors += check(
+        "the reparsed entry has the module path it was checked under",
+        rctx->module_base == entry_mod,
+    )
+
+    var entry_new = kairo::AddrRanges()
+    entry_new.label(kairo::std::to_std_string("the entry's new tree"))
+    rctx->ranges_into(&entry_new, 0)
+    entry_new.seal()
+    errors += check(
+        "the entry's new tree shares no block with the released one",
+        _test_shared(&entry_new, &entry_old) == 0,
+    )
+
+    errors += check(
+        "no store names an address of the entry's new, unchecked tree",
+        _test_named(ci, &entry_new) == 0,
+    )
+
+    // The entry is not checked again (a file is checked once per
+    // instance): it leaves the table before the next entry's check.
+    release(ci, r, TUStage::Lexing)
+
+    // 2: further entries, checked against the files the instance kept.
+    var o      = parse_file(ci, Path(other_path), to_sema)
+    var *octx? = o.ctx
+    if !o.clean() || octx == &null {
+        io::println(
+            f"FAIL: a second entry does not check after the release: {o.first_error()}",
+        )
+
+        return errors + 1
+    }
+
+    var b     = parse_file(ci, Path(bad_path), to_sema)
+    var first = b.first_error()
+    errors += check(
+        "a third entry's error is reported",
+        b.errors == 1 && "no member named 'q' in 'Point'" in first,
+    )
+
+    // 3: a checked entry, reparsed in one step.
+    var other_old = kairo::AddrRanges()
+    other_old.label(
+        kairo::std::to_std_string("the second entry's checked tree"),
+    )
+
+    octx->ranges_into(&other_old, 0)
+    other_old.seal()
+    errors += check(
+        "the second check keys the stores by its entry's declarations",
+        _test_named(ci, &other_old) > 0,
+    )
+
+    var r2      = reparse(ci, o.fid, to_parse)
+    var *r2ctx? = r2.ctx
+    if !r2.ok || r2ctx == &null {
+        io::println(
+            f"FAIL: a checked entry does not reparse: {r2.first_error()}",
+        )
+
+        return errors + 1
+    }
+
+    errors += check(
+        "no instance names the reparsed entry's old tree",
+        instances_naming(gs, &other_old) == 0,
+    )
+
+    var other_new = kairo::AddrRanges()
+    other_new.label(kairo::std::to_std_string("the second entry's new tree"))
+    r2ctx->ranges_into(&other_new, 0)
+    other_new.seal()
+    errors += check(
+        "the reparsed entry's tree shares no block with its old one",
+        _test_shared(&other_new, &other_old) == 0 && _test_shared(&other_new, &entry_old) == 0,
+    )
+
+    errors += check(
+        "no store names an address of the reparsed, unchecked tree",
+        _test_named(ci, &other_new) == 0,
+    )
+
+    // 4: everything, released at Parsing.
+    var all_old = kairo::AddrRanges()
+    _test_trees(ci, &all_old)
+    errors += check(
+        "release_all releases the five files of the table",
+        release_all(ci, TUStage::Parsing) == 5,
+    )
+
+    errors += check(
+        "no instance names a released tree",
+        instances_naming(gs, &all_old) == 0,
+    )
+
+    var table_4 = kairo::AddrRanges()
+    _test_trees(ci, &table_4)
+    errors += check(
+        "no released arena is one a next parse fills",
+        _test_shared(&table_4, &all_old) == 0,
+    )
+
+    return errors
 }
