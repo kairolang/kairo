@@ -1156,7 +1156,7 @@ pub class CompilerInstance {
         )
 
         self._finst = @create ForeignInstantiate(
-            unsafe (self._hindex as *HeaderIndex),
+            unwrap!(self._hindex),
             unwrap!(self._freg),
             self._g_scope->instances(),
         )

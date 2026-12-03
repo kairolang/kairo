@@ -2166,10 +2166,10 @@ pub class OverloadResolution {
             }
 
             var *c? = canon_unqual(e->base->canonical)
-            if c != &null && self.tu.param_edge(unsafe (e as *InheritEdge?)) != &null {
+            if c != &null && self.tu.param_edge(e) != &null {
                 c = Substitution(self.sc).base_through( // the argument, or its bound's class.
                     r,
-                    unsafe (e as *InheritEdge?),
+                    e,
                 )
             }
 
@@ -2431,7 +2431,7 @@ pub class OverloadResolution {
             // A parameter base: by entity it reaches what its bound names,
             // and every class deriving the bound, which an argument may be
             // (a member such a class declares was found through the edge).
-            if r == &null && self.tu.param_edge(unsafe (e as *InheritEdge?)) != &null {
+            if r == &null && self.tu.param_edge(e) != &null {
                 var pb = self.tu.param_edge_bases(&null, e)
 
                 if pb.size() > 0 {

@@ -413,14 +413,14 @@ extend EmitPlan {
                 at -= 1
             }
 
-            out.push(unsafe (s as *ExtScope))
+            out.push(s)
             var k = out.size() - 1
             while k > at {
                 (out)[k] = (out)[k - 1]
                 k -= 1
             }
 
-            (out)[at] = unsafe (s as *ExtScope)
+            (out)[at] = s
         }
     }
 

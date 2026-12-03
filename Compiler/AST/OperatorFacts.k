@@ -744,7 +744,7 @@ pub class OperatorFacts {
             return &null
         }
 
-        var *tu? = tu_of(unsafe (f as *FunctionDecl))
+        var *tu? = tu_of(f)
 
         if tu == &null {
             tu = tu_of(f->semantic_dc)

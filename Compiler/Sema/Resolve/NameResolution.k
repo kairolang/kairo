@@ -4027,7 +4027,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var nm        = self.sc->ctx->get_spelling(n->name)
         var *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
         var *t        = &unwrap!(entry)->targets[0]
-        var *d?       = self._target_decl(unsafe (t as *OverlayTarget?))
+        var *d?       = self._target_decl(t)
         var *home?    = self._target_tu(t)
         var in_module = !tu_module_dir(home).is_empty()
         var msg       = f"'{nm}' is imported but is declared private in its module"

@@ -233,10 +233,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var *e = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                sc,
-                unsafe (e as *AnnotationEntry?),
-            )
+            if ScopedAllocatorExpand::is_attr(sc, e)
                 && ScopedAllocatorExpand::allocator_type(sc, e) != &null {
                 return e
             }
@@ -419,10 +416,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var guards: [*AnnotationEntry]
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                self.sc,
-                unsafe (e as *AnnotationEntry?),
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, e) {
                 guards.push(e)
             }
         }
@@ -459,10 +453,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var out: [*AnnotationEntry]
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var *e = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                self.sc,
-                unsafe (e as *AnnotationEntry?),
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, e) {
                 out.push(e)
             }
         }

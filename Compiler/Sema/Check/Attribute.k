@@ -1294,11 +1294,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            if isa<CompoundStmt>(n)
-                && ScopedAllocatorExpand::is_attr(
-                    self.sc,
-                    unsafe (e as *AnnotationEntry?),
-                ) {
+            if isa<CompoundStmt>(n) && ScopedAllocatorExpand::is_attr(self.sc, e) {
                 ScopedAllocatorCheck(self.sc).check_block(
                     cast<CompoundStmt>(n),
                     e,

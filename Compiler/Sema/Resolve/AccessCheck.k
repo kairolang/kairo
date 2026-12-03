@@ -1098,7 +1098,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e   = cd->derives_list.get(i)
-            var *bd? = self._edge_rep(unsafe (e as *InheritEdge?))
+            var *bd? = self._edge_rep(e)
             if bd == &null {
                 continue
             }
@@ -1112,8 +1112,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             // declares (a class deriving the bound) is reached by the same
             // edge as the bound's own.
             var below: [*Decl]
-            if self._tu.param_edge(unsafe (e as *InheritEdge?)) != &null
-                && self._derives(base, bd, &below, 0) {
+            if self._tu.param_edge(e) != &null && self._derives(base, bd, &below, 0) {
                 return true
             }
 

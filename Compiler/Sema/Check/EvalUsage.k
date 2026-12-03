@@ -2396,7 +2396,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
             if isa<Declarations::ModuleDecl>(d) {
                 self._own_decls(
-                    unsafe ((cast<Declarations::ModuleDecl>(d)) as *Declarations::ModuleDecl?),
+                    ((cast<Declarations::ModuleDecl>(d))),
                     recs,
                     vars,
                 )

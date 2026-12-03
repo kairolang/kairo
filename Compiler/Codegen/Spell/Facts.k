@@ -589,11 +589,7 @@ extend Speller {
         }
 
         var first: *Declarations::FunctionDecl? = unsafe (f->first_decl() as *Declarations::FunctionDecl?)
-        return first != null
-            && first != f
-            && DeclFacts::decl_is_imported(
-                unsafe (first as *Declarations::FunctionDecl),
-            )
+        return first != null && first != f && DeclFacts::decl_is_imported(first)
     }
 
     pub static fn tu_of(d: *Decl?) -> *TranslationUnit? {

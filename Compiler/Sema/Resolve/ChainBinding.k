@@ -255,8 +255,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             if st->resolved_decl != &null { // idempotent re-run.
                 a = self._anchor_after(
                     st->resolved_decl,
-                    unsafe (st as *ChainExpr::Step?),
-                    self._through_of(a, unsafe (st as *ChainExpr::Step?)),
+                    st,
+                    self._through_of(a, st),
                 )
 
                 continue

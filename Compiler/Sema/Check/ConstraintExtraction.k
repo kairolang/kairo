@@ -136,35 +136,35 @@ pub class ConstraintExtraction {
             case DeclKind::FunctionDecl {
                 var *n = cast<FunctionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *FunctionDecl?))
+                self._recurse_members(n)
             } case DeclKind::StructDecl {
                 var *n = cast<StructDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *StructDecl?))
+                self._recurse_members(n)
                 self._recurse_methods(&n->methods)
             } case DeclKind::ClassDecl {
                 var *n = cast<ClassDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *ClassDecl?))
+                self._recurse_members(n)
                 self._recurse_methods(&n->methods)
             } case DeclKind::InterfaceDecl {
                 var *n = cast<InterfaceDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *InterfaceDecl?))
+                self._recurse_members(n)
                 self._recurse_methods(&n->methods)
             } case DeclKind::EnumDecl {
                 var *n = cast<EnumDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *EnumDecl?))
+                self._recurse_members(n)
             } case DeclKind::UnionDecl {
                 var *n = cast<UnionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *UnionDecl?))
+                self._recurse_members(n)
                 self._recurse_methods(&n->methods)
             } case DeclKind::ExtensionDecl {
                 var *n = cast<ExtensionDecl>(d)
                 self._extract(d, n->requires_clause, false)
-                self._recurse_members(unsafe (n as *ExtensionDecl?))
+                self._recurse_members(n)
                 self._recurse_methods(&n->methods)
             } case DeclKind::TypeAliasDecl {
                 // is_alias=true: a conformance constraint here is meaningless,

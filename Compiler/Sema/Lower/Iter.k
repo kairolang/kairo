@@ -1415,7 +1415,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
             if pe == &null {
                 self._bind_one(b, body, at, pi, true)
-            } else if self._binds_pointer(unsafe (b as *Binding?)) {
+            } else if self._binds_pointer(b) {
                 var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = pi
                 body->push(DeclStmt::create(self.ctx, b->range, vd))

@@ -1379,7 +1379,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 || e->base == &null
                 || e->base->is_poisoned()
                 || e->base->canonical == &null
-                || self.tu.param_edge(unsafe (e as *Declarations::InheritEdge?)) != &null {
+                || self.tu.param_edge(e) != &null {
                 continue
             }
 
@@ -1447,10 +1447,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var seen_one = false
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var *e = cd->derives_list.get(i)
-            var *g? = self.tu.param_edge(
-                unsafe (e as *Declarations::InheritEdge?),
-            )
+            var *e  = cd->derives_list.get(i)
+            var *g? = self.tu.param_edge(e)
 
             if g == &null {
                 continue
@@ -1697,9 +1695,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *edge = cd->derives_list.get(i)
-            var *g? = self.tu.param_edge(
-                unsafe (edge as *Declarations::InheritEdge?),
-            )
+            var *g?   = self.tu.param_edge(edge)
 
             if g == &null || g->is_pack || (g->param_index as usize) >= e->args.size() {
                 continue

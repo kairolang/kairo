@@ -152,10 +152,7 @@ pub class ScopedAllocatorCheck {
         var last: *AnnotationEntry? = null
         for var i: usize = 0; i < s->annotations.size(); ++i {
             var *a = s->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                self.sc,
-                unsafe (a as *AnnotationEntry?),
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, a) {
                 last = a
             }
         }
@@ -170,10 +167,7 @@ pub class ScopedAllocatorCheck {
         var last: *AnnotationEntry? = null
         for var i: usize = 0; i < d->annotations.size(); ++i {
             var *a = d->annotations.get(i)
-            if ScopedAllocatorExpand::is_attr(
-                self.sc,
-                unsafe (a as *AnnotationEntry?),
-            ) {
+            if ScopedAllocatorExpand::is_attr(self.sc, a) {
                 last = a
             }
         }

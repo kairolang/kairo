@@ -4016,11 +4016,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var r = self.sc->lookup.in_context(
-            unsafe (id as *Declarations::InterfaceDecl),
-            DeclName::ident(imm),
-            spelling,
-        )
+        var r = self.sc->lookup.in_context(id, DeclName::ident(imm), spelling)
 
         if r.found() {
             for var k: usize = 0; k < unwrap!(r.cell)->size(); ++k {
@@ -4326,10 +4322,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var *bc? = canon_unqual(e->base->canonical)
             if of != &null {
-                var *h? = Substitution(self.sc).base_through(
-                    of,
-                    unsafe (e as *Declarations::InheritEdge?),
-                )
+                var *h? = Substitution(self.sc).base_through(of, e)
 
                 if h != &null {
                     bc = canon_unqual(h)

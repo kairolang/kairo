@@ -1712,14 +1712,14 @@ pub class ASTParse
             // macro owned by the preprocessor and deliberately never tabled.
             var *n = cast<ProcedureMacroDecl>(d)
             self._append_ident_symbol(table_dc, walk_dc, n->name, d)
-            self._index_local_scopes(unsafe (n as *ProcedureMacroDecl?))
+            self._index_local_scopes(n)
             return
         }
 
         if isa<TestDecl>(d) {
             // Anonymous, never looked up, but its body is an executable
             // scope that may declare local types.
-            self._index_local_scopes(unsafe ((cast<TestDecl>(d)) as *TestDecl?))
+            self._index_local_scopes(((cast<TestDecl>(d))))
             return
         }
 

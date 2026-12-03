@@ -530,7 +530,7 @@ extend EmitIR {
             // calls the class's operator-> for it.
             var sep_arrow = is_ptr || st->access_kind == ChainExpr::AccessKind::Arrow
             var bq = if (j == i && j == 0 && self._base_is_self(unwrap!(n->base))) => (self._bound_qual(
-                         unsafe (st as *ChainExpr::Step?),
+                         st,
                      ))
                      else => ""
             self._cg->out()->spell(
