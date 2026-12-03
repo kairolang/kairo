@@ -106,8 +106,8 @@ pub fn type_alloc(ar: *ASTArchive) -> *Type? {
         t->recovery_kind = cls
     }
 
-    t->spans.set_allocator(unsafe &ar->ctx->ast_alloc, 2)
-    t->init_annotations(unsafe &ar->ctx->ast_alloc)
+    t->spans.set_allocator(&ar->ctx->ast_alloc, 2)
+    t->init_annotations(&ar->ctx->ast_alloc)
     return t
 }
 

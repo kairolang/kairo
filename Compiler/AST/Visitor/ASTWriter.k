@@ -110,10 +110,10 @@ import Memory::ArenaList::ArenaList
 /// Owns the arena plumbing so the pass never sees ArenaList directly.
 pub class <T> ListBuilder {
     priv var _buf:   ArenaList<T>
-    priv var _arena: unsafe *ArenaAllocator
+    priv var _arena: *ArenaAllocator
 
     pub fn ListBuilder(self, ctx: *ASTContext) {
-        self._arena = unsafe &ctx->ast_alloc
+        self._arena = &ctx->ast_alloc
         // Slabs of 16, not ArenaList's 256: the buffer is copied out by
         // freeze_into and its slabs stay in the context's arena for good (a
         // builder is returned by value, so it cannot own an arena of its
@@ -163,12 +163,12 @@ pub class <T> ListRewriter {
 
     priv var _source: *FrozenList<T>
     priv var _ops:    cxx::std::vector<Self::Op>
-    priv var _arena:  unsafe *ArenaAllocator
+    priv var _arena:  *ArenaAllocator
     priv var _dirty:  bool                       = false
 
     fn ListRewriter(self, source: *FrozenList<T>, ctx: *ASTContext) {
         self._source = source
-        self._arena  = unsafe &ctx->ast_alloc
+        self._arena  = &ctx->ast_alloc
     }
 
     /// Swap the element at `index` for `item`.
@@ -373,7 +373,7 @@ pub class <D: type> ASTWriter {
         }
 
         if changed {
-            old->from_list(&buf, unsafe &self.ctx->ast_alloc)
+            old->from_list(&buf, &self.ctx->ast_alloc)
         }
     }
 
@@ -410,7 +410,7 @@ pub class <D: type> ASTWriter {
         }
 
         if changed {
-            old->from_list(&buf, unsafe &self.ctx->ast_alloc)
+            old->from_list(&buf, &self.ctx->ast_alloc)
         }
     }
 
@@ -445,7 +445,7 @@ pub class <D: type> ASTWriter {
         }
 
         if changed {
-            old->from_list(&buf, unsafe &self.ctx->ast_alloc)
+            old->from_list(&buf, &self.ctx->ast_alloc)
         }
     }
 
@@ -480,7 +480,7 @@ pub class <D: type> ASTWriter {
         }
 
         if changed {
-            old->from_list(&buf, unsafe &self.ctx->ast_alloc)
+            old->from_list(&buf, &self.ctx->ast_alloc)
         }
     }
 
@@ -516,7 +516,7 @@ pub class <D: type> ASTWriter {
         }
 
         if changed {
-            old->from_list(&buf, unsafe &self.ctx->ast_alloc)
+            old->from_list(&buf, &self.ctx->ast_alloc)
         }
     }
 
@@ -541,7 +541,7 @@ pub class <D: type> ASTWriter {
                     }
 
                     changed = true
-                    buf.set_allocator(unsafe &self.ctx->ast_alloc)
+                    buf.set_allocator(&self.ctx->ast_alloc)
                     for var k: usize = 0; k < i; k++ {
                         buf.push(*dc->dc_decls.get(k))
                     }
@@ -554,7 +554,7 @@ pub class <D: type> ASTWriter {
                 }
 
                 changed = true
-                buf.set_allocator(unsafe &self.ctx->ast_alloc)
+                buf.set_allocator(&self.ctx->ast_alloc)
                 for var k: usize = 0; k < i; k++ {
                     buf.push(*dc->dc_decls.get(k))
                 }
@@ -922,8 +922,8 @@ pub class <D: type> ASTWriter {
             }
         }
 
-        n->params.from_list(&ps, unsafe &self.ctx->ast_alloc)
-        n->modes.from_list(&ms, unsafe &self.ctx->ast_alloc)
+        n->params.from_list(&ps, &self.ctx->ast_alloc)
+        n->modes.from_list(&ms, &self.ctx->ast_alloc)
         if n->modes.size() != n->params.size() {
             kairo::std::ice_fail(
                 "ASTWriter: FunctionPointerType::modes not parallel to params after rebuild",
@@ -2740,7 +2740,7 @@ pub class <D: type> ASTWriter {
     prot fn _resync_tu_decls(self, tu: *TranslationUnit) {
         var *dc = unsafe (tu as *DeclContext)
         var buf = ArenaList<*Decl>()
-        buf.set_allocator(unsafe &self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc)
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
@@ -2762,7 +2762,7 @@ pub class <D: type> ASTWriter {
     /// matching family transform and re-wrapping the (splice-aware) results.
     fn rebuild_toplevel_items(self, items: *ArenaList<TopLevelItem>) {
         var buf = ArenaList<TopLevelItem>()
-        buf.set_allocator(unsafe &self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if self.stop {

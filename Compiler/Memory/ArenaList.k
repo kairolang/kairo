@@ -139,12 +139,12 @@ pub class <T> ArenaList {
     /// destroy() will NOT tear down the arena.
     /// Use when the list's contents need to outlive the list itself
     /// (e.g. AST node child arrays that live in the node arena).
-    fn ArenaList(self, arena: unsafe *ArenaAllocator, slab_size: usize = 256) {
+    fn ArenaList(self, arena: *ArenaAllocator, slab_size: usize = 256) {
         self._slab_size = if slab_size > 0 => slab_size else => 256
-        self._arena     = arena                                     ///< external not owned
+        self._arena     = unsafe (arena as unsafe *ArenaAllocator)  ///< external not owned
     }
 
-    pub fn set_allocator(self, arena: unsafe *ArenaAllocator, slab_size: usize = 256) {
+    pub fn set_allocator(self, arena: *ArenaAllocator, slab_size: usize = 256) {
         if self._total > 0 {
             kairo::std::ice_fail(
                 "ArenaList::set_allocator: cannot switch allocator on non-empty list",
@@ -160,7 +160,7 @@ pub class <T> ArenaList {
         self._chunk_cap   = 0
         self._total       = 0
         self._slab_size   = if slab_size > 0 => slab_size else => 256
-        self._arena       = arena
+        self._arena       = unsafe (arena as unsafe *ArenaAllocator)
         // no allocation of descriptor table or slab here
     }
 
@@ -288,7 +288,7 @@ pub class <T> ArenaList {
     ///
     /// After freeze() the list can be destroyed or cleared the frozen
     /// array lives in the target arena and is independent of this list.
-    pub fn freeze(const self, arena: unsafe *ArenaAllocator) -> unsafe *T {
+    pub fn freeze(const self, arena: *ArenaAllocator) -> unsafe *T {
         if self._total == 0 {
             return &null
         }

@@ -183,7 +183,7 @@ pub class <T> Annotation {
     /// O(1) instead of scanning the list.
     pub var presence: FlagSet<AnnotationPresence, u8>
 
-    pub fn init_annotations(self, arena: unsafe *ArenaAllocator) {
+    pub fn init_annotations(self, arena: *ArenaAllocator) {
         self.annotations.set_allocator(arena, 2)
     }
 

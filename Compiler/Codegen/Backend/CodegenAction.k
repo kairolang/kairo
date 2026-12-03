@@ -308,7 +308,7 @@ pub class KairoInject {
             live_cfid,
             self.kfid,
             self.ksize,
-            unsafe &*self.arena,
+            self.arena,
         )
 
         self.sink->agree_on = self.agree != &null

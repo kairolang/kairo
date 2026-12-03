@@ -279,7 +279,7 @@ pub class ExpressionStmt derives Stmt {
         var *node = unsafe (ctx->alloc<ExpressionStmt>() as *ExpressionStmt)
         node->kind  = StmtKind::ExpressionStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->expr = unwrap!(expr)
         return node
     }
@@ -289,7 +289,7 @@ pub class ExpressionStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ExpressionStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -317,7 +317,7 @@ pub class DeclStmt derives Stmt {
         var *node = unsafe (ctx->alloc<DeclStmt>() as *DeclStmt)
         node->kind  = StmtKind::DeclStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->decl = decl
         return node
     }
@@ -327,7 +327,7 @@ pub class DeclStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::DeclStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -353,7 +353,7 @@ pub class ReturnStmt derives Stmt {
         var *node = unsafe (ctx->alloc<ReturnStmt>() as *ReturnStmt)
         node->kind  = StmtKind::ReturnStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->value = value
         return node
     }
@@ -363,7 +363,7 @@ pub class ReturnStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ReturnStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -393,7 +393,7 @@ pub class BreakStmt derives Stmt {
         var *node = unsafe (ctx->alloc<BreakStmt>() as *BreakStmt)
         node->kind  = StmtKind::BreakStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->has_label = has_label
         node->label     = label
         return node
@@ -404,7 +404,7 @@ pub class BreakStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::BreakStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -434,7 +434,7 @@ pub class ContinueStmt derives Stmt {
         var *node = unsafe (ctx->alloc<ContinueStmt>() as *ContinueStmt)
         node->kind  = StmtKind::ContinueStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->has_label = has_label
         node->label     = label
         return node
@@ -445,7 +445,7 @@ pub class ContinueStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ContinueStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -479,7 +479,7 @@ pub class PanicStmt derives Stmt {
         var *node = unsafe (ctx->alloc<PanicStmt>() as *PanicStmt)
         node->kind  = StmtKind::PanicStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->payload = payload
         return node
     }
@@ -489,7 +489,7 @@ pub class PanicStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::PanicStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -517,7 +517,7 @@ pub class YieldStmt derives Stmt {
         var *node = unsafe (ctx->alloc<YieldStmt>() as *YieldStmt)
         node->kind  = StmtKind::YieldStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->value = value
         return node
     }
@@ -527,7 +527,7 @@ pub class YieldStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::YieldStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -561,7 +561,7 @@ pub class RuntimeAssertStmt derives Stmt {
         var *node = unsafe (ctx->alloc<RuntimeAssertStmt>() as *RuntimeAssertStmt)
         node->kind  = StmtKind::RuntimeAssertStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->condition = condition
         node->message   = message
         return node
@@ -572,7 +572,7 @@ pub class RuntimeAssertStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::RuntimeAssertStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -605,7 +605,7 @@ pub class StaticAssertStmt derives Stmt {
         var *node = unsafe (ctx->alloc<StaticAssertStmt>() as *StaticAssertStmt)
         node->kind  = StmtKind::StaticAssertStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->condition = condition
         node->message   = message
         return node
@@ -616,7 +616,7 @@ pub class StaticAssertStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::StaticAssertStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -648,7 +648,7 @@ pub class LabelIntrinsicStmt derives Stmt {
         var *node = unsafe (ctx->alloc<LabelIntrinsicStmt>() as *LabelIntrinsicStmt)
         node->kind  = StmtKind::LabelIntrinsicStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name = name
         return node
     }
@@ -658,7 +658,7 @@ pub class LabelIntrinsicStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LabelIntrinsicStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -698,7 +698,7 @@ pub class JumpIntrinsicStmt derives Stmt {
         var *node = unsafe (ctx->alloc<JumpIntrinsicStmt>() as *JumpIntrinsicStmt)
         node->kind  = StmtKind::JumpIntrinsicStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->target   = target
         node->ef_leave = false
         return node
@@ -709,7 +709,7 @@ pub class JumpIntrinsicStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::JumpIntrinsicStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->ef_leave = false
         return node
     }
@@ -751,7 +751,7 @@ pub class SwitchDispatchStmt derives Stmt {
         var *node = unsafe (ctx->alloc<SwitchDispatchStmt>() as *SwitchDispatchStmt)
         node->kind  = StmtKind::SwitchDispatchStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->value          = value
         node->default_target = Token()
         node->default_stmt   = &null
@@ -763,7 +763,7 @@ pub class SwitchDispatchStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::SwitchDispatchStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->default_stmt = &null
         return node
     }
@@ -837,7 +837,7 @@ pub class ConditionalStmt derives Stmt {
         var *node = unsafe (ctx->alloc<ConditionalStmt>() as *ConditionalStmt)
         node->kind  = StmtKind::ConditionalStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->cond          = unwrap!(cond)
         node->then_         = then_
         node->else_         = else_
@@ -857,7 +857,7 @@ pub class ConditionalStmt derives Stmt {
         node->else_hint     = BranchHint::None as u8
         node->eval_taken    = EvalTaken::Undecided
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -892,7 +892,7 @@ pub class WhileLoopStmt derives Stmt {
         var *node = unsafe (ctx->alloc<WhileLoopStmt>() as *WhileLoopStmt)
         node->kind  = StmtKind::WhileLoopStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->cond    = cond
         node->body    = body
         node->bounded = false
@@ -905,7 +905,7 @@ pub class WhileLoopStmt derives Stmt {
         node->recovery_kind = StmtKind::WhileLoopStmt
         node->range         = range
         node->bounded       = false
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -933,7 +933,7 @@ pub class LoopStmt derives Stmt {
         var *node = unsafe (ctx->alloc<LoopStmt>() as *LoopStmt)
         node->kind  = StmtKind::LoopStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->body = body
         return node
     }
@@ -943,7 +943,7 @@ pub class LoopStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LoopStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1079,7 +1079,7 @@ pub class RangedForStmt derives Stmt {
         var *node = unsafe (ctx->alloc<RangedForStmt>() as *RangedForStmt)
         node->kind  = StmtKind::RangedForStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->iterable          = iterable
         node->body              = body
         node->is_eval           = is_eval
@@ -1102,7 +1102,7 @@ pub class RangedForStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::RangedForStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->iter_kind         = IterKind::None
         node->iter_op           = &null
         node->iter_elem         = &null
@@ -1148,7 +1148,7 @@ pub class IndexedForStmt derives Stmt {
         var *node = unsafe (ctx->alloc<IndexedForStmt>() as *IndexedForStmt)
         node->kind  = StmtKind::IndexedForStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init    = init
         node->cond    = cond
         node->update  = update
@@ -1162,7 +1162,7 @@ pub class IndexedForStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::IndexedForStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1212,7 +1212,7 @@ pub class MatchStmt derives Stmt {
         var *node = unsafe (ctx->alloc<MatchStmt>() as *MatchStmt)
         node->kind  = StmtKind::MatchStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->scrutinee     = scrutinee
         node->is_exhaustive = true
         node->covering_arm  = -1
@@ -1226,7 +1226,7 @@ pub class MatchStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::MatchStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->is_exhaustive = true
         node->covering_arm  = -1
         node->open_tail     = false
@@ -1263,7 +1263,7 @@ pub class LabeledStmt derives Stmt {
         var *node = unsafe (ctx->alloc<LabeledStmt>() as *LabeledStmt)
         node->kind  = StmtKind::LabeledStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->label = label
         node->inner = inner
         return node
@@ -1274,7 +1274,7 @@ pub class LabeledStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::LabeledStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1316,7 +1316,7 @@ pub class TryCatchStmt derives Stmt {
         var *node = unsafe (ctx->alloc<TryCatchStmt>() as *TryCatchStmt)
         node->kind  = StmtKind::TryCatchStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->try_body = try_body
         return node
     }
@@ -1326,7 +1326,7 @@ pub class TryCatchStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::TryCatchStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1357,7 +1357,7 @@ pub class FinallyStmt derives Stmt {
         var *node = unsafe (ctx->alloc<FinallyStmt>() as *FinallyStmt)
         node->kind  = StmtKind::FinallyStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->body = body
         return node
     }
@@ -1367,7 +1367,7 @@ pub class FinallyStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::FinallyStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1397,7 +1397,7 @@ pub class UnsafeBlockStmt derives Stmt {
         var *node = unsafe (ctx->alloc<UnsafeBlockStmt>() as *UnsafeBlockStmt)
         node->kind  = StmtKind::UnsafeBlockStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->body = body
         return node
     }
@@ -1407,7 +1407,7 @@ pub class UnsafeBlockStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::UnsafeBlockStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1448,7 +1448,7 @@ pub class ContextBindingStmt derives Stmt {
         var *node = unsafe (ctx->alloc<ContextBindingStmt>() as *ContextBindingStmt)
         node->kind  = StmtKind::ContextBindingStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->value = value
         node->body  = body
         return node
@@ -1459,7 +1459,7 @@ pub class ContextBindingStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::ContextBindingStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1498,7 +1498,7 @@ pub class DestructuringDeclStmt derives Stmt {
         var *node = unsafe (ctx->alloc<DestructuringDeclStmt>() as *DestructuringDeclStmt)
         node->kind  = StmtKind::DestructuringDeclStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->kind_            = destructure_kind
         node->value            = value
         node->leading_is_const = leading_is_const
@@ -1510,7 +1510,7 @@ pub class DestructuringDeclStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::DestructuringDeclStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1543,7 +1543,7 @@ pub class InlineBlockStmt derives Stmt {
         var *node = unsafe (ctx->alloc<InlineBlockStmt>() as *InlineBlockStmt)
         node->kind  = StmtKind::InlineBlockStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->lang      = lang
         node->body_span = body_span
         return node
@@ -1554,7 +1554,7 @@ pub class InlineBlockStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::InlineBlockStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1584,7 +1584,7 @@ pub class EvalBlockStmt derives Stmt {
         var *node = unsafe (ctx->alloc<EvalBlockStmt>() as *EvalBlockStmt)
         node->kind  = StmtKind::EvalBlockStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1593,7 +1593,7 @@ pub class EvalBlockStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::EvalBlockStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1622,7 +1622,7 @@ pub class CompoundStmt derives Stmt {
         var *node = unsafe (ctx->alloc<CompoundStmt>() as *CompoundStmt)
         node->kind  = StmtKind::CompoundStmt
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1631,7 +1631,7 @@ pub class CompoundStmt derives Stmt {
         node->kind          = StmtKind::RecoveryStmt
         node->recovery_kind = StmtKind::CompoundStmt
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 

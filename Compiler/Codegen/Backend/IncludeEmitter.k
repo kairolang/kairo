@@ -377,7 +377,7 @@ pub class IncludeEmitter {
             live,
             kfid,
             ksize,
-            unsafe &ctx->codegen_alloc,
+            &ctx->codegen_alloc,
         )
 
         keep->push(sink)

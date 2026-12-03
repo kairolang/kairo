@@ -228,7 +228,7 @@ pub class TokenSink derives EmitSink {
                  cfid:   clang::FileID,
                  kfid:   FileID,
                  ksize:  u32,
-                 arena:  unsafe *ArenaAllocator) {
+                 arena:  *ArenaAllocator) {
         if locmap == &null {
             kairo::std::ice_fail("TokenSink: no ClangLocMap")
         }

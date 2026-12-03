@@ -52,7 +52,7 @@ pub class <T: type> FrozenList {
     ///
     /// The ArenaList can be destroyed after this callthe FrozenList
     /// is fully independent.
-    pub fn from_list(self, l: *ArenaList<T>, arena: unsafe *ArenaAllocator) {
+    pub fn from_list(self, l: *ArenaList<T>, arena: *ArenaAllocator) {
         self.count = l->size()
         self.items = l->freeze(arena)
     }

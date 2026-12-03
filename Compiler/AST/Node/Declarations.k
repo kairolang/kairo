@@ -463,7 +463,7 @@ pub class GenericParamDecl derives Decl {
         var unsafe *node = ctx->alloc<GenericParamDecl>()
         node->kind  = DeclKind::GenericParamDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name             = name
         node->index            = index
         node->kind_bound_range = SourceRange::invalid()
@@ -475,7 +475,7 @@ pub class GenericParamDecl derives Decl {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::GenericParamDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *GenericParamDecl)
     }
 
@@ -584,7 +584,7 @@ pub class ParamDecl derives Decl {
         var unsafe *node = ctx->alloc<ParamDecl>()
         node->kind  = DeclKind::ParamDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->mode          = ParamMode::Value
         node->mode_range    = SourceRange::invalid()
         node->name          = name
@@ -605,7 +605,7 @@ pub class ParamDecl derives Decl {
         var unsafe *node = ctx->alloc<ParamDecl>()
         node->kind  = DeclKind::ParamDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->mode          = ParamMode::Value
         node->mode_range    = SourceRange::invalid()
         node->name          = name
@@ -627,7 +627,7 @@ pub class ParamDecl derives Decl {
         node->recovery_kind = DeclKind::ParamDecl
         node->range         = range
         node->type_         = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->mode          = ParamMode::Value
         node->mode_range    = SourceRange::invalid()
         node->is_pack       = false
@@ -960,7 +960,7 @@ pub class FunctionDecl
         node->kind  = DeclKind::FunctionDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,
@@ -1014,7 +1014,7 @@ pub class FunctionDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::FunctionDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,
@@ -1263,7 +1263,7 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
         var unsafe *node = ctx->alloc<VariableDecl>()
         node->kind  = DeclKind::VariableDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name    = name
         node->storage = storage
         return unsafe (node as *VariableDecl)
@@ -1274,7 +1274,7 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::VariableDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *VariableDecl)
     }
 
@@ -1402,7 +1402,7 @@ pub class FieldDecl derives Decl {
         var unsafe *node = ctx->alloc<FieldDecl>()
         node->kind  = DeclKind::FieldDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name               = name
         node->storage            = storage
         node->type_              = type_
@@ -1424,7 +1424,7 @@ pub class FieldDecl derives Decl {
         node->init_fold          = FieldFold::None
         node->init_thunk         = &null
         node->init_elems         = create_empty_frozen_list<*Decl>()
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *FieldDecl)
     }
 
@@ -1515,7 +1515,7 @@ pub class StructDecl
         node->kind  = DeclKind::StructDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Struct,
             ctx,
@@ -1539,7 +1539,7 @@ pub class StructDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::StructDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Struct,
             ctx,
@@ -1618,7 +1618,7 @@ pub class ClassDecl
         node->kind  = DeclKind::ClassDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Class,
             ctx,
@@ -1639,7 +1639,7 @@ pub class ClassDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ClassDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Class,
             ctx,
@@ -1732,7 +1732,7 @@ pub class InterfaceDecl
         node->derives_expr     = &null
         node->derives_composed = false
         node->compose_state    = ComposeState::NotStarted as u8
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Interface,
             ctx,
@@ -1749,7 +1749,7 @@ pub class InterfaceDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::InterfaceDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Interface,
             ctx,
@@ -1829,7 +1829,7 @@ pub class ExtensionDecl
         node->kind   = DeclKind::ExtensionDecl
         node->range  = range
         node->target = target
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Extension,
             ctx,
@@ -1846,7 +1846,7 @@ pub class ExtensionDecl
         node->recovery_kind = DeclKind::ExtensionDecl
         node->range         = range
         node->target        = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Extension,
             ctx,
@@ -1919,7 +1919,7 @@ pub class EnumVariantDecl derives Decl {
         var unsafe *node = ctx->alloc<EnumVariantDecl>()
         node->kind  = DeclKind::EnumVariantDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name              = name
         node->index             = index
         node->adt_member        = &null
@@ -1936,7 +1936,7 @@ pub class EnumVariantDecl derives Decl {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::EnumVariantDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->adt_member        = &null
         node->is_pack_expansion = false
         node->pack_range        = range
@@ -2037,7 +2037,7 @@ pub class EnumDecl
         node->kind  = DeclKind::EnumDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Enum,
             ctx,
@@ -2066,7 +2066,7 @@ pub class EnumDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::EnumDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Enum,
             ctx,
@@ -2143,7 +2143,7 @@ pub class UnionDecl
         node->kind  = DeclKind::UnionDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Union,
             ctx,
@@ -2161,7 +2161,7 @@ pub class UnionDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::UnionDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Union,
             ctx,
@@ -2212,7 +2212,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
         var unsafe *node = ctx->alloc<TypeAliasDecl>()
         node->kind  = DeclKind::TypeAliasDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->name          = name
         node->aliased       = aliased
         node->is_associated = false
@@ -2227,7 +2227,7 @@ pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<
         node->range         = range
         node->aliased       = &null
         node->cxx_target    = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *TypeAliasDecl)
     }
 
@@ -2259,7 +2259,7 @@ pub class FFIBlockDecl derives Decl {
         node->kind       = DeclKind::FFIBlockDecl
         node->range      = range
         node->lang_token = lang
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *FFIBlockDecl)
     }
 
@@ -2268,7 +2268,7 @@ pub class FFIBlockDecl derives Decl {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::FFIBlockDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *FFIBlockDecl)
     }
 
@@ -2315,7 +2315,7 @@ pub class ModuleDecl
         node->kind  = DeclKind::ModuleDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Module,
             ctx,
@@ -2332,7 +2332,7 @@ pub class ModuleDecl
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ModuleDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Module,
             ctx,
@@ -2454,7 +2454,7 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {
         var unsafe *node = ctx->alloc_pp<ImportDecl>()
         node->kind  = DeclKind::ImportDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->pp_alloc)
+        node->init_annotations(&ctx->pp_alloc)
         node->import_kind = import_kind
         return unsafe (node as *ImportDecl)
     }
@@ -2464,7 +2464,7 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ImportDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->pp_alloc)
+        node->init_annotations(&ctx->pp_alloc)
         return unsafe (node as *ImportDecl)
     }
 
@@ -2496,7 +2496,7 @@ pub class VisibilityGroupDecl derives Decl {
         var unsafe *node = ctx->alloc<VisibilityGroupDecl>()
         node->kind  = DeclKind::VisibilityGroupDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->group_visibility = vis
         return unsafe (node as *VisibilityGroupDecl)
     }
@@ -2506,7 +2506,7 @@ pub class VisibilityGroupDecl derives Decl {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::VisibilityGroupDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *VisibilityGroupDecl)
     }
 
@@ -2543,7 +2543,7 @@ pub class EvalBlockDecl derives Decl {
         node->kind  = DeclKind::EvalBlockDecl
         node->range = range
         node->stmt  = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *EvalBlockDecl)
     }
 
@@ -2553,7 +2553,7 @@ pub class EvalBlockDecl derives Decl {
         node->recovery_kind = DeclKind::EvalBlockDecl
         node->range         = range
         node->stmt          = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *EvalBlockDecl)
     }
 
@@ -2580,7 +2580,7 @@ pub class TestDecl derives Decl, DeclContext {
         var unsafe *node = ctx->alloc<TestDecl>()
         node->kind  = DeclKind::TestDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,
@@ -2596,7 +2596,7 @@ pub class TestDecl derives Decl, DeclContext {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::TestDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,
@@ -2647,7 +2647,7 @@ pub class MacroDecl derives Decl {
         var unsafe *node = ctx->alloc_pp<MacroDecl>()
         node->kind  = DeclKind::MacroDecl
         node->range = range
-        node->init_annotations(unsafe &ctx->pp_alloc)
+        node->init_annotations(&ctx->pp_alloc)
         node->name = name
         return unsafe (node as *MacroDecl)
     }
@@ -2657,7 +2657,7 @@ pub class MacroDecl derives Decl {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::MacroDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->pp_alloc)
+        node->init_annotations(&ctx->pp_alloc)
         return unsafe (node as *MacroDecl)
     }
 
@@ -2693,7 +2693,7 @@ pub class ProcedureMacroDecl derives Decl, DeclContext {
         node->kind  = DeclKind::ProcedureMacroDecl
         node->range = range
         node->name  = name
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,
@@ -2709,7 +2709,7 @@ pub class ProcedureMacroDecl derives Decl, DeclContext {
         node->kind          = DeclKind::RecoveryDecl
         node->recovery_kind = DeclKind::ProcedureMacroDecl
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         node->init_dc(
             DeclContextKind::Function,
             ctx,

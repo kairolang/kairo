@@ -185,7 +185,7 @@ pub class TupleRecords {
         s->kind  = DeclKind::StructDecl
         s->range = at
         s->name  = self._ident(ctx, at, tuple_record_name(arity))
-        s->init_annotations(unsafe &self._arena)
+        s->init_annotations(&self._arena)
         s->init_dc(
             DeclContextKind::Struct,
             ctx,
@@ -193,7 +193,7 @@ pub class TupleRecords {
             unsafe (s as *StructDecl),
         )
 
-        s->dc_decls.set_allocator(unsafe &self._arena) // NOT the root's ast_alloc: another thread's arena.
+        s->dc_decls.set_allocator(&self._arena) // NOT the root's ast_alloc: another thread's arena.
         s->init_redecl()
         s->is_this_definition = true
         s->is_implicit        = true
@@ -219,7 +219,7 @@ pub class TupleRecords {
             gp->kind  = DeclKind::GenericParamDecl
             gp->range = at
             gp->name  = self._ident(ctx, at, tuple_param_name(i))
-            gp->init_annotations(unsafe &self._arena)
+            gp->init_annotations(&self._arena)
             gp->index = (i as u32)
             gp->owner = sd         // what T stamps on a parsed one.
             gp->impl_bounds.from_raw(&null, 0)
@@ -240,7 +240,7 @@ pub class TupleRecords {
             f->kind  = DeclKind::FieldDecl
             f->range = at
             f->name  = self._ident(ctx, at, tuple_field_name(i))
-            f->init_annotations(unsafe &self._arena)
+            f->init_annotations(&self._arena)
             f->storage = StorageClass::Var
             f->type_   = types->generic_param(sd, i as u32, false)
             f->index   = (i as u32)

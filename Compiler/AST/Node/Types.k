@@ -84,8 +84,8 @@ pub class GenericParamType derives Type {
         var *node = unsafe (ctx->alloc<GenericParamType>() as *GenericParamType)
         node->kind  = TypeKind::GenericParamType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->param_name  = param_name
         node->param_index = param_index
         node->is_pack     = is_pack
@@ -105,8 +105,8 @@ pub class GenericParamType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::GenericParamType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -139,8 +139,8 @@ pub class SubstGenericParamType derives Type {
         var *node = unsafe (ctx->alloc<SubstGenericParamType>() as *SubstGenericParamType)
         node->kind  = TypeKind::SubstGenericParamType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->original    = original
         node->replacement = replacement
         node->canonical = if (replacement->canonical != &null) => (replacement->canonical)
@@ -154,8 +154,8 @@ pub class SubstGenericParamType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SubstGenericParamType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -183,8 +183,8 @@ pub class TypeOfType derives Type {
         var *node = unsafe (ctx->alloc<TypeOfType>() as *TypeOfType)
         node->kind  = TypeKind::TypeOfType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->expr     = expr
         node->resolved = &null
         return node
@@ -195,8 +195,8 @@ pub class TypeOfType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TypeOfType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -226,8 +226,8 @@ pub class VariadicPackType derives Type {
         var *node = unsafe (ctx->alloc<VariadicPackType>() as *VariadicPackType)
         node->kind  = TypeKind::VariadicPackType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->param      = param
         node->type_flags = FlagSet<Type::TypeFlags, u8>()
         node->type_flags.set(Type::TypeFlags::IsDependent)
@@ -241,8 +241,8 @@ pub class VariadicPackType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::VariadicPackType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -273,8 +273,8 @@ pub class PackExpansionType derives Type {
         var *node = unsafe (ctx->alloc<PackExpansionType>() as *PackExpansionType)
         node->kind  = TypeKind::PackExpansionType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->pattern = pattern
         /// propagate flags from pattern then clear unexpanded pack
         /// this node IS the expansion, so the pack is expanded here
@@ -291,8 +291,8 @@ pub class PackExpansionType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::PackExpansionType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -330,8 +330,8 @@ pub class PointerType derives Type {
         var *node = unsafe (ctx->alloc<PointerType>() as *PointerType)
         node->kind  = TypeKind::PointerType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->pointee   = pointee
         node->length    = 0
         node->is_unsafe = is_unsafe
@@ -344,8 +344,8 @@ pub class PointerType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::PointerType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -385,8 +385,8 @@ pub class NullableType derives Type {
         var *node = unsafe (ctx->alloc<NullableType>() as *NullableType)
         node->kind  = TypeKind::NullableType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->inner = inner
         propagate_flags(node, inner)
         return node
@@ -397,8 +397,8 @@ pub class NullableType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::NullableType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -424,8 +424,8 @@ pub class TupleType derives Type {
         var *node = unsafe (ctx->alloc<TupleType>() as *TupleType)
         node->kind  = TypeKind::TupleType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
 
         return node
     }
@@ -435,8 +435,8 @@ pub class TupleType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TupleType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -472,8 +472,8 @@ pub class FixedArrayType derives Type {
         var *node = unsafe (ctx->alloc<FixedArrayType>() as *FixedArrayType)
         node->kind  = TypeKind::FixedArrayType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->element       = element
         node->size_expr     = size_expr
         node->is_incomplete = false
@@ -488,8 +488,8 @@ pub class FixedArrayType derives Type {
         var *node = unsafe (ctx->alloc<FixedArrayType>() as *FixedArrayType)
         node->kind  = TypeKind::FixedArrayType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->element       = element
         node->size_expr     = &null
         node->is_incomplete = true
@@ -503,8 +503,8 @@ pub class FixedArrayType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::FixedArrayType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -530,8 +530,8 @@ pub class VectorType derives Type {
         var *node = unsafe (ctx->alloc<VectorType>() as *VectorType)
         node->kind  = TypeKind::VectorType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->element = element
         propagate_flags(node, element)
         return node
@@ -542,8 +542,8 @@ pub class VectorType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::VectorType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -573,8 +573,8 @@ pub class MapType derives Type {
         var *node = unsafe (ctx->alloc<MapType>() as *MapType)
         node->kind  = TypeKind::MapType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->key   = key
         node->value = value
         propagate_flags(node, key)
@@ -587,8 +587,8 @@ pub class MapType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::MapType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -614,8 +614,8 @@ pub class SetType derives Type {
         var *node = unsafe (ctx->alloc<SetType>() as *SetType)
         node->kind  = TypeKind::SetType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->element = element
         propagate_flags(node, element)
         return node
@@ -626,8 +626,8 @@ pub class SetType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SetType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -652,8 +652,8 @@ pub class SelfType derives Type {
         var *node = unsafe (ctx->alloc<SelfType>() as *SelfType)
         node->kind  = TypeKind::SelfType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         /// SelfType is instantiation-dependent inside generic types
         node->type_flags = FlagSet<Type::TypeFlags, u8>()
         node->type_flags.set(Type::TypeFlags::IsInstantiationDependent)
@@ -665,8 +665,8 @@ pub class SelfType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::SelfType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -733,8 +733,8 @@ pub class FunctionPointerType derives Type {
         var *node = unsafe (ctx->alloc<FunctionPointerType>() as *FunctionPointerType)
         node->kind  = TypeKind::FunctionPointerType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->return_type     = return_type
         node->is_unprototyped = false
         node->is_raw          = false
@@ -750,8 +750,8 @@ pub class FunctionPointerType derives Type {
         var *node = unsafe (ctx->alloc<FunctionPointerType>() as *FunctionPointerType)
         node->kind  = TypeKind::FunctionPointerType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->is_unprototyped = true
         node->is_raw          = false
         node->call_conv       = 0
@@ -765,8 +765,8 @@ pub class FunctionPointerType derives Type {
         node->range         = range
         node->is_raw        = false
         node->call_conv     = 0
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -793,8 +793,8 @@ pub class InferredType derives Type {
         var *node = unsafe (ctx->alloc<InferredType>() as *InferredType)
         node->kind  = TypeKind::InferredType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->infer_id = infer_id
         return node
     }
@@ -804,8 +804,8 @@ pub class InferredType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::InferredType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -838,8 +838,8 @@ pub class CXXLValueRefType derives Type {
         var *node = unsafe (ctx->alloc<CXXLValueRefType>() as *CXXLValueRefType)
         node->kind  = TypeKind::CXXLValueRefType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->referee = referee
         propagate_flags(node, referee)
         return node
@@ -850,8 +850,8 @@ pub class CXXLValueRefType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::CXXLValueRefType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -882,8 +882,8 @@ pub class CXXRValueRefType derives Type {
         var *node = unsafe (ctx->alloc<CXXRValueRefType>() as *CXXRValueRefType)
         node->kind  = TypeKind::CXXRValueRefType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->referee = referee
         propagate_flags(node, referee)
         return node
@@ -894,8 +894,8 @@ pub class CXXRValueRefType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::CXXRValueRefType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -945,8 +945,8 @@ pub class OpaqueFFIType derives Type {
         var *node = unsafe (ctx->alloc<OpaqueFFIType>() as *OpaqueFFIType)
         node->kind  = TypeKind::OpaqueFFIType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->name  = name
         node->alias = &null
         return node
@@ -958,8 +958,8 @@ pub class OpaqueFFIType derives Type {
         node->recovery_kind = TypeKind::OpaqueFFIType
         node->range         = range
         node->alias         = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -1023,8 +1023,8 @@ pub class TypeExpr derives Type {
         var *node = unsafe (ctx->alloc<TypeExpr>() as *TypeExpr)
         node->kind  = TypeKind::TypeExpr
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         node->expr     = expr
         node->is_value = false
         node->vneg     = false
@@ -1043,8 +1043,8 @@ pub class TypeExpr derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::TypeExpr
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -1119,8 +1119,8 @@ pub class ChainType derives Type {
         var *node = unsafe (ctx->alloc<ChainType>() as *ChainType)
         node->kind  = TypeKind::ChainType
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 
@@ -1131,8 +1131,8 @@ pub class ChainType derives Type {
         node->kind          = TypeKind::RecoveryType
         node->recovery_kind = TypeKind::ChainType
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
-        node->init_spans(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
+        node->init_spans(&ctx->ast_alloc)
         return node
     }
 

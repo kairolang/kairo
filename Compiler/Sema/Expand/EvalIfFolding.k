@@ -875,7 +875,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     fn rebuild_toplevel_items(self, items: *ArenaList<TopLevelItem>) {
         ASTWriter<EvalIfFolding>::rebuild_toplevel_items(self, items)
         var buf = ArenaList<TopLevelItem>()
-        buf.set_allocator(unsafe &self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)
             if item.kind == TopLevelKind::Stmt {
@@ -2311,7 +2311,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var buf = ArenaList<*Decl>()
-        buf.set_allocator(unsafe &self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if d == &null || self._is_dropped(d) {
@@ -2356,19 +2356,19 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var fb = ArenaList<*Declarations::FieldDecl>()
-        fb.set_allocator(unsafe &self.ctx->ast_alloc)
+        fb.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < fields.size(); ++i {
             fb.push((fields)[i])
         }
 
         var mb = ArenaList<*Declarations::FunctionDecl>()
-        mb.set_allocator(unsafe &self.ctx->ast_alloc)
+        mb.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < methods.size(); ++i {
             mb.push((methods)[i])
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(unsafe &self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc)
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
@@ -2405,8 +2405,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._fields_in_source_order(unsafe &fb, fields.size())
-        fields.from_list(&fb, unsafe &self.ctx->ast_alloc)
-        methods.from_list(&mb, unsafe &self.ctx->ast_alloc)
+        fields.from_list(&fb, &self.ctx->ast_alloc)
+        methods.from_list(&mb, &self.ctx->ast_alloc)
         dc->dc_decls = rest
     }
 
@@ -2443,13 +2443,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var mb = ArenaList<*Declarations::FunctionDecl>()
-        mb.set_allocator(unsafe &self.ctx->ast_alloc)
+        mb.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < methods.size(); ++i {
             mb.push((methods)[i])
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(unsafe &self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if d == &null {
@@ -2469,7 +2469,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             rest.push(d)
         }
 
-        methods.from_list(&mb, unsafe &self.ctx->ast_alloc)
+        methods.from_list(&mb, &self.ctx->ast_alloc)
         dc->dc_decls = rest
     }
 

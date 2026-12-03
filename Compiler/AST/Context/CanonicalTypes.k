@@ -270,8 +270,8 @@ pub class CanonicalTypeStore {
             bt->range      = SourceRange::invalid()
             bt->builtin    = b
             bt->type_flags = FlagSet<Type::TypeFlags, u8>()
-            bt->init_annotations(unsafe &self._arena)
-            bt->init_spans(unsafe &self._arena)
+            bt->init_annotations(&self._arena)
+            bt->init_spans(&self._arena)
 
             var bits = builtin_info(b)->bits
             if b == BuiltinKind::USize || b == BuiltinKind::ISize {
@@ -374,8 +374,8 @@ pub class CanonicalTypeStore {
         rt->range = SourceRange::invalid()
         rt->decl  = decl
         rt->outer = outer
-        rt->init_annotations(unsafe &self._arena)
-        rt->init_spans(unsafe &self._arena)
+        rt->init_annotations(&self._arena)
+        rt->init_spans(&self._arena)
 
         if n > 0 {
             var unsafe **buf = self._alloc_array<*Type>(n)
@@ -468,8 +468,8 @@ pub class CanonicalTypeStore {
         qt->range = SourceRange::invalid()
         qt->inner = base
         qt->quals = q
-        qt->init_annotations(unsafe &self._arena)
-        qt->init_spans(unsafe &self._arena)
+        qt->init_annotations(&self._arena)
+        qt->init_spans(&self._arena)
         // The mixin bits mirror the key so anything that reads `flags` off a
         // canonical (a printer) sees the same answer. Nothing keys on them.
         if (q & QUAL_CONST) != 0 {
@@ -545,8 +545,8 @@ pub class CanonicalTypeStore {
         at->size_expr     = &null // canonical form carries the VALUE, not the expr.
         at->is_incomplete = false
         at->extent_param  = &null
-        at->init_annotations(unsafe &self._arena)
-        at->init_spans(unsafe &self._arena)
+        at->init_annotations(&self._arena)
+        at->init_spans(&self._arena)
         // The extent is the identity, and a canonical FixedArrayType has no
         // size_expr to read it back from; stash it in size_bits so layout and
         // dumps can recover it without re-evaluating anything.
@@ -597,8 +597,8 @@ pub class CanonicalTypeStore {
         at->size_expr     = &null
         at->is_incomplete = true
         at->extent_param  = &null
-        at->init_annotations(unsafe &self._arena)
-        at->init_spans(unsafe &self._arena)
+        at->init_annotations(&self._arena)
+        at->init_spans(&self._arena)
         at->size_bits = 0
 
         var unsafe *ty = at
@@ -643,8 +643,8 @@ pub class CanonicalTypeStore {
         at->size_expr     = &null
         at->is_incomplete = false
         at->extent_param  = param
-        at->init_annotations(unsafe &self._arena)
-        at->init_spans(unsafe &self._arena)
+        at->init_annotations(&self._arena)
+        at->init_spans(&self._arena)
         at->size_bits = 0
 
         var unsafe *ty = at
@@ -694,8 +694,8 @@ pub class CanonicalTypeStore {
         te->vbytes   = &null
         te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
-        te->init_annotations(unsafe &self._arena)
-        te->init_spans(unsafe &self._arena)
+        te->init_annotations(&self._arena)
+        te->init_spans(&self._arena)
 
         var unsafe *ty = te
         ty->canonical = unsafe (ty as *TypeExpr?)
@@ -791,8 +791,8 @@ pub class CanonicalTypeStore {
         }
 
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
-        te->init_annotations(unsafe &self._arena)
-        te->init_spans(unsafe &self._arena)
+        te->init_annotations(&self._arena)
+        te->init_spans(&self._arena)
 
         var unsafe *t = te
         t->canonical = unsafe (t as *TypeExpr?)
@@ -870,8 +870,8 @@ pub class CanonicalTypeStore {
         te->vbytes = unsafe (buf as kairo::std::ConstPtr<u8>)
         te->vops.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         te->type_flags = FlagSet<Type::TypeFlags, u8>()
-        te->init_annotations(unsafe &self._arena)
-        te->init_spans(unsafe &self._arena)
+        te->init_annotations(&self._arena)
+        te->init_spans(&self._arena)
 
         var unsafe *t = te
         t->canonical = unsafe (t as *TypeExpr?)
@@ -968,8 +968,8 @@ pub class CanonicalTypeStore {
         ft->is_unprototyped = false
         ft->is_raw          = raw
         ft->call_conv       = cc
-        ft->init_annotations(unsafe &self._arena)
-        ft->init_spans(unsafe &self._arena)
+        ft->init_annotations(&self._arena)
+        ft->init_spans(&self._arena)
 
         if n > 0 {
             var unsafe **buf = self._alloc_array<*Type>(n)
@@ -1053,8 +1053,8 @@ pub class CanonicalTypeStore {
         gp->param_index = index
         gp->is_pack     = is_pack
         gp->owner       = owner
-        gp->init_annotations(unsafe &self._arena)
-        gp->init_spans(unsafe &self._arena)
+        gp->init_annotations(&self._arena)
+        gp->init_spans(&self._arena)
 
         gp->type_flags = FlagSet<Type::TypeFlags, u8>()
         gp->type_flags.set(Type::TypeFlags::IsDependent)
@@ -1146,8 +1146,8 @@ pub class CanonicalTypeStore {
 
         at->bounds.from_raw(unsafe (&null as unsafe *(*Type)), 0)
         at->bounds_state = BoundsState::NotComputed as u8
-        at->init_annotations(unsafe &self._arena)
-        at->init_spans(unsafe &self._arena)
+        at->init_annotations(&self._arena)
+        at->init_spans(&self._arena)
 
         var unsafe *ty = at
         ty->canonical = unsafe (ty as *AssocType?)
@@ -1223,8 +1223,8 @@ pub class CanonicalTypeStore {
         ot->sp     = unsafe (buf as kairo::std::ConstPtr<u8>)
         ot->sp_len = (n as u32)
         ot->alias  = &null
-        ot->init_annotations(unsafe &self._arena)
-        ot->init_spans(unsafe &self._arena)
+        ot->init_annotations(&self._arena)
+        ot->init_spans(&self._arena)
 
         var unsafe *ty = ot
         ty->canonical = unsafe (ty as *OpaqueFFIType?)
@@ -1488,8 +1488,8 @@ pub class CanonicalTypeStore {
 
         unwrap!(ty)->kind  = k
         unwrap!(ty)->range = SourceRange::invalid()
-        unwrap!(ty)->init_annotations(unsafe &self._arena)
-        unwrap!(ty)->init_spans(unsafe &self._arena)
+        unwrap!(ty)->init_annotations(&self._arena)
+        unwrap!(ty)->init_spans(&self._arena)
         unwrap!(ty)->canonical = ty
         self._absorb_flags(unwrap!(ty), child)
         self._insert(h, ty)

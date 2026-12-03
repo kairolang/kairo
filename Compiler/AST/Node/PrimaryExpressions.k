@@ -132,7 +132,7 @@ pub class NamedIdentExpr derives Expr {
         node->variant_decl  = &null
         node->narrowed_from = &null
         node->capture_ptr   = false
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -311,7 +311,7 @@ pub class ChainExpr derives Expr {
         node->base         = base
         node->ctx          = ctx
         node->variant_decl = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -323,7 +323,7 @@ pub class ChainExpr derives Expr {
         node->base         = &null
         node->ctx          = ctx
         node->variant_decl = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -335,7 +335,7 @@ pub class ChainExpr derives Expr {
         node->base          = &null
         node->ctx           = ctx
         node->variant_decl  = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -433,7 +433,7 @@ pub class IntegerLiteralExpr derives Expr {
         )
 
         node->pinned_kind = 255
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -443,7 +443,7 @@ pub class IntegerLiteralExpr derives Expr {
         node->recovery_kind = ExprKind::IntegerLiteralExpr
         node->range         = range
         node->pinned_kind   = 255
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -728,7 +728,7 @@ pub class FloatingLiteralExpr derives Expr {
 
         node->pinned_kind = 255
         node->limit       = 0
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -740,7 +740,7 @@ pub class FloatingLiteralExpr derives Expr {
         node->ctx           = ctx
         node->pinned_kind   = 255
         node->limit         = 0
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1041,7 +1041,7 @@ pub class StringLiteralExpr derives Expr {
         node->lit_header  = false
         node->c_string    = &null
         node->udl_op      = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1062,7 +1062,7 @@ pub class StringLiteralExpr derives Expr {
         node->lit_header    = false
         node->c_string      = &null
         node->udl_op        = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1333,7 +1333,7 @@ pub class CharacterLiteralExpr derives Expr {
         node->range = range
         node->token = token
         node->ctx   = ctx
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1343,7 +1343,7 @@ pub class CharacterLiteralExpr derives Expr {
         node->recovery_kind = ExprKind::CharacterLiteralExpr
         node->range         = range
         node->ctx           = ctx
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1492,7 +1492,7 @@ pub class BooleanLiteralExpr derives Expr {
         node->kind  = ExprKind::BooleanLiteralExpr
         node->range = range
         node->value = value
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1501,7 +1501,7 @@ pub class BooleanLiteralExpr derives Expr {
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::BooleanLiteralExpr
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1526,7 +1526,7 @@ pub class NullLiteralExpr derives Expr {
         node->kind   = ExprKind::NullLiteralExpr
         node->range  = range
         node->is_ref = is_ref
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 
@@ -1535,7 +1535,7 @@ pub class NullLiteralExpr derives Expr {
         node->kind          = ExprKind::RecoveryExpr
         node->recovery_kind = ExprKind::NullLiteralExpr
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return node
     }
 

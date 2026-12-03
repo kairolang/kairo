@@ -30,7 +30,7 @@ import AST::Serialize::NodeCommon::io_annotations
 
 fn <T: type> new_pattern(ar: *ASTArchive) -> *AstPattern {
     var unsafe *n = ar->ctx->alloc<T>()
-    n->init_annotations(unsafe &ar->ctx->ast_alloc)
+    n->init_annotations(&ar->ctx->ast_alloc)
     return unsafe ((n as unsafe *AstPattern) as *AstPattern)
 }
 

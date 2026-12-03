@@ -1291,6 +1291,16 @@ extend Immediate::FloatFlags impl FlagBit<u8> {
     }
 }
 
+/// The element at `idx` of one of ImmediateTable's lists, null past the end:
+/// get<T>() keeps that answer, its callers test the result for null.
+fn <E> imm_slot(l: unsafe *ArenaList<E>, idx: u32) -> unsafe *E {
+    if (idx as usize) >= l->size() {
+        return &null
+    }
+
+    return unsafe (l->get(idx as usize) as unsafe *E)
+}
+
 pub class ImmediateTable {
     const MAX_IMMEDIATES: u32 = u32::MAX
 
@@ -1480,17 +1490,17 @@ pub class ImmediateTable {
 
     pub fn <T> get(self, idx: u32) -> unsafe *T {
         eval if typeof T == Immediate::IntData {
-            return self.int_literals->get(idx as usize)
+            return imm_slot(self.int_literals, idx)
         } else if typeof T == Immediate::FloatData {
-            return self.float_literals->get(idx as usize)
+            return imm_slot(self.float_literals, idx)
         } else if typeof T == Immediate::CharData {
-            return self.char_literals->get(idx as usize)
+            return imm_slot(self.char_literals, idx)
         } else if typeof T == Immediate::StringData {
-            return self.string_literals->get(idx as usize)
+            return imm_slot(self.string_literals, idx)
         } else if typeof T == Immediate::MacroExpansionInfo {
-            return self.macro_expansions->get(idx as usize)
+            return imm_slot(self.macro_expansions, idx)
         } else if typeof T == Immediate::IdentData {
-            return self.ident_descs->get(idx as usize)
+            return imm_slot(self.ident_descs, idx)
         } else {
             kairo::std::ice_fail("ImmediateTable::get: unsupported type")
         }

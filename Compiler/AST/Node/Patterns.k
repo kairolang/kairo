@@ -33,7 +33,7 @@ pub class WildcardPattern derives AstPattern {
         var unsafe *node = ctx->alloc<WildcardPattern>()
         node->kind  = PatternKind::WildcardPattern
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *WildcardPattern)
     }
 
@@ -42,7 +42,7 @@ pub class WildcardPattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::WildcardPattern
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *WildcardPattern)
     }
 
@@ -67,7 +67,7 @@ pub class LiteralPattern derives AstPattern {
         node->kind  = PatternKind::LiteralPattern
         node->range = range
         node->value = value
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *LiteralPattern)
     }
 
@@ -76,7 +76,7 @@ pub class LiteralPattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::LiteralPattern
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *LiteralPattern)
     }
 
@@ -116,7 +116,7 @@ pub class BindingPattern derives AstPattern {
         node->name     = name
         node->is_const = is_const
         node->type_    = type_
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         // `decl` is filled by PatternParse (which can see Declarations.k);
         // this file must not import it.
         return unsafe (node as *BindingPattern)
@@ -128,7 +128,7 @@ pub class BindingPattern derives AstPattern {
         node->recovery_kind = PatternKind::BindingPattern
         node->range         = range
         node->type_         = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *BindingPattern)
     }
 
@@ -151,7 +151,7 @@ pub class TupleDestructurePattern derives AstPattern {
         var unsafe *node = ctx->alloc<TupleDestructurePattern>()
         node->kind  = PatternKind::TupleDestructurePattern
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *TupleDestructurePattern)
     }
 
@@ -160,7 +160,7 @@ pub class TupleDestructurePattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::TupleDestructurePattern
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *TupleDestructurePattern)
     }
 
@@ -206,7 +206,7 @@ pub class ConstructorPattern derives AstPattern {
         node->dotted_name = dotted
         node->is_dotted   = is_dotted
         node->has_parens  = has_parens
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *ConstructorPattern)
     }
 
@@ -218,7 +218,7 @@ pub class ConstructorPattern derives AstPattern {
         node->head          = &null
         node->is_dotted     = false
         node->has_parens    = false
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *ConstructorPattern)
     }
 
@@ -254,7 +254,7 @@ pub class UnresolvedConstructorPattern derives AstPattern {
         node->range      = range
         node->head       = head
         node->has_parens = has_parens
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *UnresolvedConstructorPattern)
     }
 
@@ -265,7 +265,7 @@ pub class UnresolvedConstructorPattern derives AstPattern {
         node->range         = range
         node->head          = &null
         node->has_parens    = false
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *UnresolvedConstructorPattern)
     }
 
@@ -291,7 +291,7 @@ pub class AlternationPattern derives AstPattern {
         var unsafe *node = ctx->alloc<AlternationPattern>()
         node->kind  = PatternKind::AlternationPattern
         node->range = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *AlternationPattern)
     }
 
@@ -300,7 +300,7 @@ pub class AlternationPattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::AlternationPattern
         node->range         = range
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *AlternationPattern)
     }
 
@@ -334,7 +334,7 @@ pub class RangePattern derives AstPattern {
         node->lo           = lo
         node->hi           = hi
         node->is_inclusive = is_inclusive
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *RangePattern)
     }
 
@@ -345,7 +345,7 @@ pub class RangePattern derives AstPattern {
         node->range         = range
         node->lo            = &null
         node->hi            = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *RangePattern)
     }
 
@@ -380,7 +380,7 @@ pub class SlicePattern derives AstPattern {
         node->range        = range
         node->has_rest     = has_rest
         node->rest_binding = rest_binding
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *SlicePattern)
     }
 
@@ -391,7 +391,7 @@ pub class SlicePattern derives AstPattern {
         node->range         = range
         node->has_rest      = false
         node->rest_binding  = &null
-        node->init_annotations(unsafe &ctx->ast_alloc)
+        node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *SlicePattern)
     }
 

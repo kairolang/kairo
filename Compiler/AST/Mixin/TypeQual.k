@@ -187,7 +187,7 @@ pub class <T> TypeQual {
     /// Called once by the owning Type to attach the spans ArenaList to the
     /// context's node arena. Required before any add_* call that records a
     /// source range. Skip if this TypeQual will never track ranges (rare).
-    fn init_spans(self, allocator: unsafe *ArenaAllocator) {
+    fn init_spans(self, allocator: *ArenaAllocator) {
         self.spans.set_allocator(allocator, 2)
     }
 

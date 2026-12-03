@@ -51,7 +51,7 @@ import Token::TokenKind::TokenKind
 
 fn <T: type> new_decl(ar: *ASTArchive) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
-    n->init_annotations(unsafe &ar->ctx->ast_alloc)
+    n->init_annotations(&ar->ctx->ast_alloc)
     return unsafe ((n as unsafe *Decl) as *Decl)
 }
 
@@ -59,7 +59,7 @@ fn <T: type> new_decl(ar: *ASTArchive) -> *Decl {
 /// the node as its own owner. The parent is read with the node's fields.
 fn <T: type> new_scope(ar: *ASTArchive, k: DeclContextKind) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
-    n->init_annotations(unsafe &ar->ctx->ast_alloc)
+    n->init_annotations(&ar->ctx->ast_alloc)
     n->init_dc(k, ar->ctx, &null, unsafe ((n as unsafe *Decl) as *Decl))
     return unsafe ((n as unsafe *Decl) as *Decl)
 }
@@ -68,7 +68,7 @@ fn <T: type> new_scope(ar: *ASTArchive, k: DeclContextKind) -> *Decl {
 /// is all the parser ever builds (RedeclMerge and T link rings).
 fn <T: type> new_redecl_scope(ar: *ASTArchive, k: DeclContextKind) -> *Decl {
     var unsafe *n = ar->ctx->alloc<T>()
-    n->init_annotations(unsafe &ar->ctx->ast_alloc)
+    n->init_annotations(&ar->ctx->ast_alloc)
     n->init_dc(k, ar->ctx, &null, unsafe ((n as unsafe *Decl) as *Decl))
     n->init_redecl()
     return unsafe ((n as unsafe *Decl) as *Decl)

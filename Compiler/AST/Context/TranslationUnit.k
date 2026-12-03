@@ -411,21 +411,21 @@ pub class TranslationUnit derives DeclContext {
         // and the reparse's first push would write into whatever the new AST
         // put there (GH #71). Its storage lives as long as the TU; its
         // CONTENTS are the parse's, dropped by rewind_to_preprocessed.
-        self.dc_decls.set_allocator(unsafe &ctx->pp_alloc, 64)
+        self.dc_decls.set_allocator(&ctx->pp_alloc, 64)
         self.ctx          = ctx
         self.fid          = fid
         self.global_scope = g_scope
         // EVERY ArenaList below must name an arena. The default ctor eagerly
         // builds a self-owned one, reclaimed only by ~ArenaList. `macros` was
         // missing this call and leaked a block per TU per parse.
-        self.imports.set_allocator(unsafe &ctx->pp_alloc, 16)
-        self.macros.set_allocator(unsafe &ctx->pp_alloc, 16)
-        self.recovered_bodies.set_allocator(unsafe &ctx->pp_alloc, 4)
-        self.out_of_line.set_allocator(unsafe &ctx->pp_alloc, 8)
+        self.imports.set_allocator(&ctx->pp_alloc, 16)
+        self.macros.set_allocator(&ctx->pp_alloc, 16)
+        self.recovered_bodies.set_allocator(&ctx->pp_alloc, 4)
+        self.out_of_line.set_allocator(&ctx->pp_alloc, 8)
         self.import_overlay = &null
-        self.import_edges.set_allocator(unsafe &ctx->pp_alloc, 16)
-        self.deferred_macro_errors.set_allocator(unsafe &ctx->pp_alloc, 4)
-        self.pin_segments.set_allocator(unsafe &ctx->pp_alloc, 4)
+        self.import_edges.set_allocator(&ctx->pp_alloc, 16)
+        self.deferred_macro_errors.set_allocator(&ctx->pp_alloc, 4)
+        self.pin_segments.set_allocator(&ctx->pp_alloc, 4)
         self.global_alloc    = &null
         self.global_alloc_at = SourceRange::invalid()
     }

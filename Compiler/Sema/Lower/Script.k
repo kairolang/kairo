@@ -814,7 +814,7 @@ pub class ScriptLowering derives ASTWriter<ScriptLowering> {
     priv fn _assemble(self, @inout items: ArenaList<TopLevelItem>) {
         var at   = SourceRange::invalid()
         var kept = ArenaList<TopLevelItem>()
-        kept.set_allocator(unsafe &self.ctx->ast_alloc)
+        kept.set_allocator(&self.ctx->ast_alloc)
         var body = self.list_builder<*Stmt>()
         if self._deferred.size() > 0 {
             body.push(self._teardown(self._deferred[0]->range))
