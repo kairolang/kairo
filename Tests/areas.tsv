@@ -1889,6 +1889,7 @@ codegen/panic/builtin_one_cxx_type.k	panic.lowering	panic.sets,cxx.types
 codegen/panic/conformer.k	panic.lowering	iface.conformance,panic.sets
 codegen/panic/conformer_structural.k	panic.lowering	iface.conformance,iface.witnesses
 codegen/panic/crash.k	panic.crash	panic.lowering
+codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import-forms
 codegen/panic/crash_silent.k	panic.crash	lib.fmt
 codegen/panic/crash_under_handler.k	panic.crash	panic.lowering
 codegen/panic/duck_discard.k	panic.lowering	generics.unbounded,panic.sets,diag.registry,diag.rendering
@@ -1915,6 +1916,8 @@ codegen/panic/register_cliff.k	panic.lowering	null.layout,cg.options
 codegen/panic/register_cliff_builtin.k	null.layout	panic.lowering,lib.num
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
+codegen/panic/todo_crash.k	panic.crash	pp.macros,parse.expr
+codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/values.k	panic.lowering	life.destruction,flow.control
 codegen/panic/where.k	where	panic.sets,panic.lowering
 codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
@@ -2712,6 +2715,7 @@ parser/stmt/unsafe_block_stmt.k	parse.stmt	ptr.kinds
 parser/stmt/value_form_stmt.k	parse.expr.control	parse.stmt,expr.control
 parser/stmt/while_loop_stmt.k	parse.stmt	flow.control
 parser/stmt/yield_stmt.k	parse.stmt	generators
+preprocessor/builtin_crash_macro_errors.k	pp.macros	sema.unsupported,parse.expr
 preprocessor/builtin_names_reserved.k	pp.macros	-
 preprocessor/builtin_nested_lists.k	pp.macros	pp.options,resolve.names
 preprocessor/builtin_sentinels_and_args.k	pp.macros	pp.options

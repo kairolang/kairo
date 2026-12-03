@@ -3474,26 +3474,26 @@ pub class PPWalker {
 
         // deferred code generation
         if name == LangMacros::todo() {
-            return self._builtin_sentinel(
+            return self._builtin_crash_sentinel(
                 invoke,
-                TokenKind::TkMacroExpand,
                 MacroSentinel::Todo,
+                true,
             )
         }
 
         if name == LangMacros::unreachable() {
-            return self._builtin_sentinel(
+            return self._builtin_crash_sentinel(
                 invoke,
-                TokenKind::TkMacroExpand,
                 MacroSentinel::Unreachable,
+                true,
             )
         }
 
         if name == LangMacros::unreachable_unchecked() {
-            return self._builtin_sentinel(
+            return self._builtin_crash_sentinel(
                 invoke,
-                TokenKind::TkMacroExpand,
                 MacroSentinel::UnreachableUnchecked,
+                false,
             )
         }
 
@@ -4248,9 +4248,6 @@ pub class PPWalker {
 
     /// One `TkMacroExpand` token (an `embed_str!` slot is a `LitString`)
     /// at the invocation's name, its imm the `sentinel` the parser lowers.
-    /// `unreachable!` is the safe form: a panic if reached.
-    /// `unreachable_unchecked!` tells the optimizer the path is dead;
-    /// reaching it at run time is undefined behaviour.
     priv fn _builtin_sentinel(self,
                               invoke:   *Self::InvocationInfo,
                               kind:     TokenKind,
@@ -4263,6 +4260,53 @@ pub class PPWalker {
         tok.imm   = (sentinel as u32)
 
         out->append(tok)
+        return out
+    }
+
+    /// `todo!`, `unreachable!` and `unreachable_unchecked!`: the sentinel, then
+    /// `(` the invocation's raw arguments `)`, always (a bare `todo!` too), so
+    /// the parser reads the sentinel as a callee and the rest as an ordinary
+    /// call. The splice is rescanned, so a macro inside the message expands.
+    /// `takes_message` false: any argument is R009E and none is passed on.
+    priv fn _builtin_crash_sentinel(self,
+                                    invoke:        *Self::InvocationInfo,
+                                    sentinel:      MacroSentinel,
+                                    takes_message: bool) -> *(TokenBuffer<512>) {
+        var *out = self._builtin_sentinel(
+            invoke,
+            TokenKind::TkMacroExpand,
+            sentinel,
+        )
+
+        var pass_args = invoke->arg_toks.size() > 0
+        if pass_args && !takes_message {
+            var nm = self._sym_name(invoke->name_sym)
+            var b = self._diag->report(
+                DiagCode(DiagID::R009E),
+                invoke->range.start,
+                f"builtin '{nm}!' takes no arguments",
+            )
+
+            b.first(invoke->range)
+
+            // only a call written in this file: one spliced from a macro body
+            // has its range in the body, where the edit would hit every use
+            if !invoke->origin_site.is_valid() && !invoke->is_qualified {
+                b.fix(invoke->range, f"{nm}!()", "remove the arguments")
+            }
+
+            b.emit()
+            pass_args = false
+        }
+
+        out->append(self._punct(TokenKind::OpLParen, invoke->range))
+        if pass_args {
+            for var i: usize = 0; i < invoke->arg_toks.size(); ++i {
+                out->append(invoke->arg_toks[i])
+            }
+        }
+
+        out->append(self._punct(TokenKind::OpRParen, invoke->range))
         return out
     }
 

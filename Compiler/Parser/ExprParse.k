@@ -34,7 +34,9 @@ import AST::Context::DisambigTable::{
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::LangItems::{
     LangAttrs,
+    LangBuiltins,
     LangIntrinsics,
+    LangMacros,
 }
 import AST::Node::Base::{
     Expr,
@@ -3536,6 +3538,17 @@ pub class <T: type> ExprParse {
             return self._error_expr(cur_range)
         }
 
+        if (resolved.kind as u32) == (TokenKind::TkMacroExpand as u32) {
+            var *builtin? = self._parse_builtin_sentinel(
+                resolved.imm,
+                cur_range,
+            )
+
+            if builtin != &null {
+                return builtin
+            }
+        }
+
         self.dyn()->diag->report(
             DiagID::S052E,
             cur_range.start,
@@ -4208,6 +4221,57 @@ pub class <T: type> ExprParse {
 
     // String literal
 
+    /// A builtin macro's sentinel (the PP's expansion of `todo!` and its
+    /// kin) at `range`, already resolved to `imm`; &null for any other
+    /// token, which the caller reports.
+    ///
+    /// `todo!` and `unreachable!` become the callee `crash_with`, and
+    /// `unreachable_unchecked!` `__builtin_unreachable`: the PP put the
+    /// `( args )` after the sentinel, so the postfix loop makes the call.
+    /// Both return `!`, so the flow checks treat the path as ended.
+    priv fn _parse_builtin_sentinel(self, imm: u32, range: SourceRange) -> *Expr? {
+        var callee = ""
+        if imm == (MacroSentinel::Todo as u32) || imm == (MacroSentinel::Unreachable as u32) {
+            callee = LangBuiltins::crash_with()
+        } else if imm == (MacroSentinel::UnreachableUnchecked as u32) {
+            callee = LangBuiltins::unreachable()
+        } else if imm == (MacroSentinel::Include as u32) {
+            self.dyn()->advance()
+            return self._unsupported_builtin_macro(LangMacros::include(), range)
+        } else if imm == (MacroSentinel::Embed as u32) {
+            self.dyn()->advance()
+            return self._unsupported_builtin_macro(LangMacros::embed(), range)
+        } else {
+            return &null
+        }
+
+        var *imms? = self.dyn()->ctx->get_imm_table()
+        if imms == &null {
+            return &null
+        }
+
+        // `range` is the outermost invocation's, in this file, so the name
+        // resolves through this file's table, the one interned into here.
+        var tok = Token()
+        tok.kind  = TokenKind::LitIdentifier
+        tok.range = range
+        tok.imm   = imms->intern_ident_copy(callee)
+
+        self.dyn()->advance() // the sentinel
+        return NamedIdentExpr::create(self.dyn()->ctx, range, tok)
+    }
+
+    /// SC116E for builtin macro `name!` at `range`, which has no expansion yet.
+    priv fn _unsupported_builtin_macro(self, const name: string, range: SourceRange) -> *Expr {
+        self.dyn()->diag->report(
+            DiagID::SC116E,
+            range.start,
+            f"'{name}!' is not yet supported",
+        ).first(range)->emit()
+
+        return self._error_expr(range)
+    }
+
     priv fn _parse_string_literal(self, tok: Token) -> *Expr {
         // The token reaching here passed check(LitString), but _checked_kind
         // re-badges a failed-string TkError (whose recovery imm == LitString) as
@@ -4227,13 +4291,10 @@ pub class <T: type> ExprParse {
         // not a StringData index: the file is never read, and EmitIR reading
         // the sentinel as a literal segfaults.
         if resolved.imm == (MacroSentinel::EmbedStr as u32) {
-            self.dyn()->diag->report(
-                DiagID::SC116E,
-                tok.range.start,
-                "'embed_str!' is not yet supported",
-            ).first(tok.range)->emit()
-
-            return self._error_expr(tok.range)
+            return self._unsupported_builtin_macro(
+                LangMacros::embed_str(),
+                tok.range,
+            )
         }
 
         // the payload's table, not this file's: a string from an imported

@@ -605,10 +605,12 @@ pub class LangTypes {
     }
 }
 
-/// Functions Lib/builtin/base/intrinsics.k declares that a check
-/// recognizes BY NAME, in the builtin files only: they have no lang
-/// item row because nothing lowers them, a pass only needs to know
-/// what a call of one promises.
+/// Builtin-library functions the compiler names with no lang item row:
+/// the intrinsics Lib/builtin/base/intrinsics.k declares, which a check
+/// recognizes BY NAME in the builtin files only (nothing lowers them, a
+/// pass only needs to know what a call of one promises), and the callees
+/// the parser synthesizes for a builtin macro (`crash_with`, in
+/// Lib/builtin/errors/crash.k, for `todo!` and `unreachable!`).
 pub class LangBuiltins {
     /// Hints and queries with no effect at run time.
     pub static fn expect() -> string {
@@ -629,6 +631,12 @@ pub class LangBuiltins {
 
     pub static fn unreachable() -> string {
         return "__builtin_unreachable"
+    }
+
+    /// `crash_with(msg: string = "") -> !`, what `crash!` calls; `todo!` and
+    /// `unreachable!` call it too, so all three end a process the same way.
+    pub static fn crash_with() -> string {
+        return "crash_with"
     }
 
     pub static fn is_constant_evaluated() -> string {
