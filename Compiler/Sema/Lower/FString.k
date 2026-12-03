@@ -33,8 +33,12 @@
 ///     an address to print. An address-printed lvalue is a place to the
 ///     rule: its address is bound in order when a later effect could change
 ///     which object it names (`f"{*p}{repoint()}"`). A string hole is bound
-///     by `auto&&`: the string cannot be copied, so a later hole that writes
-///     it is the program's aliasing, as it is for a call's `const` argument.
+///     by `auto&&` (the string cannot be copied); when the rule binds it, it
+///     is put at its turn instead of read late: the buffer is made there and
+///     every hole up to it is put, so `f"{S}{set_s()}{S}"` prints the old S
+///     first. A deferred hold that the rule binds is put the same way, as a
+///     string instance's hold is a borrow too. A string bound after that
+///     point is not in the bound; the buffer grows for it.
 ///
 ///   \par Deferred holes
 ///     A hole whose value's type is a generic body's (FormatHole::deferred:
@@ -209,10 +213,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var *usize_t? = self.sc->builtin(BuiltinKind::USize)
 
-        var stmts                  = self.list_builder<*Stmt>()
-        var args:  [*Expr] // per hole: what the put reads.
-        var lens:  [*VariableDecl] // the string locals whose `len` joins the bound.
-        var bound: u64             = 0
+        var stmts                 = self.list_builder<*Stmt>()
+        var args: [*Expr] // per hole: what the put reads.
+        var lens: [*VariableDecl] // the string locals whose `len` joins the bound.
 
         // Which holes evaluation order binds, the holes as one node's
         // operands: a deferred or converted hole runs a call of its own. An
@@ -222,7 +225,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var places: [u8]
         var forced: [u8]
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var *h = n->fmt_holes.get(i)
+            var h = n->fmt_holes.get(i)
             ops.push(n->parts[i])
             places.push(
                 (h->by_addr && !h->deferred && n->parts[i]->is_lvalue()) as u8,
@@ -233,6 +236,19 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var early: [u8]
         self.plan.plan(&ops, &early, &places, &forced)
+
+        // The static bound comes first: a hole put at its turn sizes the
+        // buffer before the later holes are bound.
+        var bound: u64 = 0
+        for var i: usize = 0; i < n->parts.size(); ++i {
+            bound += self._max_bytes(n->fmt_holes.get(i), n->parts[i])
+        }
+
+        var text: [u8]
+        self._collect_text(n, &text, &bound) // adds every literal byte to the bound too.
+
+        var buf:  *VariableDecl? = null
+        var done: usize          = 0    // holes put so far.
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
@@ -282,7 +298,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // Read twice (its len, then its bytes): one local.
                 var *vd = self.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
-                // it is (a temporary lives to the end of the block).
+                // it is (a temporary lives to the end of the block), so it
+                // is put at its turn when a later hole could write it.
                 vd->place_ref = self.sc->well_known->two_word()
                 stmts.push(DeclStmt::create(self.ctx, at, unsafe (vd as *Decl)))
 
@@ -336,24 +353,67 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             }
 
             args.push(arg)
-            bound += self._max_bytes(h, e)
+
+            // A borrowed string, or a generic hold (a string instance is
+            // borrowed too), that a later hole's effect could write: its
+            // bytes go into the buffer now, with every hole before it.
+            var borrowed = h->deferred || h->conv == &null && h->kind == FormatKind::String
+            if borrowed && i < early.size() && early[i] != 0 {
+                if buf == &null {
+                    buf = self._buffer(n, bound, &lens, &stmts)
+                }
+
+                done = self._puts(n, unwrap!(buf), &args, done, i + 1, &stmts)
+            }
         }
 
-        // 2. The buffer, sized once: the static bound plus every string's len.
-        var text: [u8]
-        self._collect_text(n, &text, &bound) // adds every literal byte to the bound too.
+        // 2. The buffer, sized once: the static bound plus the len of every
+        // string bound so far. A string bound after a put at its turn is
+        // not in it; the buffer grows for it.
+        if buf == &null {
+            buf = self._buffer(n, bound, &lens, &stmts)
+        }
+
+        // 3. Text and puts, in order.
+        self._puts(n, unwrap!(buf), &args, done, n->parts.size(), &stmts)
+
+        self._text_after(n, &text, true)
+        self._flush_text(n, unwrap!(buf), &text, &stmts)
+
+        // 4. The value.
+        var fargs = self.list_builder<*Expr>()
+        var *fin = self.synth.member_call(
+            n->range,
+            self.synth.use_of(unwrap!(buf), n->range, Expr::ValueCategory::LValue),
+            n->fmt_finish,
+            &fargs,
+            str_t,
+        )
+
+        stmts.push(ExpressionStmt::create(self.ctx, n->range, fin))
+        return self.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// The `__kairo_fmtN` local, declared in `stmts`, sized to `bound` plus
+    /// the run-time len of each of `lens`.
+    priv fn _buffer(self,
+                    n:     *StringLiteralExpr,
+                    bound: u64,
+                    lens:  *[*VariableDecl],
+                    stmts: *ListBuilder<*Stmt>) -> *VariableDecl {
+        var *usize_t? = self.sc->builtin(BuiltinKind::USize)
         var cap: *Expr = self.synth.int_literal(
             n->range,
             bound,
             BuiltinKind::USize,
         )
 
-        for var i: usize = 0; i < lens.size(); ++i {
+        for var i: usize = 0; i < lens->size(); ++i {
             var none = self.list_builder<*Expr>()
             var *len = self.synth.member_call(
                 n->range,
                 self.synth.use_of(
-                    lens[i],
+                    (*lens)[i],
                     n->range,
                     Expr::ValueCategory::LValue,
                 ),
@@ -375,7 +435,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             cap                 = sum
         }
 
-        var cargs = self.list_builder<*Expr>()
+        var no_args: [*Type]
+        var *buf_t? = self.tu.lang_record(WellKnownType::FmtBuf, &no_args)
+        var cargs   = self.list_builder<*Expr>()
         cargs.push(cap)
         var *buf = self.synth.local(
             n->range,
@@ -390,22 +452,33 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (buf as *Decl)))
+        stmts->push(DeclStmt::create(self.ctx, n->range, unsafe (buf as *Decl)))
+        return buf
+    }
 
-        // 3. Text and puts, in order.
-        text.clear()
-        for var i: usize = 0; i < n->parts.size(); ++i {
+    /// The text and put of holes `from` up to `to` (exclusive) into `buf`,
+    /// in order; returns `to`. Each hole's text is flushed before its put,
+    /// so no bytes are pending between two calls.
+    priv fn _puts(self,
+                  n:     *StringLiteralExpr,
+                  buf:   *VariableDecl,
+                  args:  *[*Expr],
+                  from:  usize,
+                  to:    usize,
+                  stmts: *ListBuilder<*Stmt>) -> usize {
+        var text: [u8]
+        for var i: usize = from; i < to; ++i {
             var *h = n->fmt_holes.get(i)
             var *e = n->parts[i]
             self._text_before(n, i, &text)
-            self._flush_text(n, buf, &text, &stmts)
+            self._flush_text(n, buf, &text, stmts)
 
             if h->deferred {
-                stmts.push(
+                stmts->push(
                     ExpressionStmt::create(
                         self.ctx,
                         e->range,
-                        self._deferred_put(buf, args[i], h, e),
+                        self._deferred_put(buf, (*args)[i], h, e),
                     ),
                 )
 
@@ -433,18 +506,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
                 var *vput = self.synth.member_call(
                     e->range,
-                    args[i],
+                    (*args)[i],
                     h->put,
                     &vargs,
                     self.sc->builtin(BuiltinKind::Void),
                 )
 
-                stmts.push(ExpressionStmt::create(self.ctx, e->range, vput))
+                stmts->push(ExpressionStmt::create(self.ctx, e->range, vput))
                 continue
             }
 
             var pargs = self.list_builder<*Expr>()
-            pargs.push(args[i])
+            pargs.push((*args)[i])
             if h->kind == FormatKind::Ptr {
                 var name: [u8]
                 LowerSynth::push_string(self._ptr_name(h, e), &name)
@@ -471,24 +544,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 self.sc->builtin(BuiltinKind::Void),
             )
 
-            stmts.push(ExpressionStmt::create(self.ctx, e->range, put))
+            stmts->push(ExpressionStmt::create(self.ctx, e->range, put))
         }
 
-        self._text_after(n, &text, true)
-        self._flush_text(n, buf, &text, &stmts)
-
-        // 4. The value.
-        var fargs = self.list_builder<*Expr>()
-        var *fin = self.synth.member_call(
-            n->range,
-            self.synth.use_of(buf, n->range, Expr::ValueCategory::LValue),
-            n->fmt_finish,
-            &fargs,
-            str_t,
-        )
-
-        stmts.push(ExpressionStmt::create(self.ctx, n->range, fin))
-        return self.synth.stmt_expr(n, &stmts, n->type_)
+        return to
     }
 
     /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`

@@ -15,6 +15,8 @@ alloc/attr_try_fails.k	alloc.create	panic.try-catch
 alloc/attr_type_names.k	alloc.create	parse.types
 alloc/class_allocator_counts.k	alloc.create	alloc.global
 alloc/create_adt_enum_value.k	alloc.create	enum.adt,move.check
+alloc/create_variant_init.k	alloc.create	enum.adt,resolve.types,move.check
+alloc/create_variant_init_errors.k	alloc.create	enum.adt,resolve.types,move.check
 alloc/create_const_arg_no_copy.k	alloc.create	move.copy,sema.const
 alloc/create_generic_spelling_error.k	alloc.create	parse.expr,diag.registry
 alloc/create_inout_ctor.k	alloc.create	params.modes,life.special-members
@@ -2026,6 +2028,8 @@ codegen/strings/fstring_generic_repr_order.k	fmt.fstrings	lower.sequencing,gener
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
+codegen/strings/fstring_string_hole_turn.k	fmt.fstrings	lower.sequencing,generics.instantiation
+codegen/strings/fstring_string_hole_turn_ref.k	fmt.fstrings	lower.sequencing
 codegen/strings/index_write_cps.k	lib.string	lex.utf8
 codegen/strings/literal.k	strings.literals	lib.string
 codegen/strings/owning_alloc_counts.k	lib.string	alloc.global,alloc.heap

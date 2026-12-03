@@ -15,7 +15,10 @@
 ///     `T` inside `fn foo<T>()` stays a ChainType whose canonical is a
 ///     GenericParamType. Rewriting node kinds through a RAV is unsafe (the
 ///     parent already holds the old pointer type) and buys nothing: every
-///     consumer reads `->canonical`, not `->kind`.
+///     consumer reads `->canonical`, not `->kind`. One exception, and it
+///     keeps the kind: the `T` minted for `@create E::V { f: v }`'s
+///     storage call loses its variant segment, so it is the enum
+///     (_create_variant_head).
 ///
 ///   \par Demand-driven, not two-phase
 ///     Resolution recurses: `type A = B` needs B canonical first, and B may
@@ -138,6 +141,8 @@ import AST::Node::Expressions::{
     CallExpr,
     ClosureExpr,
     ConstraintExpr,
+    CxxNewExpr,
+    NamedInitializerExpr,
     ParenExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -311,6 +316,76 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self._arg_depth += 1
         RecursiveASTVisitor<TypeResolution>::traverse_generic_arg(self, a)
         self._arg_depth -= 1
+    }
+
+    /// The `T` of `@create E::V { f: v }`'s storage call while that
+    /// expression is walked. AllocSugarDesugar mints it from the
+    /// initializer's head before names resolve, so it reads `E::V`; only
+    /// this one node takes a variant path as its enum (_create_variant_head).
+    priv var _create_head: *ChainType? = null
+
+    fn traverse_cxx_new_expr(self, n: *CxxNewExpr) -> *CxxNewExpr {
+        var *saved? = self._create_head
+        self._create_head = self._created_init_type(n)
+        var *out = RecursiveASTVisitor<TypeResolution>::traverse_cxx_new_expr(
+            self,
+            n,
+        )
+
+        self._create_head = saved
+        return out
+    }
+
+    /// The storage call's first generic argument when `n` is `@create` of an
+    /// initializer (`T { f: v }`, written with its head); null otherwise.
+    priv fn _created_init_type(self, n: *CxxNewExpr) -> *ChainType? {
+        var *ini? = dyn_cast_if_present<NamedInitializerExpr>(n->init)
+        var *st?  = dyn_cast_if_present<CallExpr>(n->storage)
+        if ini == &null || ini->is_dotted || st == &null {
+            return &null
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(st->callee)
+        if id == &null || id->generic_args.size() == 0 {
+            return &null
+        }
+
+        return dyn_cast_if_present<ChainType>(id->generic_args.get(0)->ty)
+    }
+
+    /// `@create E::V { f: v }` builds an E, so in the storage call's `T`
+    /// (_create_head) a path whose last segment `d` is a payload variant
+    /// names the variant's enum: the chain is cut to its prefix and
+    /// resolved as that, `Node` / `Opt<i64>`. True when it was. Anywhere
+    /// else a variant path stays a value (_vx_name).
+    priv fn _create_variant_head(self, ct: *ChainType, i: usize, d: *Decl?) -> bool {
+        if self._create_head != ct || i + 1 != ct->segments.size() || i == 0 {
+            return false
+        }
+
+        var *ev? = dyn_cast_if_present<Declarations::EnumVariantDecl>(d)
+        if ev == &null {
+            return false
+        }
+
+        var *en? = self._variant_enum(unwrap!(ev))
+        if en == &null || !en->is_adt {
+            return false
+        }
+
+        ct->segments.from_raw(ct->segments.get(0), i)
+        self._resolve_chain(ct)
+        return true
+    }
+
+    /// The enum a variant belongs to, null when its context is no enum.
+    priv fn _variant_enum(self, v: *Declarations::EnumVariantDecl) -> *Declarations::EnumDecl? {
+        var *vdc? = v->semantic_dc
+        if vdc == &null {
+            return &null
+        }
+
+        return dyn_cast_if_present<Declarations::EnumDecl>(vdc->owner_decl())
     }
 
     fn traverse_chain_type(self, n: *ChainType) -> *ChainType {
@@ -1312,11 +1387,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // one instance. An ADT variant is no constant.
         var *ev0? = dyn_cast<Declarations::EnumVariantDecl>(d)
         if ev0 != &null {
-            var *vdc? = ev0->semantic_dc
-            var *en? = if (vdc != &null) => (dyn_cast_if_present<Declarations::EnumDecl>(
-                           vdc->owner_decl(),
-                       ))
-                       else => &null
+            var *en? = self._variant_enum(ev0)
             if en == &null || en->is_adt {
                 return self._vx_fail(
                     e,
@@ -2875,6 +2946,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             return
                         }
 
+                        if self._create_head == ct
+                            && unwrap!(sr0.cell)->size() == 1
+                            && self._create_variant_head(
+                                ct,
+                                i,
+                                unwrap!(sr0.cell)->get(0),
+                            ) {
+                            return
+                        }
+
                         cur = self._pick_type_candidate(sr0, seg->name)
                         if cur == &null {
                             ct->poison()
@@ -3057,6 +3138,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             if !sr.found() {
                 self._no_member_type(ct, seg->name, prev->name)
+                return
+            }
+
+            if self._create_head == ct
+                && unwrap!(sr.cell)->size() == 1
+                && self._create_variant_head(ct, i, unwrap!(sr.cell)->get(0)) {
                 return
             }
 
