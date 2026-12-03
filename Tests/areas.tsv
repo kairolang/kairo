@@ -3410,6 +3410,11 @@ sema/ffi/extend/nested_type.k	extend	cxx.types,cxx.templates
 sema/ffi/extend/operator.k	ops.overloading	extend,cxx.templates
 sema/ffi/extend/operator_return.k	ops.overloading	extend,conv.primitive,expr.control
 sema/ffi/failed_fill_subscript.k	cxx.templates	ops.subscript,cxx.headers
+sema/ffi/failed_shared_set/bad_header.k	cxx.headers	diag.clang,drv.info
+sema/ffi/failed_shared_set/failed_set_macros.k	cxx.headers	eval.if,pp.macros,drv.info
+sema/ffi/failed_shared_set/guarded_list.k	cxx.headers	eval.if,drv.info
+sema/ffi/failed_shared_set/macro_clash.k	cxx.headers	drv.info
+sema/ffi/failed_shared_set/missing_header.k	cxx.headers	diag.clang,drv.info
 sema/ffi/ffi_empty_language.k	ffi.declarations	cxx.headers
 sema/ffi/ffi_import_unknown_language.k	cxx.headers	ffi.declarations
 sema/ffi/ffi_ref_return_body.k	cxx.ref-returns	-

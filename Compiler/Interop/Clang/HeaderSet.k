@@ -19,7 +19,8 @@
 ///     build()    pool thread. Clang parse (a TU prefix). The instance is kept
 ///                ALIVE (BeginSourceFile + Execute, no EndSourceFile): the
 ///                ASTContext and Sema are what HeaderIndex walks and what M2
-///                asks for template members.
+///                asks for template members. A parse with an error keeps no
+///                instance: nothing is imported from it.
 ///     index()    HeaderIndex::index, driver thread, from FrontendAction::_sema
 ///                after wait_group(HEADER_BUILD_GROUP). Mints one Kairo fid per
 ///                header IN THE ORDER CLANG TOUCHED THEM, then walks the AST.
@@ -133,18 +134,20 @@ const CODEGEN_PCH_GROUP: u8 = 12
 ///   Built     that build returned; `ok` is its verdict. `_ci` is not yet
 ///             published: the first _ready() does that, under `_revive_mu`.
 ///   Live      `_ci` is a finished instance, published for the lock-free
-///             path. A failed build that still made an instance is Live too
-///             (its accessors answer null where clang has no AST / Sema);
-///             callers gate on `ok`.
+///             path. `ok` is false here only when HeaderIndex cleared it (a
+///             header changed on disk under the parse): that set keeps its
+///             instance until release(), and callers gate on `ok`.
 ///   Unused    release_unused freed the instance; _revive may re-parse it.
 ///   Reviving  _revive is re-parsing it, holding `_revive_mu`.
-///   Dead      no instance, and none to come: the build made none (the
-///             backend was not ready), or a revive made none. Not a late use.
+///   Dead      no instance, and none to come: the first build failed (build()
+///             frees what it made; `ok` is false and the macro snapshot
+///             answers `defined!`), or a revive made none. Not a late use.
 ///   Final     release() ran (HeaderSetCache::release_all, or the set's own
 ///             end): never revived; any later use is a late use, counted.
 ///
-/// Writers: build() (Minted -> Building -> Built), on the one pool thread
-/// that builds the set; every other transition holds `_revive_mu`
+/// Writers: build() (Minted -> Building -> Built, or Dead when the parse
+/// failed), on the one pool thread that builds the set; every other
+/// transition holds `_revive_mu`
 /// (_revive, release_unused, release). Readers: any thread, one acquire
 /// load, no lock; a reader that needs a transition (Built or Unused on the
 /// way to Live) takes `_revive_mu` and asks again.
@@ -272,11 +275,12 @@ pub class HeaderSet {
     pub var includes: [IncludeEdge]
     pub var pch:      cxx::std::shared_ptr<clang::PCHBuffer>
     /// The first build's verdict: clang parsed every header with no error.
-    /// Written by build() before its Building -> Built store; read after
-    /// that (the build group joined, or an acquire of the state). A revive's
-    /// re-parse never rewrites it. HeaderIndex::index clears it on the
-    /// driver thread, before any Sema or codegen reads it, when a header
-    /// changed on disk under the parse: the set failed like a bad header.
+    /// Written by build() before the store that ends Building (Built, or
+    /// Dead when it is false); read after that (the build group joined, or
+    /// an acquire of the state). A revive's re-parse never rewrites it.
+    /// HeaderIndex::index clears it on the driver thread, before any Sema or
+    /// codegen reads it, when a header changed on disk under the parse: the
+    /// set failed like a bad header, but keeps its instance (see Live).
     pub var ok: bool = false
 
     // Filled by index() on the driver thread.
@@ -320,6 +324,15 @@ pub class HeaderSet {
     /// the extern "C" brace lines. The adapter's only way back from the
     /// buffer to Kairo source: without it every bad include is <injected>:1:10.
     priv var _main_locs: [SourceRange]
+    /// Parallel to `_main_locs`: the index in `headers` of the include that
+    /// line belongs to (its `extern "C"` braces and its guard's `#if` /
+    /// `#endif` too; a closing pragma line counts for the last include),
+    /// u32::MAX for a pragma line before the first include.
+    priv var _main_header: [u32]
+    /// The first build's errors as clang placed them (ClangDiagAdapter's
+    /// `err_files` / `err_lines`); blamed() reads them after a failed build.
+    priv var _err_files: [string]
+    priv var _err_lines: [usize]
     /// The Kairo files the headers include, in include order; reported and
     /// emptied by drain_diags. Written by the first build only (pool thread,
     /// before the build group joins), so it needs no lock.
@@ -394,10 +407,11 @@ pub class HeaderSet {
         return self.headers.size()
     }
 
-    /// release_unused has run at some point, so `_macros` / `_macros_kept`
-    /// are written: they are written before its Unused store, and every
-    /// state reachable after it is one of these. Reading `_macros_kept` only
-    /// behind this test orders the plain bool after that release store.
+    /// The instance's life has ended at some point (release_unused, or a
+    /// failed build), so `_macros` / `_macros_kept` are written: they are
+    /// written before the Unused or Dead store, and every state reachable
+    /// after it is one of these. Reading `_macros_kept` only behind this
+    /// test orders the plain bool after that release store.
     priv static fn _past_release(s: HeaderSetState) -> bool {
         return s == HeaderSetState::Unused
             || s == HeaderSetState::Reviving
@@ -527,10 +541,17 @@ pub class HeaderSet {
         return self._ci != &null || self.state() == HeaderSetState::Unused
     }
 
+    /// `_ci` is a finished instance no pool thread is writing: a build that
+    /// is still running (or a revive) assigns and frees it under the reader.
+    priv fn _measurable(self) -> bool {
+        var s = self.state()
+        return (s == HeaderSetState::Built || s == HeaderSetState::Live) && self._ci != &null
+    }
+
     /// --print-stats: the live instance's ASTContext bytes (AST + side tables),
-    /// 0 when released. Never revives.
+    /// 0 when released or still building. Never revives.
     pub fn ast_bytes(self) -> usize {
-        if self._ci == &null || !self._ci->hasASTContext() {
+        if !self._measurable() || !self._ci->hasASTContext() {
             return 0
         }
 
@@ -539,9 +560,10 @@ pub class HeaderSet {
     }
 
     /// --print-stats: the live instance's file buffers (heap-read and mmapped),
-    /// SourceManager tables and Preprocessor, in bytes; zeros when released.
+    /// SourceManager tables and Preprocessor, in bytes; zeros when released
+    /// or still building.
     pub fn other_bytes(self, malloc_buf: *usize, mmap_buf: *usize, sm_tab: *usize, pp: *usize) {
-        if self._ci == &null {
+        if !self._measurable() {
             return
         }
 
@@ -568,32 +590,38 @@ pub class HeaderSet {
         // Driver thread, while other groups' Sema runs: the same lock as
         // _revive, so a release and a revive of one set never interleave.
         var rlock = kairo::std::LockGuard(self._revive_mu)
-        if self.contributed.load(kairo::std::MemoryOrder::relaxed)
-            || !self.ok
-            || self._ci == &null {
+        if self.contributed.load(kairo::std::MemoryOrder::relaxed) || self._ci == &null {
             return
         }
 
-        // `defined!` (EvalIfFolding) asks a TU's own set for its macros, and
-        // most sets are some TU's own: keep the names defined at the end of
-        // the parse, so that question never re-parses the set.
-        if self._ci->hasPreprocessor() {
-            var *pp = &self._ci->getPreprocessor()
-            for *entry in pp->macros(true) {
-                var unsafe *ii = entry->first
-                if ii != &null && pp->isMacroDefined(ii) {
-                    self._macros.try_emplace(ii->getName(), true)
-                }
-            }
-
-            self._macros_kept = true
-        }
+        self._keep_macros()
 
         // Unused BEFORE the teardown, and after the snapshot it publishes: a
         // reader that sees it takes `_revive_mu`, which this holds until the
         // instance is gone; one that sees it reads `_macros` whole.
         self._transition(self.state(), HeaderSetState::Unused)
         self._teardown()
+    }
+
+    /// `defined!` (EvalIfFolding) asks a TU's own set for its macros, and
+    /// most sets are some TU's own: keep the names defined at the end of the
+    /// parse, so that question never re-parses the set and a set with no
+    /// instance still answers it. Before the store of the state that ends
+    /// the instance's life (Unused, Dead), which publishes the snapshot.
+    priv fn _keep_macros(self) {
+        if self._ci == &null || !self._ci->hasPreprocessor() {
+            return
+        }
+
+        var *pp = &self._ci->getPreprocessor()
+        for *entry in pp->macros(true) {
+            var unsafe *ii = entry->first
+            if ii != &null && pp->isMacroDefined(ii) {
+                self._macros.try_emplace(ii->getName(), true)
+            }
+        }
+
+        self._macros_kept = true
     }
 
     /// Re-parse a release_unused() set on demand (a fill retry in the
@@ -924,24 +952,17 @@ pub class HeaderSet {
         return n
     }
 
-    /// The transitive include closure of one header spelling, the header
-    /// itself first, mapped through kfid_of_path with zeros dropped: what
-    /// _attach_ffi_edges stamps on an ffi import. Empty when the spelling
-    /// never resolved. Every TU sharing this set imports the same headers,
-    /// so it is memoized per spelling (driver thread only, after index()).
-    pub fn closure_kfids(self, const spelled: string) -> unsafe *[u32] {
-        var it = self._closure_memo.find(kairo::sref(spelled))
-        if it != self._closure_memo.end() {
-            return unsafe &it->second
-        }
-
+    /// The transitive include closure of one header spelling as graph nodes
+    /// (`_node_path`), the header itself first; empty when the spelling never
+    /// resolved. Needs `files` and `includes` final (the build returned).
+    priv fn _closure_nodes(self, const spelled: string) -> [u32] {
         // The root is the direct include (an edge from the injected main)
         // whose spelling matches. "time.h" also suffix-matches
         // ".../sys/time.h", so among the matches the shortest path wins: it
         // is the one with the fewest directories before the spelling. The
         // walk is LIFO with children pushed in include order.
         self._build_path_index()
-        var ks:  [u32]
+        var ns:  [u32]
         var root       = u32::MAX
         var mit        = self._node_of.find(kairo::sref(""))
         if mit != self._node_of.end() {
@@ -976,14 +997,33 @@ pub class HeaderSet {
                 }
 
                 seen[p] = 1
-                var k = self.kfid_of_path(self._node_path[p])
-                if k != 0 {
-                    ks.push(k)
-                }
-
+                ns.push(p as u32)
                 for var j: usize = 0; j < self._node_out[p].size(); ++j {
                     work.push(self._node_out[p][j])
                 }
+            }
+        }
+
+        return ns
+    }
+
+    /// The transitive include closure of one header spelling, the header
+    /// itself first, mapped through kfid_of_path with zeros dropped: what
+    /// _attach_ffi_edges stamps on an ffi import. Empty when the spelling
+    /// never resolved. Every TU sharing this set imports the same headers,
+    /// so it is memoized per spelling (driver thread only, after index()).
+    pub fn closure_kfids(self, const spelled: string) -> unsafe *[u32] {
+        var it = self._closure_memo.find(kairo::sref(spelled))
+        if it != self._closure_memo.end() {
+            return unsafe &it->second
+        }
+
+        var ks: [u32]
+        var ns        = self._closure_nodes(spelled)
+        for var i: usize = 0; i < ns.size(); ++i {
+            var k = self.kfid_of_path(self._node_path[ns[i] as usize])
+            if k != 0 {
+                ks.push(k)
             }
         }
 
@@ -991,6 +1031,65 @@ pub class HeaderSet {
         var slot:    unsafe *[u32] = unsafe &self._closure_memo[memo_key]
         *slot = ks
         return slot
+    }
+
+    /// After a failed build, one flag per `headers` entry: the parse put an
+    /// error on that header's own include line (it was not found) or in a
+    /// file it includes, itself too. The lists holding such a header are
+    /// the ones HeaderSetCache parses on their own; the flags choose who
+    /// shares a parse and never a verdict, so a header blamed for an error
+    /// another one caused costs a parse and nothing else. All zero when
+    /// clang gave no error a place. Build thread, once the build returned.
+    pub fn blamed(self) -> [u8] {
+        var out: [u8]
+        out.resize(self.headers.size(), 0)
+        for var i: usize = 0; i < self._err_lines.size(); ++i {
+            var line = self._err_lines[i]
+            if line == 0 || line > self._main_header.size() {
+                continue
+            }
+
+            var h = self._main_header[line - 1]
+            if h != u32::MAX {
+                out[h as usize] = 1
+            }
+        }
+
+        if self._err_files.is_empty() {
+            return out
+        }
+
+        self._build_path_index()
+        var bad: [u8]
+        bad.resize(self._node_path.size(), 0)
+        var any = false
+        for var i: usize = 0; i < self._err_files.size(); ++i {
+            var it = self._node_of.find(kairo::sref(self._err_files[i]))
+            if it != self._node_of.end() {
+                bad[it->second as usize] = 1
+                any                      = true
+            }
+        }
+
+        if !any {
+            return out
+        }
+
+        for var h: usize = 0; h < self.headers.size(); ++h {
+            if out[h] != 0 {
+                continue
+            }
+
+            var ns = self._closure_nodes(self.headers[h])
+            for var i: usize = 0; i < ns.size(); ++i {
+                if bad[ns[i] as usize] != 0 {
+                    out[h] = 1
+                    break
+                }
+            }
+        }
+
+        return out
     }
 
     fn kfid_of_path(self, const p: string) -> u32 {
@@ -1031,10 +1130,28 @@ pub class HeaderSet {
     /// The set's first build: Minted -> Building -> Built, on the one pool
     /// thread HeaderSetCache gave it. Readers wait for the build group, so
     /// nothing reads `ok`, `files` or `includes` before the Built store.
+    ///
+    /// A failed parse ends Dead, its instance freed here: nothing is
+    /// imported from a set clang rejected (HeaderIndex::index), so the AST
+    /// is only weight, and a graph whose union fails parses list after list,
+    /// each failure otherwise holding its own until the end of the build.
+    /// The file list, include graph, diagnostics and macro names stay.
     fn build(self, be: *ClangBackend) {
         self._transition(HeaderSetState::Minted, HeaderSetState::Building)
         self.ok = self._parse(be)
-        self._transition(HeaderSetState::Building, HeaderSetState::Built)
+        if !self.ok {
+            {
+                // no reader has `_ci` yet (Building), the lock is for macros_known
+                var rlock = kairo::std::LockGuard(self._revive_mu)
+                self._keep_macros()
+                self._teardown()
+            }
+
+            self._transition(HeaderSetState::Building, HeaderSetState::Dead)
+        } else {
+            self._transition(HeaderSetState::Building, HeaderSetState::Built)
+        }
+
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
             f"HeaderSet: built key={self.headers.size()} header(s), {self.files.size()} file(s) entered, ok={self.ok}",
@@ -1067,6 +1184,7 @@ pub class HeaderSet {
 
         self._main = string()
         self._main_locs.clear()
+        self._main_header.clear()
         // The headers keep C++'s FP semantics, not Kairo's (ClangBackend::
         // header_fp_pragmas). One _main_locs entry per line, as for every
         // other line here: the adapter maps clang's line numbers through it.
@@ -1077,12 +1195,14 @@ pub class HeaderSet {
             self._main.push_str(*l)
             self._main.push_str("\n")
             self._main_locs.push(SourceRange::invalid())
+            self._main_header.push(u32::MAX)
         }
 
         // A header that ends mid-declaration runs on into the closing
         // lines, and clang's error then lands there: the last include is
         // what ran out.
         var last_at = SourceRange::invalid()
+        var last_i  = u32::MAX
         var order   = self.include_order()
         for var i: usize in order {
             var c  = i < self.c_linkage.size() && self.c_linkage[i] != 0
@@ -1092,31 +1212,37 @@ pub class HeaderSet {
             }
 
             last_at = at
+            last_i  = i as u32
             var guarded = self.is_guarded(i)
             if guarded {
                 self._main.push_str("#if ")
                 self._main.push_str(self.guards[i])
                 self._main.push_str("\n")
                 self._main_locs.push(at)
+                self._main_header.push(i as u32)
             }
 
             if c {
                 self._main.push_str("extern \"C\" {\n")
                 self._main_locs.push(SourceRange::invalid())
+                self._main_header.push(i as u32)
             }
 
             self._main.push_str("#include \"")
             self._main.push_str(self.headers[i])
             self._main.push_str("\"\n")
             self._main_locs.push(at)
+            self._main_header.push(i as u32)
             if c {
                 self._main.push_str("}\n")
                 self._main_locs.push(SourceRange::invalid())
+                self._main_header.push(i as u32)
             }
 
             if guarded {
                 self._main.push_str("#endif\n")
                 self._main_locs.push(SourceRange::invalid())
+                self._main_header.push(i as u32)
             }
         }
 
@@ -1124,6 +1250,7 @@ pub class HeaderSet {
             self._main.push_str(*l)
             self._main.push_str("\n")
             self._main_locs.push(last_at)
+            self._main_header.push(last_i)
         }
 
         var buf = llvm::MemoryBuffer::getMemBuffer(
@@ -1188,6 +1315,13 @@ pub class HeaderSet {
         var unsafe *bda = self.begin_diag(&self.diag_buf)
         finally {
             self.end_diag(bda)
+        }
+
+        // The first build's errors only: a revive parses the same text, and
+        // its verdict is that build's.
+        if self.state() == HeaderSetState::Building {
+            bda->err_files = unsafe &self._err_files
+            bda->err_lines = unsafe &self._err_lines
         }
 
         if !setup_target(self._ci) {

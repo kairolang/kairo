@@ -41,6 +41,10 @@ import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Threading::ThreadPool::ThreadPool
 import std::io
 
+/// The most unions one start_shared parses: the first, and one more each
+/// time a failed one blames some of its lists and not all of them.
+const UNION_ROUNDS: usize = 4
+
 /// key -> HeaderSet, one per build. Owned by CompilerInstance.
 pub class HeaderSetCache {
     /// canonical key -> set. StringMap: probed with the key's own bytes.
@@ -188,9 +192,9 @@ pub class HeaderSetCache {
     /// linkage; include guards make a repeat a no-op anyway), and each
     /// line's source location from the first list that names it, so a
     /// header error lands on that import. Per-list parses instead
-    /// when there is one list, when one header is
-    /// imported both as C and as C++, or when the union fails to
-    /// parse (its diagnostics are dropped; the per-list parses report).
+    /// when there is one list, or when one header is
+    /// imported both as C and as C++. A union that fails to parse is
+    /// _build_union's to split.
     pub fn start_shared(self) {
         var views: [unsafe *HeaderSet]
         {
@@ -236,12 +240,45 @@ pub class HeaderSetCache {
             },
         )
 
+        var unsafe *u = self._mint_union(views)
+        if u == &null {
+            for var v: unsafe *HeaderSet in views {
+                self._enqueue_build(v)
+            }
+
+            return
+        }
+
+        type ViewVec = [unsafe *HeaderSet]
+        var unsafe *job = unsafe (@create ViewVec(views.copy()) as unsafe *[unsafe *HeaderSet])
+
+        var        *me  = &self
+        var unsafe *rec = TimeReport::region("HeaderSets".c_str())
+        self._pool->enqueue(
+            kairo::SmallFunction<64>(
+                fn () |u, job, me, rec| {
+                    var _kt = TimeReport::Worker(rec)
+                    me->_build_union(u, *job)
+                    if job != &null {
+                        @destroy unsafe (job as *[unsafe *HeaderSet])
+                    }
+                },
+            ),
+            HEADER_BUILD_GROUP,
+        ) // start_shared: the union parse.
+    }
+
+    /// The set that parses `views`' lists as one, registered and not yet
+    /// built: each header once, in the views' order. Null when one header
+    /// is imported both as C and as C++, which one parse cannot give two
+    /// linkages. Any thread.
+    priv fn _mint_union(self, const views: [unsafe *HeaderSet]) -> unsafe *HeaderSet {
         var u_headers: [string]
         var u_c:       [u8]
         var u_locs:    [SourceRange]
         var seen                     = llvm::StringMap<bool>() // resolved -> c linkage
-        var conflict                 = false
-        for var v: unsafe *HeaderSet in views {
+        for var k: usize = 0; k < views.size(); ++k {
+            var unsafe *v = views[k]
             for var i: usize = 0; i < v->headers.size(); ++i {
                 var r = HeaderSetCache::resolve_spelling(
                     v,
@@ -252,7 +289,7 @@ pub class HeaderSetCache {
                 var it = seen.find(kairo::sref(r))
                 if it != seen.end() {
                     if it->second != c {
-                        conflict = true
+                        return &null
                     }
 
                     continue
@@ -270,14 +307,7 @@ pub class HeaderSetCache {
             }
         }
 
-        if conflict {
-            for var v: unsafe *HeaderSet in views {
-                self._enqueue_build(v)
-            }
-
-            return
-        }
-
+        // No guards: a list with one never joins a union (start_shared).
         var unsafe *u                  = unsafe (@create HeaderSet() as unsafe *HeaderSet)
         var        no_guards: [string]
         u->key = "<shared>\n" + HeaderSetCache::key_of(
@@ -290,42 +320,92 @@ pub class HeaderSetCache {
         u->c_linkage   = u_c
         u->header_locs = u_locs
         u->import_dir  = ""        // every quoted header is resolved above.
-        {
-            var lock = kairo::std::LockGuard(self._mu)
-            u->id = (self._sets.size())
-            self._sets.try_emplace(kairo::sref(u->key), u)
+        var lock = kairo::std::LockGuard(self._mu)
+        u->id = (self._sets.size())
+        // An earlier union can hold exactly these headers. The map owns each
+        // set by its key and frees only what it holds, so this one's key is
+        // made its own: ids are never reused, and a key only grows here.
+        while self._sets.find(kairo::sref(u->key)) != self._sets.end() {
+            u->key += f"<{u->id}>\n"
         }
 
-        type ViewVec = [unsafe *HeaderSet]
-        var unsafe *job = unsafe (@create ViewVec(views.copy()) as unsafe *[unsafe *HeaderSet])
+        self._sets.try_emplace(kairo::sref(u->key), u)
+        return u
+    }
 
-        var        *be  = self._be
-        var        *me  = &self
-        var unsafe *rec = TimeReport::region("HeaderSets".c_str())
-        self._pool->enqueue(
-            kairo::SmallFunction<64>(
-                fn () |u, job, be, me, rec| {
-                    var _kt = TimeReport::Worker(rec)
-                    u->build(be)
-                    if u->ok {
-                        for var v: unsafe *HeaderSet in *job {
-                            v->shared = u
-                        }
-                    } else {
-                        // The views report what is wrong, each as its own parse did.
-                        u->discard_diags()
-                        for var v: unsafe *HeaderSet in *job {
-                            me->_enqueue_build(v)
-                        }
-                    }
+    /// Builds the union `u` of `views` and makes them its views. Pool thread.
+    ///
+    /// When the union fails, its diagnostics are dropped and the lists that
+    /// hold a header the parse blames (HeaderSet::blamed) are parsed on
+    /// their own, each reporting what is wrong as its own parse does. The
+    /// other lists are tried as one union again, up to UNION_ROUNDS unions:
+    /// a list alone costs one clang AST of everything its headers include,
+    /// so a graph of many lists with one bad header must not parse them all
+    /// alone. When the parse blames no list or every list, or the rounds
+    /// run out, every remaining list is parsed on its own.
+    priv fn _build_union(self, first: unsafe *HeaderSet, const views: [unsafe *HeaderSet]) {
+        var unsafe *u           = first
+        var        left         = views.copy()
+        var        round: usize = 1
+        while true {
+            u->build(self._be)
+            if u->ok {
+                for var v: unsafe *HeaderSet in left {
+                    v->shared = u
+                }
 
-                    if job != &null {
-                        @destroy unsafe (job as *[unsafe *HeaderSet])
-                    }
-                },
-            ),
-            HEADER_BUILD_GROUP,
-        ) // start_shared: the union parse.
+                return
+            }
+
+            var blamed = u->blamed()
+            u->discard_diags()
+            var at = llvm::StringMap<u32>() // the union's header -> its index
+            for var i: usize = 0; i < u->headers.size(); ++i {
+                at.try_emplace(kairo::sref(u->headers[i]), i as u32)
+            }
+
+            var alone: [unsafe *HeaderSet]
+            var rest:  [unsafe *HeaderSet]
+            for var v: unsafe *HeaderSet in left {
+                var hit = false
+                for var i: usize = 0; i < v->headers.size() && (!hit); ++i {
+                    var r = HeaderSetCache::resolve_spelling(
+                        v,
+                        v->headers[i].copy(),
+                    )
+
+                    var it = at.find(kairo::sref(r))
+                    hit = (it != at.end()) && (blamed[it->second as usize] != 0)
+                }
+
+                if hit {
+                    alone.push(v)
+                } else {
+                    rest.push(v)
+                }
+            }
+
+            var next: unsafe *HeaderSet = &null
+            if alone.size() > 0 && rest.size() > 1 && round < UNION_ROUNDS {
+                next = self._mint_union(rest)
+            }
+
+            for var v: unsafe *HeaderSet in alone {
+                self._enqueue_build(v)
+            }
+
+            if next == &null {
+                for var v: unsafe *HeaderSet in rest {
+                    self._enqueue_build(v)
+                }
+
+                return
+            }
+
+            u    = next
+            left = rest
+            round += 1
+        }
     }
 
     fn find(self, const key: string) -> unsafe *HeaderSet {

@@ -135,6 +135,13 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var  main_locs: unsafe *const [SourceRange]      = &null
     priv var _lo:       unsafe *const clang::LangOptions = &null ///< owned by the CI, valid for the action.
 
+    /// A header set's first parse: where each error is, as clang names the
+    /// place, for the set to tell which of its headers a failed parse blames
+    /// (HeaderSet::blamed). The file's FileEntry name, or for an error in
+    /// the set's main buffer (a header not found) the line. Null otherwise.
+    pub var err_files: unsafe *[string] = &null
+    pub var err_lines: unsafe *[usize]  = &null
+
     /// Note-attachment state: clang emits notes as separate HandleDiagnostic
     /// calls (lvl == Note) immediately after their primary, which stays
     /// open in _g until the next primary or flush.
@@ -186,6 +193,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         // MANDATORY first: base impl maintains NumErrors/NumWarnings, which
         // CompilerInstance::ExecuteAction reads for pass/fail.
         clang::DiagnosticConsumer::HandleDiagnostic(self, lvl, info)
+        if self.err_files != &null
+            && (lvl == clang::DiagnosticsEngine::Error || lvl == clang::DiagnosticsEngine::Fatal) {
+            self._note_error_site(info)
+        }
 
         var msg     = self._format(info)
         var kloc    = self._to_kairo_loc(info)              // invalid == "none"
@@ -297,6 +308,40 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     }
 
     /// # internals
+
+    /// Records where `info` is for `err_files` / `err_lines`: by clang's own
+    /// names, since the header has no Kairo fid before its set is indexed. An
+    /// error in a macro expansion counts for the file the macro is used in.
+    priv fn _note_error_site(self, const info: clang::Diagnostic) {
+        if !info.hasSourceManager() || info.getLocation().isInvalid() {
+            return
+        }
+
+        var *csm = &info.getSourceManager()
+        var dec  = csm->getDecomposedExpansionLoc(info.getLocation())
+        if dec.first == csm->getMainFileID() {
+            if self.err_lines != &null {
+                self.err_lines->push(
+                    csm->getLineNumber(dec.first, dec.second) as usize,
+                )
+            }
+
+            return
+        }
+
+        var fe = csm->getFileEntryRefForID(dec.first)
+        if !fe.has_value() { // a scratch buffer, <built-in>: no file to blame.
+            return
+        }
+
+        var name = fe->getName()
+        self.err_files->push(
+            string(
+                unsafe ((name.data() as unsafe *const u8) as *const u8),
+                name.size(),
+            ),
+        )
+    }
 
     /// The Kairo fid behind a clang FileID, or u32(-1) for none: through the
     /// header set's table when one is set, else the backend's locmap.
