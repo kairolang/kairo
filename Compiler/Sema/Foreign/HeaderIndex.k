@@ -328,6 +328,8 @@ pub class HeaderIndex {
             )
         }
 
+        di.report_redefinitions()
+
         // 3. freeze what this set created.
         for var i: usize = 0; i < fresh.size(); ++i {
             var *t = fresh[i]

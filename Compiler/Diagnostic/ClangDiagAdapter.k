@@ -831,7 +831,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// would never see them together. Moving the two imports into different
     /// Kairo files does not help: one program sees one definition of each
     /// C/C++ entity, so that is still an error (R073E when the definitions
-    /// differ, this same redefinition in the build when they agree).
+    /// differ, an R001E at type check when they agree).
     /// Without this the user saw only
     /// clang's error and, under it, every name of both headers unresolved.
     priv fn _explain_redefinition(self, kloc: SourceRange, const info: clang::Diagnostic) {
@@ -848,20 +848,32 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             return
         }
 
-        var a = Path(prev).filename()
-        var b = Path(self._redef_file).filename()
-        if a == b {
-            a = prev.copy()
-            b = self._redef_file.copy()
-        }
+        var note = ClangDiagAdapter::two_headers_define(
+            prev,
+            self._redef_file,
+            self._redef_name,
+        )
 
-        var name = self._redef_name.copy()
         self._redef_file = ""
         self._redef_name = ""
-        self._attach_child_note(
-            SourceRange::invalid(),
-            f"'{a}' and '{b}' both define {name}: every C++ header a Kairo file imports is parsed into one translation unit, and one program sees one definition of each C/C++ entity, so two headers cannot both define the same name, whichever Kairo files import them; import only one of them, put one of the definitions in a namespace, or give it a different name",
-        )
+        self._attach_child_note(SourceRange::invalid(), note)
+    }
+
+    /// Why two C/C++ headers, `prev` and `file`, may not both define `name`
+    /// (quotes included), and the ways out. One text for clang's
+    /// redefinition in one header set and DeclImport's R001E across sets.
+    /// The files are named by file name, by path only when those are equal.
+    pub static fn two_headers_define(const prev: string,
+                                     const file: string,
+                                     const name: string) -> string {
+        var a = Path::filename_of(prev)
+        var b = Path::filename_of(file)
+        if a == b {
+            a = prev.copy()
+            b = file.copy()
+        }
+
+        return f"'{a}' and '{b}' both define {name}: every C++ header a Kairo file imports is parsed into one translation unit, and one program sees one definition of each C/C++ entity, so two headers cannot both define the same name, whichever Kairo files import them; import only one of them, put one of the definitions in a namespace, or give it a different name"
     }
 
     priv fn _attach_child_note(self, kloc: SourceRange, msg: string) {

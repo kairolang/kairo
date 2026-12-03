@@ -3664,6 +3664,7 @@ sema/ffi/pointer_compare_no_operator.k	ptr.kinds	ops.builtin,cxx.calls
 sema/ffi/pointer_compare_no_operator_reject.k	ops.builtin	ptr.kinds,expr.overloads
 sema/ffi/receiver_cv_rank.k	expr.overloads	cxx.calls
 sema/ffi/receiver_cv_rank_tie.k	expr.overloads	cxx.calls
+sema/ffi/redefined_identical_two_files.k	cxx.headers	diag.rendering,resolve.names
 sema/ffi/redefined_struct_explained.k	cxx.headers	diag.rendering
 sema/ffi/redefined_struct_note_remedy.k	cxx.headers	diag.rendering,resolve.names
 sema/ffi/redefined_struct_two_imports.k	cxx.headers	resolve.names,diag.rendering

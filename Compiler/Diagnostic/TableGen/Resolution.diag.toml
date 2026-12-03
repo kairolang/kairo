@@ -1835,8 +1835,9 @@ group = "import"
 
     ## how to fix
 
-    import only one of the headers, or make the two definitions agree, or give one of them a
-    different name.
+    import only one of the headers, put one of the definitions in a namespace, or give one of them a
+    different name. making the two definitions agree does not help: every header a program imports is
+    compiled into one translation unit, where two definitions are a redefinition even when they agree.
     """
 
     [R073.N]

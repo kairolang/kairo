@@ -97,6 +97,7 @@ import AST::DeclFacts::{
     decl_clang,
     decl_generic_params_slot,
     decl_layout,
+    decl_origin_set,
     decl_set_ffi_tag_keyword,
     decl_set_imported,
     decl_set_instantiated_from,
@@ -114,6 +115,7 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations
+import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
@@ -210,6 +212,11 @@ pub class DeclImport {
     pub var diag: *DiagEngine? = null
     /// Entities already reported by _conflicting_definition.
     priv var _conflicts: [*DeclContext]
+    /// Entities this set defines in a header other than the one an earlier
+    /// set defined them in: (the entity, this definition's name, the earlier
+    /// one's). report_redefinitions reports them after the define pass, so
+    /// one whose members differ is R073E only.
+    priv var _redefined: [(*Decl, SourceRange, SourceRange)]
 
     /// Debug: every decl this fill minted, so table_of can tell a scope the
     /// fill made from a published one. Empty in a header walk and in a
@@ -293,6 +300,20 @@ pub class DeclImport {
             self.csm,
             self.ksm,
             unsafe &self.cctx->getLangOpts(),
+            d->getLocation(),
+            kairo::std::from_std_string<string>(d->getNameAsString()),
+        )
+    }
+
+    /// name_range_of for a decl of header set `hs`, which need not be this
+    /// importer's: `d` is located through `hs`'s own source manager.
+    priv fn _name_range_in(self,
+                           hs: unsafe *HeaderSet,
+                           d:  unsafe *const clang::NamedDecl) -> SourceRange {
+        return hs->name_range_at(
+            hs->csm(),
+            self.ksm,
+            unsafe &hs->ast()->getLangOpts(),
             d->getLocation(),
             kairo::std::from_std_string<string>(d->getNameAsString()),
         )
@@ -550,6 +571,180 @@ pub class DeclImport {
         b.emit()
     }
 
+    /// The definition among `d`'s redeclarations in its own AST, or null.
+    /// A template's is its pattern's. Only kinds a second definition in one
+    /// C++ translation unit makes a redefinition: tags, functions, variables.
+    priv fn _definition_of(self, d: unsafe *clang::Decl) -> unsafe *clang::Decl {
+        var unsafe *p  = d
+        var unsafe *td = llvm::dyn_cast<clang::TemplateDecl>(d)
+        if td != &null {
+            p = unsafe (td->getTemplatedDecl() as unsafe *clang::Decl) // null for a concept.
+            if p == &null {
+                return &null
+            }
+        }
+
+        var unsafe *tag = llvm::dyn_cast<clang::TagDecl>(p)
+        if tag != &null {
+            return unsafe (tag->getDefinition() as unsafe *clang::Decl)
+        }
+
+        var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(p)
+        if fd != &null {
+            return unsafe (fd->getDefinition() as unsafe *clang::Decl)
+        }
+
+        // every set is a C++ parse, an `ffi "c"` header inside `extern "C"
+        // { }`, so `int counter;` is a definition here, never C's tentative one
+        var unsafe *vd = llvm::dyn_cast<clang::VarDecl>(p)
+        if vd != &null {
+            return unsafe (vd->getDefinition() as unsafe *clang::Decl)
+        }
+
+        return &null
+    }
+
+    /// `d`, being declared by this set, defines `existing`, which an earlier
+    /// set registered with a definition in another header. Every header the
+    /// program imports is parsed into one C++ translation unit at codegen,
+    /// whichever Kairo files import them, so two definitions are a
+    /// redefinition there even when they are identical. Only a definition at
+    /// namespace scope: a member's is part of its class's. Index mode only.
+    priv fn _note_redefinition(self, d: unsafe *clang::Decl, existing: *Decl) {
+        if self.diag == &null || self.in_fill() {
+            return
+        }
+
+        // Within one set, clang has already judged the redeclarations.
+        var unsafe *oset = unsafe (decl_origin_set(existing) as unsafe *HeaderSet)
+        if oset == &null || oset == self._set {
+            return
+        }
+
+        if !d->getDeclContext()->getRedeclContext()->isFileContext() {
+            return
+        }
+
+        var unsafe *here         = self._definition_of(d)
+        var unsafe *td           = llvm::dyn_cast<clang::TemplateDecl>(d)
+        var unsafe *self_pattern = d
+        if td != &null {
+            self_pattern = unsafe (td->getTemplatedDecl() as unsafe *clang::Decl)
+        }
+
+        if here == &null || here != self_pattern {
+            return
+        }
+
+        var unsafe *od = unsafe (decl_clang(existing) as unsafe *clang::Decl)
+        if od == &null {
+            return
+        }
+
+        var unsafe *there = self._definition_of(od)
+        if there == &null {
+            return
+        }
+
+        // System headers define one entity in several files under a shared
+        // guard macro (`struct timeval` in two Windows headers), and only one
+        // of them survives in a translation unit that includes both.
+        if self.csm->isInSystemHeader(here->getLocation())
+            || oset->csm()->isInSystemHeader(there->getLocation()) {
+            return
+        }
+
+        var hr = self.name_range_of(llvm::cast<clang::NamedDecl>(here))
+        var tr = self._name_range_in(oset, llvm::cast<clang::NamedDecl>(there))
+        // One header reached by both sets is one definition (its include
+        // guard keeps it once in the codegen translation unit).
+        if !hr.is_valid() || !tr.is_valid() || self.ksm->get_fid(hr) == self.ksm->get_fid(tr) {
+            return
+        }
+
+        for var i: usize = 0; i < self._redefined.size(); ++i {
+            if self._redefined[i].0 == existing {
+                return
+            }
+        }
+
+        self._redefined.push((existing, hr, tr))
+    }
+
+    /// _note_redefinition for an entity with internal linkage (`static
+    /// inline`, a namespace-scope `const`, an anonymous namespace's): its USR
+    /// names its header, so another header's identical definition is a
+    /// different USR and declare() finds no `existing`. The partner is the
+    /// first such entity of the same name and signature in any set
+    /// (ForeignRegistry::local); `kd` is `d`'s own entity.
+    priv fn _note_local_redefinition(self,
+                                     d:   unsafe *clang::Decl,
+                                     usr: llvm::StringRef,
+                                     kd:  *Decl) {
+        if self.diag == &null || self.in_fill() {
+            return
+        }
+
+        if !d->getDeclContext()->getRedeclContext()->isFileContext() {
+            return
+        }
+
+        var key = ForeignRegistry::local_key(usr)
+        if key.is_empty() {
+            return
+        }
+
+        var *first = self.reg->local(key, kd)
+        if first != kd {
+            self._note_redefinition(d, first)
+        }
+    }
+
+    /// Report each entity _note_redefinition queued that R073E has not
+    /// already reported (a definition whose members differ). Once, after the
+    /// set's define pass.
+    fn report_redefinitions(self) {
+        if self.diag == &null {
+            return
+        }
+
+        for var i: usize = 0; i < self._redefined.size(); ++i {
+            var *e      = self._redefined[i].0
+            var covered = false
+            for var c: usize = 0; c < self._conflicts.size(); ++c {
+                if self._conflicts[c]->owner_decl() == e {
+                    covered = true
+                }
+            }
+
+            if covered {
+                continue
+            }
+
+            var on = self._clang_name_of(e)
+            var hr = self._redefined[i].1
+            var tr = self._redefined[i].2
+            var why = ClangDiagAdapter::two_headers_define(
+                self.ksm->get_filename(tr),
+                self.ksm->get_filename(hr),
+                f"'{on}'",
+            )
+
+            var b = unwrap!(self.diag)->report(
+                DiagID::R001E,
+                hr.start,
+                f"'{on}' is defined by two imported headers",
+            )
+
+            b.first(hr, f"second definition of '{on}'")
+            b.note(tr.start, f"the other definition of '{on}'")
+            b.note(why)
+            b.emit()
+        }
+
+        self._redefined.clear()
+    }
+
     /// The clang name behind imported `d`, or `?`.
     priv fn _clang_name_of(self, d: *Decl?) -> string {
         if d == &null || decl_clang(d) == &null {
@@ -757,6 +952,11 @@ pub class DeclImport {
         if existing != &null {
             // Second declaration of a known entity: only the NAME binding
             // in THIS header's table is new.
+            if !own {
+                self._note_redefinition(d, existing)
+                self._note_local_redefinition(d, (usr).str(), existing)
+            }
+
             self._bind_named(t, nd, existing)
             return existing
         }
@@ -779,6 +979,7 @@ pub class DeclImport {
 
         self._stamp(kd, d, nd, (usr).str(), t)
         self._bind_named(t, nd, kd)
+        self._note_local_redefinition(d, (usr).str(), kd)
         self.n_declared += 1
         return kd
     }
@@ -2313,6 +2514,13 @@ pub class DeclImport {
         // (`enum class byte : unsigned char;`) and defines them later, and a
         // second mark_definition is the "two definitions in one chain" ICE.
         if def == &null || def != ed {
+            return
+        }
+
+        // An enum another header set already defined: that set's definition
+        // is the one Kairo keeps (a second one is _note_redefinition's
+        // R001E), and marking it again is the same ICE.
+        if ke->has_definition() {
             return
         }
 

@@ -37,6 +37,7 @@ import AST::LangItems::{
 }
 import AST::Node::Base::Decl
 import AST::Node::Declarations::ModuleDecl
+import Support::Ascii::string_from_ref
 
 pub class ForeignRegistry {
     /// StringMap, not a map over std::string: it owns the key bytes in the
@@ -56,6 +57,8 @@ pub class ForeignRegistry {
     pub var  well_known: *WellKnownDecls?                       = null
     priv var _orphans:   llvm::StringSet<llvm::MallocAllocator> ///< see forget() and adopt().
     pub var  adopted:    [*Decl]
+    /// local_key -> the first entity registered under it; see local().
+    priv var _by_local: llvm::StringMap<*Decl>
 
     pub fn ForeignRegistry(self) {
         self._by_usr = llvm::StringMap<*Decl>(4096)
@@ -89,6 +92,37 @@ pub class ForeignRegistry {
         var lock = kairo::std::LockGuard(self._mu)
         // One probe: try_emplace leaves an existing entry alone.
         var r = self._by_usr.try_emplace(usr, unwrap!(d))
+        return r.first->second
+    }
+
+    /// `usr` without the header file name clang puts first in the USR of an
+    /// entity with internal linkage outside a system header (`static`
+    /// functions, namespace-scope `const` variables, anything in an
+    /// anonymous namespace): `c:i1.h@F@helper#I#` -> `c:@F@helper#I#`.
+    /// Empty for a USR with no file name (`c:@...`).
+    pub static fn local_key(usr: llvm::StringRef) -> string {
+        if !usr.starts_with(kairo::sref(r"c:")) || usr.starts_with(kairo::sref(r"c:@")) {
+            return ""
+        }
+
+        var rest = usr.drop_front(2)
+        var at   = rest.find(kairo::sref(r"@"))
+        if at >= rest.size() {
+            return ""
+        }
+
+        return "c:" + string_from_ref(rest.drop_front(at))
+    }
+
+    /// The entity first registered under the local_key `key`, or `d`, which
+    /// is registered when there is none. Such entities are one entity per
+    /// header to clang and to the registry (their USRs differ), but every
+    /// imported header shares one C++ translation unit at codegen, where
+    /// two definitions of one are a redefinition: DeclImport reports them
+    /// through this.
+    fn local(self, const key: string, d: *Decl) -> *Decl {
+        var lock = kairo::std::LockGuard(self._mu)
+        var r    = self._by_local.try_emplace(kairo::sref(key), d)
         return r.first->second
     }
 
@@ -136,6 +170,19 @@ pub class ForeignRegistry {
         }
 
         for var i: usize = 0; i < usrs->size(); ++i {
+            // local()'s entry for a dropped entity goes with it; one for
+            // another header's entity under the same key stays.
+            var key = ForeignRegistry::local_key((*usrs)[i])
+            if !key.is_empty() {
+                var bt = self._by_usr.find((*usrs)[i])
+                var lt = self._by_local.find(kairo::sref(key))
+                if bt != self._by_usr.end()
+                    && lt != self._by_local.end()
+                    && lt->second == bt->second {
+                    self._by_local.erase(kairo::sref(key))
+                }
+            }
+
             self._by_usr.erase((*usrs)[i])
         }
 
