@@ -112,8 +112,9 @@ group = "macro"
     explain = """
     # macro requires arguments
 
-    a parameterized macro was invoked without providing any arguments. macros defined with a parameter
-    list must be called with matching arguments.
+    a parameterized macro was invoked without an argument list, or with fewer arguments than it has
+    required parameters (parameters without a default). macros defined with a parameter list must be
+    called with matching arguments.
 
     ## example
 
@@ -125,11 +126,12 @@ group = "macro"
 
     - incorrect usage:
     ```kairo
-    var x = add!;   // missing argument list
+    var x = add!;      // missing argument list
+    var y = add!(1);   // `b` has no default and got no argument
     ```
 
     ## how to fix
-    add the argument list: `add!(1, 2)`.
+    add the argument list: `add!(1, 2)`, and supply every parameter that has no default.
     """
 
 [R007]
@@ -167,12 +169,23 @@ group = "macro"
     explain = """
     # macro expansion error
 
-    an error occurred while expanding a macro invocation. this covers argument count mismatches, too
-    many arguments, too few arguments, or errors in nested expansion.
+    a macro invocation could not be expanded. the cases are:
+
+    - the invocation supplies more arguments than the macro has parameters.
+    - the expansion nests deeper than `--cmax-macro-depth` allows.
+    - the invocations in one compile exhaust the budget set by `--cmax-macro-expansions`.
+    - a macro expands to an invocation of itself, directly or through other macros. token macros
+      do not support recursive expansion.
+
+    ```kairo
+    macro one!(a) { a }
+    var x = one!(1, 2);   // `one!` expects at most 1 argument
+    ```
 
     ## how to fix
-    check the macro definition for the expected parameter list and ensure the invocation supplies
-    the correct number of arguments. see the accompanying note for the exact problem.
+    for an argument count, match the invocation to the macro's parameter list. for a depth or budget
+    error, simplify the expansion, or raise the limit with the flag named in the message. for a
+    cycle, break the chain so no macro expands to itself.
     """
 
 [R009]
@@ -184,10 +197,13 @@ group = "macro"
     # builtin macro error
 
     a compiler-provided builtin macro (such as `error!`, `warn!`, `first!`, `last!`, `unstringify!`)
-    was called with incorrect arguments or in an unsupported context.
+    was called with incorrect arguments or in an unsupported context. it also covers a well-formed
+    argument that the macro cannot handle: a string built by another macro or taken from another file
+    where the builtin needs the literal's own text, or a string whose re-lex produces no tokens.
 
     ## how to fix
-    consult the builtin macro documentation for the expected argument types and counts.
+    consult the builtin macro documentation for the expected argument types and counts. pass a
+    string literal written at the call, and check that it holds the tokens the macro is to produce.
     """
 
 [R010]
@@ -323,6 +339,11 @@ group = "import"
 
     verify the name is spelled correctly and is actually declared (at any visibility) in the source
     module. if it is a submodule, use `import module Foo::Bar` instead.
+
+    the same error is reported for an import path that goes through a name that is not a scope: when
+    a segment before the last is a type alias or another declaration with no members of its own, the
+    next name on the path cannot be looked up in it. import the alias's target type directly, or
+    stop the path at the alias.
     """
 
 [R016]
@@ -551,15 +572,22 @@ group = "name-lookup"
     a primitive type - `i32`, `f64`, `bool`, and the rest - is a leaf. it declares no members, so
     `::` cannot follow it, and it is not generic, so it takes no generic argument list.
 
+    the exception is a limit constant: `i32::MAX`, `i32::MIN` and `i32::BITS`, and the float limits
+    such as `f64::EPSILON`, are looked up after `::`. naming a limit the primitive does not have is
+    this error: a float limit on an integer type, any numeric limit on `bool` or `byte`, or an
+    infinity on `f8e4m3`, which has none.
+
     ## example
 
     ```kairo
     var x: i32::<8> = 0;    // `i32` is not generic
+    var y = i32::EPSILON    // `i32` has no float limit
     ```
 
     ## how to fix
 
-    drop the qualification or the generic argument list, and name the primitive on its own.
+    drop the qualification or the generic argument list, and name the primitive on its own. for a
+    limit, use one the type has: `i32::MAX`, `f64::EPSILON`.
     """
 
 [R025]
@@ -586,6 +614,11 @@ group = "member-lookup"
     check the spelling, or import the extension that declares the member. a private member is not
     reachable from outside its own type, and an out-of-line definition can only name members that
     the qualifying scope actually declares.
+
+    a bounded generic parameter is searched through its bounds only. an operator, a conversion or an
+    interpolation that none of the bounds declares is this error, as is a call that needs the
+    parameter to implement an interface when none of its bounds does, and a `requires` conjunct that
+    none of the caller's bounds grants. add the interface that declares it to the parameter's bounds.
 
     a fixed array `[T; N]` has the members of its slice view `[T;]`; a `const` array is viewed as
     `[const T;]`, which declares no member that mutates. a member that changes the length, such as
@@ -753,6 +786,10 @@ group = "generics"
 
     supply exactly the arguments the parameter list needs, or drop the argument list on a
     non-generic name. `Self` already carries the enclosing type's own arguments and takes none.
+
+    the qualifier of an out-of-line definition (`fn Pair<A, B>::m(...)`) is checked the same way: it
+    writes `<...>` only on a generic name, and names as many parameters as the declaration has. the
+    note points at the declaration.
     """
 
     [R032.N]
@@ -1102,7 +1139,8 @@ group = "import"
     declaration is visible only in its own file, and a `prot` one only in the files of its module
     (the tree under the nearest directory holding a `module.k`). a declaration with no visibility
     keyword is `priv`, or `prot` when its file is in a module. importing the file does not make it
-    visible.
+    visible. a named macro import (`import Foo::{mac!}`) follows the same rule: a macro declared
+    `priv` or `prot` is not visible at the import.
 
     ## how to fix
 
@@ -1263,6 +1301,11 @@ group = "member-lookup"
     give the parameter a bound. `impl <Interface>` promises a method set structurally;
     `derives <Base>` promises a base class's members and its lineage. either one makes those members
     - and only those - usable in the body.
+
+    the same holds when the parameter is passed on. forwarding an unbounded parameter to a call whose
+    parameter needs a bound, or whose `requires` clause names one, is this error: the parameter
+    promised nothing, so it cannot satisfy the callee. the fix is the same, add the bound the callee
+    needs.
 
     `: type` (`fn <T: type> render(x: T)`) is the c++ rule: every access through the parameter is
     accepted here and checked in each instantiation, as c++ checks a template. it is a transitional
@@ -1749,3 +1792,129 @@ group = "redeclaration"
 
     [R071.N]
     explain = "the in-class declaration, where the visibility goes."
+
+[R072]
+brief = "macro import written with an alias"
+group = "import"
+
+    [R072.E]
+    explain = """
+    # a macro import takes no alias
+
+    a macro is bound under its own name. `as` renames a declaration at an import; it does not apply to
+    a macro import (`Foo::mac!`), so the macro cannot be given another name there.
+
+    ```kairo
+    import Foo::mac! as m    // error
+    ```
+
+    ## how to fix
+
+    drop the alias and invoke the macro by its own name: `import Foo::mac!`, then `mac!(...)`.
+    """
+
+[R073]
+brief = "imported name defined differently by two headers"
+group = "import"
+
+    [R073.E]
+    explain = """
+    # an imported name is defined differently by two headers
+
+    two imported C or C++ headers define the same record or name, and the definitions differ. a
+    program sees one definition of each entity, so Kairo keeps one of them. the members of the other
+    definition are not imported, and using one is an error. the note points at the definition Kairo
+    kept.
+
+    ```kairo
+    // a.h:  struct P { int x; };
+    // b.h:  struct P { int x; int y; };
+    ffi "c++" import "a.h"
+    ffi "c++" import "b.h"    // `P::y` is not imported
+    ```
+
+    ## how to fix
+
+    import only one of the headers, or make the two definitions agree, or give one of them a
+    different name.
+    """
+
+    [R073.N]
+    explain = "Points at the definition Kairo uses."
+
+[R074]
+brief = "out-of-line definition names a generic qualifier without its type parameters"
+group = "generics"
+
+    [R074.E]
+    explain = """
+    # the qualifier of an out-of-line definition needs its type parameters
+
+    once one segment of the qualifier of an out-of-line definition names its type parameters, every
+    generic segment must. a generic class named without them is this error.
+
+    ```kairo
+    class <T> Outer {
+        pub class <U> Inner {
+            pub fn f(self)
+        }
+    }
+    fn <T> Outer<T>::Inner::f(self) { }    // error: `Inner` is generic
+    ```
+
+    ## how to fix
+
+    write the type parameters after the name, here `Inner<U>`, and declare them after `fn`:
+    `fn <T, U> Outer<T>::Inner<U>::f(self)`. the fix-it adds the list.
+    """
+
+[R075]
+brief = "out-of-line definition renames a type parameter of its declaration"
+group = "generics"
+
+    [R075.E]
+    explain = """
+    # an out-of-line definition spells the type parameters differently
+
+    the type parameters named in the qualifier of an out-of-line definition must be the names the
+    declaration uses, in the same order. a different name is an error; the definition cannot rename a
+    parameter.
+
+    ```kairo
+    class <A, B> Pair {
+        pub fn first(self) -> A
+    }
+    fn <X, Y> Pair<X, Y>::first(self) -> X { ... }    // error: the declaration says `A`
+    ```
+
+    ## how to fix
+
+    write the declared name. the fix-it does, and the note points at the declared parameter.
+    """
+
+    [R075.N]
+    explain = "Points at the type parameter as the declaration spells it."
+
+[R076]
+brief = "out-of-line definition does not declare the owner's type parameters after fn"
+group = "generics"
+
+    [R076.E]
+    explain = """
+    # declare the owner's type parameters after fn
+
+    an out-of-line member of a generic type that uses the owner's type parameters in its qualifier
+    declares them again after `fn`, so the body and the signature can name them.
+
+    ```kairo
+    class <T> Box {
+        pub fn get(self) -> T
+    }
+    fn Box<T>::get(self) -> T { ... }    // error: `T` is not declared after `fn`
+    ```
+
+    ## how to fix
+
+    write the parameters after `fn`: `fn <T> Box<T>::get(self) -> T`. the fix-it adds them where the
+    definition has none.
+    """

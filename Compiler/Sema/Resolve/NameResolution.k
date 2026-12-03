@@ -1864,7 +1864,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R074E,
                 seg->range.start,
                 f"'{nm}' is generic: its out-of-line qualifier names its parameters too, as '{nm}<{list}>'",
             )
@@ -1878,13 +1878,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var at = unwrap!(decl)->range
         if gps.size() == 0 {
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R032E,
                 seg->range.start,
                 f"'{nm}' is not generic and takes no '<...>' in an out-of-line definition",
             )
 
             b.first(seg->range)
-            b.note(DiagCode(DiagID::R001N), at.start, named_declared_here(nm))->child_first(
+            b.note(DiagCode(DiagID::R032N), at.start, named_declared_here(nm))->child_first(
                 at,
             )
 
@@ -1896,13 +1896,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             var want = gps.size()
             var got  = args.size()
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R032E,
                 seg->range.start,
                 f"'{nm}' has {want} type parameter(s), but this out-of-line definition names {got}",
             )
 
             b.first(seg->range)
-            b.note(DiagCode(DiagID::R001N), at.start, named_declared_here(nm))->child_first(
+            b.note(DiagCode(DiagID::R032N), at.start, named_declared_here(nm))->child_first(
                 at,
             )
 
@@ -1930,14 +1930,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
             if an != pn {
                 var b = self.sc->diag->report(
-                    DiagID::R001E,
+                    DiagID::R075E,
                     a->ty->range.start,
                     f"an out-of-line definition names the parameters of '{nm}' as '{nm}' declares them: expected '{pn}'",
                 )
 
                 b.first(a->ty->range)
                 b.note(
-                    DiagCode(DiagID::R001N),
+                    DiagCode(DiagID::R075N),
                     pr.start,
                     named_declared_here(pn),
                 )->child_first(pr)
@@ -1965,7 +1965,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         if missing != "" {
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R076E,
                 seg->range.start,
                 f"the type parameters of '{nm}' are declared again after 'fn' in an out-of-line definition: 'fn <{missing}> {nm}<{list}>::...'",
             )

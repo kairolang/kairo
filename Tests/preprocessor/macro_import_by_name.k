@@ -6,7 +6,7 @@
 // worked. The `!` spelling is the one Compiler/Spec/Lexing.md documents;
 // the bare `import lib::getter` names a declaration, and now says so when
 // lib has only the macro (R013E at a use, R015E otherwise, each with the
-// `!` as a fix-it). A `priv` macro is still R011E. The language reference
+// `!` as a fix-it). A `priv` macro is R047E. The language reference
 // defines no `as` for a macro import, so one is an error naming the plain
 // form (the preprocessor does not bind the alias), and the macro is bound
 // under its own name.
@@ -23,12 +23,12 @@
 // RUN: %t.d/braced; test $? -eq 43
 
 // RUN: cd %S/inputs/macro_import_by_name && { %kairo alias.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=ALIAS
-// ALIAS: alias.k:1:24: error [R001E]: a macro import takes no 'as': import it as 'getter!' and invoke 'getter!'
-// ALIAS: alias.k:2:24: error [R001E]: a macro import takes no 'as': import it as 'twice!' and invoke 'twice!'
+// ALIAS: alias.k:1:24: error [R072E]: a macro import takes no 'as': import it as 'getter!' and invoke 'getter!'
+// ALIAS: alias.k:2:24: error [R072E]: a macro import takes no 'as': import it as 'twice!' and invoke 'twice!'
 // ALIAS-NOT: R015E
 
 // RUN: cd %S/inputs/macro_import_by_name && { %kairo priv.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=PRIV
-// PRIV: priv.k:1:1: error [R011E]: macro 'hidden!' is not visible here
+// PRIV: priv.k:1:1: error [R047E]: macro 'hidden!' is not visible here
 // PRIV-NOT: R015E
 
 // RUN: cd %S/inputs/macro_import_by_name && { %kairo bare_used.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=USED

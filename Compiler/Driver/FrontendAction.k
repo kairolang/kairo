@@ -3653,19 +3653,19 @@ pub class FrontendAction {
         }
 
         if kinds.size() == 0 {
-            return self._fatal(DiagID::I004F, "--emit names no output to write")
+            return self._fatal(DiagID::I961F, "--emit names no output to write")
         }
 
         // -o names the one USER translation unit's output. The prelude (builtin,
         // std) and any imported module are separate TUs in `own` too, but they are
-        // not what -o is about: they go under the object dir. So the I004F count
+        // not what -o is about: they go under the object dir. So the I959F count
         // is user inputs and kinds, never `own`, which always holds the prelude.
         var single_obj = self._ci->single_object()
         if !single_obj.is_empty() {
             var n_out = self._ci->kairo_input_count() * kinds.size()
             if n_out > 1 {
                 return self._fatal(
-                    DiagID::I004F,
+                    DiagID::I959F,
                     f"-o {single_obj} names one output, but this build emits {n_out}; use --cache-dir <dir> for them",
                 )
             }

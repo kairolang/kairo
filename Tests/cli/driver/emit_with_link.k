@@ -1,7 +1,7 @@
 // `--emit` listing more than one kind with `-o` links: -o cannot name any
 // one of several outputs, so it is the executable, and the listed kinds are
 // written beside it as `<exe>.<ext>` (or under --cache-dir), each path
-// printed. It is not I004F ("names one output, but this build emits
+// printed. It is not I959F ("names one output, but this build emits
 // 2"). One kind with -o is still that one output, and -c with several kinds
 // and one -o is still the refusal.
 
@@ -35,4 +35,4 @@ fn main() -> i32 { return 3 }
 
 // -c names one object: several kinds still have no single -o.
 // RUN: { %kairo %s -c --emit obj,asm -o %t.d/one.o --cache-dir %t.d/k 2>&1 || true; } | %FileCheck %s --check-prefix=ONE
-// ONE: fatal [I004F]: -o {{.*}}one.o names one output, but this build emits 2
+// ONE: fatal [I959F]: -o {{.*}}one.o names one output, but this build emits 2

@@ -185,7 +185,7 @@ extend CompilerInstance {
 
         if !out.is_empty() && (LinkText::ends_with(out.copy(), "/") || LinkFS::is_dir(out)) {
             self._diag->report(
-                DiagID::I004F,
+                DiagID::I960F,
                 f"-o {out} is a directory; -o names the output file, and object files go to --cache-dir <dir>",
             ).emit()
             return false
@@ -266,7 +266,7 @@ extend CompilerInstance {
                 var n_out = (self._kairo_inputs + self._source_inputs) * n_kinds + self._header_inputs
                 if n_out > 1 {
                     self._diag->report(
-                        DiagID::I004F,
+                        DiagID::I959F,
                         f"-o {out} names one output, but this build emits {n_out}; use --cache-dir <dir> for them",
                     ).emit()
                     return false

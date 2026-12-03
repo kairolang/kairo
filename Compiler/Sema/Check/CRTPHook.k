@@ -72,8 +72,6 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     RecordType,
-    canon_has_const,
-    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -103,6 +101,7 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::ParamNearMiss::ParamNearMiss
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -191,6 +190,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
 pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
+    priv var _nm: ParamNearMiss
     /// Per class pattern, the call shapes of its bodies: a pattern is the
     /// base of many classes in one TU (every visitor derives the RAV), and
     /// its bodies are scanned once.
@@ -200,6 +200,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     fn CRTPHookCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
+        self._nm = ParamNearMiss(sc)
     }
 
     fn run(self) {
@@ -255,7 +256,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
                 || (!m->is_method())
                 || m->is_operator
                 || m->generic_params.size() > 0
-                || self._dependent_sig(m) {
+                || self._nm.dependent_sig(m, 1) {
                 continue
             }
 
@@ -474,12 +475,13 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
                 // A dependent base parameter is not compared: claiming it
                 // differs would warn on a hook that does match per instance.
-                if self._dependent_sig(b) || self._same(m, b) {
+                if self._nm.dependent_sig(b, 1) || self._same(m, b) {
                     return
                 }
 
                 any = true
-                if pick == &null || self._qual_only(m, b) && (!self._qual_only(m, pick)) {
+                if pick == &null
+                    || self._nm.qual_only(m, b, 1) && (!self._nm.qual_only(m, pick, 1)) {
                     pick = b
                 }
             }
@@ -492,8 +494,8 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         var owner = self._owner_name(pick)
         var mname = self._owner_name(m)
         var why   = "the parameter types differ"
-        if self._same_params(m, pick) {
-            why = if (self._self_const(
+        if self._nm.same_params(m, pick, 1) {
+            why = if (self._nm.self_const(
                       pick,
                   )) => ("the base's takes 'const self' and this one 'self'")
                   else => "the base's takes 'self' and this one 'const self'"
@@ -509,7 +511,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         for var i: usize = 1; i < m->params.size(); ++i {
             var *mp = m->params[i]
             var *bp = pick->params[i]
-            if (!self._cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical))
+            if (!self._nm.cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical))
                 || mp->mode != bp->mode {
                 w.second(
                     unwrap!(mp->type_)->range,
@@ -518,29 +520,22 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
         }
 
-        if self._self_const(m) != self._self_const(pick) {
+        if self._nm.self_const(m) != self._nm.self_const(pick) {
             w.second(
                 m->params[0]->range,
-                if (self._self_const(pick)) => ("the base's hook takes 'const self'")
+                if (self._nm.self_const(pick)) => ("the base's hook takes 'const self'")
                 else => "the base's hook takes 'self'",
             )
         }
 
-        if self._qual_only(m, pick) {
-            for var i: usize = 1; i < m->params.size(); ++i {
-                var *mp = m->params[i]
-                var *bp = pick->params[i]
-                if self._cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical) {
-                    continue
-                }
-
-                var core = self._core_spelling(unwrap!(mp->type_))
-                w.fix(
-                    unwrap!(mp->type_)->range,
-                    self._spell_like(unwrap!(bp->type_)->canonical, core),
-                    "take the base hook's parameter type",
-                )
-            }
+        if self._nm.qual_only(m, pick, 1) {
+            self._nm.fix_params(
+                &w,
+                m,
+                pick,
+                1,
+                "take the base hook's parameter type",
+            )
         }
 
         w.note(
@@ -561,7 +556,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
     /// `a` and `b` take the same parameters after `self`, in the same
     /// modes, with the same `self` constness: `a` overrides or hides `b`.
     priv fn _same(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
-        if self._self_const(a) != self._self_const(b) {
+        if self._nm.self_const(a) != self._nm.self_const(b) {
             return false
         }
 
@@ -573,209 +568,15 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
 
             if pa->mode != pb->mode
-                || (!self._cxx_same(unwrap!(pa->type_)->canonical, unwrap!(pb->type_)->canonical)) {
+                || (!self._nm.cxx_same(unwrap!(pa->type_)->canonical, unwrap!(pb->type_)->canonical)) {
                 return false
             }
         }
 
         return true
-    }
-
-    /// The parameters after `self` agree in C++ type and mode.
-    priv fn _same_params(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
-        for var i: usize = 1; i < a->params.size(); ++i {
-            var *pa = a->params[i]
-            var *pb = b->params[i]
-            if pa->mode != pb->mode
-                || (!self._cxx_same(unwrap!(pa->type_)->canonical, unwrap!(pb->type_)->canonical)) {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    /// `a` and `b` are one C++ parameter type: equal canonicals, or
-    /// pointers that differ only in safety (`*T` and `unsafe *T` are both
-    /// `T*`, so the derived one does hide the base's in C++), level by
-    /// level with the pointees' qualifiers. A parameter's own top-level
-    /// `const` is no part of a C++ signature. `*T?` is a Null in C++,
-    /// never a `T*`: it stays apart (RedeclMerge::_cxx_same, the same rule).
-    priv fn _cxx_same(self, a_in: *Type?, b_in: *Type?) -> bool {
-        var *a? = canon_unqual(a_in)
-        var *b? = canon_unqual(b_in)
-        var n   = 0u32
-        while a != &null && b != &null && n < 16 {
-            n = n + 1
-            if a == b {
-                return true
-            }
-
-            var *pa? = dyn_cast<PointerType>(a)
-            var *pb? = dyn_cast<PointerType>(b)
-            if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
-                return false
-            }
-
-            if canon_quals(pa->pointee) != canon_quals(pb->pointee) {
-                return false
-            }
-
-            a = canon_unqual(pa->pointee)
-            b = canon_unqual(pb->pointee)
-        }
-
-        return false
-    }
-
-    /// Every differing parameter of `a` and `b` reaches the same pointee
-    /// through the same number of pointers: only safety, nullability or
-    /// `const` differ, and a rewrite of the type to the base's is the fix.
-    priv fn _qual_only(self, a: *FunctionDecl, b: *FunctionDecl) -> bool {
-        var differs = false
-        for var i: usize = 1; i < a->params.size(); ++i {
-            var *ta? = unwrap!(a->params[i]->type_)->canonical
-            var *tb? = unwrap!(b->params[i]->type_)->canonical
-            if self._cxx_same(ta, tb) {
-                continue
-            }
-
-            if a->params[i]->mode != b->params[i]->mode {
-                return false
-            }
-
-            differs = true
-            var da:  u32 = 0
-            var db:  u32 = 0
-            var *ca?     = self._core(ta, &da)
-            var *cb?     = self._core(tb, &db)
-            if ca == &null || ca != cb || da != db || da == 0 {
-                return false
-            }
-        }
-
-        return differs && self._self_const(a) == self._self_const(b)
-    }
-
-    /// `t` with pointers, nullables and cv stripped; `depth` counts the
-    /// pointers.
-    priv fn _core(self, t: *Type?, depth: *u32) -> *Type? {
-        var *u? = canon_unqual(t)
-        var n   = 0u32
-        while u != &null && n < 16 {
-            n = n + 1
-            var *nt? = dyn_cast<NullableType>(u)
-            if nt != &null {
-                u = canon_unqual(nt->inner)
-                continue
-            }
-
-            var *pt? = dyn_cast<PointerType>(u)
-            if pt != &null {
-                (*depth) = (*depth) + 1
-                u        = canon_unqual(pt->pointee)
-                continue
-            }
-
-            break
-        }
-
-        return u
-    }
-
-    /// The spelling of the innermost written type of `written` (`MatchCase`
-    /// in `*MatchCase?`): the name as the derived file spells it, which the
-    /// base's spelling (`Statements::MatchCase`) may not resolve to here.
-    priv fn _core_spelling(self, written: *Type) -> string {
-        var *w = written
-        var n  = 0u32
-        while w != &null && n < 16 {
-            n = n + 1
-            var *nt? = dyn_cast<NullableType>(w)
-            if nt != &null && nt->inner != &null {
-                w = nt->inner
-                continue
-            }
-
-            var *pt? = dyn_cast<PointerType>(w)
-            if pt != &null && pt->pointee != &null {
-                w = pt->pointee
-                continue
-            }
-
-            break
-        }
-
-        var *ctx = self.sc->ctx
-        if w == &null || ctx == &null || (!w->range.is_valid()) {
-            return self._tu.str(
-                canon_unqual(self._core(written->canonical, &n)),
-            )
-        }
-
-        var text = ctx->get_spelling(w->range)
-        // A written `const T` pointee keeps its qualifier in the text; the
-        // base's constness is spelled by _spell_like.
-        if text.starts_with("const ") {
-            return ctx->get_spelling(
-                SourceRange(w->range.start.with_offset(6), w->range.end),
-            )
-        }
-
-        return text
-    }
-
-    /// The canonical `t` spelled around `core` (its innermost record).
-    priv fn _spell_like(self, t: *Type?, const core: string) -> string {
-        var *u?  = canon_unqual(t)
-        var *nt? = dyn_cast_if_present<NullableType>(u)
-        if nt != &null {
-            return self._spell_like(nt->inner, core) + "?"
-        }
-
-        var *pt? = dyn_cast_if_present<PointerType>(u)
-        if pt != &null {
-            var pre = if (pt->is_unsafe) => ("unsafe *") else => "*"
-            if canon_has_const(pt->pointee) {
-                pre = pre + "const "
-            }
-
-            var inner = self._spell_like(canon_unqual(pt->pointee), core)
-            if isa_and_present<NullableType>(canon_unqual(pt->pointee)) {
-                return pre + "(" + inner + ")"
-            }
-
-            return pre + inner
-        }
-
-        return core.copy()
     }
 
     /// # small facts
-
-    priv fn _self_const(self, f: *FunctionDecl) -> bool {
-        var *p = f->params[0]
-        return p != &null
-            && p->type_ != &null
-            && unwrap!(p->type_)->canonical != &null
-            && canon_has_const(unwrap!(p->type_)->canonical)
-    }
-
-    /// Some parameter type of `f` is unresolved or names a type parameter.
-    priv fn _dependent_sig(self, f: *FunctionDecl) -> bool {
-        for var i: usize = 1; i < f->params.size(); ++i {
-            var *p = f->params[i]
-            if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null || p->is_pack {
-                return true
-            }
-
-            if unwrap!(unwrap!(p->type_)->canonical)->is_dependent() {
-                return true
-            }
-        }
-
-        return false
-    }
 
     priv fn _name(self, d: *Decl) -> string {
         return self._tu.decl_name(d)

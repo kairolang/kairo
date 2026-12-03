@@ -143,19 +143,22 @@ group = "target"
     explain = """
     # unknown target cpu
 
-    the cpu named by `--mcpu` is not one the backend knows for the selected target. cpu names are
-    target specific: a name valid for one architecture is not valid for another.
+    the cpu named by `--mcpu`, `--march` or `--mtune` is not one the backend knows for the selected
+    target. cpu names are target specific: a name valid for one architecture is not valid for another.
+    `native` names the host's cpu, so `--mcpu=native` and `--mtune=native` are accepted only when
+    `--target` is the host.
 
     ## example
 
     ```
     kairo --target=aarch64-linux-gnu --mcpu=skylake main.k    # skylake is an x86 cpu
+    kairo --target=aarch64-linux-gnu --mcpu=native main.k     # native is the host's cpu
     ```
 
     ## how to fix
 
     check the spelling, or list the valid values with `--print-cpus --target=<triple>`.
-    omit `--mcpu` to use the target's default cpu.
+    omit `--mcpu` to use the target's default cpu, or name a cpu of the target in place of `native`.
     """
 
     [P006.N]
@@ -261,7 +264,7 @@ group = "target"
     """
 
     [P009.N]
-    explain = "Says what to do about the refusal."
+    explain = "Says what to do about the refusal or, after a failed sysroot build, about the failure: read the log, then retry the kept `.failed` stage."
 
 [P010]
 brief = "sysroot build or validation failed"

@@ -256,11 +256,11 @@ pub class FileImportIndex {
     /// `import Foo::mac! as m`: the language reference gives a macro import
     /// no `as` (macros.mdx, imports.mdx define it for declarations only), so
     /// it is an error naming the form that works, and the macro is bound
-    /// under its own name. FIXME(diag-table): R001E placeholder.
+    /// under its own name.
     priv fn _macro_alias(self, name: SymbolID, alias: Token) {
         var nm = self._sym_name(name)
         self._diag->report(
-            DiagCode(DiagID::R001E),
+            DiagCode(DiagID::R072E),
             alias.range.start,
             f"a macro import takes no 'as': import it as '{nm}!' and invoke '{nm}!'",
         ).first(alias.range)->emit()
@@ -320,7 +320,7 @@ pub class FileImportIndex {
             var *raw? = self._tbl->find_ignoring_visibility(scope, name)
             if raw != &null {
                 self._diag->report(
-                    DiagCode(DiagID::R011E),
+                    DiagCode(DiagID::R047E),
                     loc.start,
                     f"macro '{self._sym_name(name)}!' is not visible here (it is declared "
                     "private or protected in its module)",

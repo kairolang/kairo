@@ -17,7 +17,7 @@ fn main() -> i32 { return 0 }
 // RUN: cd %t.d/c2 && %kcc -c %t.d/a.cc -o x.o && test "$(ls)" = "x.o"
 // RUN: cd %t.d/c3 && { %kcc -c %t.d/a.cc %t.d/b.cc -o x.o 2>&1 || true; } | %FileCheck %s --check-prefix=MANY
 // RUN: cd %t.d/c3 && test -z "$(ls)"
-// MANY: fatal [I004F]: -o x.o names one output, but this build emits 2
+// MANY: fatal [I959F]: -o x.o names one output, but this build emits 2
 
 // RUN: cd %t.d/s && %kcc -S %t.d/a.cc && test "$(ls)" = "a.s" && grep -q '_Z1av' a.s
 // RUN: cd %t.d/s && %kcc -c %t.d/b.cc -S && test -e b.s && test ! -e b.o

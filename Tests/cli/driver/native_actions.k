@@ -72,7 +72,7 @@ fn main() -> i32 { return 0 }
 
 // -o names the build's one output; two C/C++ inputs have no single name.
 // RUN: { %kairo -c %S/inputs/native_add.cc %S/inputs/native_main.c -o %t.d/one.o 2>&1 || true; } | %FileCheck %s --check-prefix=ONEO
-// ONEO: fatal [I004F]: -o {{.*}}one.o names one output, but this build emits 2
+// ONEO: fatal [I959F]: -o {{.*}}one.o names one output, but this build emits 2
 
 // --print-clang-args shows the line clang's driver plans for each C/C++
 // input after kairo's own: the build's triple, and clang's C++ defaults.

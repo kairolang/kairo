@@ -76,6 +76,7 @@ import Sema::Check::Move::MoveCheck
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
 import Sema::Check::Pack::PackChecking
 import Sema::Check::PanicEffect::PanicEffectChecking
+import Sema::Check::ParamNearMiss::BodilessNearMissCheck
 import Sema::Check::Pattern::PatternChecking
 import Sema::Check::RangeBindingLint::RangeBindingLint
 import Sema::Check::ReturnPath::ReturnPathCheck
@@ -850,6 +851,12 @@ pub class Sema {
         // base's (SC278W). REQUIRES TypeResolve's signatures only; the
         // bodies are read for their dyn calls, not their types.
         self._pass<CRTPHookCheck>("CRTPHookCheck")
+
+        // A bodiless free fn defined nowhere on its chain, beside a same-name
+        // definition that differs only in pointer nullability or `const`: a
+        // call that picks the declaration has nothing to link to (SC001W).
+        // REQUIRES RedeclMerge's linked chains and TypeResolve's signatures.
+        self._pass<BodilessNearMissCheck>("BodilessNearMissCheck")
 
         // Exhaustiveness and dead arms; writes MatchStmt / MatchExpr facts.
         // REQUIRES ExprTyper (pattern types, resolved heads, field slots).

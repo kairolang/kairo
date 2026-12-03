@@ -214,7 +214,9 @@ group = "internal"
     [I102.F]
     explain = """
     # internal compiler error SM or VFM out of addressable range (4GB limit)
-    
+
+    this diagnostic also covers the virtual file manager failing to map a source file (an mmap or I/O failure), for example when the file changes or disappears while it is read, or the system is out of address space or file handles.
+
     this diagnostic indicates that the compiler has an internal cap related to the Source Manager (SM) or Virtual File Manager (VFM) exceeding the addressable range of 4GB. this is typically a result of attempting to process extremely large source files or a large number of files.
 
     ## example
@@ -225,6 +227,7 @@ group = "internal"
     ```
 
     ## how to fix
+    - for a mapping failure, check that the file is readable and not being modified, then retry.
     - reduce the size of the source files being compiled.
     - split into a separate TU and compile separately with `-c` and link later, while exposing forward declarations in a shared file.
 
@@ -287,10 +290,14 @@ group = "internal"
     explain = """
     # no inferred type at codegen
 
-    a binding written without a type reached code generation with no type inferred for it. sema is
-    responsible for giving every such binding a type or diagnosing it, so this is a bug in the
-    compiler, not in the program. codegen falls back to emitting `auto`, which usually still
-    compiles, hence a warning rather than an error.
+    a binding written without a type, or any other expression, reached code generation with no type
+    inferred for it. sema is responsible for giving every such binding or expression a type or
+    diagnosing it, so this is a bug in the compiler, not in the program. codegen falls back to
+    emitting `auto`, which usually still compiles, hence a warning rather than an error.
+
+    the same check runs earlier, after typing: an expression left untyped that is neither poisoned
+    by an earlier error nor dependent on a generic parameter is reported before codegen, where no
+    `auto` fallback applies.
 
     ## how to fix
 
@@ -323,4 +330,88 @@ group = "internal"
     nothing in the source is at fault. please file a bug report with the source that triggered it. the
     message names both declarations; calling the intended one through a differently named wrapper
     works around it.
+    """
+
+[I958]
+brief = "no clang backend available"
+group = "driver"
+
+    [I958.F]
+    explain = """
+    # no clang backend
+
+    the driver needs the bundled clang backend to compile the runtime or C and C++ sources, and none
+    is available. the backend ships in the toolchain's own tree, beside the `kairo` binary; a binary
+    copied out of that tree has nothing to load it from.
+
+    ## example
+
+    ```
+    cp $(which kairo) /tmp/kairo && /tmp/kairo main.k     # the copy has no backend beside it
+    ```
+
+    ## how to fix
+
+    run the `kairo` binary from the installed toolchain tree, or reinstall the toolchain. a
+    relocated tree must keep its `bin` and `lib` directories together.
+    """
+
+[I959]
+brief = "-o names one output but the build produces several"
+group = "driver"
+
+    [I959.F]
+    explain = """
+    # -o names one output, the build produces several
+
+    `-o` names a single file, but this build writes more than one: several inputs preprocessed, several
+    `--emit` kinds, or several inputs compiled with `-c`.
+
+    ## example
+
+    ```
+    kairo -c a.k b.k -o out.o      # two objects, one name
+    kairo -c --emit=obj,llvm-ir main.k -o out.o
+    ```
+
+    ## how to fix
+
+    drop `-o`, build one input at a time, or use `--cache-dir <dir>` so the outputs go under a
+    directory.
+    """
+
+[I960]
+brief = "-o names a directory, not an output file"
+group = "driver"
+
+    [I960.F]
+    explain = """
+    # -o names a directory
+
+    `-o` must name a file for this build, but the path given is a directory (or ends in `/`).
+
+    ## example
+
+    ```
+    kairo main.k -o build/       # build is a directory
+    ```
+
+    ## how to fix
+
+    give a file path, for example `-o build/main`. object files go to `--cache-dir <dir>`.
+    """
+
+[I961]
+brief = "--emit names no output to write"
+group = "driver"
+
+    [I961.F]
+    explain = """
+    # --emit writes nothing
+
+    the selected `--emit` mode produces no file, so there is nothing to write.
+
+    ## how to fix
+
+    pick a mode that emits output, or drop `--emit`.
     """

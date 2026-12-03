@@ -571,7 +571,7 @@ pub class DeclImport {
 
         var mn = if (name.is_ident()) => (name.describe(kctx)) else => self._clang_name_of(d)
         var b = unwrap!(self.diag)->report(
-            DiagID::R001E,
+            DiagID::R073E,
             d->range.start,
             f"'{on}' is defined differently by two imported headers: Kairo keeps one '{on}', so '{mn}' of this definition is not imported",
         )

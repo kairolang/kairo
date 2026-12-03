@@ -2646,7 +2646,7 @@ pub class PPWalker {
 
         if !has_variadic && args.size() > params->size() {
             self._report_expand_err(
-                DiagID::R006E,
+                DiagID::R008E,
                 inv,
                 f"macro '{self._sym_name(inv->name_sym)}!' expects at most {params->size()} arguments, got {args.size()}",
             )

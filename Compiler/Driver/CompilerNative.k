@@ -183,7 +183,7 @@ extend CompilerInstance {
         if self._backend == &null {
             self._rt_started = false
             self._diag->report(
-                DiagID::I004F,
+                DiagID::I958F,
                 "cannot compile the runtime: no clang backend",
             ).emit()
             return false
@@ -585,7 +585,7 @@ extend CompilerInstance {
 
         if self._backend == &null {
             self._diag->report(
-                DiagID::I004F,
+                DiagID::I958F,
                 "cannot compile C/C++ sources: no clang backend",
             ).emit()
             return false
@@ -616,7 +616,7 @@ extend CompilerInstance {
                 if pp && !single.is_empty() {
                     if natives.size() != 1 {
                         self._diag->report(
-                            DiagID::I004F,
+                            DiagID::I959F,
                             f"-o {single} names one output, but this build preprocesses {natives.size()} inputs",
                         ).emit()
                         return false
@@ -663,7 +663,7 @@ extend CompilerInstance {
         var n_out = self.kairo_input_count() * kinds.size() + self._header_inputs
         if !single.is_empty() && n_out > 1 {
             self._diag->report(
-                DiagID::I004F,
+                DiagID::I959F,
                 f"-o {single} names one output, but this build emits {n_out}; use --cache-dir <dir> for them",
             ).emit()
             return false

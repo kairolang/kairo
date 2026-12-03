@@ -1012,6 +1012,15 @@ codegen/closures/script_nested_ptr_capture.k	script	closures
 codegen/closures/self_capture.k	closures	resolve.members
 codegen/closures/small_in_place.k	closures	opt.alloc
 codegen/closures/stored.k	closures	storage.globals
+codegen/compiler_shapes/closure_default_param.k	closures	expr.default-args
+codegen/compiler_shapes/closures.k	closures	expr.calls
+codegen/compiler_shapes/crtp_compiler_shapes.k	class.crtp	class.virtual,generics.unbounded
+codegen/compiler_shapes/explicit_generic_args.k	expr.overloads	generics.instantiation
+codegen/compiler_shapes/ffi_llvm_denseset.k	cxx.headers	cxx.templates,cxx.types
+codegen/compiler_shapes/ffi_pointer_elements.k	cxx.templates	cxx.types,cxx.args
+codegen/compiler_shapes/ffi_value_template_arg.k	cxx.templates	cxx.types
+codegen/compiler_shapes/generic_static_call.k	generics.instantiation	resolve.members,class.virtual
+codegen/compiler_shapes/value_generic_class.k	eval.constants	generics.instantiation,arrays
 codegen/const_param_generic_record.k	params.modes	move.check,generics.instantiation
 codegen/const_pointee_pointer_param.k	sema.const	iface.conformance,ptr.kinds
 codegen/const_pointer_binding_run.k	sema.const	ptr.kinds,closures,params.modes
@@ -2686,6 +2695,7 @@ preprocessor/macro_eval_block_transparent.k	pp.macros	eval.if
 preprocessor/macro_ffi_block_transparent.k	pp.macros	ffi.declarations
 preprocessor/macro_ident_import.k	pp.macros	mod.import-forms
 preprocessor/macro_import_by_name.k	mod.import-forms	pp.macros
+preprocessor/macro_too_many_args_code.k	pp.macros	diag.registry
 preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
 preprocessor/macro_self_argument.k	pp.macros	resolve.names
@@ -2749,6 +2759,7 @@ sema/check/attr_deprecated.k	attrs	-
 sema/check/attr_no_warn.k	attrs	conv.casts
 sema/check/attributed_expr_gate.k	sema.unsupported	attrs,resolve.names
 sema/check/base_init_errors.k	life.init	life.special-members,class.virtual
+sema/check/bodiless_near_miss_definition.k	resolve.redecl	expr.overloads,ptr.kinds
 sema/check/bound_ctor_args.k	iface.conformance	expr.calls,generics.instantiation
 sema/check/bounded_operand_defers.k	ops.overloading	ops.builtin,iface.conformance
 sema/check/brace_init_transfer_ctor.k	life.init	life.special-members
@@ -2988,6 +2999,7 @@ sema/check/opaque_param_ops.k	iface.conformance	resolve.members,ops.builtin,null
 sema/check/open_enum_default_arm.k	match.patterns	enum.plain
 sema/check/out_of_line_definition_visibility.k	resolve.redecl	resolve.visibility,class.out-of-line
 sema/check/out_of_line_generic_args.k	class.out-of-line	resolve.redecl,parse.decl,generics.instantiation
+sema/check/out_of_line_generic_segment_args.k	class.out-of-line	resolve.redecl,generics.instantiation,diag.registry
 sema/check/out_of_line_member_visibility.k	resolve.visibility	class.out-of-line
 sema/check/override_const_param_mismatch.k	class.virtual	sema.const,callconv
 sema/check/override_nothing_and_implicit_callconv.k	class.virtual	callconv
@@ -3227,6 +3239,8 @@ sema/ffi/c_char_errors.k	cxx.types	conv.primitive,cxx.calls
 sema/ffi/c_string_literal_errors.k	cxx.args	cxx.calls,cxx.types
 sema/ffi/c_string_literal_template_member.k	cxx.args	cxx.templates
 sema/ffi/c_wchar_errors.k	cxx.types	expr.literals,conv.primitive
+sema/ffi/cxx_compare_result_type.k	ops.overloading	ops.semantics
+sema/ffi/cxx_compare_result_type_errors.k	ops.overloading	ops.semantics
 sema/ffi/capturing_closure_raw_fn_arg.k	closures	cxx.calls,expr.overloads
 sema/ffi/capturing_closure_raw_fn_arg_accept.k	closures	cxx.calls
 sema/ffi/char_cast_literal_unchecked.k	expr.literals	conv.casts

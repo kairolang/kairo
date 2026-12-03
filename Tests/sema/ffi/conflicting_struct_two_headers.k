@@ -12,7 +12,7 @@
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo -I %S/inputs/conflicting_struct %S/inputs/conflicting_struct/main.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIFF
 // DIFF-NOT: Internal Compiler Error
-// DIFF: hb.h:1:21: error [R001E]: 'Pt' is defined differently by two imported headers: Kairo keeps one 'Pt', so 'y' of this definition is not imported
+// DIFF: hb.h:1:21: error [R073E]: 'Pt' is defined differently by two imported headers: Kairo keeps one 'Pt', so 'y' of this definition is not imported
 // DIFF-NEXT: ha.h:1:9: note [I900N]: the definition of 'Pt' Kairo uses; one program sees one definition of each C/C++ entity, so give one of the two a different name
 // DIFF-NOT: Internal Compiler Error
 
