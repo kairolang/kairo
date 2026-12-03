@@ -629,7 +629,7 @@ extend CompilerInstance {
             }
 
             for var i: usize = 0; i < otu->import_edges.size(); ++i {
-                var unsafe *e = otu->import_edges.get(i)
+                var *e = otu->import_edges.get(i)
                 if e == &null {
                     continue
                 }
@@ -765,7 +765,7 @@ extend CompilerInstance {
 
         var n: usize = 0
         for var i: usize = 0; i < tu->import_edges.size(); ++i {
-            var unsafe *e = tu->import_edges.get(i)
+            var *e = tu->import_edges.get(i)
             if e == &null {
                 continue
             }
@@ -808,7 +808,7 @@ extend CompilerInstance {
             }
 
             for var i: usize = 0; i < otu->import_edges.size(); ++i {
-                var unsafe *e = otu->import_edges.get(i)
+                var *e = otu->import_edges.get(i)
                 if e == &null {
                     continue
                 }

@@ -115,12 +115,12 @@ pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
             return true
         }
 
-        var unsafe *s0 = ct->segments.get(0)
+        var *s0 = ct->segments.get(0)
         if s0->name == &null || self.ctx->get_spelling(s0->name->name) != "Self" {
             return true
         }
 
-        var unsafe *s1 = ct->segments.get(1)
+        var *s1 = ct->segments.get(1)
         if s1->name == &null {
             return true
         }
@@ -306,7 +306,7 @@ pub class InterfaceComposition {
             )
         }
 
-        var unsafe *edge = id->derives_list.get(i)
+        var *edge = id->derives_list.get(i)
         var *t? = if (edge->base != &null && edge->base->canonical != &null) => (canon_unqual(
                       edge->base->canonical,
                   ))
@@ -877,12 +877,12 @@ pub class InterfaceComposition {
     fn derived_text(self, id: *InterfaceDecl) -> string {
         var body = ""
         for var i: usize = 0; i < id->requirements.size(); ++i {
-            var unsafe *r = id->requirements.get(i)
+            var *r = id->requirements.get(i)
             if r->leaf == u32::MAX {
                 continue
             }
 
-            body += "    " + self._spell(id, unsafe (r as *Requirement)) + "\n"
+            body += "    " + self._spell(id, r) + "\n"
         }
 
         if body.size() == 0 {
@@ -1003,7 +1003,7 @@ pub class InterfaceComposition {
         var *ctx? = NameLookup::ctx_of(r->decl)
         var s     = ""
         for var i: usize = 0; i < ct->segments.size(); ++i {
-            var unsafe *seg = ct->segments.get(i)
+            var *seg = ct->segments.get(i)
             if i > 0 {
                 s += "::"
             }

@@ -184,10 +184,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            if ScopedAllocatorExpand::is_attr(
-                sc,
-                unsafe (n->annotations.get(i) as *AnnotationEntry?),
-            ) {
+            if ScopedAllocatorExpand::is_attr(sc, n->annotations.get(i)) {
                 return true
             }
         }
@@ -235,16 +232,13 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         for var i: usize = 0; i < d->annotations.size(); ++i {
-            var unsafe *e = d->annotations.get(i)
+            var *e = d->annotations.get(i)
             if ScopedAllocatorExpand::is_attr(
                 sc,
                 unsafe (e as *AnnotationEntry?),
             )
-                && ScopedAllocatorExpand::allocator_type(
-                    sc,
-                    unsafe (e as *AnnotationEntry),
-                ) != &null {
-                return unsafe (e as *AnnotationEntry)
+                && ScopedAllocatorExpand::allocator_type(sc, e) != &null {
+                return e
             }
         }
 
@@ -313,7 +307,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return false
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if last->access_kind != ChainExpr::AccessKind::ColonColon || last->name == &null {
             return false
         }
@@ -424,12 +418,12 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         var guards: [*AnnotationEntry]
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if ScopedAllocatorExpand::is_attr(
                 self.sc,
                 unsafe (e as *AnnotationEntry?),
             ) {
-                guards.push(unsafe (e as *AnnotationEntry))
+                guards.push(e)
             }
         }
 
@@ -464,12 +458,12 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     priv fn _guards(self, d: *Decl) -> [*AnnotationEntry] {
         var out: [*AnnotationEntry]
         for var i: usize = 0; i < d->annotations.size(); ++i {
-            var unsafe *e = d->annotations.get(i)
+            var *e = d->annotations.get(i)
             if ScopedAllocatorExpand::is_attr(
                 self.sc,
                 unsafe (e as *AnnotationEntry?),
             ) {
-                out.push(unsafe (e as *AnnotationEntry))
+                out.push(e)
             }
         }
 

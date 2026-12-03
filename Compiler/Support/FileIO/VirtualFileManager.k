@@ -70,7 +70,7 @@ pub class VirtualFileManager {
     /// DepScanner preloads the import graph); the walk's own load_file calls
     /// are cache hits. A worker-side load that missed the cache would break
     /// that, and would need this read path locked.
-    priv var _segments: cxx::std::vector<unsafe *Self::Segment> = cxx::std::vector<unsafe *Self::Segment>()
+    priv var _segments:   [unsafe *Self::Segment]
     priv var _page_table: [u32] ///< page index -> segment index, 0xFFFFFFFF = gap/invalid.
 
     /// Canonical path -> fid. THE authority on file identity.
@@ -275,7 +275,7 @@ pub class VirtualFileManager {
         self._diag          = other._diag
         self._global_offset = other._global_offset
         self._next_fid      = other._next_fid
-        other._segments     = cxx::std::vector<unsafe *Self::Segment>()
+        other._segments     = []
     }
 
     /// destructor; releases all mapped segments and parent buffers.
@@ -353,7 +353,7 @@ pub class VirtualFileManager {
             self._global_offset += ores
             var odata: kairo::std::ConstPtr<u8> = self._staged_data[k]
             oseg->buffer.attach_raw(unsafe (odata as unsafe *u8), osize)
-            self._segments.push_back(oseg)
+            self._segments.push(oseg)
             self._map_pages(
                 (self._segments.size() - 1) as u32,
                 oseg->global_base,
@@ -410,7 +410,7 @@ pub class VirtualFileManager {
         seg->global_base = self._global_offset
         self._global_offset += reserved
         seg->attach(parent, 0, total)
-        self._segments.push_back(seg)
+        self._segments.push(seg)
 
         // Map the whole RESERVED span, not just the current bytes: an edit that
         // grows the file re-attaches in place, and the pages it grows into have
@@ -451,7 +451,7 @@ pub class VirtualFileManager {
         var abs_full = Path(path.full_path()).full_path()
         var hit      = self._by_path.find(kairo::sref(abs_full))
         if hit != self._by_path.end() && self.is_virtual(hit->second) {
-            var mem = self._segments[hit->second]->buffer.bytes()
+            var mem = self._segments[hit->second as usize]->buffer.bytes()
             data = mem.data()
             size = mem.size()
             return true
@@ -516,7 +516,7 @@ pub class VirtualFileManager {
         self._global_offset += size + 1
 
         seg->buffer.attach_raw(unsafe (data as unsafe *u8), size)
-        self._segments.push_back(seg)
+        self._segments.push(seg)
         // size + 1: the END position (off == size) is a legal location, and
         // for a zero-byte segment it is the only one. Mapping `size` left an
         // empty virtual file with no pages at all, so its one location
@@ -539,11 +539,11 @@ pub class VirtualFileManager {
             return &null
         }
 
-        if self._segments[fid] == &null { // retired by evict()
+        if self._segments[fid as usize] == &null { // retired by evict()
             return &null
         }
 
-        return &self._segments[fid]->buffer
+        return &self._segments[fid as usize]->buffer
     }
 
     /// retrieves metadata about a segment.
@@ -559,7 +559,7 @@ pub class VirtualFileManager {
             }
         }
 
-        var unsafe *s = self._segments[fid]
+        var unsafe *s = self._segments[fid as usize]
         if s == &null { // retired by evict()
             return {
                 .path:   Path("<evicted>", false),
@@ -586,7 +586,7 @@ pub class VirtualFileManager {
             return Self::FileHandle { data: &null, size: 0 }
         }
 
-        var unsafe *seg0 = self._segments[base_fid]
+        var unsafe *seg0 = self._segments[base_fid as usize]
         if seg0 == &null { // retired by evict()
             return Self::FileHandle { data: &null, size: 0 }
         }
@@ -646,7 +646,7 @@ pub class VirtualFileManager {
             )
         }
 
-        var unsafe *seg = self._segments[fid]
+        var unsafe *seg = self._segments[fid as usize]
         if seg == &null {
             kairo::Logger::fatal(
                 kairo::Logger::Stage::Driver,
@@ -724,7 +724,7 @@ pub class VirtualFileManager {
             return { .fid: usize::MAX, .offset: 0 }
         }
 
-        var unsafe *seg = self._segments[seg_index]
+        var unsafe *seg = self._segments[seg_index as usize]
         if id > seg->global_base + seg->size { // was >=
             // location points into the alignment gap past this segment's end
             return { .fid: usize::MAX, .offset: 0 }
@@ -847,7 +847,7 @@ pub class VirtualFileManager {
             return false
         }
 
-        var unsafe *seg = self._segments[fid]
+        var unsafe *seg = self._segments[fid as usize]
         if seg == &null {
             return false
         }
@@ -955,7 +955,7 @@ pub class VirtualFileManager {
             return false
         }
 
-        var unsafe *seg = self._segments[fid]
+        var unsafe *seg = self._segments[fid as usize]
         if seg == &null {
             return false
         }
@@ -1001,11 +1001,11 @@ pub class VirtualFileManager {
     /// Is `fid` a caller-owned buffer (register_virtual, replace_bytes)
     /// rather than a mapping of its path?
     pub fn is_virtual(self, fid: u32) -> bool {
-        if (fid as usize) >= self._segments.size() || self._segments[fid] == &null {
+        if (fid as usize) >= self._segments.size() || self._segments[fid as usize] == &null {
             return false
         }
 
-        return self._segments[fid]->parent == &null
+        return self._segments[fid as usize]->parent == &null
     }
 
     /// drops `fid` entirely: mapping, address range, and identity.
@@ -1030,7 +1030,7 @@ pub class VirtualFileManager {
             return false
         }
 
-        var unsafe *seg = self._segments[fid]
+        var unsafe *seg = self._segments[fid as usize]
         if seg == &null {
             return false
         }
@@ -1042,7 +1042,7 @@ pub class VirtualFileManager {
             @destroy unsafe (seg as *Segment)
         }
 
-        self._segments[fid] = &null // retired, never reissued
+        self._segments[fid as usize] = &null // retired, never reissued
         return true
     }
 
@@ -1052,11 +1052,11 @@ pub class VirtualFileManager {
             return 0
         }
 
-        if self._segments[fid] == &null {
+        if self._segments[fid as usize] == &null {
             return 0
         }
 
-        return self._segments[fid]->generation
+        return self._segments[fid as usize]->generation
     }
 
     /// rounds _global_offset up to the next 4 KB page boundary.

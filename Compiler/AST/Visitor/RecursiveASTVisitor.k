@@ -314,7 +314,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *seg = n->segments.get(i) // *ChainSegment
+            var *seg = n->segments.get(i) // *ChainSegment
             // seg->name is a NamedIdentExpr (decl-site identifier) skip,
             //      like other name nodes
             // seg->resolved_type / resolved_decl are sema links skip
@@ -323,7 +323,7 @@ pub class <D: type> RecursiveASTVisitor {
                     break
                 }
 
-                var unsafe *arg = seg->generic_args.get(j) // *GenericArg
+                var *arg = seg->generic_args.get(j) // *GenericArg
                 // arg->name is a NamedIdentExpr (named-arg label) skip
                 if arg->ty != &null {
                     self.dyn()->dispatch_type(arg->ty) // the real child
@@ -1216,7 +1216,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *en = n->entries.get(i) // *MapLiteralExpr::Entry
+            var *en = n->entries.get(i)        // *MapLiteralExpr::Entry
             self.dyn()->dispatch_expr(en->key) // discard
             if self.stop {
                 break
@@ -1243,7 +1243,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *f = n->fields.get(i) // *InitField (name token skip)
+            var *f = n->fields.get(i) // *InitField (name token skip)
             if f->value != &null {
                 self.dyn()->dispatch_expr(f->value) // discard
             }
@@ -1263,7 +1263,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *f = n->fields.get(i) // *InitField
+            var *f = n->fields.get(i) // *InitField
             if f->value != &null {
                 self.dyn()->dispatch_expr(f->value) // discard
             }
@@ -1286,7 +1286,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *st = n->steps.get(i) // *ChainExpr::Step
+            var *st = n->steps.get(i) // *ChainExpr::Step
             // st->name is the accessed identifier (name node) skip
             // st->resolved_type / resolved_decl are sema links skip
             for var j: usize = 0; j < st->generic_args.size(); j++ {
@@ -1431,7 +1431,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *arm = n->else_ifs.get(i) // *IfExpr::ElseIf
+            var *arm = n->else_ifs.get(i) // *IfExpr::ElseIf
             if arm->condition != &null {
                 self.dyn()->dispatch_expr(arm->condition)
             }
@@ -1473,7 +1473,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *arm = n->catch_arms.get(i) // *TryCatchExpr::CatchArm
+            var *arm = n->catch_arms.get(i) // *TryCatchExpr::CatchArm
             // arm->binding is the bound error name (name node) skip
             if arm->filter != &null { // discard
                 self.dyn()->dispatch_type(arm->filter)
@@ -1561,7 +1561,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *cap = n->captures.get(i)
+            var *cap = n->captures.get(i)
             if cap->name != &null {
                 self.dyn()->dispatch_expr((cap->name as *Expr?)) // discard
             }
@@ -2933,7 +2933,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *arm = n->arms.get(i) // *CatchArm
+            var *arm = n->arms.get(i) // *CatchArm
             // arm->binding is the bound error name (name node) skip
             if arm->filter != &null { // discard
                 self.dyn()->dispatch_type(arm->filter)
@@ -3005,7 +3005,7 @@ pub class <D: type> RecursiveASTVisitor {
     /// = t`). A binder's name and declaration are not children.
     fn traverse_binding_types(self, list: *FrozenList<Statements::Binding>) {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *b = list->get(i)
+            var *b = list->get(i)
             if b != &null && b->type_ != &null {
                 self.dyn()->dispatch_type(b->type_)
             }
@@ -3050,7 +3050,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            var unsafe *c = n->cases.get(i)
+            var *c = n->cases.get(i)
             if c->lo != &null {
                 self.dyn()->dispatch_expr(c->lo)
             }

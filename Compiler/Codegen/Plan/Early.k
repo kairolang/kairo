@@ -290,7 +290,7 @@ extend EmitPlan {
             fields  = &c->fields
             methods = &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e = c->derives_list.get(i)
+                var *e = c->derives_list.get(i)
                 if e != &null {
                     self._type_items(e->base, out)
                 }

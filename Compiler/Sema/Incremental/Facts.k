@@ -1241,7 +1241,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         var *out = RecursiveASTVisitor<IncrFacts>::traverse_chain_expr(self, n)
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null {
                 continue
             }
@@ -1307,7 +1307,7 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
         var *cur        = work.remove(work.size() - 1)
         var fids: [u32]
         for var i: usize = 0; i < cur->import_edges.size(); ++i {
-            var unsafe *e = cur->import_edges.get(i)
+            var *e = cur->import_edges.get(i)
             if first || e->decl == &null || unwrap!(e->decl)->is_public() || unwrap!(e->decl)->is_protected() {
                 fids.push(e->target_fid)
             }

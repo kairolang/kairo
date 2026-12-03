@@ -222,7 +222,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var places: [u8]
         var forced: [u8]
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var h = n->fmt_holes.get(i)
+            var *h = n->fmt_holes.get(i)
             ops.push(n->parts[i])
             places.push(
                 (h->by_addr && !h->deferred && n->parts[i]->is_lvalue()) as u8,
@@ -236,10 +236,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var unsafe *h          = n->fmt_holes.get(i)
-            var        *e          = n->parts[i]
-            var        at          = e->range
-            var        arg: *Expr? = null
+            var *h          = n->fmt_holes.get(i)
+            var *e          = n->parts[i]
+            var at          = e->range
+            var arg: *Expr? = null
 
             if h->deferred {
                 // A generic body's value: held at its turn, in source order,
@@ -336,7 +336,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             }
 
             args.push(arg)
-            bound += self._max_bytes(unsafe (h as *FormatHole), e)
+            bound += self._max_bytes(h, e)
         }
 
         // 2. The buffer, sized once: the static bound plus every string's len.
@@ -395,8 +395,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         // 3. Text and puts, in order.
         text.clear()
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var unsafe *h = n->fmt_holes.get(i)
-            var        *e = n->parts[i]
+            var *h = n->fmt_holes.get(i)
+            var *e = n->parts[i]
             self._text_before(n, i, unsafe &text)
             self._flush_text(n, buf, &text, &stmts)
 
@@ -405,12 +405,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     ExpressionStmt::create(
                         self.ctx,
                         e->range,
-                        self._deferred_put(
-                            buf,
-                            args[i],
-                            unsafe (h as *FormatHole),
-                            e,
-                        ),
+                        self._deferred_put(buf, args[i], h, e),
                     ),
                 )
 
@@ -452,10 +447,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             pargs.push(args[i])
             if h->kind == FormatKind::Ptr {
                 var name: [u8]
-                LowerSynth::push_string(
-                    self._ptr_name(unsafe (h as *FormatHole), e),
-                    &name,
-                )
+                LowerSynth::push_string(self._ptr_name(h, e), &name)
 
                 pargs.push(self._bytes_arg(e->range, &name))
                 pargs.push(

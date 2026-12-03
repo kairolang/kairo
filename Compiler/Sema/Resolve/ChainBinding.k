@@ -247,7 +247,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var a = self._anchor_of_base(n)
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null {
                 break
             }
@@ -262,7 +262,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 continue
             }
 
-            a = self._bind_step(n, unsafe (st as *ChainExpr::Step), a)
+            a = self._bind_step(n, st, a)
         }
 
         if a.kind == AnchorKind::Dependent {
@@ -345,7 +345,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 var sp   = self.sc->ctx->get_spelling(id->name)
                 var what = "a member"
                 if n->steps.size() > 0 {
-                    var unsafe *st0 = n->steps.get(0)
+                    var *st0 = n->steps.get(0)
                     if st0 != &null && st0->name != &null {
                         what = f"'{self.sc->ctx->get_spelling(unwrap!(st0->name)->name)}'"
                     }
@@ -425,7 +425,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         for var i: usize = 0; i < gargs->size(); ++i {
-            var unsafe *g = gargs->get(i)
+            var *g = gargs->get(i)
             if g->ty == &null || g->ty->is_poisoned() {
                 a.kind = AnchorKind::Errored
                 return a
@@ -2132,7 +2132,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
 
             for var k: usize = 0; k < c->captures.size(); ++k {
-                var unsafe *cap = c->captures.get(k)
+                var *cap = c->captures.get(k)
                 if !cap->by_ptr {
                     continue
                 }
@@ -2499,7 +2499,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -3102,7 +3102,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return &null
         }
 
-        var unsafe *st0 = n->steps.get(0)
+        var *st0 = n->steps.get(0)
         if st0 == &null
             || st0->name == &null
             || st0->access_kind != ChainExpr::AccessKind::ColonColon {

@@ -1235,7 +1235,7 @@ pub class ExprTyper
             }
 
             for var k: usize = 0; k < c->captures.size(); ++k {
-                var unsafe *cap = c->captures.get(k)
+                var *cap = c->captures.get(k)
                 if !cap->by_ptr {
                     continue
                 }
@@ -1454,7 +1454,7 @@ pub class ExprTyper
             }
 
             for var i: usize = 0; i < gargs.size(); ++i {
-                var unsafe *g = gargs.get(i)
+                var *g = gargs.get(i)
                 if g->ty == &null || g->ty->is_poisoned() {
                     self.poison_only(at)
                     return &null
@@ -1503,7 +1503,7 @@ pub class ExprTyper
             }
 
             for var i: usize = 0; i < gargs.size(); ++i {
-                var unsafe *g = gargs.get(i)
+                var *g = gargs.get(i)
                 if g->ty == &null || g->ty->is_poisoned() {
                     self.poison_only(at)
                     return &null
@@ -1806,8 +1806,8 @@ pub class ExprTyper
         var *rep? = NameLookup::representative(f)
         var sub   = Substitution(self.sc)
         for var i: usize = 0; i < gl->size(); ++i {
-            var        *gp = f->generic_params[i]
-            var unsafe *ga = gl->get(i)
+            var *gp = f->generic_params[i]
+            var *ga = gl->get(i)
             if gp == &null || gp->is_pack || gp->is_const_param {
                 return &null
             }
@@ -2758,7 +2758,7 @@ pub class ExprTyper
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *a = n->annotations.get(i)
+            var *a = n->annotations.get(i)
             if a == &null || a->kind != AnnotationKind::Attribute {
                 continue
             }

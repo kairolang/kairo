@@ -287,9 +287,7 @@ extend EmitIR {
             if self._dependent_member_call(n) {
                 if self._dependent_arg_member(n) {
                     var *dch = cast<ChainExpr>(n->callee)
-                    self._arg_dep_step = unsafe (dch->steps.get(
-                        dch->steps.size() - 1,
-                    ) as *ChainExpr::Step?)
+                    self._arg_dep_step = dch->steps.get(dch->steps.size() - 1)
                 }
 
                 // A C++ member left to each instance cannot return a
@@ -324,7 +322,7 @@ extend EmitIR {
         var *ch?                    = dyn_cast<ChainExpr>(n->callee)
         var last: *ChainExpr::Step? = null
         if ch != &null && ch->steps.size() > 0 {
-            last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step?)
+            last = ch->steps.get(ch->steps.size() - 1)
         }
 
         if last != &null && self._is_extension_member(last->resolved_decl) {
@@ -882,7 +880,7 @@ extend EmitIR {
             return false
         }
 
-        var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if last->resolved_decl != &null || last->candidate_cell == &null {
             return false
         }
@@ -909,7 +907,7 @@ extend EmitIR {
             return false
         }
 
-        var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if last->resolved_decl != &null {
             return false
         }
@@ -1003,7 +1001,7 @@ extend EmitIR {
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+            var *last = ch->steps.get(ch->steps.size() - 1)
             if last->resolved_decl == &null {
                 cell = last->candidate_cell
             }
@@ -1172,7 +1170,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < gl->size(); ++i {
-            var unsafe *ga = gl->get(i)
+            var *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
                 self._ice(
                     c->range,
@@ -2002,7 +2000,7 @@ extend EmitIR {
 
         var *ch? = dyn_cast<ChainExpr>(c)
         if ch != &null && ch->steps.size() > 0 {
-            var *last = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+            var *last = ch->steps.get(ch->steps.size() - 1)
             if last->resolved_decl == &null && last->candidate_cell != &null {
                 // Left to each instance: spelled as written below.
                 if self._dependent_step(ch, last) {

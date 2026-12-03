@@ -448,7 +448,7 @@ extend EmitPlan {
             // which the file must still reach through d.
             var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
-                var unsafe *e = cd->derives_list.get(i)
+                var *e = cd->derives_list.get(i)
                 if e != &null && (e->visibility == VIS_PRIV() || e->visibility == VIS_PROT()) {
                     return true
                 }
@@ -921,7 +921,7 @@ extend EmitPlan {
 
         out->ifaces.push(idd)
         for var i: usize = 0; i < id->derives_list.size(); ++i {
-            var unsafe *e = id->derives_list.get(i)
+            var *e = id->derives_list.get(i)
             if e != &null {
                 self._ff_iface(e->base, out, depth + 1)
             }
@@ -970,7 +970,7 @@ extend EmitPlan {
         }
 
         for var i: usize = 0; i < x->implements.size(); ++i {
-            var unsafe *e = x->implements.get(i)
+            var *e = x->implements.get(i)
             if e != &null {
                 self._ff_iface(e->base, out, 0)
             }

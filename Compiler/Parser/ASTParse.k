@@ -1120,7 +1120,7 @@ pub class ASTParse
         var *prog? = self.tu->program
         if prog != &null {
             for var i: usize = 0; i < prog->items.size(); ++i {
-                var unsafe *item = prog->items.get(i)
+                var *item = prog->items.get(i)
                 if item == &null {
                     continue
                 }

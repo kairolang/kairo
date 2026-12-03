@@ -606,7 +606,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         var bases = decl_bases(at)
         for var i: usize = 0; i < bases.size(); ++i {
-            var unsafe *e = bases.get(i)
+            var *e = bases.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }

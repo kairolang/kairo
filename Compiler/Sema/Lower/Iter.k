@@ -585,7 +585,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             return
         }
 
-        var unsafe *b = n->bindings.get(0)
+        var *b = n->bindings.get(0)
         if b == &null || b->is_discard || b->type_ != &null || b->decl == &null {
             return
         }
@@ -1106,10 +1106,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             // at, so a `*x` binder is that pointer and never the address of
             // the generator's own slot.
             var *pe? = self.tu.pointee(elem)
-            if n->bindings.size() == 1
-                && self._binds_pointer(unsafe (n->bindings.get(0) as *Binding?)) {
-                var unsafe *b  = n->bindings.get(0)
-                var        *vd = cast<VariableDecl>(unwrap!(b->decl))
+            if n->bindings.size() == 1 && self._binds_pointer(n->bindings.get(0)) {
+                var *b  = n->bindings.get(0)
+                var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = got
                 body.push(
                     DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
@@ -1122,8 +1121,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         } else if n->binds_yielded_ptr {
             // A generator of pointers: `*x` is the pointer it yielded
             // (StmtTyping typed it so), never the address of its slot.
-            var unsafe *b  = n->bindings.get(0)
-            var        *vd = cast<VariableDecl>(unwrap!(b->decl))
+            var *b  = n->bindings.get(0)
+            var *vd = cast<VariableDecl>(unwrap!(b->decl))
             vd->init = got
             body.push(
                 DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
@@ -1305,13 +1304,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                   place:  *Expr,
                   stable: bool) {
         if n->bindings.size() == 1 {
-            self._bind_one(
-                unsafe (n->bindings.get(0) as *Binding),
-                body,
-                at,
-                place,
-                stable,
-            )
+            self._bind_one(n->bindings.get(0), body, at, place, stable)
 
             return
         }
@@ -1342,7 +1335,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         var *el = self._local(body, at, "e", lt, place)
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null || b->is_discard {
                 continue
             }
@@ -1361,7 +1354,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 elems[i],
             )
 
-            self._bind_one(unsafe (b as *Binding), body, at, pi, true)
+            self._bind_one(b, body, at, pi, true)
         }
     }
 
@@ -1400,7 +1393,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var *el = self._local(body, at, "e", self.sc->types->cxx_lref(t), got)
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null || b->is_discard {
                 continue
             }
@@ -1425,7 +1418,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             }
 
             if pe == &null {
-                self._bind_one(unsafe (b as *Binding), body, at, pi, true)
+                self._bind_one(b, body, at, pi, true)
             } else if self._binds_pointer(unsafe (b as *Binding?)) {
                 var *vd = cast<VariableDecl>(unwrap!(b->decl))
                 vd->init = pi
@@ -1433,13 +1426,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                     DeclStmt::create(self.ctx, b->range, unsafe (vd as *Decl)),
                 )
             } else {
-                self._bind_one(
-                    unsafe (b as *Binding),
-                    body,
-                    at,
-                    self._deref(pi, pe),
-                    true,
-                )
+                self._bind_one(b, body, at, self._deref(pi, pe), true)
             }
         }
     }
@@ -1538,7 +1525,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// is a mutable safe pointer (`*x`), the one binder only `self` gives.
     priv fn _reads_through_const(self, n: *RangedForStmt) -> bool {
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b != &null
                 && !b->is_discard
                 && !b->is_const

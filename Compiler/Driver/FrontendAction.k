@@ -2521,7 +2521,7 @@ pub class FrontendAction {
                                  target:   u32,
                                  wildcard: bool) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe **slot = tu->imports.at(i)
+            var **slot = tu->imports.at(i)
             if slot == &null {
                 continue
             }
@@ -2572,7 +2572,7 @@ pub class FrontendAction {
                               hs:   unsafe *HeaderSet,
                               view: unsafe *HeaderSet) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe **slot = tu->imports.at(i)
+            var **slot = tu->imports.at(i)
             if slot == &null {
                 continue
             }
@@ -2654,7 +2654,7 @@ pub class FrontendAction {
 
                 if tu != &null {
                     for var j: usize = 0; j < tu->import_edges.size(); ++j {
-                        var unsafe *e = tu->import_edges.get(j)
+                        var *e = tu->import_edges.get(j)
                         if e == &null {
                             continue
                         }
@@ -3167,7 +3167,7 @@ pub class FrontendAction {
                 } // _declares_specs is false on any extension.
 
                 for var j: usize = 0; j < tu->import_edges.size(); ++j {
-                    var unsafe *e = tu->import_edges.get(j)
+                    var *e = tu->import_edges.get(j)
                     if e == &null {
                         continue
                     }
@@ -3399,7 +3399,7 @@ pub class FrontendAction {
 
         var *tu = unwrap!(ctx->tu)
         for var j: usize = 0; j < tu->import_edges.size(); ++j {
-            var unsafe *e = tu->import_edges.get(j)
+            var *e = tu->import_edges.get(j)
             if e == &null || e->target_fid == u32::MAX || e->target_fid == 0 {
                 continue
             }
@@ -3496,7 +3496,7 @@ pub class FrontendAction {
                 }
 
                 for var j: usize = 0; j < etu->import_edges.size(); ++j {
-                    var unsafe *e = etu->import_edges.get(j)
+                    var *e = etu->import_edges.get(j)
                     if e == &null {
                         continue
                     }
@@ -3936,7 +3936,7 @@ pub class FrontendAction {
 
                 var ts: [u32]
                 for var k: usize = 0; k < unwrap!(gctx->tu)->import_edges.size(); ++k {
-                    var unsafe *e = unwrap!(gctx->tu)->import_edges.get(k)
+                    var *e = unwrap!(gctx->tu)->import_edges.get(k)
                     if e != &null && e->target_fid != 0 {
                         ts.push(e->target_fid)
                     }
@@ -4972,7 +4972,7 @@ pub class FrontendAction {
 
             io::println(f"fid {fid}: {tu->import_edges.size()} edge(s)")
             for var i: usize = 0; i < tu->import_edges.size(); ++i {
-                var unsafe *edge = tu->import_edges.at(i) // *ImportEdge
+                var *edge = tu->import_edges.at(i) // *ImportEdge
                 var *id? = dyn_cast_if_present<Declarations::ImportDecl>(
                     edge->decl,
                 )
@@ -5041,7 +5041,7 @@ pub class FrontendAction {
             // The injected prelude is not in the source, so naming it here is the
             // only place a reader can see WHY builtin's names are in this overlay.
             for var pi: usize = 0; pi < tu->imports.size(); ++pi {
-                var unsafe **pslot = tu->imports.at(pi)
+                var **pslot = tu->imports.at(pi)
                 if pslot == &null {
                     continue
                 }
@@ -5147,8 +5147,8 @@ pub class FrontendAction {
             // but flagged: the lint never touches it.
             var decls: [*Declarations::ImportDecl?]
             for var pi: usize = 0; pi < tu->imports.size(); ++pi {
-                var unsafe **pslot = tu->imports.at(pi)
-                var imp: *Declarations::ImportDecl? = null
+                var **pslot                            = tu->imports.at(pi)
+                var imp:    *Declarations::ImportDecl? = null
                 if pslot != &null {
                     imp = dyn_cast<Declarations::ImportDecl>(*pslot)
                 }
@@ -5501,7 +5501,7 @@ pub class FrontendAction {
                 var imps = ""
                 if c != &null && c->tu != &null {
                     for var k: usize = 0; k < unwrap!(c->tu)->import_edges.size(); ++k {
-                        var unsafe *e = unwrap!(c->tu)->import_edges.get(k)
+                        var *e = unwrap!(c->tu)->import_edges.get(k)
                         // Kairo modules only: a header's ffi closure is
                         // thousands of files per TU, and the manifest
                         // already hashes every header of the run.
@@ -6224,7 +6224,7 @@ pub class ImportGroups {
             }
 
             for var j: usize = 0; j < tu->import_edges.size(); ++j {
-                var unsafe *e = tu->import_edges.get(j)
+                var *e = tu->import_edges.get(j)
                 if e == &null {
                     continue
                 }

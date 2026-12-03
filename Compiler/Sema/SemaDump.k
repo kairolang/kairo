@@ -1734,7 +1734,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null || st->name == &null {
                 continue
             }

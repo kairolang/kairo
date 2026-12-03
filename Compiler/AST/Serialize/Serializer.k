@@ -184,7 +184,7 @@ fn install_hooks(ar: *ASTArchive) {
 
 // the entry is move-only (its message), so both directions go through a
 // pointer: written in place, read into a fresh one the caller pushes
-fn io_deferred_macro_error(ar: *ASTArchive, e: unsafe *DeferredMacroError) {
+fn io_deferred_macro_error(ar: *ASTArchive, e: *DeferredMacroError) {
     ar->range(&e->site)
     ar->range(&e->name)
     ar->range(&e->written)
@@ -267,7 +267,7 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         }
 
         var e = DeferredMacroError{}
-        io_deferred_macro_error(ar, unsafe &e)
+        io_deferred_macro_error(ar, &e)
         tu->deferred_macro_errors.push(e)
     }
 

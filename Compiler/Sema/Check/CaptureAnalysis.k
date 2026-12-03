@@ -92,7 +92,7 @@ pub fn copies_script_var(n: *ClosureExpr?, d: *Decl) -> bool {
 
     var named = false
     for var i: usize = 0; i < n->captures.size(); ++i {
-        var unsafe *c = n->captures.get(i)
+        var *c = n->captures.get(i)
         if c->name == &null {
             if c->by_ptr {
                 return false

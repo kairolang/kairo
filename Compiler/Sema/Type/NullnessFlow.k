@@ -882,7 +882,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [*Decl] {
     }
 
     for var i: usize = 0; i <= upto; ++i {
-        var unsafe *st = c->steps.get(i)
+        var *st = c->steps.get(i)
         if st == &null
             || st->access_kind != ChainExpr::AccessKind::Dot
             || st->is_operator()
@@ -956,7 +956,7 @@ pub fn null_closure_places(c: *Expressions::ClosureExpr?, carriers: *[NullCarrie
     var all_const = false
     var named     = false
     for var i: usize = 0; i < c->captures.size(); ++i {
-        var unsafe *cap = c->captures.get(i)
+        var *cap = c->captures.get(i)
         if cap->name == &null {
             if cap->by_ptr {
                 all_ptr   = true
@@ -1395,7 +1395,7 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
                 return false
             }
 
-            var unsafe *st = c->steps.get(c->steps.size() - 1)
+            var *st = c->steps.get(c->steps.size() - 1)
             if st->resolved_decl != &null {
                 var *d? = st->resolved_decl
                 if isa_and_present<FunctionDecl>(d) {
@@ -1942,7 +1942,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         self.scan_expr(n->scrutinee)
         self.taint = self.taint + 1
         for var i: usize = 0; i < n->cases.size(); ++i {
-            var unsafe *mc = n->cases.get(i)
+            var *mc = n->cases.get(i)
             self.scan_expr(mc->guard)
             if mc->body != &null {
                 self.dispatch_stmt(mc->body)
@@ -2041,7 +2041,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             var *c = cast<ChainExpr>(callee)
             var k  = c->steps.size()
             if k > 0 {
-                var unsafe *last = c->steps.get(k - 1)
+                var *last = c->steps.get(k - 1)
                 var known_const = if (last->resolved_decl != &null) => (null_scan_const_method(
                                       last->resolved_decl,
                                   ))
@@ -2079,7 +2079,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 return false
             }
 
-            var unsafe *st = c->steps.get(c->steps.size() - 1)
+            var *st = c->steps.get(c->steps.size() - 1)
             one  = st->resolved_decl
             cell = st->candidate_cell
             recv = true
@@ -2142,7 +2142,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 return true
             }
 
-            var unsafe *st = c->steps.get(c->steps.size() - 1)
+            var *st = c->steps.get(c->steps.size() - 1)
             if st->resolved_decl != &null {
                 return !null_scan_no_inout(st->resolved_decl)
             }
@@ -2354,7 +2354,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 var s0  = self.st.copy()
                 var acc = s0.copy()
                 for var i: usize = 0; i < m->cases.size(); ++i {
-                    var unsafe *mc = m->cases.get(i)
+                    var *mc = m->cases.get(i)
                     self.st = s0.copy()
                     self.scan_expr(mc->guard)
                     if mc->body != &null {
@@ -2393,7 +2393,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 var acc = end
                 for var i: usize = 0; i < t->arms.size(); ++i {
                     self.st = entry.copy()
-                    var unsafe *arm = t->arms.get(i)
+                    var *arm = t->arms.get(i)
                     if arm->body != &null {
                         self.scan_stmt(arm->body)
                     }
@@ -2509,7 +2509,7 @@ pub class NullnessFlow {
         var named   = false
         var all_ptr = false
         for var i: usize = 0; i < c->captures.size(); ++i {
-            var unsafe *cap = c->captures.get(i)
+            var *cap = c->captures.get(i)
             if cap->name == &null {
                 if cap->by_ptr {
                     all_ptr = true
@@ -2533,7 +2533,7 @@ pub class NullnessFlow {
             var *d      = f.place[0]
             var by_copy = !named && !all_ptr && !c->explicit_no_capture
             for var k: usize = 0; k < c->captures.size(); ++k {
-                var unsafe *cap = c->captures.get(k)
+                var *cap = c->captures.get(k)
                 if cap->name == &null || unwrap!(cap->name)->resolved_decl != d {
                     continue
                 }
@@ -2767,9 +2767,9 @@ pub class NullnessFlow {
             return
         }
 
-        var        k              = callee->steps.size()
-        var unsafe *last          = callee->steps.get(k - 1)
-        var        place: [*Decl]
+        var k              = callee->steps.size()
+        var *last          = callee->steps.get(k - 1)
+        var place: [*Decl]
         if last->access_kind == ChainExpr::AccessKind::Dot {
             place = if (k == 1) => (null_place_of(callee->base))
                     else => null_chain_place(callee, k - 2)
@@ -3881,8 +3881,8 @@ pub class NullnessFlow {
                 // `*x` through a pointer capture (note_read only records it).
                 cast<Expressions::UnaryOperatorExpr>(x)->narrowed_from = x->type_
             } else if isa<ChainExpr>(x) {
-                var        *c  = cast<ChainExpr>(x)
-                var unsafe *st = c->steps.get(c->steps.size() - 1)
+                var *c  = cast<ChainExpr>(x)
+                var *st = c->steps.get(c->steps.size() - 1)
                 st->narrowed_from = x->type_
                 st->resolved_type = nt
             } else {
@@ -3927,8 +3927,8 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
-        var unsafe *st  = c->steps.get(i - 1)
-        var        *nt? = self.narrowed_type(st->resolved_type)
+        var *st  = c->steps.get(i - 1)
+        var *nt? = self.narrowed_type(st->resolved_type)
         if nt == &null {
             return NULL_READ_NONE
         }
@@ -4228,7 +4228,7 @@ pub class NullnessFlow {
             }
 
             for var k: usize = 0; k < c->captures.size(); ++k {
-                var unsafe *cap = c->captures.get(k)
+                var *cap = c->captures.get(k)
                 if !cap->by_ptr {
                     continue
                 }

@@ -667,7 +667,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var ch: *ChainExpr? = dyn_cast_if_present<ChainExpr>(e)
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+            var *last = ch->steps.get(ch->steps.size() - 1)
             if last->resolved_decl != &null && isa_and_present<FunctionDecl>(last->resolved_decl) {
                 names_fn = true
             }
@@ -2390,7 +2390,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < rf->bindings.size(); ++i {
-            var unsafe *b = rf->bindings.get(i)
+            var *b = rf->bindings.get(i)
             if b == &null || b->is_discard {
                 continue
             }
@@ -2772,8 +2772,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _dependent_for_shape(self, rf: *Statements::RangedForStmt) -> bool {
         var n = rf->bindings.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *b    = rf->bindings.get(i)
-            var        plain = b->type_ == &null && b->shorthand.empty()
+            var *b    = rf->bindings.get(i)
+            var plain = b->type_ == &null && b->shorthand.empty()
             var ptr = n == 1
                 && b->type_ == &null
                 && b->shorthand.has(Statements::BindingShorthand::Pointer)
@@ -3030,11 +3030,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if list->size() == 1 {
-            self._bind_one(
-                unsafe (list->get(0) as *Statements::Binding?),
-                t,
-                const_elem,
-            )
+            self._bind_one(list->get(0), t, const_elem)
 
             return
         }
@@ -3082,7 +3078,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // is taken provisionally and settled once that `op in` is chosen.
         var by_ptr = false
         for var bi: usize = 0; bi < n->bindings.size(); ++bi {
-            var unsafe *b = n->bindings.get(bi)
+            var *b = n->bindings.get(bi)
             if b != &null && b->shorthand.has(Statements::BindingShorthand::Pointer) {
                 by_ptr = true
                 break
@@ -3154,7 +3150,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             if vd != &null {
-                self._type_binder(unsafe (n->bindings.get(0) as *Statements::Binding), unwrap!(vd), canon_unqual(elem))
+                self._type_binder(n->bindings.get(0), unwrap!(vd), canon_unqual(elem))
             }
         } else {
             var stored = self._stored_generator_readonly(n)
@@ -3244,7 +3240,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if n->bindings.size() != 1
                 || (!b->is_discard) && (b->type_ != &null || !b->shorthand.empty()) {
                 self.dyn()->sc->diag->report(
@@ -3298,7 +3294,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             || n->iter_yield == Statements::IterYield::UnsafePointer
         var generator = k == Statements::IterKind::User && n->iter_op == &null && !by_ptr
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null
                 || b->is_discard
                 || b->decl == &null
@@ -3381,7 +3377,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b != &null && !b->is_discard {
                 self._check_iter_binder(n, unwrap!(f), b, unwrap!(elem), form, by_const, ro)
             }
@@ -3407,7 +3403,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         if n->bindings.size() == 1 {
-            var unsafe *b = n->bindings.get(0)
+            var *b = n->bindings.get(0)
             if b == &null || b->is_discard {
                 return
             }
@@ -3421,7 +3417,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null || b->is_discard {
                 continue
             }
@@ -3697,11 +3693,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         if n->bindings.size() == 1 {
-            self._bind_one(
-                unsafe (n->bindings.get(0) as *Statements::Binding?),
-                tt,
-                by_const,
-            )
+            self._bind_one(n->bindings.get(0), tt, by_const)
 
             return
         }
@@ -3837,15 +3829,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b != &null
                 && !b->is_discard
                 && !b->is_const
                 && b->shorthand.has(Statements::BindingShorthand::Pointer) {
-                self._stored_generator_binder(
-                    n,
-                    unsafe (b as *Statements::Binding),
-                )
+                self._stored_generator_binder(n, b)
             }
         }
 
@@ -4083,7 +4072,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var unsafe *b = n->bindings.get(0)
+        var *b = n->bindings.get(0)
         if b == &null || b->is_discard || b->name == &null || b->type_ != &null {
             return
         }
@@ -4160,7 +4149,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                  ))
                  else => &null
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null || b->is_discard || b->name == &null {
                 continue
             }
@@ -4257,7 +4246,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var bad_null = self.dyn()->match_null_missed(n->null_arm, st)
         var acc      = self.dyn()->flow.dead_env()
         for var i: usize = 0; i < n->cases.size(); ++i {
-            var unsafe *mc = n->cases.get(i)
+            var *mc = n->cases.get(i)
             var col: *Type? = self.dyn()->match_arm_enter(
                 n->null_arm,
                 n->scrutinee,
@@ -4343,7 +4332,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var acc       = null_env_copy(self.dyn()->flow.env)
         var arm_entry = self.dyn()->flow.try_entry(&entry, n->try_body, &null)
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             self.type_catch_binder(arm->decl, arm->filter)
             self.dyn()->flow.env = null_env_copy(arm_entry)
             if arm->body != &null {

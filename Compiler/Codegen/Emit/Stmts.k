@@ -312,7 +312,7 @@ extend EmitIR {
         self._cg->out()->spell(n->range, "try")
         self.emit_block(n->try_body)
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *a = n->arms.get(i)
+            var *a = n->arms.get(i)
             self._cg->out()->spell(a->range, "catch (")
             // Not _var_decl: a handler's parameter has no initializer, and a
             // local without one is value-initialized there.

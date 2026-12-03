@@ -264,7 +264,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
             return &null
         }
 
-        var unsafe *seg = ct->segments.get(0)
+        var *seg = ct->segments.get(0)
         if seg->generic_args.size() != 1 {
             return &null
         }

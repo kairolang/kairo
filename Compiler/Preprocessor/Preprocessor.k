@@ -749,7 +749,7 @@ pub class PreProcessor {
 
         var *tu? = ctx->tu
         for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
-            var unsafe *e = unwrap!(tu)->import_edges.get(i)
+            var *e = unwrap!(tu)->import_edges.get(i)
             if e == &null || e->target_fid != to || e->decl == &null {
                 continue
             }

@@ -993,7 +993,7 @@ extend EmitIR {
         self._if_arm(n->then_expr, n->type_)
         self._cg->out()->spell(n->range, ":")
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            var unsafe *arm = n->else_ifs.get(i)
+            var *arm = n->else_ifs.get(i)
             self._cg->out()->spell(arm->range, "(")
             self.emit(arm->condition)
             self._cg->out()->spell(arm->range, "?")

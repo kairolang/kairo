@@ -588,7 +588,7 @@ pub class Formatter {
     fn run(self, prog: *Program) -> string {
         var els: [Elem]
         for var i: usize = 0; i < prog->items.size(); ++i {
-            var unsafe *item = prog->items.get(i)
+            var *item = prog->items.get(i)
             if item == &null {
                 continue
             }
@@ -1679,7 +1679,7 @@ pub class Formatter {
         }
 
         for var i: usize = 0; i < d->annotations.size(); ++i {
-            var unsafe *ae = d->annotations.get(i)
+            var *ae = d->annotations.get(i)
             if ae->kind != AnnotationKind::Attribute {
                 continue
             }
@@ -3030,7 +3030,7 @@ pub class Formatter {
         var d    = self._hb(st, s->try_body)
         var prev = s->try_body->range.end.raw()
         for var i: usize = 0; i < s->arms.size(); ++i {
-            var unsafe *arm = s->arms.get(i)
+            var *arm = s->arms.get(i)
             if arm->body == &null {
                 self._blk_broken = false
                 return self._v(st, en)
@@ -3058,17 +3058,13 @@ pub class Formatter {
 
         var els: [Elem]
         for var i: usize = 0; i < s->cases.size(); ++i {
-            var unsafe *mc = s->cases.get(i)
+            var *mc = s->cases.get(i)
             if mc->range.is_invalid() {
                 continue
             }
 
             els.push(
-                Elem {
-                    start: mc->range.start.raw(),
-                    end:   mc->range.end.raw(),
-                    mcase: unsafe (mc as *MatchCase?),
-                },
+                Elem { start: mc->range.start.raw(), end: mc->range.end.raw(), mcase: mc },
             )
         }
 
@@ -4605,7 +4601,7 @@ pub class Formatter {
             var flat: [Doc]
             flat.push(Doc::text("{ "))
             for var i: usize = 0; i < ni->fields.size(); ++i {
-                var unsafe *f = ni->fields.get(i)
+                var *f = ni->fields.get(i)
                 // `name: value`, the value alone in the rest of the slot
                 var nm  = self._sig_after(lo[i])
                 var co  = self._sig_after(self.toks[nm].end)
@@ -4936,7 +4932,7 @@ pub class Formatter {
         var *prev       = x->then_expr
         var tail: [Doc]
         for var i: usize = 0; i < x->else_ifs.size(); ++i {
-            var unsafe *ei = x->else_ifs.get(i)
+            var *ei = x->else_ifs.get(i)
             if ei->condition == &null || ei->body == &null {
                 return self._ev(x)
             }
@@ -5027,7 +5023,7 @@ pub class Formatter {
         flat.push(opd.copy())
         var *prev = x->try_expr
         for var i: usize = 0; i < x->catch_arms.size(); ++i {
-            var unsafe *arm = x->catch_arms.get(i)
+            var *arm = x->catch_arms.get(i)
             if arm->body == &null {
                 return self._ev(x)
             }
@@ -5111,7 +5107,7 @@ pub class Formatter {
         var rows: [Doc]
         var cur         = self.toks[o].end
         for var i: usize = 0; i < x->cases.size(); ++i {
-            var unsafe *mc = x->cases.get(i)
+            var *mc = x->cases.get(i)
             if mc->range.is_invalid() || mc->expression == &null {
                 return self._ev(x)
             }
@@ -5122,7 +5118,7 @@ pub class Formatter {
                 return self._ev(x)
             }
 
-            var d = self._case_value(unsafe (mc as *MatchCase), st)
+            var d = self._case_value(mc, st)
             if d.is_empty() {
                 return self._ev(x)
             }
@@ -5265,7 +5261,7 @@ pub class Formatter {
         }
 
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var unsafe *s = c->steps.get(i)
+            var *s = c->steps.get(i)
             if s->is_operator() {
                 return self._ev(c)
             }

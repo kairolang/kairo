@@ -783,7 +783,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     fn visit_try_catch_stmt(self, n: *TryCatchStmt) -> bool {
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             if arm->decl != &null {
                 self._arm_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
@@ -866,7 +866,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     fn visit_try_catch_expr(self, n: *TryCatchExpr) -> bool {
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             if arm->decl != &null {
                 self._arm_decls.insert((if (arm->decl != null) => (unwrap!(arm->decl) as usize) else => (0 as usize)) as u64)
             }
@@ -1701,7 +1701,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return true
         }
 
-        var unsafe *st = n->steps.get(n->steps.size() - 1)
+        var *st = n->steps.get(n->steps.size() - 1)
         self._value_use(n->range, st->resolved_decl)
         return true
     }

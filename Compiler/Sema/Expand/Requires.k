@@ -203,7 +203,7 @@ pub class RequiresDesugar {
             }
 
             for var i: usize = 0; i < gp->derives_bounds.size(); i++ {
-                var unsafe *e = gp->derives_bounds.get(i)
+                var *e = gp->derives_bounds.get(i)
                 if e->base == &null {
                     continue
                 }
@@ -215,7 +215,7 @@ pub class RequiresDesugar {
             }
 
             for var i: usize = 0; i < gp->impl_bounds.size(); i++ {
-                var unsafe *e = gp->impl_bounds.get(i)
+                var *e = gp->impl_bounds.get(i)
                 if e->base == &null {
                     continue
                 }

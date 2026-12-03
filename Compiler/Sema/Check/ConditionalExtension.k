@@ -132,7 +132,7 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             self._use(st->resolved_decl, st->range)
         }
 

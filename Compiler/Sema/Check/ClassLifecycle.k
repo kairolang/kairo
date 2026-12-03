@@ -835,7 +835,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if isa_and_present<ClassDecl>(d) {
             var *c = cast<ClassDecl>(unwrap!(d))
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *be = c->derives_list.get(i)
+                var *be = c->derives_list.get(i)
                 if be == &null || be->base == &null || be->base->canonical == &null {
                     continue
                 }
@@ -1474,8 +1474,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if isa_and_present<ClassDecl>(d) {
             var *c = cast<ClassDecl>(unwrap!(d))
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e   = c->derives_list.get(i)
-                var        *bd? = self._base_decl(e->base)
+                var *e   = c->derives_list.get(i)
+                var *bd? = self._base_decl(e->base)
                 if bd != &null && isa<InterfaceDecl>(bd) {
                     continue
                 }
@@ -1499,8 +1499,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if isa_and_present<ClassDecl>(d) {
             var *c = cast<ClassDecl>(unwrap!(d))
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e   = c->derives_list.get(i)
-                var        *bd? = self._base_decl(e->base)
+                var *e   = c->derives_list.get(i)
+                var *bd? = self._base_decl(e->base)
                 if bd == &null {
                     // `derives T`: no decl to ask, and everything the base
                     // would fold in is the instance's.
@@ -1923,8 +1923,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var dn = self.sc->ctx->get_spelling(n->name)
 
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *e   = n->derives_list.get(i)
-            var        *bd? = self._base_decl(e->base)
+            var *e   = n->derives_list.get(i)
+            var *bd? = self._base_decl(e->base)
             if bd == &null {
                 continue
             }
@@ -2071,9 +2071,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if isa_and_present<ClassDecl>(d) {
             var *c = cast<ClassDecl>(unwrap!(d))
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e   = c->derives_list.get(i)
-                var        *pb? = self._base_decl(e->base)
-                var        *bd? = pb
+                var *e   = c->derives_list.get(i)
+                var *pb? = self._base_decl(e->base)
+                var *bd? = pb
                 if sub != &null {
                     if pb != &null
                         && (isa<InterfaceDecl>(pb)
@@ -2597,8 +2597,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         //    copyable base under a move-only derived: slicing through a
         //    base pointer would copy a subobject that promised not to be.
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *e   = n->derives_list.get(i)
-            var        *bd? = self._base_decl(e->base)
+            var *e   = n->derives_list.get(i)
+            var *bd? = self._base_decl(e->base)
             if bd == &null || isa<InterfaceDecl>(bd) {
                 continue
             }
@@ -2716,8 +2716,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var kind    = if (is_copy) => ("copy") else => "move"
 
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *e   = n->derives_list.get(i)
-            var        *bd? = self._base_decl(e->base)
+            var *e   = n->derives_list.get(i)
+            var *bd? = self._base_decl(e->base)
             if bd == &null || isa<InterfaceDecl>(bd) {
                 continue
             }
@@ -2951,9 +2951,9 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *edge = n->derives_list.get(i)
-            var        *pb?  = self._base_decl(edge->base)
-            var        *ib?  = self._inst_base(&sub, edge->base)
+            var *edge = n->derives_list.get(i)
+            var *pb?  = self._base_decl(edge->base)
+            var *ib?  = self._inst_base(&sub, edge->base)
             if ib == &null || isa<InterfaceDecl>(ib) {
                 continue
             }
@@ -3039,8 +3039,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var is_copy = x->transfer == TransferKind::Copy
         var kind    = if (is_copy) => ("copy") else => "move"
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *edge = n->derives_list.get(i)
-            var        *pb?  = self._base_decl(edge->base)
+            var *edge = n->derives_list.get(i)
+            var *pb?  = self._base_decl(edge->base)
             if pb != &null
                 && (!isa<InterfaceDecl>(pb))
                 && self._untransferable(self.facts_of(pb), is_copy).size() > 0 {
@@ -3670,7 +3670,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if isa<ClassDecl>(pat) {
             var *c = cast<ClassDecl>(pat)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *be = c->derives_list.get(i)
+                var *be = c->derives_list.get(i)
                 if be == &null || be->base == &null || be->base->canonical == &null {
                     continue
                 }

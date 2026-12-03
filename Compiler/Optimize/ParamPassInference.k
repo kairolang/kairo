@@ -998,7 +998,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         var *prev? = unwrap!(ce->base)->type_
         for var i: usize = 0; i < nsteps; ++i {
-            var unsafe *st = ce->steps.get(i)
+            var *st = ce->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::Arrow {
                 var *pt? = if (prev != &null) => (canon_unqual(prev)) else => &null
                 if pt == &null || pt->kind != TypeKind::PointerType {
@@ -1143,8 +1143,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         var *callee? = self._tu.strip_parens(n->callee)
         var bound    = false
         if !is_ctor && f != &null && callee != &null && isa<ChainExpr>(callee) {
-            var        *ce   = cast<ChainExpr>(callee)
-            var unsafe *last = ce->steps.get(ce->steps.size() - 1)
+            var *ce   = cast<ChainExpr>(callee)
+            var *last = ce->steps.get(ce->steps.size() - 1)
             var dotted = last->access_kind == ChainExpr::AccessKind::Dot
                 || last->access_kind == ChainExpr::AccessKind::Arrow
             if dotted && f->is_method() {
@@ -1760,7 +1760,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         for var i: usize = 0; i < nsteps; ++i {
-            var unsafe *st = ce->steps.get(i)
+            var *st = ce->steps.get(i)
             var field = st->target == ChainExpr::StepTarget::TupleIndex
                 || st->target == ChainExpr::StepTarget::Name
                     && st->resolved_decl != &null
@@ -1878,9 +1878,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         var *callee? = self._tu.strip_parens(n->callee)
         var bound    = false
         if f != &null && f->is_method() && callee != &null && isa<ChainExpr>(callee) {
-            var        *ce   = cast<ChainExpr>(callee)
-            var unsafe *last = ce->steps.get(ce->steps.size() - 1)
-            var        arrow = last->access_kind == ChainExpr::AccessKind::Arrow
+            var *ce   = cast<ChainExpr>(callee)
+            var *last = ce->steps.get(ce->steps.size() - 1)
+            var arrow = last->access_kind == ChainExpr::AccessKind::Arrow
             if arrow || last->access_kind == ChainExpr::AccessKind::Dot {
                 bound = true
                 var r = self._pl_chain(ce, ce->steps.size() - 1)

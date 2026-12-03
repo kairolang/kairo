@@ -1154,17 +1154,17 @@ pub class ChainType derives Type {
         return self.segments.size()
     }
 
-    fn last(self) -> unsafe *Self::ChainSegment {
+    fn last(self) -> *Self::ChainSegment? {
         if self.segments.is_empty() {
-            return &null
+            return null
         }
 
         return self.segments.get(self.segments.size() - 1)
     }
 
-    fn first(self) -> unsafe *Self::ChainSegment {
+    fn first(self) -> *Self::ChainSegment? {
         if self.segments.is_empty() {
-            return &null
+            return null
         }
 
         return self.segments.get(0)
@@ -1227,8 +1227,8 @@ pub class ChainType derives Type {
     /// returns the identifier of the final segment.
     /// this is the actual type name in most resolution paths.
     pub fn trailing_name(self) -> *NamedIdentExpr? {
-        var unsafe *seg = self.last()
-        if seg == &null {
+        var *seg? = self.last()
+        if seg == null {
             return &null
         }
 

@@ -95,7 +95,7 @@ pub class BindingWriteScan derives RecursiveASTVisitor<BindingWriteScan> {
 
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         for var i: usize = 0; i < n->captures.size(); ++i {
-            var unsafe *c = n->captures.get(i)
+            var *c = n->captures.get(i)
             if !c->by_ptr || c->is_const {
                 continue
             }

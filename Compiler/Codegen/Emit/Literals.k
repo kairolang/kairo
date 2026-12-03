@@ -713,7 +713,7 @@ extend EmitIR {
 
             var fname = self._spell.leaf(unsafe (fd as *Decl))
             for var i: usize = 0; i < fields.size(); ++i {
-                var unsafe *f = fields.get(i)
+                var *f = fields.get(i)
                 if self._spell.tok_name(f->name, self._owning_fid()) != fname {
                     continue
                 }

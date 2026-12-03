@@ -235,7 +235,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
     fn visit_destructuring_decl_stmt(self, n: *DestructuringDeclStmt) -> bool {
         var names: [Token]
         for var i: usize = 0; i < n->bindings.size(); i++ {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b->is_discard {
                 continue
             }

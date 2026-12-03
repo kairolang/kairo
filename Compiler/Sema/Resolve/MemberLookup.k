@@ -188,7 +188,7 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
         return ""
     }
 
-    var unsafe *seg = ct->segments.get(ct->segments.size() - 1)
+    var *seg = ct->segments.get(ct->segments.size() - 1)
     if seg == &null || seg->name == &null {
         return ""
     }
@@ -820,7 +820,7 @@ pub class MemberLookup {
             var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 self._walk_edge(
-                    unsafe (cd->derives_list.get(i) as *Declarations::InheritEdge?),
+                    cd->derives_list.get(i),
                     name,
                     spelling,
                     out,
@@ -840,7 +840,7 @@ pub class MemberLookup {
             var *id = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < id->derives_list.size(); ++i {
                 self._walk_edge(
-                    unsafe (id->derives_list.get(i) as *Declarations::InheritEdge?),
+                    id->derives_list.get(i),
                     name,
                     spelling,
                     out,
@@ -1207,7 +1207,7 @@ pub class MemberLookup {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e != &null
                 && e->base != &null
                 && e->base->canonical != &null

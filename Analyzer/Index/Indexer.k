@@ -800,7 +800,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// "declaration" among its references, and it was no local to complete.
     pub fn visit_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> bool {
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if (!b->is_discard) && (b->decl != &null) {
                 self.declare_(unsafe (b->decl as *Decl?))
             }
@@ -840,7 +840,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     pub fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         var *c = n
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var unsafe *st = c->steps.get(i)
+            var *st = c->steps.get(i)
             if st->name == &null {
                 continue
             }
@@ -869,7 +869,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
                 var rt: *Type? = null
                 var rd: *Decl? = null
                 if i > 0 {
-                    var unsafe *prev = c->steps.get(i - 1)
+                    var *prev = c->steps.get(i - 1)
                     rt = prev->resolved_type
                     rd = prev->resolved_decl
                 } else if c->base != &null {
@@ -899,14 +899,14 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     pub fn visit_chain_type(self, n: *Types::ChainType) -> bool {
         var *c = n
         for var i: usize = 0; i < c->segments.size(); ++i {
-            var unsafe *sg = c->segments.get(i)
+            var *sg = c->segments.get(i)
             if sg->name == &null {
                 continue
             }
 
             if self.is_marker_(sg->name) {
                 if i > 0 {
-                    var unsafe *prev = c->segments.get(i - 1)
+                    var *prev = c->segments.get(i - 1)
                     self.complete_member_(
                         prev->resolved_type,
                         prev->resolved_decl,
@@ -959,7 +959,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         } else if isa<ChainExpr>(c->callee) {
             var *ch = cast<ChainExpr>(c->callee)
             if ch->steps.size() > 0 {
-                var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+                var *last = ch->steps.get(ch->steps.size() - 1)
                 if last->name != &null {
                     self.mark_call_(unwrap!(last->name)->name, last->resolved_decl)
                 }

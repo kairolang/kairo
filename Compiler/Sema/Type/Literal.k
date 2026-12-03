@@ -2516,9 +2516,9 @@ pub class <T: type> LiteralTyping {
         var v:    *Type? = ev
         var hole: *Expr? = null
         for var i: usize = 0; i < n->entries.size(); ++i {
-            var unsafe *en        = n->entries.get(i)
-            var        kt: *Type? = self.dyn()->type_of(en->key, ek)
-            var        vt: *Type? = self.dyn()->type_of(en->value, ev)
+            var *en        = n->entries.get(i)
+            var kt: *Type? = self.dyn()->type_of(en->key, ek)
+            var vt: *Type? = self.dyn()->type_of(en->value, ev)
             if kt == &null && hole == &null {
                 hole = en->key
             }

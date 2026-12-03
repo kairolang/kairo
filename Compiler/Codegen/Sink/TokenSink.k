@@ -520,8 +520,8 @@ pub class TokenSink derives EmitSink {
     /// Borrowed literal: clang reads getLength() bytes at getLocation(), so
     /// the span must be the real spelling.
     override fn literal(self, at: SourceRange, k: clang::tok::TokenKind) -> bool {
-        var        bytes = self._bytes(at.start, at.size())
-        var unsafe *t    = self._tokens.slot()
+        var bytes = self._bytes(at.start, at.size())
+        var *t    = self._tokens.slot()
         t->startToken()
         t->setKind(k)
         var loc = self._loc(at.start)
@@ -594,7 +594,7 @@ pub class TokenSink derives EmitSink {
             last = last - 1
         }
 
-        var unsafe *t = self._tokens.slot()
+        var *t = self._tokens.slot()
         t->startToken()
         t->setKind(clang::tok::eof)
         t->setLocation(self._locmap->to_clang(self._locmap_loc(last)))
@@ -1028,7 +1028,7 @@ pub class TokenSink derives EmitSink {
             return false
         }
 
-        var unsafe *t = self._tokens.get(h.tok)
+        var *t = self._tokens.get(h.tok)
         t->setLocation(self._loc(moved))
         t->setLength(self._rest(h.anchor, moved, h.len))
         return true
@@ -1040,8 +1040,8 @@ pub class TokenSink derives EmitSink {
     /// by its kind. Not a half of a pair _completes_pair checks: moved to a
     /// macro location alone, it would split its pair across contexts.
     priv fn _to_arena(self, h: HeldByte) -> bool {
-        var unsafe *t = self._tokens.get(h.tok)
-        var        k  = t->getKind()
+        var *t = self._tokens.get(h.tok)
+        var k  = t->getKind()
         if h.tok > 0 && self._checked_pair(self._tokens.get(h.tok - 1)->getKind(), k) {
             return false
         }
@@ -1079,8 +1079,8 @@ pub class TokenSink derives EmitSink {
             )
         }
 
-        var        alen = (ns.size() as u32)
-        var unsafe *p   = self._pending.slot()
+        var alen = (ns.size() as u32)
+        var *p   = self._pending.slot()
         p->tok_index = h.tok
         p->arena_off = self._intern(&ns)
         p->arena_len = alen
@@ -1144,7 +1144,7 @@ pub class TokenSink derives EmitSink {
             return true
         }
 
-        var unsafe *t = self._tokens.slot()
+        var *t = self._tokens.slot()
         t->startToken()
         t->setKind(k)
         t->setLocation(self._loc(at))
@@ -1229,7 +1229,7 @@ pub class TokenSink derives EmitSink {
         if self._open_byte.is_valid() {
             var at = self._claim(loc, len)
             if at.is_valid() {
-                var unsafe *t = self._tokens.slot()
+                var *t = self._tokens.slot()
                 t->startToken()
                 t->setKind(k)
                 t->setLocation(self._loc(at))
@@ -1243,7 +1243,7 @@ pub class TokenSink derives EmitSink {
             self._prev_free.clear()
             self._next_unsettled.clear()
             self._held.erase(self._open_byte.raw() as u64)
-            var unsafe *h = self._pending.slot()
+            var *h = self._pending.slot()
             h->tok_index = first
             h->kro_start = self._open_loc
             h->kro_len   = self._open_len
@@ -1267,7 +1267,7 @@ pub class TokenSink derives EmitSink {
             )
         }
 
-        var unsafe *head = self._pending.get(self._pending.size() - 1)
+        var *head = self._pending.get(self._pending.size() - 1)
         if head->tok_index != first {
             kairo::std::ice_fail(
                 "TokenSink::_pair: the first half has no arena entry",
@@ -1278,12 +1278,12 @@ pub class TokenSink derives EmitSink {
         head->arena_len = alen
         head->entry_len = alen + blen
 
-        var unsafe *t = self._tokens.slot()
+        var *t = self._tokens.slot()
         t->startToken()
         t->setKind(k)
         t->setLength(blen)
 
-        var unsafe *p = self._pending.slot()
+        var *p = self._pending.slot()
         p->tok_index = self._tokens.size() - 1
         p->arena_off = off + alen
         p->arena_len = blen
@@ -1321,13 +1321,13 @@ pub class TokenSink derives EmitSink {
                 &ns,
             )
 
-            var unsafe *last = self._tokens.get(self._tokens.size() - 1)
+            var *last = self._tokens.get(self._tokens.size() - 1)
             last->setIdentifierInfo(ii)
             last->setKind(ii->getTokenID())
             return true
         }
 
-        var unsafe *t = self._tokens.slot()
+        var *t = self._tokens.slot()
         t->startToken()
         t->setKind(ii->getTokenID())
         t->setIdentifierInfo(ii)
@@ -1365,12 +1365,12 @@ pub class TokenSink derives EmitSink {
         var alen = (spelling.size() as u32)
         var aoff = self._intern(&spelling)
 
-        var unsafe *t = self._tokens.slot()
+        var *t = self._tokens.slot()
         t->startToken()
         t->setKind(k)
         t->setLength(alen)
 
-        var unsafe *p = self._pending.slot()
+        var *p = self._pending.slot()
         p->tok_index = self._tokens.size() - 1
         p->arena_off = aoff
         p->arena_len = alen
@@ -1452,8 +1452,8 @@ pub class TokenSink derives EmitSink {
         var entry          = clang::SourceLocation()
         var entry_off: u32 = 0
         for var i: usize = 0; i < self._pending.size(); ++i {
-            var unsafe *p = self._pending.get(i)
-            var unsafe *t = self._tokens.get(p->tok_index)
+            var *p = self._pending.get(i)
+            var *t = self._tokens.get(p->tok_index)
             if p->entry_len == 0 {
                 if entry.isInvalid() {
                     kairo::std::ice_fail(
@@ -1529,7 +1529,7 @@ pub class TokenSink derives EmitSink {
     }
 
     fn get_token(self, i: usize) -> unsafe *clang::Token {
-        return self._tokens.get(i)
+        return unsafe (self._tokens.get(i) as unsafe *clang::Token)
     }
 
     fn pending_count(self) -> usize {
@@ -1537,7 +1537,7 @@ pub class TokenSink derives EmitSink {
     }
 
     fn get_pending(self, i: usize) -> *PendingArenaTok {
-        return unsafe (self._pending.get(i) as *PendingArenaTok)
+        return self._pending.get(i)
     }
 
     /// The first _pending slot naming token `tok_index`, or usize::MAX.
@@ -1572,7 +1572,7 @@ pub class TokenSink derives EmitSink {
             return ""
         }
 
-        var unsafe *p = self._pending.get(at)
+        var *p = self._pending.get(at)
         return string(
             unsafe (((self._arena_text.data() as unsafe *const u8) + (p->arena_off as usize)) as *const u8),
             p->arena_len as usize,
@@ -1584,8 +1584,8 @@ pub class TokenSink derives EmitSink {
     /// column says which file; filtering to the home file here hid every
     /// preamble token's offset behind a `?`.
     fn kairo_offset(self, i: usize) -> u32 {
-        var unsafe *t  = self._tokens.get(i)
-        var        loc = t->getLocation()
+        var *t  = self._tokens.get(i)
+        var loc = t->getLocation()
         if loc.isInvalid() {
             return u32::MAX
         }
@@ -1600,8 +1600,8 @@ pub class TokenSink derives EmitSink {
 
     /// The Kairo fid token `i` blames, or u32(-1).
     fn kairo_fid(self, i: usize) -> u32 {
-        var unsafe *t  = self._tokens.get(i)
-        var        loc = t->getLocation()
+        var *t  = self._tokens.get(i)
+        var loc = t->getLocation()
         if loc.isInvalid() {
             return u32::MAX
         }

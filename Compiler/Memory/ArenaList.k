@@ -168,7 +168,7 @@ pub class <T> ArenaList {
         return self._arena != &null
     }
 
-    pub fn push(self, val: T) -> unsafe *T {
+    pub fn push(self, val: T) -> *T {
         self.ensure_space()
         var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
         var        dst    = unsafe &chunk->base[chunk->count]
@@ -176,26 +176,26 @@ pub class <T> ArenaList {
 
         chunk->count += 1
         self._total += 1
-        return unsafe &chunk->base[chunk->count - 1]
+        return unsafe ((unsafe &chunk->base[chunk->count - 1]) as *T)
     }
 
-    pub fn slot(self) -> unsafe *T {
+    pub fn slot(self) -> *T {
         self.ensure_space()
         var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
         var        ptr    = unsafe &chunk->base[chunk->count]
         chunk->count += 1
         self._total += 1
-        return ptr
+        return unsafe (ptr as *T)
     }
 
-    fn emplace(self) -> unsafe *T {
+    fn emplace(self) -> *T {
         self.ensure_space()
         var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
         var        slot   = unsafe &chunk->base[chunk->count]
         kairo::construct_at<T>(unsafe (slot as unsafe *void))
         chunk->count += 1
         self._total += 1
-        return slot
+        return unsafe (slot as *T)
     }
 
     pub fn pop(self) -> T {
@@ -228,31 +228,41 @@ pub class <T> ArenaList {
         return val
     }
 
-    pub fn get(const self, idx: usize) -> unsafe *T {
+    /// The element at `idx`, which must exist: an index past the end is a
+    /// fatal error, never a null (a caller that may run off the end tests
+    /// size() first).
+    pub fn get(const self, idx: usize) -> *T {
         if idx >= self._total {
-            return &null
+            kairo::Logger::fatal(
+                kairo::Logger::Stage::Driver,
+                f"ArenaList::get: OOB idx={idx} size={self._total}",
+            )
+
+            kairo::std::ice_fail(
+                f"ArenaList::get: index {idx} out of bounds (size={self._total})",
+            )
         }
 
         var chunk  = idx / self._slab_size
         var offset = idx % self._slab_size
-        return unsafe &self._chunks[chunk].base[offset]
+        return unsafe ((unsafe &self._chunks[chunk].base[offset]) as *T)
     }
 
-    fn back(const self) -> unsafe *T {
+    fn back(const self) -> *T? {
         if self._total == 0 {
-            return &null
+            return null
         }
 
         var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
-        return unsafe &chunk->base[chunk->count - 1]
+        return unsafe ((unsafe &chunk->base[chunk->count - 1]) as *T)
     }
 
-    fn front(const self) -> unsafe *T {
+    fn front(const self) -> *T? {
         if self._total == 0 {
-            return &null
+            return null
         }
 
-        return unsafe &self._chunks[0].base[0]
+        return unsafe ((unsafe &self._chunks[0].base[0]) as *T)
     }
 
     /// Return a raw contiguous pointer to the first element.
@@ -367,23 +377,8 @@ pub class <T> ArenaList {
         self.destroy()
     }
 
-    /// The element at `idx`, which must exist (a fatal error otherwise;
-    /// get() answers null instead). A named method, not `op []`: a
-    /// subscript hands out a place (`*T` / `*const T`) or a value, never
-    /// an unsafe pointer (SC114E), and every caller here wants the pointer
-    /// itself.
-    pub fn at(const self, idx: usize) -> unsafe *T {
-        if idx >= self._total {
-            kairo::Logger::fatal(
-                kairo::Logger::Stage::Driver,
-                f"ArenaList::at: OOB idx={idx} size={self._total}",
-            )
-
-            kairo::std::ice_fail(
-                f"ArenaList::at: index {idx} out of bounds (size={self._total})",
-            )
-        }
-
+    /// Same as get(); kept for the callers that read better with it.
+    pub fn at(const self, idx: usize) -> *T {
         return self.get(idx)
     }
 

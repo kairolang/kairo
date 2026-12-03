@@ -851,7 +851,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _bound_arg(self, c: *ConstraintExpr, d: *Deduction) -> *Type? {
         var *ch? = dyn_cast_if_present<ChainExpr>(self.tu.strip_parens(c->lhs))
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+            var *st = ch->steps.get(ch->steps.size() - 1)
             if st->resolved_type == &null
                 || !isa_and_present<AssocType>(canon_unqual(st->resolved_type)) {
                 return &null
@@ -1344,21 +1344,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var edges = decl_implements(d)
             for var i: usize = 0; i < edges.size(); ++i {
-                self._check_declared(
-                    d,
-                    self._self_type(d),
-                    unsafe (edges.get(i) as *Declarations::InheritEdge?),
-                )
+                self._check_declared(d, self._self_type(d), edges.get(i))
             }
         } else if isa<Declarations::ExtensionDecl>(d) {
             var *x = cast<Declarations::ExtensionDecl>(d)
             var *t? = if (x->target != &null) => (self._canon(x->target)) else => &null
             for var i: usize = 0; i < x->implements.size(); ++i {
-                self._check_declared(
-                    d,
-                    t,
-                    unsafe (x->implements.get(i) as *Declarations::InheritEdge?),
-                )
+                self._check_declared(d, t, x->implements.get(i))
             }
         } else if isa<Declarations::InterfaceDecl>(d) {
             self._check_assoc_defaults(cast<Declarations::InterfaceDecl>(d))
@@ -1387,7 +1379,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         )
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null
                 || e->base == &null
                 || e->base->is_poisoned()
@@ -1460,7 +1452,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var seen_one = false
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             var *g? = self.tu.param_edge(
                 unsafe (e as *Declarations::InheritEdge?),
             )
@@ -1709,7 +1701,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *edge = cd->derives_list.get(i)
+            var *edge = cd->derives_list.get(i)
             var *g? = self.tu.param_edge(
                 unsafe (edge as *Declarations::InheritEdge?),
             )
@@ -1805,7 +1797,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var j: usize = 0; j < id->requirements.size(); ++j {
-            var unsafe *rq = id->requirements.get(j)
+            var *rq = id->requirements.get(j)
             if rq->leaf != u32::MAX {
                 continue
             }
@@ -1888,7 +1880,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < d->derives_list.size(); ++i {
-            var unsafe *e = d->derives_list.get(i)
+            var *e = d->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2197,7 +2189,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _names_iface(self, d: *Decl, iface: *Type) -> bool {
         var edges = decl_implements(d)
         for var i: usize = 0; i < edges.size(); ++i {
-            var unsafe *e = edges.get(i)
+            var *e = edges.get(i)
             if e != &null && e->base != &null && self._canon(e->base) == iface {
                 return true
             }
@@ -2448,7 +2440,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+        var *st = ch->steps.get(ch->steps.size() - 1)
         if st->access_kind != ChainExpr::AccessKind::ColonColon {
             return
         }
@@ -2721,7 +2713,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return
             }
 
-            var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+            var *st = ch->steps.get(ch->steps.size() - 1)
             d  = st->resolved_decl
             gl = unsafe &st->generic_args
             if d == &null && st->candidate_cell != &null && unwrap!(st->candidate_cell)->size() == 1 {
@@ -2744,7 +2736,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var args: [*Type]
         for var i: usize = 0; i < gl->size(); ++i {
-            var unsafe *ga = gl->get(i)
+            var *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
                 return
             }
@@ -6260,7 +6252,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                              list:  *FrozenList<Declarations::InheritEdge>,
                              idecl: *Declarations::InterfaceDecl) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *e = list->get(i)
+            var *e = list->get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -6290,7 +6282,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < have->derives_list.size(); ++i {
-            var unsafe *e = have->derives_list.get(i)
+            var *e = have->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -6462,7 +6454,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         for var i: usize = 0; i < idecl->requirements.size(); ++i {
-            var unsafe *r = idecl->requirements.get(i)
+            var *r = idecl->requirements.get(i)
             decls.push(r->decl)
             srcs.push(unwrap!(self._through_iface(unwrap!(self._canon(r->source)), iface)))
         }

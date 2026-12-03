@@ -350,7 +350,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *b = n->bindings.get(0)
+        var *b = n->bindings.get(0)
         if b == &null
             || b->is_discard
             || b->type_ != &null
@@ -656,8 +656,8 @@ pub class TypeUtil {
             return &null
         }
 
-        var        k   = ch->steps.size()
-        var unsafe *st = ch->steps.get(k - 1)
+        var k   = ch->steps.size()
+        var *st = ch->steps.get(k - 1)
         if st->access_kind == ChainExpr::AccessKind::ColonColon {
             return &null
         }
@@ -939,7 +939,7 @@ pub class TypeUtil {
             return false
         }
 
-        var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+        var *st = ch->steps.get(ch->steps.size() - 1)
         return st->resolved_type != &null && canon_unqual(st->resolved_type) == c
     }
 
@@ -1655,7 +1655,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null {
                 continue
             }
@@ -1676,11 +1676,7 @@ pub class TypeUtil {
             // an instance over another parameter) so is what it leaves
             // pure, and the walk reports nothing through the edge: an
             // abstract bound does not make every instance abstract.
-            var pbs = self.param_edge_bases(
-                of,
-                unsafe (e as *Declarations::InheritEdge),
-                true,
-            )
+            var pbs = self.param_edge_bases(of, e, true)
 
             for var k: usize = 0; k < pbs.size(); ++k {
                 var *pd? = self.record_decl(pbs[k])
@@ -1747,7 +1743,7 @@ pub class TypeUtil {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null {
                 continue
             }
@@ -1758,10 +1754,7 @@ pub class TypeUtil {
             }
 
             // A parameter base: `inst`'s argument, else the bound's classes.
-            var pds = self.param_edge_decls(
-                inst,
-                unsafe (e as *Declarations::InheritEdge),
-            )
+            var pds = self.param_edge_decls(inst, e)
 
             for var k: usize = 0; k < pds.size(); ++k {
                 if self._poly_walk(
@@ -2627,7 +2620,7 @@ pub class TypeUtil {
         if isa<Declarations::ClassDecl>(rd) {
             var *bases = &cast<Declarations::ClassDecl>(rd)->derives_list
             for var i: usize = 0; i < bases->size(); ++i {
-                var unsafe *e = bases->get(i)
+                var *e = bases->get(i)
                 if e == &null || e->base == &null || e->base->canonical == &null {
                     continue
                 }

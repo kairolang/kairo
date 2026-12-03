@@ -760,7 +760,7 @@ pub class Deduction derives Substitution {
 
         var *fr? = NameLookup::representative(f)
         for var i: usize = 0; i < qi->requirements.size(); ++i {
-            var unsafe *r = qi->requirements.get(i)
+            var *r = qi->requirements.get(i)
             if NameLookup::representative(r->decl) != fr || r->source == &null {
                 continue
             }

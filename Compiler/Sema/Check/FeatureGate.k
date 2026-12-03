@@ -379,7 +379,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
-        var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+        var *st = ch->steps.get(ch->steps.size() - 1)
         if st->access_kind == ChainExpr::AccessKind::ColonColon {
             return true
         }
@@ -747,7 +747,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             for var j: usize = 0; j < st->generic_args.size(); ++j {
                 self._no_interface_type(&null, st->generic_args.get(j)->ty)
             }
@@ -1283,8 +1283,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             && (isa_and_present<CallExpr>(ch->base)
                 || isa_and_present<NamedInitializerExpr>(ch->base))
             && ch->steps.size() > 0 {
-            var unsafe *st = ch->steps.get(0)
-            var        dot = st->access_kind == ChainExpr::AccessKind::Dot
+            var *st = ch->steps.get(0)
+            var dot = st->access_kind == ChainExpr::AccessKind::Dot
             if dot || st->access_kind == ChainExpr::AccessKind::Arrow {
                 var b = self.sc->diag->report(
                     DiagID::SC364E,

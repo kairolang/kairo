@@ -126,8 +126,8 @@ extend Speller {
             return ""
         }
 
-        var unsafe *s0 = ch->segments.get(0)
-        var        out = ""
+        var *s0 = ch->segments.get(0)
+        var out = ""
         if s0->resolved_type != &null
             && unwrap!(s0->resolved_type)->canonical != &null
             && isa_and_present<GenericParamType>(unwrap!(s0->resolved_type)->canonical) {
@@ -175,7 +175,7 @@ extend Speller {
         }
 
         for var i: usize = 1; i < ch->segments.size(); ++i {
-            var unsafe *sg = ch->segments.get(i)
+            var *sg = ch->segments.get(i)
             if sg->name == &null || sg->generic_args.size() > 0 {
                 return ""
             }

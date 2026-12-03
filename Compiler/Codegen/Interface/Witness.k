@@ -220,9 +220,9 @@ pub class EmitWitness {
 
         var *me? = Speller::rep(idecl)
         for var i: usize = 0; i < idecl->requirements.size(); ++i {
-            var unsafe *r                   = idecl->requirements.get(i)
-            var        *f?                  = dyn_cast<FunctionDecl>(r->decl)
-            var        sub: *InstanceEntry? = null
+            var *r                   = idecl->requirements.get(i)
+            var *f?                  = dyn_cast<FunctionDecl>(r->decl)
+            var sub: *InstanceEntry? = null
             if f != &null
                 && r->source != &null
                 && isa_and_present<RecordType>(canon_unqual(r->source)) {

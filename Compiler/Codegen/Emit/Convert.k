@@ -634,7 +634,7 @@ extend EmitIR {
             }
 
             for var i: usize = 0; i < ce->steps.size(); ++i {
-                var unsafe *st = ce->steps.get(i)
+                var *st = ce->steps.get(i)
                 if st->access_kind != ChainExpr::AccessKind::ColonColon
                     || st->through != &null
                     || st->witness_iface != &null {
@@ -702,7 +702,7 @@ extend EmitIR {
             }
 
             for var i: usize = 0; i < ce->steps.size(); ++i {
-                var unsafe *st = ce->steps.get(i)
+                var *st = ce->steps.get(i)
                 if st->access_kind != ChainExpr::AccessKind::ColonColon {
                     return &null
                 }

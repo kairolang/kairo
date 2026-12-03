@@ -534,7 +534,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         var elems = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->entries.size(); ++i {
-            var unsafe *en = n->entries.get(i)
+            var *en   = n->entries.get(i)
             var *init = NamedInitializerExpr::create(self.ctx, en->range, &null)
 
             var fields = self.list_builder<InitField>()

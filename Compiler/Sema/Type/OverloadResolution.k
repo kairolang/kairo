@@ -2166,7 +2166,7 @@ pub class OverloadResolution {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2425,7 +2425,7 @@ pub class OverloadResolution {
         seen->push(d)
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2438,10 +2438,7 @@ pub class OverloadResolution {
             // and every class deriving the bound, which an argument may be
             // (a member such a class declares was found through the edge).
             if r == &null && self.tu.param_edge(unsafe (e as *InheritEdge?)) != &null {
-                var pb = self.tu.param_edge_bases(
-                    &null,
-                    unsafe (e as *InheritEdge),
-                )
+                var pb = self.tu.param_edge_bases(&null, e)
 
                 if pb.size() > 0 {
                     r = dyn_cast_if_present<RecordType>(canon_unqual(pb[0]))

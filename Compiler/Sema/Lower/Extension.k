@@ -182,7 +182,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var *st = unsafe (ch->steps.get(ch->steps.size() - 1) as *ChainExpr::Step)
+        var *st   = ch->steps.get(ch->steps.size() - 1)
         var *f?   = dyn_cast_if_present<FunctionDecl>(st->resolved_decl)
         var *req? = self._requirement_of(f)
         if req != &null {
@@ -416,9 +416,12 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             )
         }
 
-        var unsafe *prev = ch->steps.get(k - 2)
-        if prev == &null
-            || prev->resolved_type == &null
+        if k < 2 {
+            return &null
+        }
+
+        var *prev = ch->steps.get(k - 2)
+        if prev->resolved_type == &null
             || !isa_and_present<AssocType>(canon_unqual(prev->resolved_type)) {
             return &null
         }
@@ -437,7 +440,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return n
         }
 
-        var unsafe *st = n->steps.get(n->steps.size() - 1)
+        var *st = n->steps.get(n->steps.size() - 1)
         if st->access_kind != ChainExpr::AccessKind::ColonColon {
             return n
         }
@@ -613,7 +616,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             return ch->base
         }
 
-        var unsafe *prev = ch->steps.get(n - 2)
+        var *prev = ch->steps.get(n - 2)
         if prev->resolved_type == &null {
             kairo::std::ice_fail(
                 "ExtensionLowering: the receiver step has no type; MemberTyping gate failure",
@@ -783,8 +786,8 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var unsafe *st = c->steps.get(i)
-            var        *d? = st->resolved_decl
+            var *st = c->steps.get(i)
+            var *d? = st->resolved_decl
             match st->access_kind {
                 case ChainExpr::AccessKind::Arrow {
                     ok = true

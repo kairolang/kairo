@@ -224,7 +224,7 @@ pub class TypeCycleCheck {
     /// only `derives_list` reaches here.
     priv fn _base_edges(self, bases: *FrozenList<InheritEdge>) {
         for var i: usize = 0; i < bases->size(); ++i {
-            var unsafe *e = bases->get(i)
+            var *e = bases->get(i)
             if e == &null {
                 continue
             }
@@ -404,7 +404,7 @@ pub class TypeCycleCheck {
                              index: usize,
                              depth: u32) -> bool {
         for var i: usize = 0; i < bases->size(); ++i {
-            var unsafe *e = bases->get(i)
+            var *e = bases->get(i)
             if e == &null {
                 continue
             }

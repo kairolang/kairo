@@ -767,7 +767,7 @@ pub class SemaContext {
             var *t = work[work.size() - 1]
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
-                var unsafe *ed = t->import_edges.get(i)
+                var *ed = t->import_edges.get(i)
                 if ed == &null {
                     continue
                 }
@@ -857,7 +857,7 @@ pub class SemaContext {
             var *t = work[work.size() - 1]
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
-                var unsafe *ed = t->import_edges.get(i)
+                var *ed = t->import_edges.get(i)
                 if ed == &null {
                     continue
                 }

@@ -505,7 +505,7 @@ pub fn panic_call_receiver(tu: *TypeUtil,
         var *ch = cast<ChainExpr>(e)
         var n   = ch->steps.size()
         if n > 0 {
-            var unsafe *last = ch->steps.get(n - 1)
+            var *last = ch->steps.get(n - 1)
             if last->access_kind != ChainExpr::AccessKind::ColonColon {
                 if n >= 2 {
                     return panic_recv_value(
@@ -571,7 +571,7 @@ pub fn panic_base_at(tu: *TypeUtil, r_in: *Type?, owner: *Decl?, depth: u32) -> 
     var *cd = cast<Declarations::ClassDecl>(unwrap!(NameLookup::representative(body)))
 
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
-        var unsafe *e = cd->derives_list.get(i)
+        var *e = cd->derives_list.get(i)
         if e == &null || e->base == &null || e->base->canonical == &null {
             continue
         }
@@ -982,7 +982,7 @@ pub fn overridden_at(tu:       *TypeUtil,
     var seen: [*Decl]
     var todo          = llvm::SmallVector<*Type, 2>()
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
-        var unsafe *e = cd->derives_list.get(i)
+        var *e = cd->derives_list.get(i)
         if e == &null || e->base == &null || e->base->canonical == &null {
             *out_open = true
             continue
@@ -991,10 +991,7 @@ pub fn overridden_at(tu:       *TypeUtil,
         todo.push_back(unwrap!(canon_unqual(e->base->canonical)))
         // A base that is the class's type parameter: the virtuals its
         // body overrides are the ones its bound's class declares.
-        var pb = tu->param_edge_bases(
-            &null,
-            unsafe (e as *Declarations::InheritEdge),
-        )
+        var pb = tu->param_edge_bases(&null, e)
 
         for var j: usize = 0; j < pb.size(); ++j {
             *out_open = true
@@ -1112,7 +1109,7 @@ pub fn overridden_at(tu:       *TypeUtil,
         }
 
         for var i: usize = 0; i < bc->derives_list.size(); ++i {
-            var unsafe *e = bc->derives_list.get(i)
+            var *e = bc->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 *out_open = true
                 continue
@@ -1666,7 +1663,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         var t = PanicTry()
         t.stmt = n
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             if arm->filter == &null {
                 t.bare = true
                 continue
@@ -1687,7 +1684,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         self._open.pop()
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             self._arm_decl.push(arm->decl)
             self._arm_try.push(idx)
             self._arm_bare.push((arm->filter == &null) as u8)
@@ -1711,7 +1708,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         var t = PanicTry()
         t.expr = n
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             if arm->filter == &null {
                 t.bare = true
                 continue
@@ -1732,7 +1729,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         self._open.pop()
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             self._arm_decl.push(arm->decl)
             self._arm_try.push(idx)
             self._arm_bare.push((arm->filter == &null) as u8)

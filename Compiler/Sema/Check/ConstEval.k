@@ -200,7 +200,7 @@ pub class ConstEval {
         }
 
         var k     = ch->steps.size() - 1
-        var *st   = unsafe (ch->steps.get(k) as *ChainExpr::Step)
+        var *st   = ch->steps.get(k)
         var arrow = st->access_kind == ChainExpr::AccessKind::Arrow
         if st->name == &null
             || st->is_operator()
@@ -225,7 +225,7 @@ pub class ConstEval {
         }
 
         for var i: usize = 0; i < k; ++i {
-            if !self._field_step(unsafe (ch->steps.get(i) as *ChainExpr::Step?)) {
+            if !self._field_step(ch->steps.get(i)) {
                 return ArrayExtentCall::None
             }
         }
@@ -286,9 +286,7 @@ pub class ConstEval {
             }
 
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                if !self._field_step(
-                    unsafe (ch->steps.get(i) as *ChainExpr::Step?),
-                ) {
+                if !self._field_step(ch->steps.get(i)) {
                     return false
                 }
             }
@@ -963,7 +961,7 @@ pub class ConstEval {
 
         var *d? = cast<NamedIdentExpr>(unwrap!(ch->base))->resolved_decl
         for var i: usize = 0; i < ch->steps.size(); ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             if d == &null
                 || st->access_kind != ChainExpr::AccessKind::ColonColon
                 || st->name == &null {

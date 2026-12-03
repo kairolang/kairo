@@ -323,13 +323,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 break
             }
 
-            var unsafe *seg = n->segments.get(i)
+            var *seg = n->segments.get(i)
             for var j: usize = 0; j < seg->generic_args.size(); j++ {
                 if self.stop {
                     break
                 }
 
-                var unsafe *arg = seg->generic_args.get(j)
+                var *arg = seg->generic_args.get(j)
                 if arg->ty == &null {
                     continue
                 }
@@ -2313,8 +2313,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// take. Poisons `ct`.
     priv fn _primitive_member(self,
                               ct:   *ChainType,
-                              seg:  unsafe *ChainType::ChainSegment,
-                              prev: unsafe *ChainType::ChainSegment) {
+                              seg:  *ChainType::ChainSegment,
+                              prev: *ChainType::ChainSegment) {
         var sp  = self.sc->ctx->get_spelling(seg->name->name)
         var pnm = self.sc->ctx->get_spelling(prev->name->name)
         var b = self.sc->diag->report(
@@ -2357,7 +2357,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        var unsafe *seg0 = ct->segments.get(0)
+        var *seg0 = ct->segments.get(0)
         if seg0 == &null || seg0->name == &null {
             ct->poison()
             return
@@ -2704,7 +2704,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var through: [*Type]
 
         for var i: usize = 1; i < n; ++i {
-            var unsafe *seg = ct->segments.get(i)
+            var *seg = ct->segments.get(i)
             if seg == &null || seg->name == &null {
                 ct->poison()
                 return
@@ -2713,7 +2713,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `T::Item` / `Foo<T>::Inner`: a member of something we cannot see
             // into until instantiation. Mark and stop; M2 owns it (hard
             // invariant #5: dependent = deferred, not failed).
-            var unsafe *prev = ct->segments.get(i - 1)
+            var *prev = ct->segments.get(i - 1)
             // `cxx::std::i32<N>`: a primitive keyword names no identifier, so
             // no scope can hold it. Diagnosed here, before any branch below
             // poisons the chain on its missing name without a word.
@@ -3109,7 +3109,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         /// ## 4. the final decl becomes a type
-        var unsafe *last = ct->segments.get(n - 1)
+        var *last = ct->segments.get(n - 1)
         ct->canonical = self._type_of_decl(ct, cur, cur_owner, last)
         // ...read through the instances it was named through: the pattern's
         // `P` becomes `L<i32>::P` (Substitution's InGenericOwner rule), an
@@ -3134,7 +3134,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// The primary `seg` names is declared beside a specialization of
     /// itself (`struct <T> Traits<Box<T>>` next to `struct <R> Traits`).
-    priv fn _has_specializations(self, seg: unsafe *ChainType::ChainSegment) -> bool {
+    priv fn _has_specializations(self, seg: *ChainType::ChainSegment) -> bool {
         var *d? = seg->resolved_decl
         if d == &null || d->semantic_dc == &null || seg->name == &null {
             return false
@@ -3173,7 +3173,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _kairo_instance_of(self,
                                ct:  *ChainType,
                                d:   *Decl?,
-                               seg: unsafe *ChainType::ChainSegment) -> *Type? {
+                               seg: *ChainType::ChainSegment) -> *Type? {
         if d == &null
             || !(isa<Declarations::ClassDecl>(d)
                 || isa<Declarations::StructDecl>(d)
@@ -3229,7 +3229,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _assoc_in_iface(self,
                             ct:  *ChainType,
                             td:  *Declarations::TypeAliasDecl,
-                            seg: unsafe *ChainType::ChainSegment) -> *Type? {
+                            seg: *ChainType::ChainSegment) -> *Type? {
         var nm = self.sc->ctx->get_spelling(td->name)
         // A generic associated type is named with its arguments
         // (`Self::Map<K>`), exactly its own arity.
@@ -3367,7 +3367,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var k: usize = 0; k < qd->derives_list.size(); ++k {
-            var unsafe *e = qd->derives_list.get(k)
+            var *e = qd->derives_list.get(k)
             if e == &null || e->base == &null {
                 continue
             }
@@ -3445,7 +3445,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var sp = self.sc->ctx->get_spelling(td->name)
         for var k: usize = 0; k < id->derives_list.size(); ++k {
-            var unsafe *e = id->derives_list.get(k)
+            var *e = id->derives_list.get(k)
             if e == &null || e->base == &null {
                 continue
             }
@@ -3657,7 +3657,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var decl_at                                   = decl_at_in
         var head_assoc: *Declarations::TypeAliasDecl? = null
         for var i: usize = i0; i < ct->segments.size(); ++i {
-            var unsafe *seg = ct->segments.get(i)
+            var *seg = ct->segments.get(i)
             if seg == &null || seg->name == &null {
                 ct->poison()
                 return true
@@ -3980,7 +3980,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var k: usize = 0; k < id->derives_list.size(); ++k {
-            var unsafe *e = id->derives_list.get(k)
+            var *e = id->derives_list.get(k)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -4018,7 +4018,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _foreign_instance_of(self,
                                  ct:  *ChainType,
                                  d:   *Decl?,
-                                 seg: unsafe *ChainType::ChainSegment) -> *Decl? {
+                                 seg: *ChainType::ChainSegment) -> *Decl? {
         if d == &null || isa<Declarations::TypeAliasDecl>(d) {
             return &null
         }
@@ -4245,7 +4245,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var found_via: [*Type]
         var found_bc:  *Type?  = null
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null {
                 continue
             }
@@ -4488,7 +4488,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                           ct:     *ChainType,
                           d:      *Decl?,
                           gowner: *Decl?,
-                          seg:    unsafe *ChainType::ChainSegment) -> *Type? {
+                          seg:    *ChainType::ChainSegment) -> *Type? {
         if d == &null {
             ct->poison()
             return &null
@@ -4787,7 +4787,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _check_arity(self,
                          d:   *Decl?,
                          gps: FrozenList<*Declarations::GenericParamDecl>,
-                         seg: unsafe *ChainType::ChainSegment,
+                         seg: *ChainType::ChainSegment,
                          ct:  *ChainType) -> bool {
         var ga = GenericArgs(self.sc)
         if ga.check_arity(
@@ -4806,9 +4806,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// Resolve every argument type in place (they were already dispatched by
     /// the RAV; this reads the outcome). False if any is poisoned.
-    priv fn _resolve_args(self, seg: unsafe *ChainType::ChainSegment, ct: *ChainType) -> bool {
+    priv fn _resolve_args(self, seg: *ChainType::ChainSegment, ct: *ChainType) -> bool {
         for var i: usize = 0; i < seg->generic_args.size(); ++i {
-            var unsafe *a = seg->generic_args.get(i)
+            var *a = seg->generic_args.get(i)
             if a->ty == &null {
                 continue
             }
@@ -4828,7 +4828,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Kairo primary's default resolves in the PRIMARY's scope, which only T
     /// can set up (_demand_default).
     priv fn _collect_args(self,
-                          seg:     unsafe *ChainType::ChainSegment,
+                          seg:     *ChainType::ChainSegment,
                           ct:      *ChainType,
                           primary: *Decl?,
                           gps:     FrozenList<*Declarations::GenericParamDecl>,
@@ -5145,7 +5145,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             case TypeKind::ChainType {
                 var *ct = cast<ChainType>(t)
                 for var i: usize = 0; i < ct->segments.size(); ++i {
-                    var unsafe *seg = ct->segments.get(i)
+                    var *seg = ct->segments.get(i)
                     self._consider_vis(seg->resolved_decl, worst, worst_rank)
                     for var j: usize = 0; j < seg->generic_args.size(); ++j {
                         self._narrowest_in_type(
@@ -6149,9 +6149,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 break
             }
 
-            var        *ct  = cast<ChainType>(a)
-            var unsafe *seg = ct->segments.get(0)
-            if seg == &null || seg->resolved_decl == &null {
+            var *ct = cast<ChainType>(a)
+            if ct->segments.is_empty() {
+                continue
+            }
+
+            var *seg = ct->segments.get(0)
+            if seg->resolved_decl == &null {
                 continue
             }
 

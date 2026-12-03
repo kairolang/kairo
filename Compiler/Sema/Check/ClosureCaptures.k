@@ -297,7 +297,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         var all_const = false
         var named     = false
         for var i: usize = 0; i < n->captures.size(); ++i {
-            var unsafe *c = n->captures.get(i)
+            var *c = n->captures.get(i)
             if c->name == &null {
                 if c->by_ptr {
                     all_ptr   = true
@@ -343,7 +343,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             } else {
                 var k = self._named_index(n, d)
                 if k != usize::MAX {
-                    var unsafe *c = n->captures.get(k)
+                    var *c = n->captures.get(k)
                     if c->by_ptr {
                         mode = if (c->is_const) => (CaptureMode::ConstPtr) else => CaptureMode::Ptr
                     }
@@ -424,7 +424,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// The capture-list entry naming `d`, or usize(-1).
     priv fn _named_index(self, n: *ClosureExpr, d: *Decl) -> usize {
         for var i: usize = 0; i < n->captures.size(); ++i {
-            var unsafe *c = n->captures.get(i)
+            var *c = n->captures.get(i)
             if c->name != &null && unwrap!(c->name)->resolved_decl == d {
                 return i
             }
@@ -521,7 +521,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         } else {
             var last: *NamedIdentExpr? = null
             for var i: usize = 0; i < n->captures.size(); ++i {
-                var unsafe *c = n->captures.get(i)
+                var *c = n->captures.get(i)
                 if c->name != &null {
                     last = c->name
                 }

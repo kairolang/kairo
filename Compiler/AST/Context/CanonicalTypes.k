@@ -574,8 +574,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, unsafe (element as unsafe *void))
         h = canon_hash_u64(h, 0x696e636f6d706c74) // a salt no extent shares the bucket by.
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -620,8 +620,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, unsafe (element as unsafe *void))
         h = canon_hash_ptr(h, unsafe (param as unsafe *void))
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -664,8 +664,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_u64(h, if (neg) => (1 as u64) else => (0))
         h = canon_hash_u64(h, mag)
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -731,8 +731,8 @@ pub class CanonicalTypeStore {
             h = canon_hash_ptr(h, unsafe ((*ops)[i] as unsafe *void))
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -822,8 +822,8 @@ pub class CanonicalTypeStore {
 
         h = canon_hash_ptr(h, unsafe (type_word(ty) as unsafe *void))
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -1096,8 +1096,8 @@ pub class CanonicalTypeStore {
             h = canon_hash_ptr(h, unsafe ((*args)[i] as unsafe *void))
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -1375,13 +1375,13 @@ pub class CanonicalTypeStore {
         push_small(bucket, unwrap!(ty))
     }
 
-    priv fn _bucket(self, h: u64) -> unsafe *[*Type] {
+    priv fn _bucket(self, h: u64) -> *[*Type]? {
         var it = self._table.find(CanonicalTypeStore::_key(h))
         if it == self._table.end() {
-            return &null
+            return null
         }
 
-        return unsafe &it->second
+        return &it->second
     }
 
     priv static inline fn _key(h: u64) -> u64 {
@@ -1416,8 +1416,8 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, unsafe (child as unsafe *void))
         h = canon_hash_u64(h, if (is_unsafe) => (1 as u64) else => (0))
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *b   = self._bucket(h)
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
         if b != &null {
             for var i: usize = 0; i < b->size(); ++i {
                 var *c = (*b)[i]
@@ -1537,7 +1537,7 @@ pub class CanonicalTypeStore {
     /// ## probes (called under the write lock)
 
     priv fn _probe_qualified(self, h: u64, inner: *Type?, quals: u8) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1563,7 +1563,7 @@ pub class CanonicalTypeStore {
                           args:  unsafe *[*Type],
                           n:     usize,
                           outer: *Type?) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1604,7 +1604,7 @@ pub class CanonicalTypeStore {
     }
 
     priv fn _probe_map(self, h: u64, key: *Type, value: *Type) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1625,7 +1625,7 @@ pub class CanonicalTypeStore {
     }
 
     priv fn _probe_array(self, h: u64, element: *Type, extent: u64) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1701,7 +1701,7 @@ pub class CanonicalTypeStore {
                         ns:     usize,
                         raw:    bool,
                         cc:     u8) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1765,7 +1765,7 @@ pub class CanonicalTypeStore {
     }
 
     priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1806,7 +1806,7 @@ pub class CanonicalTypeStore {
     }
 
     priv fn _probe_opaque(self, h: u64, const spelling: string) -> *Type? {
-        var unsafe *b = self._bucket(h)
+        var *b? = self._bucket(h)
         if b == &null {
             return &null
         }
@@ -1850,7 +1850,7 @@ pub class CanonicalTypeStore {
             var h = canon_hash_u64(0, (TypeKind::NullableType as u8))
             h = canon_hash_ptr(h, unsafe (n->inner as unsafe *void))
             h = canon_hash_u64(h, 0)
-            var unsafe *b = self._bucket(h)
+            var *b? = self._bucket(h)
             if b != &null {
                 buckets.push(unsafe (b as unsafe *void) as usize)
             }

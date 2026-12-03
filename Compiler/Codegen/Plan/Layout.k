@@ -240,7 +240,7 @@ extend EmitPlan {
                                prim: *Decl?,
                                idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *e = list->get(i)
+            var *e = list->get(i)
             if e != &null && self._type_reaches_param(e->base, prim, idx) {
                 return true
             }
@@ -407,7 +407,7 @@ extend EmitPlan {
             case DeclKind::ClassDecl {
                 var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->derives_list.size(); ++i {
-                    var unsafe *e = n->derives_list.get(i)
+                    var *e = n->derives_list.get(i)
                     if e != &null {
                         self._vp_collect(e->base, 0, &row)
                     }

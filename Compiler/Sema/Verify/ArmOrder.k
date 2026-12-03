@@ -46,7 +46,7 @@ pub class ArmOrderCheck derives RecursiveASTVisitor<ArmOrderCheck> {
         var catch_all_seen: bool = false
         var bare_at              = SourceRange::invalid()
         for var i: usize = 0; i < n->arms.size(); i++ {
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             if catch_all_seen {
                 if arm->filter == &null {
                     self.sc->diag->report(

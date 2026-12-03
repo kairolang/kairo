@@ -222,7 +222,7 @@ fn io_expr_base(ar: *ASTArchive, e: *Expr) {
 fn io_init_fields(ar: *ASTArchive, @inout l: FrozenList<Expressions::InitField>) {
     var n = ar->list<Expressions::InitField>(&l)
     for var i: usize = 0; i < n; ++i {
-        var unsafe *f = l.get(i)
+        var *f = l.get(i)
         ar->tok(&f->name)
         ar->expr<Expr>(&f->value)
         ar->range(&f->range)
@@ -384,7 +384,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
 
     var count = ar->list<ChainExpr::Step>(&n->steps)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *s = n->steps.get(i)
+        var *s = n->steps.get(i)
         ar->expr<NamedIdentExpr>(&s->name)
         ar->en<ChainExpr::StepTarget>(&s->target)
         ar->tok_list(&s->op_tokens)
@@ -513,7 +513,7 @@ fn io_set_literal_expr(ar: *ASTArchive, n: *Expressions::SetLiteralExpr) {
 fn io_map_literal_expr(ar: *ASTArchive, n: *Expressions::MapLiteralExpr) {
     var count = ar->list<Expressions::MapLiteralExpr::Entry>(&n->entries)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *e = n->entries.get(i)
+        var *e = n->entries.get(i)
         ar->expr<Expr>(&e->key)
         ar->expr<Expr>(&e->value)
         ar->range(&e->range)
@@ -648,7 +648,7 @@ fn io_if_expr(ar: *ASTArchive, n: *Expressions::IfExpr) {
 
     var count = ar->list<Expressions::IfExpr::ElseIf>(&n->else_ifs)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *a = n->else_ifs.get(i)
+        var *a = n->else_ifs.get(i)
         ar->expr<Expr>(&a->condition)
         ar->expr<Expr>(&a->body)
         ar->range(&a->range)
@@ -671,7 +671,7 @@ fn io_try_catch_expr(ar: *ASTArchive, n: *Expressions::TryCatchExpr) {
 
     var count = ar->list<Expressions::TryCatchExpr::CatchArm>(&n->catch_arms)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *a = n->catch_arms.get(i)
+        var *a = n->catch_arms.get(i)
         ar->flag(&a->has_binding)
         ar->flag(&a->is_const)
         ar->expr<NamedIdentExpr>(&a->binding)
@@ -841,7 +841,7 @@ fn io_verbatim_expr(ar: *ASTArchive, n: *Expressions::VerbatimExpr) {
 fn io_closure_expr(ar: *ASTArchive, n: *Expressions::ClosureExpr) {
     var count = ar->list<Expressions::ClosureExpr::Capture>(&n->captures)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *c = n->captures.get(i)
+        var *c = n->captures.get(i)
         ar->expr<NamedIdentExpr>(&c->name)
         ar->flag(&c->by_ptr)
         ar->flag(&c->is_const)

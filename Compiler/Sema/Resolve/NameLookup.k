@@ -600,7 +600,7 @@ pub class NameLookup {
         }
 
         for var i: usize = 0; i < ce->steps.size(); ++i {
-            var unsafe *st = ce->steps.get(i)
+            var *st = ce->steps.get(i)
             if st->generic_args.size() > 0 {
                 return true
             }

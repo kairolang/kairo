@@ -222,7 +222,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null || !st->is_tuple_index() {
                 continue
             }
@@ -307,7 +307,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
         stmts.push(DeclStmt::create(self.ctx, n->range, unsafe (tmp as *Decl)))
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null || b->is_discard || b->decl == &null {
                 continue
             }

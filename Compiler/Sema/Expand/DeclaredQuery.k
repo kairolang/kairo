@@ -173,7 +173,7 @@ pub class DeclaredQuery {
 
         var *ch = cast<ChainType>(t)
         for var i: usize = 0; i < ch->segments.size(); ++i {
-            var unsafe *s = ch->segments.get(i)
+            var *s = ch->segments.get(i)
             if s->name == &null || s->generic_args.size() != 0 {
                 self._malformed(
                     c,
@@ -1082,7 +1082,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
 
         var path = ""
         for var i: usize = 0; i < ch->segments.size(); ++i {
-            var unsafe *sg = ch->segments.get(i)
+            var *sg = ch->segments.get(i)
             if sg->name == &null {
                 return false
             }

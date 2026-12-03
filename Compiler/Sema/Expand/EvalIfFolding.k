@@ -457,8 +457,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         self.sc->held_macro_diags.clear()
         var count = unwrap!(self.sc->tu)->deferred_macro_errors.size()
         for var i: usize = 0; i < count; ++i {
-            var unsafe *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
-            var        at     = entry->site.start
+            var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+            var at     = entry->site.start
             if self._discarded(at) {
                 continue
             }
@@ -513,9 +513,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Entry `i` of TranslationUnit::deferred_macro_errors, reported as the
     /// preprocessor would have reported it.
     priv fn _report_deferred(self, i: usize) {
-        var unsafe *entry  = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
-        var        unknown = entry->code == (DiagID::R013E as u32)
-        var        msg     = entry->message.copy()
+        var *entry  = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        var unknown = entry->code == (DiagID::R013E as u32)
+        var msg     = entry->message.copy()
         if unknown {
             var nm = string()
             if self.ctx->sm != &null {
@@ -1913,7 +1913,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *cd? = dyn_cast<Declarations::ClassDecl>(body)
         if cd != &null {
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
-                var unsafe *be = cd->derives_list.get(i)
+                var *be = cd->derives_list.get(i)
                 if be == &null || be->base == &null {
                     continue
                 }
@@ -2150,7 +2150,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         )
 
         for var i: usize = 0; i < ch->steps.size(); ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             if d == &null
                 || st->access_kind != ChainExpr::AccessKind::ColonColon
                 || st->name == &null {

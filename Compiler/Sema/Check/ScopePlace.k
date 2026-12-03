@@ -125,7 +125,7 @@ pub fn place_home(tu:          *TypeUtil,
         var *ch = cast<ChainExpr>(e)
         var via = false
         for var i: usize = 0; i < ch->steps.size(); ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st  = ch->steps.get(i)
             var *sv? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
             var *sf? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
             // A static member (`T::cache`) is a global like any other.

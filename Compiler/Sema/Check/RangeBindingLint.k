@@ -217,7 +217,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        var unsafe *st = ce->steps.get(0)
+        var *st = ce->steps.get(0)
         var *f? = if (st->resolved_decl != &null) => (dyn_cast_if_present<FunctionDecl>(
                       st->resolved_decl,
                   ))

@@ -273,7 +273,7 @@ extend InterfaceEmitter {
         if is_class {
             var *n = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < n->derives_list.size(); ++i {
-                var unsafe *e = n->derives_list.get(i)
+                var *e = n->derives_list.get(i)
                 if e == &null {
                     continue
                 }
@@ -678,14 +678,14 @@ extend InterfaceEmitter {
 
             done.push_back(nm.copy())
             for var j: usize = 0; j < d->derives_list.size(); ++j {
-                var unsafe *e = d->derives_list.get(j)
+                var *e = d->derives_list.get(j)
                 if e == &null || e->base == &null {
                     continue
                 }
 
                 var seen: [*Decl]
                 var found = self._base_method_named(
-                    self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
+                    self._edge_decl(e),
                     nm,
                     &seen,
                     0,
@@ -748,7 +748,7 @@ extend InterfaceEmitter {
         }
 
         for var j: usize = 0; j < d->derives_list.size(); ++j {
-            var unsafe *e = d->derives_list.get(j)
+            var *e = d->derives_list.get(j)
             if e == &null || e->base == &null {
                 continue
             }
@@ -761,14 +761,7 @@ extend InterfaceEmitter {
             var names: [string]
             var acc:   [u8]
             var seen:  [*Decl]
-            self._edge_names(
-                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
-                fid,
-                &names,
-                &acc,
-                &seen,
-                0,
-            )
+            self._edge_names(self._edge_decl(e), fid, &names, &acc, &seen, 0)
 
             var bs = self._spell->_type(e->base)
             for var k: usize = 0; k < names.size(); ++k {
@@ -886,13 +879,13 @@ extend InterfaceEmitter {
         }
 
         for var j: usize = 0; j < cd->derives_list.size(); ++j {
-            var unsafe *e = cd->derives_list.get(j)
+            var *e = cd->derives_list.get(j)
             if e == &null || e->visibility == VIS_PRIV() || e->visibility == VIS_PROT() {
                 continue
             }
 
             self._edge_names(
-                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
+                self._edge_decl(e),
                 fid,
                 names,
                 acc,
@@ -982,13 +975,13 @@ extend InterfaceEmitter {
         }
 
         for var j: usize = 0; j < cd->derives_list.size(); ++j {
-            var unsafe *e = cd->derives_list.get(j)
+            var *e = cd->derives_list.get(j)
             if e == &null {
                 continue
             }
 
             var r = self._base_method_named(
-                self._edge_decl(unsafe (e as *Declarations::InheritEdge)),
+                self._edge_decl(e),
                 nm,
                 seen,
                 depth + 1,
@@ -1325,7 +1318,7 @@ extend InterfaceEmitter {
         var s = "!__is_constructible(" + r + ", const " + r + "&) && __is_constructible(" + r + ", " + r + "&&) && !__is_trivially_destructible(" + r + ") && !__is_polymorphic(" + r + ") && __is_destructible(" + r + ")"
         var *n = cast<Declarations::ClassDecl>(unwrap!(d))
         for var i: usize = 0; i < n->derives_list.size(); ++i {
-            var unsafe *e = n->derives_list.get(i)
+            var *e = n->derives_list.get(i)
             if e == &null {
                 continue
             }

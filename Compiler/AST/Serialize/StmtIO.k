@@ -145,7 +145,7 @@ fn io_stmt_base(ar: *ASTArchive, s: *Stmt) {
 pub fn io_bindings(ar: *ASTArchive, @inout l: FrozenList<Statements::Binding>) {
     var n = ar->list<Statements::Binding>(&l)
     for var i: usize = 0; i < n; ++i {
-        var unsafe *b = l.get(i)
+        var *b = l.get(i)
         ar->expr<NamedIdentExpr>(&b->name)
         ar->flag(&b->is_const)
         ar->flag(&b->is_explicit)
@@ -161,7 +161,7 @@ pub fn io_bindings(ar: *ASTArchive, @inout l: FrozenList<Statements::Binding>) {
 pub fn io_match_cases(ar: *ASTArchive, @inout l: FrozenList<Statements::MatchCase>) {
     var n = ar->list<Statements::MatchCase>(&l)
     for var i: usize = 0; i < n; ++i {
-        var unsafe *c = l.get(i)
+        var *c = l.get(i)
         ar->pattern_list<AstPattern>(&c->patterns)
         ar->expr<Expr>(&c->guard)
         ar->stmt<Statements::CompoundStmt>(&c->body)
@@ -329,7 +329,7 @@ fn io_try_catch_stmt(ar: *ASTArchive, n: *Statements::TryCatchStmt) {
 
     var count = ar->list<Statements::CatchArm>(&n->arms)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *a = n->arms.get(i)
+        var *a = n->arms.get(i)
         ar->type_<Type>(&a->filter)
         ar->expr<NamedIdentExpr>(&a->binding)
         ar->stmt<Statements::CompoundStmt>(&a->body)
@@ -384,7 +384,7 @@ fn io_switch_dispatch_stmt(ar: *ASTArchive, n: *Statements::SwitchDispatchStmt) 
 
     var count = ar->list<Statements::DispatchCase>(&n->cases)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *c = n->cases.get(i)
+        var *c = n->cases.get(i)
         ar->expr<Expr>(&c->lo)
         ar->expr<Expr>(&c->hi)
         ar->tok(&c->target)

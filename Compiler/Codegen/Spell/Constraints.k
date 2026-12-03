@@ -588,7 +588,7 @@ extend Speller {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -693,7 +693,7 @@ extend Speller {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -790,7 +790,7 @@ extend Speller {
         var gps   = DeclFacts::decl_generic_params(d)
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
-            var unsafe *e = edges.get(i)
+            var *e  = edges.get(i)
             var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
             var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
                           canon_unqual(c),
@@ -864,7 +864,7 @@ extend Speller {
         var gps   = DeclFacts::decl_generic_params(d)
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
-            var unsafe *e = edges.get(i)
+            var *e  = edges.get(i)
             var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
             var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
                           canon_unqual(c),
@@ -1185,7 +1185,7 @@ extend Speller {
 
         var s = ""
         for var i: usize = 0; i < ini->generic_args.size(); ++i {
-            var unsafe *ga = ini->generic_args.get(i)
+            var *ga = ini->generic_args.get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
                 return ""
             }
@@ -1208,7 +1208,7 @@ extend Speller {
                     return ""
                 }
 
-                var unsafe *wa = ni->generic_args.get(k)
+                var *wa = ni->generic_args.get(k)
                 if wa->ty == &null || wa->ty->canonical == &null {
                     return ""
                 }
@@ -1485,7 +1485,7 @@ extend Speller {
             return &null
         }
 
-        var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+        var *st = ch->steps.get(ch->steps.size() - 1)
         if st->resolved_type == &null {
             return &null
         }

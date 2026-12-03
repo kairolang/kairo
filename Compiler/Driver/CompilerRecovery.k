@@ -142,7 +142,7 @@ extend CompilerInstance {
                 }
 
                 for var j: usize = 0; j < unwrap!(ctx->tu)->import_edges.size(); ++j {
-                    var unsafe *e = unwrap!(ctx->tu)->import_edges.get(j)
+                    var *e = unwrap!(ctx->tu)->import_edges.get(j)
                     if e == &null {
                         continue
                     }
@@ -186,7 +186,7 @@ extend CompilerInstance {
 
                 var *ctx? = gs->get_context(f)
                 for var j: usize = 0; j < unwrap!(unwrap!(ctx)->tu)->import_edges.size(); ++j {
-                    var unsafe *e = unwrap!(unwrap!(ctx)->tu)->import_edges.get(j)
+                    var *e = unwrap!(unwrap!(ctx)->tu)->import_edges.get(j)
                     if e != &null && skipped.contains(e->target_fid as u64) {
                         skipped.insert(f as u64)
                         grew = true

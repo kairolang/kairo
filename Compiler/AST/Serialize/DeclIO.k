@@ -372,7 +372,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
 pub fn io_inherit_edges(ar: *ASTArchive, @inout l: FrozenList<Declarations::InheritEdge>) {
     var n = ar->list<Declarations::InheritEdge>(&l)
     for var i: usize = 0; i < n; ++i {
-        var unsafe *e = l.get(i)
+        var *e = l.get(i)
         ar->type_<Type>(&e->base)
         ar->num8(&e->visibility)
         ar->flag(&e->is_virtual)
@@ -880,7 +880,7 @@ fn io_import_decl(ar: *ASTArchive, n: *Declarations::ImportDecl) {
 
     var count = ar->list<Declarations::ImportItem>(&n->items)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *it = n->items.get(i)
+        var *it = n->items.get(i)
         ar->tok_list(&it->sub_path)
         ar->tok(&it->alias)
         ar->range(&it->range)
@@ -943,7 +943,7 @@ fn io_macro_decl(ar: *ASTArchive, n: *Declarations::MacroDecl) {
 
     var count = ar->list<Declarations::MacroParamSpec>(&n->params_spec)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *p = n->params_spec.get(i)
+        var *p = n->params_spec.get(i)
         ar->tok(&p->name)
         ar->num8(&p->variadic)
         ar->flag(&p->has_default)

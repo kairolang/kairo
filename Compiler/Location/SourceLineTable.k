@@ -80,7 +80,7 @@ pub enum LineEntryState derives u8 {
 ///
 /// uses relaxed atomic storage to allow concurrent access and safe teardown.
 pub class SourceLineTable {
-    priv var _file_table: kairo::std::Atomic<unsafe *cxx::std::vector<unsafe *Self::FileEntry>> = kairo::std::Atomic<unsafe *cxx::std::vector<unsafe *Self::FileEntry>>(
+    priv var _file_table: kairo::std::Atomic<unsafe *[unsafe *Self::FileEntry]> = kairo::std::Atomic<unsafe *[unsafe *Self::FileEntry]>(
         &null,
     )
 
@@ -254,8 +254,8 @@ pub class SourceLineTable {
     }
 
     /// an empty file table, sized for a typical import graph.
-    priv static fn _new_table() -> unsafe *cxx::std::vector<unsafe *Self::FileEntry> {
-        var unsafe *tbl = unsafe (@create cxx::std::vector<unsafe *Self::FileEntry>() as unsafe *cxx::std::vector<unsafe *Self::FileEntry>)
+    priv static fn _new_table() -> unsafe *[unsafe *Self::FileEntry] {
+        var unsafe *tbl = unsafe (@create Vector<unsafe *Self::FileEntry>() as unsafe *[unsafe *Self::FileEntry])
         tbl->reserve(256)
         return tbl
     }
@@ -271,7 +271,7 @@ pub class SourceLineTable {
             return null
         }
 
-        return unsafe ((*tbl)[fid] as *Self::FileEntry?)
+        return unsafe ((*tbl)[fid as usize] as *Self::FileEntry?)
     }
 
     /// `fid`'s entry if its line index is published, else null.
@@ -316,7 +316,7 @@ pub class SourceLineTable {
             }
         }
 
-        @destroy unsafe (tbl as *cxx::std::vector<unsafe *Self::FileEntry>)
+        @destroy unsafe (tbl as *[unsafe *Self::FileEntry])
     }
 
     /// destructor, cleans all file entries and buffers.
@@ -349,10 +349,10 @@ pub class SourceLineTable {
         }
 
         if (fid as usize) >= tbl->size() {
-            tbl->resize(fid + 1, &null)
+            tbl->resize((fid as usize) + 1, &null)
         }
 
-        var unsafe *existing = (*tbl)[fid]
+        var unsafe *existing = (*tbl)[fid as usize]
         if existing != &null {
             kairo::Logger::debug(
                 kairo::Logger::Stage::Driver,
@@ -363,7 +363,7 @@ pub class SourceLineTable {
         }
 
         var unsafe *entry = unsafe (@create Self::FileEntry(fid, size) as unsafe *Self::FileEntry)
-        (*tbl)[fid] = entry
+        (*tbl)[fid as usize] = entry
         self._file_count.fetch_add(1, kairo::std::MemoryOrder::relaxed)
 
         kairo::Logger::debug(
@@ -467,8 +467,8 @@ pub class SourceLineTable {
             kairo::std::MemoryOrder::acquire,
         )
 
-        var unsafe *owned = (*tbl)[fid]
-        (*tbl)[fid] = &null
+        var unsafe *owned = (*tbl)[fid as usize]
+        (*tbl)[fid as usize] = &null
         Self::_free_entry(owned)
 
         self._file_count.fetch_sub(1, kairo::std::MemoryOrder::relaxed)

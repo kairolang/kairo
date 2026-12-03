@@ -211,7 +211,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            var unsafe *a = args.get(i)
+            var *a = args.get(i)
             if a->name != &null {
                 self.p.paint(Color::Ident, self.tok(unwrap!(a->name)->name))
                 self.p.paint(Color::Punct, ": ")
@@ -495,7 +495,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         for var i: usize = 0; i < ty->segments.size(); ++i {
-            var unsafe *seg = ty->segments.get(i)
+            var *seg = ty->segments.get(i)
             if seg->sep == Types::ChainType::SegmentSeparator::ColonColon {
                 self.p.paint(Color::Punct, "::")
             }
@@ -1000,7 +1000,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         for var i: usize = 0; i < e->steps.size(); ++i {
-            var unsafe *s = e->steps.get(i)
+            var *s = e->steps.get(i)
             self._access_op(s->access_kind)
             if s->is_operator() {
                 self.p.paint(Color::Keyword, "op")
@@ -1078,7 +1078,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            var unsafe *en = e->entries.get(i)
+            var *en = e->entries.get(i)
             self.src_expr(en->key)
             self.p.paint(Color::Punct, ": ")
             self.src_expr(en->value)
@@ -1104,7 +1104,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            var unsafe *fld = e->fields.get(i)
+            var *fld = e->fields.get(i)
             self.p.paint(Color::Ident, self.tok(fld->name))
             self.p.paint(Color::Punct, ": ")
             self.src_expr(fld->value)
@@ -1145,7 +1145,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            var unsafe *fld = e->fields.get(i)
+            var *fld = e->fields.get(i)
             self.p.paint(Color::Punct, ".")
             self.p.paint(Color::Ident, self.tok(fld->name))
             self.p.paint(Color::Punct, ": ")
@@ -1162,7 +1162,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->then_expr)
         self.p.paint(Color::Punct, " }")
         for var i: usize = 0; i < e->else_ifs.size(); ++i {
-            var unsafe *arm = e->else_ifs.get(i)
+            var *arm = e->else_ifs.get(i)
             self.p.paint(Color::Keyword, " else if ")
             self.src_expr(arm->condition)
             self.p.paint(Color::Punct, " { ")
@@ -1182,7 +1182,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(e->try_expr)
         self.p.paint(Color::Punct, " }")
         for var i: usize = 0; i < e->catch_arms.size(); ++i {
-            var unsafe *arm = e->catch_arms.get(i)
+            var *arm = e->catch_arms.get(i)
             self.p.paint(Color::Keyword, " catch")
             if arm->has_binding {
                 self.p.put(" ")
@@ -1215,9 +1215,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.put(" ")
             }
 
-            self._src_match_case(
-                unsafe (e->cases.get(i) as *Statements::MatchCase),
-            )
+            self._src_match_case(e->cases.get(i))
         }
 
         self.p.paint(Color::Punct, " }")
@@ -1303,7 +1301,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                     self.p.paint(Color::Punct, ", ")
                 }
 
-                var unsafe *cap = e->captures.get(i)
+                var *cap = e->captures.get(i)
                 if cap->is_const {
                     self.p.paint(Color::Keyword, "const ")
                 }
@@ -1611,7 +1609,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            self._src_binding(unsafe (bs.get(i) as *Statements::Binding))
+            self._src_binding(bs.get(i))
         }
     }
 
@@ -1854,7 +1852,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.src_expr(stmt->value)
         self.p.paint(Color::Punct, ") { ")
         for var i: usize = 0; i < stmt->cases.size(); ++i {
-            var unsafe *c = stmt->cases.get(i)
+            var *c = stmt->cases.get(i)
             self.p.paint(Color::Keyword, "case ")
             self.src_expr(c->lo)
             if c->hi != &null {
@@ -1939,9 +1937,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.put(" ")
             }
 
-            self._src_match_case(
-                unsafe (stmt->cases.get(i) as *Statements::MatchCase),
-            )
+            self._src_match_case(stmt->cases.get(i))
         }
 
         self.p.paint(Color::Punct, " }")
@@ -1957,7 +1953,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Keyword, "try ")
         self.src_stmt(stmt->try_body)
         for var i: usize = 0; i < stmt->arms.size(); ++i {
-            var unsafe *arm = stmt->arms.get(i)
+            var *arm = stmt->arms.get(i)
             self.p.paint(Color::Keyword, " catch")
             if arm->binding != &null {
                 self.p.put(" ")
@@ -2344,7 +2340,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, ", ")
             }
 
-            var unsafe *e = edges.get(i)
+            var *e = edges.get(i)
             if e->is_virtual {
                 self.p.paint(Color::Keyword, "virtual ")
             }
@@ -2729,7 +2725,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         for var i: usize = 0; i < gp->derives_bounds.size(); ++i {
             self.p.paint(Color::Keyword, " derives ")
-            var unsafe *e = gp->derives_bounds.get(i)
+            var *e = gp->derives_bounds.get(i)
             if e->is_virtual {
                 self.p.paint(Color::Keyword, "virtual ")
             }
@@ -2740,7 +2736,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         for var i: usize = 0; i < gp->impl_bounds.size(); ++i {
             self.p.paint(Color::Keyword, " impl ")
-            var unsafe *e = gp->impl_bounds.get(i)
+            var *e = gp->impl_bounds.get(i)
             if e->is_virtual {
                 self.p.paint(Color::Keyword, "virtual ")
             }
@@ -2849,7 +2845,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                     self.p.paint(Color::Punct, ", ")
                 }
 
-                var unsafe **f = v->payload.get(i)
+                var **f = v->payload.get(i)
                 self.p.paint(Color::Ident, self.tok((*f)->name))
                 self.p.paint(Color::Punct, ": ")
                 self.src_type((*f)->type_)
@@ -2999,9 +2995,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                         self.p.paint(Color::Punct, ", ")
                     }
 
-                    self._import_item(
-                        unsafe (im->items.get(i) as *Declarations::ImportItem),
-                    )
+                    self._import_item(im->items.get(i))
                 }
 
                 self.p.paint(Color::Punct, "}")
@@ -3247,11 +3241,11 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     priv fn _dump_annotations(self, decl: *Decl, attrs_are_last: bool) {
         var n = decl->annotations.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *entry = decl->annotations.get(i)
-            var        last   = attrs_are_last && i == n - 1
+            var *entry = decl->annotations.get(i)
+            var last   = attrs_are_last && i == n - 1
             self._head("Attribute", last)
             self.p.put(" ")
-            self._dump_one_annotation(unsafe (entry as *AnnotationEntry))
+            self._dump_one_annotation(entry)
             self.p.newline()
         }
     }
@@ -3576,7 +3570,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             var total       = self._chain_generic_arg_count(ct)
             var seen: usize = 0
             for var i: usize = 0; i < ct->segments.size(); ++i {
-                var unsafe *seg = ct->segments.get(i)
+                var *seg = ct->segments.get(i)
                 for var j: usize = 0; j < seg->generic_args.size(); ++j {
                     ++seen
                     self._dump_generic_arg_row(
@@ -3677,7 +3671,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
     }
 
-    priv fn _dump_generic_arg_row(self, arg: unsafe *Types::ChainType::GenericArg, is_last: bool) {
+    priv fn _dump_generic_arg_row(self, arg: *Types::ChainType::GenericArg, is_last: bool) {
         self._head("GenericArg", is_last)
         if arg->name != &null {
             self.p.put(" ")
@@ -4110,8 +4104,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         for var i: usize = 0; i < nsteps; ++i {
-            var unsafe *s   = e->steps.get(i)
-            var        last = i == nsteps - 1
+            var *s   = e->steps.get(i)
+            var last = i == nsteps - 1
             self._head("Step", last)
             self.p.put(" ")
             self._access_op(s->access_kind)
@@ -4341,8 +4335,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         self.p.enter(is_last)
         for var i: usize = 0; i < e->entries.size(); ++i {
-            var unsafe *en  = e->entries.get(i)
-            var        last = i == e->entries.size() - 1
+            var *en  = e->entries.get(i)
+            var last = i == e->entries.size() - 1
             self._head("Entry", last)
             self.p.newline()
             self.p.enter(last)
@@ -4370,8 +4364,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         for var i: usize = 0; i < e->fields.size(); ++i {
-            var unsafe *fld = e->fields.get(i)
-            var        last = i == e->fields.size() - 1
+            var *fld = e->fields.get(i)
+            var last = i == e->fields.size() - 1
             self._head("Field", last)
             self.p.put(" ")
             self.p.paint(Color::Ident, self.tok(fld->name))
@@ -4411,8 +4405,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         self.p.enter(is_last)
         for var i: usize = 0; i < e->fields.size(); ++i {
-            var unsafe *fld = e->fields.get(i)
-            var        last = i == e->fields.size() - 1
+            var *fld = e->fields.get(i)
+            var last = i == e->fields.size() - 1
             self._head("Field", last)
             self.p.put(" .")
             self.p.paint(Color::Ident, self.tok(fld->name))
@@ -4441,7 +4435,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._child_expr(e->then_expr, true)
         self.p.leave()
         for var i: usize = 0; i < e->else_ifs.size(); ++i {
-            var unsafe *arm = e->else_ifs.get(i)
+            var *arm = e->else_ifs.get(i)
             self._head("else-if", false)
             self.p.newline()
             self.p.enter(false)
@@ -4469,8 +4463,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         var has_arms = !e->catch_arms.is_empty()
         self._child_expr(e->try_expr, !has_arms)
         for var i: usize = 0; i < e->catch_arms.size(); ++i {
-            var unsafe *arm = e->catch_arms.get(i)
-            var        last = i == e->catch_arms.size() - 1
+            var *arm = e->catch_arms.get(i)
+            var last = i == e->catch_arms.size() - 1
             self._head("catch", last)
             if arm->has_binding && arm->binding != &null {
                 self.p.put(" ")
@@ -4501,10 +4495,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         self._child_expr(e->scrutinee, e->cases.is_empty())
         for var i: usize = 0; i < e->cases.size(); ++i {
-            self._dump_match_case(
-                unsafe (e->cases.get(i) as *Statements::MatchCase),
-                i == e->cases.size() - 1,
-            )
+            self._dump_match_case(e->cases.get(i), i == e->cases.size() - 1)
         }
 
         self.p.leave()
@@ -4609,8 +4600,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         if has_captures {
             for var i: usize = 0; i < e->captures.size(); ++i {
-                var unsafe *cap     = e->captures.get(i)
-                var        last_cap = i == e->captures.size() - 1 && !has_body
+                var *cap     = e->captures.get(i)
+                var last_cap = i == e->captures.size() - 1 && !has_body
                 self._head("Capture", last_cap)
                 self.p.put(" ")
                 if cap->is_const {
@@ -5076,8 +5067,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         var n_cases  = stmt->cases.size()
         self._child_expr(stmt->value, n_cases == 0 && !has_dflt)
         for var i: usize = 0; i < n_cases; ++i {
-            var unsafe *c   = stmt->cases.get(i)
-            var        tail = i == n_cases - 1 && !has_dflt
+            var *c   = stmt->cases.get(i)
+            var tail = i == n_cases - 1 && !has_dflt
             self._child_expr(c->lo, tail && c->hi == &null)
             if c->hi != &null {
                 self._child_expr(c->hi, tail)
@@ -5175,7 +5166,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self._child_expr(stmt->scrutinee, stmt->cases.is_empty())
         for var i: usize = 0; i < stmt->cases.size(); ++i {
             self._dump_match_case(
-                unsafe (stmt->cases.get(i) as *Statements::MatchCase),
+                stmt->cases.get(i),
                 i == stmt->cases.size() - 1,
             )
         }
@@ -5200,8 +5191,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(is_last)
         self._child_stmt(stmt->try_body, stmt->arms.is_empty())
         for var i: usize = 0; i < stmt->arms.size(); ++i {
-            var unsafe *arm = stmt->arms.get(i)
-            var        last = i == stmt->arms.size() - 1
+            var *arm = stmt->arms.get(i)
+            var last = i == stmt->arms.size() - 1
             self._head("catch", last)
             if arm->binding != &null {
                 self.p.put(" ")

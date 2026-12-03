@@ -341,7 +341,7 @@ pub class LiveCheck {
         }
 
         for var i: usize = 0; i < unwrap!(ctx->tu)->import_edges.size(); ++i {
-            var unsafe *e = unwrap!(ctx->tu)->import_edges.get(i)
+            var *e = unwrap!(ctx->tu)->import_edges.get(i)
             // The prelude edge is the driver's (injected when Sema
             // starts), not the text's.
             if e == &null || unwrap!(self._ci)->is_foreign_fid(e->target_fid) {
@@ -486,7 +486,7 @@ pub class LiveCheck {
             }
 
             for var i: usize = 0; i < unwrap!(octx->tu)->import_edges.size(); ++i {
-                var unsafe *e = unwrap!(octx->tu)->import_edges.get(i)
+                var *e = unwrap!(octx->tu)->import_edges.get(i)
                 if e == &null || e->target_fid == u32::MAX || e->target_fid == other {
                     continue
                 }

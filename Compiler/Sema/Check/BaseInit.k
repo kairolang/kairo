@@ -132,7 +132,7 @@ pub fn base_init_ctor_of(n: *CallExpr?) -> *FunctionDecl? {
         return &null
     }
 
-    var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+    var *st = ch->steps.get(ch->steps.size() - 1)
     if st->access_kind != ChainExpr::AccessKind::ColonColon {
         return &null
     }
@@ -243,7 +243,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             }
 
             for var j: usize = 0; j < n->derives_list.size(); ++j {
-                var unsafe *e = n->derives_list.get(j)
+                var *e = n->derives_list.get(j)
                 if e == &null || e->base == &null {
                     continue
                 }
@@ -288,7 +288,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
         // No constructor at all: the implicit one can only default-build a base.
         for var j: usize = 0; j < n->derives_list.size(); ++j {
-            var unsafe *e = n->derives_list.get(j)
+            var *e = n->derives_list.get(j)
             if e == &null || e->base == &null {
                 continue
             }
@@ -598,7 +598,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null {
                 continue
             }

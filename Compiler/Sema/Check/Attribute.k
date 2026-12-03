@@ -1245,27 +1245,25 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
             if self._mode == 1 {
-                self._check_decl_attr(n, unsafe (e as *AnnotationEntry))
+                self._check_decl_attr(n, e)
                 continue
             }
 
             // register_suppressions: the valid codes only; run() reports the rest.
-            if self._spell(unsafe (e as *AnnotationEntry)) != LangAttrs::no_warn() {
+            if self._spell(e) != LangAttrs::no_warn() {
                 continue
             }
 
             for var j: usize = 0; j < e->args.size(); ++j {
                 var why = ""
                 var id = self._warning_code(
-                    self._code_text(
-                        self._arg(unsafe (e as *AnnotationEntry), j),
-                    ),
+                    self._code_text(self._arg(e, j)),
                     &why,
                 )
 
@@ -1291,7 +1289,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         var is_if = isa<ConditionalStmt>(n)
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
@@ -1303,19 +1301,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 ) {
                 ScopedAllocatorCheck(self.sc).check_block(
                     cast<CompoundStmt>(n),
-                    unsafe (e as *AnnotationEntry),
+                    e,
                 )
 
                 continue
             }
 
-            self._check_other_attr(
-                unsafe (e as *AnnotationEntry),
-                n->range,
-                "statement",
-                is_if,
-                true,
-            )
+            self._check_other_attr(e, n->range, "statement", is_if, true)
         }
 
         return true
@@ -1327,18 +1319,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
-            self._check_other_attr(
-                unsafe (e as *AnnotationEntry),
-                n->range,
-                "expression",
-                false,
-                false,
-            )
+            self._check_other_attr(e, n->range, "expression", false, false)
         }
 
         return true
@@ -1350,18 +1336,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
-            self._check_other_attr(
-                unsafe (e as *AnnotationEntry),
-                n->range,
-                "type",
-                false,
-                false,
-            )
+            self._check_other_attr(e, n->range, "type", false, false)
         }
 
         return true
@@ -1478,7 +1458,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null {
                 continue
             }
@@ -1552,7 +1532,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         for var i: usize = 0; i < n->segments.size(); ++i {
-            var unsafe *seg = n->segments.get(i)
+            var *seg = n->segments.get(i)
             if seg == &null {
                 continue
             }

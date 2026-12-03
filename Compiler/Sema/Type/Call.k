@@ -2107,7 +2107,7 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var unsafe *last = ce->steps.get(ce->steps.size() - 1)
+        var *last = ce->steps.get(ce->steps.size() - 1)
         return last->target == ChainExpr::StepTarget::Operator
             && last->access_kind != ChainExpr::AccessKind::ColonColon
             && last->op_tokens.size() == 1
@@ -2397,8 +2397,8 @@ pub class <T: type> CallTyping {
             }
 
             if ccands->size() > 0 {
-                var *last = unsafe (ce->steps.get(ce->steps.size() - 1) as *ChainExpr::Step)
-                var nm = "<operator>"
+                var *last = ce->steps.get(ce->steps.size() - 1)
+                var nm    = "<operator>"
                 if last->name != &null {
                     nm = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
                 }
@@ -2780,7 +2780,7 @@ pub class <T: type> CallTyping {
         eargs->clear()
         var tmp = llvm::SmallVector<*Type, 2>()
         for var i: usize = 0; i < gargs->size(); ++i {
-            var unsafe *a = gargs->get(i)
+            var *a = gargs->get(i)
             if a->name != &null || a->ty == &null || a->ty->canonical == &null {
                 return
             }
@@ -3992,7 +3992,7 @@ pub class <T: type> CallTyping {
             return false
         }
 
-        var st: unsafe *ChainExpr::Step = unwrap!(ce)->steps.get(
+        var st: *ChainExpr::Step = unwrap!(ce)->steps.get(
             unwrap!(ce)->steps.size() - 1,
         )
 

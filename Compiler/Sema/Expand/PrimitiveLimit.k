@@ -128,7 +128,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         // apply to the literal. A second `::` step (`f64::MAX::x`)
         // is no member access of a value; it stays for ChainBinding's error.
         if n->steps.size() > 1 {
-            var unsafe *nx = n->steps.get(1)
+            var *nx = n->steps.get(1)
             if nx == &null || nx->access_kind == ChainExpr::AccessKind::ColonColon {
                 return out
             }
@@ -139,7 +139,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return out
         }
 
-        var unsafe *st = n->steps.get(0)
+        var *st = n->steps.get(0)
         if st == &null || st->name == &null || st->target != ChainExpr::StepTarget::Name {
             return out
         }
@@ -190,7 +190,11 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         var rest = FrozenList<ChainExpr::Step>::empty()
-        rest.from_raw(n->steps.get(1), n->steps.size() - 1)
+        rest.from_raw(
+            unsafe ((n->steps.get(0) as unsafe *ChainExpr::Step) + 1),
+            n->steps.size() - 1,
+        )
+
         n->base  = lim
         n->steps = rest
         return n
@@ -211,8 +215,8 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return
         }
 
-        var unsafe *s0 = ct->segments.get(0)
-        var unsafe *s1 = ct->segments.get(1)
+        var *s0 = ct->segments.get(0)
+        var *s1 = ct->segments.get(1)
         if s0 == &null || s1 == &null || s0->name == &null || s1->name == &null {
             return
         }

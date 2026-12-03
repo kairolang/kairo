@@ -3862,7 +3862,7 @@ pub class <T: type> OperatorTyping {
             return false
         }
 
-        var unsafe *st = c->steps.get(0)
+        var *st = c->steps.get(0)
         if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
             return false
         }
@@ -3916,7 +3916,7 @@ pub class <T: type> OperatorTyping {
                 // Fields all the way: a method call or a static in the path
                 // starts another object.
                 for var i: usize = 0; i < c->steps.size(); ++i {
-                    var unsafe *st = c->steps.get(i)
+                    var *st = c->steps.get(i)
                     if st->resolved_decl == &null
                         || !isa_and_present<FieldDecl>(st->resolved_decl)
                         || st->access_kind == ChainExpr::AccessKind::ColonColon {

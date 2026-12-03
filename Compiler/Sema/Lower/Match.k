@@ -1025,7 +1025,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// listed. A scalar local is an object of its own, never part of the
     /// scrutinee; the locals assigned are collected in _ro_written.
     priv fn _arm_reads_only(self, arm: u32) -> bool {
-        var unsafe *mc = self._cases->get(arm as usize)
+        var *mc = self._cases->get(arm as usize)
         if mc->body != &null {
             return self._ro_stmt(mc->body)
         }
@@ -1120,7 +1120,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 // Field reads only: any other step may run code.
                 var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
-                    var unsafe *st = c->steps.get(i)
+                    var *st = c->steps.get(i)
                     if (st->access_kind != ChainExpr::AccessKind::Dot
                         && st->access_kind != ChainExpr::AccessKind::Arrow)
                         || st->hop_conv != &null
@@ -1248,8 +1248,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Statement form: `{ binders; body }`.
     priv fn _arm_block(self, arm: u32) -> *CompoundStmt {
-        var unsafe *mc          = self._cases->get(arm as usize)
-        var        out: [*Stmt]
+        var *mc          = self._cases->get(arm as usize)
+        var out: [*Stmt]
         self._arm_binders(arm, &out)
         if mc->body != &null {
             for var i: usize = 0; i < unwrap!(mc->body)->body.size(); ++i {
@@ -1264,7 +1264,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Value form: the arm's value, `({ binders; (e); })` when it binds.
     priv fn _arm_value(self, arm: u32) -> *Expr {
-        var unsafe *mc = self._cases->get(arm as usize)
+        var *mc = self._cases->get(arm as usize)
         if mc->expression == &null {
             kairo::std::ice_fail(
                 "MatchLowering: a value-form arm with no expression",
@@ -1585,8 +1585,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `{ const T& x = ...; if (guard) { <accept> } }`
     priv fn _guard_block(self, arm: u32) -> *CompoundStmt {
-        var unsafe *mc            = self._cases->get(arm as usize)
-        var        inner: [*Stmt]
+        var *mc            = self._cases->get(arm as usize)
+        var inner: [*Stmt]
         self._guard_binders(arm, &inner)
         var take: [*Stmt]
         if self._value {

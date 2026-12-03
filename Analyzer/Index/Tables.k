@@ -501,7 +501,7 @@ extend IndexWalker {
                     use += ", "
                 }
 
-                var unsafe *p = m->params_spec.get(i)
+                var *p = m->params_spec.get(i)
                 if p->variadic != 0 {
                     use += "..."
                 }

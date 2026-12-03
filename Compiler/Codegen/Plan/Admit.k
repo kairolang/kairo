@@ -803,7 +803,7 @@ extend EmitPlan {
 
     priv fn _bases(self, bases: *FrozenList<Declarations::InheritEdge>) {
         for var i: usize = 0; i < bases->size(); ++i {
-            var unsafe *e = bases->get(i)
+            var *e = bases->get(i)
             if e == &null {
                 continue
             }

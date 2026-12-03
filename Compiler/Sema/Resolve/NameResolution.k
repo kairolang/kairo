@@ -1794,7 +1794,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var head = cast<NamedIdentExpr>(unwrap!(qual->base))                    // the parser's head
         var ok   = self._check_segment_args(fd, head, head->generic_args, true)
         for var i: usize = 0; i < qual->steps.size(); ++i {
-            var unsafe *st = qual->steps.get(i)
+            var *st = qual->steps.get(i)
             if st->name != &null
                 && !self._check_segment_args(fd, unwrap!(st->name), st->generic_args, false) {
                 ok = false
@@ -1812,14 +1812,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var head = cast<NamedIdentExpr>(unwrap!(qual->base))
         self._settle_args(head->generic_args)
         for var i: usize = 0; i < qual->steps.size(); ++i {
-            var unsafe *st = qual->steps.get(i)
+            var *st = qual->steps.get(i)
             self._settle_args(st->generic_args)
         }
     }
 
     priv fn _settle_args(self, args: FrozenList<ChainType::GenericArg>) {
         for var i: usize = 0; i < args.size(); ++i {
-            var unsafe *a = args.get(i)
+            var *a = args.get(i)
             a->ty->poison()
             self.sc->rstate.set_type_state(a->ty, ResolveState::Errored)
         }
@@ -1917,10 +1917,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 continue
             }
 
-            var        pr = unwrap!(gp)->range
-            var        pn = unwrap!(oc)->get_spelling(unwrap!(gp)->name)
-            var unsafe *a = args.get(i)
-            var        an = ""
+            var pr = unwrap!(gp)->range
+            var pn = unwrap!(oc)->get_spelling(unwrap!(gp)->name)
+            var *a = args.get(i)
+            var an = ""
             if isa<ChainType>(a->ty) {
                 var bn: *NamedIdentExpr? = cast<ChainType>(a->ty)->bare_name()
                 if bn != &null {
@@ -2040,7 +2040,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         if chain != &null {
             for var i: usize = 0; i < chain->steps.size(); ++i {
-                var unsafe *st = chain->steps.get(i)
+                var *st = chain->steps.get(i)
                 if st->name == &null {
                     return &null
                 }
@@ -3110,7 +3110,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 break
             }
 
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             if arm->filter != &null {
                 self.dyn()->dispatch_type(arm->filter)
             }
@@ -3157,7 +3157,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 break
             }
 
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             if arm->filter != &null {
                 self.dyn()->dispatch_type(arm->filter)
             }
@@ -3394,7 +3394,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
-            var unsafe *e = n->annotations.get(i)
+            var *e = n->annotations.get(i)
             if e == &null {
                 continue
             }
@@ -3700,7 +3700,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return &null
         }
 
-        var unsafe *seg0 = ct->segments.get(0)
+        var *seg0 = ct->segments.get(0)
         if seg0 == &null || seg0->name == &null {
             return &null
         }
@@ -3721,7 +3721,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var *cur? = NameLookup::representative(r.first())
 
         for var i: usize = 1; i < ct->segments.size(); ++i {
-            var unsafe *seg = ct->segments.get(i)
+            var *seg = ct->segments.get(i)
             if seg == &null || seg->name == &null {
                 return &null
             }
@@ -4119,7 +4119,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null {
                 continue
             }

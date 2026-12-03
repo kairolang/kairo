@@ -911,7 +911,7 @@ pub class LowerSynth {
             return &null
         }
 
-        var unsafe *st = ch->steps.get(0)
+        var *st = ch->steps.get(0)
         if st->access_kind != ChainExpr::AccessKind::Dot
             && st->access_kind != ChainExpr::AccessKind::Arrow {
             return &null
@@ -1028,7 +1028,7 @@ pub class LowerSynth {
                 // (only as a callee, which never reaches here as an operand).
                 var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
-                    var unsafe *st = c->steps.get(i)
+                    var *st = c->steps.get(i)
                     if st->is_operator() {
                         return false
                     }

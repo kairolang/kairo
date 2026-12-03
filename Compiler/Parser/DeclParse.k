@@ -138,7 +138,7 @@ pub fn expr_as_type(ctx: *ASTContext, e: *Expr) -> *Type? {
         )
 
         for var i: usize = 0; i < ch->steps.size(); ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             if st->access_kind != ChainExpr::AccessKind::ColonColon
                 || st->is_operator()
                 || st->name == &null {
@@ -1225,9 +1225,13 @@ pub class <T: type> DeclParse {
         }
 
         for var i: usize = 0; i < ((spec_args->size()) as usize); ++i {
-            var        *ct  = cast<ChainType>((*spec_args)[i])
-            var unsafe *seg = ct->segments.get(0)
-            if seg == &null || seg->name == &null {
+            var *ct = cast<ChainType>((*spec_args)[i])
+            if ct->segments.is_empty() {
+                return k
+            }
+
+            var *seg = ct->segments.get(0)
+            if seg->name == &null {
                 return k
             }
 
@@ -2453,7 +2457,7 @@ pub class <T: type> DeclParse {
 
             var named = self._args_name_param(head->generic_args, gp)
             for var j: usize = 0; !named && j < qual->steps.size(); ++j {
-                var unsafe *st = qual->steps.get(j)
+                var *st = qual->steps.get(j)
                 named = self._args_name_param(st->generic_args, gp)
             }
 
@@ -2479,7 +2483,7 @@ pub class <T: type> DeclParse {
                              gp:   *Declarations::GenericParamDecl) -> bool {
         var want = self.dyn()->ctx->get_spelling(gp->name)
         for var i: usize = 0; i < args.size(); ++i {
-            var unsafe *a = args.get(i)
+            var *a = args.get(i)
             if !isa<ChainType>(a->ty) {
                 continue
             }

@@ -168,7 +168,7 @@ pub class ASTPrinter {
         var *prog = unwrap!(tu->program)
         var n     = prog->items.size()
         for var i: usize = 0; i < n; ++i {
-            var unsafe *item = prog->items.get(i)
+            var *item = prog->items.get(i)
             if item == &null {
                 continue
             }

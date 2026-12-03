@@ -888,7 +888,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         for var i: usize = 0; i < upto; ++i {
-            var unsafe *st = c->steps.get(i)
+            var *st = c->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::ColonColon {
                 return false
             }
@@ -1423,7 +1423,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::Arrow
                 || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
                 // `p->x` reads through the pointer; as the target of an
@@ -2395,7 +2395,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if isa<ChainExpr>(e) {
             var *ch = cast<ChainExpr>(e)
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                var unsafe *st = ch->steps.get(i)
+                var *st = ch->steps.get(i)
                 if st->access_kind == ChainExpr::AccessKind::Arrow
                     || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
                     self._deref(at, "assign through a pointer")

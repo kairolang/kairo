@@ -284,7 +284,7 @@ extend EmitIR {
         var head = "auto&& " + el
         var ptr  = ""
         if nb == 1 {
-            var unsafe *b = n->bindings.get(0)
+            var *b = n->bindings.get(0)
             if (!b->is_discard) && b->decl != &null {
                 var nm = self._local_name(unsafe (b->decl as *Decl?))
                 if b->shorthand.has(BindingShorthand::Pointer) {
@@ -298,7 +298,7 @@ extend EmitIR {
         } else {
             head = "auto ["
             for var i: usize = 0; i < nb; ++i {
-                var unsafe *b = n->bindings.get(i)
+                var *b = n->bindings.get(i)
                 if i > 0 {
                     head = head + ", "
                 }
@@ -408,8 +408,8 @@ extend EmitIR {
         }
 
         s->spell(at, "__kairo_rt __kairo_cur = __kairo_lo;")
-        var        bind = ""
-        var unsafe *b   = n->bindings.get(0)
+        var bind = ""
+        var *b   = n->bindings.get(0)
         if (!b->is_discard) && b->decl != &null {
             bind = "[[maybe_unused]] __kairo_rt " + self._local_name(
                 unsafe (b->decl as *Decl?),
@@ -571,7 +571,7 @@ extend EmitIR {
         self.emit(n->value)
         self._cg->out()->spell(n->range, ") {")
         for var i: usize = 0; i < n->cases.size(); ++i {
-            var unsafe *c = n->cases.get(i)
+            var *c = n->cases.get(i)
             self._cg->out()->spell(n->range, "case")
             self.emit(unwrap!(c->lo))
             if c->hi != &null {

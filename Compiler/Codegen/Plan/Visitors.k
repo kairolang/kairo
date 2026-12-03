@@ -368,7 +368,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
             } case ExprKind::ChainExpr {
                 var *ch = cast<ChainExpr>(e)
                 for var i: usize = 0; i < ch->steps.size(); ++i {
-                    var unsafe *st = ch->steps.get(i)
+                    var *st = ch->steps.get(i)
                     if st != &null {
                         self.named(st->resolved_decl)
                     }
@@ -499,7 +499,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st != &null {
                 self._see(st->resolved_decl)
             }

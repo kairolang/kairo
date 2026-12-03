@@ -121,7 +121,7 @@ fn for_copy_place(e: *Expr, d: *Decl?) -> bool {
     }
 
     for var i: usize = 0; i < c->steps.size(); ++i {
-        var unsafe *st = c->steps.get(i)
+        var *st = c->steps.get(i)
         if st->access_kind != ChainExpr::AccessKind::Dot {
             return false
         }
@@ -361,7 +361,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b->is_discard || b->is_const || b->name == &null || b->decl == &null {
                 continue
             }

@@ -195,7 +195,7 @@ pub class <T: type> MemberTyping {
     /// Step `i` of `n` is `?.` / `?->` on `val`, which is not nullable:
     /// SC001E, with the fix-it that drops the `?`.
     priv fn _not_nullable_step(self, n: *ChainExpr, i: usize, val: *Type) {
-        var unsafe *st = n->steps.get(i)
+        var *st = n->steps.get(i)
         var sep = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("?->")
                   else => "?."
         var to = if (st->access_kind == ChainExpr::AccessKind::QuestionArrow) => ("->") else => "."
@@ -241,7 +241,7 @@ pub class <T: type> MemberTyping {
     /// when one is unresolved (its own error, or dependent past knowing).
     priv fn _step_type_args(self, st: *ChainExpr::Step, @inout out: [*Type]) -> bool {
         for var i: usize = 0; i < st->generic_args.size(); ++i {
-            var unsafe *g = st->generic_args.get(i)
+            var *g = st->generic_args.get(i)
             if g->ty == &null || g->ty->is_poisoned() || g->ty->canonical == &null {
                 return false
             }
@@ -395,7 +395,7 @@ pub class <T: type> MemberTyping {
 
         /// ## steps
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null {
                 break
             }
@@ -691,7 +691,7 @@ pub class <T: type> MemberTyping {
 
                 n->value_category = MemberTyping::_field_category( // a field: `t.0 = x` assigns through.
                     cur_kind,
-                    unsafe (st as *ChainExpr::Step),
+                    st,
                     obj_cat,
                 )
 
@@ -763,11 +763,7 @@ pub class <T: type> MemberTyping {
             if d == &null && st->candidate_cell != &null {
                 // `Box<T>::f` names the pattern's overloads; the instance
                 // (or the dependent pattern) is what spells them.
-                st->through = self._instance_through(
-                    unsafe (st as *ChainExpr::Step),
-                    cur_kind,
-                    cur_type,
-                )
+                st->through = self._instance_through(st, cur_kind, cur_type)
 
                 cands->clear()
                 var cell: *OverloadCell = unwrap!(st->candidate_cell)
@@ -806,7 +802,7 @@ pub class <T: type> MemberTyping {
                     var *seen? = if (cur_kind == ChainKind::Value) => (val) else => cur_type
                     n->value_category = MemberTyping::_field_category(
                         cur_kind,
-                        unsafe (st as *ChainExpr::Step),
+                        st,
                         obj_cat,
                     )
 
@@ -821,11 +817,7 @@ pub class <T: type> MemberTyping {
                         cur = self._member_of_object(cur, recv_q)
                     }
 
-                    st->through = self._instance_through(
-                        unsafe (st as *ChainExpr::Step),
-                        cur_kind,
-                        cur_type,
-                    )
+                    st->through = self._instance_through(st, cur_kind, cur_type)
 
                     cur_kind          = ChainKind::Value
                     st->resolved_type = cur
@@ -845,11 +837,7 @@ pub class <T: type> MemberTyping {
                         cur = self.dyn()->sc->types->qualified(cur, QUAL_CONST)
                     }
 
-                    st->through = self._instance_through(
-                        unsafe (st as *ChainExpr::Step),
-                        cur_kind,
-                        cur_type,
-                    )
+                    st->through = self._instance_through(st, cur_kind, cur_type)
 
                     cur_kind          = ChainKind::Value
                     st->resolved_type = cur
@@ -907,11 +895,7 @@ pub class <T: type> MemberTyping {
                     // `H<A>::get` / `Self::get` as a value: without it the
                     // member is spelled `H::get`, the template with no
                     // arguments. A call has CallExpr::qualifier too.
-                    st->through = self._instance_through(
-                        unsafe (st as *ChainExpr::Step),
-                        cur_kind,
-                        cur_type,
-                    )
+                    st->through = self._instance_through(st, cur_kind, cur_type)
 
                     fn_head = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
                     cands->clear()
@@ -951,11 +935,7 @@ pub class <T: type> MemberTyping {
                                 )
 
                                 var sargs: [*Type]
-                                if ai != &null
-                                    && self._step_type_args(
-                                        unsafe (st as *ChainExpr::Step),
-                                        &sargs,
-                                    ) {
+                                if ai != &null && self._step_type_args(st, &sargs) {
                                     at = Substitution(self.dyn()->sc).assoc_type(
                                         ct0,
                                         unwrap!(ai),
@@ -1325,7 +1305,7 @@ pub class <T: type> MemberTyping {
         }
 
         for var i: usize = 0; i < upto; ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             if st == &null
                 || st->access_kind != ChainExpr::AccessKind::Dot
                 || st->is_operator()

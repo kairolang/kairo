@@ -1692,7 +1692,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         } else {
             for var i: usize = 0; i < n->captures.size(); ++i {
-                var unsafe *cap = n->captures.get(i)
+                var *cap = n->captures.get(i)
                 if cap->name != &null {
                     self.dispatch_expr(cap->name)
                 }
@@ -3197,7 +3197,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var in_place = false
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b != &null && b->shorthand.has(Statements::BindingShorthand::Pointer) {
                 in_place = true
             }
@@ -3209,7 +3209,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *b = n->bindings.get(i)
+            var *b = n->bindings.get(i)
             if b == &null
                 || b->is_discard
                 || b->shorthand.has(Statements::BindingShorthand::Pointer)
@@ -3420,7 +3420,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         )
 
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *fl = n->fields.get(i)
+            var *fl = n->fields.get(i)
             if fl->value != &null {
                 self._transfer(
                     fl->value,
@@ -3475,7 +3475,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         )
 
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *fl = n->fields.get(i)
+            var *fl = n->fields.get(i)
             if fl->value != &null {
                 self._transfer(fl->value, "into a field")
             }
@@ -3852,11 +3852,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_start()
                 for var i: usize = 0; i < m->cases.size(); ++i {
                     self._arm_begin()
-                    self._match_case(
-                        unsafe (m->cases.get(i) as *Statements::MatchCase),
-                        m->scrutinee,
-                        yields,
-                    )
+                    self._match_case(m->cases.get(i), m->scrutinee, yields)
 
                     self._arm_end()
                 }
@@ -3870,7 +3866,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < t->catch_arms.size(); ++i {
-                    var unsafe *arm = t->catch_arms.get(i)
+                    var *arm = t->catch_arms.get(i)
                     if self._cxx_arm(arm->is_cxx, arm->filter) {
                         cxx = true
                     } else if arm->filter == &null {
@@ -3891,7 +3887,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var after_try = self._st.copy()
                 var acc       = after_try.copy()
                 for var i: usize = 0; i < t->catch_arms.size(); ++i {
-                    var unsafe *arm = t->catch_arms.get(i)
+                    var *arm = t->catch_arms.get(i)
                     self._st = self._arm_entry_of(
                         before,
                         after_try,
@@ -3931,7 +3927,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         acc = move_join(acc, self._st)
         var rest = r.f
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            var unsafe *arm = n->else_ifs.get(i)
+            var *arm = n->else_ifs.get(i)
             self._st = rest
             var ar = self._cond(arm->condition)
             self._st = ar.t
@@ -4336,11 +4332,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._arms_start()
                 for var i: usize = 0; i < n->cases.size(); ++i {
                     self._arm_begin()
-                    self._match_case(
-                        unsafe (n->cases.get(i) as *Statements::MatchCase),
-                        n->scrutinee,
-                        false,
-                    )
+                    self._match_case(n->cases.get(i), n->scrutinee, false)
 
                     self._arm_end()
                 }
@@ -4354,7 +4346,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < n->arms.size(); ++i {
-                    var unsafe *arm = n->arms.get(i)
+                    var *arm = n->arms.get(i)
                     if self._cxx_arm(arm->is_cxx, arm->filter) {
                         cxx = true
                     } else if arm->filter == &null {
@@ -4372,7 +4364,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var after_try = self._st.copy()
                 var acc       = after_try.copy()
                 for var i: usize = 0; i < n->arms.size(); ++i {
-                    var unsafe *arm = n->arms.get(i)
+                    var *arm = n->arms.get(i)
                     self._st = self._arm_entry_of(
                         before,
                         after_try,
@@ -5867,7 +5859,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var unsafe *last = ce->steps.get(ce->steps.size() - 1)
+        var *last = ce->steps.get(ce->steps.size() - 1)
         return last->access_kind != ChainExpr::AccessKind::ColonColon
     }
 
@@ -6699,11 +6691,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if n->bindings.size() == 1 {
-            self._for_binder_copy(
-                n,
-                unsafe (n->bindings.get(0) as *Statements::Binding),
-                false,
-            )
+            self._for_binder_copy(n, n->bindings.get(0), false)
 
             return
         }
@@ -6719,16 +6707,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
-            var unsafe *bn = n->bindings.get(i)
+            var *bn = n->bindings.get(i)
             if bn == &null || bn->is_discard {
                 continue
             }
 
-            self._for_binder_copy(
-                n,
-                unsafe (bn as *Statements::Binding),
-                self._tuple_yield_pointer_part(n, i),
-            )
+            self._for_binder_copy(n, bn, self._tuple_yield_pointer_part(n, i))
         }
     }
 
@@ -7307,7 +7291,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 break
             }
 
-            var unsafe *en = n->entries.get(i)
+            var *en = n->entries.get(i)
             self.dispatch_expr(en->key)
             if moved {
                 self._move_elem(en->key, "map literal")
@@ -8077,8 +8061,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var *rec? = unwrap!(c->base)->type_
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var unsafe *st  = c->steps.get(i)
-            var        *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
+            var *st  = c->steps.get(i)
+            var *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
             if st->access_kind != ChainExpr::AccessKind::Dot
                 || fd == &null
                 || fd->is_static()
@@ -8245,8 +8229,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var *cur?       = unwrap!(c->base)->type_
         var i:    usize = 0
         while i < c->steps.size() {
-            var unsafe *st   = c->steps.get(i)
-            var        arrow = st->access_kind == ChainExpr::AccessKind::Arrow
+            var *st   = c->steps.get(i)
+            var arrow = st->access_kind == ChainExpr::AccessKind::Arrow
             if !arrow && st->access_kind != ChainExpr::AccessKind::Dot {
                 break
             }

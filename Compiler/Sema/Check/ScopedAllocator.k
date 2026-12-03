@@ -151,12 +151,12 @@ pub class ScopedAllocatorCheck {
         // One scan per block, against its innermost attribute.
         var last: *AnnotationEntry? = null
         for var i: usize = 0; i < s->annotations.size(); ++i {
-            var unsafe *a = s->annotations.get(i)
+            var *a = s->annotations.get(i)
             if ScopedAllocatorExpand::is_attr(
                 self.sc,
                 unsafe (a as *AnnotationEntry?),
             ) {
-                last = unsafe (a as *AnnotationEntry?)
+                last = a
             }
         }
 
@@ -169,12 +169,12 @@ pub class ScopedAllocatorCheck {
     priv fn _innermost(self, d: *Decl, e: *AnnotationEntry) -> bool {
         var last: *AnnotationEntry? = null
         for var i: usize = 0; i < d->annotations.size(); ++i {
-            var unsafe *a = d->annotations.get(i)
+            var *a = d->annotations.get(i)
             if ScopedAllocatorExpand::is_attr(
                 self.sc,
                 unsafe (a as *AnnotationEntry?),
             ) {
-                last = unsafe (a as *AnnotationEntry?)
+                last = a
             }
         }
 

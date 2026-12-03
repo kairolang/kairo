@@ -197,9 +197,9 @@ pub class NarrowedAccessLowering derives ASTWriter<NarrowedAccessLowering> {
             return out
         }
 
-        var unsafe *mark = n->steps.get(k)
-        var        *t?   = mark->resolved_type                          // the T the read was typed.
-        var        r     = SourceRange(n->range.start, mark->range.end)
+        var *mark = n->steps.get(k)
+        var *t?   = mark->resolved_type                          // the T the read was typed.
+        var r     = SourceRange(n->range.start, mark->range.end)
 
         var *pre   = ChainExpr::create(self.ctx, r, n->base)
         var psteps = ListBuilder<ChainExpr::Step>(self.ctx)

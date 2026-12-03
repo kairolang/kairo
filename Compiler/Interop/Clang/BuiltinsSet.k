@@ -54,6 +54,12 @@ import Interop::Clang::ClangInstance::{
 }
 import std
 
+/// One row of BuiltinsSet's sorted list: a name viewing its _ids entry.
+struct BuiltinRow {
+    var name: llvm::StringRef
+    var id:   u32
+}
+
 pub class BuiltinsSet {
     priv var _ci: unsafe *clang::CompilerInstance = &null
     /// name -> builtin ID. The ONE owner of the name bytes: a StringMap
@@ -66,8 +72,8 @@ pub class BuiltinsSet {
     priv var _predef: llvm::StringMap<u32>
     /// Every builtin the target and language register, sorted by name;
     /// keys view _ids' entries.
-    priv var _sorted: cxx::std::vector<cxx::std::pair<llvm::StringRef, u32>>
-    priv var _ready:  bool                                                   = false
+    priv var _sorted: [BuiltinRow]
+    priv var _ready:  bool         = false
 
     fn BuiltinsSet(self) { }
 
@@ -178,16 +184,19 @@ pub class BuiltinsSet {
             self._ids.try_emplace(it->getKey(), id)
         }
 
-        self._sorted.reserve(self._ids.size())
+        self._sorted.reserve(self._ids.size() as usize)
         for var e = self._ids.begin(); e != self._ids.end(); ++e {
-            self._sorted.push_back(
-                cxx::std::pair<llvm::StringRef, u32>(e->getKey(), e->getValue()),
+            self._sorted.push(
+                BuiltinRow { name: e->getKey(), id: e->getValue() },
             )
         }
 
         // Sorted: the pseudo-header BuiltinImport writes from this is then the
         // same bytes every build, whatever order the StringMap hashed into.
-        llvm::sort(self._sorted)
+        // Byte order, as StringRef's `<`; names are unique, so the id never decides.
+        self._sorted.sort_by(
+            fn (a: *const BuiltinRow, b: *const BuiltinRow) || -> Ordering = a->name.compare(b->name) <=> 0,
+        )
 
         self._ready = true
         kairo::Logger::info(
@@ -226,7 +235,7 @@ pub class BuiltinsSet {
     }
 
     pub fn name_at(self, i: usize) -> string {
-        var k = self._sorted[i].first
+        var k = self._sorted[i].name
         return string(
             unsafe ((k.data() as unsafe *const u8) as *const u8),
             k.size(),
@@ -234,7 +243,7 @@ pub class BuiltinsSet {
     }
 
     pub fn id_at(self, i: usize) -> u32 {
-        return self._sorted[i].second
+        return self._sorted[i].id
     }
 
     /// BuiltinImport only, under its lock.

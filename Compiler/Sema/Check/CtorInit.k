@@ -182,7 +182,7 @@ pub fn ctor_init_self_field(e: *Expr) -> *FieldDecl? {
         return &null
     }
 
-    var unsafe *st = c->steps.get(0)
+    var *st = c->steps.get(0)
     if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
         return &null
     }
@@ -249,7 +249,7 @@ pub fn ctor_init_part_root(e: *Expr) -> *FieldDecl? {
                 return &null
             }
 
-            var unsafe *st = c->steps.get(0)
+            var *st = c->steps.get(0)
             if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
                 return &null
             }
@@ -559,7 +559,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
 
         var f: *FieldDecl? = null
         if n->steps.size() > 0 {
-            var unsafe *st = n->steps.get(0)
+            var *st = n->steps.get(0)
             if st->resolved_decl != &null
                 && isa_and_present<FieldDecl>(st->resolved_decl)
                 && !cast<FieldDecl>(unwrap!(st->resolved_decl))->is_static() {
@@ -721,7 +721,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return true
         }
 
-        var unsafe *st = c->steps.get(c->steps.size() - 1)
+        var *st = c->steps.get(c->steps.size() - 1)
         if st->resolved_decl == &null || !isa_and_present<FieldDecl>(st->resolved_decl) {
             return true
         }
@@ -1344,7 +1344,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 var acc    = CtorFlow()
                 var first  = true
                 for var i: usize = 0; i < m->cases.size(); ++i {
-                    var unsafe *mc = m->cases.get(i)
+                    var *mc = m->cases.get(i)
                     self._st = before.copy()
                     self._scan_expr(mc->guard)
                     if mc->body != &null {

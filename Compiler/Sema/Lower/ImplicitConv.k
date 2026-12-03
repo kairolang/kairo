@@ -121,15 +121,15 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        var        k     = n->steps.size() - 1
-        var unsafe *mark = n->steps.get(k)
+        var k     = n->steps.size() - 1
+        var *mark = n->steps.get(k)
         if mark->hop_type == &null {
             return out
         }
 
         var *recv? = n->base
         if k > 0 {
-            var unsafe *last = n->steps.get(k - 1)
+            var *last = n->steps.get(k - 1)
             var *pre = ChainExpr::create(
                 self.ctx,
                 SourceRange(n->range.start, last->range.end),

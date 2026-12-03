@@ -514,7 +514,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
                 break
             }
 
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             self._frames.push(ShadowFrame())
             self._declare_binder_decl(arm->decl)
             var *saved_join? = self._join_block
@@ -548,7 +548,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
                 break
             }
 
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             self._frames.push(ShadowFrame())
             self._declare_binder_decl(arm->decl)
             if arm->body != &null {

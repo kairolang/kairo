@@ -396,7 +396,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         }
 
         for var i: usize = 0; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
+            var *mc = cases->get(i)
             for var j: usize = 0; j < mc->patterns.size(); ++j {
                 if self._broken(mc->patterns[j]) {
                     // On a dependent column PatternTyping resolves only a
@@ -452,7 +452,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     priv fn _rows(self, cases: *FrozenList<MatchCase>, first: usize) -> [CRow] {
         var rows: [CRow]
         for var i: usize = first; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
+            var *mc = cases->get(i)
             if mc->is_default || mc->patterns.size() == 0 {
                 var r = CRow{}
                 r.arm     = (i as u32)

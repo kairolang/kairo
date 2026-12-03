@@ -181,7 +181,7 @@ pub fn callee_expr_decl(callee: *Expr,
             return &null
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if last->resolved_decl == &null && opts.has(CalleeOpt::StepName) && last->name != &null {
             return unwrap!(last->name)->resolved_decl
         }

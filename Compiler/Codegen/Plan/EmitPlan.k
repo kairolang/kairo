@@ -971,7 +971,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             } case ExprKind::ChainExpr {
                 var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
-                    var unsafe *s = c->steps.get(i)
+                    var *s = c->steps.get(i)
                     if s == &null {
                         continue
                     }
@@ -1413,7 +1413,7 @@ pub class LayoutSpine {
 
     fn bases(self, list: *FrozenList<Declarations::InheritEdge>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
-            var unsafe *e = list->get(i)
+            var *e = list->get(i)
             if e == &null {
                 continue
             }

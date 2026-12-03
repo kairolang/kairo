@@ -295,7 +295,7 @@ pub class <T: type> ControlTyping {
         var rest     = null_env_copy(c.f)
         ok = self._join_into(unsafe &acc, t, n->then_expr, "the 'if' branch") && ok
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            var unsafe *arm = n->else_ifs.get(i)
+            var *arm = n->else_ifs.get(i)
             self.dyn()->flow.env = null_env_copy(rest)
             self.require_bool(arm->condition, "the 'else if' condition")
             var ac = self.dyn()->flow.cond_of(arm->condition)
@@ -438,8 +438,8 @@ pub class <T: type> ControlTyping {
             return false
         }
 
-        var unsafe *first = cases->get(0)
-        if self._lone_null_arm(unsafe (first as *MatchCase)) {
+        var *first = cases->get(0)
+        if self._lone_null_arm(first) {
             return true
         }
 
@@ -453,7 +453,7 @@ pub class <T: type> ControlTyping {
         b.first(scrutinee->range)
         var late: usize = cases->size()
         for var i: usize = 0; i < cases->size(); ++i {
-            if self._arm_has_null(unsafe (cases->get(i) as *MatchCase)) {
+            if self._arm_has_null(cases->get(i)) {
                 late = i
                 break
             }
@@ -521,9 +521,8 @@ pub class <T: type> ControlTyping {
         }
 
         for var i: usize = 0; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
-            if self._arm_has_null(unsafe (mc as *MatchCase))
-                && (i > 0 || !self._lone_null_arm(unsafe (mc as *MatchCase))) {
+            var *mc = cases->get(i)
+            if self._arm_has_null(mc) && (i > 0 || !self._lone_null_arm(mc)) {
                 return st
             }
         }
@@ -536,7 +535,7 @@ pub class <T: type> ControlTyping {
     /// and never reached. PatternChecking and PatternCompilation skip its
     /// row as they skip any null arm's; CoalesceLowering empties it.
     fn match_proven_null_arm(self, cases: *FrozenList<MatchCase>) -> bool {
-        return cases->size() > 0 && self._lone_null_arm(unsafe (cases->get(0) as *MatchCase))
+        return cases->size() > 0 && self._lone_null_arm(cases->get(0))
     }
 
     /// Arm `i` is the `case null` of a match on a proven place (`st` is
@@ -667,7 +666,7 @@ pub class <T: type> ControlTyping {
         }
 
         for var i: usize = 0; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
+            var *mc = cases->get(i)
             for var j: usize = 0; j < mc->patterns.size(); ++j {
                 var *et? = self._enum_head_type(mc->patterns[j])
                 if et != &null {
@@ -756,7 +755,7 @@ pub class <T: type> ControlTyping {
         var bad_null = self.match_null_missed(n->null_arm, st)
         var fl       = self.dyn()->flow.dead_env()
         for var i: usize = 0; i < n->cases.size(); ++i {
-            var unsafe *mc = n->cases.get(i)
+            var *mc = n->cases.get(i)
             if i > 0 {
                 var end = null_env_copy(self.dyn()->flow.env)
                 fl = self.dyn()->flow.join(&fl, &end)
@@ -780,7 +779,7 @@ pub class <T: type> ControlTyping {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.match_guard(unsafe (mc as *MatchCase))
+            self.match_guard(mc)
             if mc->expression != &null {
                 var t: *Type? = self.dyn()->type_of(
                     mc->expression,
@@ -815,7 +814,7 @@ pub class <T: type> ControlTyping {
         }
 
         for var i: usize = 0; i < n->cases.size(); ++i {
-            var unsafe *mc = n->cases.get(i)
+            var *mc = n->cases.get(i)
             if mc->expression != &null {
                 self.dyn()->check_convertible(mc->expression, acc)
             }
@@ -835,7 +834,7 @@ pub class <T: type> ControlTyping {
         var fl        = null_env_copy(self.dyn()->flow.env)
         ok = self._join_into(unsafe &acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             self.dyn()->type_catch_binder(arm->decl, arm->filter)
             self.dyn()->flow.env = null_env_copy(arm_entry)
             var at: *Type? = self.dyn()->type_of(
@@ -1222,7 +1221,7 @@ pub class <T: type> ControlTyping {
         }
 
         for var i: usize = 0; i < n->captures.size(); ++i {
-            var unsafe *c = n->captures.get(i)
+            var *c = n->captures.get(i)
             if c->name != &null {
                 self.dyn()->type_of((c->name as *Expr?), &null)
                 self.dyn()->flow.consumed((c->name as *Expr?)) // the closure holds it: closure_made.
@@ -1459,9 +1458,9 @@ pub class <T: type> ControlTyping {
         var dc = NameLookup::context_of(body)
         var ok = true
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f      = fields.get(i)
-            var        spelled = self.dyn()->sc->ctx->get_spelling(f->name)
-            var        imm     = self.dyn()->sc->ctx->get_ident_imm(f->name)
+            var *f      = fields.get(i)
+            var spelled = self.dyn()->sc->ctx->get_spelling(f->name)
+            var imm     = self.dyn()->sc->ctx->get_ident_imm(f->name)
             var cell = self.dyn()->sc->lookup.in_context(
                 dc,
                 DeclName::ident(imm),
@@ -1856,9 +1855,9 @@ pub class <T: type> ControlTyping {
 
         var ok = true
         for var i: usize = 0; i < fields.size(); ++i {
-            var unsafe *f          = fields.get(i)
-            var        spelled     = self.dyn()->sc->ctx->get_spelling(f->name)
-            var        k:      i32 = -1
+            var *f          = fields.get(i)
+            var spelled     = self.dyn()->sc->ctx->get_spelling(f->name)
+            var k:      i32 = -1
             for var j: usize = 0; j < np; ++j {
                 if self.dyn()->tu.decl_name(v->payload[j]) == spelled {
                     k = (j as i32)
@@ -1893,7 +1892,7 @@ pub class <T: type> ControlTyping {
                 continue
             }
 
-            given[uk] = f
+            given[uk] = unsafe (f as unsafe *Expressions::InitField)
 
             var *fd = v->payload[uk]
             // A field naming the pack is typed on its own; its type picks the

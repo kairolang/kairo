@@ -212,7 +212,7 @@ extend EmitIR {
 
         var v: [*Type]
         for var i: usize = 0; i < gl->size(); ++i {
-            var unsafe *ga = gl->get(i)
+            var *ga = gl->get(i)
             if ga->ty == &null || ga->ty->canonical == &null {
                 self._ice(
                     f->range,
@@ -297,19 +297,13 @@ extend EmitIR {
         if k != usize::MAX
             && n->base != &null
             && n->steps.get(k)->resolved_decl == &null
-            && self._dependent_step(
-                n,
-                unsafe (n->steps.get(k) as *ChainExpr::Step),
-            ) {
+            && self._dependent_step(n, n->steps.get(k)) {
             // `T::classof(n)` under `<T: type>`: a static member of a type
             // only the instance knows, written through the parameter. As
             // written, `T::f`, and clang looks it up per instance.
             self.emit(unwrap!(n->base))
             for var j: usize = 0; j <= k; ++j {
-                self._dependent_member_named(
-                    unsafe (n->steps.get(j) as *ChainExpr::Step),
-                    "::",
-                )
+                self._dependent_member_named(n->steps.get(j), "::")
             }
 
             i = k + 1
@@ -323,14 +317,11 @@ extend EmitIR {
                 self._spell._type(self._foreign_dependent_scope(n, k), &null),
             )
 
-            self._dependent_member_named(
-                unsafe (n->steps.get(k) as *ChainExpr::Step),
-                "::",
-            )
+            self._dependent_member_named(n->steps.get(k), "::")
 
             i = k + 1
         } else if k != usize::MAX {
-            var unsafe *st = n->steps.get(k)
+            var *st = n->steps.get(k)
             if st->resolved_decl == &null {
                 self._ice(
                     st->range,
@@ -419,7 +410,7 @@ extend EmitIR {
             // a base's field, built before S_pre runs, is `this->x`.
             var pre_slot = self._ci_pre
                 && self._base_is_self(unwrap!(n->base))
-                && !(upto > 0 && self._base_field_step(unsafe (n->steps.get(0) as *ChainExpr::Step?)))
+                && !(upto > 0 && self._base_field_step(n->steps.get(0)))
             if pre_slot {
                 if upto == 0 {
                     self._ice(
@@ -428,8 +419,8 @@ extend EmitIR {
                     )
                 }
 
-                var unsafe *st0 = n->steps.get(0)
-                var        s0   = self._slot_of(st0->resolved_decl, true)
+                var *st0 = n->steps.get(0)
+                var s0   = self._slot_of(st0->resolved_decl, true)
                 if s0 == usize::MAX {
                     self._ice(
                         st0->range,
@@ -471,7 +462,7 @@ extend EmitIR {
         }
 
         for var j: usize = i; j < upto; ++j {
-            var unsafe *st = n->steps.get(j)
+            var *st = n->steps.get(j)
             if st->access_kind == ChainExpr::AccessKind::ColonColon {
                 self._ice(st->range, "EmitIR: `::` after a value step")
             }
@@ -521,9 +512,8 @@ extend EmitIR {
                 )
             }
 
-            if st->resolved_decl == &null
-                && self._dependent_step(n, unsafe (st as *ChainExpr::Step)) {
-                self._dependent_member(unsafe (st as *ChainExpr::Step), is_ptr)
+            if st->resolved_decl == &null && self._dependent_step(n, st) {
+                self._dependent_member(st, is_ptr)
                 is_ptr = false
                 continue
             }
@@ -572,7 +562,7 @@ extend EmitIR {
             return false
         }
 
-        var unsafe *st = n->steps.get(i)
+        var *st = n->steps.get(i)
         if st->resolved_decl != &null || st->access_kind != ChainExpr::AccessKind::Dot {
             return false
         }
@@ -586,7 +576,7 @@ extend EmitIR {
             return false
         }
 
-        return self._dependent_step(n, unsafe (st as *ChainExpr::Step))
+        return self._dependent_step(n, st)
     }
 
     /// A member step Sema left unbound ON PURPOSE: the chain is dependent
@@ -635,7 +625,7 @@ extend EmitIR {
     priv fn _foreign_dependent_receiver(self, n: *ChainExpr, st: *ChainExpr::Step) -> bool {
         var recv: *Type? = if (n->base != &null) => (unwrap!(n->base)->type_) else => &null
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var *s0 = unsafe (n->steps.get(i) as *ChainExpr::Step)
+            var *s0 = n->steps.get(i)
             if s0 == st {
                 break
             }
@@ -697,7 +687,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st->resolved_decl == &null {
                 // `t.inner().w`: the base is itself an unknown duck call, so
                 // `.w` hangs off it like a later step of one chain.
@@ -921,7 +911,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *st = n->steps.get(k)
+        var *st = n->steps.get(k)
         if st->resolved_decl != &null
             || st->candidate_cell != &null
             || st->name == &null
@@ -968,7 +958,7 @@ extend EmitIR {
                 s += ", "
             }
 
-            var unsafe *ga = st->generic_args.get(i)
+            var *ga = st->generic_args.get(i)
             if ga->ty == &null {
                 self._ice(
                     st->range,

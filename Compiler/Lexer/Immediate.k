@@ -1594,7 +1594,7 @@ pub class ImmediateTable {
     // every old descriptor table in its arena, so a concurrent push can grow
     // the list but never move or free slot `idx`. Same for get<T>.
     pub fn get_ident(self, idx: u32) -> string {
-        var unsafe *d = self.ident_descs->get(idx as usize)
+        var *d = self.ident_descs->get(idx as usize)
         return string::from_bytes_unchecked(
             unsafe ((unsafe (d->ptr as kairo::std::ConstPtr<c_char>) as unsafe *const u8) as *const u8),
             d->len as usize,
@@ -1678,7 +1678,7 @@ pub class ImmediateTable {
             }
         }
 
-        var stored: unsafe *string = &null
+        var stored: *string? = null
         {
             // Released before intern_ident, which takes it again.
             var wlock = kairo::std::LockGuard(self._ident_mu)
@@ -1689,7 +1689,7 @@ pub class ImmediateTable {
             stored = self.synth_names->push(s.copy())
         }
 
-        var unsafe *r = unsafe (stored->data() as kairo::std::ConstPtr<u8>)
+        var unsafe *r = unsafe (unwrap!(stored)->data() as kairo::std::ConstPtr<u8>)
         var        l  = stored->size()
         var        h  = compute_hash(r, l)
         return self.intern_ident(r, l, (h as u32))
@@ -1716,7 +1716,7 @@ pub class ImmediateTable {
         var        idx   = self.create<Immediate::StringData>()
         var unsafe *data = self.get<Immediate::StringData>(idx)
 
-        var unsafe *stored = self.synth_names->push(s.copy())
+        var *stored = self.synth_names->push(s.copy())
         data->owned_ptr   = unsafe (stored->data() as kairo::std::ConstPtr<u8>)
         data->owned_len   = (stored->size() as u32)
         data->prefix_kind = FlagSet<Immediate::TextPrefixKind, u8>()
@@ -1744,7 +1744,7 @@ pub class ImmediateTable {
         }
 
         bytes.push(0)
-        var unsafe *stored = self.synth_bytes->push(bytes)
+        var *stored = self.synth_bytes->push(bytes)
 
         slot->owned_ptr   = unsafe (unwrap!(stored->data()) as kairo::std::ConstPtr<u8>)
         slot->owned_len   = (len as u32)
@@ -1755,7 +1755,7 @@ pub class ImmediateTable {
     /// authoritative text of a string literal slot: owned bytes when
     /// present, otherwise the source slice behind `body`.
     pub fn string_text(self, idx: u32, sm: *SourceManager) -> string {
-        var unsafe *d = self.string_literals->get(idx as usize)
+        var *d = self.string_literals->get(idx as usize)
         if d->owned_ptr != &null {
             return string::from_bytes_unchecked(
                 unsafe ((unsafe (d->owned_ptr as kairo::std::ConstPtr<c_char>) as unsafe *const u8) as *const u8),
@@ -1771,7 +1771,7 @@ pub class ImmediateTable {
     }
 
     priv fn _ident_eq(self, idx: u32, data: unsafe *const u8, len: usize) -> bool {
-        var unsafe *d = self.ident_descs->get(idx as usize)
+        var *d = self.ident_descs->get(idx as usize)
         if (d->len as usize) != len {
             return false
         }

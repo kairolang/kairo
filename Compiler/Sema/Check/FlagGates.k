@@ -102,7 +102,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
         // Imports are not in program->items: the PP moved them into
         // tu->imports.
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe **slot = tu->imports.at(i)
+            var **slot = tu->imports.at(i)
             if slot == &null {
                 continue
             }

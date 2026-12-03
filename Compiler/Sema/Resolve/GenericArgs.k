@@ -180,7 +180,7 @@ pub class GenericArgs {
                        primary: *Decl?,
                        gp:      *GenericParamDecl?,
                        cty:     *Type,
-                       a:       unsafe *ChainType::GenericArg) -> bool {
+                       a:       *ChainType::GenericArg) -> bool {
         if gp == &null {
             return true
         }
@@ -247,7 +247,7 @@ pub class GenericArgs {
 
         var pos: usize = 0
         for var i: usize = 0; i < gargs.size(); ++i {
-            var unsafe *a = gargs.get(i)
+            var *a = gargs.get(i)
 
             // The slot this argument lands in, before its type is read, so a
             // stand-in can name the right parameter.

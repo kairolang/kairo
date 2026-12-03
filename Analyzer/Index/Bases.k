@@ -103,7 +103,7 @@ extend IndexWalker {
         if isa<Types::ChainType>(t) {
             var *c = cast<Types::ChainType>(t)
             if c->segments.size() > 0 {
-                var unsafe *last = c->segments.get(c->segments.size() - 1)
+                var *last = c->segments.get(c->segments.size() - 1)
                 if last->resolved_decl != &null {
                     return last->resolved_decl
                 }

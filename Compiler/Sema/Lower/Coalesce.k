@@ -357,18 +357,15 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         if self._proven_scrutinee(n->scrutinee) {
-            self._take_null_arm(
-                unsafe (n->cases.get(0) as *MatchCase),
-                n->range,
-            )
+            self._take_null_arm(n->cases.get(0), n->range)
 
             return out
         }
 
-        var        stmts = self.list_builder<*Stmt>()
-        var        opd   = self._operand(n->scrutinee, &stmts, "coal")
-        var unsafe *arm0 = n->cases.get(0)
-        var *none = self._take_null_arm(unsafe (arm0 as *MatchCase), n->range)
+        var stmts = self.list_builder<*Stmt>()
+        var opd   = self._operand(n->scrutinee, &stmts, "coal")
+        var *arm0 = n->cases.get(0)
+        var *none = self._take_null_arm(arm0, n->range)
         n->scrutinee = unwrap!(opd.value)
 
         var *some = CompoundStmt::create(self.ctx, n->range)
@@ -403,9 +400,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        var unsafe *arm0 = n->cases.get(0)
+        var *arm0 = n->cases.get(0)
         if self._proven_scrutinee(unwrap!(n->scrutinee)) {
-            self._take_null_arm(unsafe (arm0 as *MatchCase), n->range)
+            self._take_null_arm(arm0, n->range)
             return out
         }
 

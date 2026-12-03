@@ -50,6 +50,10 @@ fn main() -> i32 {
 // RUN: rm -rf %t.cxx.d
 // RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: // ============== CODEGEN C++: {{.*}}oop/base_using_ir.k ==============
+// CXX: namespace std {
+// CXX-NEXT:     enum class align_val_t: decltype(sizeof(0));
+// CXX-NEXT:     struct nothrow_t;
+// CXX-NEXT: }
 // CXX: namespace {{[A-Za-z0-9_]+}} {
 // CXX-NEXT:     class A;
 // CXX-NEXT:     class D;
@@ -61,7 +65,12 @@ fn main() -> i32 {
 // CXX-NEXT: }
 // CXX: namespace {{[A-Za-z0-9_]+}} {
 // CXX-NEXT:     class A {
-// CXX-NEXT:         public: virtual signed int k() noexcept;
+// CXX-NEXT:         public: __attribute((exclude_from_explicit_instantiation)) static void * operator new(decltype(sizeof(0)) n) {
+// CXX-NEXT:             return::__kairo_cxx_got( ::kairo_global_alloc(n ? n: 1, alignof(A)), false);
+// CXX:                  static void operator delete[](void * p, decltype(sizeof(0)) n, ::std::align_val_t a) noexcept {
+// CXX-NEXT:             if(p)::kairo_global_free(static_cast<unsigned char *>(p), n ? n: 1, static_cast<decltype(sizeof(0))>(a));
+// CXX-NEXT:         }
+// CXX-NEXT:         {{(private: )?}}public: virtual signed int k() noexcept;
 // CXX-NEXT:         signed int f(signed int x) noexcept;
 // CXX-NEXT:         signed int only_base() noexcept;
 // CXX-NEXT:         A() noexcept;
@@ -76,7 +85,12 @@ fn main() -> i32 {
 // CXX-NEXT: }
 // CXX: namespace {{[A-Za-z0-9_]+}} {
 // CXX-NEXT:     class D: public::{{[A-Za-z0-9_]+}}::A {
-// CXX-NEXT:         public: virtual signed int k() noexcept override;
+// CXX-NEXT:         public: __attribute((exclude_from_explicit_instantiation)) static void * operator new(decltype(sizeof(0)) n) {
+// CXX-NEXT:             return::__kairo_cxx_got( ::kairo_global_alloc(n ? n: 1, alignof(D)), false);
+// CXX:                  static void operator delete[](void * p, decltype(sizeof(0)) n, ::std::align_val_t a) noexcept {
+// CXX-NEXT:             if(p)::kairo_global_free(static_cast<unsigned char *>(p), n ? n: 1, static_cast<decltype(sizeof(0))>(a));
+// CXX-NEXT:         }
+// CXX-NEXT:         {{(private: )?}}public: virtual signed int k() noexcept override;
 // CXX-NEXT:         signed int f(double x) noexcept;
 // CXX-NEXT:         signed int only_derived() noexcept;
 // CXX-NEXT:         D() noexcept;

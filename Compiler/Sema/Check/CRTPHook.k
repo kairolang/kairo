@@ -149,7 +149,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
             return true
         }
 
-        var unsafe *st = ch->steps.get(0)
+        var *st = ch->steps.get(0)
         if st->name == &null || st->access_kind != ChainExpr::AccessKind::Arrow {
             return true
         }
@@ -162,7 +162,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
         var via  = ""
         var *ic? = dyn_cast<ChainExpr>(inner->callee)
         if ic != &null && ic->steps.size() > 0 {
-            var unsafe *last = ic->steps.get(ic->steps.size() - 1)
+            var *last = ic->steps.get(ic->steps.size() - 1)
             if last->name != &null {
                 via = self.ctx->get_spelling(unwrap!(last->name)->name)
             }
@@ -286,7 +286,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }

@@ -1709,7 +1709,7 @@ pub class EnumLayoutQuery {
             var bq   = llvm::SmallVector<clang::QualType, 2>()
             var virt = llvm::SmallVector<u8, 2>()
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
-                var unsafe *e = cd->derives_list.get(i)
+                var *e = cd->derives_list.get(i)
                 if e == &null || e->base == &null {
                     return clang::QualType()
                 }

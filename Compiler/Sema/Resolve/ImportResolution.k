@@ -157,7 +157,7 @@ pub class ImportResolution {
         var ffi_orig: *ImportDecl? = null
 
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe **slot = tu->imports.at(i) // *(*Decl)
+            var **slot = tu->imports.at(i) // *(*Decl)
             if slot == &null {
                 continue
             }
@@ -229,7 +229,7 @@ pub class ImportResolution {
 
         unwrap!(overlay)->begin_refold()
         for var i: usize = 0; i < tu->imports.size(); ++i {
-            var unsafe **slot = tu->imports.at(i)
+            var **slot = tu->imports.at(i)
             if slot == &null {
                 continue
             }
@@ -1006,7 +1006,7 @@ pub class ImportResolution {
         hidden_keys.push("union " + nm)
         for var pass: usize = 0; pass < 2; ++pass {
             for var i: usize = 0; i < tu->imports.size(); ++i {
-                var unsafe **slot = tu->imports.at(i)
+                var **slot = tu->imports.at(i)
                 if slot == &null {
                     continue
                 }

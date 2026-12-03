@@ -492,7 +492,7 @@ extend EmitIR {
             return &null
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if last->access_kind != ChainExpr::AccessKind::ColonColon {
             return &null
         }
@@ -621,7 +621,7 @@ extend EmitIR {
         seen->push(d)
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -640,7 +640,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }

@@ -79,7 +79,7 @@ pub class MoveSourceScan derives RecursiveASTVisitor<MoveSourceScan> {
         if head != &null && head->resolved_decl == self.target {
             var plain = true
             for var i: usize = 0; i < n->steps.size(); ++i {
-                var unsafe *st = n->steps.get(i)
+                var *st = n->steps.get(i)
                 if (st->access_kind != ChainExpr::AccessKind::Dot
                     && st->access_kind != ChainExpr::AccessKind::Arrow)
                     || st->resolved_decl == &null

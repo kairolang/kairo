@@ -555,10 +555,7 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var *c? = self.base_through(
-                r,
-                unsafe (bases.get(i) as *InheritEdge?),
-            )
+            var *c? = self.base_through(r, bases.get(i))
 
             if c == &null {
                 continue
@@ -1639,8 +1636,8 @@ pub class Substitution {
             }
 
             for var j: usize = 0; j < idecl->requirements.size(); ++j {
-                var unsafe *r   = idecl->requirements.get(j)
-                var        *ta? = dyn_cast<TypeAliasDecl>(r->decl)
+                var *r   = idecl->requirements.get(j)
+                var *ta? = dyn_cast<TypeAliasDecl>(r->decl)
                 if ta == &null || ta->generic_params.size() != nargs {
                     continue
                 }
@@ -1649,10 +1646,7 @@ pub class Substitution {
                     continue
                 }
 
-                var *ai? = self.declaring_iface_of(
-                    bs[i],
-                    unsafe (r as *Requirement),
-                )
+                var *ai? = self.declaring_iface_of(bs[i], r)
 
                 if ai == &null {
                     return &null
@@ -1824,7 +1818,7 @@ pub class Substitution {
             }
 
             for var j: usize = 0; j < id->requirements.size(); ++j {
-                var unsafe *r = id->requirements.get(j)
+                var *r = id->requirements.get(j)
                 if NameLookup::representative(r->decl) != rq {
                     continue
                 }
@@ -1907,7 +1901,7 @@ pub class Substitution {
 
     priv fn _edges_into(self, edges: *FrozenList<InheritEdge>, @inout out: [*Type]) {
         for var i: usize = 0; i < edges->size(); ++i {
-            var unsafe *e = edges->get(i)
+            var *e = edges->get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -1936,7 +1930,7 @@ pub class Substitution {
         }
 
         for var i: usize = 0; i < id->derives_list.size(); ++i {
-            var unsafe *e = id->derives_list.get(i)
+            var *e = id->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2037,7 +2031,7 @@ pub class Substitution {
 
     priv fn _edges_reach(self, edges: *FrozenList<InheritEdge>, want: *Decl?) -> bool {
         for var i: usize = 0; i < edges->size(); ++i {
-            var unsafe *e = edges->get(i)
+            var *e = edges->get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2074,7 +2068,7 @@ pub class Substitution {
         }
 
         for var i: usize = 0; i < id->derives_list.size(); ++i {
-            var unsafe *e = id->derives_list.get(i)
+            var *e = id->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }
@@ -2254,10 +2248,7 @@ pub class Substitution {
 
         var bases = self._bases_of(NameLookup::representative(body))
         for var i: usize = 0; i < bases.size(); ++i {
-            var *c? = self.base_through(
-                d,
-                unsafe (bases.get(i) as *InheritEdge?),
-            )
+            var *c? = self.base_through(d, bases.get(i))
 
             if c == &null {
                 continue
@@ -2295,10 +2286,7 @@ pub class Substitution {
 
             var bases = self._bases_of(NameLookup::representative(body))
             for var i: usize = 0; i < bases.size(); ++i {
-                var *c? = self.base_through(
-                    cur,
-                    unsafe (bases.get(i) as *InheritEdge?),
-                )
+                var *c? = self.base_through(cur, bases.get(i))
 
                 if c == &null {
                     continue

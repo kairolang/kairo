@@ -2620,7 +2620,7 @@ pub class PPWalker {
         var has_variadic        = false
         var variadic_idx: usize = 0
         for var k: usize = 0; k < params->size(); ++k {
-            var unsafe *p = params->get(k)
+            var *p = params->get(k)
             if p->variadic != 0 {
                 has_variadic = true
                 variadic_idx = k
@@ -2659,7 +2659,7 @@ pub class PPWalker {
         // reserved keys a u32 key would take from the SymbolID range.
         var bindings = llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>()
         for var k: usize = 0; k < non_variadic_count; ++k {
-            var unsafe *p = params->get(k)
+            var *p = params->get(k)
             var name_sym = self._sym->intern(
                 TokenText::spelling(p->name, self._tcm),
             )
@@ -2680,7 +2680,7 @@ pub class PPWalker {
         var variadic_name:     SymbolID              = 0
         var variadic_bindings: [*(TokenBuffer<512>)]
         if has_variadic {
-            var unsafe *vp = params->get(variadic_idx)
+            var *vp = params->get(variadic_idx)
             variadic_name = self._sym->intern(
                 TokenText::spelling(vp->name, self._tcm),
             )

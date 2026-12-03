@@ -192,7 +192,7 @@ extend IndexWalker {
 
         if d->has_attribute() {
             for var i: usize = 0; i < d->annotations.size(); ++i {
-                var unsafe *e = d->annotations.get(i)
+                var *e = d->annotations.get(i)
                 if e->kind != AnnotationKind::Attribute {
                     continue
                 }

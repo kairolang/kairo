@@ -569,7 +569,7 @@ extend InterfaceEmitter {
             if isa<Declarations::ClassDecl>(d) {
                 var *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->derives_list.size(); ++i {
-                    var unsafe *e = c->derives_list.get(i)
+                    var *e = c->derives_list.get(i)
                     if e != &null && self._dependent(e->base) {
                         out.push(self._spell->_type(e->base))
                     }

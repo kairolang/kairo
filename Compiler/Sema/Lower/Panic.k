@@ -1032,7 +1032,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             args.freeze_into(&c->args)
         } else if ini != &null {
             for var i: usize = 0; i < ini->fields.size() && i < last; ++i {
-                var unsafe *f = ini->fields.get(i)
+                var *f = ini->fields.get(i)
                 if f->value != &null && !LowerSynth::pure(f->value) {
                     f->value = self._bound(f->range, unwrap!(f->value), &stmts)
                 }
@@ -1069,7 +1069,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *ini? = dyn_cast_if_present<Expressions::NamedInitializerExpr>(init)
         if ini != &null {
             for var i: usize = 0; i < ini->fields.size(); ++i {
-                var unsafe *f = ini->fields.get(i)
+                var *f = ini->fields.get(i)
                 if self._leaves(f->value) {
                     last = i + 1
                 }
@@ -1516,7 +1516,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         } else if isa<ChainExpr>(e) {
             var *ch = cast<ChainExpr>(e)
             if ch->steps.size() > 0 {
-                var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+                var *st = ch->steps.get(ch->steps.size() - 1)
                 d = st->resolved_decl
                 if d == &null && st->name != &null {
                     d = unwrap!(st->name)->resolved_decl
@@ -1716,8 +1716,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var arms:  [PanicArm]
         var cxx_v: [PanicArm]
         for var i: usize = 0; i < n->arms.size(); ++i {
-            var unsafe *a = n->arms.get(i)
-            var        pa = PanicArm()
+            var *a = n->arms.get(i)
+            var pa = PanicArm()
             pa.filter  = a->filter
             pa.decl    = a->decl
             pa.is_dead = a->is_dead
@@ -1857,8 +1857,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var arms:  [PanicArm]
         var cxx_v: [PanicArm]
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
-            var unsafe *a = n->catch_arms.get(i)
-            var        pa = PanicArm()
+            var *a = n->catch_arms.get(i)
+            var pa = PanicArm()
             pa.filter   = a->filter
             pa.decl     = a->decl
             pa.is_const = a->is_const

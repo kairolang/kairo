@@ -1108,8 +1108,8 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// an arena record from outside that record's arena.
     priv fn _field_in_chain(self, ch: *ChainExpr, upto: usize) -> ArenaFieldUse {
         for var i: usize = 0; i < upto; ++i {
-            var unsafe *st  = ch->steps.get(i)
-            var        *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
+            var *st  = ch->steps.get(i)
+            var *fd? = dyn_cast_if_present<FieldDecl>(st->resolved_decl)
             if fd == &null || fd->is_implicit || fd->storage == StorageClass::Static {
                 continue
             }

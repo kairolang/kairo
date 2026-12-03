@@ -223,7 +223,7 @@ pub class <T> Annotation {
         }
 
         for var i: usize = 0; i < self.annotations.size(); ++i {
-            var unsafe *entry = self.annotations.get(i)
+            var *entry = self.annotations.get(i)
             if entry->kind == kind {
                 return entry->range
             }
@@ -239,7 +239,7 @@ pub class <T> Annotation {
         }
 
         for var i: usize = 0; i < self.annotations.size(); ++i {
-            var unsafe *entry = self.annotations.get(i)
+            var *entry = self.annotations.get(i)
             if entry->kind == AnnotationKind::Attribute && entry->name == name {
                 return true
             }
@@ -254,7 +254,7 @@ pub class <T> Annotation {
         }
 
         for var i: usize = 0; i < self.annotations.size(); ++i {
-            var unsafe *entry = self.annotations.get(i)
+            var *entry = self.annotations.get(i)
             if entry->kind == AnnotationKind::Attribute && entry->name == name {
                 return entry->range
             }
@@ -270,9 +270,9 @@ pub class <T> Annotation {
         }
 
         for var i: usize = 0; i < self.annotations.size(); ++i {
-            var unsafe *entry = self.annotations.get(i)
+            var *entry = self.annotations.get(i)
             if entry->kind == AnnotationKind::Attribute {
-                out.push(unsafe (entry as *AnnotationEntry))
+                out.push(entry)
             }
         }
     }

@@ -1245,7 +1245,7 @@ pub class TypeExport {
                 }
 
                 for var i: usize = 0; i < dl->size(); ++i {
-                    var unsafe *e = dl->get(i)
+                    var *e = dl->get(i)
                     if e == &null
                         || e->base == &null
                         || e->base->canonical == &null
@@ -2210,7 +2210,7 @@ pub class TypeExport {
         }
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e = cd->derives_list.get(i)
+            var *e = cd->derives_list.get(i)
             if e == &null || e->base == &null || e->base->canonical == &null {
                 continue
             }

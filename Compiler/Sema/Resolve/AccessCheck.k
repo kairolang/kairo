@@ -317,7 +317,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st == &null || st->resolved_decl == &null {
                 continue
             }
@@ -512,7 +512,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *fi = n->fields.get(i)
+            var *fi = n->fields.get(i)
             if fi == &null {
                 continue
             }
@@ -541,7 +541,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         // an import, whose file's visibility it keeps. Only the top-level
         // rule: a member type named bare is in its class's own scope.
         if n->segments.size() > 0 {
-            var unsafe *s0 = n->segments.get(0)
+            var *s0 = n->segments.get(0)
             if s0 != &null
                 && s0->resolved_decl != &null
                 && self._owner(unwrap!(s0->resolved_decl)) == &null {
@@ -550,12 +550,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         for var i: usize = 1; i < n->segments.size(); ++i {
-            var unsafe *seg = n->segments.get(i)
+            var *seg = n->segments.get(i)
             if seg == &null || seg->resolved_decl == &null {
                 continue
             }
 
-            var unsafe *prev = n->segments.get(i - 1)
+            var *prev = n->segments.get(i - 1)
             var *via? = if (prev != &null) => (self._named_record(
                             prev->resolved_decl,
                         ))
@@ -929,9 +929,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         seen->push(d)
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var *bd? = self._edge_rep(
-                unsafe (cd->derives_list.get(i) as *InheritEdge?),
-            )
+            var *bd? = self._edge_rep(cd->derives_list.get(i))
 
             if bd == &null {
                 continue
@@ -1099,13 +1097,13 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         seen->push(d)
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
-            var unsafe *e   = cd->derives_list.get(i)
-            var        *bd? = self._edge_rep(unsafe (e as *InheritEdge?))
+            var *e   = cd->derives_list.get(i)
+            var *bd? = self._edge_rep(unsafe (e as *InheritEdge?))
             if bd == &null {
                 continue
             }
 
-            path->push(DerivesStep(unsafe (e as *InheritEdge), unwrap!(d)))
+            path->push(DerivesStep(e, unwrap!(d)))
             if bd == base {
                 return true
             }

@@ -369,7 +369,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
         } else if isa<ChainExpr>(e) {
             var *ch = cast<ChainExpr>(e)
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                var unsafe *st = ch->steps.get(i)
+                var *st = ch->steps.get(i)
                 if st == &null {
                     continue
                 }
@@ -1339,7 +1339,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             if st->access_kind == ChainExpr::AccessKind::Arrow
                 || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
                 self._err(
@@ -1353,7 +1353,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var d: *Decl? = null
         if n->steps.size() > 0 {
-            var unsafe *st = n->steps.get(n->steps.size() - 1)
+            var *st = n->steps.get(n->steps.size() - 1)
             d = st->resolved_decl
         }
 
@@ -1972,7 +1972,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 return e
             }
 
-            var unsafe *st = ch->steps.get(ch->steps.size() - 1)
+            var *st = ch->steps.get(ch->steps.size() - 1)
             var *d? = if (st->name != &null) => (unwrap!(st->name)->resolved_decl) else => &null
             if d == &null {
                 d = st->resolved_decl
@@ -2231,7 +2231,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             fields  = unsafe &c->fields
             methods = unsafe &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e = c->derives_list.get(i)
+                var *e = c->derives_list.get(i)
                 if e != &null && e->base != &null {
                     out.push(e->base)
                     spots.push(e->base->range)
@@ -2302,7 +2302,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             fields = unsafe &cast<Declarations::ClassDecl>(r)->fields
             var *c = cast<Declarations::ClassDecl>(r)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
-                var unsafe *e = c->derives_list.get(i)
+                var *e = c->derives_list.get(i)
                 if e != &null {
                     lay.rec_type(e->base, r->range)
                 }

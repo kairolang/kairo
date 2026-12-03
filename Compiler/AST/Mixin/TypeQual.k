@@ -267,7 +267,7 @@ pub class <T> TypeQual {
     /// if not found. Use for precise diagnostics and fix-its.
     pub fn qual_range(self, flag: Self::Flags) -> SourceRange {
         for var i: usize = 0; i < self.spans.size(); ++i {
-            var unsafe *span = self.spans.get(i)
+            var *span = self.spans.get(i)
             if (span->qual_flag & (flag as u16)) != 0 {
                 return span->range
             }

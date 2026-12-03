@@ -159,7 +159,7 @@ extend EmitIR {
         if isa<ChainExpr>(x) {
             var *c = cast<ChainExpr>(x)
             for var i: usize = 0; i < c->steps.size(); ++i {
-                var unsafe *st = c->steps.get(i)
+                var *st = c->steps.get(i)
                 if st->is_operator() || !isa_and_present<FieldDecl>(st->resolved_decl) {
                     return false
                 }

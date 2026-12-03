@@ -211,7 +211,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         }
 
         for var i: usize = 0; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
+            var *mc = cases->get(i)
             for var j: usize = 0; j < mc->patterns.size(); ++j {
                 if self._broken(mc->patterns[j]) {
                     return v
@@ -230,7 +230,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         var rows: [PatRow]
         var first          = match_first_row(null_arm)
         for var i: usize = first; i < cases->size(); ++i {
-            var unsafe *mc = cases->get(i)
+            var *mc = cases->get(i)
             if mc->is_default || mc->patterns.size() == 0 {
                 var r = PatRow{}
                 r.arm     = (i as u32)
@@ -420,7 +420,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
                 i = i + 1
             }
 
-            var unsafe *mc = cases->get(arm as usize)
+            var *mc = cases->get(arm as usize)
             if all_dead {
                 self.sc->diag->report(
                     DiagID::SC121E,

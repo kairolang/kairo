@@ -242,7 +242,7 @@ pub class FallThrough {
                 }
 
                 for var i: usize = 0; i < t->arms.size(); ++i {
-                    var unsafe *arm = t->arms.get(i)
+                    var *arm = t->arms.get(i)
                     if self.block_falls_through(arm->body) {
                         return true
                     }
@@ -368,7 +368,7 @@ pub class FallThrough {
         }
 
         for var i: usize = 0; i < m->cases.size(); ++i {
-            var unsafe *mc = m->cases.get(i)
+            var *mc = m->cases.get(i)
             if mc->body != &null {
                 if self.block_falls_through(mc->body) {
                     return true

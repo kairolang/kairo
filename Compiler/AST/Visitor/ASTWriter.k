@@ -816,7 +816,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *seg = n->segments.get(i)
+            var *seg = n->segments.get(i)
             for var j: usize = 0; j < seg->generic_args.size(); j++ {
                 if self.stop {
                     break
@@ -1241,7 +1241,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *en = n->entries.get(i)
+            var *en = n->entries.get(i)
             en->key   = self.transform_child(en->key)
             en->value = self.transform_child(en->value)
         }
@@ -1259,7 +1259,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *f = n->fields.get(i)
+            var *f = n->fields.get(i)
             if f->value != &null {
                 f->value = self.dyn()->transform_expr(f->value)
             }
@@ -1274,7 +1274,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *f = n->fields.get(i)
+            var *f = n->fields.get(i)
             if f->value != &null {
                 f->value = self.dyn()->transform_expr(f->value)
             }
@@ -1293,7 +1293,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *st = n->steps.get(i)
+            var *st = n->steps.get(i)
             for var j: usize = 0; j < st->generic_args.size(); j++ {
                 if self.stop {
                     break
@@ -1385,7 +1385,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *arm = n->else_ifs.get(i)
+            var *arm = n->else_ifs.get(i)
             if arm->condition != &null {
                 arm->condition = self.transform_child(arm->condition)
             }
@@ -1412,7 +1412,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *arm = n->catch_arms.get(i)
+            var *arm = n->catch_arms.get(i)
             if arm->filter != &null {
                 arm->filter = self.dyn()->transform_type(arm->filter)
             }
@@ -1467,7 +1467,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *cap = n->captures.get(i)
+            var *cap = n->captures.get(i)
             if cap->name != &null {
                 cap->name = cast_present<NamedIdentExpr>(
                     self.dyn()->transform_expr((cap->name as *Expr?)),
@@ -1959,7 +1959,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *c = n->cases.get(i)
+            var *c = n->cases.get(i)
             if c->lo != &null {
                 c->lo = self.dyn()->transform_expr(c->lo)
             }
@@ -2077,7 +2077,7 @@ pub class <D: type> ASTWriter {
                 break
             }
 
-            var unsafe *arm = n->arms.get(i)
+            var *arm = n->arms.get(i)
             if arm->filter != &null {
                 arm->filter = self.dyn()->transform_type(arm->filter)
             }

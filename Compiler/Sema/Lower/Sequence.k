@@ -434,7 +434,7 @@ pub class SeqPlan {
             // `this->x`): then the pointer's value is read.
             var *c = cast<ChainExpr>(e)
             for var i: usize = 0; i < c->steps.size(); ++i {
-                var unsafe *st = c->steps.get(i)
+                var *st = c->steps.get(i)
                 if st->access_kind != ChainExpr::AccessKind::Dot
                     && st->access_kind != ChainExpr::AccessKind::Arrow {
                     return true
@@ -829,7 +829,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var *ie = cast<Expressions::IfExpr>(e)
                 ie->then_expr = unwrap!(self._lift_arm(ie->then_expr, out))
                 for var i: usize = 0; i < ie->else_ifs.size(); ++i {
-                    var unsafe *ei = ie->else_ifs.get(i)
+                    var *ei = ie->else_ifs.get(i)
                     ei->body = unwrap!(self._lift_arm(ei->body, out))
                 }
 
@@ -857,7 +857,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 // only the temporaries are bound.
                 var *l = cast<Expressions::ListLiteralExpr>(e)
                 for var i: usize = 0; i < l->elements.size(); ++i {
-                    var unsafe **slot = l->elements.get(i)
+                    var **slot = l->elements.get(i)
                     if *slot == &null {
                         continue
                     }
@@ -1317,7 +1317,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var stmts = self.list_builder<*Stmt>()
         for var i: usize = 0; i < n->fields.size(); ++i {
-            var unsafe *f = n->fields.get(i)
+            var *f = n->fields.get(i)
             if f->value == &null {
                 continue
             }

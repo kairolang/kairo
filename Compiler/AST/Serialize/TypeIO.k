@@ -167,7 +167,7 @@ fn io_type_base(ar: *ASTArchive, t: *Type) {
     }
 }
 
-fn io_generic_arg(ar: *ASTArchive, a: unsafe *Types::ChainType::GenericArg) {
+fn io_generic_arg(ar: *ASTArchive, a: *Types::ChainType::GenericArg) {
     ar->expr<NamedIdentExpr>(&a->name)
     ar->range(&a->name_range)
     ar->type_<Type>(&a->ty)
@@ -185,7 +185,7 @@ pub fn io_generic_args(ar: *ASTArchive, @inout l: FrozenList<Types::ChainType::G
 fn io_chain_type(ar: *ASTArchive, n: *Types::ChainType) {
     var count = ar->list<Types::ChainType::ChainSegment>(&n->segments)
     for var i: usize = 0; i < count; ++i {
-        var unsafe *s = n->segments.get(i)
+        var *s = n->segments.get(i)
         ar->expr<NamedIdentExpr>(&s->name)
         io_generic_args(ar, &s->generic_args)
         ar->range(&s->range)

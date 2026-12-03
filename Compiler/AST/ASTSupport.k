@@ -128,17 +128,16 @@ pub class <T: type> FrozenList {
         return fl
     }
 
-    /// Bounds-checked element access. Returns null if OOB.
-    pub fn get(const self, index: usize) -> unsafe *T {
+    /// Bounds-checked element access; an index past the end is an ICE, never
+    /// a null (a caller that may run off the end tests size() first).
+    pub fn get(const self, index: usize) -> *T {
         if index >= self.count {
-            return &null
+            kairo::std::ice_fail(
+                f"FrozenList::get: index {index} out of bounds (size={self.count})",
+            )
         }
 
-        if self.items == &null {
-            return &null
-        }
-
-        return self.items + index
+        return unsafe ((self.items + index) as *T)
     }
 
     /// Bounds-checked subscript. Asserts if OOB.
@@ -153,21 +152,21 @@ pub class <T: type> FrozenList {
     }
 
     /// First element. Null if empty.
-    fn front(const self) -> unsafe *T {
+    fn front(const self) -> *T? {
         if self.count == 0 {
-            return &null
+            return null
         }
 
-        return self.items
+        return unsafe ((self.items) as *T)
     }
 
     /// Last element. Null if empty.
-    fn back(const self) -> unsafe *T {
+    fn back(const self) -> *T? {
         if self.count == 0 {
-            return &null
+            return null
         }
 
-        return self.items + (self.count - 1)
+        return unsafe ((self.items + (self.count - 1)) as *T)
     }
 
     pub fn size(const self) -> usize {

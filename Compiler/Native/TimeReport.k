@@ -134,7 +134,7 @@ pub class TimeReport {
         )
 
         pub var kids:      {string: unsafe *TimeReport::Record}
-        pub var kid_order: cxx::std::vector<unsafe *TimeReport::Record>
+        pub var kid_order: [unsafe *TimeReport::Record]
 
         pub fn Record(self) { }
 
@@ -197,16 +197,16 @@ pub class TimeReport {
     /// Per-thread trace buffer. Owned by the registry, NOT by the thread, so
     /// a pool worker that exits at shutdown does not take its events with it.
     pub struct ThreadBuf {
-        pub var slot:   i32                                      = -1
-        pub var events: cxx::std::vector<TimeReport::TraceEvent>
+        pub var slot:   i32                      = -1
+        pub var events: [TimeReport::TraceEvent]
     }
 
     /// ## Global state
 
     class Registry {
         pub var mu:   kairo::std::SharedMutex
-        pub var all:  cxx::std::vector<unsafe *TimeReport::Record>
-        pub var bufs: cxx::std::vector<unsafe *TimeReport::ThreadBuf>
+        pub var all:  [unsafe *TimeReport::Record]
+        pub var bufs: [unsafe *TimeReport::ThreadBuf]
         pub var next_slot: kairo::std::Atomic<i32> = kairo::std::Atomic<i32>(0)
         pub var epoch:     TimeReport::Stamp
         pub var wall_ns:   kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
@@ -241,7 +241,7 @@ pub class TimeReport {
         var unsafe *b = kairo::std::create<TimeReport::ThreadBuf>()
         b->slot = r->next_slot.fetch_add(1, kairo::std::MemoryOrder::relaxed)
         var lk = kairo::std::UniqueLock<kairo::std::SharedMutex>(&r->mu)
-        r->bufs.push_back(b)
+        r->bufs.push(b)
         return b
     }
 
@@ -393,12 +393,12 @@ pub class TimeReport {
 
         kids->insert(name.copy(), rec)
         if parent != &null {
-            parent->kid_order.push_back(rec)
+            parent->kid_order.push(rec)
         } else {
-            TimeReport::root_order_unlocked()->push_back(rec)
+            TimeReport::root_order_unlocked()->push(rec)
         }
 
-        r->all.push_back(rec)
+        r->all.push(rec)
         return rec
     }
 
@@ -511,7 +511,7 @@ pub class TimeReport {
                 rec:    r,
             }
 
-            s->buf->events.push_back(ev)
+            s->buf->events.push(ev)
         }
 
         s->current   = f.parent
@@ -596,7 +596,7 @@ pub class TimeReport {
                 rec:    rec,
             }
 
-            s->buf->events.push_back(ev)
+            s->buf->events.push(ev)
         }
     }
 
@@ -831,7 +831,7 @@ pub class TimeReport {
             "      ms      %%       ms   par        ms                    us           us                      \n",
         )
 
-        var roots = *TimeReport::root_order_unlocked()
+        var roots = TimeReport::root_order_unlocked()->copy()
         TimeReport::sort_by_total(&roots)
         for t in roots {
             TimeReport::print_node(out, t, wall)
@@ -920,8 +920,8 @@ pub class TimeReport {
         return unsafe &m
     }
 
-    inline static fn root_order_unlocked() -> *cxx::std::vector<unsafe *TimeReport::Record> {
-        static v: cxx::std::vector<unsafe *TimeReport::Record>
+    inline static fn root_order_unlocked() -> *[unsafe *TimeReport::Record] {
+        static v: [unsafe *TimeReport::Record]
         return &v
     }
 
@@ -929,18 +929,11 @@ pub class TimeReport {
         return "-------------------------------------------------------------------------------------------------"
     }
 
-    static fn total_before(a: unsafe *const TimeReport::Record,
-                           b: unsafe *const TimeReport::Record) -> bool {
-        return a->total_ns() > b->total_ns()
-    }
-
-    static fn self_before(a: unsafe *const TimeReport::Record,
-                          b: unsafe *const TimeReport::Record) -> bool {
-        return a->self_ns() > b->self_ns()
-    }
-
-    static fn sort_by_total(@inout v: cxx::std::vector<unsafe *TimeReport::Record>) {
-        cxx::std::sort(v.begin(), v.end(), TimeReport::total_before)
+    /// Largest total first; ties keep their recorded order.
+    static fn sort_by_total(@inout v: [unsafe *TimeReport::Record]) {
+        v.sort_by(
+            fn (a: *const unsafe *TimeReport::Record, b: *const unsafe *TimeReport::Record) || -> Ordering = (*b)->total_ns() <=> (*a)->total_ns(),
+        )
     }
 
     /// The root of `r_in`'s tree.
@@ -1097,7 +1090,7 @@ pub class TimeReport {
             tag.c_str(),
         )
 
-        var kids = rec->kid_order
+        var kids = rec->kid_order.copy()
         TimeReport::sort_by_total(&kids)
         for k in kids {
             TimeReport::print_node(out, k, wall)
@@ -1112,8 +1105,8 @@ pub class TimeReport {
     eval HOT_FLOOR_NS: u64   = 50000
 
     static fn print_hot(out: unsafe *FILE, wall: u64) {
-        var unsafe *r = TimeReport::reg()
-        var v: llvm::SmallVector<unsafe *TimeReport::Record, 8>
+        var unsafe *r                              = TimeReport::reg()
+        var        v: [unsafe *TimeReport::Record]
         for rec in r->all {
             if rec->idle.load(kairo::std::MemoryOrder::relaxed) {
                 continue
@@ -1127,10 +1120,13 @@ pub class TimeReport {
                 continue
             }
 
-            v.push_back(rec)
+            v.push(rec)
         }
 
-        cxx::std::sort(v.begin(), v.end(), TimeReport::self_before)
+        // Largest self time first; ties keep their recorded order.
+        v.sort_by(
+            fn (a: *const unsafe *TimeReport::Record, b: *const unsafe *TimeReport::Record) || -> Ordering = (*b)->self_ns() <=> (*a)->self_ns(),
+        )
 
         const n: usize = if v.size() < TimeReport::HOT_ROWS => v.size() else => TimeReport::HOT_ROWS
         if n == 0 {

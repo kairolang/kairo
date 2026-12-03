@@ -1889,7 +1889,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
 
         var *c = cast<ChainExpr>(x)
         for var i: usize = 0; i < c->steps.size(); ++i {
-            var unsafe *st = c->steps.get(i)
+            var *st = c->steps.get(i)
             if st->access_kind != ChainExpr::AccessKind::Dot {
                 return false
             }
