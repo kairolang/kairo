@@ -149,7 +149,7 @@ pub class DeclaredQuery {
     /// with one path P of plain names. `primitive` is set when P is a
     /// primitive type's keyword, which names no declaration and is always
     /// there (`segs` is then empty).
-    fn path_of(self, c: *CallExpr, segs: unsafe *[string], @inout primitive: bool) -> bool {
+    fn path_of(self, c: *CallExpr, segs: *[string], @inout primitive: bool) -> bool {
         primitive = false
         var *n = cast<NamedIdentExpr>(c->callee)
         if c->args.size() != 0 || n->generic_args.size() != 1 {
@@ -227,7 +227,7 @@ pub class DeclaredQuery {
                from:       *DeclContext?,
                const segs: [string],
                dropped:    unsafe *[*Decl],
-               out:        unsafe *[*Decl]) -> bool {
+               out:        *[*Decl]) -> bool {
         self.pending = false
         out->clear()
         if from == &null || segs.size() == 0 {
@@ -247,21 +247,21 @@ pub class DeclaredQuery {
 
         var cur: [*Decl]
         var r = self.sc->lookup.unqualified(from, DeclName::ident(imm))
-        if !r.found() || !self._live(unwrap!(r.cell), dropped, unsafe &cur) {
+        if !r.found() || !self._live(unwrap!(r.cell), dropped, &cur) {
             return false
         }
 
-        return self.resolve_from(unsafe &cur, segs, 1, dropped, out)
+        return self.resolve_from(&cur, segs, 1, dropped, out)
     }
 
     /// resolve() from step `at` on, `cur` being what the steps before it
     /// named.
     fn resolve_from(self,
-                    cur:        unsafe *[*Decl],
+                    cur:        *[*Decl],
                     const segs: [string],
                     at:         usize,
                     dropped:    unsafe *[*Decl],
-                    out:        unsafe *[*Decl]) -> bool {
+                    out:        *[*Decl]) -> bool {
         var now = cur->copy()
         for var i = at; i < segs.size(); ++i {
             var scopes: [*DeclContext]
@@ -292,7 +292,7 @@ pub class DeclaredQuery {
                     continue
                 }
 
-                if !self._live(cell, dropped, unsafe &next) && self.pending {
+                if !self._live(cell, dropped, &next) && self.pending {
                     waiting = true
                 }
             }
@@ -407,10 +407,7 @@ pub class DeclaredQuery {
     /// in `dropped`. False when none is, or when every one that is sits in
     /// an undecided `eval if` branch and `dropped` is given (a condition
     /// being folded: `pending` is then set, and it waits).
-    priv fn _live(self,
-                  cell:    *OverloadCell,
-                  dropped: unsafe *[*Decl],
-                  out:     unsafe *[*Decl]) -> bool {
+    priv fn _live(self, cell: *OverloadCell, dropped: unsafe *[*Decl], out: *[*Decl]) -> bool {
         var n:      usize = 0
         var waiting       = true
         var first         = out->size()
@@ -472,7 +469,7 @@ pub class DeclaredQuery {
     /// folds it into the importing file's scope. Header declarations are
     /// one per entity build-wide (ForeignRegistry), so a path that resolves
     /// in two files' scopes resolves to the same declarations here.
-    fn resolve_in_headers(self, const segs: [string], out: unsafe *[*Decl]) -> bool {
+    fn resolve_in_headers(self, const segs: [string], out: *[*Decl]) -> bool {
         self.pending = false
         out->clear()
         if segs.size() == 0 || self.sc->g == &null || self.sc->ctx->tcm == &null {
@@ -528,7 +525,7 @@ pub class DeclaredQuery {
         }
 
         return self.resolve_from(
-            unsafe &heads,
+            &heads,
             segs,
             if (is_cxx) => (2 as usize) else => 1 as usize,
             &null,
@@ -567,7 +564,7 @@ pub class DeclaredQuery {
             var segs                   = DeclaredQuery::split(g->paths[i])
             var found:   [*Decl]
             var file_dc: *DeclContext? = self.sc->tu
-            if !self.resolve(file_dc, segs, &null, unsafe &found) {
+            if !self.resolve(file_dc, segs, &null, &found) {
                 return false
             }
 
@@ -789,7 +786,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         for var i: usize = 0; i < gates.size(); ++i {
             var segs:     [string]
             var primitive          = false
-            if !self._q.path_of(gates[i], unsafe &segs, &primitive) {
+            if !self._q.path_of(gates[i], &segs, &primitive) {
                 return none
             }
 
@@ -802,10 +799,10 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                 self._dcs[self._dcs.size() - 1],
                 segs,
                 &null,
-                unsafe &found,
+                &found,
             )
 
-            if !here && !self._q.resolve_in_headers(segs, unsafe &found) {
+            if !here && !self._q.resolve_in_headers(segs, &found) {
                 return none
             }
 
@@ -848,7 +845,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             if bound.size() > 0 {
                 g->local = false
                 self.sc->conditional_blocks += 1
-                self._bind_paths(n, unsafe &bound, unsafe &bdecl)
+                self._bind_paths(n, &bound, unsafe &bdecl)
             }
         }
 
@@ -904,7 +901,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// the same shape for a whole file).
     priv fn _bind_paths(self,
                         n:     *Declarations::ExtensionDecl,
-                        paths: unsafe *[[string]],
+                        paths: *[[string]],
                         decls: unsafe *[[*Decl]]) {
         var        *dc   = n
         var        *old? = dc->dc_symbols
@@ -944,7 +941,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                         tbl:          *SymbolTable,
                         parent:       *DeclContext,
                         n:            *Declarations::ExtensionDecl,
-                        paths:        unsafe *[[string]],
+                        paths:        *[[string]],
                         decls:        unsafe *[[*Decl]],
                         depth:        usize,
                         const prefix: string) {
@@ -1042,7 +1039,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         var segs:     [string]
         var primitive          = false
         var value              = false
-        if self._q.path_of(c, unsafe &segs, &primitive) {
+        if self._q.path_of(c, &segs, &primitive) {
             if primitive {
                 value = true
             } else {
@@ -1051,7 +1048,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
                     self._dcs[self._dcs.size() - 1],
                     segs,
                     &null,
-                    unsafe &found,
+                    &found,
                 )
             }
         }

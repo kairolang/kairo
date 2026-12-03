@@ -2850,7 +2850,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// NOT already report, so a failure the declaration shows is never
     /// reported again per instance. Nothing for an explicit specialization
     /// (it is a declaration of its own, checked as one) or a non-class.
-    fn instance_failures(self, e: *InstanceEntry?, out: unsafe *[LifecycleFailure]) {
+    fn instance_failures(self, e: *InstanceEntry?, out: *[LifecycleFailure]) {
         if e == &null || out == &null || e->is_explicit || e->decl == &null {
             return
         }
@@ -3613,14 +3613,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// clang's to diagnose; a dependent field decides nothing.
     pub fn mutable_source_copy(self,
                                d_in:  *Decl?,
-                               via:   unsafe *(*FieldDecl?),
+                               via:   *(*FieldDecl?),
                                owner: unsafe *(*Decl?)) -> *FunctionDecl? {
         return self._mutable_source_copy(d_in, via, owner, 0)
     }
 
     priv fn _mutable_source_copy(self,
                                  d_in:  *Decl?,
-                                 via:   unsafe *(*FieldDecl?),
+                                 via:   *(*FieldDecl?),
                                  owner: unsafe *(*Decl?),
                                  depth: u32) -> *FunctionDecl? {
         if d_in == &null || depth > 8 {
@@ -3682,7 +3682,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 var none: *FieldDecl? = null
                 var *r? = self._mutable_source_copy(
                     self._tu.record_decl(canon_unqual(be->base->canonical)),
-                    unsafe &none,
+                    &none,
                     owner,
                     depth + 1,
                 )
@@ -3707,7 +3707,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var none: *FieldDecl? = null
             var *r? = self._mutable_source_copy(
                 self._tu.record_decl(canon_unqual(unwrap!(fd->type_)->canonical)),
-                unsafe &none,
+                &none,
                 owner,
                 depth + 1,
             )

@@ -1222,7 +1222,7 @@ pub class TypeExport {
                    tk:         *clang::TagTypeKind,
                    tag:        *clang::QualType,
                    @inout out: [*Type],
-                   bases:      unsafe *[*Type] = &null) -> bool {
+                   bases:      *[*Type]? = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
         var fields: unsafe *FrozenList<*FieldDecl> = &null
         if isa_and_present<StructDecl>(d) {
@@ -1411,7 +1411,7 @@ pub class TypeExport {
                     rd:           unsafe *clang::CXXRecordDecl,
                     tag:          clang::QualType,
                     const fields: [*Type],
-                    bases:        unsafe *[clang::QualType] = &null,
+                    bases:        *[clang::QualType]? = &null,
                     vptr:         bool = false,
                     owner:        *Decl? = null) -> bool {
         if !rd->isBeingDefined() {
@@ -1980,7 +1980,7 @@ pub class TypeExport {
         var tag             = clang::QualType()
         var fields: [*Type]
         var kbases: [*Type]
-        if !self._shape(d, &tk, &tag, &fields, unsafe &kbases) {
+        if !self._shape(d, &tk, &tag, &fields, &kbases) {
             return clang::QualType()
         }
 
@@ -2108,7 +2108,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        if !self._define(rd, tag, fields, unsafe &bq, vptr, d) {
+        if !self._define(rd, tag, fields, &bq, vptr, d) {
             dc->removeDecl(rd)
             return clang::QualType()
         }
@@ -2903,7 +2903,7 @@ pub class TypeExport {
     }
 
     /// sizeof / alignof of `q` in this set's ASTContext.
-    pub fn twin_measure(self, q: clang::QualType, size: unsafe *u64, align: unsafe *u64) -> bool {
+    pub fn twin_measure(self, q: clang::QualType, size: *u64, align: *u64) -> bool {
         if !TypeExport::twin_usable(q) {
             return false
         }

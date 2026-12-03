@@ -482,7 +482,7 @@ pub class Substitution {
         // parameters, which the args above do not bind: `Store<*i32>` is
         // T := *i32 for the primary but P := i32 for `<P> Store<*P>`.
         var pargs: [*Type?]
-        var *part?          = self.sc->record_partial(rec, unsafe &pargs)
+        var *part?          = self.sc->record_partial(rec, &pargs)
         if part != &null {
             for var i: usize = 0; i < pargs.size(); ++i {
                 self.bind(part, i as u32, pargs[i])
@@ -731,7 +731,7 @@ pub class Substitution {
                 }
 
                 return self.sc->types->func(
-                    unsafe &ps,
+                    &ps,
                     unsafe &ms,
                     r,
                     f->canon_panics,
@@ -1085,7 +1085,7 @@ pub class Substitution {
 
                 return if (!changed) => (t)
                        else => self.sc->types->func(
-                           unsafe &ps,
+                           &ps,
                            unsafe &ms,
                            r,
                            f->canon_panics,
@@ -1218,7 +1218,7 @@ pub class Substitution {
         ml.lookup(
             x,
             DeclName::ident(unwrap!(imms)->intern_ident_copy(nm)),
-            unsafe &cands,
+            &cands,
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
@@ -1460,13 +1460,7 @@ pub class Substitution {
         }
 
         var ready = true
-        out = self.clause_bounds(
-            ta,
-            a->base,
-            a->iface,
-            unsafe &args,
-            unsafe &ready,
-        )
+        out = self.clause_bounds(ta, a->base, a->iface, &args, &ready)
 
         self.sc->assoc_busy.erase(key)
         // An unresolved clause (T reaching it before the interface's own
@@ -1509,8 +1503,8 @@ pub class Substitution {
                      ta:    *TypeAliasDecl,
                      base:  *Type?,
                      iface: *Type?,
-                     args:  unsafe *[*Type],
-                     ready: unsafe *bool) -> [*Type] {
+                     args:  *[*Type],
+                     ready: *bool) -> [*Type] {
         var out: [*Type]
         var cs:  [*ConstraintExpr]
         self.tu.assoc_own_bounds(ta, &cs)
@@ -2128,11 +2122,7 @@ pub class Substitution {
             }
 
             var cands: [*Decl]
-            ml->lookup(
-                rec,
-                DeclName::op_name(TokenKind::OpArrow),
-                unsafe &cands,
-            )
+            ml->lookup(rec, DeclName::op_name(TokenKind::OpArrow), &cands)
 
             var pick: *FunctionDecl? = null
             for var i: usize = 0; i < cands.size(); ++i {

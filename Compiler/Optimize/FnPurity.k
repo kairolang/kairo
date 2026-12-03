@@ -1894,7 +1894,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._ml.lookup(
             u,
             DeclName::op_name(TokenKind::OpEqualEqual, TokenKind::TkUnknown),
-            unsafe &cands,
+            &cands,
         )
 
         for var i: usize = 0; i < cands.size(); ++i {

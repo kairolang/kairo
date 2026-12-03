@@ -465,7 +465,7 @@ pub class <T: type> CallTyping {
     fn build_args(self,
                   list:       FrozenList<*Expr>,
                   @inout out: [ArgInfo],
-                  cands:      unsafe *[*Decl] = &null) -> bool {
+                  cands:      *[*Decl]? = &null) -> bool {
         var ok = true
         for var i: usize = 0; i < list.size(); ++i {
             var *e = list[i]
@@ -497,7 +497,7 @@ pub class <T: type> CallTyping {
     /// a hand-off takes an element out of its container; a plain `x[i]` to
     /// any other `@move` parameter is read, as a by-value argument is, and
     /// the move check refuses moving from that read.
-    priv fn _hands_off(self, cands: unsafe *[*Decl]) -> bool {
+    priv fn _hands_off(self, cands: *[*Decl]) -> bool {
         for var k: usize = 0; k < cands->size(); ++k {
             // typed locals: unwrap! of an untyped local in this generic body
             // does not lower
@@ -750,7 +750,7 @@ pub class <T: type> CallTyping {
     /// After selection: type the untyped literals against their parameters,
     /// commit `&` markers, and re-check every argument against the
     /// substituted parameter type.
-    fn finish_call_args(self, f: *FunctionDecl, args: unsafe *[ArgInfo], r: *OvlResult) {
+    fn finish_call_args(self, f: *FunctionDecl, args: *[ArgInfo], r: *OvlResult) {
         self._array_copied_in_body(f, args, r)
         var params: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -1091,7 +1091,7 @@ pub class <T: type> CallTyping {
     /// array, which is not copyable (SC083E, as for a concrete one). Said at
     /// the argument T is deduced from (else the first), naming the generic,
     /// the parameter and the array, with a note at the copy.
-    priv fn _array_copied_in_body(self, f: *FunctionDecl?, args: unsafe *[ArgInfo], r: *OvlResult) {
+    priv fn _array_copied_in_body(self, f: *FunctionDecl?, args: *[ArgInfo], r: *OvlResult) {
         if f == &null || r->ded.bindings.size() == 0 || args->size() == 0 {
             return
         }
@@ -1572,7 +1572,7 @@ pub class <T: type> CallTyping {
         var part: *Expr? = ConformanceChecking(self.dyn()->sc).ungranted_conjunct(
             unwrap!(req),
             ded,
-            unsafe &open,
+            &open,
         )
 
         if part == &null {
@@ -2380,8 +2380,8 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
-            var info:   *ChainInfo      = unwrap!(info_or)
-            var ccands: unsafe *[*Decl] = unsafe &info->callable_cands
+            var info:   *ChainInfo = unwrap!(info_or)
+            var ccands: *[*Decl]   = &info->callable_cands
             if ccands->size() == 0 {
                 self.dyn()->settle_receiver_subscript(ce, &null)
             }
@@ -2947,7 +2947,7 @@ pub class <T: type> CallTyping {
     ///   argument-dependent lookup before resolving.
     priv fn _call_candidates(self,
                              n:            *CallExpr,
-                             cands:        unsafe *[*Decl],
+                             cands:        *[*Decl],
                              has_receiver: bool,
                              receiver:     *Type?,
                              const name:   string,
@@ -3167,7 +3167,7 @@ pub class <T: type> CallTyping {
             n->functor_op = r.decl
         }
 
-        self.finish_call_args(unwrap!(r.decl), unsafe &args, &r)
+        self.finish_call_args(unwrap!(r.decl), &args, &r)
         // A method taking a mutable `self` may write any field of its
         // receiver (Compiler/Spec/Nullables.md#weakening); a `const self` one cannot.
         if step != &null
@@ -3820,7 +3820,7 @@ pub class <T: type> CallTyping {
         }
 
         r.ded.bind_from_record(rec)
-        self.finish_call_args(unwrap!(r.decl), unsafe &args, &r)
+        self.finish_call_args(unwrap!(r.decl), &args, &r)
         self._warn_unmarked(&args, &r)
         self._write_arg_map(n, r.decl, args, &r)
         // A generic constructor's bounds bind the caller's parameters as a
@@ -3943,7 +3943,7 @@ pub class <T: type> CallTyping {
     /// `(*p)(x)` through a pointer); a pointer to a functor is not callable,
     /// as in C++. False: no function object, the caller goes on as before;
     /// true: the call is typed (or reported), its type in `out`.
-    priv fn _functor_call(self, n: *CallExpr, t: *Type?, out: unsafe *(*Type?)) -> bool {
+    priv fn _functor_call(self, n: *CallExpr, t: *Type?, out: *(*Type?)) -> bool {
         var *ct? = canon_unqual(t)
         if ct == &null || !isa<RecordType>(ct) {
             return false
@@ -3964,7 +3964,7 @@ pub class <T: type> CallTyping {
         self._functor_next       = true
         var rt: *Type? = self._call_candidates(
             n,
-            unsafe &cands,
+            &cands,
             true,
             t,
             "op ()",
@@ -4024,7 +4024,7 @@ pub class <T: type> CallTyping {
         var im: u32 = self.dyn()->sc->imm_table()->intern_ident_copy("size")
 
         var cands: [*Decl]
-        self.dyn()->ml.lookup(recv, DeclName::ident(im), unsafe &cands)
+        self.dyn()->ml.lookup(recv, DeclName::ident(im), &cands)
 
         var found = false
         for var i: usize = 0; i < cands.size() && !found; ++i {
@@ -4099,7 +4099,7 @@ pub class <T: type> CallTyping {
         }
 
         var fobj_ty: *Type? = null
-        if self._functor_call(n, ft, unsafe &fobj_ty) {
+        if self._functor_call(n, ft, &fobj_ty) {
             return fobj_ty
         }
 

@@ -591,7 +591,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var lifted: [*Stmt]
-        vd->init = self._lift_header(vd->init, unsafe &lifted)
+        vd->init = self._lift_header(vd->init, &lifted)
         if lifted.size() == 0 {
             return out
         }
@@ -603,13 +603,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `e`, an operand of a `for` header, bound to a local that `out`
     /// takes; returns what reads it. As _hoist binds it, marked as the
     /// header's own local is.
-    priv fn _bind_header(self, e: *Expr?, consumed: bool, out: unsafe *[*Stmt]) -> *Expr? {
+    priv fn _bind_header(self, e: *Expr?, consumed: bool, out: *[*Stmt]) -> *Expr? {
         if self._hdr_arm > 0 {
             return self._bind_arm(e, out)
         }
 
         var stmts  = self.list_builder<*Stmt>()
-        var *use   = self._hoist(unwrap!(e), unsafe &stmts, consumed, false)
+        var *use   = self._hoist(unwrap!(e), &stmts, consumed, false)
         var frozen = FrozenList<*Stmt>()
         stmts.freeze_into(&frozen)
         for var i: usize = 0; i < frozen.size(); ++i {
@@ -635,7 +635,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// parameter, a C++ `const T&` a generator keeps) has no destructor:
     /// its storage is a plain local the arm assigns. Only a record or
     /// scalar prvalue of a concrete type; anything else is left as it is.
-    priv fn _bind_arm(self, e: *Expr?, out: unsafe *[*Stmt]) -> *Expr? {
+    priv fn _bind_arm(self, e: *Expr?, out: *[*Stmt]) -> *Expr? {
         if e == &null || e->type_ == &null {
             return e
         }
@@ -688,7 +688,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// `e` under an arm of an `if`, `&&` or `||`: _lift_header with its
     /// temporaries bound by _bind_arm.
-    priv fn _lift_arm(self, e: *Expr, out: unsafe *[*Stmt]) -> *Expr? {
+    priv fn _lift_arm(self, e: *Expr, out: *[*Stmt]) -> *Expr? {
         self._hdr_arm += 1
         var *r? = self._lift_header(e, out)
         self._hdr_arm -= 1
@@ -704,7 +704,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// nothing before it in its call has an effect (_plan bound whatever
     /// had one), or when it is pure itself. An operand of `&&`, `||` or an
     /// `if` is not reached: it may not run.
-    priv fn _lift_header(self, e: *Expr?, out: unsafe *[*Stmt]) -> *Expr? {
+    priv fn _lift_header(self, e: *Expr?, out: *[*Stmt]) -> *Expr? {
         if e == &null {
             return null
         }
@@ -986,7 +986,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var prv = self._record_prvalue(recv->base)
                 recv->base = self._hoist(
                     unwrap!(recv->base),
-                    unsafe &stmts,
+                    &stmts,
                     false,
                     places[0] != 0,
                 )
@@ -1017,7 +1017,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 )
                 || lref_arg
             args.push(
-                if (hoist[k + i] != 0) => (self._hoist(a, unsafe &stmts, true, ref_call)) else => a,
+                if (hoist[k + i] != 0) => (self._hoist(a, &stmts, true, ref_call)) else => a,
             )
         }
 
@@ -1100,7 +1100,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        n->lhs = self._hoist(n->lhs, unsafe &stmts, false, false)
+        n->lhs = self._hoist(n->lhs, &stmts, false, false)
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
         return self.synth.stmt_expr(n, &stmts, n->type_)
@@ -1169,7 +1169,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        n->lhs = self._hoist(n->lhs, unsafe &stmts, false, true)
+        n->lhs = self._hoist(n->lhs, &stmts, false, true)
         return self._close_lvalue(n, &stmts, self._stmt_top == n)
     }
 
@@ -1263,7 +1263,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var stmts = self.list_builder<*Stmt>()
-        n->base = self._hoist(n->base, unsafe &stmts, false, places[0] != 0)
+        n->base = self._hoist(n->base, &stmts, false, places[0] != 0)
         if !n->is_lvalue() {
             stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
@@ -1326,7 +1326,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 continue
             }
 
-            f->value = self._hoist(unwrap!(f->value), unsafe &stmts, true, false)
+            f->value = self._hoist(unwrap!(f->value), &stmts, true, false)
         }
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
@@ -1432,7 +1432,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// value bound for an argument or a field (`consumed`) is moved into it.
     priv fn _hoist(self,
                    e:        *Expr,
-                   stmts:    unsafe *ListBuilder<*Stmt>,
+                   stmts:    *ListBuilder<*Stmt>,
                    consumed: bool,
                    place:    bool) -> *Expr {
         // `&x` for an `inout` parameter: the marker stays, its place is bound.
@@ -1609,7 +1609,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// its own local in `stmts` and passed on as an rvalue, inner ones
     /// first. Every operand evaluated before one is bound ahead of it, in
     /// order, so nothing runs earlier than it did.
-    priv fn _pin_borrowed(self, e: *Expr?, stmts: unsafe *ListBuilder<*Stmt>) {
+    priv fn _pin_borrowed(self, e: *Expr?, stmts: *ListBuilder<*Stmt>) {
         if !self._pins(e, false) {
             return
         }
@@ -1771,7 +1771,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `e` is `R().m(..)` (or `R().m(..).n(..)`, any depth) whose innermost
     /// receiver is a record prvalue: that prvalue is bound into its own local
     /// in `stmts` and the chain's base rewritten to read it.
-    priv fn _extend_receiver_temp(self, e: *Expr?, stmts: unsafe *ListBuilder<*Stmt>) {
+    priv fn _extend_receiver_temp(self, e: *Expr?, stmts: *ListBuilder<*Stmt>) {
         var *x?                = self.tu.strip_parens(e)
         var *call?             = dyn_cast_if_present<Expressions::CallExpr>(x)
         var ch:    *ChainExpr? = null

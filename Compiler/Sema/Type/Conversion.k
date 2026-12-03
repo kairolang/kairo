@@ -1077,7 +1077,7 @@ pub class Conversion {
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
-            unsafe &cands,
+            &cands,
         )
 
         for var i: usize = 0; i < cands.size(); ++i {
@@ -1128,7 +1128,7 @@ pub class Conversion {
         }
 
         var binds: [*Type?]
-        if !self.extension_binds(f, fu, unsafe &binds) {
+        if !self.extension_binds(f, fu, &binds) {
             return false
         }
 
@@ -1136,14 +1136,14 @@ pub class Conversion {
             return rt == tq
         }
 
-        return self._bind_through(rt, tq, ext, unsafe &binds)
+        return self._bind_through(rt, tq, ext, &binds)
     }
 
     /// What a source of canonical type `fu` gives the generic parameters
     /// of the extension `f` is declared in, one per parameter, into
     /// `binds`. False when the extension does not apply to `fu`, or when
     /// its target leaves a parameter unfixed.
-    fn extension_binds(self, f: *FunctionDecl, fu: *Type?, binds: unsafe *[*Type?]) -> bool {
+    fn extension_binds(self, f: *FunctionDecl, fu: *Type?, binds: *[*Type?]) -> bool {
         var *ext? = decl_extension_of(f)
         if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return false
@@ -1183,7 +1183,7 @@ pub class Conversion {
                           pattern:  *Type?,
                           concrete: *Type?,
                           owner:    *Decl,
-                          binds:    unsafe *[*Type?]) -> bool {
+                          binds:    *[*Type?]) -> bool {
         if pattern == &null || concrete == &null {
             return false
         }
@@ -1322,7 +1322,7 @@ pub class Conversion {
         self._ml.lookup(
             fu,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
-            unsafe &cands,
+            &cands,
         )
 
         for var i: usize = 0; i < cands.size(); ++i {

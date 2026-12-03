@@ -678,7 +678,7 @@ pub class TypeImport {
             // `R(*)(A)`, so only a function or a closure that captures nothing
             // can be stored there, and Kairo says so at compile time.
             return self.store->func(
-                unsafe &params,
+                &params,
                 &null,
                 self._map_or_opaque(fp->getReturnType()),
                 false,
@@ -691,7 +691,7 @@ pub class TypeImport {
         if fnp != &null {
             var params: [*Type]
             return self.store->func(
-                unsafe &params,
+                &params,
                 &null,
                 self._map_or_opaque(fnp->getReturnType()),
                 false,
@@ -956,7 +956,7 @@ pub class TypeImport {
 
                     out.push(
                         self.store->func(
-                            unsafe &fparams,
+                            &fparams,
                             &null,
                             self._map_or_opaque(afp->getReturnType()),
                             false,

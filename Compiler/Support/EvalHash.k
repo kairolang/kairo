@@ -117,7 +117,7 @@ pub fn compute_hash(str: unsafe *const u8, const len: usize) -> u32 {
 
 /// compute_hash of the bytes of `str`; u32::MAX for a null or empty
 /// string.
-pub fn compute_hash(str: unsafe *const string) -> u32 {
+pub fn compute_hash(str: *const string) -> u32 {
     if str == &null {
         return u32::MAX
     }

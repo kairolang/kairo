@@ -396,7 +396,7 @@ pub class ConstEval {
 
         var ml             = MemberLookup(self.sc)
         var probe: [*Decl]
-        return ml.lookup(arr, DeclName::ident(imm), unsafe &probe)
+        return ml.lookup(arr, DeclName::ident(imm), &probe)
     }
 
     /// A canonical value node (Compiler/Spec/Eval.md#value-nodes, 3) for `vk` over `ops`:

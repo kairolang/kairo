@@ -325,7 +325,7 @@ extend EmitPlan {
         }
 
         var rows: [*ConformanceRow]
-        unwrap!(self._cg->instances)->rows_of(kc, unsafe &rows)
+        unwrap!(self._cg->instances)->rows_of(kc, &rows)
         var row: *ConformanceRow? = null
         for var i: usize = 0; i < rows.size(); ++i {
             if rows[i]->ok
@@ -377,7 +377,7 @@ extend EmitPlan {
     /// I it does not carry: the host cannot name either.
     fn _witness_declared(self, d: *Decl) {
         var rows: [*ConformanceRow]
-        unwrap!(self._cg->instances)->declared_rows(d, unsafe &rows)
+        unwrap!(self._cg->instances)->declared_rows(d, &rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var *row = rows[i]
             if self._mode != PlanMode::Preamble {

@@ -439,7 +439,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// canonical order (Compiler/Spec/Panic.md#canonical-sets). Unchanged when an element has no id
     /// (a dependent instance keeps the order it was written in: its set is
     /// not formed yet) or `d` is anything else.
-    fn order(self, d: *Decl, args: unsafe *[*Type]) {
+    fn order(self, d: *Decl, args: *[*Type]) {
         if !self.is_panic(d) {
             return
         }
@@ -543,7 +543,7 @@ pub class PanicSets {
     /// `args` (the Panic lang item's) in the canonical order: what every
     /// formation already gets (PanicTypeIds::order); for a caller holding a
     /// list it has not formed into a type yet. Dedup is the type store's.
-    fn canonicalize(self, args: unsafe *[*Type]) -> bool {
+    fn canonicalize(self, args: *[*Type]) -> bool {
         var *pe? = self.panic_enum()
         if pe == &null {
             return false
@@ -628,7 +628,7 @@ pub class PanicSets {
     /// forms a panic result type. Canonical (canonicalize) and checked
     /// (check_collisions, at `at`); null when there is no Panic lang item,
     /// an element is unresolved, or the set collides.
-    fn form(self, at: SourceRange, t: *Type?, elems: unsafe *[*Type]) -> *Type? {
+    fn form(self, at: SourceRange, t: *Type?, elems: *[*Type]) -> *Type? {
         if t == &null || self.panic_enum() == &null {
             return &null
         }
@@ -643,7 +643,7 @@ pub class PanicSets {
             args.push((*elems)[i])
         }
 
-        self.canonicalize(unsafe &args)
+        self.canonicalize(&args)
         if !self.check_collisions(at, args) {
             return &null
         }

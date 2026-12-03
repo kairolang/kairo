@@ -114,7 +114,7 @@ pub class ConversionHop {
         ml->lookup(
             ty,
             DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
-            unsafe &ops,
+            &ops,
         )
 
         var mut_ops:   [*FunctionDecl]
@@ -133,7 +133,7 @@ pub class ConversionHop {
             }
 
             var found: [*Decl]
-            if !ml->lookup(to, name, unsafe &found) || !ConversionHop::_all_functions(&found) {
+            if !ml->lookup(to, name, &found) || !ConversionHop::_all_functions(&found) {
                 continue
             }
 
@@ -163,7 +163,7 @@ pub class ConversionHop {
         }
 
         if out.conv != &null && out.other == &null {
-            ml->lookup(out.target, name, unsafe &out.members)
+            ml->lookup(out.target, name, &out.members)
         }
 
         return out

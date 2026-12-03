@@ -993,7 +993,7 @@ pub class OverloadResolution {
             return false
         }
 
-        self._report_no_viable(unsafe &cs, at, name)
+        self._report_no_viable(&cs, at, name)
         return true
     }
 
@@ -1114,7 +1114,7 @@ pub class OverloadResolution {
             }
 
             if !any_poisoned {
-                self._report_no_viable(unsafe &cs, at, name, margs, fargs)
+                self._report_no_viable(&cs, at, name, margs, fargs)
             }
 
             out.outcome = OvlOutcome::NoViable
@@ -3256,7 +3256,7 @@ pub class OverloadResolution {
                 var kw = self._keyword_only_meant(
                     c,
                     a,
-                    unsafe &params,
+                    &params,
                     pack_at,
                     nparams,
                     receiver,
@@ -3868,7 +3868,7 @@ pub class OverloadResolution {
     priv fn _keyword_only_meant(self,
                                 c:        *Candidate,
                                 a:        *ArgInfo,
-                                params:   unsafe *[*ParamDecl],
+                                params:   *[*ParamDecl],
                                 pack_at:  usize,
                                 nparams:  usize,
                                 receiver: *Type?) -> usize {
@@ -4961,7 +4961,7 @@ pub class OverloadResolution {
     /// object of a method a candidate refused for its constness, an
     /// argument such a candidate refused, or an address `&x` of one.
     priv fn _borrowed_in_call(self,
-                              cs:    unsafe *[Candidate],
+                              cs:    *[Candidate],
                               margs: unsafe *[ArgInfo],
                               fargs: unsafe *[ArgInfo]) -> *VariableDecl? {
         var const_reject = false
@@ -5010,7 +5010,7 @@ pub class OverloadResolution {
     }
 
     priv fn _report_no_viable(self,
-                              cs:         unsafe *[Candidate],
+                              cs:         *[Candidate],
                               at:         SourceRange,
                               const name: string,
                               margs:      unsafe *[ArgInfo] = &null,
@@ -5242,7 +5242,7 @@ pub class OverloadResolution {
             var *c          = &(*cs)[(*winners)[i]]
             var os: [*Expr]
             if c->generic && c->f != &null && !unwrap!(c->f)->is_imported() {
-                cc.open_conjuncts(c->f, &c->ded, unsafe &os)
+                cc.open_conjuncts(c->f, &c->ded, &os)
             }
 
             if os.size() > 0 {

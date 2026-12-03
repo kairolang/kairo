@@ -97,7 +97,7 @@ pub class MappedFileBuffer {
     ///
     /// performs an os-level file mapping, exposing it as a contiguous region
     /// through `MemoryBuffer`. replaces any existing region.
-    pub fn load(self, path: unsafe *string) {
+    pub fn load(self, path: *string) {
         self._owns_region = true
         self._region.open(path)
         self._view = MemoryBuffer(self._region.data(), self._region.size())
@@ -170,7 +170,7 @@ pub fn Test() -> i32 {
     }
 
     var buf: MappedFileBuffer = MappedFileBuffer()
-    buf.load(unsafe &path)
+    buf.load(&path)
 
     if !buf.is_valid() {
         io::println(f"cannot map {path}")

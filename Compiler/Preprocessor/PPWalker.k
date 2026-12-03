@@ -803,7 +803,7 @@ pub class PPWalker {
     priv fn _emit(self, t: Token, chain: unsafe *[InvokeHop] = &null) {
         // Sampled, same reasoning as _detect_invocation: the single choke
         // point every token passes through.
-        var _t = TimeSampled(self._t_emit, 64, unsafe &self._c_emit)
+        var _t = TimeSampled(self._t_emit, 64, &self._c_emit)
         if self._phase == WalkPhase::Collecting { // collect_macros: a read, not a walk.
             return
         }
@@ -1114,7 +1114,7 @@ pub class PPWalker {
         }
 
         var pos: usize = 0
-        var v          = self._cond_or(unsafe &toks, &pos)
+        var v          = self._cond_or(&toks, &pos)
         if pos != toks.size() {
             return COND_OPEN
         }
@@ -1122,7 +1122,7 @@ pub class PPWalker {
         return v
     }
 
-    priv fn _cond_or(self, toks: unsafe *[Token], @inout pos: usize) -> u8 {
+    priv fn _cond_or(self, toks: *[Token], @inout pos: usize) -> u8 {
         var v = self._cond_and(toks, &pos)
         while pos < toks->size()
             && ((*toks)[pos].kind == TokenKind::OpPipePipe
@@ -1139,7 +1139,7 @@ pub class PPWalker {
         return v
     }
 
-    priv fn _cond_and(self, toks: unsafe *[Token], @inout pos: usize) -> u8 {
+    priv fn _cond_and(self, toks: *[Token], @inout pos: usize) -> u8 {
         var v = self._cond_unary(toks, &pos)
         while pos < toks->size()
             && ((*toks)[pos].kind == TokenKind::OpAmpAmp || (*toks)[pos].kind == TokenKind::KwAnd) {
@@ -1157,7 +1157,7 @@ pub class PPWalker {
 
     /// A token outside the grammar leaves `pos` where it is, so the
     /// caller's "all tokens read" test fails and the condition is open.
-    priv fn _cond_unary(self, toks: unsafe *[Token], @inout pos: usize) -> u8 {
+    priv fn _cond_unary(self, toks: *[Token], @inout pos: usize) -> u8 {
         if pos >= toks->size() {
             return COND_OPEN
         }
@@ -2132,7 +2132,7 @@ pub class PPWalker {
         // Sampled: runs on EVERY token and almost always answers no, so it is
         // both hot and a plausible bottleneck: exactly the case an unsampled
         // scope cannot measure without becoming the cost it is measuring.
-        var _t = TimeSampled(self._t_detect, 64, unsafe &self._c_detect)
+        var _t = TimeSampled(self._t_detect, 64, &self._c_detect)
 
         var result = Self::InvocationInfo()
 
@@ -2695,7 +2695,7 @@ pub class PPWalker {
         var anchor = if (inv->origin_site.is_valid()) => (inv->origin_site) else => inv->range
         return self._substitute_body(
             e,
-            unsafe &bindings,
+            &bindings,
             variadic_name,
             variadic_bindings,
             inv->range,
@@ -2722,7 +2722,7 @@ pub class PPWalker {
     priv fn _substitute_body(
         self,
         e:                       *MacroEntry,
-        bindings:                unsafe *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
+        bindings:                *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
         variadic_name:           SymbolID,
         const variadic_bindings: [*(TokenBuffer<512>)],
         invoke_loc:              SourceRange,
@@ -2865,17 +2865,15 @@ pub class PPWalker {
     /// emits one instance of the pattern token run [lo, hi): the pack name is
     /// replaced by `element`, ordinary parameter bindings substitute as usual,
     /// everything else is copied verbatim.
-    priv fn _emit_pattern_instance(
-        self,
-        output:        *(TokenBuffer<512>),
-        e:             *MacroEntry,
-        lo:            usize,
-        hi:            usize,
-        bindings:      unsafe *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
-        variadic_name: SymbolID,
-        element:       *(TokenBuffer<512>),
-        anchor:        SourceRange,
-    ) {
+    priv fn _emit_pattern_instance(self,
+                                   output:        *(TokenBuffer<512>),
+                                   e:             *MacroEntry,
+                                   lo:            usize,
+                                   hi:            usize,
+                                   bindings:      *llvm::SmallDenseMap<u64, *(TokenBuffer<512>), 8>,
+                                   variadic_name: SymbolID,
+                                   element:       *(TokenBuffer<512>),
+                                   anchor:        SourceRange) {
         for var i: usize = lo; i < hi; ++i {
             var *tok = e->tokens()->get(i)
 

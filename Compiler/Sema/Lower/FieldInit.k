@@ -198,19 +198,19 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
     fn transform_class_decl(self, n: *ClassDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_class_decl(self, n)
-        self._lower_fields(n, n->fields, unsafe &n->methods)
+        self._lower_fields(n, n->fields, &n->methods)
         return out
     }
 
     fn transform_struct_decl(self, n: *StructDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_struct_decl(self, n)
-        self._lower_fields(n, n->fields, unsafe &n->methods)
+        self._lower_fields(n, n->fields, &n->methods)
         return out
     }
 
     fn transform_union_decl(self, n: *UnionDecl) -> [*Decl] {
         var out = ASTWriter<FieldInitLowering>::transform_union_decl(self, n)
-        self._lower_fields(n, n->fields, unsafe &n->methods)
+        self._lower_fields(n, n->fields, &n->methods)
         return out
     }
 
@@ -221,7 +221,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     priv fn _lower_fields(self,
                           owner:   *Decl,
                           fields:  FrozenList<*FieldDecl>,
-                          methods: unsafe *FrozenList<*FunctionDecl>) {
+                          methods: *FrozenList<*FunctionDecl>) {
         if owner->is_poisoned() {
             return
         }

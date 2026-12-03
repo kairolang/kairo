@@ -143,11 +143,7 @@ pub class <T: type> ControlTyping {
     /// # joins
 
     /// Join `t` into `acc`; on failure diagnose at `at` and return false.
-    priv fn _join_into(self,
-                       acc:        unsafe *(*Type?),
-                       t:          *Type?,
-                       at:         *Expr,
-                       const what: string) -> bool {
+    priv fn _join_into(self, acc: *(*Type?), t: *Type?, at: *Expr, const what: string) -> bool {
         if t == &null { // unknown/poisoned arm: nothing to join, already reported.
             return true
         }
@@ -293,7 +289,7 @@ pub class <T: type> ControlTyping {
         var dep_seen = t == &null && !n->then_expr->is_poisoned()
         var out      = null_env_copy(self.dyn()->flow.env)
         var rest     = null_env_copy(c.f)
-        ok = self._join_into(unsafe &acc, t, n->then_expr, "the 'if' branch") && ok
+        ok = self._join_into(&acc, t, n->then_expr, "the 'if' branch") && ok
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
             var *arm = n->else_ifs.get(i)
             self.dyn()->flow.env = null_env_copy(rest)
@@ -317,7 +313,7 @@ pub class <T: type> ControlTyping {
             var arm_end = null_env_copy(self.dyn()->flow.env)
             out  = self.dyn()->flow.join(&out, &arm_end)
             rest = null_env_copy(ac.f)
-            ok = self._join_into(unsafe &acc, at, arm->body, "this 'else if' branch") && ok
+            ok = self._join_into(&acc, at, arm->body, "this 'else if' branch") && ok
         }
 
         self.dyn()->flow.env = null_env_copy(rest)
@@ -331,7 +327,7 @@ pub class <T: type> ControlTyping {
 
         var else_end = null_env_copy(self.dyn()->flow.env)
         self.dyn()->flow.env = self.dyn()->flow.join(&out, &else_end)
-        ok = self._join_into(unsafe &acc, et, n->else_expr, "the 'else' branch") && ok
+        ok = self._join_into(&acc, et, n->else_expr, "the 'else' branch") && ok
         if !ok {
             self.dyn()->poison_only(n)
             return &null
@@ -653,7 +649,7 @@ pub class <T: type> ControlTyping {
     /// Returns `st` untouched when it is known or nothing names an enum.
     fn match_infer_column(self,
                           scrutinee: *Expr?,
-                          cases:     unsafe *FrozenList<MatchCase>,
+                          cases:     *FrozenList<MatchCase>,
                           st:        *Type?) -> *Type? {
         if st != &null {
             return st
@@ -734,7 +730,7 @@ pub class <T: type> ControlTyping {
 
     fn type_match_expr(self, n: *Expressions::MatchExpr, expected: *Type?) -> *Type? {
         var decl: *Type? = self.dyn()->type_of(n->scrutinee, &null)
-        decl = self.match_infer_column(n->scrutinee, unsafe &n->cases, decl)
+        decl = self.match_infer_column(n->scrutinee, &n->cases, decl)
         var st:  *Type? = self.match_proven_column(unwrap!(n->scrutinee), &n->cases, decl)
         var acc: *Type? = null
         var ok          = true
@@ -786,7 +782,7 @@ pub class <T: type> ControlTyping {
                     if (expected != &null) => (expected) else => acc,
                 )
 
-                ok = self._join_into(unsafe &acc, t, unwrap!(mc->expression), "this 'case' value") && ok
+                ok = self._join_into(&acc, t, unwrap!(mc->expression), "this 'case' value") && ok
             } else if mc->body != &null {
                 self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
@@ -832,7 +828,7 @@ pub class <T: type> ControlTyping {
         var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
         var t: *Type? = self.dyn()->type_of(n->try_expr, expected)
         var fl        = null_env_copy(self.dyn()->flow.env)
-        ok = self._join_into(unsafe &acc, t, n->try_expr, "the 'try' value") && ok
+        ok = self._join_into(&acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)
             self.dyn()->type_catch_binder(arm->decl, arm->filter)
@@ -844,7 +840,7 @@ pub class <T: type> ControlTyping {
 
             var arm_end = null_env_copy(self.dyn()->flow.env)
             fl = self.dyn()->flow.join(&fl, &arm_end)
-            ok = self._join_into(unsafe &acc, at, unwrap!(arm->body), "this 'catch' value") && ok
+            ok = self._join_into(&acc, at, unwrap!(arm->body), "this 'catch' value") && ok
         }
 
         self.dyn()->flow.env = null_env_copy(fl)
@@ -1805,7 +1801,7 @@ pub class <T: type> ControlTyping {
         var pes: [*Type]
         if v->is_pack_expansion {
             var vn = self.dyn()->tu.decl_name(v)
-            if rec == &null || !ve.elems(rec, unsafe &pes) {
+            if rec == &null || !ve.elems(rec, &pes) {
                 self._type_fields_unknown(fields)
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC116E,

@@ -556,7 +556,7 @@ pub class ClangBackend {
     ///          per-build temp directory and does not reach the object; so
     ///          is the working directory, unless debug info or coverage
     ///          mapping records it.
-    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, extra: [string], key: unsafe *string)
+    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, extra: [string], key: *string)
             -> cxx::std::shared_ptr<clang::CompilerInvocation> {
         var none = cxx::std::shared_ptr<clang::CompilerInvocation>()
         self.startup()

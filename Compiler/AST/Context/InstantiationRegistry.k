@@ -570,7 +570,7 @@ pub class InstantiationRegistry {
     /// bindings are appended to `out` when it is non-null. Read under the
     /// lock: register_partial re-selects an entry (clears and refills both)
     /// under the write lock while kals workers read them.
-    pub fn pattern_of(self, node: *Decl?, out: unsafe *[*Type?]) -> *Decl? {
+    pub fn pattern_of(self, node: *Decl?, out: *[*Type?]?) -> *Decl? {
         var rlock = kairo::std::SharedLock(self._mu)
         var *e?   = self._entry_of_locked(node)
         if e == &null || e->pattern == &null {
@@ -746,7 +746,7 @@ pub class InstantiationRegistry {
 
     /// Every specialization register_fn_spec recorded for `primary`, in
     /// registration order, appended to `out`.
-    pub fn fn_specs_of(self, primary: *Decl?, out: unsafe *[*Decl]) {
+    pub fn fn_specs_of(self, primary: *Decl?, out: *[*Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -778,7 +778,7 @@ pub class InstantiationRegistry {
     /// EmitPlan declares them wherever it declares the primary. A TU that
     /// sees `Store` but not `Store<bool>` would instantiate the primary for
     /// it, an ODR violation no linker reports.
-    pub fn specs_of(self, primary: *Decl?, out: unsafe *[*Decl]) {
+    pub fn specs_of(self, primary: *Decl?, out: *[*Decl]) {
         if primary == &null || out == &null {
             return
         }
@@ -806,10 +806,7 @@ pub class InstantiationRegistry {
     /// partial's own Self), which has no entry to cache on: the args'
     /// parameters are opaque here, so `*P` selects `<Q> Store<*Q>` with
     /// Q := P, and a bare `T` selects nothing.
-    pub fn select_partial(self,
-                          primary:  *Decl?,
-                          args:     unsafe *[*Type],
-                          out_args: unsafe *[*Type?]) -> *Decl? {
+    pub fn select_partial(self, primary: *Decl?, args: *[*Type], out_args: *[*Type?]) -> *Decl? {
         if primary == &null || args == &null {
             return &null
         }
@@ -817,7 +814,7 @@ pub class InstantiationRegistry {
         var rlock        = kairo::std::SharedLock(self._mu)
         var a:    *Decl? = null
         var b:    *Decl? = null
-        return self._select(primary, args, out_args, unsafe &a, unsafe &b)
+        return self._select(primary, args, out_args, &a, unsafe &b)
     }
 
     /// ## matching (under the lock; pure: reads canonical types only)
@@ -830,9 +827,9 @@ pub class InstantiationRegistry {
     /// (ForeignInstantiate), so it never selects here.
     priv fn _select(self,
                     primary:   *Decl?,
-                    args:      unsafe *[*Type],
-                    out_args:  unsafe *[*Type?],
-                    amb_a:     unsafe *(*Decl?),
+                    args:      *[*Type],
+                    out_args:  *[*Type?],
+                    amb_a:     *(*Decl?),
                     amb_b:     unsafe *(*Decl?),
                     undecided: unsafe *(*Decl?) = &null) -> *Decl? {
         if decl_is_imported(primary) {
@@ -848,14 +845,14 @@ pub class InstantiationRegistry {
         var        hits: [*Decl]
         for var i: usize = 0; i < ps->size(); ++i {
             var binds: [*Type?]
-            if !self._matches((*ps)[i], *args, unsafe &binds) {
+            if !self._matches((*ps)[i], *args, &binds) {
                 continue
             }
 
             // A `requires`-selected partial (Compiler/Spec/Generics.md#where-groups-on-generic-functions) also needs its
             // clause to hold at the bindings: C++ evaluates the same clause,
             // which the emitted partial carries, so both pick alike.
-            var h = self.requires_holds((*ps)[i], unsafe &binds)
+            var h = self.requires_holds((*ps)[i], &binds)
             if h == 0 {
                 continue
             }
@@ -922,9 +919,9 @@ pub class InstantiationRegistry {
         var u: *Decl? = null
         e->pattern = self._select(
             e->primary,
-            unsafe &e->args,
-            unsafe &e->pattern_args,
-            unsafe &a,
+            &e->args,
+            &e->pattern_args,
+            &a,
             unsafe &b,
             unsafe &u,
         )
@@ -942,7 +939,7 @@ pub class InstantiationRegistry {
     /// generic param of `spec`, all of them bound or the match fails (a
     /// parameter the pattern never names cannot be deduced, which C++
     /// rejects at the declaration).
-    priv fn _matches(self, spec: *Decl, const args: [*Type], binds: unsafe *[*Type?]) -> bool {
+    priv fn _matches(self, spec: *Decl, const args: [*Type], binds: *[*Type?]) -> bool {
         var pat = decl_spec_args(spec)
         if pat.size() != args.size() {
             return false
@@ -1014,7 +1011,7 @@ pub class InstantiationRegistry {
     /// decided left side settles an undecidable right one). Anything else
     /// (a record's size, an `eval` call or constant, a conformance) is
     /// -1, and the partial is not selected.
-    fn requires_holds(self, spec: *Decl, binds: unsafe *[*Type?]) -> i32 {
+    fn requires_holds(self, spec: *Decl, binds: *[*Type?]) -> i32 {
         var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
@@ -1028,7 +1025,7 @@ pub class InstantiationRegistry {
         return if (v.v != 0) => (1) else => 0
     }
 
-    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: unsafe *[*Type?]) -> PartialPredValue {
+    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: *[*Type?]) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null {
             return out
@@ -1223,7 +1220,7 @@ pub class InstantiationRegistry {
     priv fn _layout(self,
                     t:     *Type?,
                     spec:  *Decl,
-                    binds: unsafe *[*Type?],
+                    binds: *[*Type?],
                     size:  *u64,
                     align: *u64) -> bool {
         if t == &null {
@@ -1295,7 +1292,7 @@ pub class InstantiationRegistry {
         }
 
         var binds: [*Type?]
-        return self._matches(general, args, unsafe &binds)
+        return self._matches(general, args, &binds)
     }
 
     /// Exact structural match, never a conversion: a partial is chosen by
@@ -1306,7 +1303,7 @@ pub class InstantiationRegistry {
     /// which this layer does not hold, so it is a non-match, never a wrong
     /// binding. A pack parameter never matches: pack patterns are not
     /// selected yet.
-    priv fn _match(self, p: *Type?, a: *Type?, spec: *Decl, binds: unsafe *[*Type?]) -> bool {
+    priv fn _match(self, p: *Type?, a: *Type?, spec: *Decl, binds: *[*Type?]) -> bool {
         if p == &null || a == &null {
             return false
         }
@@ -1471,7 +1468,7 @@ pub class InstantiationRegistry {
 
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
-    pub fn rows_of(self, conformer: *Type?, out: unsafe *[*ConformanceRow]) {
+    pub fn rows_of(self, conformer: *Type?, out: *[*ConformanceRow]) {
         if conformer == &null || out == &null {
             return
         }
@@ -1607,7 +1604,7 @@ pub class InstantiationRegistry {
     }
 
     /// The rows `by` declared, in declaration order, appended to `out`.
-    pub fn declared_rows(self, by: *Decl?, out: unsafe *[*ConformanceRow]) {
+    pub fn declared_rows(self, by: *Decl?, out: *[*ConformanceRow]) {
         if by == &null || out == &null {
             return
         }
@@ -1646,7 +1643,7 @@ pub class InstantiationRegistry {
 
     /// `e`'s reached instances, in reach order, appended to `out`. A copy:
     /// a later TU's reach may still append to the entry's own list.
-    pub fn reached_of(self, e: *InstanceEntry?, out: unsafe *[*InstanceEntry]) {
+    pub fn reached_of(self, e: *InstanceEntry?, out: *[*InstanceEntry]) {
         if e == &null || out == &null {
             return
         }
@@ -1662,7 +1659,7 @@ pub class InstantiationRegistry {
     /// a new one after every earlier one, so the order is first-found order
     /// and the same on every run. Never a first-writer: a TU that checks
     /// the instance after another adds what it found, however it differs.
-    pub fn add_rows(self, e: *InstanceEntry?, rows: unsafe *[*ConformanceRow]) {
+    pub fn add_rows(self, e: *InstanceEntry?, rows: *[*ConformanceRow]) {
         if e == &null || rows == &null {
             return
         }
@@ -1766,17 +1763,17 @@ pub class InstantiationRegistry {
 
     priv fn _decl_dead(self,
                        d:      *Decl?,
-                       dead:   unsafe *kairo::AddrRanges,
-                       shells: unsafe *llvm::DenseSet<u64>) -> bool {
+                       dead:   *kairo::AddrRanges,
+                       shells: *llvm::DenseSet<u64>) -> bool {
         return d != &null
             && (dead->has(unsafe (d as unsafe *const void)) || shells->contains(d as usize as u64))
     }
 
     priv fn _row_dead(self,
                       r:      *ConformanceRow,
-                      dead:   unsafe *kairo::AddrRanges,
-                      types:  unsafe *llvm::DenseSet<u64>,
-                      shells: unsafe *llvm::DenseSet<u64>,
+                      dead:   *kairo::AddrRanges,
+                      types:  *llvm::DenseSet<u64>,
+                      shells: *llvm::DenseSet<u64>,
                       rows:   unsafe *llvm::DenseSet<u64>) -> bool {
         if types->contains(type_word(r->conformer) as u64)
             || types->contains(type_word(r->iface) as u64) {
@@ -1862,8 +1859,8 @@ pub class InstantiationRegistry {
     ///   text, and nothing is cleared yet (a queued file's
     ///   old tree may hold one until its turn).
     pub fn sweep_dead(self,
-                      dead:      unsafe *kairo::AddrRanges,
-                      types:     unsafe *llvm::DenseSet<u64>,
+                      dead:      *kairo::AddrRanges,
+                      types:     *llvm::DenseSet<u64>,
                       rows_only: bool) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
         // A retracted file's specializations, and those of a retracted
@@ -1929,13 +1926,7 @@ pub class InstantiationRegistry {
                     continue
                 }
 
-                if self._row_dead(
-                    all[i],
-                    dead,
-                    types,
-                    unsafe &shells,
-                    unsafe &rows,
-                ) {
+                if self._row_dead(all[i], dead, types, &shells, unsafe &rows) {
                     rows.insert(all[i] as usize as u64)
                     grew = true
                 }
@@ -2026,7 +2017,7 @@ pub class InstantiationRegistry {
     }
 
     /// The arena's blocks, into `out` under `label`.
-    pub fn ranges_into(self, out: unsafe *kairo::AddrRanges, label: u32) {
+    pub fn ranges_into(self, out: *kairo::AddrRanges, label: u32) {
         var lock = kairo::std::LockGuard(self._arena_mu)
         self._arena.ranges_into(out, label)
     }
@@ -2210,7 +2201,7 @@ pub class InstantiationRegistry {
     /// ones newly needed, and they come back on the next call, so draining
     /// until this yields nothing is the discovery fixpoint. Deterministic:
     /// liveness and the order are both functions of the input.
-    pub fn drain(self, out: unsafe *[*InstanceEntry]) {
+    pub fn drain(self, out: *[*InstanceEntry]) {
         if out == &null {
             return
         }

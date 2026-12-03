@@ -805,15 +805,7 @@ pub class <T: type> PatternTyping {
         var pick: i32     = -1
         var pes:  [*Type]
         if v != &null && v->is_pack_expansion {
-            pick = self._pat_pick_element(
-                p,
-                v,
-                owner,
-                subs,
-                st,
-                &ve,
-                unsafe &pes,
-            )
+            pick = self._pat_pick_element(p, v, owner, subs, st, &ve, &pes)
 
             if pick < 0 {
                 p->poison()
@@ -913,7 +905,7 @@ pub class <T: type> PatternTyping {
                               subs:        FrozenList<*AstPattern>,
                               st:          *Type,
                               ve:          *VariadicEnum,
-                              pes:         unsafe *[*Type]) -> i32 {
+                              pes:         *[*Type]) -> i32 {
         var stn = self.dyn()->tu.str(st)
         if !ve->elems(st, pes) {
             self.dyn()->sc->diag->report(

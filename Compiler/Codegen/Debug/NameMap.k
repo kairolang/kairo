@@ -356,7 +356,7 @@ class DebugNamer {
 
     /// The C++ name of segment `i` and the scopes around it: `::a::b::C`.
     /// "" when a scope is not a plain name (a function, a closure).
-    priv fn _key(self, t: unsafe *kairo::dbg::NameTree, i: i32) -> string {
+    priv fn _key(self, t: *kairo::dbg::NameTree, i: i32) -> string {
         if t->kind(i) != kairo::dbg::NK_Name {
             return ""
         }
@@ -374,7 +374,7 @@ class DebugNamer {
     }
 
     /// The Kairo record segment `i` names, or null.
-    priv fn _record(self, t: unsafe *kairo::dbg::NameTree, i: i32) -> *Decl? {
+    priv fn _record(self, t: *kairo::dbg::NameTree, i: i32) -> *Decl? {
         var key = self._key(t, i)
         if key.is_empty() {
             return &null
@@ -425,7 +425,7 @@ class DebugNamer {
 
     /// The template arguments of segment `i` as Kairo types. False when one
     /// has no Kairo type.
-    priv fn _args(self, t: unsafe *kairo::dbg::NameTree, i: i32, @inout out: [*Type]) -> bool {
+    priv fn _args(self, t: *kairo::dbg::NameTree, i: i32, @inout out: [*Type]) -> bool {
         var n = t->arg_count(i)
         for var k: usize = 0; k < n; ++k {
             var *a? = self.type_of(t, t->arg(i, k))
@@ -442,7 +442,7 @@ class DebugNamer {
     /// The canonical Kairo type node `i` of a mangled name stands for, or
     /// null when it is not a Kairo type (a C++ record, a helper template, a
     /// form with no rule here).
-    fn type_of(self, t: unsafe *kairo::dbg::NameTree, i: i32) -> *Type? {
+    fn type_of(self, t: *kairo::dbg::NameTree, i: i32) -> *Type? {
         if i < 0 {
             return &null
         }
@@ -550,7 +550,7 @@ class DebugNamer {
 
     /// The fn type NK_Function node `i` spells: `T&` is an `@inout`
     /// parameter, `T&&` a `@move` one, `const T&` a value.
-    priv fn _fn_type(self, t: unsafe *kairo::dbg::NameTree, i: i32) -> *Type? {
+    priv fn _fn_type(self, t: *kairo::dbg::NameTree, i: i32) -> *Type? {
         var n = t->arg_count(i)
         if n == 0 {
             return &null
@@ -592,7 +592,7 @@ class DebugNamer {
             modes.push(mode)
         }
 
-        return self._sc->types->func(unsafe &params, unsafe &modes, ret)
+        return self._sc->types->func(&params, unsafe &modes, ret)
     }
 
     /// The Kairo type of debug-info type `ty` where a typedef can say it:
@@ -681,7 +681,7 @@ class DebugNamer {
                 return &null
             }
 
-            return self.type_of(unsafe &tree, tree.root)
+            return self.type_of(&tree, tree.root)
         }
 
         return &null
@@ -692,7 +692,7 @@ class DebugNamer {
     /// The path a scope segment `i` of a function's name reads as in Kairo.
     /// `recv`, when not null, is the receiver's type: what an extension's
     /// scope stands for.
-    priv fn _scope_path(self, t: unsafe *kairo::dbg::NameTree, i: i32, recv: *Type?) -> string {
+    priv fn _scope_path(self, t: *kairo::dbg::NameTree, i: i32, recv: *Type?) -> string {
         if t->kind(i) != kairo::dbg::NK_Name {
             return ""
         }
@@ -774,7 +774,7 @@ class DebugNamer {
     }
 
     /// Whether segment `i` is the builtin root or a namespace under it.
-    priv fn _under_builtin(self, t: unsafe *kairo::dbg::NameTree, i: i32) -> bool {
+    priv fn _under_builtin(self, t: *kairo::dbg::NameTree, i: i32) -> bool {
         var at = i
         while t->parent(at) >= 0 {
             at = t->parent(at)
@@ -787,7 +787,7 @@ class DebugNamer {
 
     /// `p`, a parameter node, without the reference, pointer and qualifier
     /// around the type it passes.
-    priv fn _passed(self, t: unsafe *kairo::dbg::NameTree, p: i32) -> i32 {
+    priv fn _passed(self, t: *kairo::dbg::NameTree, p: i32) -> i32 {
         var at = p
         while at >= 0 {
             var k = t->kind(at)
@@ -812,9 +812,9 @@ class DebugNamer {
             return ""
         }
 
-        var unsafe *t   = unsafe &tree
-        var        enc  = t->root
-        var        leaf = enc
+        var *t   = &tree
+        var enc  = t->root
+        var leaf = enc
         if t->kind(enc) == kairo::dbg::NK_Encoding {
             leaf = t->child(enc)
         }
@@ -1038,9 +1038,9 @@ class DebugNamer {
             return ""
         }
 
-        var unsafe *t   = unsafe &tree
-        var        root = t->root
-        var        *ty? = self.type_of(t, root)
+        var *t   = &tree
+        var root = t->root
+        var *ty? = self.type_of(t, root)
         if ty != &null {
             whole = true
             return self._tu.str(ty)
@@ -1202,7 +1202,7 @@ class DebugNamer {
 
     /// `fns[i]` had a parameter named `names[i]` that is the compiler's own
     /// (Optimize/DebugHide.k dropped it).
-    fn run(self, fns: unsafe *[unsafe *llvm::DISubprogram], names: unsafe *[string]) {
+    fn run(self, fns: *[unsafe *llvm::DISubprogram], names: unsafe *[string]) {
         var unsafe *ed = self._ed
         for var i: usize = 0; i < fns->size(); ++i {
             ed->note_param((*fns)[i], kairo::sref((*names)[i]))
@@ -1301,7 +1301,7 @@ class DebugNamer {
 pub fn rename_debug_info(m:          unsafe *llvm::Module,
                          ctx:        *ASTContext,
                          index:      *DebugNameIndex,
-                         temp_fns:   unsafe *[unsafe *llvm::DISubprogram],
+                         temp_fns:   *[unsafe *llvm::DISubprogram],
                          temp_names: unsafe *[string]) -> bool {
     if m == &null {
         return false

@@ -1126,10 +1126,7 @@ pub class ExprTyper
                 // Short of that it stays a callable, which only a callee
                 // reads (propagate rejects it as an operand).
                 if !f->is_method() {
-                    return self.generic_fn_value_type(
-                        f,
-                        unsafe &n->generic_args,
-                    )
+                    return self.generic_fn_value_type(f, &n->generic_args)
                 }
 
                 return &null
@@ -1343,7 +1340,7 @@ pub class ExprTyper
 
         var place: [*Decl]
         place.push(d)
-        self.flow.note_read(n, unsafe &place)
+        self.flow.note_read(n, &place)
     }
 
     /// The consumer of `e` needs its value: narrow it when its place is
@@ -1766,7 +1763,7 @@ pub class ExprTyper
             canonical_set(
                 &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
-                unsafe &pset,
+                &pset,
             )
         }
 
@@ -1780,7 +1777,7 @@ pub class ExprTyper
         }
 
         return self.sc->types->func(
-            unsafe &ps,
+            &ps,
             unsafe &ms,
             r,
             f->is_panic(),
@@ -1798,7 +1795,7 @@ pub class ExprTyper
     /// here, and a partial list leaves the rest to a call's deduction.
     fn generic_fn_value_type(self,
                              f:  *FunctionDecl,
-                             gl: unsafe *FrozenList<ChainType::GenericArg>) -> *Type? {
+                             gl: *FrozenList<ChainType::GenericArg>) -> *Type? {
         if gl == &null || gl->size() == 0 || gl->size() != f->generic_params.size() {
             return &null
         }
@@ -1860,7 +1857,7 @@ pub class ExprTyper
             canonical_set(
                 &self.tu,
                 &unwrap!(panic_home(f))->panic_set,
-                unsafe &pset0,
+                &pset0,
             )
         }
 
@@ -1879,7 +1876,7 @@ pub class ExprTyper
         }
 
         return self.sc->types->func(
-            unsafe &ps,
+            &ps,
             unsafe &ms,
             r,
             f->is_panic(),
@@ -2185,7 +2182,7 @@ pub class ExprTyper
         }
 
         var args: [*Type?]
-        if !self.conv.extension_binds(f, canon_unqual(from), unsafe &args) {
+        if !self.conv.extension_binds(f, canon_unqual(from), &args) {
             return &null
         }
 

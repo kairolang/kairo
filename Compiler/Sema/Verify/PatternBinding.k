@@ -69,7 +69,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
 
     /// Collect every binding name token in `p`. For a nested alternation,
     /// the first alternative stands for the whole (see header).
-    priv fn _collect(self, p: *AstPattern?, out: unsafe *[Token]) {
+    priv fn _collect(self, p: *AstPattern?, out: *[Token]) {
         if p == &null {
             return
         }
@@ -110,7 +110,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
     }
 
     /// _collect over each pattern of `ps`, in order.
-    priv fn _collect_each(self, const ps: FrozenList<*AstPattern>, out: unsafe *[Token]) {
+    priv fn _collect_each(self, const ps: FrozenList<*AstPattern>, out: *[Token]) {
         for var i: usize = 0; i < ps.size(); i++ {
             self._collect(*ps.get(i), out)
         }
@@ -178,7 +178,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
             }
 
             var names: [Token]
-            self._collect(p, unsafe &names)
+            self._collect(p, &names)
 
             // nested alternation dup checks itself via its own visit.
             if p->kind != PatternKind::AlternationPattern {

@@ -626,7 +626,7 @@ pub class <T: type> OperatorTyping {
                     recv_ty:      *Type?,
                     other:        *Type?,
                     want_postfix: i32,
-                    cands:        unsafe *[*Decl],
+                    cands:        *[*Decl],
                     frees:        unsafe *[*Decl]) {
         // A bounded parameter offers its bounds' requirements and nothing
         // else: no ADL, no free operator, since neither can be known to apply
@@ -914,14 +914,7 @@ pub class <T: type> OperatorTyping {
         var name           = DeclName::op_name(k0, k1)
         var cands: [*Decl]
         var frees: [*Decl]
-        self._gather(
-            name,
-            recv_ty,
-            other,
-            want_postfix,
-            unsafe &cands,
-            unsafe &frees,
-        )
+        self._gather(name, recv_ty, other, want_postfix, &cands, unsafe &frees)
 
         // Nothing declares the operator for the left operand's type: the
         // result of one of its `@implicit op as` conversions may
@@ -932,7 +925,7 @@ pub class <T: type> OperatorTyping {
         var view: *Type? = null
         if cands.size() == 0 && frees.size() == 0 && !copy_recv {
             view = self._operand_array_view(n, k0, recv)
-            if view != &null && !self.dyn()->ml.lookup(view, name, unsafe &cands) {
+            if view != &null && !self.dyn()->ml.lookup(view, name, &cands) {
                 view = &null
             }
         }
@@ -1134,7 +1127,7 @@ pub class <T: type> OperatorTyping {
             if self.dyn()->ml.lookup(
                 canon_unqual(rv),
                 DeclName::op_name(from, TokenKind::TkUnknown),
-                unsafe &own,
+                &own,
             ) {
                 return none
             }
@@ -1622,7 +1615,7 @@ pub class <T: type> OperatorTyping {
                 rt,
                 lt,
                 -1,
-                unsafe &in_cands,
+                &in_cands,
                 unsafe &in_frees,
             )
 
@@ -2250,7 +2243,7 @@ pub class <T: type> OperatorTyping {
 
         var name           = DeclName::op_name(k)
         var found: [*Decl]
-        self.dyn()->ml.lookup(vc, name, unsafe &found)
+        self.dyn()->ml.lookup(vc, name, &found)
         var own: [*Decl]
         for var i: usize = 0; i < found.size(); ++i {
             if self._of_nullable_extension(found[i]) {
@@ -2285,7 +2278,7 @@ pub class <T: type> OperatorTyping {
                 inner,
                 self.dyn()->tu.strip_nullable(rt),
                 -1,
-                unsafe &theirs,
+                &theirs,
                 unsafe &tfrees,
             )
         }
@@ -2424,7 +2417,7 @@ pub class <T: type> OperatorTyping {
             t,
             t,
             -1,
-            unsafe &c,
+            &c,
             unsafe &f,
         )
 
@@ -2436,7 +2429,7 @@ pub class <T: type> OperatorTyping {
             t,
             t,
             -1,
-            unsafe &c,
+            &c,
             unsafe &f,
         )
 
@@ -2564,7 +2557,7 @@ pub class <T: type> OperatorTyping {
             lt,
             rt,
             -1,
-            unsafe &cands,
+            &cands,
             unsafe &frees,
         )
 
@@ -2881,7 +2874,7 @@ pub class <T: type> OperatorTyping {
             li,
             ri,
             -1,
-            unsafe &cands,
+            &cands,
             unsafe &frees,
         )
 
@@ -4555,7 +4548,7 @@ pub class <T: type> OperatorTyping {
             lt,
             rt,
             -1,
-            unsafe &c_cands,
+            &c_cands,
             unsafe &c_frees,
         )
 
@@ -4565,7 +4558,7 @@ pub class <T: type> OperatorTyping {
                 lt,
                 rt,
                 -1,
-                unsafe &b_cands,
+                &b_cands,
                 unsafe &b_frees,
             )
         }

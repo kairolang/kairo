@@ -679,7 +679,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // A tuple is its arity's record, `Tuple2<A, B>` (TupleRecords): the
         // one builder every tuple canonical goes through, so this written
         // type and the one a literal takes are one identity.
-        var *t? = self.sc->tuple_record(unsafe &elems)
+        var *t? = self.sc->tuple_record(&elems)
         if t == &null {
             // TypeParse caps arity at the written type (S055E) and a
             // one-element tuple cannot be parsed, so the record is missing
@@ -1038,7 +1038,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             var bytes: [u8]
-            if !self._vx_string_bytes(sl, unsafe &bytes) {
+            if !self._vx_string_bytes(sl, &bytes) {
                 return self._vx_fail(e, "this literal does not decode")
             }
 
@@ -1447,7 +1447,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The decoded bytes of string literal `sl`, every chained part, as
     /// StringLowering would build them (a part with owned text is already
     /// decoded). False when an escape does not decode.
-    priv fn _vx_string_bytes(self, sl: *StringLiteralExpr, out: unsafe *[u8]) -> bool {
+    priv fn _vx_string_bytes(self, sl: *StringLiteralExpr, out: *[u8]) -> bool {
         // The writing file's table: sl->range is the invocation for a
         // literal from a macro body, which may be another file's.
         var *tbl = self.sc->imm_table()
@@ -1812,12 +1812,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var pset: [*Type]
         if n->is_panic() {
             var tu = TypeUtil(self.sc)
-            canonical_set(&tu, &n->panic_set, unsafe &pset)
+            canonical_set(&tu, &n->panic_set, &pset)
         }
 
         // A convention makes the type raw (FunctionPointerType::call_conv).
         n->canonical = self.sc->types->func(
-            unsafe &params,
+            &params,
             unsafe &modes,
             ret,
             n->is_panic(),
@@ -4710,9 +4710,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return &null
             }
 
-            if !dep
-                && psets.canonicalize(unsafe &args)
-                && !psets.check_collisions(seg->range, args) {
+            if !dep && psets.canonicalize(&args) && !psets.check_collisions(seg->range, args) {
                 ct->poison()
                 return &null
             }
@@ -5093,7 +5091,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var worst:     *Decl? = null
         var worst_rank        = alias_rank
-        self._narrowest_in_type(td->aliased, unsafe &worst, unsafe &worst_rank)
+        self._narrowest_in_type(td->aliased, &worst, unsafe &worst_rank)
         if worst == &null {
             return
         }
@@ -5136,7 +5134,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// over a `priv type B` leaks through B; `pub type D = M::T` leaks through a
     /// priv M. Every component counts too: a pointer, vector, tuple, map or
     /// generic argument hands the target over just as directly.
-    priv fn _narrowest_in_type(self, t: *Type?, worst: unsafe *(*Decl?), worst_rank: unsafe *i32) {
+    priv fn _narrowest_in_type(self, t: *Type?, worst: *(*Decl?), worst_rank: unsafe *i32) {
         if t == &null {
             return
         }
@@ -5244,7 +5242,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    priv fn _consider_vis(self, d: *Decl?, worst: unsafe *(*Decl?), worst_rank: unsafe *i32) {
+    priv fn _consider_vis(self, d: *Decl?, worst: *(*Decl?), worst_rank: unsafe *i32) {
         if d == &null {
             return
         }

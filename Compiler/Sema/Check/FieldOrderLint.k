@@ -227,7 +227,7 @@ pub class FieldOrderLint {
 
         var start: u64 = 0
         var sal:   u64 = 1
-        if !self._q.payload_start(en, unsafe &start, unsafe &sal) {
+        if !self._q.payload_start(en, &start, &sal) {
             return
         }
 
@@ -321,7 +321,7 @@ pub class FieldOrderLint {
             var *f      = v->payload[j]
             var fs: u64 = 0
             var fa: u64 = 0
-            if f == &null || !self._q.size_of(f->type_, unsafe &fs, unsafe &fa) {
+            if f == &null || !self._q.size_of(f->type_, &fs, &fa) {
                 return false
             }
 

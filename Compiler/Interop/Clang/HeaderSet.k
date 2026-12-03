@@ -517,11 +517,7 @@ pub class HeaderSet {
 
     /// --print-stats: the live instance's file buffers (heap-read and mmapped),
     /// SourceManager tables and Preprocessor, in bytes; zeros when released.
-    pub fn other_bytes(self,
-                       malloc_buf: *usize,
-                       mmap_buf:   *usize,
-                       sm_tab:     *usize,
-                       pp:         unsafe *usize) {
+    pub fn other_bytes(self, malloc_buf: *usize, mmap_buf: *usize, sm_tab: *usize, pp: *usize) {
         if self._ci == &null {
             return
         }

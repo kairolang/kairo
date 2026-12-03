@@ -493,7 +493,7 @@ pub class Lexer {
             return false
         }
 
-        var _t = TimeSampled(self._t_lex, 64, unsafe &self._lex_sample)
+        var _t = TimeSampled(self._t_lex, 64, &self._lex_sample)
 
         while !self.is_eof() {
             var decode = self.peek_char32()

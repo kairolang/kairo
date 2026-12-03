@@ -1236,7 +1236,7 @@ pub inline fn ktime_bill_since(name: unsafe *const c_char, t0: u64) {
 /// that are not sampled, so leave() is a null check.
 pub inline fn ktime_enter_sampled(rec:       unsafe *KTimeRecord,
                                   stride_in: u32,
-                                  counter:   unsafe *u32) -> KTimeFrame {
+                                  counter:   *u32) -> KTimeFrame {
     var f = TimeReport::Frame()
     if rec == &null || counter == &null || !TimeReport::enabled() {
         return f

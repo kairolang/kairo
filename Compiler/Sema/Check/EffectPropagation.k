@@ -169,7 +169,7 @@ pub fn pset_before(tu: *TypeUtil, a: *Type, b: *Type) -> bool {
 }
 
 /// `t` is in `s` (canonical, unqualified on both sides).
-pub fn pset_has(s: unsafe *[*Type], t: *Type?) -> bool {
+pub fn pset_has(s: *[*Type], t: *Type?) -> bool {
     for var i: usize = 0; i < s->size(); ++i {
         if (*s)[i] == t {
             return true
@@ -180,7 +180,7 @@ pub fn pset_has(s: unsafe *[*Type], t: *Type?) -> bool {
 }
 
 /// Insert `t` into `s` where the order puts it; false when it was there.
-pub fn pset_add(tu: *TypeUtil, s: unsafe *[*Type], t_in: *Type?) -> bool {
+pub fn pset_add(tu: *TypeUtil, s: *[*Type], t_in: *Type?) -> bool {
     if t_in == &null {
         return false
     }
@@ -215,7 +215,7 @@ pub fn pset_add(tu: *TypeUtil, s: unsafe *[*Type], t_in: *Type?) -> bool {
 
 /// The canonical set of a written list (`panic(E1, E2)`): false when an
 /// element did not resolve, so the set is not known.
-pub fn canonical_set(tu: *TypeUtil, written: *FrozenList<*Type>, out: unsafe *[*Type]) -> bool {
+pub fn canonical_set(tu: *TypeUtil, written: *FrozenList<*Type>, out: *[*Type]) -> bool {
     for var i: usize = 0; i < written->size(); ++i {
         var *w = (*written)[i]
         if w == &null || w->canonical == &null || w->is_poisoned() {
@@ -229,7 +229,7 @@ pub fn canonical_set(tu: *TypeUtil, written: *FrozenList<*Type>, out: unsafe *[*
 }
 
 /// `'A', 'B' and 'C'`: a set as a message names it.
-pub fn pset_names(tu: *TypeUtil, s: unsafe *[*Type]) -> string {
+pub fn pset_names(tu: *TypeUtil, s: *[*Type]) -> string {
     var out = ""
     for var i: usize = 0; i < s->size(); ++i {
         if i > 0 {
@@ -247,7 +247,7 @@ pub fn pset_names(tu: *TypeUtil, s: unsafe *[*Type]) -> string {
 }
 
 /// `A, B`: a set as the source spells it, for a fix-it.
-pub fn pset_spelling(tu: *TypeUtil, s: unsafe *[*Type]) -> string {
+pub fn pset_spelling(tu: *TypeUtil, s: *[*Type]) -> string {
     var out = ""
     for var i: usize = 0; i < s->size(); ++i {
         if i > 0 {
@@ -400,7 +400,7 @@ pub fn panic_set_of_member(tu:         *TypeUtil,
     // breaking it is reported at the body).
     if unwrap!(f)->has_panic_set() {
         var s: [*Type]
-        if !canonical_set(tu, &unwrap!(f)->panic_set, unsafe &s) {
+        if !canonical_set(tu, &unwrap!(f)->panic_set, &s) {
             return PanicKnown::Unknown
         }
 
@@ -420,7 +420,7 @@ pub fn panic_set_of_member(tu:         *TypeUtil,
 /// (Compiler/Spec/Panic.md#crashes-are-not-panics), each member's its own body's.
 pub fn panic_set_of_fn(tu:   *TypeUtil,
                        f_in: *Declarations::FunctionDecl?,
-                       out:  unsafe *[*Type]) -> PanicKnown {
+                       out:  *[*Type]) -> PanicKnown {
     if f_in == &null {
         return PanicKnown::Unknown
     }
@@ -796,9 +796,9 @@ pub fn panic_call_set(tu:   *TypeUtil,
                       f:    *Declarations::FunctionDecl,
                       c:    *CallExpr?,
                       recv: *Type?,
-                      out:  unsafe *[*Type]) -> PanicKnown {
+                      out:  *[*Type]) -> PanicKnown {
     var raw: [*Type]
-    var k            = panic_set_of_fn(tu, f, unsafe &raw)
+    var k            = panic_set_of_fn(tu, f, &raw)
     if k != PanicKnown::Set {
         return k
     }
@@ -971,7 +971,7 @@ pub fn override_param_same(x:  *Declarations::ParamDecl,
 pub fn overridden_at(tu:       *TypeUtil,
                      cd:       *Declarations::ClassDecl,
                      m:        *Declarations::FunctionDecl,
-                     out_base: unsafe *(*Type?),
+                     out_base: *(*Type?),
                      loose:    bool,
                      out_open: *bool) -> *Declarations::FunctionDecl? {
     // An operator has no name to spell (FunctionDecl::name): it is
@@ -1138,7 +1138,7 @@ pub fn overridden_at(tu:       *TypeUtil,
 pub fn panic_overridden_at(tu:       *TypeUtil,
                            cd:       *Declarations::ClassDecl,
                            m:        *Declarations::FunctionDecl,
-                           out_base: unsafe *(*Type?)) -> *Declarations::FunctionDecl? {
+                           out_base: *(*Type?)) -> *Declarations::FunctionDecl? {
     var open = false
     return overridden_at(tu, cd, m, out_base, false, &open)
 }
@@ -1149,7 +1149,7 @@ pub fn panic_overridden(tu: *TypeUtil,
                         cd: *Declarations::ClassDecl,
                         m:  *Declarations::FunctionDecl) -> *Declarations::FunctionDecl? {
     var bt: *Type? = null
-    return panic_overridden_at(tu, cd, m, unsafe &bt)
+    return panic_overridden_at(tu, cd, m, &bt)
 }
 
 /// `sup`'s final set read through `at` (a base record `B<i32>`, an
@@ -1159,9 +1159,9 @@ pub fn panic_overridden(tu: *TypeUtil,
 pub fn panic_set_through(tu:  *TypeUtil,
                          sup: *Declarations::FunctionDecl,
                          at:  *Type?,
-                         out: unsafe *[*Type]) -> PanicKnown {
+                         out: *[*Type]) -> PanicKnown {
     var raw: [*Type]
-    var k            = panic_set_of_fn(tu, sup, unsafe &raw)
+    var k            = panic_set_of_fn(tu, sup, &raw)
     if k != PanicKnown::Set {
         return k
     }
@@ -1418,7 +1418,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             var *t = &self.tries[rp as usize]
             for var i: usize = 0; i < t->reach.size(); ++i {
                 var *x = t->reach[i]
-                if !pset_has(unsafe &t->types, x) {
+                if !pset_has(&t->types, x) {
                     s.push(x)
                 }
             }
@@ -1544,7 +1544,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                   c:    *CallExpr?,
                   recv: *Type?) {
         var s: [*Type]
-        var k          = panic_call_set(&self.tu, f, c, recv, unsafe &s)
+        var k          = panic_call_set(&self.tu, f, c, recv, &s)
         if k == PanicKnown::Unbound {
             self.unbound_at.push(at)
             self.unbound_fn.push(f)
@@ -1579,7 +1579,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         var left: [*Type]
         for var i: usize = 0; i < s->size(); ++i {
-            pset_add(&self.tu, unsafe &left, (*s)[i])
+            pset_add(&self.tu, &left, (*s)[i])
         }
 
         var all = left.copy()
@@ -1589,12 +1589,12 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             var *t            = &self.tries[self._open[k]]
             var next: [*Type]
             for var i: usize = 0; i < left.size(); ++i {
-                pset_add(&self.tu, unsafe &t->reach, left[i])
+                pset_add(&self.tu, &t->reach, left[i])
                 if t->bare {
                     continue
                 }
 
-                if pset_has(unsafe &t->types, left[i]) {
+                if pset_has(&t->types, left[i]) {
                     continue
                 }
 
@@ -1605,7 +1605,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         for var i: usize = 0; i < left.size(); ++i {
-            pset_add(&self.tu, unsafe &self.escape, left[i])
+            pset_add(&self.tu, &self.escape, left[i])
         }
 
         if self.keep_sites {
@@ -1671,7 +1671,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
             var *c? = unwrap!(arm->filter)->canonical
             if c != &null {
-                pset_add(&self.tu, unsafe &t.types, c)
+                pset_add(&self.tu, &t.types, c)
             }
         }
 
@@ -1716,7 +1716,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
             var *c? = unwrap!(arm->filter)->canonical
             if c != &null {
-                pset_add(&self.tu, unsafe &t.types, c)
+                pset_add(&self.tu, &t.types, c)
             }
         }
 
@@ -1941,7 +1941,7 @@ pub class EffectTable {
                 var grew = false
                 var deep = false
                 for var k: usize = 0; k < w.escape.size(); ++k {
-                    if pset_add(&w.tu, unsafe &cur, w.escape[k]) {
+                    if pset_add(&w.tu, &cur, w.escape[k]) {
                         grew = true
                         if panic_type_depth(
                             w.escape[k],

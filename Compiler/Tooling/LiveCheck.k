@@ -763,8 +763,8 @@ pub class LiveCheck {
         var dead   = kairo::AddrRanges()
         var own    = kairo::AddrRanges()
         own.label(kairo::std::to_std_string("a replaced tree's own"))
-        unwrap!(self._ci)->retired_ranges(unsafe &dead, unsafe &own, dbg || poison)
-        var swept = unwrap!(self._action)->sweep_retired(unsafe &dead)
+        unwrap!(self._ci)->retired_ranges(&dead, unsafe &own, dbg || poison)
+        var swept = unwrap!(self._action)->sweep_retired(&dead)
         var n     = unwrap!(self._ci)->retired.size()
         var bytes = unwrap!(self._ci)->release_retired(poison)
         self.freed_files += n
@@ -796,19 +796,19 @@ pub class LiveCheck {
             if c != &null {
                 var nm = "the tree of " + unwrap!(self._ci)->sm()->get_filename(f)
                 c->ranges_into(
-                    unsafe &where_,
+                    &where_,
                     where_.label(kairo::std::to_std_string(nm)),
                 )
             }
         }
 
         unwrap!(self._ci)->global_scope()->types()->ranges_into(
-            unsafe &where_,
+            &where_,
             where_.label(kairo::std::to_std_string("the canonical types")),
         )
 
         unwrap!(self._ci)->global_scope()->instances()->ranges_into(
-            unsafe &where_,
+            &where_,
             where_.label(
                 kairo::std::to_std_string("the instantiation registry"),
             ),

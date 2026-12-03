@@ -316,9 +316,9 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// be read here (a type parameter, an imported class) leaves it
     /// unreported: the instance or the backend decides.
     priv fn _overrides_nothing(self, cd: *ClassDecl, m: *FunctionDecl) {
-        var bt:  *Type? = null
-        var open        = false
-        var *meant? = overridden_at(&self._tu, cd, m, unsafe &bt, true, &open)
+        var bt:     *Type? = null
+        var open           = false
+        var *meant?        = overridden_at(&self._tu, cd, m, &bt, true, &open)
 
         var nm = self._tu.decl_name(unsafe (m as *Decl))
 

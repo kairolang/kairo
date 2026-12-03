@@ -1109,7 +1109,7 @@ pub class <T: type> MemberTyping {
                                bt:          *Type?,
                                recv:        *Type?,
                                obj:         *Type?,
-                               cands:       unsafe *[*Decl],
+                               cands:       *[*Decl],
                                const label: string = "op []") -> *Type? {
         if cands->size() == 0 {
             self.dyn()->type_of(n->index, &null)
@@ -1329,8 +1329,8 @@ pub class <T: type> MemberTyping {
                                   bt:    *Type?,
                                   recv:  *Type,
                                   obj:   *Type,
-                                  gets:  unsafe *[*Decl],
-                                  sets:  unsafe *[*Decl],
+                                  gets:  *[*Decl],
+                                  sets:  *[*Decl],
                                   value: *Expr?) -> *Type? {
         var ctx        = n->place_ctx
         var recv_const = canon_has_const(obj)
@@ -1446,14 +1446,7 @@ pub class <T: type> MemberTyping {
                 return &null
             }
 
-            return self._type_subscript_op(
-                n,
-                bt,
-                recv,
-                obj,
-                unsafe &places,
-                "op []=",
-            )
+            return self._type_subscript_op(n, bt, recv, obj, &places, "op []=")
         }
 
         if gets->size() == 0 {
@@ -1577,7 +1570,7 @@ pub class <T: type> MemberTyping {
     /// SC279E: a read of a split subscript whose type declares only the
     /// place form. No fallback: `op []=` may do what a read must
     /// not (insert a key, mark its owner changed).
-    priv fn _missing_read_form(self, n: *SubscriptExpr, bt: *Type?, sets: unsafe *[*Decl]) {
+    priv fn _missing_read_form(self, n: *SubscriptExpr, bt: *Type?, sets: *[*Decl]) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC279E,
@@ -1866,13 +1859,13 @@ pub class <T: type> MemberTyping {
         }
 
         if gets.size() == 0 {
-            self._missing_read_form(s, unwrap!(bt), unsafe &sets)
+            self._missing_read_form(s, unwrap!(bt), &sets)
 
             return
         }
 
         var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(recv, obj_q)
-        var *t? = self._type_subscript_op(s, unwrap!(bt), recv, obj, unsafe &gets, "op []")
+        var *t? = self._type_subscript_op(s, unwrap!(bt), recv, obj, &gets, "op []")
         if t == &null {
             if !s->is_poisoned() {
                 self.dyn()->poison_only(s)
@@ -2027,20 +2020,14 @@ pub class <T: type> MemberTyping {
                         bt,
                         unwrap!(recv),
                         unwrap!(obj),
-                        unsafe &cands,
-                        unsafe &sets,
+                        &cands,
+                        &sets,
                         store_value,
                     )
                 }
 
                 if cands.size() > 0 || !has_shape || array_range {
-                    return self._type_subscript_op(
-                        n,
-                        bt,
-                        recv,
-                        obj,
-                        unsafe &cands,
-                    )
+                    return self._type_subscript_op(n, bt, recv, obj, &cands)
                 }
             }
         }

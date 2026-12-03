@@ -3964,7 +3964,7 @@ pub class <T: type> DeclParse {
     ///        unparenthesized is warned.
     priv fn _parse_derives_expr(self,
                                 id:  *Declarations::InterfaceDecl,
-                                out: unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>) -> bool {
+                                out: *llvm::SmallVector<Declarations::InheritEdge, 4>) -> bool {
         self.dyn()->advance(T::SkipNL::After) // consume `derives` (or a recovered `impl`)
         var stop = self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral).plus(
             T::ExprStopKind::StopComma,
@@ -4028,7 +4028,7 @@ pub class <T: type> DeclParse {
         }
 
         var composed = false
-        if !self._derives_leaves(tree, out, unsafe &composed) {
+        if !self._derives_leaves(tree, out, &composed) {
             return false
         }
 
@@ -4055,8 +4055,8 @@ pub class <T: type> DeclParse {
     /// as a type to `out` in source order. False after a diagnostic.
     priv fn _derives_leaves(self,
                             e_in:     *Expr?,
-                            out:      unsafe *llvm::SmallVector<Declarations::InheritEdge, 4>,
-                            composed: unsafe *bool) -> bool {
+                            out:      *llvm::SmallVector<Declarations::InheritEdge, 4>,
+                            composed: *bool) -> bool {
         var e: *Expr? = e_in
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
@@ -4995,7 +4995,7 @@ pub class <T: type> DeclParse {
         }
 
         if self.dyn()->check(TokenKind::KwDerives) || self.dyn()->check(TokenKind::KwImpl) {
-            if !self._parse_derives_expr(id, unsafe &dlist) {
+            if !self._parse_derives_expr(id, &dlist) {
                 self._sync_to_body()
             }
         }
@@ -6380,7 +6380,7 @@ pub class <T: type> DeclParse {
     ///          the full-mode symbol index makes (ASTParse::_index_eval_branches).
     ///          The hoist recursion (ASTParse::_index_hoist_decl, EvalBlockDecl)
     ///          puts `out` in the table as if hoisted.
-    priv fn _index_eval_chain(self, out: unsafe *llvm::SmallVector<*Decl, 8>) {
+    priv fn _index_eval_chain(self, out: *llvm::SmallVector<*Decl, 8>?) {
         while !self.dyn()->is_eof() {
             var depth: u32 = 0
             while !self.dyn()->is_eof() {
@@ -6494,7 +6494,7 @@ pub class <T: type> DeclParse {
         if self.dyn()->mode == T::ParseMode::Index {
             if self.dyn()->check_peek(TokenKind::KwIf) {
                 var decls: llvm::SmallVector<*Decl, 8>
-                self._index_eval_chain(unsafe &decls)
+                self._index_eval_chain(&decls)
                 eb->body.from_buf(decls.data(), decls.size(), self.dyn()->ctx)
                 eb->range = start | self.dyn()->prev().range
                 return eb

@@ -507,7 +507,7 @@ pub class EnumLayoutQuery {
             return false
         }
 
-        if !self.size_of(t, unsafe &sz, unsafe &al) {
+        if !self.size_of(t, &sz, &al) {
             return false
         }
 
@@ -806,7 +806,7 @@ pub class EnumLayoutQuery {
     /// enums, and ADTs made of them. False for anything else; nothing then
     /// pins a size. Public for kals, whose hover shows this size (and
     /// nothing where it says false).
-    pub fn size_of(self, t: *Type?, size: unsafe *u64, align: unsafe *u64) -> bool {
+    pub fn size_of(self, t: *Type?, size: *u64, align: *u64) -> bool {
         if t == &null || t->canonical == &null {
             return false
         }
@@ -848,7 +848,7 @@ pub class EnumLayoutQuery {
 
             var es: u64 = 0
             var ea: u64 = 0
-            if !self.size_of(fa->element, unsafe &es, unsafe &ea) {
+            if !self.size_of(fa->element, &es, &ea) {
                 return false
             }
 
@@ -932,11 +932,7 @@ pub class EnumLayoutQuery {
         var args     = self.tu.record_args(c)
         var ts:  u64 = 0
         var ta:  u64 = 0
-        if !self.size_of(
-            self.sc->builtin(adt_tag_kind(en)),
-            unsafe &ts,
-            unsafe &ta,
-        ) {
+        if !self.size_of(self.sc->builtin(adt_tag_kind(en)), &ts, &ta) {
             return false
         }
 
@@ -987,7 +983,7 @@ pub class EnumLayoutQuery {
                         fa = 1
                     }
 
-                    if !vu && (ft == &null || !self.size_of(ft, unsafe &fs, unsafe &fa)) {
+                    if !vu && (ft == &null || !self.size_of(ft, &fs, &fa)) {
                         return false
                     }
 
@@ -1108,7 +1104,7 @@ pub class EnumLayoutQuery {
 
             var fs: u64 = 0
             var fa: u64 = 0
-            if !self.size_of(f->type_, unsafe &fs, unsafe &fa) {
+            if !self.size_of(f->type_, &fs, &fa) {
                 return false
             }
 
@@ -1124,10 +1120,7 @@ pub class EnumLayoutQuery {
     /// payload struct, and the alignment that start imposes: after the tag
     /// when the tag sits in the payloads' common prefix, else 0 and 1.
     /// False when `en` has no layout yet.
-    pub fn payload_start(self,
-                         en:    *Declarations::EnumDecl,
-                         off:   unsafe *u64,
-                         align: unsafe *u64) -> bool {
+    pub fn payload_start(self, en: *Declarations::EnumDecl, off: *u64, align: *u64) -> bool {
         if !self.has_layout(en) {
             return false
         }
@@ -1146,7 +1139,7 @@ pub class EnumLayoutQuery {
     /// the widest; empty is one byte. Only the shape _plain_fields admits;
     /// anything else is not answered. What reads this pins it: an ADT
     /// instance's predicted size is a static_assert beside it.
-    priv fn _plain_record_size(self, d_in: *Decl?, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _plain_record_size(self, d_in: *Decl?, size: *u64, align: *u64) -> bool {
         var *fields? = self._plain_fields(d_in)
         if fields == &null {
             return false
@@ -1173,7 +1166,7 @@ pub class EnumLayoutQuery {
 
             var fs: u64 = 0
             var fa: u64 = 0
-            if !self.size_of(f->type_, unsafe &fs, unsafe &fa) {
+            if !self.size_of(f->type_, &fs, &fa) {
                 return false
             }
 
@@ -1203,7 +1196,7 @@ pub class EnumLayoutQuery {
 
     /// Foreign mode: `d_in` is an imported record (or a filled instance
     /// shell of an imported template) whose clang layout DeclImport kept.
-    priv fn _foreign_size(self, d_in: *Decl?, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _foreign_size(self, d_in: *Decl?, size: *u64, align: *u64) -> bool {
         var *d? = d_in
         if d == &null || !decl_is_imported(d) {
             d = NameLookup::representative(d_in)
@@ -1230,7 +1223,7 @@ pub class EnumLayoutQuery {
     /// past what that rule covers: a base, a virtual method, an attribute
     /// on the pattern or a field (they may be layout ones), a field type
     /// built from a parameter other than a pointer.
-    priv fn _instance_size(self, c: *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _instance_size(self, c: *Type, size: *u64, align: *u64) -> bool {
         var *d?   = cast<RecordType>(c)->decl
         var *pat? = NameLookup::representative(decl_pattern(d))
         if pat == &null || pat == d || decl_is_imported(pat) || self._any_attr(pat) {
@@ -1282,7 +1275,7 @@ pub class EnumLayoutQuery {
             var *ft?     = self._type_at(pat, args, f->type_)
             var fs:  u64 = 0
             var fa:  u64 = 0
-            if ft == &null || !self.size_of(ft, unsafe &fs, unsafe &fa) {
+            if ft == &null || !self.size_of(ft, &fs, &fa) {
                 return false
             }
 
@@ -1502,7 +1495,7 @@ pub class EnumLayoutQuery {
 
     /// size_of for a record _needs_twin names: its twin's clang layout, in
     /// the first set that can spell every part of it.
-    priv fn _twin_size(self, c: *Type, size: unsafe *u64, align: unsafe *u64) -> bool {
+    priv fn _twin_size(self, c: *Type, size: *u64, align: *u64) -> bool {
         var sets = self._twin_sets(cast<RecordType>(c)->decl)
         for var i: usize = 0; i < sets.size() && i < 3; ++i {
             var unsafe *hs = sets[i]
@@ -1522,7 +1515,7 @@ pub class EnumLayoutQuery {
             var was  = tx.twin_quiet(true)
             var memo = TwinMemo()
             var unc  = false
-            var q    = self._twin_type(&tx, c, &memo, 0, unsafe &unc)
+            var q    = self._twin_type(&tx, c, &memo, 0, &unc)
             var ok   = (!q.isNull()) && tx.twin_measure(q, size, align)
             tx.twin_quiet(was)
             if ok {
@@ -1543,7 +1536,7 @@ pub class EnumLayoutQuery {
                        t:     *Type?,
                        memo:  *TwinMemo,
                        depth: u32,
-                       unc:   unsafe *bool) -> clang::QualType {
+                       unc:   *bool) -> clang::QualType {
         *unc = false
         if t == &null || depth > 64 {
             return clang::QualType()
@@ -1634,7 +1627,7 @@ pub class EnumLayoutQuery {
     priv fn _twin_blob(self, tx: *TypeExport, c: *Type) -> clang::QualType {
         var s: u64 = 0
         var a: u64 = 0
-        if !self.size_of(c, unsafe &s, unsafe &a) {
+        if !self.size_of(c, &s, &a) {
             return clang::QualType()
         }
 
@@ -1670,7 +1663,7 @@ pub class EnumLayoutQuery {
                          c:     *Type,
                          memo:  *TwinMemo,
                          depth: u32,
-                         unc:   unsafe *bool) -> clang::QualType {
+                         unc:   *bool) -> clang::QualType {
         for var i: usize = 0; i < memo->keys.size(); ++i {
             if memo->keys[i] == c {
                 *unc = memo->unc[i] != 0
@@ -1720,7 +1713,7 @@ pub class EnumLayoutQuery {
                 }
 
                 var bunc = false
-                var bqt = self._twin_type(tx, bt, memo, depth + 1, unsafe &bunc)
+                var bqt  = self._twin_type(tx, bt, memo, depth + 1, &bunc)
                 // A base lays out by its data size, which only a record
                 // has, and by its POD bit, which must be certain.
                 if bqt.isNull() || bqt->getAsCXXRecordDecl() == &null || bunc {
@@ -1776,7 +1769,7 @@ pub class EnumLayoutQuery {
                     t = self._type_at(pat, args, f->type_)
                 }
 
-                ft    = self._twin_type(tx, t, memo, depth + 1, unsafe &fu)
+                ft    = self._twin_type(tx, t, memo, depth + 1, &fu)
                 nsd   = self._twin_nsdmi(f, ud != &null, first, payload)
                 first = false
             }
@@ -1869,7 +1862,7 @@ pub class EnumLayoutQuery {
             }
 
             var mu = false
-            var mt = self._twin_type(tx, t, memo, depth + 1, unsafe &mu)
+            var mt = self._twin_type(tx, t, memo, depth + 1, &mu)
             if mt.isNull() || mu {
                 return clang::QualType()
             }
@@ -2167,7 +2160,7 @@ pub class EnumLayoutQuery {
             e->adt_shape = if (shape == AdtShape::Niche) => (2) else => 1
             var sz: u64 = 0
             var al: u64 = 0
-            if self.size_of(t, unsafe &sz, unsafe &al) {
+            if self.size_of(t, &sz, &al) {
                 e->adt_size = sz
             }
 
@@ -2247,7 +2240,7 @@ pub class EnumLayoutQuery {
                 continue
             }
 
-            if self.size_of(a, unsafe &fs, unsafe &fa) && fs > wsz {
+            if self.size_of(a, &fs, &fa) && fs > wsz {
                 wsz    = fs
                 widest = a
             }

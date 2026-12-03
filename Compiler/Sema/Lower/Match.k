@@ -447,11 +447,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             && root.kind == DKind::Leaf
             && !self._arms[root.arm as usize].slots
         if !skip_root {
-            self._node(self._t->root, unsafe &code)
+            self._node(self._t->root, &code)
         }
 
-        self._drain(unsafe &code)
-        self._shared_guards(unsafe &code)
+        self._drain(&code)
+        self._shared_guards(&code)
         if self._fail_used {
             code.push(self._label_stmt(self._fail))
             code.push(self._policy(!self._fail_general))
@@ -463,7 +463,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             }
 
             code.push(self._label_stmt(self._end))
-            return self._wrap_value(pre, self._ternary(), unsafe &code)
+            return self._wrap_value(pre, self._ternary(), &code)
         }
 
         // Arms, in source order; the last one falls into the end label.
@@ -1464,10 +1464,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// `({ pre; code; (value); })` as a block holding its one statement,
     /// the shape _lower returns.
-    priv fn _wrap_value(self,
-                        const pre: [*Stmt],
-                        value:     *Expr,
-                        code:      unsafe *[*Stmt]) -> *CompoundStmt {
+    priv fn _wrap_value(self, const pre: [*Stmt], value: *Expr, code: *[*Stmt]?) -> *CompoundStmt {
         var lb = self.list_builder<*Stmt>()
         for var i: usize = 0; i < pre.size(); ++i {
             lb.push((pre)[i])
@@ -1496,7 +1493,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Node `i`'s code. Every path through it ends in a goto (or the
     /// noreturn policy call), so the order nodes are emitted in is free.
-    priv fn _node(self, i: u32, out: unsafe *[*Stmt]) {
+    priv fn _node(self, i: u32, out: *[*Stmt]) {
         var n = self._t->nodes[i as usize]
         match n.kind {
             case DKind::Fail {
@@ -1520,7 +1517,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Taking arm `arm` from node `i`: point the slots, then jump to the
     /// arm (statement form) or record it and jump to the join (value form).
-    priv fn _accept(self, arm: u32, i: u32, out: unsafe *[*Stmt]) {
+    priv fn _accept(self, arm: u32, i: u32, out: *[*Stmt]) {
         self._set_slots(arm, i, &*out)
         if self._value {
             out->push(
@@ -1547,7 +1544,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A guard reached on one path is emitted where it is reached. One
     /// reached on several is a shared block (_shared_guards); each path
     /// points the slots, records which path it is, and jumps there.
-    priv fn _guard(self, i: u32, out: unsafe *[*Stmt]) {
+    priv fn _guard(self, i: u32, out: *[*Stmt]) {
         var n  = self._t->nodes[i as usize]
         var *a = &self._arms[n.arm as usize]
         if a->guards.size() > 1 {
@@ -1624,7 +1621,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// The blocks of guards reached on several paths: the guard once, then
     /// a dispatch on the continuation to the failing path's next node.
-    priv fn _shared_guards(self, out: unsafe *[*Stmt]) {
+    priv fn _shared_guards(self, out: *[*Stmt]) {
         for var k: usize = 0; k < self._arms.size(); ++k {
             var *a = &self._arms[k]
             if a->guards.size() < 2 {
@@ -1670,7 +1667,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Emit every queued node not yet emitted, each under its label. A
     /// node's code can queue more; the loop takes them too.
-    priv fn _drain(self, out: unsafe *[*Stmt]) {
+    priv fn _drain(self, out: *[*Stmt]) {
         while self._qi < self._queue.size() {
             var k = self._queue[self._qi]
             self._qi += 1
@@ -1681,7 +1678,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// # switches
 
-    priv fn _switch(self, i: u32, out: unsafe *[*Stmt]) {
+    priv fn _switch(self, i: u32, out: *[*Stmt]) {
         var n = self._t->nodes[i as usize]
         if n.strings {
             self._switch_strings(n, out)
@@ -1763,7 +1760,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// the policy follows the last edge, the last edge is taken untested:
     /// it is the only variant left, which is the switch's unreachable
     /// default spelled as control flow.
-    priv fn _chain(self, n: DNode, out: unsafe *[*Stmt]) {
+    priv fn _chain(self, n: DNode, out: *[*Stmt]) {
         var count    = n.nedge
         var other    = n.other
         var open_end = other < 0 || self._t->nodes[other as usize].kind == DKind::Fail
@@ -1823,7 +1820,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Strings: `switch (s.len)` into one bucket per length, each a run of
     /// `memcmp`s; whatever no bucket takes goes to the default.
-    priv fn _switch_strings(self, n: DNode, out: unsafe *[*Stmt]) {
+    priv fn _switch_strings(self, n: DNode, out: *[*Stmt]) {
         // Each edge's text, decoded once: edge k's is texts[k].
         var texts: [[u8]]
         for var k: u32 = 0; k < n.nedge; ++k {
@@ -1831,7 +1828,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             pattern_string_bytes(
                 self.sc,
                 self._t->edges[(n.edge0 + k) as usize].pat,
-                unsafe &b,
+                &b,
             )
 
             texts.push(b)
@@ -2005,7 +2002,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var *t? = self._occ_type(occ)
         if t != &null && self.tu.is_string(t) {
             var b: [u8]
-            if !pattern_string_bytes(self.sc, p, unsafe &b) {
+            if !pattern_string_bytes(self.sc, p, &b) {
                 kairo::std::ice_fail(
                     "MatchLowering: a string head with no bytes; PatternCompilation gate failure",
                 )

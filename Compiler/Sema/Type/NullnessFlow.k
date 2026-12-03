@@ -582,7 +582,7 @@ extend NullLoop impl Copyable {
 }
 
 /// `a` and `b` name the same place.
-pub fn null_place_eq(a: unsafe *[*Decl], b: unsafe *[*Decl]) -> bool {
+pub fn null_place_eq(a: *[*Decl], b: *[*Decl]) -> bool {
     if a->size() != b->size() {
         return false
     }
@@ -621,9 +621,9 @@ pub fn null_join_state(a: Nullness, b: Nullness) -> Nullness {
 }
 
 /// The index of `place`'s fact in `env`, or -1.
-pub fn null_env_find(env: *NullEnv, place: unsafe *[*Decl]) -> i64 {
+pub fn null_env_find(env: *NullEnv, place: *[*Decl]) -> i64 {
     for var i: usize = 0; i < env->facts.size(); ++i {
-        if null_place_eq(unsafe &env->facts[i].place, place) {
+        if null_place_eq(&env->facts[i].place, place) {
             return i as i64
         }
     }
@@ -634,7 +634,7 @@ pub fn null_env_find(env: *NullEnv, place: unsafe *[*Decl]) -> i64 {
 /// `env` with `f` as `f.place`'s fact, the old one replaced. Paths under
 /// it keep theirs: a test does not change them.
 pub fn null_env_put(env: *NullEnv, f: NullFact) {
-    var i = null_env_find(env, unsafe &f.place)
+    var i = null_env_find(env, &f.place)
     if i >= 0 {
         env->facts[i as usize] = f
         return
@@ -661,7 +661,7 @@ pub fn null_env_kill_under(env: *NullEnv, place: *[*Decl]) {
 /// write the analysis cannot see the value of does (3.4). The facts are
 /// kept, Maybe, so the access error can say what ended the check.
 pub fn null_env_weaken_under(env:    *NullEnv,
-                             place:  unsafe *[*Decl],
+                             place:  *[*Decl],
                              strict: bool,
                              why:    NullWhy,
                              at:     SourceRange) {
@@ -695,7 +695,7 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
     var out = NullEnv{}
     for var i: usize = 0; i < a->facts.size(); ++i {
         var fa = a->facts[i].copy()
-        var j  = null_env_find(b, unsafe &fa.place)
+        var j  = null_env_find(b, &fa.place)
         if j < 0 {
             if fa.state == Nullness::Maybe {
                 out.facts.push(fa)
@@ -730,7 +730,7 @@ pub fn null_env_join(a: *NullEnv, b: *NullEnv) -> NullEnv {
             continue
         }
 
-        if null_env_find(a, unsafe &fb.place) >= 0 {
+        if null_env_find(a, &fb.place) >= 0 {
             continue
         }
 
@@ -906,7 +906,7 @@ pub fn null_places_union(into: *[[*Decl]], from: *[[*Decl]]) {
     for var i: usize = 0; i < from->size(); ++i {
         var dup = false
         for var j: usize = 0; j < into->size(); ++j {
-            if null_place_eq(unsafe &(*into)[j], unsafe &(*from)[i]) {
+            if null_place_eq(&(*into)[j], &(*from)[i]) {
                 dup = true
                 break
             }
@@ -2612,7 +2612,7 @@ pub class NullnessFlow {
 
     /// `place`'s fact here. An address-taken root is never narrowed, and
     /// unreachable code reads every place as NonNull (nothing runs there).
-    fn get(self, place: unsafe *[*Decl]) -> NullFact {
+    fn get(self, place: *[*Decl]) -> NullFact {
         var f = NullFact{}
         f.place = (*place).copy()
         if place->size() == 0 {
@@ -2655,7 +2655,7 @@ pub class NullnessFlow {
     /// was passed `@inout`, or a pointer to it was written through. Noted
     /// `why` at `at`. A nullable place with no fact gets a Maybe one, so
     /// the access error names this write rather than the declaration.
-    fn weaken(self, place: unsafe *[*Decl], why: NullWhy, at: SourceRange) {
+    fn weaken(self, place: *[*Decl], why: NullWhy, at: SourceRange) {
         if self.env.dead || place->size() == 0 {
             return
         }
@@ -2675,7 +2675,7 @@ pub class NullnessFlow {
     /// Every path strictly under `place` may now hold anything, `place`
     /// itself not: a call took it as mutable `self` (3.4), which can write
     /// its fields but not make the value itself null.
-    fn weaken_inside(self, place: unsafe *[*Decl], at: SourceRange) {
+    fn weaken_inside(self, place: *[*Decl], at: SourceRange) {
         if self.env.dead || place->size() == 0 {
             return
         }
@@ -2738,7 +2738,7 @@ pub class NullnessFlow {
             return
         }
 
-        self.weaken(unsafe &place, NullWhy::Inout, arg->range)
+        self.weaken(&place, NullWhy::Inout, arg->range)
     }
 
     /// `arg` is passed to a parameter of type `pt`. A `&e` to a `*const`
@@ -2776,7 +2776,7 @@ pub class NullnessFlow {
         }
 
         if place.size() > 0 {
-            self.weaken_inside(unsafe &place, at)
+            self.weaken_inside(&place, at)
             return
         }
 
@@ -2789,7 +2789,7 @@ pub class NullnessFlow {
             }
 
             for var i: usize = 0; i < th.places.size(); ++i {
-                self.weaken_inside(unsafe &th.places[i], at)
+                self.weaken_inside(&th.places[i], at)
             }
 
             return
@@ -3055,9 +3055,9 @@ pub class NullnessFlow {
         for var i: usize = 0; i < th.places.size(); ++i {
             var q = th.places[i].copy()
             if strict {
-                self.weaken_inside(unsafe &q, at)
+                self.weaken_inside(&q, at)
             } else {
-                self.weaken(unsafe &q, NullWhy::Through, at)
+                self.weaken(&q, NullWhy::Through, at)
             }
         }
     }
@@ -3077,7 +3077,7 @@ pub class NullnessFlow {
 
         self.unescape(x)
         for var i: usize = 0; i < set.size(); ++i {
-            self.weaken(unsafe &set[i], NullWhy::Aliased, at)
+            self.weaken(&set[i], NullWhy::Aliased, at)
         }
     }
 
@@ -3114,7 +3114,7 @@ pub class NullnessFlow {
             return
         }
 
-        self.weaken_inside(unsafe &place, at)
+        self.weaken_inside(&place, at)
     }
 
     /// A write the analysis cannot place (`*p = v`, `p->f = v`, `xs[i] += 1`):
@@ -3128,7 +3128,7 @@ pub class NullnessFlow {
             var *e = &self._escapes[i]
             null_env_weaken_under(
                 &self.env,
-                unsafe &e->place,
+                &e->place,
                 false,
                 NullWhy::Escaped,
                 e->at,
@@ -3411,7 +3411,7 @@ pub class NullnessFlow {
         }
 
         var *from = entry
-        var i     = null_env_find(from, unsafe &place)
+        var i     = null_env_find(from, &place)
         if i >= 0 {
             null_env_put(&self.env, from->facts[i as usize].copy())
             return
@@ -3419,7 +3419,7 @@ pub class NullnessFlow {
 
         var keep: [NullFact]
         for var k: usize = 0; k < self.env.facts.size(); ++k {
-            if !null_place_eq(unsafe &self.env.facts[k].place, unsafe &place) {
+            if !null_place_eq(&self.env.facts[k].place, &place) {
                 keep.push(self.env.facts[k].copy())
             }
         }
@@ -3557,7 +3557,7 @@ pub class NullnessFlow {
         for var i: usize = 0; i < self._escapes.size(); ++i {
             null_env_weaken_under(
                 env,
-                unsafe &self._escapes[i].place,
+                &self._escapes[i].place,
                 false,
                 NullWhy::Escaped,
                 self._escapes[i].at,
@@ -3787,7 +3787,7 @@ pub class NullnessFlow {
     /// Where a `finally` body of a block still open sets `place` to a
     /// value, which a read after that `finally` would have needed: the
     /// body runs only when its block is left. Invalid when none does.
-    priv fn _finally_write(self, place: unsafe *[*Decl]) -> SourceRange {
+    priv fn _finally_write(self, place: *[*Decl]) -> SourceRange {
         var i = self._finallys.size()
         while i > 0 {
             i = i - 1
@@ -3798,7 +3798,7 @@ pub class NullnessFlow {
 
             for var k: usize = 0; k < rec->ran.size(); ++k {
                 var *f = &rec->ran[k]
-                if f->state == Nullness::NonNull && null_place_eq(unsafe &f->place, place) {
+                if f->state == Nullness::NonNull && null_place_eq(&f->place, place) {
                     return f->at
                 }
             }
@@ -3820,7 +3820,7 @@ pub class NullnessFlow {
 
     /// `e`, a use of the nullable `place`, was just typed: remember the
     /// state the place has HERE, for the consumer that may read its value.
-    fn note_read(self, e: *Expr?, place: unsafe *[*Decl]) {
+    fn note_read(self, e: *Expr?, place: *[*Decl]) {
         if e == &null || place->size() == 0 {
             return
         }
@@ -3933,7 +3933,7 @@ pub class NullnessFlow {
             return NULL_READ_NONE
         }
 
-        var f = self.get(unsafe &place)
+        var f = self.get(&place)
         if f.state == Nullness::NonNull {
             st->narrowed_from = st->resolved_type
             st->resolved_type = nt
@@ -4041,8 +4041,7 @@ pub class NullnessFlow {
             h.e     = x
             h.range = r
             h.fact  = f.copy()
-            h.on_trap = f.state == Nullness::Maybe
-                && null_place_eq(unsafe &f.place, unsafe &t->place)
+            h.on_trap = f.state == Nullness::Maybe && null_place_eq(&f.place, &t->place)
             t->held.push(h)
             return
         }
@@ -4084,7 +4083,7 @@ pub class NullnessFlow {
 
         // a `finally` body before this read sets it, but runs only later.
         var pl = f.place.copy()
-        var fw = self._finally_write(unsafe &pl)
+        var fw = self._finally_write(&pl)
         if fw.is_valid() {
             b.note(
                 fw.start,
@@ -4298,7 +4297,7 @@ pub class NullnessFlow {
         var yt = null_test_of(a->rhs)
         if yt.operand != &null {
             var yp = null_place_of(yt.operand)
-            if null_place_eq(unsafe &yp, unsafe &place) {
+            if null_place_eq(&yp, &place) {
                 return false
             }
         }

@@ -216,7 +216,7 @@ pub class ArenaAllocator {
 
     /// Every block's address range, into `out` under `label` (a live
     /// check's sweep and self-check: is this address one of mine).
-    pub fn ranges_into(self, out: unsafe *kairo::AddrRanges, label: u32) {
+    pub fn ranges_into(self, out: *kairo::AddrRanges, label: u32) {
         for var unsafe *b = self.head; b != &null; b = b->next {
             out->add(unsafe (b->ptr as unsafe *const void), b->capacity, label)
         }

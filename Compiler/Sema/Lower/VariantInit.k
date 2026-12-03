@@ -233,7 +233,7 @@ pub class VariantInitLowering derives ASTWriter<VariantInitLowering> {
             }
 
             var es: [*Type]
-            var ok          = VariadicEnum(self.sc).elems(n->type_, unsafe &es)
+            var ok          = VariadicEnum(self.sc).elems(n->type_, &es)
             if !ok || (ni->variant_pack as usize) >= es.size() {
                 kairo::std::ice_fail(
                     "VariantInitLowering: the picked element is not one of the instance's",

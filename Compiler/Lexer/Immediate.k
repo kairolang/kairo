@@ -1160,7 +1160,7 @@ pub module Immediate {
     }
 
     /// appends code point `cp` to `out` as UTF-8.
-    pub fn push_utf8(cp: u32, out: unsafe *[u8]) {
+    pub fn push_utf8(cp: u32, out: *[u8]) {
         if cp < 0x80 {
             out->push(cp as u8)
             return
@@ -1199,7 +1199,7 @@ pub module Immediate {
                           n:     usize,
                           raw:   bool,
                           bytes: bool,
-                          out:   unsafe *[u8]) -> bool {
+                          out:   *[u8]) -> bool {
         var i: usize = 0
         while i < n {
             var b = p[i]
@@ -1937,7 +1937,7 @@ pub fn next_string_segment(tbl: *ImmediateTable?,
 pub fn string_chain_bytes(tbl:  *ImmediateTable,
                           sm:   *SourceManager,
                           head: unsafe *Immediate::StringData,
-                          out:  unsafe *[u8]) -> bool {
+                          out:  *[u8]) -> bool {
     var unsafe *seg = head
     while seg != &null {
         if seg->has_owned_text() {

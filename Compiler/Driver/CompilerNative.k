@@ -257,7 +257,7 @@ extend CompilerInstance {
                 src->type_name(),
                 src->is_c_family_c(),
                 copy_strings(extra),
-                unsafe &key,
+                &key,
             )
 
             var entry = ""

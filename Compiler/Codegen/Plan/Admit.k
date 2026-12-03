@@ -239,7 +239,7 @@ extend EmitPlan {
                 return
             }
 
-            Speller::fn_specs_of(c, unsafe &specs, self._cg->instances)
+            Speller::fn_specs_of(c, &specs, self._cg->instances)
             for var i: usize = 0; i < specs.size(); ++i {
                 self._admit(specs[i], PlanNeed::Fwd)
             }
@@ -247,7 +247,7 @@ extend EmitPlan {
             return
         }
 
-        unwrap!(self._cg->instances)->specs_of(c, unsafe &specs)
+        unwrap!(self._cg->instances)->specs_of(c, &specs)
         for var i: usize = 0; i < specs.size(); ++i {
             var *sd? = Speller::rep(specs[i])
             if sd == &null || sd->is_poisoned() {
@@ -983,7 +983,7 @@ extend EmitPlan {
     /// instantiation lays it out.
     priv fn _admit_reached(self, e: *InstanceEntry) {
         var rs: [*InstanceEntry]
-        unwrap!(self._cg->instances)->reached_of(e, unsafe &rs)
+        unwrap!(self._cg->instances)->reached_of(e, &rs)
         for var i: usize = 0; i < rs.size(); ++i {
             var *r = rs[i]
             if isa_and_present<Declarations::FunctionDecl>(r->primary) {

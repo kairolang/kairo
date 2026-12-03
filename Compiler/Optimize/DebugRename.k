@@ -61,7 +61,7 @@ pub fn debug_rename(m:     unsafe *llvm::Module,
         m,
         unwrap!(ctx->ast),
         unwrap!(ctx->names),
-        unsafe &hide->temp_param_fns,
+        &hide->temp_param_fns,
         unsafe &hide->temp_param_names,
     )
 }

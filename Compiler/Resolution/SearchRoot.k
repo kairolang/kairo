@@ -348,7 +348,7 @@ pub class ModulePinScanner {
 
 pub fn read_module_pin(file: string) -> [string] {
     var buf = MappedFileBuffer()
-    buf.load(unsafe &file)
+    buf.load(&file)
     if !buf.is_valid() {
         return Vector<string>()
     }

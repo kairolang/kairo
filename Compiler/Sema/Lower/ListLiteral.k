@@ -501,11 +501,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
         var kt: *Type? = null
         var vt: *Type? = null
-        if !self.tu.map_key_value(
-            canon_unqual(n->type_),
-            unsafe &kt,
-            unsafe &vt,
-        ) {
+        if !self.tu.map_key_value(canon_unqual(n->type_), &kt, &vt) {
             kairo::std::ice_fail(
                 "ListLiteralLowering: a map literal whose type is not a HashMap; LiteralTyping::type_map_literal invariant violation",
             )
@@ -525,7 +521,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
         var kv: [*Type]
         kv.push(unwrap!(kt))
         kv.push(unwrap!(vt))
-        var *tt? = self.tu.tuple_of(unsafe &kv)
+        var *tt? = self.tu.tuple_of(&kv)
         if tt == &null {
             kairo::std::ice_fail(
                 "ListLiteralLowering: no Tuple2 record for a map literal's entries; LiteralTyping mints it",

@@ -318,7 +318,7 @@ pub class <D: type> ASTWriter {
         return ListBuilder<T>(self.ctx)
     }
 
-    fn <T> rewriter(self, list: unsafe *FrozenList<T>) -> ListRewriter<T> {
+    fn <T> rewriter(self, list: *FrozenList<T>) -> ListRewriter<T> {
         return ListRewriter<T>(list, self.ctx)
     }
 

@@ -88,7 +88,7 @@ pub class VariadicEnum {
 
     /// The pack's elements at instance `t`, in `out`; false when `t` is
     /// no variadic ADT, or a dependent one (whose elements C++ decides).
-    fn elems(self, t: *Type?, out: unsafe *[*Type]) -> bool {
+    fn elems(self, t: *Type?, out: *[*Type]) -> bool {
         var *en? = self.enum_of(t)
         if en == &null {
             return false
@@ -121,7 +121,7 @@ pub class VariadicEnum {
         }
 
         var es: [*Type]
-        if !self.elems(t, unsafe &es) {
+        if !self.elems(t, &es) {
             return n
         }
 
@@ -151,7 +151,7 @@ pub class VariadicEnum {
 
         if self.is_pack_field(f) {
             var es: [*Type]
-            if !self.elems(rec, unsafe &es) || k >= es.size() {
+            if !self.elems(rec, &es) || k >= es.size() {
                 return &null
             }
 
@@ -165,7 +165,7 @@ pub class VariadicEnum {
     /// `Err { e: string }, Err { e: f64 }`: every expansion of `v` at `rec`, for a note naming the candidates.
     fn describe(self, rec: *Type?, v: *EnumVariantDecl) -> string {
         var es: [*Type]
-        if !self.elems(rec, unsafe &es) {
+        if !self.elems(rec, &es) {
             return ""
         }
 
@@ -201,7 +201,7 @@ pub class VariadicEnum {
     /// The element whose type is exactly `t`, or -1.
     fn exact(self, rec: *Type?, t: *Type?) -> i32 {
         var es: [*Type]
-        if t == &null || !self.elems(rec, unsafe &es) {
+        if t == &null || !self.elems(rec, &es) {
             return -1
         }
 

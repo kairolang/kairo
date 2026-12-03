@@ -2471,12 +2471,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var k: *Type? = null
         var v: *Type? = null
-        if self.dyn()->tu.map_key_value(t, unsafe &k, unsafe &v) {
+        if self.dyn()->tu.map_key_value(t, &k, &v) {
             *kind = Statements::IterKind::Map
             var e: [*Type]
             e.push(unwrap!(k))
             e.push(unwrap!(v))
-            return self.dyn()->tu.tuple_of(unsafe &e)
+            return self.dyn()->tu.tuple_of(&e)
         }
 
         if self.dyn()->tu.is_string(t) {
@@ -2649,9 +2649,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 return &null
             }
 
-            bf = self._cxx_member(at, obj, &mb, kb, unsafe &bt, &bi)
+            bf = self._cxx_member(at, obj, &mb, kb, &bt, &bi)
 
-            ef = self._cxx_member(at, obj, &me, ke, unsafe &et, &ei)
+            ef = self._cxx_member(at, obj, &me, ke, &et, &ei)
         } else {
             var scopes: [*DeclContext]
             self.dyn()->ml.associated_scopes(obj, &scopes)
@@ -2691,8 +2691,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             free = true
-            bf   = self._cxx_free(at, &fb, kb, unsafe &bt, &bi)
-            ef   = self._cxx_free(at, &fe, ke, unsafe &et, &ei)
+            bf   = self._cxx_free(at, &fb, kb, &bt, &bi)
+            ef   = self._cxx_free(at, &fe, ke, &et, &ei)
         }
 
         if bf == &null || ef == &null {
@@ -2844,7 +2844,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                         obj:        *Type,
                         cands:      *[*Decl],
                         const name: string,
-                        ty:         unsafe *(*Type?),
+                        ty:         *(*Type?),
                         inst:       *(*InstanceEntry?)) -> *FunctionDecl? {
         var args: [ArgInfo]
         var r: OvlResult = self.dyn()->ovl.resolve(
@@ -2877,7 +2877,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                       at:         *Expr,
                       cands:      *[*Decl],
                       const name: string,
-                      ty:         unsafe *(*Type?),
+                      ty:         *(*Type?),
                       inst:       *(*InstanceEntry?)) -> *FunctionDecl? {
         var args: [ArgInfo]
         args.push(self.dyn()->arg_info(at))

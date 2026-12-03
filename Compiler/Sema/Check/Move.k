@@ -1849,7 +1849,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 if ty == &null {
                     self._out_pany[at] = 1
                 } else {
-                    pset_add(&self._tu, unsafe &self._out_pty[at], ty)
+                    pset_add(&self._tu, &self._out_pty[at], ty)
                 }
             }
         }
@@ -2862,7 +2862,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var tys: [*Type]
         if known {
             for var i: usize = 0; i < set.size(); ++i {
-                pset_add(&self._tu, unsafe &tys, set[i])
+                pset_add(&self._tu, &tys, set[i])
             }
         } else {
             for var i: usize = 0; i < cm.parts.size() && i < cm.ptys.size(); ++i {
@@ -2871,7 +2871,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 }
 
                 for var k: usize = 0; k < cm.ptys[i].size(); ++k {
-                    pset_add(&self._tu, unsafe &tys, cm.ptys[i][k])
+                    pset_add(&self._tu, &tys, cm.ptys[i][k])
                 }
             }
         }
@@ -2908,7 +2908,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
 
             var tys = if (i < cm.ptys.size()) => (cm.ptys[i].copy()) else => Vector<*Type>()
-            if !tys.is_empty() && (ty == &null || !pset_has(unsafe &tys, ty)) {
+            if !tys.is_empty() && (ty == &null || !pset_has(&tys, ty)) {
                 continue
             }
 
@@ -2959,8 +2959,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         if !any {
-            pset_add(&self._tu, unsafe &one, c)
-            pset_add(&self._tu, unsafe &fr.types, c)
+            pset_add(&self._tu, &one, c)
+            pset_add(&self._tu, &fr.types, c)
         }
 
         if filter == &null && bind != &null {
@@ -3003,8 +3003,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
             self._tries[i].panics.push(self._st.copy())
             self._tries[i].panic_ty.push(ty)
-            if self._tries[i].catch_all
-                || (ty != &null && pset_has(unsafe &self._tries[i].types, ty)) {
+            if self._tries[i].catch_all || (ty != &null && pset_has(&self._tries[i].types, ty)) {
                 self._st.dead = true
                 return
             }
@@ -4552,7 +4551,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 ty = met.panic_ty[i]
             }
 
-            if any || ty == &null || pset_has(unsafe &tys, ty) {
+            if any || ty == &null || pset_has(&tys, ty) {
                 entry = move_join(entry, met.panics[i])
             }
         }
@@ -4889,7 +4888,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                         f,
                         n,
                         panic_call_receiver(&self._tu, n, f),
-                        unsafe &set,
+                        &set,
                     ) == PanicKnown::Set
                 }
             } else if fp != &null && n->callee != &null {
@@ -6333,7 +6332,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var owner: *Decl?      = null
         var *ctor? = lifecycle_of(self.sc)->mutable_source_copy(
             rd,
-            unsafe &via,
+            &via,
             unsafe &owner,
         )
 
@@ -7283,7 +7282,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         var vt: *Type? = null
         var moved = n->entries.size() > 0
             && n->type_ != &null
-            && self._tu.map_key_value(n->type_, unsafe &kt, unsafe &vt)
+            && self._tu.map_key_value(n->type_, &kt, &vt)
             && self._owner_literal(n, WellKnownType::HashMap, "map", kt, vt)
 
         for var i: usize = 0; i < n->entries.size(); ++i {

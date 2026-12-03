@@ -2014,7 +2014,7 @@ pub class TypeUtil {
     /// `record(TupleN, elems)`, or null when there is no record for that
     /// arity (no builtin root, or past TUPLE_MAX_ARITY; the caller diagnoses;
     /// TypeParse already rejects it at a written type).
-    fn tuple_of(self, elems: unsafe *[*Type]) -> *Type? {
+    fn tuple_of(self, elems: *[*Type]) -> *Type? {
         return self.sc->tuple_record(elems)
     }
 
@@ -2054,7 +2054,7 @@ pub class TypeUtil {
         return &null
     }
 
-    fn map_key_value(self, t: *Type?, k: unsafe *(*Type?), v: unsafe *(*Type?)) -> bool {
+    fn map_key_value(self, t: *Type?, k: *(*Type?), v: *(*Type?)) -> bool {
         var *u? = canon_unqual(t)
         if u == &null {
             return false
@@ -2361,7 +2361,7 @@ pub class TypeUtil {
         }
 
         var binds: [*Type?]
-        var *body?          = self.sc->record_partial(t, unsafe &binds)
+        var *body?          = self.sc->record_partial(t, &binds)
         if body == &null {
             body = self.pattern_of(NameLookup::representative(rt->decl))
         }

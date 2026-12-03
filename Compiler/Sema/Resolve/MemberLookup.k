@@ -467,7 +467,7 @@ pub class MemberLookup {
     /// for `c`, appended to `out`: what ConformanceChecking matches a
     /// requirement against when lookup (which skips that extension) found
     /// no witness, so the miss says "import it" rather than "no member".
-    fn hidden_extension_members(self, c: *Type, name: DeclName, out: unsafe *[*Decl]) {
+    fn hidden_extension_members(self, c: *Type, name: DeclName, out: *[*Decl]) {
         var *e? = self.hidden_extension(c, name)
         if e == &null || out == &null {
             return
@@ -496,7 +496,7 @@ pub class MemberLookup {
     /// true if anything was found. A const vector has vector's
     /// members; which of them may be called on a const object is decided
     /// where the call is typed, by the receiver's conversion.
-    pub fn lookup(self, c_in: *Type?, name: DeclName, out: unsafe *[*Decl]) -> bool {
+    pub fn lookup(self, c_in: *Type?, name: DeclName, out: *[*Decl]) -> bool {
         var *c? = canon_unqual(c_in)
         if c == &null {
             return false
@@ -524,7 +524,7 @@ pub class MemberLookup {
                 }
             }
 
-            self._walk_record(root, name, spelling, out, unsafe &seen, c)
+            self._walk_record(root, name, spelling, out, &seen, c)
         } else {
             var unsafe *exts = self.extensions_of_type(c)
             if exts != &null {
@@ -659,8 +659,8 @@ pub class MemberLookup {
                          d:              *Decl?,
                          name:           DeclName,
                          const spelling: string,
-                         out:            unsafe *[*Decl],
-                         seen:           unsafe *llvm::DenseSet<u64>,
+                         out:            *[*Decl],
+                         seen:           *llvm::DenseSet<u64>,
                          of:             *Type? = null) {
         if d == &null {
             return
@@ -962,13 +962,13 @@ pub class MemberLookup {
             seen.insert((*out)[i] as usize as u64)
         }
 
-        self._associated_scopes(t, out, unsafe &seen)
+        self._associated_scopes(t, out, &seen)
     }
 
     priv fn _associated_scopes(self,
                                t:    *Type,
                                out:  unsafe *[*DeclContext],
-                               seen: unsafe *llvm::DenseSet<u64>) {
+                               seen: *llvm::DenseSet<u64>) {
         var *c = self._peel(t)
         if c == &null || !isa<RecordType>(c) {
             return
@@ -1130,7 +1130,7 @@ pub class MemberLookup {
     priv fn _enclosing_modules(self,
                                d:          *Decl?,
                                @inout out: [*DeclContext],
-                               seen:       unsafe *llvm::DenseSet<u64>) {
+                               seen:       *llvm::DenseSet<u64>) {
         if d == &null {
             return
         }
@@ -1225,8 +1225,8 @@ pub class MemberLookup {
                        e:              *Declarations::InheritEdge?,
                        name:           DeclName,
                        const spelling: string,
-                       out:            unsafe *[*Decl],
-                       seen:           unsafe *llvm::DenseSet<u64>,
+                       out:            *[*Decl],
+                       seen:           *llvm::DenseSet<u64>,
                        of:             *Type? = null) {
         if e == &null || e->base == &null {
             return
@@ -1279,7 +1279,7 @@ pub class MemberLookup {
                                     const exts:     [*Declarations::ExtensionDecl],
                                     name:           DeclName,
                                     const spelling: string,
-                                    out:            unsafe *[*Decl]) {
+                                    out:            *[*Decl]) {
         for var i: usize = 0; i < exts.size(); ++i {
             var *e     = (exts)[i]
             var *dc    = e

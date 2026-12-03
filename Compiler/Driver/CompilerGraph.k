@@ -519,7 +519,7 @@ extend CompilerInstance {
     /// The arena blocks of the kept contexts, into `out`: one label per
     /// file when `named` (a debug line's), else all under label 0.
     pub fn retired_ranges(self,
-                          out:   unsafe *kairo::AddrRanges,
+                          out:   *kairo::AddrRanges,
                           own:   unsafe *kairo::AddrRanges,
                           named: bool) {
         var all = out->label(kairo::std::to_std_string("a replaced tree"))

@@ -99,7 +99,7 @@ pub class MMapRegion {
     /// **Warning:**
     /// - only supports read-only access.
     /// - must not be called on an already-open region (use `close()` first).
-    fn open(self, path: unsafe *string) -> bool {
+    fn open(self, path: *string) -> bool {
         if path == &null {
             return false
         }

@@ -453,7 +453,7 @@ pub class DisambigTable {
 
     fn lookup_extensions(self, type_name: u32) -> [*DisambigEntry] {
         var result: [*DisambigEntry]
-        self._collect_extensions(&self._root, type_name, unsafe &result)
+        self._collect_extensions(&self._root, type_name, &result)
         return result
     }
 
@@ -518,7 +518,7 @@ pub class DisambigTable {
     priv fn _collect_extensions(self,
                                 node:      *DisambigNode,
                                 type_name: u32,
-                                result:    unsafe *[*DisambigEntry]) {
+                                result:    *[*DisambigEntry]) {
         for var unsafe *it = node->entries.begin(); it != node->entries.end(); ++it {
             var list: unsafe *[DisambigEntry] = it->second
             for var i: usize = 0; i < list->size(); ++i {

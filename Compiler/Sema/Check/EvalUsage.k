@@ -2338,7 +2338,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// Whether record `from` reaches `goal` through _rec_edges.
-    priv fn _rec_reaches(self, from: *Decl, goal: *Decl, seen: unsafe *[*Decl]) -> bool {
+    priv fn _rec_reaches(self, from: *Decl, goal: *Decl, seen: *[*Decl]) -> bool {
         if from == goal {
             return true
         }
@@ -2553,7 +2553,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 if need != r {
                     var seen: [*Decl]
                     seen.push(r)
-                    if !self._rec_reaches_from(need, r, unsafe &seen) {
+                    if !self._rec_reaches_from(need, r, &seen) {
                         continue
                     }
 
@@ -2569,7 +2569,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// _rec_reaches, with `seen` already holding the start record.
-    priv fn _rec_reaches_from(self, from: *Decl?, goal: *Decl, seen: unsafe *[*Decl]) -> bool {
+    priv fn _rec_reaches_from(self, from: *Decl?, goal: *Decl, seen: *[*Decl]) -> bool {
         for var i: usize = 0; i < seen->size(); ++i {
             if (*seen)[i] == from && from != goal {
                 return false

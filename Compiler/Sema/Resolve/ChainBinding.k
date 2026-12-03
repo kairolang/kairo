@@ -1033,7 +1033,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     frozen = &null
                 }
 
-                return self._commit(st, loc, unsafe &cands, a.decl, frozen)
+                return self._commit(st, loc, &cands, a.decl, frozen)
             }
 
             // A dependent head the typer computed (`T::Item` then `::make`):
@@ -1048,7 +1048,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
             // Type: statics, nested types, enum variants, ctors: member lookup.
             var cands: [*Decl]
-            self.ml.lookup(a.ty, name, unsafe &cands)
+            self.ml.lookup(a.ty, name, &cands)
             if cands.is_empty() {
                 self._ctors_by_name(a, spelled, &cands)
             }
@@ -1071,7 +1071,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return r
             }
 
-            return self._commit(st, loc, unsafe &cands, a.decl, &null, a.ty)
+            return self._commit(st, loc, &cands, a.decl, &null, a.ty)
         }
 
         /// ## `.` `->` `?.` `?->`
@@ -1122,15 +1122,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // a lookup in T; MemberTyping leaves such a step alone
                 // (binds_nullable_member).
                 var ncands: [*Decl]
-                if !vc->is_dependent() && self.ml.lookup(vc, name, unsafe &ncands) {
-                    return self._commit(
-                        st,
-                        loc,
-                        unsafe &ncands,
-                        &null,
-                        &null,
-                        vc,
-                    )
+                if !vc->is_dependent() && self.ml.lookup(vc, name, &ncands) {
+                    return self._commit(st, loc, &ncands, &null, &null, vc)
                 }
 
                 self._record(
@@ -1164,8 +1157,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             if !arrow
                 && pre != &null
                 && isa<PointerType>(pre)
-                && self._copyable_member(st, pre, spelled, name, unsafe &pcopy) {
-                return self._commit(st, loc, unsafe &pcopy, &null, &null, pre)
+                && self._copyable_member(st, pre, spelled, name, &pcopy) {
+                return self._commit(st, loc, &pcopy, &null, &null, pre)
             }
 
             if arrow && !isa_and_present<PointerType>(pre) {
@@ -1213,9 +1206,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var cands: [*Decl]
-        self.ml.lookup(ty, name, unsafe &cands)
+        self.ml.lookup(ty, name, &cands)
         if cands.is_empty() {
-            self._copyable_member(st, ty, spelled, name, unsafe &cands)
+            self._copyable_member(st, ty, spelled, name, &cands)
         }
 
         if cands.is_empty() && self._copy_of_dependent(ty, spelled) {
@@ -1278,7 +1271,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             owner = cast<RecordType>(ty)->decl
         }
 
-        return self._commit(st, loc, unsafe &cands, owner, &null, ty)
+        return self._commit(st, loc, &cands, owner, &null, ty)
     }
 
     /// The object a `.` / `->` step on `a` reads is const: `a`'s own cv,
@@ -1392,14 +1385,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             owner = cast<RecordType>(unwrap!(hop->target))->decl
         }
 
-        return self._commit(
-            st,
-            loc,
-            unsafe &hop->members,
-            owner,
-            &null,
-            hop->target,
-        )
+        return self._commit(st, loc, &hop->members, owner, &null, hop->target)
     }
 
     /// `ty` is a fixed array whose extent is a number: an array whose
@@ -1442,7 +1428,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         var cands: [*Decl]
         if view != &null {
-            self.ml.lookup(view, name, unsafe &cands)
+            self.ml.lookup(view, name, &cands)
         }
 
         // Declared by the mutable view only: the member mutates, and this
@@ -1450,7 +1436,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var mutates = false
         if cands.is_empty() && open != &null && open != view {
             var probe: [*Decl]
-            mutates = self.ml.lookup(open, name, unsafe &probe)
+            mutates = self.ml.lookup(open, name, &probe)
         }
 
         // Neither view declares it: the caller's miss (a conversion's
@@ -1474,7 +1460,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 owner = cast<RecordType>(unwrap!(view))->decl
             }
 
-            *out = self._commit(st, loc, unsafe &cands, owner, &null, view)
+            *out = self._commit(st, loc, &cands, owner, &null, view)
             return true
         }
 
@@ -1537,11 +1523,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var *vec?          = tu.vector_of(canon_unqual(tu.element_of(arr)))
         var *view?         = tu.array_view(arr)
         var probe: [*Decl]
-        if vec == &null || view == &null || self.ml.lookup(view, name, unsafe &probe) {
+        if vec == &null || view == &null || self.ml.lookup(view, name, &probe) {
             return false
         }
 
-        return self.ml.lookup(vec, name, unsafe &probe)
+        return self.ml.lookup(vec, name, &probe)
     }
 
     /// The record a `.`/`->`/`?.`/`?->` step actually reads from: `a`'s
@@ -1608,7 +1594,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                              ty:            *Type?,
                              const spelled: string,
                              name:          DeclName,
-                             out:           unsafe *[*Decl]) -> bool {
+                             out:           *[*Decl]) -> bool {
         if spelled != "copy"
             || ty == &null
             || ty->is_dependent()
@@ -1734,7 +1720,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var probe: [*Decl]
-        if !self.ml.lookup(vc, DeclName::ident(imm), unsafe &probe) {
+        if !self.ml.lookup(vc, DeclName::ident(imm), &probe) {
             return false
         }
 
@@ -1779,7 +1765,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _commit(self,
                     st:      *ChainExpr::Step,
                     loc:     u32,
-                    cands:   unsafe *[*Decl],
+                    cands:   *[*Decl],
                     owner:   *Decl?,
                     frozen:  *OverloadCell?,
                     through: *Type? = null) -> Anchor {
@@ -2424,7 +2410,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return self._bind_through_bounds(
                 st,
                 a,
-                unsafe &b,
+                &b,
                 TypeUtil(self.sc).str(a.ty),
                 at,
                 loc,
@@ -2483,7 +2469,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return r
         }
 
-        return self._bind_through_bounds(st, a, unsafe &b, pname, at, loc)
+        return self._bind_through_bounds(st, a, &b, pname, at, loc)
     }
 
     /// `gp` is a base of the class that declares it (`class <A derives
@@ -2521,7 +2507,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _bind_through_bounds(self,
                                  st:          *ChainExpr::Step,
                                  const a:     Anchor,
-                                 b:           unsafe *Self::ParamBounds,
+                                 b:           *Self::ParamBounds,
                                  const pname: string,
                                  at:          SourceRange,
                                  loc:         u32) -> Anchor {
@@ -2551,7 +2537,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self.ml.lookup(
                 self.sc->types->record(b->interfaces[i], unsafe &empty),
                 name,
-                unsafe &cands,
+                &cands,
             )
         }
 
@@ -2559,7 +2545,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self.ml.lookup(
                 self.sc->types->record(b->bases[i], unsafe &empty),
                 name,
-                unsafe &cands,
+                &cands,
             )
         }
 
@@ -2634,7 +2620,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // _commit binds it like any other member, and the anchor it hands back
         // is already right: an interface method yields NeedsInference (a call
         // result), a base field yields that field's declared type.
-        return self._commit(st, loc, unsafe &cands, self._bound_owner(b), &null)
+        return self._commit(st, loc, &cands, self._bound_owner(b), &null)
     }
 
     /// Whether `d` is reachable through `::`: a static fn, a static field or
@@ -2671,7 +2657,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// The decl a bound-resolved member is REPORTED against: the sole bound
     /// when there is one, nothing when several could have answered (naming
     /// one of them would be a guess).
-    priv fn _bound_owner(self, b: unsafe *Self::ParamBounds) -> *Decl? {
+    priv fn _bound_owner(self, b: *Self::ParamBounds) -> *Decl? {
         if b->interfaces.size() == 1 && b->bases.size() == 0 {
             return b->interfaces[0]
         }
@@ -3121,7 +3107,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var cands: [*Decl]
-        self.ml.lookup(bt, DeclName::ident(imm), unsafe &cands)
+        self.ml.lookup(bt, DeclName::ident(imm), &cands)
         return if (cands.is_empty()) => (&null) else => bt
     }
 

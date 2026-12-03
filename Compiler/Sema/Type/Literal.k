@@ -1525,7 +1525,7 @@ pub class <T: type> LiteralTyping {
             unwrap!(recv),
             "reserve",
             &cap,
-            unsafe &lc.reserve,
+            &lc.reserve,
             &lc.reserve_inst,
         )
 
@@ -1546,7 +1546,7 @@ pub class <T: type> LiteralTyping {
             unwrap!(recv),
             if (k == WellKnownType::Vector) => ("push") else => "insert",
             &elems,
-            unsafe &lc.add,
+            &lc.add,
             &lc.add_inst,
         ) {
             self.dyn()->missing_lang_item(n, to_string(k))
@@ -1563,7 +1563,7 @@ pub class <T: type> LiteralTyping {
                          recv:       *Type,
                          const name: string,
                          args:       *[ArgInfo],
-                         out:        unsafe *(*Decl?),
+                         out:        *(*Decl?),
                          inst:       *(*InstanceEntry?)) -> bool {
         var cands: [*Decl]
         var imm = self.dyn()->sc->imm_table()->intern_ident_copy(name.copy())
@@ -1687,7 +1687,7 @@ pub class <T: type> LiteralTyping {
 
             var repr: *Decl? = null
             var conv: *Decl? = null
-            if !self._classify_hole(e, unwrap!(t), &h, unsafe &repr, unsafe &conv) {
+            if !self._classify_hole(e, unwrap!(t), &h, &repr, &conv) {
                 ok = false
                 continue
             }
@@ -1700,7 +1700,7 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), unsafe &h.spec) {
+            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), &h.spec) {
                 ok = false
                 continue
             }
@@ -1841,8 +1841,8 @@ pub class <T: type> LiteralTyping {
                            e:    *Expr,
                            t:    *Type,
                            h:    *FormatHole,
-                           repr: unsafe *(*Decl?),
-                           conv: unsafe *(*Decl?)) -> bool {
+                           repr: *(*Decl?),
+                           conv: *(*Decl?)) -> bool {
         var v: *Type? = self.dyn()->tu.as_value(t)
         if v == &null {
             return false
@@ -1968,7 +1968,7 @@ pub class <T: type> LiteralTyping {
     /// members and extensions alike, in that order of preference. Through
     /// ExprTyper's MemberLookup, whose extension index is built once at
     /// construction.
-    priv fn _string_conv(self, v: *Type, repr: unsafe *(*Decl?), conv: unsafe *(*Decl?)) {
+    priv fn _string_conv(self, v: *Type, repr: *(*Decl?), conv: *(*Decl?)) {
         var s: *Type? = self.dyn()->tu.string_type()
         // A bounds-checked parameter's members are its bounds' requirements.
         var scopes: [*Type]
@@ -2081,7 +2081,7 @@ pub class <T: type> LiteralTyping {
                         at:   SourceRange,
                         kind: FormatKind,
                         t:    *Type,
-                        out:  unsafe *u64) -> bool {
+                        out:  *u64) -> bool {
         *out = 0
         if !at.is_valid() {
             return true
@@ -2508,8 +2508,8 @@ pub class <T: type> LiteralTyping {
         var ev: *Type? = null
         self.dyn()->tu.map_key_value(
             self.dyn()->tu.strip_nullable(expected),
-            unsafe &ek,
-            unsafe &ev,
+            &ek,
+            &ev,
         )
 
         var k:    *Type? = ek
@@ -2591,7 +2591,7 @@ pub class <T: type> LiteralTyping {
             var kv: [*Type]
             kv.push(k)
             kv.push(v)
-            self.dyn()->tu.tuple_of(unsafe &kv)
+            self.dyn()->tu.tuple_of(&kv)
         }
 
         var unsafe *mt = self.dyn()->tu.map_of(k, v)

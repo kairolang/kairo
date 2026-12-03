@@ -530,7 +530,7 @@ pub class TermRenderer {
     /// highlighter follows the token table instead of keeping a word list;
     /// the spelling compare keeps a hash collision from reading as a keyword.
     priv fn word_kind(self, const word: string) -> TokenKind {
-        var h = compute_hash(unsafe &word) as u32
+        var h = compute_hash(&word) as u32
         if !is_valid_token_kind(h) {
             return TokenKind::TkUnknown
         }

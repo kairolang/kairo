@@ -271,7 +271,7 @@ pub class TimeRegion {
 pub class TimeSampled {
     priv var _f: KTimeFrame
 
-    pub inline fn TimeSampled(self, rec: unsafe *KTimeRecord, stride: u32, counter: unsafe *u32) {
+    pub inline fn TimeSampled(self, rec: unsafe *KTimeRecord, stride: u32, counter: *u32) {
         self._f = ktime_enter_sampled(rec, stride, counter)
     }
 

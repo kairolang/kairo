@@ -1155,7 +1155,7 @@ pub class SemaContext {
     /// substitution produces are one identity with one registry entry
     /// (home TU, explicit instantiation). Null when the pattern is (see
     /// tuple_pattern) or an element is.
-    fn tuple_record(self, args: unsafe *[*Type]) -> *Type? {
+    fn tuple_record(self, args: *[*Type]) -> *Type? {
         if args == &null || self.types == &null {
             return &null
         }
@@ -1249,14 +1249,14 @@ pub class SemaContext {
         }
 
         var binds: [*Type?]
-        var *sel?           = self.record_partial(t, unsafe &binds)
+        var *sel?           = self.record_partial(t, &binds)
         return if (sel != &null) => (sel) else => d
     }
 
     /// The partial `rec`'s members come from, with its parameters'
     /// bindings in `out`; null when they come from the primary or an
     /// explicit spec (whose parameters, if any, bind positionally).
-    fn record_partial(self, rec: *Type?, out: unsafe *[*Type?]) -> *Decl? {
+    fn record_partial(self, rec: *Type?, out: *[*Type?]) -> *Decl? {
         var *u? = canon_unqual(rec)
         if u == &null || !isa<RecordType>(u) || self.instances == &null {
             return &null
@@ -1285,7 +1285,7 @@ pub class SemaContext {
 
         return self.instances->select_partial(
             NameLookup::representative(d),
-            unsafe &args,
+            &args,
             out,
         )
     }

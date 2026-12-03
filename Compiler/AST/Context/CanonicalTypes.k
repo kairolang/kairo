@@ -904,7 +904,7 @@ pub class CanonicalTypeStore {
     /// canonicals, because the C++ spelling (an ABI) differs; a raw one
     /// widens to the value implicitly, never back (Conversion's fn rung).
     pub fn func(self,
-                params: unsafe *[*Type],
+                params: *[*Type],
                 modes:  unsafe *[ParamMode],
                 ret:    *Type?,
                 panics: bool = false,
@@ -1680,7 +1680,7 @@ pub class CanonicalTypeStore {
         }
 
         return self.func(
-            unsafe &ps,
+            &ps,
             unsafe &ms,
             f->return_type,
             f->canon_panics,
@@ -1692,7 +1692,7 @@ pub class CanonicalTypeStore {
 
     priv fn _probe_func(self,
                         h:      u64,
-                        params: unsafe *[*Type],
+                        params: *[*Type],
                         modes:  unsafe *[ParamMode],
                         n:      usize,
                         ret:    *Type?,
@@ -1906,8 +1906,8 @@ pub class CanonicalTypeStore {
     /// (`shells`)? These are the kinds whose KEY holds such an address.
     priv fn _names_dead(self,
                         c:      *Type,
-                        dead:   unsafe *kairo::AddrRanges,
-                        shells: unsafe *llvm::DenseSet<u64>) -> bool {
+                        dead:   *kairo::AddrRanges,
+                        shells: *llvm::DenseSet<u64>) -> bool {
         match c->kind {
             case TypeKind::RecordType {
                 var *d? = cast<RecordType>(c)->decl
@@ -2030,8 +2030,8 @@ pub class CanonicalTypeStore {
     ///   file's, until its turn), the rows that name them
     ///   must go now.
     pub fn sweep(self,
-                 dead:      unsafe *kairo::AddrRanges,
-                 shells:    unsafe *llvm::DenseSet<u64>,
+                 dead:      *kairo::AddrRanges,
+                 shells:    *llvm::DenseSet<u64>,
                  gone:      unsafe *llvm::DenseSet<u64>,
                  mark_only: bool) -> usize {
         var lock = kairo::std::LockGuard(self._mu)
@@ -2125,7 +2125,7 @@ pub class CanonicalTypeStore {
     }
 
     /// The arena's blocks, into `out` under `label`.
-    pub fn ranges_into(self, out: unsafe *kairo::AddrRanges, label: u32) {
+    pub fn ranges_into(self, out: *kairo::AddrRanges, label: u32) {
         var lock = kairo::std::LockGuard(self._arena_mu)
         self._arena.ranges_into(out, label)
     }

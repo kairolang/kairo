@@ -1009,7 +1009,7 @@ extend IndexWalker {
 
         var q = EnumLayoutQuery(self.sc)
         q.foreign = true
-        if !q.size_of(t, unsafe &size, unsafe &align) {
+        if !q.size_of(t, &size, &align) {
             return ""
         }
 
@@ -1117,7 +1117,7 @@ extend IndexWalker {
 
             var fs: u64 = 0
             var fa: u64 = 0
-            if !q.size_of(f->type_, unsafe &fs, unsafe &fa) {
+            if !q.size_of(f->type_, &fs, &fa) {
                 return false
             }
 

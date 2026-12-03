@@ -93,9 +93,7 @@ extend Speller {
     /// declarations are all there is to read.
     /// With `reg`, those written in another module than the primary's too
     /// (InstantiationRegistry::register_fn_spec), after the scope's own.
-    static fn fn_specs_of(prim0: *Decl?,
-                          out:   unsafe *[*Decl],
-                          reg:   *InstantiationRegistry? = null) {
+    static fn fn_specs_of(prim0: *Decl?, out: *[*Decl], reg: *InstantiationRegistry? = null) {
         var *prim? = Speller::rep(prim0)
         if prim == &null || !isa<Declarations::FunctionDecl>(prim) || prim->semantic_dc == &null {
             return
@@ -146,7 +144,7 @@ extend Speller {
         }
 
         var all: [*Decl]
-        reg->fn_specs_of(prim, unsafe &all)
+        reg->fn_specs_of(prim, &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_fn_spec(all[i]) {
                 out->push(all[i])
@@ -172,7 +170,7 @@ extend Speller {
         }
 
         var all: [*Decl]
-        reg->fn_specs_of(m, unsafe &all)
+        reg->fn_specs_of(m, &all)
         for var i: usize = 0; i < all.size(); ++i {
             if Speller::is_member_spec(all[i]) && !all[i]->is_poisoned() {
                 out->push(all[i])
@@ -182,7 +180,7 @@ extend Speller {
 
     /// `d`, or each declaration a visibility group or `eval` block of it
     /// holds, when it is a specialization of `prim`.
-    priv static fn _fn_spec_in(d: *Decl?, prim: *Decl, out: unsafe *[*Decl]) {
+    priv static fn _fn_spec_in(d: *Decl?, prim: *Decl, out: *[*Decl]) {
         if d == &null {
             return
         }
@@ -221,7 +219,7 @@ extend Speller {
                           args: *[*Type],
                           reg:  *InstantiationRegistry? = null) -> *Decl? {
         var specs: [*Decl]
-        Speller::fn_specs_of(prim, unsafe &specs, reg)
+        Speller::fn_specs_of(prim, &specs, reg)
         for var i: usize = 0; i < specs.size(); ++i {
             var sargs = DeclFacts::decl_spec_args(specs[i])
             if sargs.size() != args->size() {

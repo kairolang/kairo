@@ -1586,7 +1586,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         var segs:     [string]
         var primitive          = false
-        if !self._dq.path_of(c, unsafe &segs, &primitive) {
+        if !self._dq.path_of(c, &segs, &primitive) {
             return self._bool(false)
         }
 
@@ -1595,7 +1595,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var found: [*Decl]
-        if self._dq.resolve(dc, segs, unsafe &self._dropped, unsafe &found) {
+        if self._dq.resolve(dc, segs, unsafe &self._dropped, &found) {
             return self._bool(true)
         }
 
@@ -1788,7 +1788,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var q       = EnumLayoutQuery(self.sc)
         var sz: u64 = 0
         var al: u64 = 0
-        if !q.size_of(ta, unsafe &sz, unsafe &al) {
+        if !q.size_of(ta, &sz, &al) {
             var tn = self._tu.str(c)
             return self._no(
                 e,
@@ -2404,7 +2404,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             rest.push(d)
         }
 
-        self._fields_in_source_order(unsafe &fb, fields.size())
+        self._fields_in_source_order(&fb, fields.size())
         fields.from_list(&fb, &self.ctx->ast_alloc)
         methods.from_list(&mb, &self.ctx->ast_alloc)
         dc->dc_decls = rest
@@ -2494,9 +2494,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// as C++ and an FFI mirror of it expect, not a, c, b. The own
     /// fields keep their relative order whatever their ranges say. Indices
     /// are renumbered to the new positions.
-    priv fn _fields_in_source_order(self,
-                                    fb:   unsafe *ArenaList<*Declarations::FieldDecl>,
-                                    kept: usize) {
+    priv fn _fields_in_source_order(self, fb: *ArenaList<*Declarations::FieldDecl>, kept: usize) {
         var n = fb->size()
         if n == kept || kept == 0 {
             return
@@ -2542,7 +2540,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _push_field(self,
-                        fb: unsafe *ArenaList<*Declarations::FieldDecl>,
+                        fb: *ArenaList<*Declarations::FieldDecl>,
                         f:  *Declarations::FieldDecl?) {
         if f != &null {
             f->index = (fb->size() as u32)

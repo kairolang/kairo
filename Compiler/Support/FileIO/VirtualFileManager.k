@@ -366,7 +366,7 @@ pub class VirtualFileManager {
 
         var *parent = @create MappedFileBuffer()
 
-        parent->load(unsafe &abs_full)
+        parent->load(&abs_full)
 
         if !parent->is_valid() {
             @destroy parent
@@ -862,7 +862,7 @@ pub class VirtualFileManager {
         // re-read (file deleted mid-edit, transient I/O error) the segment
         // keeps working with stale-but-valid bytes.
         var *fresh = @create MappedFileBuffer()
-        fresh->load(unsafe &abs_full)
+        fresh->load(&abs_full)
         if !fresh->is_valid() {
             @destroy fresh
             kairo::Logger::warn(

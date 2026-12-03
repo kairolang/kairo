@@ -787,7 +787,7 @@ pub class LowerSynth {
         }
 
         var out: [u8]
-        if !string_chain_bytes(tbl, self.sc->ctx->sm, sl->imm, unsafe &out) {
+        if !string_chain_bytes(tbl, self.sc->ctx->sm, sl->imm, &out) {
             return 0
         }
 
@@ -798,7 +798,7 @@ pub class LowerSynth {
     /// UTF-8 (Immediate::decode_escapes). `raw` copies verbatim. False for
     /// an escape that is not whole, which the lexer has already rejected; the
     /// caller ICEs.
-    fn decode_text(self, range: SourceRange, raw: bool, out: unsafe *[u8]) -> bool {
+    fn decode_text(self, range: SourceRange, raw: bool, out: *[u8]) -> bool {
         if !range.is_valid() {
             return true
         }

@@ -328,7 +328,7 @@ pub class ASTContext {
     }
 
     /// Every arena block of this context, into `out` under `label`.
-    pub fn ranges_into(self, out: unsafe *kairo::AddrRanges, label: u32) {
+    pub fn ranges_into(self, out: *kairo::AddrRanges, label: u32) {
         self.string_alloc.ranges_into(out, label)
         self.pp_alloc.ranges_into(out, label)
         self.index_alloc.ranges_into(out, label)

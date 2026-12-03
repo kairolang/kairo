@@ -833,7 +833,7 @@ pub class FrontendAction {
                     kairo::SmallFunction<64>(
                         fn () |gs, fid, done_data, i, time_rec, time_sm| {
                             var _kt     = TimeReport::Worker(time_rec)
-                            var publish = PublishOnExit(unsafe &done_data[i])
+                            var publish = PublishOnExit(&done_data[i])
 
                             var *ctx? = gs->get_context(fid)
                             if ctx != &null {
@@ -2146,19 +2146,19 @@ pub class FrontendAction {
     /// **Precondition:** every file of every retraction has been re-checked (no queued
     /// file holds an old tree) and tier_finish / refresh accepted the
     /// result.
-    pub fn sweep_retired(self, dead: unsafe *kairo::AddrRanges) -> string {
+    pub fn sweep_retired(self, dead: *kairo::AddrRanges) -> string {
         var shells = llvm::DenseSet<u64>()
         var types  = llvm::DenseSet<u64>()
         var *reg   = self._global_scope->instances()
         reg->dead_shells(&shells)
         var nt = self._global_scope->types()->sweep(
             dead,
-            unsafe &shells,
+            &shells,
             unsafe &types,
             false,
         )
 
-        var nr = reg->sweep_dead(dead, unsafe &types, false)
+        var nr = reg->sweep_dead(dead, &types, false)
         return f"{nt} canonical types, {nr} conformance rows, {shells.size()} instance nodes"
     }
 
@@ -2179,7 +2179,7 @@ pub class FrontendAction {
         for var f: u32 in set {
             var *c? = self._global_scope->get_context(f)
             if c != &null {
-                c->ranges_into(unsafe &dead, 0)
+                c->ranges_into(&dead, 0)
             }
         }
 
@@ -2188,14 +2188,9 @@ pub class FrontendAction {
         var types  = llvm::DenseSet<u64>()
         var *reg   = self._global_scope->instances()
         reg->dead_shells(&shells)
-        self._global_scope->types()->sweep(
-            unsafe &dead,
-            unsafe &shells,
-            unsafe &types,
-            true,
-        )
+        self._global_scope->types()->sweep(&dead, &shells, unsafe &types, true)
 
-        reg->sweep_dead(unsafe &dead, unsafe &types, true)
+        reg->sweep_dead(&dead, &types, true)
     }
 
     /// `fids` in the order their Sema runs (import order over the graph).
@@ -2233,7 +2228,7 @@ pub class FrontendAction {
             // The registry's specialization tables match every use in the
             // build, and hold the declaration.
             var exts: [*Decl]
-            if _refresh_specs(unwrap!(tu), unsafe &exts) {
+            if _refresh_specs(unwrap!(tu), &exts) {
                 return "a file that declares a specialization: " + Path(
                     ctx->sm->get_filename(fid),
                 ).filename()
@@ -2391,7 +2386,7 @@ pub class FrontendAction {
             var exts: [*Decl]
             _refresh_specs(
                 unwrap!(ctx->tu),
-                unsafe &exts,
+                &exts,
             )
 
             for var i: usize = 0; i < exts.size(); ++i {
@@ -2969,7 +2964,7 @@ pub class FrontendAction {
             var d0:      usize = 0
             if rec_diag {
                 var named: [u32]
-                ctx->diag_sink.named_fids(ctx->sm, unsafe &named)
+                ctx->diag_sink.named_fids(ctx->sm, &named)
                 var *ff = &self._incr[self._incr.size() - 1]
                 for var ni: usize = 0; ni < named.size(); ++ni {
                     if named[ni] != ctx->fid {
@@ -5832,7 +5827,7 @@ pub class FrontendAction {
             var m_sm:  usize = 0
             var m_pp:  usize = 0
             for var hs: unsafe *HeaderSet in hsets {
-                hs->other_bytes(&m_buf, &m_map, &m_sm, unsafe &m_pp)
+                hs->other_bytes(&m_buf, &m_map, &m_sm, &m_pp)
             }
 
             var mb: usize = 1024 * 1024
@@ -5887,9 +5882,9 @@ pub class FrontendAction {
 /// Marks one parse task's fid as done when the task ends, however it ends,
 /// so the flusher never waits on a task that threw.
 pub class PublishOnExit {
-    priv var _d: unsafe *kairo::std::Atomic<bool>
+    priv var _d: *kairo::std::Atomic<bool>
 
-    fn PublishOnExit(self, d: unsafe *kairo::std::Atomic<bool>) {
+    fn PublishOnExit(self, d: *kairo::std::Atomic<bool>) {
         self._d = d
     }
 
@@ -6106,7 +6101,7 @@ pub class SemaSlot {
             return
         }
 
-        var publish = PublishOnExit(unsafe &self.done)
+        var publish = PublishOnExit(&self.done)
         self.enter()
         {
             var        _ts  = TimeRegion("Sema")
@@ -6359,7 +6354,7 @@ priv fn _defines_foreign_members(tu: *TranslationUnit?, const group: [unsafe *Se
 /// build and hold the declaration), while an extension is not a reason to
 /// refuse: it is collected into `exts`, and the file of the record it
 /// extends joins the set (FrontendAction::refresh_extends).
-priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[*Decl]) -> bool {
+priv fn _refresh_specs(dc: *DeclContext?, exts: *[*Decl]) -> bool {
     if dc == &null {
         return false
     }
@@ -6375,7 +6370,7 @@ priv fn _refresh_specs(dc: *DeclContext?, exts: unsafe *[*Decl]) -> bool {
     return found
 }
 
-priv fn _decl_refresh_specs(d: *Decl, exts: unsafe *[*Decl]) -> bool {
+priv fn _decl_refresh_specs(d: *Decl, exts: *[*Decl]) -> bool {
     if isa<Declarations::VisibilityGroupDecl>(d) {
         var *g    = cast<Declarations::VisibilityGroupDecl>(d)
         var found = false
