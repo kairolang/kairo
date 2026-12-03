@@ -373,7 +373,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return false
         }
 
-        ct->segments.from_raw(ct->segments.get(0), i)
+        ct->segments.truncate(i)
         self._resolve_chain(ct)
         return true
     }

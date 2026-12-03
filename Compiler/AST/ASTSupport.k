@@ -120,6 +120,18 @@ pub class <T: type> FrozenList {
         self.count = count
     }
 
+    /// Keeps the first `n` items in place; the arena storage stays as is.
+    /// `n` past the end is an ICE (a list never grows this way).
+    pub fn truncate(self, n: usize) {
+        if n > self.count {
+            kairo::std::ice_fail(
+                f"FrozenList::truncate: {n} past the end (size={self.count})",
+            )
+        }
+
+        self.count = n
+    }
+
     /// Empty FrozenListnull items, zero count.
     pub static fn empty() -> FrozenList<T> {
         var fl: FrozenList<T>
