@@ -51,8 +51,7 @@ pub class ForeignLayout {
     pub var trivial_default_ctor: bool = false
     /// Certainly not default-constructible: clang's default-constructor
     /// lookup finds none, an ambiguous one, a deleted one or a non-public
-    /// one. False for an aggregate whose implicit one is deleted, which
-    /// `{}` may still build.
+    /// one, aggregates included. False when no clang Sema could be asked.
     pub var no_default_ctor: bool = false
     /// Passed and returned as its bytes under the Itanium C++ ABI: no copy
     /// constructor, move constructor or destructor that is non-trivial for

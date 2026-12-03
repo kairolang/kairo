@@ -2,9 +2,7 @@
 // or the one declared deleted) is built by the constructor's first whole
 // write, as a Kairo record with no default is: statements before it run
 // first, and later writes are assignments. A C++ type whose constructor
-// template may take no arguments has a default, which clang decides, and
-// so does an aggregate whose implicit default constructor clang deletes
-// (a const member): it is still built from `{}`.
+// template may take no arguments has a default.
 
 ffi "c++" import "ctor_cxx_field_no_default.h";
 
@@ -24,9 +22,8 @@ class Holder {
 fn main() -> i32 {
     var h = Holder(4)
     var any: AnyCtor
-    var agg: Agg<const i32>
-    // 50 + 6 + 4 + 5 + 5 + 7
-    return if (h.a.n + h.d.n + h.k + h.t.n + any.n + agg.tag() == 77) => 0 else => 1
+    // 50 + 6 + 4 + 5 + 5
+    return if (h.a.n + h.d.n + h.k + h.t.n + any.n == 70) => 0 else => 1
 }
 
 // --- lit wiring -----------------------------------------------------------

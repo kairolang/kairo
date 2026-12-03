@@ -2046,9 +2046,9 @@ pub class DeclImport {
     /// constructor template that takes no arguments counts, and an implicit
     /// default constructor is declared here, deleted when a base or field
     /// can't be built. No viable one, an ambiguous pick, a deleted or a
-    /// non-public one: no default. An aggregate whose implicit one is
-    /// deleted is left out: its local is built from `{}`, which may still
-    /// compile (a const member does). No Sema on the set: unknown, false.
+    /// non-public one: no default, aggregates included (a const or
+    /// reference member, a member with no default), so Kairo reports every
+    /// such field and local itself. No Sema on the set: unknown, false.
     priv fn _no_default_ctor(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
         var unsafe *hs = self._set
         if hs == &null || hs->sema() == &null {
@@ -2061,11 +2061,7 @@ pub class DeclImport {
             return true
         }
 
-        if dc->isDeleted() {
-            return !rd->isAggregate()
-        }
-
-        return dc->getAccess() != clang::AS_public
+        return dc->isDeleted() || dc->getAccess() != clang::AS_public
     }
 
     /// ## templates
