@@ -3499,6 +3499,8 @@ sema/ffi/member_miss_type_name.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_call.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_reject.k	resolve.members	cxx.types
 sema/ffi/member_name_defining_header.k	cxx.headers	cxx.templates,resolve.members
+sema/ffi/module_named_like_c_fn/errors.k	resolve.members	resolve.names,cxx.headers,mod.paths
+sema/ffi/module_named_like_c_fn/main.k	resolve.members	resolve.names,cxx.headers,mod.paths
 sema/ffi/move_arg_hoisted_move_only.k	cxx.args	move.check,cxx.calls
 sema/ffi/move_into_value_slots.k	cxx.args	cxx.std-containers,move.check
 sema/ffi/move_opaque_return.k	cxx.calls	move.check,cxx.args
@@ -3658,6 +3660,7 @@ sema/imports/library_source_copy.k	mod.prelude	mod.paths
 sema/imports/library_source_copy_conflict.k	mod.prelude	mod.paths
 sema/imports/library_source_copy_sibling.k	mod.prelude	mod.paths
 sema/imports/lockstep_errors.k	mod.import-forms	resolve.types,expr.calls
+sema/imports/module_named_like_kairo_fn/main.k	resolve.members	resolve.names,mod.import-forms,mod.paths
 sema/imports/module_pins/bare_plain.k	mod.paths	-
 sema/imports/module_pins/geometry/inner/deep.k	mod.paths	-
 sema/imports/module_pins/geometry/module.k	mod.paths	-
@@ -3784,6 +3787,8 @@ sema/lookup/primitive_call.k	expr.calls	types.primitives,conv.primitive
 sema/lookup/primitive_head.k	types.primitives	parse.expr,resolve.names,resolve.types
 sema/lookup/record_fwd_kind_mismatch.k	resolve.redecl	types.cycles
 sema/lookup/record_fwd_reopened_errors.k	resolve.redecl	types.cycles
+sema/lookup/rooted_module_path_reject.k	resolve.members	resolve.names,expr.calls
+sema/lookup/rooted_module_path_run.k	resolve.members	resolve.names,expr.calls
 sema/lookup/sema_dump_member_of_extension.k	extend	resolve.members
 sema/lookup/sema_dump_member_of_extension_reject.k	extend	resolve.members,generics.instantiation
 sema/modes/kairo-only/inout_overload.k	expr.overloads	params.modes,resolve.redecl

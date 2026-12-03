@@ -296,7 +296,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 // not an overload set N failed to collapse: the canonicals are
                 // distinct decls but the SCOPE is the union of their tables.
                 // Anything else in the cell is a real overload set.
-                var *cell?  = id->candidate_cell
+                var *cell? = self._scope_head_cell(n, id)
+                id->candidate_cell = cell
                 var all_mod = unwrap!(cell)->size() > 0
                 for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
                     if !isa_and_present<Declarations::ModuleDecl>(unwrap!(cell)->get(i)) {
@@ -311,6 +312,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 }
 
                 a.kind = AnchorKind::Module
+                // the module a miss names (R025E); null reads "the global scope"
+                a.decl = NameLookup::representative(unwrap!(cell)->get(0))
                 // Each candidate's whole ring, once: two reopenings of one
                 // ring would otherwise contribute it twice.
                 var have = llvm::DenseSet<u64>()
@@ -384,10 +387,72 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return self._anchor_after(id->resolved_decl, &null)
         }
 
+        // `::m::f`: the parser nests a rooted path, base is ChainExpr(::m)
+        // and the outer chain holds the later steps. The inner chain bound
+        // first (the RAV walks the base before this), so a module its last
+        // step names anchors the rest exactly as `m::f` does. Left to
+        // inference, a module head binds no step and the call gets to
+        // codegen with no callee (I003E).
+        var *inner? = dyn_cast_if_present<ChainExpr>(n->base)
+        // The root step names one module ring (an alias or an imported module
+        // is not a member of the global scope), so the representative's ring
+        // is the whole anchor.
+        if inner != &null && unwrap!(inner)->is_global_root() {
+            var *last = unwrap!(inner)->steps.get(unwrap!(inner)->steps.size() - 1)
+            if last != &null
+                && last->resolved_decl != &null
+                && isa<Declarations::ModuleDecl>(unwrap!(last->resolved_decl)) {
+                return self._anchor_after(last->resolved_decl, last)
+            }
+        }
+
         // Any other base (a call, a subscript, a paren, a literal) has a
         // type only inference can name.
         a.kind = AnchorKind::NeedsInference
         return a
+    }
+
+    /// The cell a deferred head names before its first step. A module and a
+    /// function under one name are no ambiguity (Compiler/Spec/Imports.md#overlay-entries):
+    /// `import sqrt` beside the C `sqrt` of an unaliased `ffi "c" import`.
+    /// A `::` step needs a scope and a function has none, so before `::` the
+    /// name is its modules, as in a type path; a call or `.` keeps the
+    /// whole cell. Narrowed only when every other candidate is a function:
+    /// a module beside a type is two scopes, left to the reporting below.
+    priv fn _scope_head_cell(self, n: *ChainExpr, id: *NamedIdentExpr) -> *OverloadCell? {
+        var *cell? = id->candidate_cell
+        if cell == &null || n->steps.size() == 0 {
+            return cell
+        }
+
+        var *st0 = n->steps.get(0)
+        if st0 == &null || st0->access_kind != ChainExpr::AccessKind::ColonColon {
+            return cell
+        }
+
+        var nmod: usize = 0
+        for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
+            var *d? = unwrap!(cell)->get(i)
+            if isa_and_present<Declarations::ModuleDecl>(d) {
+                nmod += 1
+            } else if !isa_and_present<Declarations::FunctionDecl>(d) {
+                return cell
+            }
+        }
+
+        if nmod == 0 || nmod == unwrap!(cell)->size() {
+            return cell
+        }
+
+        var *mods? = unsafe (self.sc->ctx->alloc_init_sema_cleanup<OverloadCell>() as *OverloadCell?)
+        for var i: usize = 0; i < unwrap!(cell)->size(); ++i {
+            var *d? = unwrap!(cell)->get(i)
+            if isa_and_present<Declarations::ModuleDecl>(d) {
+                unwrap!(mods)->append(unwrap!(d))
+            }
+        }
+
+        return mods
     }
 
     /// `Box<i32>::make()` / `Stack<i32>()`: a type head with explicit args in

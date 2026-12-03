@@ -78,7 +78,9 @@ pub class NamedIdentExpr derives Expr {
     ///                    winner and promotes it.
     ///   failure:         both null, node poisoned, one diagnostic (N(b)).
     /// One-writer rule: N writes these; inference promotes cell -> decl;
-    /// nobody else touches them.
+    /// nobody else touches them. One exception: ChainBinding narrows a head
+    /// before `::` whose cell mixes modules and functions to its modules,
+    /// and that cell is sema-owned, not the frozen table's.
     pub var resolved_decl:  *Decl?         = null
     pub var candidate_cell: *OverloadCell? = null
 
@@ -368,7 +370,7 @@ pub class ChainExpr derives Expr {
     }
 
     /// true if the chain has no base (global-root path `::foo`).
-    fn is_global_root(self) -> bool {
+    pub fn is_global_root(self) -> bool {
         return self.base == &null && !self.steps.is_empty()
     }
 
