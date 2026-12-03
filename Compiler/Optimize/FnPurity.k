@@ -32,12 +32,16 @@
 ///                      takes no relocatable value with a destructor by
 ///                      value (the callee destroys that parameter; under
 ///                      the Microsoft C++ ABI, any value with one).
-///       const fn       reads strictly its inputs: no global or static (an
-///                      `eval` constant is a value, not memory), no
-///                      dereference, no field read through a pointer, no
-///                      read of a parameter passed by reference (`@inout`,
-///                      `@move`, `const p: Record`, `self`): memory(none)
-///                      lets clang move the call across a store to it.
+///       const fn       reads strictly its inputs: no global or static (a
+///                      record's `static` field included; an `eval`
+///                      constant is a value, not memory), no dereference,
+///                      no field read through a pointer or of a field that
+///                      is a C++ reference, no read of a parameter passed
+///                      by reference (`@inout`, `@move`, `const p: Record`,
+///                      a fixed array, `self`): memory(none) lets clang
+///                      move the call across a store to it. A type pack's
+///                      elements are inputs that arrive as references, so
+///                      Speller::fn_attrs spells such a function pure.
 ///       @pure          may read memory, never write it: no write to a
 ///                      global or static, no assignment through a pointer.
 ///       both           call only const fns, @pure fns, eval fns and the
@@ -162,6 +166,7 @@ import AST::DeclFacts::{
     decl_is_requirement,
     fn_keeps_value_params,
     is_global_storage,
+    names_global_storage,
     param_is_plain_value,
     tu_of,
     type_may_be_destructive,
@@ -187,6 +192,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     RecordType,
     canon_has_volatile,
+    canon_unqual,
 }
 import AST::Node::Casting::{
     cast,
@@ -241,6 +247,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
+import Sema::Check::FfiRefReturn::is_cxx_ref_canonical
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::SemaContext::{
@@ -783,18 +790,25 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             || nm == "__builtin_rotr"
     }
 
-    /// The Prove walk reached a use of `v`. A global or static that may
+    /// The Prove walk reached a use of `d`. A global or static that may
     /// hold a pointer (anything but a builtin scalar) hands the function a
     /// pointer its arguments do not reach, so the function is not
     /// speculatable (header, "Speculation").
-    priv fn _reads(self, v: *VariableDecl?) {
-        if self._walk != PurityWalk::Prove || v == &null || !is_global_storage(v) {
+    priv fn _reads(self, d: *Decl?) {
+        if self._walk != PurityWalk::Prove || !names_global_storage(d) {
             return
         }
 
-        if v->type_ == &null
-            || unwrap!(v->type_)->canonical == &null
-            || self._tu.kind_of(unwrap!(v->type_)->canonical) == BuiltinKind::COUNT {
+        var *vd? = dyn_cast_if_present<VariableDecl>(d)
+        var *t?  = if (vd != &null) => (vd->type_) else => &null
+        var *fd? = dyn_cast_if_present<FieldDecl>(d)
+        if fd != &null {
+            t = fd->type_
+        }
+
+        if t == &null
+            || t->canonical == &null
+            || self._tu.kind_of(t->canonical) == BuiltinKind::COUNT {
             self._traps = true
         }
     }
@@ -1379,14 +1393,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
+        if self._level == PurityLevel::Const && names_global_storage(n->resolved_decl) {
+            self._global(n->range, n->resolved_decl, "read")
+        }
+
+        self._reads(n->resolved_decl)
         var *v? = dyn_cast_if_present<VariableDecl>(n->resolved_decl)
         if v != &null {
-            if self._level == PurityLevel::Const && is_global_storage(v) {
-                self._global(n->range, v, "read")
-            }
-
-            self._reads(v)
-
             if v->type_ != &null && canon_has_volatile(unwrap!(v->type_)->canonical) {
                 self._report(
                     n->range,
@@ -1439,13 +1452,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
 
             if self._level == PurityLevel::Const {
-                var *v? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
-                if v != &null && is_global_storage(v) {
-                    self._global(st->range, v, "read")
+                if names_global_storage(st->resolved_decl) {
+                    self._global(st->range, st->resolved_decl, "read")
+                }
+
+                if self._ref_field(st->resolved_decl) {
+                    self._deref(st->range, "read through a C++ reference")
                 }
             }
 
-            self._reads(dyn_cast_if_present<VariableDecl>(st->resolved_decl))
+            self._reads(st->resolved_decl)
         }
 
         return true
@@ -1949,16 +1965,26 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return x->type_
     }
 
-    /// `p` reaches the callee as a pointer in C++ (Speller::_param_type):
+    /// `p` reaches the callee as a pointer in C++ (Speller::param_decl):
     /// `@inout`, `@move`, `self`, a `const` record or type parameter, a
-    /// parameter ParamPassInference turned into `const T&`, and a by-value
+    /// fixed array (never passed by value: `const T (&)[N]`), a parameter
+    /// ParamPassInference turned into `const T&`, and a by-value
     /// parameter of a destructive type (or one an instance may make so),
     /// which is a `T&&` to the caller's object. Any other by-value
     /// record is a fresh caller copy (clang weakens the promise to "reads
     /// its argument copies" for it), so reading it is reading an input.
+    /// A type pack is not one of these: its elements are inputs, and
+    /// Speller::fn_attrs answers for the references they arrive as.
     priv fn _by_reference(self, p: *ParamDecl) -> bool {
         if p->is_self || p->inferred_const {
             return true
+        }
+
+        if !p->is_pack && p->type_ != &null {
+            var *pc? = canon_unqual(unwrap!(p->type_)->canonical)
+            if pc != &null && pc->kind == TypeKind::FixedArrayType || is_cxx_ref_canonical(pc) {
+                return true
+            }
         }
 
         if self._f != &null
@@ -1986,6 +2012,17 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         return c->kind == TypeKind::RecordType || c->kind == TypeKind::GenericParamType
+    }
+
+    /// `d` is a field whose type is a C++ reference (an imported record's
+    /// `T&` member): it holds an address, so a read or a write of it goes
+    /// through that address whoever holds the record, a by-value copy
+    /// included.
+    priv fn _ref_field(self, d: *Decl?) -> bool {
+        var *fd? = dyn_cast_if_present<FieldDecl>(d)
+        return fd != &null
+            && fd->type_ != &null
+            && is_cxx_ref_canonical(unwrap!(fd->type_)->canonical)
     }
 
     /// A value of `t` is more than its bytes: its copy or its destructor
@@ -2180,7 +2217,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     /// `e` names storage of the function being checked: a local (not a
     /// static, a global or a parameter), an element of a local array, or a
-    /// field of one reached by `.` steps.
+    /// field of one reached by `.` steps. A static field is not in the
+    /// local, and a C++ reference field names the object it refers to
+    /// (`&q.ref` is that object's address), so neither step qualifies.
     priv fn _local_storage(self, e: *Expr?) -> bool {
         var *x? = self._tu.strip_parens(e)
         if x == &null {
@@ -2199,7 +2238,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if isa<ChainExpr>(x) {
             var *ch = cast<ChainExpr>(x)
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                if ch->steps.get(i)->access_kind != ChainExpr::AccessKind::Dot {
+                var *st = ch->steps.get(i)
+                if st->access_kind != ChainExpr::AccessKind::Dot
+                    || names_global_storage(st->resolved_decl)
+                    || self._ref_field(st->resolved_decl) {
                     return false
                 }
             }
@@ -2378,9 +2420,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         if isa<NamedIdentExpr>(e) {
             var *rd? = cast<NamedIdentExpr>(e)->resolved_decl
-            var *v?  = dyn_cast_if_present<VariableDecl>(rd)
-            if v != &null && is_global_storage(v) {
-                self._global(at, v, "write")
+            if names_global_storage(rd) {
+                self._global(at, rd, "write")
             }
 
             // A parameter passed by reference is the caller's memory.
@@ -2402,9 +2443,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     return
                 }
 
-                var *v? = dyn_cast_if_present<VariableDecl>(st->resolved_decl)
-                if v != &null && is_global_storage(v) {
-                    self._global(at, v, "write")
+                if names_global_storage(st->resolved_decl) {
+                    self._global(at, st->resolved_decl, "write")
+                    return
+                }
+
+                if self._ref_field(st->resolved_decl) {
+                    self._deref(at, "assign through a C++ reference")
                     return
                 }
             }
@@ -2502,16 +2547,16 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         b.emit()
     }
 
-    priv fn _global(self, at: SourceRange, v: *VariableDecl, const verb: string) {
+    /// `d` is the global or static (names_global_storage) read or written.
+    priv fn _global(self, at: SourceRange, d: *Decl?, const verb: string) {
         if self._silent() {
             self._fail = true
             return
         }
 
-        self._report(
-            at,
-            verb.copy() + " the global '" + self._tu.decl_name(v) + "'",
-        )
+        var what = if (isa_and_present<FieldDecl>(d)) => (" the static field '")
+                   else => " the global '"
+        self._report(at, verb.copy() + what + self._tu.decl_name(d) + "'")
     }
 
     priv fn _deref(self, at: SourceRange, const what: string) {

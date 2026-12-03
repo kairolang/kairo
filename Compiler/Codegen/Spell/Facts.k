@@ -944,9 +944,13 @@ extend Speller {
         var is_pure = f->is_pure
             || c != &null && c->is_pure
             || inferred == (Declarations::PurityLevel::Pure as u8)
-        if proven && is_const {
+        // A type pack's elements are the function's inputs, and they arrive
+        // as references (`T&&... xs`, forwarding_pack): reading one reads
+        // the caller's memory, so memory(read) is the most a const function
+        // that takes one may promise clang.
+        if proven && is_const && !Speller::forwarding_pack(DeclFacts::decl_pack_param(f)) {
             s += LowerTargets::attr_const()
-        } else if proven && is_pure {
+        } else if proven && (is_const || is_pure) {
             s += LowerTargets::attr_pure()
         }
 

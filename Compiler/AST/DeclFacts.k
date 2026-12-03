@@ -1465,6 +1465,18 @@ pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
         || dc->is_type_scope()
 }
 
+/// `d` names static storage: a variable is_global_storage holds for, or a
+/// record's `static` field, which is a FieldDecl and never a VariableDecl.
+/// An `eval` field is a compile-time value, as an `eval` variable is.
+pub fn names_global_storage(d: *Decl?) -> bool {
+    var *f? = dyn_cast_if_present<Declarations::FieldDecl>(d)
+    if f != &null {
+        return f->is_static() && !f->is_eval()
+    }
+
+    return is_global_storage(dyn_cast_if_present<Declarations::VariableDecl>(d))
+}
+
 /// # Reference types
 
 /// `t`, or what it refers to when it is a C++ `T&` / `T&&`. One level:

@@ -1939,11 +1939,15 @@ codegen/pointer_shorthand.k	ptr.kinds	stmt.bindings
 codegen/pointer_to_array_local.k	ptr.kinds	arrays
 codegen/primitive_spaceship_ordering.k	ops.semantics	ops.builtin
 codegen/purity/const_fn_record_param.k	purity	params.passing
+codegen/purity/const_fn_type_pack.k	purity	packs
+codegen/purity/infer_cxx_ref_field.k	purity	cxx.types
 codegen/purity/infer_foreign_callee.k	purity	cxx.calls
 codegen/purity/infer_foreign_const_rejects.k	purity	cxx.calls
 codegen/purity/infer_implicit_conv.k	purity	conv.user
 codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
 codegen/purity/infer_purity.k	purity	-
+codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
+codegen/purity/pure_cxx_ref_field.k	purity	cxx.types
 codegen/purity/speculatable.k	purity	intrinsics
 codegen/purity/termination_import.k	purity	mod.import-forms
 codegen/purity/termination_proof.k	purity	flow.control
@@ -2873,6 +2877,7 @@ sema/check/const_assign_accept.k	sema.const	stmt.bindings
 sema/check/const_container_field_subscript_write.k	sema.const	ops.subscript
 sema/check/const_field_record_assign.k	sema.const	life.init
 sema/check/const_fn_errors.k	purity	sema.const
+sema/check/const_fn_reads_array_static.k	purity	params.passing,arrays
 sema/check/const_fn_reads_ref_param.k	purity	params.passing
 sema/check/const_match_binding.k	sema.const	match.patterns
 sema/check/const_object_field_write.k	sema.const	expr.overloads

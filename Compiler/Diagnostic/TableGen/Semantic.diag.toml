@@ -4370,9 +4370,10 @@ group = "purity"
     - the function returns a value, returns at all (not `-> !`), is not
       `@unwind`, virtual, an interface requirement, a generator or `async`,
       and its result type owns no memory;
-    - a const function reads only its inputs: no global or static, no
-      dereference, no field read through a pointer, no read of a parameter
-      passed by reference (`@inout`, `@move`, `const p: Record`, `self`);
+    - a const function reads only its inputs: no global or static (a
+      record's `static` field included), no dereference, no field read
+      through a pointer, no read of a parameter passed by reference
+      (`@inout`, `@move`, `const p: Record`, a fixed array, `self`);
     - a pure function writes no memory outside its own locals;
     - both call only const fns, @pure fns, eval fns and the side-effect-free
       intrinsics, never a function value or an interface requirement; make
