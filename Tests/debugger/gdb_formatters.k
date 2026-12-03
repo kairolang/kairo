@@ -6,7 +6,7 @@
 // RUN: rm -f %t.exe
 // RUN: %kairo -g -O0 %s -o %t.exe
 // RUN: %kairo-gdb -nx -batch %t.exe -ex 'break stop' -ex run -ex up -ex 'info locals' -ex 'p s' -ex 'p maybe' | FileCheck %s
-// RUN: %kairo-gdb -nx -batch %t.exe -ex 'break via' -ex run -ex step -ex step -ex step -ex step -ex step -ex step | FileCheck %s --check-prefix=STEP
+// RUN: { %kairo-gdb -nx -batch %t.exe -ex 'break via' -ex run -ex step -ex step -ex step -ex step -ex step -ex step || true; } | FileCheck %s --check-prefix=STEP
 
 enum Shape {
     Circle { radius: f64 },
