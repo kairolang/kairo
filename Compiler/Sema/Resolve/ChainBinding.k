@@ -114,7 +114,6 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     ChainType,
-    FixedArrayType,
     FunctionPointerType,
     GenericParamType,
     MapType,
@@ -1261,8 +1260,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // dependent non-record (`T`, `*T`, `[T]`) has no scope of its own:
         // what it has is whatever its DECLARATION promised, which is the
         // dependent path's question. Hand it the PEELED type: `p->draw()` on
-        // a `p: *T` asks about T, not about the pointer.
-        if ty->is_dependent() && !isa<RecordType>(ty) {
+        // a `p: *T` asks about T, not about the pointer. `[T; 4]` is no
+        // such type: its members are its slice view's, bound below as a
+        // concrete array's are.
+        if ty->is_dependent() && !isa<RecordType>(ty) && !self._viewable_array(ty) {
             var dep = Anchor()
             dep.kind = AnchorKind::Dependent
             dep.decl = a.decl
@@ -1453,13 +1454,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return self._commit(st, loc, &hop->members, owner, &null, hop->target)
     }
 
-    /// `ty` is a fixed array whose extent is a number: an array whose
-    /// members are its slice view's (_bind_array_view). Not C's incomplete
-    /// `[T;]` from a header, and not an extent C++ computes, which gives
-    /// the view no length.
+    /// `ty` is a fixed array whose members are its slice view's
+    /// (_bind_array_view, TypeUtil::viewable_array).
     priv fn _viewable_array(self, ty: *Type) -> bool {
-        var *u? = dyn_cast_if_present<FixedArrayType>(canon_unqual(ty))
-        return u != &null && !u->is_incomplete && u->extent_param == &null && !u->is_dependent()
+        return TypeUtil(self.sc).viewable_array(ty) != &null
     }
 
     /// `st` names a member the fixed array `ty` does not declare: it is a

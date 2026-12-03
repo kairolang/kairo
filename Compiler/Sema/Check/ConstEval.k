@@ -89,7 +89,6 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Types::{
-    FixedArrayType,
     TypeExpr,
     ValueOp,
 }
@@ -252,8 +251,8 @@ pub class ConstEval {
             rt = self.tu.pointee(self.tu.as_value(rt))
         }
 
-        var *arr? = dyn_cast_if_present<FixedArrayType>(self.tu.as_value(rt))
-        if arr == &null || arr->is_incomplete || arr->extent_param != &null || arr->is_dependent() {
+        var *arr? = self.tu.viewable_array(self.tu.as_value(rt))
+        if arr == &null {
             return ArrayExtentCall::None
         }
 

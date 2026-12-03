@@ -1477,20 +1477,48 @@ pub class <T: type> CallTyping {
         )
     }
 
+    /// The bounds of the extension declaring `f`, a member found on a
+    /// dependent receiver (`[T;]`'s `op ==` from `extend <T impl Eq>
+    /// Slice<T>`), held to the caller's bounds as a generic callee's are
+    /// (check_forwarded_bounds). `ded` binds the extension's parameters
+    /// from the receiver (Deduction::bind_from_extension). True when `f` is
+    /// no extension's member; false on the first bound not granted,
+    /// reported at `at` and naming `f`.
+    fn check_extension_bounds(self, at: *Expr, f: *FunctionDecl?, ded: *Deduction) -> bool {
+        var *ext? = decl_extension_of(f)
+        if ext == &null {
+            return true
+        }
+
+        var ed:      *Decl  = ext
+        var subject: *Decl? = f
+        return self._forwarded_clause_ok(
+            at,
+            ed,
+            decl_requires_clause(ed),
+            ded,
+            subject,
+        )
+    }
+
     /// The shared rule of check_forwarded_bounds and check_record_bounds:
     /// each `impl` conjunct of `owner`'s clause `req` whose parameter
     /// `ded` binds to a bounds-checked parameter of the caller (keyed by
     /// `owner`), then any other conjunct ConformanceChecking finds no
     /// bound grants (a disjunction of conformances). Reported at `at`
-    /// unless it is null.
+    /// unless it is null, naming `subject` when given (an extension's
+    /// member: the extension itself has no name to show), else `owner`.
     priv fn _forwarded_clause_ok(self,
-                                 at:    *Expr?,
-                                 owner: *Decl,
-                                 req:   *Expr?,
-                                 ded:   *Deduction) -> bool {
+                                 at:      *Expr?,
+                                 owner:   *Decl,
+                                 req:     *Expr?,
+                                 ded:     *Deduction,
+                                 subject: *Decl? = null) -> bool {
         if req == &null {
             return true
         }
+
+        var *named = if (subject != &null) => (unwrap!(subject)) else => owner
 
         var cs: [*ConstraintExpr]
         constraint_conjuncts(req, &cs)
@@ -1553,7 +1581,7 @@ pub class <T: type> CallTyping {
                     var none = llvm::SmallVector<*ConstraintExpr, 8>()
                     self._report_forwarded(
                         unwrap!(at),
-                        owner,
+                        named,
                         k,
                         unwrap!(cgp),
                         unwrap!(x),
@@ -1588,7 +1616,7 @@ pub class <T: type> CallTyping {
         }
 
         if at != &null {
-            self._report_ungranted(unwrap!(at), owner, unwrap!(part), unwrap!(cgp), ot)
+            self._report_ungranted(unwrap!(at), named, unwrap!(part), unwrap!(cgp), ot)
         }
 
         return false

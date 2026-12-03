@@ -1921,6 +1921,22 @@ pub class TypeUtil {
         return self.lang_record(WellKnownType::Slice, &a)
     }
 
+    /// `t` as a fixed array whose extent is a number: one whose members and
+    /// operators are its slice view's (Compiler/Spec/MemberLookup.md#fixed-arrays),
+    /// and whose `size()` is that number. A type-parameter element keeps
+    /// the extent, so `[T; 4]` in a generic body is viewed as `[T;]` too.
+    /// Null for C's incomplete `[T;]` from a header and for an extent C++
+    /// computes (`[T; N]` over a value parameter), which give the view no
+    /// length.
+    fn viewable_array(self, t: *Type?) -> *Types::FixedArrayType? {
+        var *u? = dyn_cast_if_present<Types::FixedArrayType>(canon_unqual(t))
+        if u == &null || u->is_incomplete || u->extent_param != &null {
+            return &null
+        }
+
+        return u
+    }
+
     /// The slice an array is viewed as: `[T; N]` -> `[T;]`, and a const
     /// array -> `[const T;]` so the view keeps the qualifier. Null for
     /// anything that is not an array, or with no Slice lang item.

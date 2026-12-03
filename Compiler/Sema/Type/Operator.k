@@ -1048,6 +1048,17 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
+        // A dependent view's operator comes from a bounded extension
+        // (`extend <T impl Eq> Slice<T>`): the caller's bounds must grant
+        // it, as for a generic callee, or `[T; 4] == [T; 4]` in `fn <T>`
+        // would pass here and fail per instance.
+        if view != &null
+            && unwrap!(view)->is_dependent()
+            && !self.dyn()->check_extension_bounds(n, r.decl, &r.ded) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self.dyn()->finish_call_args(
             unwrap!(r.decl),
             if (r.via_free) => (&fargs) else => &margs,
@@ -1091,9 +1102,8 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        var *rv?  = self._receiver_of(recv)
-        var *arr? = dyn_cast_if_present<FixedArrayType>(canon_unqual(rv))
-        if arr == &null || arr->is_incomplete || arr->extent_param != &null || arr->is_dependent() {
+        var *rv? = self._receiver_of(recv)
+        if self.dyn()->tu.viewable_array(rv) == &null {
             return &null
         }
 
@@ -1648,7 +1658,12 @@ pub class <T: type> OperatorTyping {
             && k != TokenKind::OpEqualEqualEqual
             && k != TokenKind::KwIn
         var bounded = own_op && self._bounded(lt)
-        if (self._is_dependent(lt) || self._is_dependent(rt)) && !bounded {
+        // `[T; 4]` declares no operator: its slice view's apply, found below
+        // as on a concrete array (_operand_array_view). Deferred, the backend
+        // compares two arrays' addresses for `==` and has no `in` at all.
+        var array_recv = (own_op && self.dyn()->tu.viewable_array(lt) != &null)
+            || (k == TokenKind::KwIn && self.dyn()->tu.viewable_array(rt) != &null)
+        if (self._is_dependent(lt) || self._is_dependent(rt)) && !bounded && !array_recv {
             // Two values of one generic ADT instance whose enum declares no
             // `==`: the tag compare below needs nothing from the arguments
             // (EnumLayoutQuery reads a dependent layout's variant through

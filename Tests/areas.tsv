@@ -930,6 +930,7 @@ codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.inst
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
 codegen/arrays/generic_array_extension_unsupported.k	sema.unsupported	arrays,extend
+codegen/arrays/generic_array_members_run.k	arrays	lib.slice,generics.instantiation,ops.overloading
 codegen/arrays/generic_array_receiver_run.k	arrays	iface.witnesses,extend
 codegen/arrays/generic_array_slice_view_run.k	arrays	lib.slice,generics.instantiation
 codegen/arrays/index_check_proven_ir.k	arrays	lib.bounds,cg.core
@@ -2981,6 +2982,7 @@ sema/check/fwd_decl_by_value.k	types.cycles	layout.records,resolve.types
 sema/check/fwd_decl_fixit_per_edge.k	types.cycles	class.virtual,diag.rendering
 sema/check/generator_outlives.k	generators	life.destruction,iter.for-loops
 sema/check/generic_array_copy_body.k	move.copy	generics.instantiation,arrays
+sema/check/generic_array_ops_unbounded.k	iface.conformance	arrays,lib.slice,ops.overloading
 sema/check/generic_body_rejections.k	iface.conformance	generics.instantiation,sema.const,expr.overloads
 sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics.unbounded,resolve.members
 sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.instantiation
@@ -3564,6 +3566,8 @@ sema/ffi/parity/ref_overload_nonconst.k	cxx.calls	expr.overloads
 sema/ffi/parity/ref_overload_prvalue.k	cxx.calls	expr.overloads
 sema/ffi/parity/vector.k	cxx.templates	lib.vector,cxx.calls
 sema/ffi/partial_spec_own_param.k	cxx.templates	cxx.names
+sema/ffi/pattern_alias_cxx_instance_member.k	cxx.templates	resolve.members,generics.instantiation
+sema/ffi/pattern_alias_cxx_instance_member_errors.k	cxx.templates	resolve.members,generics.instantiation
 sema/ffi/plain_arg_other_set/main.k	cxx.templates	cxx.headers
 sema/ffi/pointer_compare_no_operator.k	ptr.kinds	ops.builtin,cxx.calls
 sema/ffi/pointer_compare_no_operator_reject.k	ops.builtin	ptr.kinds,expr.overloads
@@ -3774,6 +3778,7 @@ sema/lookup/finally_names.k	resolve.names	finally
 sema/lookup/fixed_array_members_extension_run.k	arrays	extend,lib.slice
 sema/lookup/fixed_array_members_reject.k	resolve.members	arrays,extend
 sema/lookup/fixed_array_members_run.k	arrays	lib.slice,extend
+sema/lookup/generic_array_members_reject.k	resolve.members	arrays,generics.instantiation
 sema/lookup/lookup_module_reopen.k	resolve.redecl	resolve.names,mod.import-forms
 sema/lookup/lookup_qualified.k	resolve.names	resolve.members,mod.import-forms
 sema/lookup/lookup_redecl_class.k	resolve.redecl	resolve.names

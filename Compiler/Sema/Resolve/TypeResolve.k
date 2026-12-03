@@ -3114,16 +3114,19 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
                 if ac != &null && isa<RecordType>(ac) {
                     var *ad? = cast<RecordType>(ac)->decl
-                    // A Kairo primary only: an imported template's instance
-                    // is filled by clang (_scope_of), never read off a pattern.
                     var *apat? = if (ad != &null) => (decl_instantiated_from(ad)) else => &null
-                    if apat != &null
-                        && decl_is_instance(ad)
-                        && !MemberLookup::primary_is_imported(
+                    if apat != &null && decl_is_instance(ad) {
+                        // An imported template's instance is filled by clang,
+                        // never read off a pattern: only a read one clang
+                        // can fill is stepped into. `S<i64>::V::value_type`
+                        // with `type V = vector<T>` walked unread names
+                        // vector<T>'s table, and value_type stays its `_Tp`.
+                        var imported = MemberLookup::primary_is_imported(
                             NameLookup::representative(apat),
-                        ) {
+                        )
+
                         var abody: *Decl? = null
-                        if MemberLookup::unfilled(ad) {
+                        if !imported && MemberLookup::unfilled(ad) {
                             abody = self.sc->record_body(ac)
                         }
 
@@ -3135,7 +3138,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             through.push(ac)
                             prev->resolved_type = ac
                             cur                 = abody
-                        } else if read {
+                        } else if read && (!imported || MemberLookup::ensure_filled(self.sc, ad)) {
                             // The alias itself would be walked unread.
                             through.clear()
                             prev->resolved_type = ac
