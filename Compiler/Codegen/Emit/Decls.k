@@ -512,9 +512,41 @@ extend EmitIR {
         self._body(n, ext)
         self._push_twin_free(n, ext, at)
         self._close_ns(n->range, wrap)
+        self._deducing_def(
+            n,
+            ext,
+            &null,
+            unsafe (n as *Decl),
+            (if (ext != &null) => (self._spell.ext_scope_name(unwrap!(ext))) else => ""),
+            at,
+        )
+
         if !xname.is_empty() && !x_self {
             self._export_def(n, xname, at)
         }
+    }
+
+    /// The definition of `f`'s deducing overload (Speller::
+    /// deducing_overload), after `f`'s own: every TU that has `f`'s body
+    /// has the overload's. In namespaces of its own (`ns` names them): a
+    /// header layout leaves out a chunk holding one definition whose
+    /// declaration holds its line (TextSink::_mark_drops_), and two
+    /// definitions in one chunk would keep `f`'s body.
+    priv fn _deducing_def(self,
+                          f:          *FunctionDecl,
+                          ext:        *ExtensionDecl?,
+                          owner:      *Decl?,
+                          ns:         *Decl?,
+                          const qual: string,
+                          at:         SourceRange) {
+        var s = self._spell.deducing_overload(f, ext, owner, qual, true)
+        if s.size() == 0 {
+            return
+        }
+
+        var wrap = self._open_ns(ns, at)
+        self._cg->out()->spell(at, s)
+        self._close_ns(f->range, wrap)
     }
 
     /// The C function `@export(xname)` asks for: `extern "C"`, so its
@@ -680,6 +712,14 @@ extend EmitIR {
         self._eval_field_def(m, owner, at)
         self._subscript_forwarder_def(m, owner, at)
         self._close_ns(m->range, wrap)
+        self._deducing_def(
+            m,
+            &null,
+            owner,
+            owner,
+            self._spell.owner_qual(owner),
+            at,
+        )
     }
 
     /// The member specializations of class method `f`

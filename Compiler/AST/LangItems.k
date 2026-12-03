@@ -2579,6 +2579,13 @@ pub class LowerTargets {
         return f"__kairo_a{k}"
     }
 
+    /// The leading empty pack of a generic function's deducing overload
+    /// (InterfaceEmitter::_deducing_overload): a call that names template
+    /// arguments fills it and so never picks the overload.
+    pub static fn deduce_pack() -> string {
+        return "__kairo_dd"
+    }
+
     /// # Witnesses (writer: EmitWitness)
 
     /// The `k-th` parameter of a witness member whose requirement leaves it

@@ -810,15 +810,153 @@ extend Speller {
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            var *p? = f->params[i]
-            if p != &null
-                && Speller::value_param_passed_rref(unwrap!(f), unwrap!(p))
-                && DeclFacts::type_names_param_of(p->type_, f) {
+            if Speller::own_param_not_deduced(unwrap!(f), f->params[i]) {
                 return true
             }
         }
 
         return false
+    }
+
+    /// The overload C++ can deduce of a generic function whose own `T` is
+    /// `::__kairo_param<T>` (call_names_own_args), or "" for any other.
+    /// Kairo names `f`'s arguments at every call it can; C++ code, a call
+    /// clang resolves per instance (a `: type` body) and a pack element's
+    /// call deduce, and land here. Each such parameter is a `const&` here
+    /// (deduced as by value would be) and is passed on as `f`'s parameter
+    /// takes it: one copy into a by-value one, a move into a `T&&` (what a
+    /// deducing call hands over is an rvalue). The leading empty pack takes
+    /// every named argument, so a call that names them never picks it.
+    /// `ext`: an extension member (a static of its scope, receiver first);
+    /// `owner`: a method's record. `body`: the definition, its name
+    /// qualified by `qual` (an out-of-line member), else the declaration.
+    fn deducing_overload(self,
+                         f:          *Declarations::FunctionDecl,
+                         ext:        *Declarations::ExtensionDecl?,
+                         owner:      *Decl?,
+                         const qual: string,
+                         body:       bool) -> string {
+        if !Speller::call_names_own_args(f) || Speller::is_fn_spec(unsafe (f as *Decl)) {
+            return ""
+        }
+
+        // `template <` then the head's own parameters, after the pack.
+        var head = self.template_head(unsafe (f as *Decl))
+        var open = "template <"
+        if head.size() <= open.size() {
+            return ""
+        }
+
+        var dd = LowerTargets::deduce_pack()
+        var s  = open.copy() + "class... " + dd + ", "
+        for var i: usize = 0; i < head.size(); ++i {
+            if i < open.size() {
+                if head.data()[i] != open.data()[i] {
+                    return ""
+                }
+
+                continue
+            }
+
+            s.push(head.data()[i])
+        }
+
+        if !body && f->is_noreturn {
+            s += "[[noreturn]] "
+        }
+
+        if !body && f->panic_result != &null {
+            s += "[[nodiscard]] "
+        }
+
+        var is_method = owner != &null && f->is_method()
+        if !body && (ext != &null || owner != &null && !is_method) {
+            s += "static "
+        }
+
+        s += self.declared_return(f, owner)
+        s += " "
+        if body && qual.size() > 0 {
+            s += qual.copy() + "::"
+        }
+
+        var nm = self.leaf(unsafe (f as *Decl))
+        s += nm.copy() + "("
+        var args       = ""
+        var k:   usize = 0
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if p == &null || p->is_self && ext == &null {
+                continue
+            }
+
+            var an = LowerTargets::forwarder_arg(k)
+            if k > 0 {
+                s += ", "
+                args += ", "
+            }
+
+            if p->is_self {
+                s += self.ext_receiver(f, unwrap!(ext)) + " " + an
+                args += an
+            } else if Speller::own_param_not_deduced(f, p) {
+                var t = "__remove_cvref(decltype(" + an + "))"
+                s += self.decl(unwrap!(p->type_), "const& " + an, &null, owner)
+                args += "static_cast<::" + LowerTargets::value_param() + "<" + t + ">>(const_cast<" + t + "&>(" + an + "))"
+            } else {
+                s += self.param_decl(p, an, &null, owner, f)
+                args += "static_cast<decltype(" + an + ")&&>(" + an + ")"
+            }
+
+            k += 1
+        }
+
+        s += ")"
+        if is_method && f->is_const() {
+            s += " const"
+        }
+
+        if f->no_unwind {
+            s += " noexcept"
+        }
+
+        // No `=` in it: a header layout reads a line holding one as no plain
+        // prototype (TextSink::_chunk_kind_).
+        s += " requires (!sizeof...(" + dd + "))"
+        if !body {
+            return s + ";"
+        }
+
+        // The head's names: the representative's, as template_head spells
+        // them.
+        var *hd? = Speller::rep(unsafe (f as *Decl))
+        if hd == &null
+            || DeclFacts::decl_generic_params(hd).size() != DeclFacts::decl_generic_params(
+                unsafe (f as *Decl),
+            ).size() {
+            hd = unsafe (f as *Decl)
+        }
+
+        s += " { return " + nm + "<"
+        var tps = Speller::template_params(hd)
+        for var i: usize = 0; i < tps.size(); ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            s += self.tparam_name(tps[i], hd)
+        }
+
+        return s + ">(" + args + "); }"
+    }
+
+    /// `p` of `f` is `::__kairo_param<T>` over a type naming a generic
+    /// parameter `f` declares: C++ deduces nothing from it.
+    static fn own_param_not_deduced(f: *Declarations::FunctionDecl,
+                                    p: *Declarations::ParamDecl?) -> bool {
+        return p != &null
+            && Speller::value_param_passed_rref(f, unwrap!(p))
+            && DeclFacts::type_names_param_of(p->type_, f)
     }
 
     /// The parameter is spelled as a `const` one: written `const x: T`, or a

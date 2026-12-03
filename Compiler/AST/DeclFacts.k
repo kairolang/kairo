@@ -2024,9 +2024,12 @@ pub fn fn_keeps_dependent_value_params(f: *Declarations::FunctionDecl?) -> bool 
 
 /// `t` names a generic parameter `f` itself declares (`T` of
 /// `fn <T> f(x: T)`, of `x: Box<T>`), as opposed to one of the record,
-/// extension or interface `f` is a member of. True for a dependent type
-/// this cannot take apart.
-pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
+/// extension or interface `f` is a member of. `unknown` for a dependent
+/// type this cannot take apart (`Self::Node`): true where a wrong yes is
+/// the safe answer (C++ may deduce from it), false where a wrong no is.
+pub fn type_names_param_of(t:       *Type?,
+                           f:       *Declarations::FunctionDecl?,
+                           unknown: bool = true) -> bool {
     if t == &null || f == &null {
         return false
     }
@@ -2040,7 +2043,7 @@ pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
         case TypeKind::GenericParamType {
             var *o? = cast<GenericParamType>(unwrap!(c))->owner
             if o == &null {
-                return true
+                return unknown
             }
 
             var *of? = dyn_cast<Declarations::FunctionDecl>(o)
@@ -2052,21 +2055,21 @@ pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
                 || of->canonical_decl() == f->canonical_decl()
                 || decl_pattern(o) == decl_pattern(unsafe (f as *Decl))
         } case TypeKind::QualifiedType {
-            return type_names_param_of(cast<QualifiedType>(unwrap!(c))->inner, f)
+            return type_names_param_of(cast<QualifiedType>(unwrap!(c))->inner, f, unknown)
         } case TypeKind::PointerType {
-            return type_names_param_of(cast<PointerType>(unwrap!(c))->pointee, f)
+            return type_names_param_of(cast<PointerType>(unwrap!(c))->pointee, f, unknown)
         } case TypeKind::NullableType {
-            return type_names_param_of(cast<NullableType>(unwrap!(c))->inner, f)
+            return type_names_param_of(cast<NullableType>(unwrap!(c))->inner, f, unknown)
         } case TypeKind::FixedArrayType {
-            return type_names_param_of(cast<FixedArrayType>(unwrap!(c))->element, f)
+            return type_names_param_of(cast<FixedArrayType>(unwrap!(c))->element, f, unknown)
         } case TypeKind::CXXLValueRefType {
-            return type_names_param_of(cast<CXXLValueRefType>(unwrap!(c))->referee, f)
+            return type_names_param_of(cast<CXXLValueRefType>(unwrap!(c))->referee, f, unknown)
         } case TypeKind::CXXRValueRefType {
-            return type_names_param_of(cast<CXXRValueRefType>(unwrap!(c))->referee, f)
+            return type_names_param_of(cast<CXXRValueRefType>(unwrap!(c))->referee, f, unknown)
         } case TypeKind::TupleType {
             var *tt = cast<TupleType>(unwrap!(c))
             for var i: usize = 0; i < tt->elements.size(); ++i {
-                if type_names_param_of(*tt->elements.get(i), f) {
+                if type_names_param_of(*tt->elements.get(i), f, unknown) {
                     return true
                 }
             }
@@ -2075,23 +2078,23 @@ pub fn type_names_param_of(t: *Type?, f: *Declarations::FunctionDecl?) -> bool {
         } case TypeKind::RecordType {
             var *r = cast<RecordType>(unwrap!(c))
             for var i: usize = 0; i < r->args.size(); ++i {
-                if type_names_param_of(*r->args.get(i), f) {
+                if type_names_param_of(*r->args.get(i), f, unknown) {
                     return true
                 }
             }
 
-            return r->outer != &null && type_names_param_of(r->outer, f)
+            return r->outer != &null && type_names_param_of(r->outer, f, unknown)
         } case TypeKind::FunctionPointerType {
             var *fp = cast<FunctionPointerType>(unwrap!(c))
             for var i: usize = 0; i < fp->params.size(); ++i {
-                if type_names_param_of(*fp->params.get(i), f) {
+                if type_names_param_of(*fp->params.get(i), f, unknown) {
                     return true
                 }
             }
 
-            return type_names_param_of(fp->return_type, f)
+            return type_names_param_of(fp->return_type, f, unknown)
         } default {
-            return true
+            return unknown
         }
     }
 }
@@ -2173,7 +2176,8 @@ pub fn value_param_rule(f: *Declarations::FunctionDecl?, p: *Declarations::Param
     }
 
     if fn_keeps_dependent_value_params(f)
-        || type_names_param_of(p->type_, f) && fn_deduces_own_params(f) {
+        || type_names_param_of(p->type_, f)
+            && (fn_deduces_own_params(f) || !type_names_param_of(p->type_, f, false)) {
         return 2
     }
 

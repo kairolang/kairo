@@ -298,6 +298,11 @@ pub class EmitIR {
     /// That call, for _agree: clang resolves it to the push form, which is
     /// not the function Sema bound.
     prot var _push_site: *CallExpr? = null
+    /// The arguments being written belong to a call that leaves C++ to
+    /// deduce its callee's arguments (_call_deduces): it reaches the
+    /// callee's deducing overload, whose by-value parameters take an
+    /// ordinary argument and hand nothing over.
+    prot var _deduced_args: bool = false
     /// The type packs whose `for x in xs` bodies are open, innermost last,
     /// with each one's binding name: a pack element's witness Self
     /// (_witness_member).

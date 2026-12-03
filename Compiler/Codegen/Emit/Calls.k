@@ -645,7 +645,7 @@ extend EmitIR {
             && n->dep_args.size() > 0
             && (self._is_extension_member(callee)
                 || self._deduces_nothing(n, f)
-                || Speller::call_names_own_args(f))
+                || self._spells_dep_args(n, f, callee))
             && Speller::template_params(callee).size() == n->dep_args.size()
             && self._plain_callee(n->callee) {
             // The same member called in a generic body, its arguments still
@@ -703,9 +703,26 @@ extend EmitIR {
         }
 
         self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
+        var outer_deduced = self._deduced_args
+        self._deduced_args = self._call_deduces(n, f, callee)
         self._args(n, f, bound, inst)
+        self._deduced_args = outer_deduced
         self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
         self._agree(n, f)
+    }
+
+    /// A call of `f` whose own `T` is `::__kairo_param<T>`
+    /// (Speller::call_names_own_args) that names none of its arguments: no
+    /// instance, nothing Sema deduced to spell (_spells_dep_args), fewer
+    /// written than `callee` has. C++ deduces it, so it reaches `f`'s
+    /// deducing overload (InterfaceEmitter::_deducing_overload).
+    priv fn _call_deduces(self, n: *CallExpr, f: *FunctionDecl?, callee: *Decl?) -> bool {
+        return n->instance == &null
+            && Speller::call_names_own_args(f)
+            && !self._spells_dep_args(n, f, callee)
+            && self._written_targs(n->callee).size() < Speller::template_params(
+                callee,
+            ).size()
     }
 
     /// Tells the sink that the token just written closes `n`, which Sema
@@ -1208,10 +1225,26 @@ extend EmitIR {
     /// deduce (Speller::call_names_own_args), with every argument of
     /// `callee` deduced by Sema (CallExpr::dep_args): spelled from those.
     priv fn _spells_dep_args(self, n: *CallExpr, f: *FunctionDecl?, callee: *Decl?) -> bool {
-        return n->instance == &null
-            && n->dep_args.size() > 0
-            && Speller::call_names_own_args(f)
-            && Speller::template_params(callee).size() == n->dep_args.size()
+        if n->instance != &null
+            || n->dep_args.size() == 0
+            || !Speller::call_names_own_args(f)
+            || Speller::template_params(callee).size() != n->dep_args.size() {
+            return false
+        }
+
+        // A pack element's type (`one(arg)` in `for arg in args`) names
+        // the whole pack: no one argument to spell, so the call deduces.
+        for var i: usize = 0; i < n->dep_args.size(); ++i {
+            var *c? = canon_unqual(n->dep_args[i]->canonical)
+            if c == &null
+                || c->kind == TypeKind::VariadicPackType
+                || c->kind == TypeKind::PackExpansionType
+                || isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// CallExpr::dep_args as a list for Speller::args_str.
@@ -1729,7 +1762,9 @@ extend EmitIR {
     /// is built from the argument as it stands, so the argument needs no
     /// object of its own. False for a callee or a parameter not known.
     priv fn _param_by_value(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
-        return f != &null && p != &null && !Speller::value_param_passed_rref(f, p)
+        return f != &null
+            && p != &null
+            && (self._deduced_args || !Speller::value_param_passed_rref(f, p))
     }
 
     /// `e` as an argument of type `pt` with nothing added (`pt` null: as
@@ -1751,7 +1786,10 @@ extend EmitIR {
     /// False for every other callee, which leaves the object to the
     /// caller.
     priv fn _param_ends(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
-        if f == &null || p == &null || !Speller::value_param_passed_rref(f, p) {
+        if f == &null
+            || p == &null
+            || self._deduced_args
+            || !Speller::value_param_passed_rref(f, p) {
             return false
         }
 

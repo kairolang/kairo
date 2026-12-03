@@ -161,6 +161,8 @@ extend InterfaceEmitter {
             s = self._transfer_forwarder(m, owner, params) + " " + s
         }
 
+        s += self._deducing_overload(m, &null, owner)
+
         s += self._push_method_decl(m, owner)
         return s
     }
@@ -412,8 +414,23 @@ extend InterfaceEmitter {
         }
 
         s += ";"
+        s += self._deducing_overload(f, ext, &null)
         s += self._push_free_decl(f, ext)
         return s
+    }
+
+    /// `f`'s deducing overload, declared (Speller::deducing_overload);
+    /// EmitIR defines it after `f`'s body.
+    priv fn _deducing_overload(self,
+                               f:     *Declarations::FunctionDecl,
+                               ext:   *Declarations::ExtensionDecl?,
+                               owner: *Decl?) -> string {
+        var s = self._spell->deducing_overload(f, ext, owner, "", false)
+        if s.size() == 0 {
+            return s
+        }
+
+        return " " + s
     }
 
     /// # Extension scopes
