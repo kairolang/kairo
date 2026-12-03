@@ -159,7 +159,10 @@ import AST::Node::Types::{
     TypeExpr,
 }
 import Codegen::CodegenContext::CodegenContext
-import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Spell::{
+    Speller,
+    VIS_PUB,
+}
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::TypeImport::TypeImport
@@ -856,7 +859,7 @@ pub class TypeExport {
             0,
         )
 
-        self._add_field(rd, arr, 0)
+        self._add_field(rd, arr, 0, "")
         rd->completeDefinition()
         return clang::QualType::getFromOpaquePtr(
             (self.cctx->getCanonicalTagType(rd)).getAsOpaquePtr(),
@@ -942,7 +945,7 @@ pub class TypeExport {
                 0,
             )
 
-            self._add_field(rd, arr, 0)
+            self._add_field(rd, arr, 0, "")
         }
 
         rd->completeDefinition()
@@ -1207,6 +1210,8 @@ pub class TypeExport {
     /// _standin_enum), or an ADT with a pack-expanded variant, which has
     /// no fixed field list). `out` gets the field types in order (a null
     /// entry fails _define), `tag` a leading tag field's type or stays null.
+    /// `decls`, when given, gets each entry's FieldDecl beside it (null for
+    /// an ADT payload, which has none), for _define's field names.
     ///
     /// An ADT mirrors its declaration, not EnumLayoutLowering's record: a
     /// fill runs during typing and that pass has not built the record yet
@@ -1222,7 +1227,8 @@ pub class TypeExport {
                    tk:         *clang::TagTypeKind,
                    tag:        *clang::QualType,
                    @inout out: [*Type?],
-                   bases:      *[*Type]? = &null) -> bool {
+                   bases:      *[*Type]? = &null,
+                   decls:      *[*FieldDecl?]? = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
         var fields: unsafe *FrozenList<*FieldDecl> = &null
         if isa_and_present<StructDecl>(d) {
@@ -1275,6 +1281,9 @@ pub class TypeExport {
 
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     out.push(TypeExport::_canon_of(v->payload[j]))
+                    if decls != &null {
+                        decls->push(null)
+                    }
                 }
             }
 
@@ -1292,6 +1301,9 @@ pub class TypeExport {
             }
 
             out.push(TypeExport::_canon_of(fd))
+            if decls != &null {
+                decls->push(fd)
+            }
         }
 
         return true
@@ -1392,6 +1404,38 @@ pub class TypeExport {
         return true
     }
 
+    /// The names _define gives the fields `decls` declare: a field's own
+    /// where the emitted record has it public (Speller::written_vis), "" (its
+    /// position) elsewhere and for a null entry. A probe of a member in a
+    /// SFINAE test (`decltype(declval<T>().a)`) then reads the stand-in as
+    /// it reads the real record: the public field found, a private one
+    /// not, as access hides it there. A positional name for a public `a`
+    /// makes `has_a<T>` false on the stand-in only, and Sema keeps the
+    /// `!has_a` overload of a pair clang splits the other way. All "" when
+    /// `owner` has no TU to spell from.
+    priv fn _field_names(self, owner: *Decl?, decls: *[*FieldDecl?]) -> [string] {
+        var names: [string]
+        for var i: usize = 0; i < decls->size(); ++i {
+            names.push("")
+        }
+
+        var *tu? = Speller::tu_of(owner)
+        if tu == &null || tu->ctx == &null {
+            return names
+        }
+
+        var cg = CodegenContext(tu->ctx, &null, self.psym, self.instances)
+        var sp = Speller(&cg)
+        for var i: usize = 0; i < decls->size(); ++i {
+            var *fd? = (*decls)[i]
+            if fd != &null && sp.written_vis(fd) == VIS_PUB() {
+                names[i] = sp.leaf(fd)
+            }
+        }
+
+        return names
+    }
+
     /// The namespace `segs` names in this AST, declared as needed; null
     /// when a header's non-namespace already owns a segment's name.
     priv fn _namespace_for(self, segs: [const string;]) -> unsafe *clang::DeclContext {
@@ -1431,16 +1475,23 @@ pub class TypeExport {
     /// type through to_clang (and so through the substitution in force).
     /// False, with `rd` marked invalid, when a field has no clang type:
     /// all or nothing, or a stand-in found by name later would have the
-    /// wrong shape.
+    /// wrong shape. `decls` are the fields' declarations (_shape), which
+    /// name them (_field_names); without them every field is positional.
     priv fn _define(self,
                     rd:           unsafe *clang::CXXRecordDecl,
                     tag:          clang::QualType,
                     const fields: [*Type?],
                     bases:        *[clang::QualType]? = &null,
                     vptr:         bool = false,
-                    owner:        *Decl? = null) -> bool {
+                    owner:        *Decl? = null,
+                    decls:        *[*FieldDecl?]? = &null) -> bool {
         if !rd->isBeingDefined() {
             rd->startDefinition()
+        }
+
+        var names: [string]
+        if decls != &null && decls->size() == fields.size() {
+            names = self._field_names(owner, decls)
         }
 
         if bases != &null && bases->size() > 0 {
@@ -1484,13 +1535,14 @@ pub class TypeExport {
                     (self.cctx->VoidPtrTy).getAsOpaquePtr(),
                 ),
                 n,
+                "",
             )
 
             n += 1
         }
 
         if !tag.isNull() {
-            self._add_field(rd, tag, n)
+            self._add_field(rd, tag, n, "")
             n += 1
         }
 
@@ -1501,7 +1553,8 @@ pub class TypeExport {
             }
 
             // A pointer field only needs a pointer's layout, and a stand-in
-            // carries layout, nothing more: nothing names its fields. So a
+            // carries layout, nothing more: a probe that names a field asks
+            // whether it is there, not what it points to. So a
             // pointee this set cannot spell (a Kairo record holding an
             // imported instance from ANOTHER set, which is refused above)
             // is `void *` here rather than the end of the stand-in. Without
@@ -1556,7 +1609,12 @@ pub class TypeExport {
                 }
             }
 
-            self._add_field(rd, ft, n)
+            var name = ""
+            if i < names.size() {
+                name = names[i].copy()
+            }
+
+            self._add_field(rd, ft, n, name)
             n += 1
         }
 
@@ -1823,9 +1881,18 @@ pub class TypeExport {
         rd->setInvalidDecl()
     }
 
-    priv fn _add_field(self, rd: unsafe *clang::CXXRecordDecl, ft: clang::QualType, i: usize) {
-        var        loc  = clang::SourceLocation()
-        var unsafe *fii = self._ident(LowerTargets::export_field(i))
+    /// Field `i` of stand-in `rd`, of type `ft`, called `name`, or by its
+    /// position when `name` is empty.
+    priv fn _add_field(self,
+                       rd:         unsafe *clang::CXXRecordDecl,
+                       ft:         clang::QualType,
+                       i:          usize,
+                       const name: string) {
+        var loc = clang::SourceLocation()
+        var unsafe *fii = self._ident(
+            if (name.is_empty()) => (LowerTargets::export_field(i)) else => name.copy(),
+        )
+
         var unsafe *cf = clang::FieldDecl::Create(
             *self.cctx,
             rd,
@@ -2001,11 +2068,12 @@ pub class TypeExport {
             return self._standin_enum(en)
         }
 
-        var tk               = clang::TagTypeKind::Struct
-        var tag              = clang::QualType()
+        var tk                    = clang::TagTypeKind::Struct
+        var tag                   = clang::QualType()
         var fields: [*Type?]
         var kbases: [*Type]
-        if !self._shape(d, &tk, &tag, &fields, &kbases) {
+        var fdecls: [*FieldDecl?]
+        if !self._shape(d, &tk, &tag, &fields, &kbases, &fdecls) {
             return clang::QualType()
         }
 
@@ -2054,7 +2122,7 @@ pub class TypeExport {
         }
 
         dc->addDecl(rd)
-        return self._standin_body(d, rd, dc, tag, fields, kbases)
+        return self._standin_body(d, rd, dc, tag, fields, kbases, &fdecls)
     }
 
     /// Define stand-in `rd` of `d` (declared in `dc`, empty so far):
@@ -2066,7 +2134,8 @@ pub class TypeExport {
                           dc:              unsafe *clang::DeclContext,
                           tag:             clang::QualType,
                           const fields_in: [*Type?],
-                          const kbases_in: [*Type]) -> clang::QualType {
+                          const kbases_in: [*Type],
+                          fdecls:          *[*FieldDecl?]) -> clang::QualType {
         var fields = fields_in.copy()
         var kbases = kbases_in.copy()
         // Bases: `class DiagEngine derives DiagEngineVBase`, `Decl
@@ -2133,7 +2202,7 @@ pub class TypeExport {
             return clang::QualType()
         }
 
-        if !self._define(rd, tag, fields, &bq, vptr, d) {
+        if !self._define(rd, tag, fields, &bq, vptr, d, fdecls) {
             dc->removeDecl(rd)
             return clang::QualType()
         }
@@ -2503,10 +2572,11 @@ pub class TypeExport {
             )
         }
 
-        var tk               = clang::TagTypeKind::Struct
-        var tag              = clang::QualType()
+        var tk                    = clang::TagTypeKind::Struct
+        var tag                   = clang::QualType()
         var fields: [*Type?]
-        if !self._shape(prim, &tk, &tag, &fields) {
+        var fdecls: [*FieldDecl?]
+        if !self._shape(prim, &tk, &tag, &fields, &null, &fdecls) {
             return clang::QualType()
         }
 
@@ -2540,7 +2610,7 @@ pub class TypeExport {
         self._sub_args  = unsafe &qs
         var unsafe *saved_vals = self._sub_vals
         self._sub_vals = unsafe &vals
-        var ok = self._define(spec, tag, fields, &null, false, prim)
+        var ok = self._define(spec, tag, fields, &null, false, prim, &fdecls)
         self._sub_owner = saved_owner
         self._sub_args  = saved_args
         self._sub_vals  = saved_vals

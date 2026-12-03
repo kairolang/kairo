@@ -125,7 +125,6 @@ import AST::Node::Declarations
 import AST::VisibilityFacts::{
     default_visibility_of,
     is_operator_fn,
-    tu_module_dir,
 }
 import Codegen::CodegenContext::{
     CodegenContext,
@@ -151,7 +150,6 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_INTERNAL,
     VIS_NONE,
     VIS_PRIV,
     VIS_PROT,
@@ -1670,15 +1668,10 @@ pub class InterfaceEmitter {
 
     /// The access a member is written at: Kairo's own, with the record
     /// befriending its file (_friends). Speller::cxx_vis has the rule and
-    /// the members that stay public whatever they say; this adds the module
-    /// (AST/VisibilityFacts.k), which C++ has no access level for:
+    /// the members that stay public whatever they say, Speller::written_vis
+    /// the module layer (a `prot` member in a module is `public:`); this
+    /// adds what depends on the plan mode:
     ///
-    ///   - `prot` in a module, written or by default, is `public:`: the
-    ///     module's other files are no friends, and neither is a C++ TU
-    ///     instantiating a template body of the module that reaches it.
-    ///     Kairo's AccessCheck keeps it to the module; C++ outside the
-    ///     module is kept from the module's `prot` top-level declarations
-    ///     only (EmitPlan::_hidden), not from such a member.
     ///   - an unmarked member that is `priv` by default is `private:` in
     ///     what C++ includes (a header, `#include "x.k"`), which may not see
     ///     it; the module's own object keeps the old spelling, a class's
@@ -1686,33 +1679,16 @@ pub class InterfaceEmitter {
     ///     outside the record's friends loses access to it.
     ///     Not an operator: C++ probes those (VisibilityFacts::is_operator_fn).
     prot fn _cxx_vis(self, d: *Decl?) -> u8 {
-        var v = self._spell->cxx_vis(d)
-        if d == &null || d->is_implicit || v == VIS_PUB() || v == VIS_INTERNAL() {
+        var v = self._spell->written_vis(d)
+        if d == &null || d->is_implicit || v != VIS_NONE() {
             return v
         }
 
-        if v == VIS_NONE() {
-            var dv = default_visibility_of(d)
-            if dv == VisibilityKind::Public {
-                return v
-            }
-
-            if dv == VisibilityKind::Protected {
-                return VIS_PUB()
-            }
-
-            if is_operator_fn(d) {
-                return v
-            }
-
-            return if (self._plan->mode() != PlanMode::Preamble) => (VIS_PRIV()) else => v
+        if default_visibility_of(d) == VisibilityKind::Public || is_operator_fn(d) {
+            return v
         }
 
-        if v == VIS_PROT() && !tu_module_dir(Speller::tu_of(d)).is_empty() {
-            return VIS_PUB()
-        }
-
-        return v
+        return if (self._plan->mode() != PlanMode::Preamble) => (VIS_PRIV()) else => v
     }
 
     prot fn _is_ctor(self, m: *Declarations::FunctionDecl, owner: *Decl) -> bool {

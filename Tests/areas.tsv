@@ -2007,6 +2007,8 @@ codegen/sema_agreement/cache_replay.k	cxx.sema-agreement	drv.caches
 codegen/sema_agreement/callee_free_repair.k	cxx.sema-agreement	expr.overloads,generics.instantiation
 codegen/sema_agreement/callee_method_repair.k	cxx.sema-agreement	resolve.members
 codegen/sema_agreement/callee_report_only.k	cxx.sema-agreement	expr.overloads,life.special-members
+codegen/sema_agreement/enable_if_record_fields.k	cxx.sema-agreement	cxx.args,cxx.templates
+codegen/sema_agreement/module_fields/fields.k	cxx.sema-agreement	cxx.args,cxx.templates,resolve.visibility
 codegen/sema_agreement/forwarding_reference.k	cxx.calls	cxx.sema-agreement,expr.overloads
 codegen/sema_agreement/host_include.k	cxx.sema-agreement	interop.include-k,tools.kcc
 codegen/sema_agreement/if_lvalue_arms.k	cxx.calls	cxx.sema-agreement,expr.control

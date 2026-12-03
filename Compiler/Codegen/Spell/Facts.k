@@ -39,6 +39,7 @@ import AST::LangItems::{
     std_root_name,
     std_root_spelling,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Type,
@@ -75,6 +76,10 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     PointerType,
+}
+import AST::VisibilityFacts::{
+    default_visibility_of,
+    tu_module_dir,
 }
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
@@ -336,6 +341,32 @@ extend Speller {
         }
 
         return builtin_info(BuiltinKind::I512)->cxx.copy()
+    }
+
+    /// cxx_vis plus the module layer every plan mode writes, which C++ has
+    /// no access level for (AST/VisibilityFacts.k): a member that is `prot`
+    /// in a module, written or by default (an unmarked member of a file
+    /// under a module.k), is public. The module's other files are no
+    /// friends, and neither is a C++ TU instantiating a template body of
+    /// the module that reaches it. VIS_NONE left here takes a mode's
+    /// default (InterfaceEmitter::_cxx_vis). The one answer to "is this
+    /// member written public" for the emitter and for a Sema stand-in
+    /// (TypeExport), which must agree or a SFINAE probe splits them.
+    pub fn written_vis(self, d: *Decl?) -> u8 {
+        var v = self.cxx_vis(d)
+        if d == &null || d->is_implicit {
+            return v
+        }
+
+        if v == VIS_NONE() && default_visibility_of(d) == VisibilityKind::Protected {
+            return VIS_PUB()
+        }
+
+        if v == VIS_PROT() && !tu_module_dir(Speller::tu_of(d)).is_empty() {
+            return VIS_PUB()
+        }
+
+        return v
     }
 
     /// cxx_vis with the default applied: what C++ will see.

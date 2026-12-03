@@ -4357,8 +4357,10 @@ pub class LowerTargets {
     /// # Exported records (writer: TypeExport)
 
     /// The `i-th` field of the clang stand-in TypeExport builds for a Kairo
-    /// record in phase A's AST. The stand-in carries layout only, and phase B
-    /// compiles against the real record, so the fields need no real names.
+    /// record in phase A's AST, where the real record's field is not public
+    /// (a public one keeps its own name: TypeExport::_field_names). No
+    /// header can spell it, so a probe of a private field fails as it does
+    /// on the real record.
     pub static fn export_field(i: usize) -> string {
         return f"__kairo_f{i}"
     }
