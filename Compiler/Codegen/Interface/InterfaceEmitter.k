@@ -1564,7 +1564,8 @@ pub class InterfaceEmitter {
     }
 
     /// Byte 0 of the TU: the anchor for tokens that have no bytes of their
-    /// own (a directive, a namespace's closing brace).
+    /// own (a directive, a namespace's closing brace), as the sink places
+    /// them (EmitSink::tu_anchor).
     prot fn _tu_at(self) -> SourceRange {
         // Unreachable for an empty TU (the driver skips it on EmitPlan::
         // is_empty), but a zero-byte file has no byte 0: anchor at the end
@@ -1574,7 +1575,12 @@ pub class InterfaceEmitter {
             return self._cg->ctx->sm->get_range(fid, 0, 0)
         }
 
-        return self._cg->ctx->sm->get_range(fid, 0, 1)
+        var byte0 = self._cg->ctx->sm->get_range(fid, 0, 1)
+        if self._cg->sink == &null {
+            return byte0
+        }
+
+        return self._cg->out()->tu_anchor(byte0)
     }
 
     prot fn _is_type(self, d: *Decl?) -> bool {

@@ -312,6 +312,7 @@ pub class KairoInject {
         )
 
         self.sink->agree_on = self.agree != &null
+        self.sink->keep_lines(unsafe &ci)
         // fill() runs on whichever worker runs this TU, beside other TUs'
         // fills: it reads the shared AST and writes only this TU's own
         // state (Compiler/Spec/Codegen.md, "Parallel codegen").

@@ -4,8 +4,8 @@
 // the `__kairo_*` static flag members of a type; helpers the compiler wrote
 // are artificial (an ADT's `__kairo_niche_test`), the user's own operators are
 // not (`op +`, emitted as `__kairo_op_plus`); a method's receiver is `self`,
-// not an artificial `this`. At -O0 and -O2. With the pass off, today's C++
-// shape: `this`, `__ka`, the flag members.
+// not an artificial `this`. At -O0 and -O2. With the pass off the backend
+// form shows: `this`, `__ka`, the flag members.
 
 enum Shape {
     Circle { radius: f64 },

@@ -30,13 +30,15 @@ import Optimize::DebugInfo::DebugRemap
 ///      seeded in `remap`, in one DebugRemap::run.
 ///
 /// `ctx->foreign` is a kcc host compile: the unit is C++, and only nodes
-/// whose file is a .k file (DebugInfo::is_kairo_file) are renamed.
+/// whose file is a .k file are renamed (DebugInfo::is_kairo_file; for a
+/// variable or label, which may name no file, DebugInfo::is_kairo_local).
 ///
 /// An operand (a name, a linkage name, a scope, an element list, template
 /// parameters) is edited on the node itself. A field (flags, a tag) cannot
 /// be: the new node is seeded in `remap` and replaces the old everywhere at
-/// step 3. A pointer to a uniqued node that referenced a replaced one is
-/// stale after step 3.
+/// step 3. The hiding step seeds after this one, from DebugRemap::current,
+/// so a node seeded here keeps this function's change. A pointer to a
+/// uniqued node that referenced a replaced one is stale after step 3.
 ///
 /// Names do not depend on the TU: one rule over the type, so a type has the
 /// same name in every unit (a debugger completes a declaration in one unit

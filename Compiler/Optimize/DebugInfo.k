@@ -46,6 +46,17 @@ pub fn is_kairo_file(f: unsafe *llvm::DIFile) -> bool {
     return f->getFilename().ends_with(kairo::sref(r".k"))
 }
 
+/// Whether a local (a variable or a label) of `scope` is declared in a .k
+/// file: `file` when it has one, else `scope`'s. A local clang adds itself
+/// (a method's `this`, a coroutine's promise) names no file.
+pub fn is_kairo_local(file: unsafe *llvm::DIFile, scope: unsafe *llvm::DIScope) -> bool {
+    if file == &null && scope != &null {
+        return is_kairo_file(scope->getFile())
+    }
+
+    return is_kairo_file(file)
+}
+
 /// The module's compile units with debug info to rewrite: the operands of
 /// `llvm.dbg.cu` whose emission kind is not NoDebug. A Kairo TU and a kcc
 /// host compile each have one.
@@ -78,12 +89,36 @@ pub class DebugRemap {
     pub fn DebugRemap(self) { }
 
     /// Every reference to `old` becomes a reference to `replacement`: a
-    /// node made for this, a copy of `old` with a field changed. Its own
-    /// operands may still name `old` or other seeded nodes; run() maps
-    /// them before anything else.
+    /// node made for this, a copy of current(old) with a field changed, so
+    /// a node seeded twice keeps both changes (the later seed replaces the
+    /// earlier). Its own operands may still name `old` or other seeded
+    /// nodes; run() maps them before anything else.
+    ///
+    /// Make a replacement distinct when `old` is a member declaration of a
+    /// type with an ODR identifier: such a declaration is uniqued by its
+    /// scope and linkage name alone, so a uniqued copy with other fields is
+    /// `old` again.
     pub fn seed(self, old: unsafe *llvm::MDNode, replacement: unsafe *llvm::MDNode) {
+        for var i: usize = 0; i < self._old.size(); ++i {
+            if self._old[i] == old {
+                self._new[i] = replacement
+                return
+            }
+        }
+
         self._old.push(old)
         self._new.push(replacement)
+    }
+
+    /// What `old` is replaced with so far: its seeded replacement, or `old`.
+    pub fn current(self, old: unsafe *llvm::MDNode) -> unsafe *llvm::MDNode {
+        for var i: usize = 0; i < self._old.size(); ++i {
+            if self._old[i] == old {
+                return self._new[i]
+            }
+        }
+
+        return old
     }
 
     /// Whether anything was seeded.

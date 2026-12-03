@@ -44,6 +44,7 @@ ffi "c++" import "clang/Lex/Token.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/TokenArray.hh"
+ffi "c++" import "Native/DebugLines.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 
@@ -154,6 +155,14 @@ pub class TokenSink derives EmitSink {
     /// spelling. Only a printer reads them (the parser takes a punctuator
     /// from its kind), so this is for `-E` (Backend/IncludeEmitter.k).
     pub var arena_puncts: bool = false
+    /// Debug info is on (keep_lines): a token's line is the line of the
+    /// construct it implements, since clang's line tables read it off the
+    /// token. A token walks only its anchor's first line (_claim), and a
+    /// TU's helpers (tu_anchor) get line 0 (finish).
+    priv var _lines: bool = false
+    /// A token went to the TU's helper anchor, so finish() notes byte 0 as
+    /// line 0.
+    priv var _helpers: bool = false
     /// Kairo raw locations already given to a borrowed token. A second token
     /// at one of them moves within its anchor, or to the arena: see _claim.
     /// Raw locations, WIDENED to u64: the claim walk runs across the raw
@@ -241,6 +250,25 @@ pub class TokenSink derives EmitSink {
         self._tokens.set_allocator(arena, 512)
         self._pending.set_allocator(arena, 64)
         self._arena_text.reserve(4096)
+    }
+
+    /// Debug info on for the stream `ci` compiles: place every token on its
+    /// anchor's line (see _lines). Before the fill.
+    ///
+    /// Without debug info a walk crosses lines as it always has, so the
+    /// carets of clang's diagnostics stay where they were; only line tables
+    /// need the line.
+    fn keep_lines(self, ci: unsafe *clang::CompilerInstance) {
+        if !kairo::debug_lines::wanted(ci) {
+            return
+        }
+
+        self._lines = true
+        // Byte 0 is line 0 once a helper takes it (finish): no token of the
+        // file's own may sit there.
+        if self._ksize > 0 {
+            self._used.insert(self._kbase as u64)
+        }
     }
 
     override fn agree_call(self, at: SourceRange, decl: SourceRange, name: SourceRange) {
@@ -531,6 +559,15 @@ pub class TokenSink derives EmitSink {
         return self._unanchored
     }
 
+    /// Zero-length under debug info: _claim tells a helper's token by it.
+    override fn tu_anchor(self, byte0: SourceRange) -> SourceRange {
+        if !self._lines {
+            return byte0
+        }
+
+        return SourceRange::from_bounds(byte0.start, 0 as u32)
+    }
+
     override fn system_header(self, at: SourceRange, const name: string) -> bool {
         for var i: usize = 0; i < self.system_headers.size(); ++i {
             if self.system_headers[i] == name {
@@ -604,7 +641,11 @@ pub class TokenSink derives EmitSink {
     ///          anchor is routinely taken, and landing a few bytes late keeps
     ///          the token a file location, and then backward from the anchor.
     ///          The file's own buffer bounds both, since the raw space runs on
-    ///          into the neighbouring fids.
+    ///          into the neighbouring fids. Under debug info (_lines) the
+    ///          anchor's first line bounds both: clang's line tables read a
+    ///          token's line off its byte, and an unbounded walk put a
+    ///          definition's name inside main and an ADT's constructor on a
+    ///          later function's line.
     ///
     ///          A NAME anchor (the whole span one identifier: a declaration's
     ///          name, Speller::at) keeps its first byte for the token that
@@ -778,8 +819,39 @@ pub class TokenSink derives EmitSink {
             return SourceLocation::invalid()
         }
 
+        // A helper's token (tu_anchor): to the arena, expanded at byte 0,
+        // which finish() makes line 0.
+        if self._lines && len == 0 && loc.raw() == self._kbase {
+            self._helpers = true
+            return SourceLocation::invalid()
+        }
+
         var dec = self._csm->getDecomposedLoc(self._loc(loc))
         var avail = self._csm->getBufferData(dec.first).size() - (dec.second as usize)
+        // How far back from the anchor the walk may go.
+        var back = (dec.second as usize)
+        if self._lines {
+            // The anchor's first line only: past it the token would read as
+            // another line's (an ADT's members on a later function's line, a
+            // definition's name inside main). The arena expands at the
+            // anchor, which is on it.
+            var span = kairo::debug_lines::line_span(
+                self._csm,
+                dec.first,
+                dec.second,
+            )
+
+            var lo = ((span >> (32 as u64)) as usize)
+            var hi = ((span & (u32::MAX as u64)) as usize)
+            if hi > (dec.second as usize) && hi - (dec.second as usize) < avail {
+                avail = hi - (dec.second as usize)
+            }
+
+            if lo <= (dec.second as usize) {
+                back = (dec.second as usize) - lo
+            }
+        }
+
         var from: usize = 0
         if !exact && self._is_name_span(loc, len) {
             from = 1
@@ -877,7 +949,7 @@ pub class TokenSink derives EmitSink {
         // passes taken bytes only, so _skip_used_back lands where a byte-by-
         // byte walk would stop.
         var top = (loc.raw() as u64)
-        var lo  = top - (dec.second as u64)
+        var lo  = top - (back as u64)
         var b   = self._skip_used_back(top, lo)
         if b > lo {
             var at = loc.with_offset((b - 1) as i64 - (top as i64))
@@ -1331,6 +1403,12 @@ pub class TokenSink derives EmitSink {
     /// what a stream needs before clang reads it, for each of its drivers
     /// (KairoInject, IncludeEmitter). A stream with no literals needs none.
     fn finish(self) {
+        // The helpers implement no line of the file; at line 0 a debugger
+        // steps through them instead of stopping on byte 0's line.
+        if self._helpers {
+            kairo::debug_lines::line_zero_at_start(self._csm, self._cfid)
+        }
+
         if !self.has_arena() {
             return
         }

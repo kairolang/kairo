@@ -33,7 +33,7 @@ fn main() -> i32 {
 // CHECK:      stop reason = breakpoint 1.1
 // CHECK:      (lldb) frame variable
 // CHECK-NEXT: {{.*}}) self = 0x
-// CHECK-NEXT: (int) by = 1
+// CHECK-NEXT: {{.*}}) by = 1
 // CHECK-NOT:  {{\) (this|__ka|__kb) =}}
 // CHECK:      (lldb) up
 // CHECK:      (lldb) frame variable

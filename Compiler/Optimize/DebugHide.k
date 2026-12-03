@@ -24,7 +24,8 @@
 ///                 (`.resume`, `.destroy`, `.cleanup`).
 ///     self        a Kairo method's `this` parameter is `self`, without the
 ///                 artificial and object-pointer flags: with them a
-///                 debugger leaves it out of a frame's variables.
+///                 debugger leaves it out of a frame's variables. A
+///                 closure's call operator keeps its hidden `this`.
 ///
 ///   Collected before the names are rewritten (Optimize/DebugRename.k), on
 ///   clang's spellings; the flag changes are applied by the DebugRemap walk
@@ -56,6 +57,7 @@ import AST::LangItems::LowerTargets
 import Optimize::DebugInfo::{
     DebugRemap,
     is_kairo_file,
+    is_kairo_local,
 }
 import Support::Ascii::string_from_ref
 
@@ -70,17 +72,6 @@ fn operand_index(n: unsafe *llvm::MDNode, target: unsafe *llvm::Metadata) -> u32
     }
 
     return u32::MAX
-}
-
-/// Whether `v` is declared in a .k file. A parameter clang adds itself
-/// (`this`, a coroutine's promise) names no file: its scope's is used.
-fn in_kairo_file(v: unsafe *llvm::DILocalVariable) -> bool {
-    var unsafe *f = v->getFile()
-    if f == &null && v->getScope() != &null {
-        f = v->getScope()->getFile()
-    }
-
-    return is_kairo_file(f)
 }
 
 pub class DebugHide {
@@ -124,6 +115,14 @@ pub class DebugHide {
 
             if self._is_helper(sp) {
                 self._add_helper(sp)
+                // A member function's DIE takes its flags from its
+                // declaration, which the finder may not reach (a type whose
+                // only use was optimised away). Not a coroutine clone's: that
+                // is the user's own method.
+                var unsafe *decl = sp->getDeclaration()
+                if decl != &null && self._is_helper(decl) {
+                    self._add_helper(decl)
+                }
             }
         }
 
@@ -155,16 +154,19 @@ pub class DebugHide {
     pub fn seed(self, m: unsafe *llvm::Module, remap: *DebugRemap) {
         var art = llvm::DINode::FlagArtificial as u32
         for *sp in self._helpers {
-            if (((*sp)->getFlags() as u32) & art) != 0 {
+            // From the renamed node when the renaming replaced it too.
+            var unsafe *cur = llvm::cast<llvm::DISubprogram>(
+                remap->current(*sp),
+            )
+
+            if ((cur->getFlags() as u32) & art) != 0 {
                 continue
             }
 
-            var flags = (((*sp)->getFlags() as u32) | art) as llvm::DINode::DIFlags
-            // Distinct even for a declaration: a member of a type with an
-            // ODR identifier is uniqued by its scope and linkage name alone,
-            // so a uniqued copy with other flags is the old node again.
+            var flags = ((cur->getFlags() as u32) | art) as llvm::DINode::DIFlags
+            // Distinct even for a declaration (DebugRemap::seed).
             var repl: unsafe *llvm::DISubprogram = llvm::MDNode::replaceWithDistinct(
-                (*sp)->cloneWithFlags(flags),
+                cur->cloneWithFlags(flags),
             )
 
             remap->seed(*sp, repl)
@@ -173,7 +175,11 @@ pub class DebugHide {
         var objptr = llvm::DINode::FlagObjectPointer as u32
         var *ctx   = &m->getContext()
         for *v in self._selves {
-            var unsafe *scope = (*v)->getScope()
+            var unsafe *cur = llvm::cast<llvm::DILocalVariable>(
+                remap->current(*v),
+            )
+
+            var unsafe *scope = cur->getScope()
             if scope != &null
                 && self._helper_at.lookup(
                     ((scope->getSubprogram() as usize) as u64),
@@ -181,18 +187,18 @@ pub class DebugHide {
                 continue
             }
 
-            var flags = (((*v)->getFlags() as u32) & ~(art | objptr)) as llvm::DINode::DIFlags
+            var flags = ((cur->getFlags() as u32) & ~(art | objptr)) as llvm::DINode::DIFlags
             var unsafe *repl = llvm::DILocalVariable::get(
                 &*ctx,
                 scope,
                 kairo::sref(r"self"),
-                (*v)->getFile(),
-                (*v)->getLine(),
-                (*v)->getType(),
-                (*v)->getArg(),
+                cur->getFile(),
+                cur->getLine(),
+                cur->getType(),
+                cur->getArg(),
                 flags,
-                (*v)->getAlignInBits(),
-                (*v)->getAnnotations(),
+                cur->getAlignInBits(),
+                cur->getAnnotations(),
             )
 
             remap->seed(*v, repl)
@@ -221,7 +227,9 @@ pub class DebugHide {
 
     /// Whether `v` is a temporary of Kairo code.
     priv fn _temporary_var(self, v: unsafe *llvm::DILocalVariable) -> bool {
-        return v != &null && in_kairo_file(v) && self._is_temporary(v->getName())
+        return v != &null
+            && is_kairo_local(v->getFile(), v->getScope())
+            && self._is_temporary(v->getName())
     }
 
     priv fn _temporary_label(self, l: unsafe *llvm::DILabel) -> bool {
@@ -229,12 +237,7 @@ pub class DebugHide {
             return false
         }
 
-        var unsafe *f = l->getFile()
-        if f == &null && l->getScope() != &null {
-            f = l->getScope()->getFile()
-        }
-
-        return is_kairo_file(f)
+        return is_kairo_local(l->getFile(), l->getScope())
     }
 
     /// Erases the debug records of every temporary, and notes the `this`
@@ -311,8 +314,21 @@ pub class DebugHide {
         if v == &null
             || v->getArg() == 0
             || v->getName() != kairo::sref(r"this")
-            || !in_kairo_file(v) {
+            || !is_kairo_local(v->getFile(), v->getScope()) {
             return
+        }
+
+        // A lambda's call operator: its `this` is the closure's captures,
+        // not a receiver, and stays hidden as clang marks it.
+        var unsafe *sp = v->getScope()->getSubprogram()
+        if sp != &null {
+            var unsafe *owner = llvm::dyn_cast_or_null<llvm::DICompositeType>(
+                sp->getScope(),
+            )
+
+            if owner != &null && owner->getName().empty() {
+                return
+            }
         }
 
         var key = (v as usize) as u64

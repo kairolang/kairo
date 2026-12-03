@@ -32,6 +32,9 @@ pub class Tally {
 // NONE-NOT:   DW_AT_name ("__kairo_niche_count")
 // NONE:       DW_TAG_compile_unit
 // NONE-NOT:   DW_AT_name ("__kairo_niche_count")
+// RUN: %kcc -g -O0 -c %t.d/host.cc -o %t.d/off.o -Xkairo --disable-kairo-pass=debug-names
+// RUN: %dwarfdump --debug-info %t.d/off.o | %FileCheck %s --check-prefix=OFF
+// OFF:        DW_AT_name ("__kairo_niche_count")
 // CHECK:      DW_TAG_compile_unit
 // CHECK-NEXT:   DW_AT_producer ("{{.*}}clang version
 // CHECK-NEXT:   DW_AT_language (DW_LANG_C_plus_plus{{.*}})

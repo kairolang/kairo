@@ -382,6 +382,7 @@ pub class IncludeEmitter {
 
         keep->push(sink)
         sink->agree_on = self.agree
+        sink->keep_lines(ci)
         // -E prints each token's bytes, which a borrowed punctuator does not
         // have (TokenSink::arena_puncts), and decides on spaces by reading
         // them too: every token gets one instead.

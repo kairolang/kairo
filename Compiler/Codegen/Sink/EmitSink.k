@@ -154,6 +154,14 @@ pub class EmitSink {
         return false
     }
 
+    /// The anchor for a TU's tokens with no Kairo bytes of their own (its
+    /// helpers, a directive), given `byte0`, the first byte of its file.
+    /// TokenSink makes it zero-length under debug info, which marks those
+    /// tokens as code no source line implements (TokenSink::debug_lines).
+    virtual fn tu_anchor(self, byte0: SourceRange) -> SourceRange {
+        return byte0
+    }
+
     /// # Sugar (non-virtual)
 
     /// Kind supplied, span borrowed. Literal kinds borrow their bytes;

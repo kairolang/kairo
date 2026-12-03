@@ -2155,12 +2155,14 @@ codegen/yield/literal_reject.k	conv.primitive	generators,expr.literals
 codegen/yield/upto.k	generators	iter.for-loops,cxx.view
 codegen/yield_const_place.k	generators	life.init,params.passing
 codegen/yield_prvalue.k	generators	tuples,life.init
+debugger/break_on_fn_line.k	cg.options	cg.core,enum.adt
 debugger/debug_info_compile_unit.k	dbg.info	cg.options,opt.pipeline
 debugger/debug_info_hidden.k	dbg.info	opt.pipeline
 debugger/debug_info_kcc_host.k	dbg.info	tools.kcc,interop.include-k
 debugger/debug_info_lldb_self.k	dbg.info	tools.debugger
 debugger/gdb_formatters.k	tools.debugger	cg.options
 debugger/lldb_formatters.k	tools.debugger	cg.options
+debugger/source_lines.k	cg.options	cg.core,enum.adt
 demo/blink.k	target.freestanding	cg.options
 demo/countdown.k	target.freestanding	cg.options
 driver/armv7_windows_empty_main.k	target.windows	cg.options,link.coff
