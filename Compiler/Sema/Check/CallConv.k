@@ -382,7 +382,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         var params = if (n == 1) => ("1 parameter") else => f"{n} parameters"
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC374E,
             m->range.start,
             f"'{nm}' is marked 'override' but overrides nothing: no base of '{cn}' declares a 'virtual' method '{nm}' taking {params}",
         )
@@ -449,7 +449,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         var kw = if (n->abi == AbiKind::Virtual) => ("virtual") else => "override"
         var nm = self._tu.decl_name(unsafe (n as *Decl))
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC375E,
             n->range.start,
             f"'{nm}' cannot be '{kw}': {what} is never virtual and overrides nothing",
         )
@@ -503,7 +503,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         var tn = self._tu.decl_name(td)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC376E,
             n->range.start,
             f"a constructor of '{tn}' cannot be declared in an extension; an extension adds no constructors",
         )

@@ -833,11 +833,11 @@ pub class <T: type> DeclParse {
 
             if d->has_visibility() {
                 self.dyn()->diag->report(
-                    DiagID::S048E,
+                    DiagID::S100E,
                     d->visibility_range().start,
                     "explicit visibility is not allowed inside a visibility group",
                 ).first(d->visibility_range())->note(
-                    DiagCode(DiagID::S048N),
+                    DiagCode(DiagID::S100N),
                     d->visibility_range().start,
                     "every member of this group already has the group's visibility; "
                     "move the declaration outside the group to give it different visibility",
@@ -2092,7 +2092,7 @@ pub class <T: type> DeclParse {
                 // it binds no variables, so `fn <> f<*i32>()` is a FULL
                 // specialization and is accepted, matching C++.
                 if kind == Declarations::SpecKind::Partial {
-                    self.dyn()->diag->report(DiagID::S049E, fd->name.range.start,
+                    self.dyn()->diag->report(DiagID::S101E, fd->name.range.start,
                         "partial specialization is not allowed on functions; "
                         "only classes, structs, and unions may be partially specialized"
                     ).first(fd->name.range)

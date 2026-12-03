@@ -60,7 +60,7 @@ fn main() -> i32 { return 0 }
 // CHECK: note [I900N]: 'n' is const, so the transfer into the created object cannot move it, and moving is the only transfer its type has
 // CHECK: create_value_transfer.k:40:25: error [SC182E]: cannot copy a value of type 'Held': the payload field 't' of variant 'Owned' is not copyable
 // CHECK: note [I900N]: 'h' is const, so the transfer into the created object cannot move it, and moving is the only transfer its type has
-// CHECK: create_value_transfer.k:43:53: error [SC182E]: cannot move a value of type 'Node' out of '*p': it is reached through a pointer or a reference
-// CHECK: create_value_transfer.k:45:58: error [SC182E]: cannot move a value of type 'Held' out of '*p': it is reached through a pointer or a reference
+// CHECK: create_value_transfer.k:43:53: error [SC373E]: cannot move a value of type 'Node' out of '*p': it is reached through a pointer or a reference
+// CHECK: create_value_transfer.k:45:58: error [SC373E]: cannot move a value of type 'Held' out of '*p': it is reached through a pointer or a reference
 // CHECK: create_value_transfer.k:50:12: error [SC052E]: 't' is used after being moved
 // CHECK: create_value_transfer.k:49:26: note [I900N]: 't' was moved here, into the created object

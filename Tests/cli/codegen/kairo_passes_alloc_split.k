@@ -19,4 +19,4 @@ fn main() -> i32 { return 0 }
 // OFF:      alloc-model      pipeline-start           on
 // OFF-NEXT: alloc-split      peephole                 off
 // RUN: { %kairo --print-kairo-passes -O2 --disable-kairo-pass=no-such-pass 2>&1 || true; } | %FileCheck %s --check-prefix=BAD
-// BAD: error [U001E]: unknown Kairo pass 'no-such-pass' in --disable-kairo-pass; the passes are: spec-devirt, alloc-model, alloc-split
+// BAD: error [U003E]: unknown Kairo pass 'no-such-pass' in --disable-kairo-pass; the passes are: spec-devirt, alloc-model, alloc-split

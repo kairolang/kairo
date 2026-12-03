@@ -127,7 +127,7 @@ fn main() -> i32 {
 // CHECK-NEXT: {{.*}}param_base_instances.k:61:9: note [I900N]: declare it move-only: '@move fn VirtualEnd(self, other: Self) = default'
 // CHECK-NEXT: {{.*}}param_base_instances.k:61:9: note [I900N]: or make it non-transferable: '@copy fn VirtualEnd(self, const other: Self) = delete'
 // CHECK: {{.*}}param_base_instances.k:78:1: error [SC002E]: 'Loop' contains itself by value; its layout would have to include its own size
-// CHECK-NEXT: {{.*}}param_base_instances.k:78:20: note [I900N]: 'Loop' holds 'Loop' by value, closing the cycle
+// CHECK-NEXT: {{.*}}param_base_instances.k:78:20: note [SC002N]: 'Loop' holds 'Loop' by value, closing the cycle
 // CHECK: {{.*}}param_base_instances.k:78:20: error [SC156E]: 'Loop' does not derive 'Base'
 // CHECK-NEXT: {{.*}}param_base_instances.k:74:8: note [I900N]: required by this bound
 // CHECK: {{.*}}param_base_instances.k:91:13: error [SC352E]: 'Hooked<HidesField>' cannot derive 'HidesField': 'HidesField' declares a field 'n' that hides the one of 'Base', and 'Hooked' is checked against 'Base'

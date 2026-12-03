@@ -2526,7 +2526,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 scan.scan(move_ctor->body_block)
                 if !scan.may_write() {
                     self.sc->diag->report(
-                        DiagID::SC001W,
+                        DiagID::SC377W,
                         move_ctor->range.start,
                         f"the {LangAttrs::quoted(LangAttrs::transfer_move())} constructor of '{dn}' never writes '{self.sc->ctx->get_spelling(src->name)}', so both objects keep the resource and the destructor runs on each",
                     ).first(move_ctor->range)->note(
@@ -2662,7 +2662,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                                            const dn: string) {
         var fname = self.sc->ctx->get_spelling(fd->name)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC377E,
             x->range.start,
             f"'{dn}' cannot have a defaulted {LangAttrs::quoted(LangAttrs::transfer_move())} constructor: it would leave the address in '{fname}' in the moved-from value, and the destructor runs on both",
         )

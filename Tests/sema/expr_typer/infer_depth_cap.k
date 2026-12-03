@@ -25,7 +25,7 @@ var v9 = v10
 var v10 = v11
 var v11 = v12
 var v12 = v13
-// CAP: infer_depth_cap.k:[[@LINE-1]]:1: error [SC001E]: inferring the type of 'v12' exceeded the nested scope limit (12)
+// CAP: infer_depth_cap.k:[[@LINE-1]]:1: error [SC385E]: inferring the type of 'v12' exceeded the nested scope limit (12)
 var v13: i32 = 1
 
 fn main() -> i32 { return v0 }

@@ -115,6 +115,6 @@ fn main() -> i32 { return 0 }
 // CHECK: finally_errors.k:63:5: note [I900N]: 'r' is declared here
 // CHECK: finally_errors.k:69:15: error [SC116E]: finally() on 'r': a call inside a 'finally' block is not supported yet
 // CHECK: finally_errors.k:74:9: error [SC116E]: finally() on 'r': it is a C-style for's variable, which is not supported yet
-// CHECK: finally_errors.k:80:5: error [SC001E]: 'finally()' takes no arguments
-// CHECK: finally_errors.k:85:13: error [SC001E]: the destructor is called as 'x.finally()'; it is not a value
+// CHECK: finally_errors.k:80:5: error [SC382E]: 'finally()' takes no arguments
+// CHECK: finally_errors.k:85:13: error [SC378E]: the destructor is called as 'x.finally()'; it is not a value
 // CHECK: finally_errors.k:95:5: error [SC052E]: 's' is used after being moved

@@ -5776,7 +5776,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC380E,
                 f->range.start,
                 "an extension of a nullable type cannot declare an operator yet; write a method, or extend the non-nullable type",
             )

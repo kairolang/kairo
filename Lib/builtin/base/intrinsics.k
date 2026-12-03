@@ -786,7 +786,7 @@ pub struct TargetInfo {
     /// The pointer width in bits.
     var ptr_bits: u32
     /// True unless the target is big-endian.
-    var little_endian: bool
+    var little_endian: bool = false
 }
 
 extend TargetInfo {

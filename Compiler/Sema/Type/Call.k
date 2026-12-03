@@ -1699,7 +1699,7 @@ pub class <T: type> CallTyping {
         }
 
         var b = self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC381E,
             at.start,
             f"'{alloc_fn_name(k)}' is not called by name; write '{shape}'",
         )
@@ -2124,7 +2124,7 @@ pub class <T: type> CallTyping {
         if n->args.size() > 0 {
             self.dyn()->fail(
                 n,
-                DiagID::SC001E,
+                DiagID::SC382E,
                 "'finally()' takes no arguments",
             )
 
@@ -2323,7 +2323,7 @@ pub class <T: type> CallTyping {
             if isa_and_present<ModuleDecl>(d) {
                 var sp = self.dyn()->sc->ctx->get_spelling(id->name)
                 var b = self.dyn()->sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC062E,
                     n->range.start,
                     f"'{sp}' is a module, not a function",
                 )

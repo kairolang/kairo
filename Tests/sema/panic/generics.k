@@ -83,7 +83,7 @@ fn structural() -> i32 { return try through_loose(Loose {}) catch e: A => e.n }
 // RUN: { %kairo %s --type-check-only --shared 2>&1 || true; } | %FileCheck %s --check-prefix=LIB
 // CHECK: generics.k:32:12: error [SC221E]: unhandled panic: 'read' may panic with 'E', and 'unhandled' is not marked 'panic'
 // CHECK-NEXT: fix-it:"{{.*}}generics.k":{31:38-31:38}:" panic"
-// CHECK-NEXT: generics.k:28:5: note [SC222N]: 'read' is declared 'panic' here
+// CHECK-NEXT: generics.k:28:5: note [SC221N]: 'read' is declared 'panic' here
 // CHECK-NEXT: generics.k:32:12: note [SC221N]: or handle it here
 // CHECK-NEXT: fix-it:"{{.*}}generics.k":{32:12-32:12}:"try "
 // CHECK-NEXT: fix-it:"{{.*}}generics.k":{32:20-32:20}:" catch => crash!()"

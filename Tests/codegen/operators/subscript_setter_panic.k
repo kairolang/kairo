@@ -45,7 +45,7 @@ eval if defined!(UNHANDLED) {
 // TC-NOT: {{error|warning}}
 // RUN: { %kairo %s --type-check-only -DUNHANDLED 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG
 // DIAG: subscript_setter_panic.k:39:{{[0-9]+}}: error [SC221E]: unhandled panic: this operator may panic with 'Bad', and 'quiet' is not marked 'panic'
-// DIAG: subscript_setter_panic.k:13:5: note [SC222N]: 'op []=' is declared 'panic' here
+// DIAG: subscript_setter_panic.k:13:5: note [SC221N]: 'op []=' is declared 'panic' here
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d

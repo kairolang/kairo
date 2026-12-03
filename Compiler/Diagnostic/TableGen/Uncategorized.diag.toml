@@ -66,6 +66,18 @@ group = "cli"
     ## how to fix
     use `-flag` for short flags, `--flag` for long flags, or `/flag` for Windows-style flags.
     the `/-` prefix is not a valid flag introducer.
+
+    ## invalid flag values
+
+    the same code covers a well-formed flag that is given a value it cannot take: a bad boolean,
+    enum, integer or float, a value on a flag that takes none, an unknown `--emit` or `--emit-scope`
+    value, an `--emit` value the driver does not implement yet, a `--disable-kairo-pass` that names
+    a pass that does not exist, and a `--progress` value outside `auto`, `always`, `never`, `lines`.
+
+        kairo --progress=sometimes main.k   // error: invalid --progress value 'sometimes'
+
+    ## how to fix
+    give the flag one of the values its message lists; `kairo --help` shows the accepted values.
     """
 
 [U004]
@@ -387,11 +399,26 @@ group = "cli"
     explain = """
     # cannot write an output file of the compiler
 
-    the statistics or time-trace file named on the command line could not be written.
+    an output file the compiler writes on request could not be written. this covers the statistics
+    and time-trace files, the import-use, interface and dependency dump files, and the file named by
+    `--emit-ast-bin`.
 
     ## how to fix
 
     check that the path is writable.
+    """
+
+    [U023.F]
+    explain = """
+    # cannot write the --emit-ast-bin output file
+
+    the file named by `--emit-ast-bin` could not be written, so the compilation stops.
+
+        kairo --emit-ast-bin /nonexistent/dir/out.bin main.k
+
+    ## how to fix
+
+    check that the directory exists and is writable.
     """
 
 [U024]
@@ -449,4 +476,72 @@ group = "cli"
 
         kairo -I /proj --emit-headers out --type-check-only /proj/solo.k
         // out/solo.hh
+    """
+
+[U027]
+brief = "--init could not create the project"
+group = "cli"
+
+    [U027.E]
+    explain = """
+    # --init could not create the project
+
+    `--init` failed: the argument is bad, the target path already exists, a template could not be
+    read, or a file could not be written. the message names which.
+
+        kairo --init existing_dir   // error: 'existing_dir' already exists
+
+    ## how to fix
+
+    fix what the message names and run the command again.
+    """
+
+[U028]
+brief = "required command-line argument missing"
+group = "cli"
+
+    [U028.E]
+    explain = """
+    # required command-line argument missing
+
+    no input files were given, or a flag the command requires was never passed.
+
+        kairo   // error: no input files
+
+    ## how to fix
+
+    give the missing input file or flag.
+    """
+
+[U029]
+brief = "no command-line arguments were provided to the parser"
+group = "cli"
+
+    [U029.E]
+    explain = """
+    # no command-line arguments were provided to the parser
+
+    the command-line parser was called with an empty argument vector, without even a program name.
+    a driver does not do this on its own.
+
+    ## how to fix
+
+    report it with the command that triggered it.
+    """
+
+[U030]
+brief = "incremental verification found an unsound dependency record"
+group = "cli"
+
+    [U030.E]
+    explain = """
+    # incremental verification found an unsound dependency record
+
+    `--incr-verify` compares an incremental run with a full run. it found recorded dependency rows
+    that leave out a module the full run changes, or a recorded hit whose result differs from the
+    full run. the incremental cache cannot be trusted.
+
+    ## how to fix
+
+    clear the incremental cache and rerun. if the failure comes back, report it.
     """

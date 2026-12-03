@@ -542,7 +542,7 @@ pub class <T: type> ExprParse {
                 var rty: *Type? = self.dyn()->parse_bound_type()
                 if rty == &null || is_recovery(rty) {
                     self.dyn()->diag->report(
-                        DiagID::S052E,
+                        DiagID::S053E,
                         c_op.range.start,
                         f"expected an interface or base type after '{token_kind_to_readable_string(c_op.kind)}'",
                     ).first(c_op.range)->emit()
@@ -1109,7 +1109,7 @@ pub class <T: type> ExprParse {
                 || attr_nm == LangAttrs::try_create()
                 || attr_nm == LangAttrs::alloc()
             var gb = self.dyn()->diag->report(
-                DiagID::S001E,
+                DiagID::SC364E,
                 lt_range.start,
                 f"'@{attr_nm}' takes no generic arguments",
             )
@@ -1187,7 +1187,7 @@ pub class <T: type> ExprParse {
             callee->range = name_tok.range | self.dyn()->prev().range
             if !self.dyn()->check(TokenKind::OpLParen) {
                 self.dyn()->diag->report(
-                    DiagID::S052E,
+                    DiagID::S103E,
                     head.start,
                     f"expected '(' after '@{attr_nm}<...>'; the generic form is a call: '@{attr_nm}<T>(...)'",
                 ).first(head | callee->range)->emit()
@@ -1212,7 +1212,7 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance_raw()
             } else {
                 self.dyn()->diag->report(
-                    DiagID::S051E,
+                    DiagID::S102E,
                     lp.start,
                     "expected ')' to close the argument list",
                 ).first(lp)->emit()
@@ -1252,7 +1252,7 @@ pub class <T: type> ExprParse {
                 self.dyn()->advance_raw()
             } else {
                 self.dyn()->diag->report(
-                    DiagID::S051E,
+                    DiagID::S102E,
                     lparen.start,
                     "expected ')' to close attribute argument list",
                 ).first(lparen)->emit()
@@ -1377,7 +1377,7 @@ pub class <T: type> ExprParse {
         if !self.dyn()->check(TokenKind::LitIdentifier)
             || self.dyn()->ctx->get_spelling(self.dyn()->current()) != LangAttrs::cxx_new() {
             self.dyn()->diag->report(
-                DiagID::S046E,
+                DiagID::S098E,
                 head.start,
                 f"expected 'new' or 'delete' after '{LangAttrs::cxx_scope_form()}'; '{LangAttrs::cxx_new_form()}' and '{LangAttrs::cxx_delete_form()}' are C++'s own allocation",
             ).first(head)->emit()

@@ -62,7 +62,7 @@ fn main() panic -> i32 {
 // CHECK-NEXT: fix-it:"{{.*}}declarations.k":{28:11-28:16}:""
 // CHECK-NEXT: declarations.k:28:1: note [SC213N]: handle every error in 'main', or stop the program with 'crash!()'
 // CHECK: declarations.k:29:13: error [SC221E]: a panic cannot reach 'main': 'thrower' may panic with 'E', which is not handled
-// CHECK-NEXT: declarations.k:12:1: note [SC222N]: 'thrower' is declared 'panic' here
+// CHECK-NEXT: declarations.k:12:1: note [SC221N]: 'thrower' is declared 'panic' here
 // CHECK-NEXT: declarations.k:29:13: note [SC221N]: or handle it here, or stop the program with 'crash!()'
 // CHECK-NEXT: fix-it:"{{.*}}declarations.k":{29:13-29:13}:"try "
 // CHECK-NEXT: fix-it:"{{.*}}declarations.k":{29:22-29:22}:" catch => crash!()"

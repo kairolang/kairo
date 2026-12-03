@@ -434,7 +434,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var nm  = self.dyn()->tu.decl_name(d)
         var cap = self.dyn()->sc->rstate.max_depth_for(d)
         self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC385E,
             d->range.start,
             f"inferring the type of '{nm}' exceeded the nested scope limit ({cap})",
         ).first(d->range)->fix(
@@ -2780,7 +2780,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 && (!b->shorthand.has(Statements::BindingShorthand::Nullable))
             if (!plain) && (!ptr) && (!b->is_discard) {
                 self.dyn()->sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC386E,
                     b->range.start,
                     "a loop over a C++ range that depends on a type parameter binds a name, '*name' or '_' (no type, no '?', '*' only on a single binder)",
                 ).first(b->range)->emit()
@@ -3248,7 +3248,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             if n->bindings.size() != 1
                 || (!b->is_discard) && (b->type_ != &null || !b->shorthand.empty()) {
                 self.dyn()->sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC386E,
                     b->range.start,
                     "a loop over a range whose bound only the instance can type binds one name or '_' (no type, no '*' or '?')",
                 ).first(b->range)->emit()
@@ -3865,7 +3865,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var want = self._binder_spelling(true, true, uns, nm)
         var src  = self.dyn()->sc->ctx->get_spelling(unwrap!(n->iterable)->range)
         var d = self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC387E,
             b->range.start,
             f"'for {have}' over the generator value '{src}' points to const: the loop cannot see what it yields, so a write through '{nm}' could be lost; write 'for {want}'",
         )
@@ -4103,7 +4103,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var bn = self.dyn()->sc->ctx->get_spelling(unwrap!(b->name)->name)
         var tn = self.dyn()->tu.str(elem)
         var d = self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC249E,
             b->range.start,
             f"cannot bind '{bn}' by value: '{tn}' is abstract; iterate by pointer",
         )

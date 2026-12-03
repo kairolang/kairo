@@ -44,7 +44,7 @@ fn main() -> i32 {
     var t    = 0
 
     var g = b.squares()
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+4]]:9: error [SC001E]: 'for *x' over the generator value 'g' points to const: the loop cannot see what it yields, so a write through 'x' could be lost; write 'for const *x'
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+4]]:9: error [SC387E]: 'for *x' over the generator value 'g' points to const: the loop cannot see what it yields, so a write through 'x' could be lost; write 'for const *x'
     // CHECK-NEXT: fix-it:"{{.*}}for_ptr_over_stored_generator.k":{[[@LINE+3]]:9-[[@LINE+3]]:11}:"const *x"
     // CHECK-NEXT: for_ptr_over_stored_generator.k:[[@LINE-3]]:{{[0-9]+}}: note [I900N]: 'g' holds the generator; iterate a call of it in the loop header to write through what it yields
     // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:9: error [SC071E]: cannot assign to '*x': 'x' points to const
@@ -53,32 +53,32 @@ fn main() -> i32 {
     }
 
     var r = b.squares()
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:9: error [SC001E]: 'for *y' over the generator value 'r' points to const
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:9: error [SC387E]: 'for *y' over the generator value 'r' points to const
     // CHECK: fix-it:"{{.*}}for_ptr_over_stored_generator.k":{[[@LINE+1]]:9-[[@LINE+1]]:11}:"const *y"
     for *y in r {
         t += *y
     }
 
     var u = b.squares()
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:9: error [SC001E]: 'for unsafe *q' over the generator value 'u' points to const
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:9: error [SC387E]: 'for unsafe *q' over the generator value 'u' points to const
     // CHECK: fix-it:"{{.*}}for_ptr_over_stored_generator.k":{[[@LINE+1]]:9-[[@LINE+1]]:18}:"const unsafe *q"
     for unsafe *q in u {
         t += unsafe *q
     }
 
     var h = handed(&b)
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+1]]:9: error [SC001E]: 'for *w' over the generator value 'h' points to const
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+1]]:9: error [SC387E]: 'for *w' over the generator value 'h' points to const
     for *w in h {
         t += *w
     }
 
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+1]]:9: error [SC001E]: 'for *m' over the generator value 'handed(&b)' points to const
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+1]]:9: error [SC387E]: 'for *m' over the generator value 'handed(&b)' points to const
     for *m in handed(&b) {
         t += *m
     }
 
     var pr = b.pairs()
-    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:13: error [SC001E]: 'for *v' over the generator value 'pr' points to const
+    // CHECK: for_ptr_over_stored_generator.k:[[@LINE+2]]:13: error [SC387E]: 'for *v' over the generator value 'pr' points to const
     // CHECK: fix-it:"{{.*}}for_ptr_over_stored_generator.k":{[[@LINE+1]]:13-[[@LINE+1]]:15}:"const *v"
     for (k, *v) in pr {
         t += k + *v

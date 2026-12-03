@@ -73,20 +73,20 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
-// DIAG: {{.*}}:17:{{[0-9]+}}: error [SC001E]: 'Owner' cannot have a defaulted '@move' constructor: it would leave the address in 'node' in the moved-from value, and the destructor runs on both
+// DIAG: {{.*}}:17:{{[0-9]+}}: error [SC377E]: 'Owner' cannot have a defaulted '@move' constructor: it would leave the address in 'node' in the moved-from value, and the destructor runs on both
 // DIAG-NEXT: {{.*}}:16:{{[0-9]+}}: note [I900N]: 'node' holds an address
 // DIAG-NEXT: {{.*}}:18:{{[0-9]+}}: note [I900N]: the destructor is here
 // DIAG-NEXT: {{.*}}:17:{{[0-9]+}}: note [I900N]: write the move: '@move fn Owner(self, other: Self) { ... }', taking each field and resetting the source's 'node'
-// DIAG: {{.*}}:23:{{[0-9]+}}: error [SC001E]: 'RawOwner' cannot have a defaulted '@move' constructor: it would leave the address in 'buf' in the moved-from value, and the destructor runs on both
+// DIAG: {{.*}}:23:{{[0-9]+}}: error [SC377E]: 'RawOwner' cannot have a defaulted '@move' constructor: it would leave the address in 'buf' in the moved-from value, and the destructor runs on both
 // DIAG-NEXT: {{.*}}:22:{{[0-9]+}}: note [I900N]: 'buf' holds an address
 // DIAG-NEXT: {{.*}}:24:{{[0-9]+}}: note [I900N]: the destructor is here
 // DIAG-NEXT: {{.*}}:23:{{[0-9]+}}: note [I900N]: write the move: '@move fn RawOwner(self, other: Self) { ... }', taking each field and resetting the source's 'buf'
-// DIAG: {{.*}}:30:{{[0-9]+}}: error [SC001E]: 'Pinned' cannot have a defaulted '@move' constructor: it would leave the address in 'at' in the moved-from value, and the destructor runs on both
+// DIAG: {{.*}}:30:{{[0-9]+}}: error [SC377E]: 'Pinned' cannot have a defaulted '@move' constructor: it would leave the address in 'at' in the moved-from value, and the destructor runs on both
 // DIAG-NEXT: {{.*}}:28:{{[0-9]+}}: note [I900N]: 'at' holds an address
 // DIAG-NEXT: {{.*}}:31:{{[0-9]+}}: note [I900N]: the destructor is here
 // DIAG-NEXT: {{.*}}:30:{{[0-9]+}}: note [I900N]: write the move: '@move fn Pinned(self, other: Self) { ... }', taking each field and resetting the source's 'at'
 // DIAG-NEXT: {{.*}}:28:{{[0-9]+}}: note [I900N]: a '*Node' cannot be '&null': declare 'at' as '*Node?' so the move can reset it
-// DIAG: {{.*}}:36:{{[0-9]+}}: error [SC001E]: 'Holder' cannot have a defaulted '@move' constructor: it would leave the address in 'p' in the moved-from value, and the destructor runs on both
+// DIAG: {{.*}}:36:{{[0-9]+}}: error [SC377E]: 'Holder' cannot have a defaulted '@move' constructor: it would leave the address in 'p' in the moved-from value, and the destructor runs on both
 // DIAG-NEXT: {{.*}}:35:{{[0-9]+}}: note [I900N]: 'p' holds an address
 // DIAG-NEXT: {{.*}}:37:{{[0-9]+}}: note [I900N]: the destructor is here
 // DIAG: {{.*}}:69:{{[0-9]+}}: warning [SC060W]: 'Implicit' has a custom destructor but no '@copy' or '@move' transfer constructor; it is implicitly copyable

@@ -133,7 +133,7 @@ pub class TypeCycleCheck {
         }
 
         if self._is_record(d) {
-            self._visit(d, d->range)
+            self._visit(d, d->range, SourceLocation::invalid())
         }
 
         var *dc? = dc_of(d)
@@ -156,8 +156,9 @@ pub class TypeCycleCheck {
     /// # The DFS
 
     /// Descend into `d`, having arrived through the by-value edge written
-    /// at `site`. Grey-on-grey is the cycle.
-    priv fn _visit(self, d: *Decl?, site: SourceRange) {
+    /// at `site`. Grey-on-grey is the cycle; `fix_at` is that edge's
+    /// pointer fix-it, see `_type_edges`.
+    priv fn _visit(self, d: *Decl?, site: SourceRange, fix_at: SourceLocation) {
         if d == &null {
             return
         }
@@ -176,7 +177,7 @@ pub class TypeCycleCheck {
 
         var grey = self._index_of(self._stack, d)
         if grey != usize::MAX {
-            self._report(grey, site)
+            self._report(grey, site, fix_at)
             return
         }
 
@@ -249,7 +250,8 @@ pub class TypeCycleCheck {
             }
 
             // A field typed exactly the record gets the pointer fix-it; a
-            // record buried in an array or a generic argument does not.
+            // record buried in an array, a nullable or a generic argument
+            // does not.
             var fix_at = SourceLocation::invalid()
             if f->type_ != &null {
                 var *fc? = canon_unqual(unwrap!(f->type_)->canonical)
@@ -263,11 +265,11 @@ pub class TypeCycleCheck {
     }
 
     /// Follow `t` down its by-value spine, visiting every record it puts
-    /// inside the object being laid out. `fix_at` is where `unsafe *` goes
-    /// to hold `t` through a pointer instead: the start of a field's type
-    /// when that type is the record itself, else invalid (no fix-it). It
-    /// belongs to this edge only: the edges of a record reached through it
-    /// carry their own.
+    /// inside the object being laid out. `fix_at` is where the pointer
+    /// fix-it goes (`unsafe *` for SC227E, `*` for SC002E): the start of a
+    /// field's type when that type is the record itself, else invalid (no
+    /// fix-it). It belongs to this edge only: the edges of a record reached
+    /// through it carry their own.
     priv fn _type_edges(self, t: *Type?, site: SourceRange, fix_at: SourceLocation) {
         if t == &null {
             return
@@ -289,7 +291,7 @@ pub class TypeCycleCheck {
                     return
                 }
 
-                self._visit(r->decl, site)
+                self._visit(r->decl, site, fix_at)
                 // Which arguments the record stores by value is a question
                 // for the PATTERN: an instance shell has no fields until M2
                 // fills it, and would answer "none" for every `(i32, Arr)`.
@@ -324,7 +326,11 @@ pub class TypeCycleCheck {
             } case TypeKind::SelfType {
                 // `var x: Self` inside a record is that record by value.
                 if self._stack.size() > 0 {
-                    self._visit(self._stack[self._stack.size() - 1], site)
+                    self._visit(
+                        self._stack[self._stack.size() - 1],
+                        site,
+                        fix_at,
+                    )
                 }
             } default {
                 // Pointer, nullable, vector, map, set, function pointer,
@@ -502,8 +508,10 @@ pub class TypeCycleCheck {
     /// # Reporting
 
     /// The cycle is `_stack[grey ..]` plus the closing edge at `site`. Report
-    /// it once, at the type the walk re-entered, with one note per step.
-    priv fn _report(self, grey: usize, site: SourceRange) {
+    /// it once, at the type the walk re-entered, with one note per step and,
+    /// when the closing edge is a field typed exactly the record, a fix-it
+    /// that holds it through a pointer.
+    priv fn _report(self, grey: usize, site: SourceRange, fix_at: SourceLocation) {
         for var i: usize = grey; i < self._stack.size(); ++i {
             if self._index_of(self._reported, self._stack[i]) != usize::MAX {
                 return // this cycle already has an error
@@ -527,12 +535,17 @@ pub class TypeCycleCheck {
         // back to `head` is the caller's site.
         for var i: usize = grey; i + 1 < self._stack.size(); ++i {
             var step = self._holds(self._stack[i], self._stack[i + 1])
-            b.note(self._site[i + 1].start, step)
+            var at   = self._site[i + 1]
+            b.note(DiagCode(DiagID::SC002N), at.start, step)->child_first(at)
         }
 
         var *tail = self._stack[self._stack.size() - 1]
         var last  = self._holds(tail, head) + ", closing the cycle"
-        b.note(site.start, last)
+        b.note(DiagCode(DiagID::SC002N), site.start, last)->child_first(site)
+        if fix_at.is_valid() {
+            b.insert(fix_at, "*", f"hold '{hn}' through a pointer")
+        }
+
         b.emit()
 
         for var i: usize = grey; i < self._stack.size(); ++i {

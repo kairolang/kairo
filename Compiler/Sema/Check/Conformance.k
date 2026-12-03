@@ -2570,7 +2570,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var xs = self.tu.str(x)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC378E,
             unwrap!(ch)->range.start,
             f"'copy' on a '{xs}' is its copy constructor, which is not a value; call it, as 'x.copy()'",
         )

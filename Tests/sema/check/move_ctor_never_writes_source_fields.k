@@ -48,6 +48,6 @@ class Named {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [SC001W]"
-// CHECK: move_ctor_never_writes_source_fields.k:15:{{[0-9]+}}: warning [SC001W]: the '@move' constructor of 'Owns' never writes 'other'
-// CHECK: move_ctor_never_writes_source_fields.k:28:{{[0-9]+}}: warning [SC001W]: the '@move' constructor of 'Wraps' never writes 'other'
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [SC377W]"
+// CHECK: move_ctor_never_writes_source_fields.k:15:{{[0-9]+}}: warning [SC377W]: the '@move' constructor of 'Owns' never writes 'other'
+// CHECK: move_ctor_never_writes_source_fields.k:28:{{[0-9]+}}: warning [SC377W]: the '@move' constructor of 'Wraps' never writes 'other'

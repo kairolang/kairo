@@ -1016,7 +1016,7 @@ pub class FrontendAction {
 
                 if !write_ast_file(fe->emit_ast_bin, w.out) {
                     return self._fatal(
-                        DiagID::I002F,
+                        DiagID::U023F,
                         f"cannot write {fe->emit_ast_bin}",
                     )
                 }

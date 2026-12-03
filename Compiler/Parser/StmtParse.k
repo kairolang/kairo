@@ -303,7 +303,7 @@ pub class <T: type> StmtParse {
         self.dyn()->nl_pop()
         if !self.dyn()->check(TokenKind::OpRParen) {
             self.dyn()->diag->report(
-                DiagID::S051E,
+                DiagID::S102E,
                 lparen.start,
                 "expected ')' to close " + LangAttrs::quoted(
                     LangAttrs::assume(),

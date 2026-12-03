@@ -5016,7 +5016,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             var mp   = self._st.moved[k].copy()
             var name = self._spelled(unwrap!(self._tu.strip_parens(e)))
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC379E,
                 e->range.start,
                 f"'{name}' is borrowed by this argument and moved by a later argument of the same call, so the call reads a moved-from value",
             )
@@ -6099,7 +6099,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
         var ts = self._tu.str(self._tu.as_value(e->type_))
         var b = self.sc->diag->report(
-            DiagID::SC182E,
+            DiagID::SC373E,
             e->range.start,
             f"cannot move a value of type '{ts}' out of '{self._spelled(x)}': it is reached through a pointer or a reference",
         )

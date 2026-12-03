@@ -16,9 +16,9 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --error-format=basic 2>&1 || true; } | %FileCheck %s
-// CHECK: create_generic_spelling_error.k:11:21: error [S001E]: '@create' takes no generic arguments
+// CHECK: create_generic_spelling_error.k:11:21: error [SC364E]: '@create' takes no generic arguments
 // CHECK-NEXT: fix-it:{{.*}}{11:21-11:26}:" Box"
-// CHECK: create_generic_spelling_error.k:12:21: error [S001E]: '@create' takes no generic arguments
+// CHECK: create_generic_spelling_error.k:12:21: error [SC364E]: '@create' takes no generic arguments
 // CHECK-NEXT: fix-it:{{.*}}{12:21-12:26}:" Box"
-// CHECK: create_generic_spelling_error.k:13:13: error [S001E]: '@destroy' takes no generic arguments
+// CHECK: create_generic_spelling_error.k:13:13: error [SC364E]: '@destroy' takes no generic arguments
 // CHECK-NEXT: fix-it:{{.*}}{13:13-13:18}:""

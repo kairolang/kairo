@@ -2550,7 +2550,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         var r = if (cf->panic_range.is_valid()) => (cf->panic_range) else => self._name_range(cf)
         b->note(
-            DiagCode(DiagID::SC222N),
+            DiagCode(DiagID::SC221N),
             cf->range.start,
             f"'{self._fn_name(cf)}' is declared 'panic' here",
         )->child_first(r)

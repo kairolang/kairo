@@ -990,7 +990,7 @@ pub class ASTParse
         var first_span: SourceRange = annot->entries[0].range
 
         var b = self.diag->report(
-            DiagID::S048E,
+            DiagID::S100E,
             first_span.start,
             "annotations and attributes cannot be applied to a visibility group; "
             "apply them to individual members instead",
@@ -1001,7 +1001,7 @@ pub class ASTParse
         for var i: usize = 1; i < annot->entries.size(); ++i {
             var *e = &annot->entries[i]
             b.note(
-                DiagCode(DiagID::S048N),
+                DiagCode(DiagID::S100N),
                 e->range.start,
                 "this annotation also cannot apply to the group",
             )->child_first(e->range)
@@ -3086,7 +3086,7 @@ pub class ASTParse
             self.advance_raw()
         } else {
             self.diag->report(
-                DiagID::S051E,
+                DiagID::S102E,
                 lparen.start,
                 "expected ')' to close '" + LangAttrs::at(
                     LangAttrs::set_global_allocator(),
@@ -3129,7 +3129,7 @@ pub class ASTParse
 
         if annot->visibility != VisibilityKind::None {
             self.diag->report(
-                DiagID::S048E,
+                DiagID::S099E,
                 annot->vis_range.start,
                 "a visibility modifier cannot be applied to " + LangAttrs::quoted(
                     LangAttrs::set_global_allocator(),
@@ -3139,7 +3139,7 @@ pub class ASTParse
 
         if ty == &null || is_recovery(ty) {
             self.diag->report(
-                DiagID::S052E,
+                DiagID::S053E,
                 lparen.start,
                 "expected the allocator type: '" + LangAttrs::at(
                     LangAttrs::set_global_allocator(),
@@ -3361,7 +3361,7 @@ pub class ASTParse
                         self.advance_raw()
                     } else {
                         self.diag->report(
-                            DiagID::S051E,
+                            DiagID::S102E,
                             lparen.start,
                             "expected ')' to close attribute argument list",
                         ).first(lparen)->emit()
@@ -3886,7 +3886,7 @@ pub class ASTParse
         }
 
         self.diag->report(
-            DiagID::S048E,
+            DiagID::S099E,
             annot->vis_range.start,
             f"a visibility modifier cannot be applied to {what}",
         ).first(annot->vis_range)->emit()

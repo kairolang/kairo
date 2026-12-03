@@ -895,6 +895,7 @@ codegen/adt/packed_record_member_layout.k	layout.records	enum.adt,attrs
 codegen/adt/packed_record_member_layout_reject.k	layout.records	enum.adt
 codegen/adt/payload_underlying_type.k	enum.adt	enum.plain,layout.records
 codegen/adt/self_container_payload_run.k	enum.adt	null.layout,types.cycles,lib.vector,generics.instantiation
+codegen/adt/self_container_payload_tree_run.k	enum.adt	types.cycles,lib.vector,lib.map-set,life.destruction,generics.instantiation,match.patterns
 codegen/adt/smoke.k	enum.adt	life.special-members,generics.instantiation
 codegen/adt/stress.k	enum.adt	life.destruction,move.check,match.patterns
 codegen/adt/tag_eq.k	enum.adt	ops.overloading,ops.builtin
@@ -2349,6 +2350,8 @@ parser/expr/assign_rhs_call.k	parse.expr	expr.calls
 parser/expr/assign_right_assoc.k	parse.expr	-
 parser/expr/assign_simple.k	parse.expr	-
 parser/expr/assign_spaced_compound_splits.k	parse.expr	parse.recovery
+parser/expr/attr_args_unclosed.k	parse.expr	parse.recovery
+parser/expr/attr_generic_missing_paren.k	parse.expr	parse.recovery
 parser/expr/attributed_expr.k	parse.expr	alloc.create
 parser/expr/attributed_expr_docs.k	parse.expr	alloc.create
 parser/expr/attributed_expr_errors.k	parse.expr	parse.decl,params.modes
@@ -2509,6 +2512,7 @@ parser/grammar/closure_keeps_eval_prefix.k	closures	parse.expr.control,eval.cons
 parser/grammar/const_binding_type.k	parse.decl	sema.const,params.modes
 parser/grammar/const_fn_spelling.k	parse.decl	purity
 parser/grammar/const_self_method.k	sema.const	parse.decl,params.modes
+parser/grammar/cxx_mem_expr_bad_head.k	parse.expr	parse.recovery
 parser/grammar/eof_after_binary_op.k	parse.recovery	parse.expr
 parser/grammar/eof_after_decl_modifier.k	parse.recovery	parse.decl
 parser/grammar/eof_after_method_param_list.k	parse.recovery	parse.types,class.out-of-line,parse.decl
@@ -2561,6 +2565,7 @@ parser/grammar/postfix_question_ast.k	null.operators	parse.expr
 parser/grammar/pure_virtual_spelling.k	class.virtual	parse.decl,diag.rendering
 parser/grammar/requires_on_continuation_line.k	requires	parse.decl
 parser/grammar/rooted_path_bound.k	parse.decl	mod.paths,iface.conformance,parse.types,resolve.types
+parser/grammar/set_global_allocator_missing_type.k	parse.decl	parse.types
 parser/grammar/set_global_allocator_placement.k	alloc.global	attrs
 parser/grammar/spread_prefix_and_postfix.k	packs	parse.expr
 parser/grammar/spread_prefix_needs_operand.k	parse.expr	packs
@@ -2579,6 +2584,8 @@ parser/grammar/unclosed_type_body_note.k	parse.recovery	parse.decl,diag.renderin
 parser/grammar/union_impl_requires_where.k	parse.decl	class.unions,requires,parse.recovery
 parser/grammar/union_named_function_rejected.k	parse.decl	class.unions
 parser/grammar/unwrap_intrinsic.k	parse.expr	null.operators,pp.macros,parse.expr.control
+parser/grammar/visibility_group_member_visibility.k	parse.decl	resolve.visibility
+parser/grammar/visibility_on_statement.k	parse.decl	resolve.visibility
 parser/grammar/where_guard.k	where	parse.decl
 parser/integration/closure_const_value_capture.k	closures	parse.expr.control,sema.const
 parser/integration/closures_doc_spec.k	parse.expr.control	closures,cxx.names
@@ -3028,6 +3035,7 @@ sema/check/purity_contract_body.k	purity	-
 sema/check/purity_implicit_conv.k	purity	conv.user
 sema/check/purity_match_ext_op_eq.k	purity	ops.overloading,match.patterns
 sema/check/purity_match_op_eq.k	purity	ops.overloading,match.patterns
+sema/check/record_field_no_default.k	life.init	life.special-members,stmt.bindings
 sema/check/rejected_packed_attr_no_effect.k	attrs	layout.records
 sema/check/rejected_relocatable_attr_no_effect.k	layout.relocatable	attrs
 sema/check/requires_clause_grants.k	requires	iface.conformance,class.crtp
@@ -3296,6 +3304,7 @@ sema/ffi/cxx_int_literal_overload.k	cxx.calls	expr.overloads,expr.literals
 sema/ffi/cxx_int_literal_overload_ambig.k	expr.overloads	cxx.calls,expr.literals
 sema/ffi/cxx_lref_inout.k	cxx.calls	params.modes,cxx.ref-returns
 sema/ffi/cxx_lref_inout_unmarked.k	params.modes	cxx.calls
+sema/ffi/cxx_new_count_not_integer.k	alloc.create	cxx.calls
 sema/ffi/cxx_ref_return_impl.k	cxx.ref-returns	cxx.calls,class.virtual
 sema/ffi/cxx_template_errors/define_member_template.k	cxx.templates	sema.unsupported,ffi.declarations,resolve.names
 sema/ffi/cxx_template_errors/define_template_member.k	cxx.templates	sema.unsupported,resolve.redecl,ffi.declarations
@@ -3689,6 +3698,7 @@ sema/lookup/name_resolution.k	resolve.names	resolve.types
 sema/lookup/nameres_discard_var_errors.k	resolve.names	stmt.bindings,resolve.redecl
 sema/lookup/nameres_discard_var_run.k	resolve.names	stmt.bindings,life.destruction
 codegen/emit_headers_discard_param.k	cxx.view	cxx.names,params.passing
+codegen/record_field_default_run.k	life.init	life.special-members,layout.records
 sema/lookup/nameres_discard_param_errors.k	resolve.names	stmt.bindings,resolve.redecl
 sema/lookup/nameres_discard_param_run.k	resolve.names	params.passing,expr.default-args,iface.witnesses,closures,life.destruction
 sema/lookup/nameres_binders.k	resolve.names	stmt.bindings,match.patterns
@@ -4040,6 +4050,7 @@ sema/types/tuple_literal_elementwise_rejected.k	tuples	conv.primitive,expr.overl
 sema/types/type_cycle_array_tuple.k	types.cycles	arrays,tuples
 sema/types/type_cycle_base.k	types.cycles	class.virtual
 sema/types/type_cycle_direct.k	types.cycles	-
+sema/types/type_cycle_enum_payload.k	types.cycles	enum.adt,null.layout,generics.instantiation
 sema/types/type_cycle_generic.k	types.cycles	generics.instantiation
 sema/types/type_cycle_indirection.k	types.cycles	ptr.kinds,null.layout
 sema/types/type_cycle_mutual.k	types.cycles	-
@@ -4073,3 +4084,4 @@ std/move_tracking.k	move.check	lib.std,life.destruction
 unit/doc_comment.k	kals.features	tooling.api,parse.comments
 unit/host_cpu.k	cg.target-cpu	tooling.api
 unit/unit_tests.k	tooling.api	build.infra
+cli/driver/diag_codes_cli_values.k	drv.info	drv.cli

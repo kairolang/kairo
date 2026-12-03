@@ -46,7 +46,7 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --target=x86_64-linux-gnu 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK-DAG: override_nothing_and_implicit_callconv.k:17:{{[0-9]+}}: error [SC001E]: 'g' is marked 'override' but overrides nothing: no base of 'Derived' declares a 'virtual' method 'g' taking 0 parameters
-// CHECK-DAG: override_nothing_and_implicit_callconv.k:19:{{[0-9]+}}: error [SC001E]: 'f' is marked 'override' but overrides nothing: no base of 'Derived' declares a 'virtual' method 'f' taking 1 parameter
+// CHECK-DAG: override_nothing_and_implicit_callconv.k:17:{{[0-9]+}}: error [SC374E]: 'g' is marked 'override' but overrides nothing: no base of 'Derived' declares a 'virtual' method 'g' taking 0 parameters
+// CHECK-DAG: override_nothing_and_implicit_callconv.k:19:{{[0-9]+}}: error [SC374E]: 'f' is marked 'override' but overrides nothing: no base of 'Derived' declares a 'virtual' method 'f' taking 1 parameter
 // CHECK-DAG: override_nothing_and_implicit_callconv.k:21:{{[0-9]+}}: error [SC135E]: 'tick' has the default calling convention, but the method it overrides has '@preserve_most'
-// CHECK-DAG: override_nothing_and_implicit_callconv.k:27:{{[0-9]+}}: error [SC001E]: 'f' is marked 'override' but overrides nothing: no base of 'Lone' declares a 'virtual' method 'f' taking 0 parameters
+// CHECK-DAG: override_nothing_and_implicit_callconv.k:27:{{[0-9]+}}: error [SC374E]: 'f' is marked 'override' but overrides nothing: no base of 'Lone' declares a 'virtual' method 'f' taking 0 parameters

@@ -1026,7 +1026,7 @@ extend EmitIR {
         if is_annotation(t.kind) && t.kind != TokenKind::AtComment {
             var kw = token_kind_to_readable_string(t.kind)
             self._cg->ctx->diag_sink.report(
-                DiagCode(DiagID::U001E),
+                DiagCode(DiagID::SC331E),
                 t.range.start,
                 f"'{kw}' is the name of a primitive type and cannot be emitted as the name of a declaration; choose another name",
             ).first(t.range)->emit()

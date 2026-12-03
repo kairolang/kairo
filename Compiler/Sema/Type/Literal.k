@@ -2615,7 +2615,7 @@ pub class <T: type> LiteralTyping {
 
         self.dyn()->fail(
             child,
-            DiagID::SC077E,
+            DiagID::SC094E,
             "this element has no value type",
         )
 

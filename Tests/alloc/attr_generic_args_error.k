@@ -24,22 +24,22 @@ fn bad(p: *Box, q: unsafe *u8) {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["
-// DIAG: attr_generic_args_error.k:13:20: error [S001E]: '@alloc' takes no generic arguments
+// DIAG: attr_generic_args_error.k:13:20: error [SC364E]: '@alloc' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{13:20-13:25}:" Box"
-// DIAG: attr_generic_args_error.k:14:26: error [S001E]: '@try_create' takes no generic arguments
+// DIAG: attr_generic_args_error.k:14:26: error [SC364E]: '@try_create' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{14:26-14:31}:" Box"
-// DIAG: attr_generic_args_error.k:15:10: error [S001E]: '@free' takes no generic arguments
+// DIAG: attr_generic_args_error.k:15:10: error [SC364E]: '@free' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{15:10-15:15}:""
-// DIAG: attr_generic_args_error.k:16:21: error [S001E]: '@create' takes no generic arguments
+// DIAG: attr_generic_args_error.k:16:21: error [SC364E]: '@create' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{16:21-16:26}:" Box"
-// DIAG: attr_generic_args_error.k:17:13: error [S001E]: '@destroy' takes no generic arguments
+// DIAG: attr_generic_args_error.k:17:13: error [SC364E]: '@destroy' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{17:13-17:18}:""
-// DIAG: attr_generic_args_error.k:18:20: error [S001E]: '@alloc' takes no generic arguments
-// DIAG: attr_generic_args_error.k:19:34: error [S001E]: '@alloc_zeroed' takes no generic arguments
+// DIAG: attr_generic_args_error.k:18:20: error [SC364E]: '@alloc' takes no generic arguments
+// DIAG: attr_generic_args_error.k:19:34: error [SC364E]: '@alloc_zeroed' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{19:34-19:38}:""
-// DIAG: attr_generic_args_error.k:20:10: error [S001E]: '@free' takes no generic arguments
+// DIAG: attr_generic_args_error.k:20:10: error [SC364E]: '@free' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{20:10-20:15}:""
-// DIAG: attr_generic_args_error.k:21:28: error [S001E]: '@resize' takes no generic arguments
+// DIAG: attr_generic_args_error.k:21:28: error [SC364E]: '@resize' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{21:28-21:32}:""
-// DIAG: attr_generic_args_error.k:22:29: error [S001E]: '@resize_in_place' takes no generic arguments
+// DIAG: attr_generic_args_error.k:22:29: error [SC364E]: '@resize_in_place' takes no generic arguments
 // DIAG-NEXT: fix-it:"{{.*}}attr_generic_args_error.k":{22:29-22:33}:""

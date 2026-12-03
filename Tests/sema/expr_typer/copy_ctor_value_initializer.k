@@ -17,21 +17,21 @@ class Odd {
 
 var g: i32 = 4
 var h = g.copy
-// CHECK: [[@LINE-1]]:9: error [SC001E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
+// CHECK: [[@LINE-1]]:9: error [SC378E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
 
 fn local(i: i32) {
     var f = i.copy
-    // CHECK: [[@LINE-1]]:13: error [SC001E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
+    // CHECK: [[@LINE-1]]:13: error [SC378E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
 }
 
 fn paren(i: i32) {
     var f = (i.copy)
-    // CHECK: [[@LINE-1]]:14: error [SC001E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
+    // CHECK: [[@LINE-1]]:14: error [SC378E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
 }
 
 fn arrow(p: *i32) {
     var f = p->copy
-    // CHECK: [[@LINE-1]]:13: error [SC001E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
+    // CHECK: [[@LINE-1]]:13: error [SC378E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
 }
 
 fn method(const o: Odd) {
@@ -46,4 +46,4 @@ fn main() {}
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=BUILD --implicit-check-not=CL001E --implicit-check-not=I011W --implicit-check-not=I003E
-// BUILD: error [SC001E]: 'copy' on a 'i32' is its copy constructor
+// BUILD: error [SC378E]: 'copy' on a 'i32' is its copy constructor

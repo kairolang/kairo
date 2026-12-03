@@ -1066,7 +1066,7 @@ pub class <T: type> ControlTyping {
     priv fn _range_needs_type(self, n: *Expressions::RangeExpr, inst: *Expr) {
         if !n->is_poisoned() {
             var b = self.dyn()->sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC383E,
                 n->range.start,
                 "this range has no element type: a bound is typed only per instance and the other bound has no type of its own",
             )
@@ -2379,7 +2379,7 @@ pub class <T: type> ControlTyping {
             if ct != &null && !self.dyn()->tu.is_integer(self.dyn()->tu.as_value(ct)) {
                 self.dyn()->fail(
                     n,
-                    DiagID::SC090E,
+                    DiagID::SC372E,
                     f"the count of '{LangAttrs::at(LangAttrs::cxx_mem())}::{LangAttrs::cxx_new()} [T; n]' is an integer, not '{self.dyn()->tu.str(ct)}'",
                 )
 

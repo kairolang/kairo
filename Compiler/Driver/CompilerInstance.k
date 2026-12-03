@@ -830,7 +830,7 @@ pub class CompilerInstance {
         for const *name in off {
             if !kairo_pass_known(*name) {
                 self._diag->report(
-                    DiagID::U001E,
+                    DiagID::U003E,
                     f"unknown Kairo pass '{*name}' in --disable-kairo-pass; the passes are: {kairo_pass_names()}",
                 ).emit()
                 ok = false
@@ -1391,7 +1391,7 @@ pub class CompilerInstance {
     /// the interface and the diagnostics of its record.
     ///
     /// ### Returns
-    /// false when that proof failed (U001E): the records are then
+    /// false when that proof failed (U030E): the records are then
     /// left as they were.
     priv fn _incr_plan(self) -> bool {
         var show = self.invocation()->frontend.print_incr_plan
@@ -1493,7 +1493,7 @@ pub class CompilerInstance {
         }
 
         self._diag->report(
-            DiagID::U001E,
+            DiagID::U030E,
             f"--incr-verify: the dependency rows leave a module out of the re-check set that a full run changes: {first}; the rows are incomplete",
         ).emit()
         return false
@@ -1557,7 +1557,7 @@ pub class CompilerInstance {
                 }
 
                 self._diag->report(
-                    DiagID::U001E,
+                    DiagID::U030E,
                     f"--incr-verify: the records claim a hit, but a full run differs in {diff}; the record is unsound",
                 ).emit()
                 return

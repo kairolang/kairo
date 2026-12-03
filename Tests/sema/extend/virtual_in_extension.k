@@ -27,9 +27,9 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: virtual_in_extension.k:13:{{[0-9]+}}: error [SC001E]: 'f' cannot be 'override': a method declared in an extension is never virtual and overrides nothing
+// CHECK: virtual_in_extension.k:13:{{[0-9]+}}: error [SC375E]: 'f' cannot be 'override': a method declared in an extension is never virtual and overrides nothing
 // CHECK-NEXT: virtual_in_extension.k:10:{{[0-9]+}}: note [I900N]: declare 'f' in the body of 'Derived' to make it 'override'
-// CHECK: virtual_in_extension.k:15:{{[0-9]+}}: error [SC001E]: 'g' cannot be 'virtual': a method declared in an extension is never virtual and overrides nothing
+// CHECK: virtual_in_extension.k:15:{{[0-9]+}}: error [SC375E]: 'g' cannot be 'virtual': a method declared in an extension is never virtual and overrides nothing
 // CHECK-NEXT: virtual_in_extension.k:10:{{[0-9]+}}: note [I900N]: declare 'g' in the body of 'Derived' to make it 'virtual'
-// CHECK: virtual_in_extension.k:23:{{[0-9]+}}: error [SC001E]: 'k' cannot be 'virtual': a method declared in an extension is never virtual and overrides nothing
+// CHECK: virtual_in_extension.k:23:{{[0-9]+}}: error [SC375E]: 'k' cannot be 'virtual': a method declared in an extension is never virtual and overrides nothing
 // CHECK-NEXT: virtual_in_extension.k:20:{{[0-9]+}}: note [I900N]: 'S' is declared here; it has no virtual methods

@@ -265,7 +265,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
     if !progress_configure(unwrap!(ci)->invocation()->args.get_string("progress")) {
         unwrap!(ci)->diag()->report(
-            DiagID::U001E,
+            DiagID::U003E,
             f"invalid --progress value '{ci->invocation()->args.get_string("progress")}'; expected one of: auto, always, never, lines",
         ).emit()
         unwrap!(ci)->flush_errors()

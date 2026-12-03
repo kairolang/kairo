@@ -48,5 +48,5 @@ class Hands {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --error-format=basic 2>&1 || true; } | %FileCheck %s
-// CHECK: move_ctor_never_writes_source.k:9:{{[0-9]+}}: warning [SC001W]: the '@move' constructor of 'Reads' never writes 'other'
-// CHECK-NOT: warning [SC001W]
+// CHECK: move_ctor_never_writes_source.k:9:{{[0-9]+}}: warning [SC377W]: the '@move' constructor of 'Reads' never writes 'other'
+// CHECK-NOT: warning [SC377W]

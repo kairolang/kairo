@@ -48,14 +48,14 @@ fn main() -> i32 = 0
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT:  error
-// CHECK:      :22:16: error [SC001E]: 's' is borrowed by this argument and moved by a later argument of the same call, so the call reads a moved-from value
+// CHECK:      :22:16: error [SC379E]: 's' is borrowed by this argument and moved by a later argument of the same call, so the call reads a moved-from value
 // CHECK-NEXT: :22:24: note [I900N]: 's' is moved here, into a by-value parameter
 // CHECK-NEXT: :22:25: note [I900N]: 's' has a 'copy' method: write 's.copy()' to pass a copy instead
 // CHECK-NEXT: fix-it:"{{.*}}":{22:25-22:25}:".copy()"
 // CHECK-NOT:  error
-// CHECK:      :27:18: error [SC001E]: 's' is borrowed by this argument and moved by a later argument of the same call
+// CHECK:      :27:18: error [SC379E]: 's' is borrowed by this argument and moved by a later argument of the same call
 // CHECK-NOT:  error
-// CHECK:      :32:12: error [SC001E]: 's' is borrowed by this argument and moved by a later argument of the same call
+// CHECK:      :32:12: error [SC379E]: 's' is borrowed by this argument and moved by a later argument of the same call
 // CHECK-NOT:  error
 // CHECK:      :43:26: error [SC052E]: 's' is used after being moved
 // CHECK-NOT:  error [

@@ -25,4 +25,4 @@ fn main() -> i32 { return 0 }
 // CHECK: extend_unextendable_target.k:13:19: error [SC284E]: ambiguous extend: 'T' is a bare type parameter, so this would add members to every type
 // CHECK: extend_unextendable_target.k:14:12: error [SC284E]: ambiguous extend: 'T?' is a nullable of a bare type parameter, so this would add members to every nullable type
 // CHECK: extend_unextendable_target.k:15:8: error [SC282E]: a pointer type cannot be extended
-// CHECK: extend_unextendable_target.k:16:19: error [SC001E]: an extension of a nullable type cannot declare an operator yet; write a method, or extend the non-nullable type
+// CHECK: extend_unextendable_target.k:16:19: error [SC380E]: an extension of a nullable type cannot declare an operator yet; write a method, or extend the non-nullable type

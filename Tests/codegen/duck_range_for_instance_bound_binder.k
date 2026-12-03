@@ -20,4 +20,4 @@ fn main() -> i32 { var h = Host(); return h.typed_binder() }
 // --- lit wiring ---
 // RUN: { %kairo -fduck-generics --type-check-only %s 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: I003E
-// CHECK: duck_range_for_instance_bound_binder.k:13:13: error [SC001E]: a loop over a range whose bound only the instance can type binds one name or '_'
+// CHECK: duck_range_for_instance_bound_binder.k:13:13: error [SC386E]: a loop over a range whose bound only the instance can type binds one name or '_'

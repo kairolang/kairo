@@ -1292,7 +1292,7 @@ pub class Lexer {
             )
 
             self._diag->report(
-                DiagCode(DiagID::S001E),
+                DiagCode(DiagID::S104E),
                 range.start,
                 f"'{self._sm->get_text(range)}' must be followed by at least one base-{ctx.base} digit",
             ).first(range)->emit()
@@ -2510,7 +2510,7 @@ pub class Lexer {
         var range = SourceRange::from_bounds(start, self.get_source_location())
         var msg = if count == 0 => ("empty character literal".copy())
                   else => f"character literal holds {count} characters; it must hold exactly one"
-        var b = self._diag->report(DiagCode(DiagID::S001E), range.start, msg)
+        var b = self._diag->report(DiagCode(DiagID::S105E), range.start, msg)
         b.first(range)
         if count > 1 && plain {
             var body = self._sm->get_text(

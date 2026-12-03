@@ -33,7 +33,7 @@ struct NoOp { var c: i32 }
 
 fn f(x: Both?, y: Both?, p: NoOp?, q: NoOp?) {
     var z? = x + y
-// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:14: error [SC001E]: 'op +' on 'Both?' is ambiguous: 'Both?' declares it, and 'Both' has one too; which one a nullable operand calls is not decided yet
+// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:14: error [SC384E]: 'op +' on 'Both?' is ambiguous: 'Both?' declares it, and 'Both' has one too; which one a nullable operand calls is not decided yet
 // DIAG: extension_operator_ambiguous.k:14:5: note [I900N]: declared on 'Both?' here
     var w = p + q
 // DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:13: error [SC265E]: 'p' may be null here
@@ -41,10 +41,10 @@ fn f(x: Both?, y: Both?, p: NoOp?, q: NoOp?) {
 
 fn g(a: Cmp?, b: Cmp?, x: Acc?, y: Acc?) {
     var r = a < b
-// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:13: error [SC001E]: 'op <' on 'Cmp?' is ambiguous: 'Cmp?' declares it, and 'Cmp' has one too
+// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:13: error [SC384E]: 'op <' on 'Cmp?' is ambiguous: 'Cmp?' declares it, and 'Cmp' has one too
 // DIAG: extension_operator_ambiguous.k:{{[0-9]+}}:15: note [I900N]: declared on 'Cmp?' here
     var s? = x + y
-// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:14: error [SC001E]: 'op +' on 'Acc?' is ambiguous: 'Acc?' declares it, and 'Acc' has one too
+// DIAG: extension_operator_ambiguous.k:[[@LINE-1]]:14: error [SC384E]: 'op +' on 'Acc?' is ambiguous: 'Acc?' declares it, and 'Acc' has one too
 // DIAG: extension_operator_ambiguous.k:{{[0-9]+}}:15: note [I900N]: declared on 'Acc?' here
 }
 

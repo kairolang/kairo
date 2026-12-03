@@ -31,4 +31,4 @@ fn main() -> i32 {
 // RUN: { %kairo 2>&1 || true; } | %FileCheck %s --check-prefix=NOINPUT
 // RUN: not %kairo > /dev/null 2>&1
 // RUN: { %kairo --print-clang-args 2>&1 || true; } | %FileCheck %s --check-prefix=NOINPUT
-// NOINPUT: error [U004E]: no input files
+// NOINPUT: error [U028E]: no input files

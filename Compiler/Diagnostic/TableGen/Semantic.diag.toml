@@ -38,20 +38,28 @@ group = "layout"
     # recursive type layout
 
     a type's definition requires its own size. the by-value edges of a type - value fields, base
-    classes, fixed-array elements, tuple elements, and generic arguments that land by value - form a
-    cycle, so no layout assignment exists. only these edges are considered: a pointer, a nullable, a
-    vector, a map or a set is satisfied by a forward declaration and never closes a cycle.
+    classes, the payload fields of an enum's variants, fixed-array elements, tuple elements, the value
+    of a nullable, and generic arguments that land by value - form a cycle, so no layout assignment
+    exists. only these edges are considered: a pointer, a vector, a map or a set keeps what it holds
+    out of line, is satisfied by a forward declaration and never closes a cycle.
 
     ```kairo
     class Node {
         var next: Node;    // Node's size includes Node's size
     }
+
+    enum Op {
+        Inc,
+        Loop { body: [Op] },    // fine: the vector holds its elements out of line
+    }
     ```
 
     ## how to fix
 
-    break the cycle with an indirection: hold the recursive member behind a pointer (`*Node`), a
-    nullable (`Node?`), or a vector (`[Node]`). one indirection anywhere on the cycle is enough.
+    break the cycle with an indirection: hold the recursive member behind a pointer (`*Node`, or
+    `*Node?` for one that may be absent), or in a vector, a map or a set (`[Node]`). a nullable
+    (`Node?`) holds its value in place, so it does not break a cycle. one indirection anywhere on the
+    cycle is enough. when the closing field is typed exactly the record, the fix-it inserts the `*`.
     """
 
     [SC002.N]
@@ -337,9 +345,11 @@ group = "control-flow"
     explain = """
     # control cannot leave a `finally` block
 
-    a `finally` body is cleanup code. it is lowered to a deferred lambda that runs at scope exit,
+    a `finally` body is cleanup code. it runs at scope exit as the destructor of a scope guard,
     after the enclosing control flow has already been decided, so it cannot alter it: no loop is
-    live to `break` or `continue`, and a `return` has no function frame left to return from.
+    live to `break` or `continue`, and a `return` has no function frame left to return from. a
+    `yield` there would suspend the guard's destructor, not the generator, and a `panic` there
+    has no error return to produce, so both are rejected the same way.
 
     ## example
 
@@ -508,9 +518,10 @@ group = "casts"
     explain = """
     # this cast is only allowed inside `unsafe`
 
-    the cast either reinterprets memory (`as unsafe *T`, discarding pointer provenance) or turns a
-    raw pointer into a safe one. the compiler cannot prove the result is valid, so the `unsafe`
-    block is where you take responsibility for it.
+    the cast either reinterprets memory (`as unsafe *T`, discarding pointer provenance), turns a
+    raw pointer into a safe one, or is a conversion between scalar types that the conversion rules
+    class as unsafe. the compiler cannot prove the result is valid, so the `unsafe` block is where
+    you take responsibility for it.
 
     ```kairo
     let p = raw as *i32;          // error
@@ -576,16 +587,19 @@ group = "casts"
 
     a pointer converts to `usize` only, since that is the one integer guaranteed to hold an
     address. an integer never converts to a safe pointer; only a reinterpret can manufacture an
-    address.
+    address. a reinterpret to `unsafe *T` takes a pointer or an integer; any other source (a
+    struct, a float, a bool) holds no address to reinterpret.
 
     ```kairo
-    let a = p as u32;        // error
-    let q = n as *i32;       // error
+    let a = p as u32;              // error
+    let q = n as *i32;             // error
+    let r = 1.5 as unsafe *i32;    // error: neither a pointer nor an integer
     ```
 
     ## how to fix
 
-    write `p as usize as u32` to narrow deliberately, or `n as unsafe *i32` inside `unsafe`.
+    write `p as usize as u32` to narrow deliberately, or `n as unsafe *i32` inside `unsafe`. for
+    `as unsafe *T`, cast a pointer or an integer instead.
     """
 
 [SC027]
@@ -658,11 +672,13 @@ group = "casts"
 
     `as` may add `const` to a pointee but never remove it (or `volatile`). adding `const` below a
     level that is not itself `const` is also rejected: the result could be used to store a
-    `*const T` through a `*T`.
+    `*const T` through a `*T`. `as const` only adds qualifiers: its target must be the source
+    type with `const` or `volatile` added, and any other change of type is rejected.
 
     ```kairo
     let p = cp as *i32;          // error: drops const
     let q = pp as **const i32;   // error: adds const below a non-const level
+    let r = p as const *u8;      // error: 'as const' changes the pointee type
     ```
 
     ## how to fix
@@ -1412,16 +1428,20 @@ group = "calls"
     # not callable
 
     a call names something that has no callable candidates: it is not a function, and not a value
-    with a call operator.
+    with a call operator. a name that resolves to a module is not callable either.
 
     ```kairo
     var x = 3;
     x(1);
+
+    import A::B::both     // names the module A/B/both.k
+    both(1);              // error: 'both' is a module, not a function
     ```
 
     ## how to fix
 
-    call a function, or give the type an `op ()`.
+    call a function, or give the type an `op ()`. to call a declaration that shares its name with
+    a module, import it braced (`import A::B::{both}`).
     """
 
 [SC063]
@@ -1536,7 +1556,9 @@ group = "operators"
     each builtin operator family has fixed operand kinds: logical operators and `!` take `bool`;
     shifts, `~`, `++`/`--` and the exponent of `^^` take integers; bitwise operators take two
     integers, bytes or bools; arithmetic, unary `+`/`-` and ordering comparisons take numbers.
-    compound assignments follow their base operator.
+    compound assignments follow their base operator. on pointers, `+`, `-`, `++` and `--` move in
+    units of the pointee, so a void pointer needs a cast to a typed pointer first; the difference
+    of two pointers is defined on raw pointers only (a safe pointer takes an integer offset).
 
     ```kairo
     let b = 1 && true;   // error: `&&` needs `bool` operands
@@ -1621,7 +1643,10 @@ group = "operators"
     assignment from its transfer constructor: a polymorphic class whose transfer constructor
     has a body (assigning it would destroy it and rebuild it in place, which a base or a
     derived object does not survive), a class whose transfer constructor is deleted, or a
-    class assigned member by member over a member that cannot be assigned.
+    class assigned member by member over a member that cannot be assigned. a place that is
+    read-only is not assignable either: a `const` place, and a binder or parameter that borrows
+    its element because the element type cannot be copied; such a target cannot be written or
+    changed.
 
     ```kairo
     f() = 3;   // error
@@ -1677,18 +1702,21 @@ group = "literals"
 
     [SC074.E]
     explain = """
-    # the suffix names no numeric type
+    # the literal suffix is not known
 
     a numeric literal's suffix must name a builtin integer type (for an integer literal) or float
-    type (for a float literal).
+    type (for a float literal). a string literal's suffix must name a literal operator an imported
+    C++ header declares, and a format string takes no suffix.
 
     ```kairo
-    let x = 10q8;   // error: no such suffix
+    let x = 10q8;          // error: no such suffix
+    let s = f"{n}"sv;      // error: a format string takes no suffix
     ```
 
     ## how to fix
 
-    use a valid suffix such as `i32`, `u8`, `f64`, or drop it and annotate the target.
+    use a valid suffix such as `i32`, `u8`, `f64`, or drop it and annotate the target. for a
+    string, import the header that declares the literal operator, or drop the suffix.
     """
 
 [SC075]
@@ -1894,14 +1922,18 @@ group = "type-check"
     # range bounds must be integers of one type
 
     both bounds of `a..b` must be integers, and their types must unify to a single element type.
+    an open range (`a..` or `..b`, a bound missing) is valid only as a slice index or where a
+    `RangeFrom` or `RangeTo` is expected.
 
     ```kairo
     for i in 0..3.5 { }   // error
+    var r = 2..           // error: an open range with no context
     ```
 
     ## how to fix
 
-    make both bounds integers of the same type, casting one with `as` if needed.
+    make both bounds integers of the same type, casting one with `as` if needed. give an open
+    range both bounds, or use it as a slice index.
     """
 
 [SC086]
@@ -2068,15 +2100,21 @@ group = "type-check"
     explain = """
     # a name used as a value does not denote one
 
-    the name resolves to a type, namespace or other non-value declaration, used where a value is required.
+    the name resolves to a type, namespace or other non-value declaration, used where a value is
+    required. a function is a value only when it is one function: an overload set must be called,
+    and a generic function is a value only as one instance, with every generic argument written.
+    a placeholder element (`_`) in a collection literal holds no value, so it is rejected where
+    nothing gives it one.
 
     ```kairo
-    let x = std;   // error
+    let x = std;        // error
+    let f = max;        // error: 'max' is generic; write 'max<i32>'
     ```
 
     ## how to fix
 
-    use a value of that type, or call/construct it.
+    use a value of that type, or call/construct it. call a function, or write every generic
+    argument; give a placeholder element a value.
     """
 
 [SC095]
@@ -2627,8 +2665,11 @@ group = "unimplemented"
     explain = """
     # not yet supported
 
-    the code is valid Kairo and type-checks, but the compiler cannot generate code for the named
-    construct yet. this is a gap in the compiler, not a mistake in the program.
+    the code is valid Kairo, but the compiler does not implement the named construct yet. this is
+    a gap in the compiler, not a mistake in the program. some cases are reported while names and
+    types are resolved or checked (a generic extension, an explicit or partial specialization, an
+    associated type inherited from a generic interface, `embed_str!`, a field default in a generic
+    record), others where code is generated.
 
     ```kairo
     fn total(xs: [i32]) -> i32 {
@@ -3492,18 +3533,21 @@ group = "memory"
     """
 
 [SC150]
-brief = "'override' overrides nothing: a parameter is passed differently"
+brief = "'override' overrides nothing: a parameter or the receiver is passed differently"
 group = "calling-convention"
 
     [SC150.E]
     explain = """
-    # 'override' overrides nothing: a parameter is passed differently
+    # 'override' overrides nothing: a parameter or the receiver is passed differently
 
-    the method is marked 'override', but one of its parameters is passed differently from the base method's, so it overrides nothing. `const s: string` is passed by reference and `s: string` by value; an override keeps the base's parameter passing.
+    the method is marked 'override', but one of its parameters, or its receiver, is passed
+    differently from the base method's, so it overrides nothing. `const s: string` is passed by
+    reference and `s: string` by value; `const self` and plain `self` are different receivers. an
+    override keeps the base's parameter passing and receiver.
 
     ## how to fix
 
-    write each parameter the way the base method does.
+    write each parameter, and `self`, the way the base method does.
     """
 
 [SC151]
@@ -4686,7 +4730,7 @@ group = "panic"
     """
 
     [SC221.N]
-    explain = "Points at the callee or the default."
+    explain = "Points at the callee declared 'panic', or at the default. The same note follows a global initializer that panics (SC222E)."
 
 [SC222]
 brief = "global initializer panics"
@@ -4912,7 +4956,9 @@ group = "scripts"
     explain = """
     # script feature not supported yet
 
-    a nullable script variable with a non-constant initializer, or a destructuring declaration at the top level.
+    a nullable script variable with a non-constant initializer, a script variable of fixed-array
+    type with an initializer that is not constant (a list literal of constants is fine), or a
+    destructuring declaration at the top level.
 
     ## how to fix
 
@@ -5143,11 +5189,17 @@ group = "classes"
     explain = """
     # object of an abstract class
 
-    the class has pure virtual members.
+    the class has pure virtual members, so no object of exactly that class exists. it cannot be
+    constructed, and a `for` loop binder cannot take an element of that type by value.
+
+    ```kairo
+    for x in shapes { }     // error when the element type is abstract
+    for *x in shapes { }    // fine: by pointer
+    ```
 
     ## how to fix
 
-    construct a derived class.
+    construct a derived class; iterate by pointer.
     """
 
     [SC249.N]
@@ -6686,7 +6738,8 @@ group = "type-check"
 
     the names of the primitive types (`i32`, `u8`, `f64`, `bool`, `char`, `byte`, `void`, ...)
     always denote those types. a variable, parameter, field, type or other declaration named
-    by one could never be referred to: every later use of the name is the type.
+    by one could never be referred to: every later use of the name is the type. a declaration
+    that reaches code generation with such a name is reported there with this code too.
 
     ```kairo
     var u8 = 1        // error
@@ -6785,6 +6838,13 @@ group = "eval"
     ```
 
     a path that names nothing is not an error: the answer is `false`.
+
+    `__builtin_is_declared` is the compiler's reserved query name. the call is recognised by its
+    spelling alone, so a program cannot declare a function with that name.
+
+    ```kairo
+    fn __builtin_is_declared() -> bool { return true }   // error
+    ```
     """
 
 [SC342]
@@ -7063,16 +7123,17 @@ group = "lifecycle"
     explain = "Points at the base or field that is not relocatable, and says why."
 
 [SC357]
-brief = "an `if` expression passed to a C++ `T&`"
+brief = "an `if` expression passed to a C++ `T&` or an `@inout` parameter"
 group = "calls"
 
     [SC357.E]
     explain = """
-    # an `if` expression cannot be passed to a C++ `T&`
+    # an `if` expression cannot be passed to a C++ `T&` or an `@inout` parameter
 
-    an imported C++ function's `T&` parameter takes a variable, marked `&`. an `if` expression
-    is a value, not a variable: it cannot be marked (`&(if ...)` is the address of a temporary),
-    and the C++ conditional it becomes would let the callee write one of its arms.
+    an imported C++ function's `T&` parameter, and a Kairo `@inout` parameter, takes a variable
+    the callee may write. an `if` expression is a value, not a variable: it cannot be marked
+    (`&(if ...)` is the address of a temporary), and passing it would let the callee write one of
+    its arms.
 
     ```kairo
     // void bump(int& x);
@@ -7247,7 +7308,9 @@ group = "allocation"
     construction, a call of the type or an initializer. `@alloc` allocates storage and constructs
     nothing; its operand is the type. `@destroy` takes one pointer. Each applies to the one unary
     expression after it, member accesses included, so a member of the new object is reached through
-    parentheses.
+    parentheses. no allocation attribute takes generic arguments (`@create<T>(args)`,
+    `@destroy<T>(p)`, `@alloc<T>` and the byte forms): the type is the operand, and `@destroy`
+    takes it from the pointer.
 
     ```kairo
     var *c = @create Config(8080)           // fine
@@ -7258,11 +7321,12 @@ group = "allocation"
     var *n = @create 3                      // error: not a construction
     var t? = @alloc Config(8080)             // error: '@alloc' constructs nothing
     @destroy(a) b                           // error: one pointer
+    var *h = @create<Box>(1)                 // error: write '@create Box(1)'
     ```
 
     ## how to fix
 
-    write `@create T(args)`, `@create T { field: value }` (an attribute takes no generic arguments); reach a member as
+    write `@create T(args)`, `@create T { field: value }`; reach a member as
     `(@create T(args))->member` (the fix-it); free one pointer per `@destroy p`; give `@alloc` a
     type name (a type that is not a name is given one with `type`), or use `@create` to construct
     the object as well.
@@ -7621,3 +7685,398 @@ group = "initialization"
 
     [SC371.N]
     explain = "Points at the field that has no initializer."
+
+[SC372]
+brief = "allocation count is not an integer"
+group = "allocation"
+
+    [SC372.E]
+    explain = """
+    # allocation count is not an integer
+
+    the count of an array allocation through an imported C++ `new [T; n]` is a number of elements,
+    so it must be an integer.
+
+    ```kairo
+    var p = cxx::new [i32; 2.5]     // error: the count is 'f64'
+    ```
+
+    ## how to fix
+
+    give an integer count; convert a computed value with `as usize`.
+    """
+
+[SC373]
+brief = "cannot move out through a pointer or reference"
+group = "move"
+
+    [SC373.E]
+    explain = """
+    # cannot move out through a pointer or reference
+
+    a value reached through a pointer or a reference (`p->f`, `*p`, `p[i]`, a field of what a
+    pointer points at) belongs to the object it is part of. moving it out would leave that object
+    moved-from for every other reader of it, so a transfer that would move it is an error, whether
+    or not its type can be copied elsewhere.
+
+    ```kairo
+    fn first(p: *Pair) -> Tok {
+        return p->a        // error: 'p->a' is reached through a pointer
+    }
+    ```
+
+    ## how to fix
+
+    copy the value (`p->a.copy()`), borrow it through a pointer, or move it from its owner with
+    `std::move(...)` where the owner is a local.
+    """
+
+[SC374]
+brief = "'override' on a method no base declares virtual"
+group = "classes"
+
+    [SC374.E]
+    explain = """
+    # 'override' on a method no base declares virtual
+
+    `override` replaces a base class's `virtual` method in the object's dispatch table. it needs a
+    base of the class that declares a `virtual` method with the same name and the same number of
+    parameters; with none there is no slot to replace.
+
+    ```kairo
+    class Base { virtual fn f(self) { } }
+    class Derived derives Base {
+        override fn g(self) { }      // error: no base declares a virtual 'g'
+    }
+    ```
+
+    ## how to fix
+
+    fix the name or the parameters to match the base method, mark the base method `virtual`, or
+    drop `override`.
+    """
+
+[SC375]
+brief = "'virtual' or 'override' on a function that cannot be virtual"
+group = "classes"
+
+    [SC375.E]
+    explain = """
+    # 'virtual' or 'override' on a function that cannot be virtual
+
+    only a method declared in the body of a class takes a slot in its dispatch table. a free
+    function, and a method declared in an extension, is never virtual and overrides nothing, so
+    `virtual` and `override` mean nothing on it.
+
+    ```kairo
+    virtual fn h() { }               // error: a free function
+
+    extend Shape {
+        virtual fn area(self) -> f64 { return 0.0 }   // error: in an extension
+    }
+    ```
+
+    ## how to fix
+
+    remove `virtual` or `override`, or move the method into the class's own body.
+    """
+
+[SC376]
+brief = "constructor declared in an extension"
+group = "extend"
+
+    [SC376.E]
+    explain = """
+    # constructor declared in an extension
+
+    an extension adds methods to a type; it adds no constructors. the constructors of a record are
+    the ones its own body declares.
+
+    ```kairo
+    struct S { var x: i32 }
+    extend S {
+        fn S(self, x: i32) { self.x = x }    // error
+    }
+    ```
+
+    ## how to fix
+
+    declare the constructor in the record itself, or write a static method or a free function in
+    the extension that builds the value.
+    """
+
+[SC377]
+brief = "transfer constructor leaves a released resource in the moved-from value"
+group = "lifecycle"
+
+    [SC377.W]
+    explain = """
+    # the '@move' constructor never writes its source
+
+    a class whose destructor releases what a field holds (an address it frees, a handle it closes)
+    gives a moved-from object to its destructor too. a `@move` constructor whose body only reads
+    its source leaves both objects holding the resource, and the destructor releases it twice.
+
+    ```kairo
+    class Owns {
+        var p: unsafe *i32
+        @move fn Owns(self, other: Self) { self.p = other.p }   // warning
+        fn finally(self) { free(self.p) }
+    }
+    ```
+
+    ## how to fix
+
+    reset the source's fields in the constructor (`other.p = &null`), so its destructor has nothing
+    to release.
+    """
+
+    [SC377.E]
+    explain = """
+    # a defaulted '@move' constructor would leave the resource in the source
+
+    a defaulted `@move` constructor moves each field, and moving an address copies it: the
+    moved-from object keeps the address. a class whose destructor releases a field that holds an
+    address would release it twice, once for each object, so `= default` is an error there.
+
+    ```kairo
+    class Owner {
+        var node: unsafe *Node
+        @move fn Owner(self, other: Self) = default     // error
+        fn finally(self) { @destroy(self.node) }
+    }
+    ```
+
+    ## how to fix
+
+    write the `@move` constructor with a body that takes the address and resets the source's field,
+    or hold the resource in a type that moves it out itself.
+    """
+
+[SC378]
+brief = "special member named as a value instead of called"
+group = "calls"
+
+    [SC378.E]
+    explain = """
+    # special member named as a value instead of called
+
+    `x.copy` names the copy constructor and `x.finally` the destructor. neither is a value: it has
+    no type to store or pass, so it is only called.
+
+    ```kairo
+    var n: i32 = 3
+    var c = n.copy        // error: write 'n.copy()'
+    s.finally             // error: write 's.finally()'
+    ```
+
+    ## how to fix
+
+    call it: `x.copy()` makes a copy, `x.finally()` ends the local early.
+    """
+
+[SC379]
+brief = "argument borrows a value that a later argument of the same call moves"
+group = "move"
+
+    [SC379.E]
+    explain = """
+    # argument borrows a value that a later argument of the same call moves
+
+    the arguments of a call are evaluated before the call runs. when one argument borrows a place
+    (a `const` or pointer parameter) and a later argument moves the same place, the callee reads
+    the moved-from value through the borrow.
+
+    ```kairo
+    fn both(const a: string, b: string) { }
+    both(s, s)            // error: 's' is borrowed, then moved
+    ```
+
+    ## how to fix
+
+    pass a copy to the moving parameter (`s.copy()`), or move into a local first and borrow that.
+    """
+
+[SC380]
+brief = "operator declared in an extension of a nullable type"
+group = "extend"
+
+    [SC380.E]
+    explain = """
+    # operator declared in an extension of a nullable type
+
+    an extension of a nullable type `T?` declares methods. it does not declare operators: an
+    operator on a nullable operand would compete with the payload type's own operator. the
+    exception is a binary operator on the nullable of a record, which the extension may declare.
+
+    ```kairo
+    extend i32? {
+        fn op -(self) -> i32? { ... }     // error
+    }
+    ```
+
+    ## how to fix
+
+    write a method, or extend the non-nullable type.
+    """
+
+[SC381]
+brief = "allocation function called by name"
+group = "allocation"
+
+    [SC381.E]
+    explain = """
+    # allocation function called by name
+
+    `create`, `try_create`, `alloc` and their `_in` and slice forms are what the allocation
+    attributes expand to. they are not called by name; the attribute form names the type and the
+    allocator.
+
+    ```kairo
+    var p = create(Box(1))            // error: write '@create Box(1)'
+    var q = create_in(Arena, Box(1))  // error: write '@create(in: Arena) Box(1)'
+    ```
+
+    ## how to fix
+
+    write the attribute form the message names: `@create T(args)`, `@try_create T(args)` or
+    `@alloc(count: n) T`, with `in: A` for an allocator.
+    """
+
+[SC382]
+brief = "finally() called with arguments"
+group = "calls"
+
+    [SC382.E]
+    explain = """
+    # finally() called with arguments
+
+    `x.finally()` runs the destructor of a local early. a destructor takes no arguments, so neither
+    does the call.
+
+    ```kairo
+    f.finally(1)          // error
+    ```
+
+    ## how to fix
+
+    call it as `x.finally()`.
+    """
+
+[SC383]
+brief = "range in a generic body has no element type"
+group = "control-flow"
+
+    [SC383.E]
+    explain = """
+    # range in a generic body has no element type
+
+    a range's element type comes from its bounds or from the type its context expects. in a
+    generic body, a bound whose type only the instance decides gives none, and when the other bound
+    and the context give none either, the range has no element type the body can name.
+
+    ```kairo
+    fn spans<T>(t: T) {
+        var r = 0..t.len()      // error: 'len()' is typed per instance, '0' has no type of its own
+    }
+    ```
+
+    ## how to fix
+
+    give a bound a concrete type (`0 as usize..t.len()`), or declare the range's type
+    (`var r: Range<usize> = ...`).
+    """
+
+[SC384]
+brief = "operator on a nullable operand declared by both the nullable and its payload type"
+group = "nullability"
+
+    [SC384.E]
+    explain = """
+    # operator on a nullable operand declared by both the nullable and its payload type
+
+    an extension of `T?` may declare a binary operator, and `T` may declare the same operator. on
+    a `T?` operand both apply, and which one is called is not decided, so the use is an error.
+
+    ```kairo
+    extend Both? { fn op +(self, o: Both?) -> Both? { ... } }
+    // 'Both' also declares 'op +'
+    var c = a + b         // error: a and b are 'Both?'
+    ```
+
+    ## how to fix
+
+    call the one you mean as a method, or unwrap the operands to use the payload type's operator.
+    """
+
+[SC385]
+brief = "declaration type inference nested too deep"
+group = "type-check"
+
+    [SC385.E]
+    explain = """
+    # declaration type inference nested too deep
+
+    a declaration with no written type takes its type from its initializer, which may read another
+    declaration with no written type, and so on. a chain deeper than the nested scope limit stops
+    here: the compiler does not follow it further.
+
+    ```kairo
+    var v0 = 1
+    var v1 = v0 + 1
+    // ... many more
+    var v12 = v11 + 1     // error at the limit
+    ```
+
+    ## how to fix
+
+    write a type annotation on a declaration somewhere in the chain, or raise the limit with
+    `--cmax-scope-depth`.
+    """
+
+[SC386]
+brief = "binder form not allowed in a loop over a dependent range"
+group = "control-flow"
+
+    [SC386.E]
+    explain = """
+    # binder form not allowed in a loop over a dependent range
+
+    in a generic body, a `for` loop over a range whose type only the instance decides (a C++ range
+    that depends on a type parameter, or a range whose bound only the instance can type) does not
+    know its element type. its binder takes the element as the instance gives it: one name, `*name`
+    (where the range yields places) or `_`. a typed binder, a `?` binder or several binders need
+    the element type and are errors.
+
+    ```kairo
+    fn walk<T>(t: T) {
+        for x: i32 in 0..t.len() { }      // error: a typed binder
+    }
+    ```
+
+    ## how to fix
+
+    bind one name and convert inside the body, or give the range a concrete element type.
+    """
+
+[SC387]
+brief = "mutable pointer binder over a stored generator value"
+group = "control-flow"
+
+    [SC387.E]
+    explain = """
+    # mutable pointer binder over a stored generator value
+
+    a generator value stored in a variable is read through a pointer to const, so the loop cannot
+    see what the generator yields as a place it may change. a `for *x` binder over it would let the
+    body write through `x`, and those writes could be lost.
+
+    ```kairo
+    var g = numbers()
+    for *x in g { *x += 1 }    // error: write 'for const *x'
+    ```
+
+    ## how to fix
+
+    use a const binder (`for const *x`), or loop over the generator call directly.
+    """

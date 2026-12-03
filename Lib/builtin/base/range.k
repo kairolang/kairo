@@ -41,7 +41,7 @@ pub struct <T> Range {
     /// The end value; excluded unless `inclusive` is set.
     var end: T
     /// True for `a..=b`, false for `a..b`.
-    var inclusive: bool
+    var inclusive: bool = false
 }
 
 /// A range with no end: `a..`, or `..` as `begin: 0` (a `RangeFrom<usize>`).
@@ -59,5 +59,5 @@ pub struct <T> RangeTo {
     /// The end index; excluded unless `inclusive` is set.
     var end: T
     /// True for `..=b`, false for `..b`.
-    var inclusive: bool
+    var inclusive: bool = false
 }

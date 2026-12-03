@@ -55,15 +55,15 @@ fn main() -> i32 {
 // RUN: { %kairo -fduck-generics --type-check-only %s 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: I003E
 // CHECK-NOT: I011W
-// CHECK: duck_range_value_instance_bound_untyped.k:19:17: error [SC001E]: this range has no element type: a bound is typed only per instance and the other bound has no type of its own
+// CHECK: duck_range_value_instance_bound_untyped.k:19:17: error [SC383E]: this range has no element type: a bound is typed only per instance and the other bound has no type of its own
 // CHECK-NEXT: duck_range_value_instance_bound_untyped.k:19:20: note [{{[A-Z0-9]+}}]: the instance types this bound
 // CHECK-NEXT: duck_range_value_instance_bound_untyped.k:19:17: note [{{[A-Z0-9]+}}]: give a bound a type of its own ('0 as usize..') or declare the range's type ('var r: Range<usize> = ...')
 // CHECK-NOT: error
-// CHECK: duck_range_value_instance_bound_untyped.k:26:{{[0-9]+}}: error [SC001E]: this range has no element type
+// CHECK: duck_range_value_instance_bound_untyped.k:26:{{[0-9]+}}: error [SC383E]: this range has no element type
 // CHECK-NOT: error
-// CHECK: duck_range_value_instance_bound_untyped.k:33:17: error [SC001E]: this range has no element type
+// CHECK: duck_range_value_instance_bound_untyped.k:33:17: error [SC383E]: this range has no element type
 // CHECK-NOT: error
-// CHECK: duck_range_value_instance_bound_untyped.k:39:26: error [SC001E]: this range has no element type
+// CHECK: duck_range_value_instance_bound_untyped.k:39:26: error [SC383E]: this range has no element type
 // CHECK-NOT: error
 // CHECK: duck_range_value_instance_bound_untyped.k:44:26: error [SC192E]: the upper bound of an 'eval for' range must be evaluable at compile time
 // CHECK-NOT: error

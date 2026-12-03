@@ -1101,6 +1101,11 @@ group = "ast"
     - missing the name after `class`, `struct`, `enum`, `union`, `fn`,
       `interface`, `type`, `macro`, `extend`, or a binding keyword (`var`/`const`)
     - a keyword used where an identifier is expected
+
+    the same error covers a missing identifier after `@` (the attribute name,
+    in a declaration or in an expression) and a missing word in an import
+    path: after `import`, after `self::` or `module::`, or an item name in a
+    selective import list.
     """
 
 [S047]
@@ -1116,6 +1121,12 @@ group = "ast"
     - missing `(` to open the parameter list
     - invalid or incomplete parameter (missing name, `:`, or type)
     - missing `)` to close the parameter list
+
+    the same error covers closure signatures:
+    - a capture list `|...|` where `const` is not followed by `*` or a name
+    - a missing capture name, or a missing closing `|`
+    - an unexpected token in the closure signature
+    - an attribute macro that declares a return type
     """
 
 [S048]
@@ -1179,7 +1190,10 @@ group = "ast"
     # unclosed declaration body
 
     a closing `}` was expected to end a declaration body but was not found.
-    ensure every opening brace has a matching closing brace.
+    ensure every opening brace has a matching closing brace. the same error
+    covers a missing `}` that closes a brace-delimited list or group that is not
+    a declaration body: a selective import list `import m::{a, b` or a
+    visibility group.
     """
 
 [S052]
@@ -1210,6 +1224,8 @@ group = "ast"
     - missing type after `sizeof`, `alignof`, `typeof`, or a pointer `*`
     - missing element type in `[T]`, `{T}`, or `{K: V}`
     - unexpected token at the start of a type position
+    - missing or failed type argument in the global-allocator annotation
+    - missing bound type after `impl` or `derives` in a constraint
     """
 
 [S054]
@@ -1352,6 +1368,10 @@ group = "ast"
     - missing `(` after the sigil
     - missing the label or target identifier
     - missing `)` to close the intrinsic
+
+    the expression intrinsics `defined!(NAME)`, `unwrap!(expr)` and the
+    type-trait intrinsics `name!(T)` report the same way: a missing `(` after
+    the `!` sigil, or a missing `)` to close.
     """
 
 # -- Pattern diagnostic codes (S061-S062) ------------------------------------
@@ -1635,7 +1655,7 @@ group = "syntax"
     """
 
 [S073]
-brief = "braced value arm in an 'if', 'try' or 'match' expression"
+brief = "braced value arm or block in a value expression"
 group = "ast"
 
     [S073.E]
@@ -1671,6 +1691,16 @@ group = "ast"
     an arm that needs several statements belongs in the statement form (`if c { ... }`, a
     statement-form `match`), or in a `({ ... })` statement expression. to `try` a brace
     expression such as a set literal, parenthesize it: `try ({1, 2}) catch => {}`.
+
+    ## 'unsafe { e }' as an expression
+
+    `unsafe { e }` used as an expression reads the braces as a set literal, not a value block.
+    write `unsafe (e)` for an unsafe expression.
+
+    ```kairo
+    var a = unsafe { f() }   // error
+    var b = unsafe (f())     // ok
+    ```
 
     ## '=>' followed by braces
 
@@ -2241,4 +2271,173 @@ group = "syntax"
     ## how to fix
     follow the case above. for text, use a string (`"..."`); for bytes, keep the literal ASCII and
     escape everything else.
+    """
+
+[S098]
+brief = "expected 'new' or 'delete' after the C++ scope form"
+group = "ast"
+
+    [S098.E]
+    explain = """
+    # expected 'new' or 'delete' after '@cxx::'
+
+    `@cxx::` introduces C++'s own allocation forms. only `new` and `delete` may follow it.
+
+    ```kairo
+    var p = @cxx::new Node()     // ok
+    var q = @cxx::malloc(8)      // error
+    ```
+
+    ## how to fix
+
+    write `@cxx::new` or `@cxx::delete`, or name the symbol without the `@cxx::` prefix.
+    """
+
+[S099]
+brief = "visibility modifier not allowed here"
+group = "ast"
+
+    [S099.E]
+    explain = """
+    # visibility modifier not allowed here
+
+    a visibility modifier applies to declarations only. on the target of a
+    global-allocator attribute, on an expression, on a statement or on a type it is rejected.
+
+    ```kairo
+    fn f() {
+        var x = pub 1    // error: 'pub' on an expression
+    }
+    ```
+
+    ## how to fix
+
+    remove the modifier, or move it onto the declaration it is meant for.
+    """
+
+[S100]
+brief = "invalid visibility group"
+group = "ast"
+
+    [S100.E]
+    explain = """
+    # invalid visibility group
+
+    a module-level visibility group gives all its members one visibility. the group may not
+    carry annotations or attributes, and a member may not repeat an explicit visibility.
+
+    ```kairo
+    pub {
+        pub fn a() {}    // error: the group already says 'pub'
+    }
+    ```
+
+    ## how to fix
+
+    remove the member's visibility. put annotations and attributes on the individual members.
+    """
+    [S100.N]
+    explain = """
+    # note on a visibility group
+
+    the note points at the annotation or visibility that the group already covers or rejects.
+    """
+
+[S101]
+brief = "partial specialization is not allowed on functions"
+group = "generics"
+
+    [S101.E]
+    explain = """
+    # no partial specialization of functions
+
+    a function has a primary template and explicit (full) specializations. a pattern in
+    `fn name<pattern>` that still leaves a parameter free is a partial specialization, and
+    only classes, structs and unions may be partially specialized.
+
+    ## how to fix
+
+    overload the function, or use a generic parameter list on the primary template.
+    """
+
+[S102]
+brief = "missing closing parenthesis"
+group = "ast"
+
+    [S102.E]
+    explain = """
+    # missing closing parenthesis
+
+    a `(` opened for a call, an attribute argument list, a statement header or another
+    parenthesised construct has no matching `)`.
+
+    ```kairo
+    f(a, b          // error
+    ```
+
+    ## how to fix
+
+    add the `)` and check the argument list for a missing comma.
+    """
+
+[S103]
+brief = "expected ( after generic attribute arguments"
+group = "attributes"
+
+    [S103.E]
+    explain = """
+    # expected '(' after generic attribute arguments
+
+    an attribute expression written `@name<...>` is a call and must be followed by an
+    argument list.
+
+    ```kairo
+    var x = @name<i32>        // error
+    var y = @name<i32>(1)     // ok
+    ```
+
+    ## how to fix
+
+    add `( )` after the generic arguments, or drop the generic arguments.
+    """
+
+[S104]
+brief = "base prefix with no digits"
+group = "syntax"
+
+    [S104.E]
+    explain = """
+    # base prefix with no digits
+
+    `0x`, `0b` and `0o` need at least one digit of that base after the prefix.
+
+    ```kairo
+    var a = 0x      // error
+    var b = 0xff    // ok
+    ```
+
+    ## how to fix
+
+    write the digits, or write `0` for zero.
+    """
+
+[S105]
+brief = "character literal does not hold exactly one character"
+group = "syntax"
+
+    [S105.E]
+    explain = """
+    # character literal length
+
+    a char literal holds exactly one character. `''` and `'ab'` are rejected.
+
+    ```kairo
+    var c = 'a'      // ok
+    var d = 'ab'     // error
+    ```
+
+    ## how to fix
+
+    use a string literal for several characters. when the literal is plain, a fix-it offers
+    the string form.
     """

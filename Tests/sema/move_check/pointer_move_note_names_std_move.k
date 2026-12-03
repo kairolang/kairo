@@ -25,6 +25,6 @@ fn hand_off(p: *Pair) -> i32 {
     return d.fd
 }
 
-// CHECK: error [SC182E]: cannot move a value of type 'File' out of 'p->a'
+// CHECK: error [SC373E]: cannot move a value of type 'File' out of 'p->a'
 // CHECK: hand it off with 'std::move(...)'
-// CHECK-NOT: SC182E
+// CHECK-NOT: SC373E

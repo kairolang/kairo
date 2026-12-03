@@ -737,7 +737,7 @@ pub class <T: type> MemberTyping {
                     // value, which has no type.
                     self.dyn()->fail(
                         n,
-                        DiagID::SC001E,
+                        DiagID::SC378E,
                         "the destructor is called as 'x.finally()'; it is not a value",
                     )
 

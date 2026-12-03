@@ -46,11 +46,11 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: ctor_in_extension.k:9:{{[0-9]+}}: error [SC001E]: a constructor of 'S' cannot be declared in an extension; an extension adds no constructors
+// CHECK: ctor_in_extension.k:9:{{[0-9]+}}: error [SC376E]: a constructor of 'S' cannot be declared in an extension; an extension adds no constructors
 // CHECK-NEXT: ctor_in_extension.k:6:{{[0-9]+}}: note [I900N]: declare the constructor in the body of 'S', or give the extension a static factory function
-// CHECK: ctor_in_extension.k:25:{{[0-9]+}}: error [SC001E]: a constructor of 'C' cannot be declared in an extension; an extension adds no constructors
+// CHECK: ctor_in_extension.k:25:{{[0-9]+}}: error [SC376E]: a constructor of 'C' cannot be declared in an extension; an extension adds no constructors
 // CHECK-NEXT: ctor_in_extension.k:18:{{[0-9]+}}: note [I900N]: declare the constructor in the body of 'C', or give the extension a static factory function
-// CHECK: ctor_in_extension.k:33:{{[0-9]+}}: error [SC001E]: a constructor of 'G' cannot be declared in an extension; an extension adds no constructors
+// CHECK: ctor_in_extension.k:33:{{[0-9]+}}: error [SC376E]: a constructor of 'G' cannot be declared in an extension; an extension adds no constructors
 // CHECK-NEXT: ctor_in_extension.k:28:{{[0-9]+}}: note [I900N]: declare the constructor in the body of 'G', or give the extension a static factory function
-// CHECK: ctor_in_extension.k:39:{{[0-9]+}}: error [SC001E]: a constructor of 'E' cannot be declared in an extension; an extension adds no constructors
+// CHECK: ctor_in_extension.k:39:{{[0-9]+}}: error [SC376E]: a constructor of 'E' cannot be declared in an extension; an extension adds no constructors
 // CHECK-NEXT: ctor_in_extension.k:36:{{[0-9]+}}: note [I900N]: 'E' is declared here; give the extension a static factory function instead

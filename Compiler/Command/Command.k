@@ -1303,7 +1303,7 @@ pub class Command {
 
                 if result.inputs.size() == 0 && !waived {
                     self._diag->report(
-                        DiagCode(DiagID::U004E),
+                        DiagCode(DiagID::U028E),
                         f"no input files ({def->help})",
                     ).emit()
                     result.ok = false
@@ -1312,7 +1312,7 @@ pub class Command {
                 var name = if (def->long_.size() > 0) => (f"--{def->long_}")
                            else => f"-{def->short_}"
                 self._diag->report(
-                    DiagCode(DiagID::U004E),
+                    DiagCode(DiagID::U028E),
                     f"required flag '{name}' was not provided",
                 ).emit()
                 result.ok = false
@@ -1327,7 +1327,7 @@ pub class Command {
     pub fn parse(self) -> ParsedArgs {
         if self._args.size() == 0 {
             self._diag->report(
-                DiagCode(DiagID::U004E),
+                DiagCode(DiagID::U029E),
                 "no command-line arguments were provided to Command::parse()",
             ).emit()
             var result = ParsedArgs()

@@ -2294,7 +2294,7 @@ pub class <T: type> OperatorTyping {
             var sym = self._label(n->op_token)
             var ts  = self.dyn()->tu.str(vc)
             var b = self.dyn()->sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC384E,
                 n->range.start,
                 f"'{sym}' on '{ts}' is ambiguous: '{ts}' declares it, and '{self.dyn()->tu.str(inner)}' has one too; which one a nullable operand calls is not decided yet",
             )

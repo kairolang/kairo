@@ -245,7 +245,7 @@ extend CompilerInstance {
     }
 
     priv fn _init_fail(self, const msg: string) -> i32 {
-        self.diag()->report(DiagID::U001E, msg.copy()).emit()
+        self.diag()->report(DiagID::U027E, msg.copy()).emit()
         self.flush_errors()
         return EXIT_FAILURE
     }

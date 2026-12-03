@@ -957,7 +957,7 @@ inline fn word3(p: unsafe *const u8, i: usize, a: u8, b: u8, c: u8) -> bool {
 struct Leading19 {
     var w:         u64
     var q:         i64
-    var truncated: bool
+    var truncated: bool = false
 }
 
 /// The digits `p[int_from .. int_to)` `.` `p[frac_from .. frac_to)`, times

@@ -10,7 +10,7 @@
 // RUN: chmod 555 %t/part/include
 // RUN: { not %kairo --init %t/part 2>&1; } | %FileCheck %s
 // CHECK-NOT: created
-// CHECK: error [U001E]: --init: cannot write '{{.*}}part/include/module.k'; nothing was written
+// CHECK: error [U027E]: --init: cannot write '{{.*}}part/include/module.k'; nothing was written
 // RUN: test ! -e %t/part/source
 // RUN: test ! -e %t/part/Makefile
 // RUN: test -d %t/part/include

@@ -76,7 +76,7 @@ fn elements(const v: [Mv]) {
 // `copy` is called: with no method behind it there is nothing to name.
 fn value(i: i32) {
     var f = i.copy
-    // CHECK: [[@LINE-1]]:13: error [SC001E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
+    // CHECK: [[@LINE-1]]:13: error [SC378E]: 'copy' on a 'i32' is its copy constructor, which is not a value; call it, as 'x.copy()'
 }
 
 fn member(const m: Mv, const o: Odd) {

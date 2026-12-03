@@ -129,4 +129,4 @@
 // RUN: %FileCheck %s --check-prefix=HOLE --input-file=%t.d/o
 // HOLE: incremental: plan: re-check 1 of {{[0-9]+}} modules
 // HOLE: incremental: plan: verify FAILED: main: predicted unaffected, but its diagnostics changed
-// HOLE-ERR: error [U001E]: --incr-verify: the dependency rows leave a module out of the re-check set
+// HOLE-ERR: error [U030E]: --incr-verify: the dependency rows leave a module out of the re-check set
