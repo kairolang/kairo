@@ -303,6 +303,11 @@ enum Nest {
 struct Cell {
     var t:   Tok
     var sub: Nest
+
+    pub fn Cell(self, t: Tok, sub: Nest) {
+        self.t   = t
+        self.sub = sub
+    }
 }
 
 fn nest(n: i64) -> Nest {
@@ -311,8 +316,8 @@ fn nest(n: i64) -> Nest {
     }
 
     var cells: [Cell] = []
-    cells.push(Cell { t: Tok(n), sub: nest(n - 1) })
-    cells.push(Cell { t: Tok(100), sub: Nest::End })
+    cells.push(Cell(Tok(n), nest(n - 1)))
+    cells.push(Cell(Tok(100), Nest::End))
     return Nest::More { cells: cells }
 }
 
