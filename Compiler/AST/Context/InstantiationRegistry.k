@@ -217,7 +217,12 @@ pub class ConformanceRow {
     /// conformer and interface at this row's arguments, or null. EmitPlan
     /// admits that row's partial specialization in place of a full one.
     pub var covered_by: *ConformanceRow? = null
-    pub var ok:         bool             = false
+    /// A fixed-array conformer met through its slice view: the const view
+    /// `[const T;]` whose members are its witnesses (an array declares
+    /// none), or null. The specialization builds the view over the array
+    /// for each witness that is the view's member.
+    pub var view: *Type? = null
+    pub var ok:   bool   = false
     /// The TUs (fids) this row is USABLE in, as far as any has asked: its
     /// implementing decls are in that TU's transitive import set, the
     /// extension-visibility rule (Compiler/Spec/Generics.md#partial-selection, Visibility; Compiler/Spec/Generics.md
@@ -2020,6 +2025,7 @@ pub class InstantiationRegistry {
         row->iface_decl    = r->iface_decl
         row->declared      = r->declared
         row->covered_by    = r->covered_by
+        row->view          = r->view
         row->ok            = r->ok
         row->witnesses     = self._freeze(r->witnesses)
         row->reqs          = self._freeze(r->reqs)

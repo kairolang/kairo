@@ -105,6 +105,7 @@ import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
     BuiltinType,
+    QUAL_CONST,
     RecordType,
     canon_unqual,
     is_c_character,
@@ -166,6 +167,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
 }
+import Sema::Check::Destructible::DestructibleCheck
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -177,7 +179,10 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::ArgumentDeduction::Deduction
-import Sema::Type::Conversion::ImplicitRank
+import Sema::Type::Conversion::{
+    Conversion,
+    ImplicitRank,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -1834,7 +1839,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             } else if self.sc->only_forward(rd) {
                 why = f"'{an}' is only forward-declared, so it is not complete here"
             } else if !decl_is_imported(ac) {
-                var nd = self.tu.why_no_default(a)
+                var nd = Substitution(self.sc).why_no_default(a)
                 if nd.size() > 0 {
                     why = f"the base of '{self.inst_name(e)}' is built by its default constructor, and {nd}"
                 }
@@ -5551,9 +5556,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     priv fn _check_facts(self, e: *InstanceEntry?) {
-        if e == &null
-            || e->primary == &null
-            || isa_and_present<Declarations::FunctionDecl>(e->primary) {
+        if e == &null || e->primary == &null {
             return
         }
 
@@ -5562,7 +5565,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var fails: [LifecycleFailure]
-        lifecycle_of(self.sc)->instance_failures(e, &fails)
+        if !isa_and_present<Declarations::FunctionDecl>(e->primary) {
+            lifecycle_of(self.sc)->instance_failures(e, &fails)
+        }
+
+        self._undestroyable_values(unwrap!(e), &fails)
         for var i: usize = 0; i < fails.size(); ++i {
             var *x = &fails[i]
             var b = self.sc->diag->report(x->id, e->use_at.start, x->msg.copy())
@@ -5578,6 +5585,40 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self.chain_notes(&b, e)
             b.emit()
         }
+    }
+
+    /// A value in `e`'s body (a function's, or a record's methods') whose
+    /// type is a parameter that `e`'s arguments make undestroyable
+    /// (DestructibleCheck::instance_failures). Only asked when an argument
+    /// itself cannot be destroyed: nothing a body builds from destroyable
+    /// arguments is undestroyable.
+    priv fn _undestroyable_values(self, e: *InstanceEntry, out: *[LifecycleFailure]) {
+        if e->is_explicit {
+            return
+        }
+
+        var any = false
+        for var i: usize = 0; i < e->args.size() && !any; ++i {
+            var *a? = e->args[i]
+            if a != &null && !unwrap!(a)->is_dependent() {
+                any = lifecycle_of(self.sc)->facts_of_type(a).destructible == LifecycleTri::No
+            }
+        }
+
+        if !any {
+            return
+        }
+
+        var pattern_args: [*Type?]
+        var *body?                 = self.instance_body(e, &pattern_args)
+        var d                      = Deduction(self.sc, &null)
+        self.bind_body(&d, e, body, pattern_args, false)
+        DestructibleCheck(self.sc).instance_failures(
+            body,
+            &d,
+            self.inst_name(e),
+            out,
+        )
     }
 
     /// THE discovery fixpoint (Compiler/Spec/Generics.md#m1-enumeration): walk every live instance's reach,
@@ -6214,6 +6255,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var eas:   [*Type]
         var arows: [*ConformanceRow]
         var brows: [*ConformanceRow]
+        var homes: [*Type]           // parallel to ws: the type each witness was found on.
         for var i: usize = 0; i < decls.size(); ++i {
             var *m?          = dyn_cast<Declarations::FunctionDecl>(decls[i])
             var w:   *Decl?  = null
@@ -6241,12 +6283,18 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
             }
 
+            var *wh? = x
             if m != &null {
                 var *k? = self._iface_decl(srcs[i])
-                w = self._implementation(x, srcs[i], k, m)
+                w  = self._implementation(x, srcs[i], k, m)
+                wh = self._found_on // the array's view when the view's member meets it.
+                if wh != x {
+                    row.view = wh
+                }
+
                 // A `priv` / `prot` member meets a requirement only for an
                 // `impl` declared in its own file (_witness_access_ok).
-                if w != &null && !self._witness_access_ok(w, unwrap!(x), idecl) {
+                if w != &null && !self._witness_access_ok(w, unwrap!(wh), idecl) {
                     if self._hidden == &null {
                         self._hidden = w
                     }
@@ -6258,18 +6306,19 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 // instance is dropped from it by C++ (Speller::member_requires):
                 // `copy` on `[Mv]` meets no `Copyable`.
                 var *mf? = dyn_cast_if_present<Declarations::FunctionDecl>(w)
-                if mf != &null && self._dropped_from(mf, x) {
+                if mf != &null && self._dropped_from(mf, wh) {
                     w = &null
                 }
 
                 // A constructor slot's witness may be the record itself (its
                 // implicit default constructor), which has no extension.
                 var *wf? = dyn_cast_if_present<Declarations::FunctionDecl>(w)
-                if w == &null || wf != &null && !self._ext_args(decl_extension_of(wf), unwrap!(x), &ea) {
+                if w == &null || wf != &null && !self._ext_args(decl_extension_of(wf), unwrap!(wh), &ea) {
                     row.ok = false
                 }
             }
 
+            homes.push(unwrap!(wh))
             ws.push(w)
             ats.push(at)
             cnt.push(ea.size())
@@ -6309,7 +6358,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 if wf != &null {
                     self._extension_bound_rows(
                         decl_extension_of(wf),
-                        x,
+                        homes[i],
                         unsafe &brows,
                         &null,
                     )
@@ -6337,6 +6386,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// The member _implementation skipped last because this TU cannot see
     /// it, though it matched: why a detached row is not ok.
     priv var _hidden: *Decl? = null
+    /// The type the witness _implementation returned last was found on: its
+    /// conformer, or a fixed array's slice view (_array_view_home).
+    priv var _found_on: *Type? = null
     // The extension-visible set (imports, and what they re-export) lives on
     // SemaContext (sees_extension_file): member and operator lookup filter
     // by the same set.
@@ -6950,6 +7002,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                             iface: *Type,
                             idecl: *Declarations::InterfaceDecl?,
                             m:     *Declarations::FunctionDecl?) -> *Decl? {
+        self._found_on = x
         if m == &null || m->is_poisoned() {
             return &null
         }
@@ -6960,6 +7013,19 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var cands: [*Decl]
         self.ml.lookup(x, self._name_of(m), &cands)
+        // A fixed array declares no members: a reading requirement it lacks
+        // is met by its const slice view's member, as `a.m()` and `a == b`
+        // reach it (Compiler/Spec/MemberLookup.md#fixed-array-members). So
+        // `[T; N]` is Eq exactly where `[const T;]`'s `op ==` exists, i.e.
+        // where T is. A `self` requirement would write through a const view.
+        var *h? = x
+        if cands.size() == 0 && m->is_method() && m->is_const() {
+            h = self._array_view_home(x)
+            if h != x {
+                self.ml.lookup(h, self._name_of(m), &cands)
+            }
+        }
+
         for var i: usize = 0; i < cands.size(); ++i {
             var *f? = dyn_cast<Declarations::FunctionDecl>(cands[i])
             if f == &null || f->is_poisoned() {
@@ -6970,14 +7036,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if !self._signature_matches(f, m, unwrap!(x), iface, idecl) {
+            if !self._signature_matches(f, m, unwrap!(x), iface, idecl, h) {
                 continue
             }
 
             // A member of an extension whose bounds `x` does not meet does
             // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
             // `Box<A>` an `I` only where `A` is one.
-            if self.unmet_extension_bound(f, x) != &null {
+            if self.unmet_extension_bound(f, h) != &null {
                 continue
             }
 
@@ -6991,7 +7057,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
+            self._found_on = h
             return NameLookup::representative(f)
+        }
+
+        // The view's members of another shape are not the array's own: the
+        // fallbacks below see an array that has none.
+        if h != x {
+            cands.clear()
         }
 
         // Member lookup does not return an extension this TU does not
@@ -7023,6 +7096,20 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return self._native_implementation(x, iface, idecl, m)
+    }
+
+    /// The type whose members fixed array `x` has: its const slice view
+    /// `[const T;]` (an array declares none, and a requirement's receiver
+    /// is read through the view without writing it), or `x` itself when it
+    /// is not an array with a view. The const view also lets the witness
+    /// build it over a `const` array operand.
+    priv fn _array_view_home(self, x: *Type?) -> *Type? {
+        if x == &null || self.tu.viewable_array(x) == &null {
+            return x
+        }
+
+        var *v? = self.tu.array_view(self.sc->types->qualified(unwrap!(x), QUAL_CONST))
+        return if (v != &null) => (v) else => x
     }
 
     /// An operator requirement met by an operator the conformer has with no
@@ -7586,7 +7673,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                m:     *Declarations::FunctionDecl,
                                x:     *Type,
                                iface: *Type,
-                               idecl: *Declarations::InterfaceDecl?) -> bool {
+                               idecl: *Declarations::InterfaceDecl?,
+                               h:     *Type? = null) -> bool {
+        // `h` is the type `f` was found on: `x`, or the slice view of an
+        // array `x` (_implementation). A view member's parameter that is the
+        // view meets a requirement's `Self`: the array converts to it.
+        var *fh = if (h != &null) => (unwrap!(h)) else => x
         if f->is_method() != m->is_method() {
             return false
         }
@@ -7634,19 +7726,18 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return false
             }
 
-            if self._as_candidate(fp->type_, f, x) != self._as_conformer(
-                mp->type_,
-                x,
-                iface,
-                idecl,
-                m,
-                f,
-            ) {
+            var *ct? = self._as_candidate(fp->type_, f, fh)
+            var *mt? = self._as_conformer(mp->type_, x, iface, idecl, m, f)
+            if ct != mt
+                && !(fh != x
+                     && ct != &null
+                     && mt == self._canon(x)
+                     && Conversion(self.sc).array_views_as(unwrap!(mt), ct)) {
                 return false
             }
         }
 
-        return self._as_candidate(f->return_type, f, x) == self._as_conformer(
+        return self._as_candidate(f->return_type, f, fh) == self._as_conformer(
             m->return_type,
             x,
             iface,
@@ -8262,6 +8353,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             if copy_req {
                 self._note_not_copyable(&d, at, x, xs, is)
+            } else {
+                self._note_view_gate(&d, x, xs, unwrap!(req))
             }
 
             var dc = if (req->transfer != Declarations::TransferKind::NotTransfer
@@ -8311,6 +8404,43 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// `copy` of another shape, which stands in place of its copy
     /// constructor; or it is an array; or it is not a COPY type, and then
     /// the method to declare is named.
+    /// A fixed array has requirement `req` only through its slice view
+    /// (_array_view_home), whose member is declared in an extension bounded
+    /// on the element: when that bound is what fails, the note names the
+    /// element that does not conform, at the bound.
+    priv fn _note_view_gate(self,
+                            d:        *DiagBuilder,
+                            x:        *Type?,
+                            const xs: string,
+                            req:      *Declarations::FunctionDecl) {
+        var *h? = self._array_view_home(x)
+        if h == x {
+            return
+        }
+
+        var cands: [*Decl]
+        self.ml.lookup(h, self._name_of(req), &cands)
+        for var i: usize = 0; i < cands.size(); ++i {
+            var *cf? = dyn_cast<Declarations::FunctionDecl>(cands[i])
+            if cf == &null {
+                continue
+            }
+
+            var ub = self.unmet_extension_blocker(unwrap!(cf), h)
+            if ub.bound == &null || ub.x == &null || ub.iface == &null {
+                continue
+            }
+
+            var an = self.tu.str(ub.x)
+            var bn = self.tu.str(ub.iface)
+            d->note(
+                unwrap!(ub.bound)->range.start,
+                f"an array has '{self._req_name(req)}' only where its element does: '{an}' does not conform to '{bn}'",
+            )->child_first(unwrap!(ub.bound)->range)
+            return
+        }
+    }
+
     priv fn _note_not_copyable(self,
                                d:        *DiagBuilder,
                                at:       SourceRange,

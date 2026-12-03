@@ -147,6 +147,26 @@ extend Speller {
         return s + "}"
     }
 
+    /// The slice record `view` built over the storage of array `fa` that
+    /// `storage` names: `view(&(storage)[0], N)`. C++ has no conversion from
+    /// a C array to the record.
+    fn array_view_over(self,
+                       const view:    string,
+                       const storage: string,
+                       fa:            *FixedArrayType) -> string {
+        return view.copy() + "(&(" + storage + ")[0], " + self.array_extent(fa) + ")"
+    }
+
+    /// The extent of a complete array `fa`: the number, or for `[T; N]` over
+    /// a generic value parameter, the parameter.
+    fn array_extent(self, fa: *FixedArrayType) -> string {
+        if fa->extent_param != &null {
+            return self._type(fa->extent_param)
+        }
+
+        return f"{fa->size_bits}"
+    }
+
     /// `t` as ONE type-specifier that text may follow: `_type`, except that
     /// a C array (`signed int[2]`), whose declarator wraps whatever follows
     /// it (`int (*p)[2]`), is `__typeof__(signed int[2])`. Every spelling

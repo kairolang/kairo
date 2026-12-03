@@ -627,6 +627,34 @@ pub class EmitWitness {
             ) + " {};",
         )
 
+        // An array conforms only through a row's full specialization (its
+        // view's members, ConformanceRow::view): the primary's members
+        // return or take Self by value, and C++ rejects a function returning
+        // an array while it instantiates the class, a hard error inside a
+        // concept check (`Copyable_c<int[2]>` on a `Slice<int[2]>` member)
+        // where an absent member is a plain false. The const array form is
+        // its own partial, or `const S[N]` would match both `const S` and
+        // `S[N]` and neither is more specialized.
+        var n = LowerTargets::witness_extent()
+        var ahd = self._head(
+            p->iface,
+            ", " + LowerTargets::cxx_size_t() + " " + n,
+        )
+
+        var arr  = self._self_params(p->iface, "", "[" + n + "]")
+        var carr = self._self_params(p->iface, "const ", "[" + n + "]")
+        self._cg->out()->spell(
+            at,
+            ahd.copy() + " struct " + self._leaf_witness(p->iface) + arr + " {};",
+        )
+
+        self._cg->out()->spell(
+            at,
+            ahd + " struct " + self._leaf_witness(p->iface) + carr + " : " + self._leaf_witness(
+                p->iface,
+            ) + arr + " {};",
+        )
+
         self._cg->out()->brk()
     }
 
@@ -922,6 +950,12 @@ pub class EmitWitness {
 
             var ea: [*Type]
             unwrap!(row)->ext_args_of(i, &ea)
+            // An array conformer met by its slice view's member: that member
+            // is called on the view built over the array (ConformanceRow::view).
+            var *fa? = if (self._through_view(unwrap!(row), unwrap!(w))) => (dyn_cast_if_present<FixedArrayType>(
+                           canon_unqual(unwrap!(row)->conformer),
+                       ))
+                       else => &null
             var call = self._target(
                 w,
                 m,
@@ -929,6 +963,8 @@ pub class EmitWitness {
                 unsafe &ea,
                 unwrap!(row->conformer)->is_dependent(),
                 is_ptr,
+                if (fa != &null) => (self._spell->_type(unwrap!(row)->view)) else => "",
+                fa,
             )
 
             // A conformer met structurally keeps its own result: a
@@ -1006,13 +1042,15 @@ pub class EmitWitness {
     /// qualified, receiver first (none for a static); or the conformer's own
     /// member, through `x` for a static.
     priv fn _target(self,
-                    w:        *FunctionDecl?,
-                    m:        *FunctionDecl,
-                    const x:  string,
-                    ext_args: unsafe *[*Type],
-                    dep:      bool,
-                    ptr:      bool = false) -> string {
-        var args = self._forward(m)
+                    w:          *FunctionDecl?,
+                    m:          *FunctionDecl,
+                    const x:    string,
+                    ext_args:   unsafe *[*Type],
+                    dep:        bool,
+                    ptr:        bool                = false,
+                    const view: string              = "",
+                    fa:         *FixedArrayType?    = null) -> string {
+        var args = self._forward(m, view, fa)
         if decl_is_requirement(w) {
             // The Hash lang item's `hash` (ConformanceChecking::_is_std_hash_slot,
             // the only named requirement Sema lets stand as its own
@@ -1089,7 +1127,7 @@ pub class EmitWitness {
                 targs = t + ">"
             }
 
-            var all = if (m->is_method()) => (LowerTargets::witness_receiver_name()) else => ""
+            var all = if (m->is_method()) => (self._view_receiver(m, view, fa)) else => ""
             if args.size() > 0 {
                 all += (if (all.size() > 0) => (", ") else => "") + args
             }
@@ -1102,6 +1140,15 @@ pub class EmitWitness {
         // (`self->template wrap<K>(k)` for `Tag<N>`): without the keyword
         // clang reads the `<` as less-than.
         var tkw = if (targs.size() > 0 && dep) => ("template ") else => ""
+        // The view's own member, called on the view built over the array.
+        if fa != &null && view.size() > 0 && m->is_method() {
+            var st = if (m->is_operator) => (LowerTargets::witness_receiver_name())
+                     else => "*" + LowerTargets::witness_receiver_name()
+            return self._spell->array_view_over(view, st, unwrap!(fa)) + "." + tkw + self._spell->leaf(
+                w,
+            ) + targs + "(" + args + ")"
+        }
+
         return self._member_call(
             m,
             x,
@@ -1338,7 +1385,13 @@ pub class EmitWitness {
         return &null
     }
 
-    priv fn _forward(self, m: *FunctionDecl) -> string {
+    /// Every argument after the receiver, forwarded. With `view` (an array
+    /// conformer met by its slice view's member), a `Self` argument is that
+    /// view built over the array, as the member's parameter is the view.
+    priv fn _forward(self,
+                     m:          *FunctionDecl,
+                     const view: string           = "",
+                     fa:         *FixedArrayType? = null) -> string {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
@@ -1351,6 +1404,11 @@ pub class EmitWitness {
             }
 
             var nm = self._pname(m, p)
+            if fa != &null && view.size() > 0 && self._self_typed(m, p->type_) {
+                s += self._spell->array_view_over(view, nm, unwrap!(fa))
+                continue
+            }
+
             s += "static_cast<decltype(" + nm + ")&&>(" + nm + ")"
         }
 
@@ -1359,6 +1417,61 @@ pub class EmitWitness {
         }
 
         return s
+    }
+
+    /// The receiver a specialization member passes on: its own, or with
+    /// `view`, the view built over the array it names. An operator takes
+    /// its receiver by reference, any other member by pointer, which points
+    /// at the view living to the end of the call's full-expression.
+    priv fn _view_receiver(self,
+                           m:          *FunctionDecl,
+                           const view: string,
+                           fa:         *FixedArrayType?) -> string {
+        var r = LowerTargets::witness_receiver_name()
+        if fa == &null || view.size() == 0 {
+            return r
+        }
+
+        if m->is_operator {
+            return self._spell->array_view_over(view, r, unwrap!(fa))
+        }
+
+        return "&static_cast<" + view + " const&>(" + self._spell->array_view_over(
+            view,
+            "*" + r,
+            unwrap!(fa),
+        ) + ")"
+    }
+
+    /// Witness `w` of `row` is a member of the slice view an array conformer
+    /// is met through (ConformanceRow::view), its own or an extension's, not
+    /// of the array.
+    priv fn _through_view(self, row: *ConformanceRow, w: *FunctionDecl) -> bool {
+        var *v? = dyn_cast_if_present<RecordType>(canon_unqual(row->view))
+        if v == &null {
+            return false
+        }
+
+        var home: *Decl? = null
+        var *xd?         = decl_extension_of(w)
+        if xd != &null {
+            if unwrap!(xd)->target == &null {
+                return false
+            }
+
+            var *t? = dyn_cast_if_present<RecordType>(
+                canon_unqual(unwrap!(unwrap!(xd)->target)->canonical),
+            )
+
+            home = if (t != &null) => (t->decl) else => &null
+        } else if w->semantic_dc != &null {
+            home = (unwrap!(w->semantic_dc))->owner_decl()
+        }
+
+        return home != &null
+            && Speller::rep(decl_pattern(Speller::rep(home))) == Speller::rep(
+                decl_pattern(Speller::rep(v->decl)),
+            )
     }
 
     /// `[const ]S*`, or `[const ]S&` for an operator (Speller::ext_receiver's rule).
@@ -1427,7 +1540,8 @@ pub class EmitWitness {
     }
 
     /// `template <class __kairo_Self, class T>`: Self, then the interface's own.
-    priv fn _head(self, iface: *Decl?) -> string {
+    /// `extra` follows the interface's own: more template parameters.
+    priv fn _head(self, iface: *Decl?, const extra: string = "") -> string {
         var s   = "template <class " + LowerTargets::witness_self()
         var gps = decl_generic_params(iface)
         var fid = Speller::fid_of(iface)
@@ -1443,12 +1557,16 @@ pub class EmitWitness {
             s += self._spell->tok_name(gps[i]->name, fid)
         }
 
-        return s + ">"
+        return s + extra + ">"
     }
 
-    /// `<__kairo_Self, T>`: the primary's own parameters as arguments.
-    priv fn _self_params(self, iface: *Decl?, const self_quals: string = "") -> string {
-        var s   = "<" + self_quals + LowerTargets::witness_self()
+    /// `<__kairo_Self, T>`: the primary's own parameters as arguments, Self
+    /// written between `self_quals` and `self_suffix` (`const `, `[N]`).
+    priv fn _self_params(self,
+                         iface:             *Decl?,
+                         const self_quals:  string = "",
+                         const self_suffix: string = "") -> string {
+        var s   = "<" + self_quals + LowerTargets::witness_self() + self_suffix
         var gps = decl_generic_params(iface)
         var fid = Speller::fid_of(iface)
         for var i: usize = 0; i < gps.size(); ++i {

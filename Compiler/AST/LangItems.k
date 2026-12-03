@@ -2705,6 +2705,11 @@ pub class LowerTargets {
         return "__kairo_Self"
     }
 
+    /// The extent parameter of the primary's array partial specializations.
+    pub static fn witness_extent() -> string {
+        return "__kairo_N"
+    }
+
     /// The concept's requires-parameters: requirement `i`'s receiver, and
     /// the `k-th` argument across all requirements.
     pub static fn witness_recv(i: usize) -> string {

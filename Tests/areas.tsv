@@ -950,6 +950,8 @@ codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.cons
 codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
+codegen/arrays/fixed_array_eq_conformance_run.k	arrays	iface.conformance,iface.witnesses,lib.slice,lib.vector,ops.overloading
+codegen/arrays/fixed_array_in_list_run.k	arrays	lib.vector,iface.conformance
 codegen/arrays/fixed_array_literal_compare_run.k	arrays	lib.slice,ops.overloading,conv.primitive,generics.instantiation,expr.literals
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
 codegen/arrays/generic_array_extension_unsupported.k	sema.unsupported	arrays,extend
@@ -2912,6 +2914,7 @@ sema/check/attr_deprecated.k	attrs	-
 sema/check/attr_no_warn.k	attrs	conv.casts
 sema/check/attributed_expr_gate.k	sema.unsupported	attrs,resolve.names
 sema/check/base_init_errors.k	life.init	life.special-members,class.virtual
+sema/check/base_no_implicit_default.k	life.init	life.special-members,stmt.bindings
 sema/check/bodiless_near_miss_definition.k	resolve.redecl	expr.overloads,ptr.kinds
 sema/check/bound_ctor_args.k	iface.conformance	expr.calls,generics.instantiation
 sema/check/bounded_operand_defers.k	ops.overloading	ops.builtin,iface.conformance
@@ -3078,6 +3081,7 @@ sema/check/generic_ctor_conversion_bounds.k	iface.conformance	conv.user,generics
 sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.instantiation
 sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,generics.unbounded
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads
+sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
@@ -4337,6 +4341,7 @@ sema/check/array_literal_compare_extent_errors.k	expr.literals	arrays
 sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
 codegen/eval/array_literal_value_extent.k	expr.literals	arrays,generics.instantiation,eval.constants
 sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,generics.instantiation
+sema/check/fixed_array_eq_conformance_reject.k	iface.conformance	arrays,lib.slice,lib.vector
 codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
 codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
@@ -4372,3 +4377,6 @@ sema/ffi/macro_const/consistency_per_list.k	cxx.macro-const	cxx.headers,cxx.type
 sema/ffi/macro_const/fixit.k	cxx.macro-const	resolve.names,diag.rendering
 sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema
 codegen/eval/generic_ctor_in_eval_fn_run.k	eval.constants	generics.instantiation,resolve.types
+sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation
+sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.types
+sema/check/cxx_field_private_copy.k	move.copy	life.special-members,cxx.types

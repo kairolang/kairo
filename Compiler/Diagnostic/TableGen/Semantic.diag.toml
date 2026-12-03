@@ -4054,6 +4054,17 @@ group = "initialization"
 
     a base without a default constructor must be initialized by every constructor of the derived class, or by an implicit one.
 
+    a class that declares no constructor has only the implicit one, which can build a base from nothing and no other way. so its base needs a default constructor: a declared one, or an implicit one of its own, which a `const` field with no initializer rules out. the error is at the class, once for each such base, and `var d: D` or `D()` is then no second error.
+
+    ```kairo
+    class Animal {
+        var legs: i32
+        fn Animal(self, legs: i32) { self.legs = legs }
+    }
+
+    class Cat derives Animal { }       // error: nothing initializes 'Animal'
+    ```
+
     ## how to fix
 
     initialize the base, or give it a default constructor.
@@ -7688,13 +7699,28 @@ group = "initialization"
     ```
 
     A `const` field with no initializer is not this error: a brace
-    initializer gives it its one value. A field whose type is a generic
-    parameter is not checked here.
+    initializer gives it its one value.
+
+    A field whose type is a generic parameter is not checked at the generic
+    declaration: each instance decides it. An instance whose argument has no
+    default cannot be built from nothing, and a brace initializer of it
+    that leaves the field out is this error at the braces.
+
+    ```kairo
+    class <T> Box {
+        pub var v: T
+    }
+
+    var a = Box<i32>{}                 // fine: v is 0
+    var b = Box<bool>{}                // error: 'v' is left out, and 'bool' has no zero state
+    var c = Box<bool>{ v: true }       // fine
+    ```
 
     ## how to fix
 
     give the field an initializer (`var on: bool = false`). A class may
-    declare a constructor that sets the field instead.
+    declare a constructor that sets the field instead. At a brace
+    initializer, give the field a value in the braces.
     """
 
     [SC371.N]

@@ -258,7 +258,7 @@ extend InterfaceEmitter {
         // Only ever forward-declared (a nested `struct Cell;` whose body
         // lives elsewhere): a declaration, never an empty definition, which
         // would give it a layout it does not have. Sema has refused every
-        // by-value use (TypeCycleCheck, TypeUtil::why_no_default).
+        // by-value use (TypeCycleCheck, Substitution::why_no_default).
         if DeclFacts::decl_only_forward(d) {
             self._cg->out()->spell(at, s + name + ";")
             return

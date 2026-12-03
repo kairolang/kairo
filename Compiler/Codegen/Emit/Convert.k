@@ -865,10 +865,7 @@ extend EmitIR {
         }
 
         var *fa = cast<FixedArrayType>(have)
-        var ext = if (fa->extent_param != &null) => (self._spell._type(
-                      fa->extent_param,
-                  ))
-                  else => f"{fa->size_bits}"
+        var ext = self._spell.array_extent(fa)
         // a temporary array (a list literal operand, `a == [1, 2]`) has no
         // address to take: `&(tmp)[0]` is ill-formed, the decay is not and
         // points into storage alive to the end of the full-expression, as

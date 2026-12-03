@@ -193,6 +193,9 @@ extend EmitPlan {
         var k = self._witnesses.size() - 1
 
         self._witness_dep(k, row->conformer)
+        // An array met through its slice view builds the view by value in
+        // the member's body.
+        self._witness_dep(k, row->view)
         if EmitWitness::is_generic_row(row) && isa_and_present<RecordType>(row->conformer) {
             // A partial specialization names the conformer's template, which
             // _witness_dep leaves alone as dependent: the primary must be

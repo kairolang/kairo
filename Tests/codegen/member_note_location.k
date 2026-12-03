@@ -1,5 +1,5 @@
 import std::io::println
-ffi "c++" import "<mutex>";
+ffi "c++" import "priv_copy.h";
 
 pub enum <T> Frame {
     Burst { base: T, count: i32 },
@@ -9,7 +9,7 @@ pub enum <T> Frame {
 
 pub class Batch {
     pub var frames: [Frame<i32>; 3] = [.Idle, .Idle, .Idle]
-    pub var guard: cxx::std::mutex
+    pub var guard: PrivCopy
     pub var tag: i32? = null
 
     pub fn Batch(self, a: i32, b: i32) {
@@ -48,11 +48,11 @@ pub fn twin(const b: Batch) -> i32 {
 // explanation sits below the code on purpose: the collision depends on the
 // bytes above it, so it must not move.
 //
-// The error is the backend's copy of a `Batch` in `twin`: `guard` is a
-// `mutex`, whose copy constructor is deleted, and clang's note on why the
-// copy constructor of `Batch` is deleted names the field.
+// The copy of a `Batch` in `twin` is Kairo's error, not the backend's:
+// `guard` is a `PrivCopy`, whose copy constructor is private, and the
+// reason names the field.
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s -c -o %t.o 2>&1 || true; } | %FileCheck %s
-// CHECK: member_note_location.k:38:9: error [CL001E]: call to implicitly-deleted copy constructor of '{{.*}}Batch'
-// CHECK: member_note_location.k:12:13: note [{{[A-Z0-9]+}}]: copy constructor of 'Batch' is implicitly deleted because field 'guard' has a deleted copy constructor
+// CHECK: member_note_location.k:38:13: error [SC182E]: cannot copy a value of type 'Batch': its field 'guard' is not copyable
+// CHECK-NOT: CL001E

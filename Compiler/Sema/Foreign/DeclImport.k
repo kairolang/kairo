@@ -2201,6 +2201,12 @@ pub class DeclImport {
             lay.empty_list_init      = self._empty_list_init(cxx_v)
             lay.no_assign            = self._no_assign(cxx_v, false)
             lay.no_public_assign     = self._no_assign(cxx_v, true)
+            lay.no_copy              = self._no_transfer(cxx_v, false, false)
+            lay.no_public_copy       = self._no_transfer(cxx_v, false, true)
+            lay.no_move              = self._no_transfer(cxx_v, true, false)
+            lay.no_public_move       = self._no_transfer(cxx_v, true, true)
+            lay.no_dtor              = self._no_dtor(cxx_v, false)
+            lay.no_public_dtor       = self._no_dtor(cxx_v, true)
             // The Itanium rule on every target: the Microsoft ABI's own
             // (canPassInRegisters there) refuses a move-only record and
             // admits a small one with a destructor.
@@ -2269,6 +2275,56 @@ pub class DeclImport {
 
         var unsafe *ma = hs->sema()->LookupMovingAssignment(rd, 0, false, 0)
         return self._unusable_member(ca, public_only) && self._unusable_member(ma, public_only)
+    }
+
+    /// ForeignLayout::no_copy / no_move (`public_only` false: a derived
+    /// class's transfer may call a protected one) or no_public_copy /
+    /// no_public_move: the constructor clang's lookup picks to copy a const
+    /// lvalue, or with `moving` to move an rvalue (a copy when no move is
+    /// declared), is missing, deleted or not callable. No Sema on the set:
+    /// unknown, false.
+    priv fn _no_transfer(self,
+                         rd:          unsafe *clang::CXXRecordDecl,
+                         moving:      bool,
+                         public_only: bool) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        if moving {
+            return self._unusable_member(
+                hs->sema()->LookupMovingConstructor(rd, 0),
+                public_only,
+            )
+        }
+
+        return self._unusable_member(
+            hs->sema()->LookupCopyingConstructor(
+                rd,
+                (clang::Qualifiers::Const as u64) as u32,
+            ),
+            public_only,
+        )
+    }
+
+    /// ForeignLayout::no_dtor (`public_only` false: a derived class's
+    /// destructor may call a protected one) or no_public_dtor. clang's own
+    /// lookup, so an implicit destructor is declared here and comes back
+    /// deleted when a member or base can't be destroyed. No Sema on the
+    /// set: unknown, false.
+    priv fn _no_dtor(self, rd: unsafe *clang::CXXRecordDecl, public_only: bool) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        return self._unusable_member(
+            hs->sema()->LookupDestructor(rd),
+            public_only,
+        )
     }
 
     /// A special member clang's lookup returned is missing (no viable or an

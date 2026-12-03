@@ -41,10 +41,14 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_enclosing_extension,
     decl_extension_of,
+    decl_fields,
     decl_generic_params,
     decl_implements,
     decl_is_ctor_requirement,
     decl_is_generic,
+    decl_is_imported,
+    decl_is_instance,
+    decl_layout,
     decl_type_owner,
 }
 import AST::Kind::TypeKind::TypeKind
@@ -72,11 +76,15 @@ import AST::Node::Declarations::{
     ClassDecl,
     ComposeState,
     ExtensionDecl,
+    FieldDecl,
+    FieldFold,
+    FnBodyKind,
     FunctionDecl,
     GenericParamDecl,
     InheritEdge,
     InterfaceDecl,
     Requirement,
+    StorageClass,
     StructDecl,
     TypeAliasDecl,
 }
@@ -2447,5 +2455,245 @@ pub class Substitution {
         }
 
         return create_empty_frozen_list<InheritEdge>()
+    }
+
+    /// # default values
+
+    /// Empty when a value of `t` can be built from nothing; otherwise why
+    /// not, phrased to follow "and" ("'x' is declared without an
+    /// initializer, and ..."). variables.mdx: a number or a pointer is 0 /
+    /// null, a nullable is null, a record with a usable constructor callable
+    /// on `self` alone is that, an array is its elements'. `bool` has no zero
+    /// state to assume, a record without such a constructor (none at all,
+    /// or one deleted) is never built, and an enum with payloads has no
+    /// variant to pick. Imported C++ types and dependent ones answer empty:
+    /// clang and instantiation decide them, except a C++ record clang
+    /// already says has no usable default constructor. An instance of a
+    /// record that declares no constructor is judged by its own fields and
+    /// bases, its pattern's read through its arguments (`Box<bool>` of
+    /// `class <T> Box { var v: T }` has none, for `v`). One answer for every
+    /// binding that has no initializer: a local, a static (InitCheck), a
+    /// field a constructor must build (CtorInitCheck) and a base
+    /// (BaseInitCheck).
+    fn why_no_default(self, t: *Type?) -> string {
+        return self._why_no_default(t, 0, false)
+    }
+
+    /// `depth` bounds the walk into fields: a by-value cycle is
+    /// TypeCycleCheck's error, but this question may be asked before it
+    /// poisons the cycle, and must not recurse forever meanwhile. `edge`:
+    /// `t` is held by value by a field or a base, where a record that is
+    /// only forward-declared is already TypeCycleCheck's SC227E, so it
+    /// answers empty instead of a second error for the same edge.
+    priv fn _why_no_default(self, t: *Type?, depth: u32, edge: bool) -> string {
+        if t == &null || depth > 16 {
+            return ""
+        }
+
+        var *el? = self.tu.element_of(t)
+        if el != &null {
+            return self._why_no_default(canon_unqual(el), depth + 1, edge)
+        }
+
+        if self.tu.is_bool(t) {
+            return "'bool' has no zero state: a default would have to guess true or false"
+        }
+
+        if self.tu.nullable_inner(t) != &null {
+            return ""
+        }
+
+        var *en? = self.tu.payload_enum(t)
+        if en != &null {
+            var en_nm = self.sc->ctx->get_spelling(en->name)
+            return f"'{en_nm}' is an enum with payloads, so no variant is its default"
+        }
+
+        var *xd? = self.tu.record_decl(t)
+        var *xl? = decl_layout(xd)
+        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor {
+            var xn = self.tu.decl_name(xd)
+            return f"'{xn}' has no default constructor"
+        }
+
+        var *rd? = self.tu.default_record(t)
+        if rd == &null {
+            return ""
+        }
+
+        var nm = self.tu.decl_name(rd)
+        if self.sc->only_forward(rd) {
+            if edge {
+                return ""
+            }
+
+            return f"'{nm}' is only forward-declared, so there is nothing to build"
+        }
+
+        var *dc? = self.tu.default_ctor_of(rd)
+        if dc == &null && !self.tu.declares_ctor(rd) {
+            return self._why_no_implicit(canon_unqual(t), rd, depth)
+        }
+
+        if dc == &null {
+            return f"'{nm}' has no default constructor (declare 'fn {nm}(self)')"
+        }
+
+        if dc->body_kind == FnBodyKind::Delete {
+            return f"the default constructor of '{nm}' is deleted"
+        }
+
+        return ""
+    }
+
+    /// A record that declares no constructor has the implicit default one
+    /// (interfaces-requirements.mdx: "A type that declares no constructor at
+    /// all has the implicit one"), and it builds every base and field from
+    /// nothing, so it exists exactly when each of them can be: a field with
+    /// an initializer, or whose type has a default. A `const` field without
+    /// an initializer cannot (a constructor must give it its one value,
+    /// classes.mdx), nor can a C++ value-initialization of one. Empty when
+    /// it exists; otherwise why not, naming the first base or field that
+    /// stops it. `rd` is the body that serves the unqualified record type
+    /// `of` (TypeUtil::default_record): `of` itself, or the pattern of the
+    /// instance `of` is, whose bases and fields are then read through
+    /// `of`'s arguments. A base or field still dependent there answers
+    /// empty, as every dependent type does.
+    ///
+    /// What `rd`'s own declaration is judged by answers empty here, so a
+    /// use of the record is not a second error for it: a base
+    /// TypeUtil::base_checked_at_decl names (BaseInitCheck reports it at
+    /// the class), and a field _why_field_through leaves to InitCheck. A
+    /// base that is a type parameter is its argument, which
+    /// ConformanceChecking judges where the instance is named.
+    priv fn _why_no_implicit(self, of: *Type?, rd: *Decl, depth: u32) -> string {
+        var nm = self.tu.decl_name(rd)
+        if decl_is_instance(self.tu.record_decl(of)) {
+            nm = self.tu.str(of)
+        }
+
+        if isa<ClassDecl>(rd) {
+            var *bases = &cast<ClassDecl>(rd)->derives_list
+            for var i: usize = 0; i < bases->size(); ++i {
+                var *e = bases->get(i)
+                if e == &null || e->base == &null || e->base->canonical == &null {
+                    continue
+                }
+
+                if self.tu.base_checked_at_decl(e->base) != &null
+                    || self.tu.param_edge(e) != &null {
+                    continue
+                }
+
+                var bw = self._why_no_default(
+                    self.base_through(of, e),
+                    depth + 1,
+                    true,
+                )
+
+                if !bw.is_empty() {
+                    return f"'{nm}' has no default constructor: the implicit one cannot build its base ({bw})"
+                }
+            }
+        }
+
+        var fs = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if !self._built_from_nothing(f) {
+                continue
+            }
+
+            var fnm = self.sc->ctx->get_spelling(f->name)
+            if f->storage == StorageClass::Const {
+                return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
+            }
+
+            var fw = self._why_field_through(of, rd, f, depth + 1)
+            if !fw.is_empty() {
+                return f"'{nm}' has no default constructor: the implicit one cannot build field '{fnm}', which has no initializer ({fw})"
+            }
+        }
+
+        return ""
+    }
+
+    /// Why field `f` of `rd`, the body that serves the record type `of`,
+    /// cannot be built from nothing there: its type, read through `of`'s
+    /// arguments, has no default. Empty when it can be, and when `rd`'s
+    /// declaration already answers for the field
+    /// (TypeUtil::fields_checked_at_decl): a field whose declared type has
+    /// no default is InitCheck's error at the record, and one no argument
+    /// changes is the same at every instance. So of such a record only a
+    /// field a generic parameter decides is judged here, at an instance. A
+    /// tuple is not held to this: its elements are read as declared, which
+    /// answers empty.
+    priv fn _why_field_through(self, of: *Type?, rd: *Decl, f: *FieldDecl, depth: u32) -> string {
+        if !self._built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            return ""
+        }
+
+        var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
+        var *st? = ft
+        if !self.tu.is_tuple_decl(rd) {
+            st = canon_unqual(Substitution(self.sc).member_through(of, ft))
+        }
+
+        if self.tu.fields_checked_at_decl(rd)
+            && (st == ft || !self._why_no_default(ft, depth, true).is_empty()) {
+            return ""
+        }
+
+        return self._why_no_default(st, depth, true)
+    }
+
+    /// Why field `f` cannot be built from nothing by its record's implicit
+    /// default constructor, as the record's declaration sees it: its
+    /// declared type has no default (why_no_default). Empty when `f` has an
+    /// initializer, is static, eval or an anonymous union's, is `const` (an
+    /// aggregate initializer gives it its one value, structures.mdx;
+    /// _why_no_implicit answers for it at a use), or its type has a
+    /// default.
+    fn why_field_has_no_default(self, f: *FieldDecl) -> string {
+        if f->storage == StorageClass::Const
+            || !self._built_from_nothing(f)
+            || f->type_ == &null
+            || unwrap!(f->type_)->canonical == &null {
+            return ""
+        }
+
+        return self._why_no_default(
+            canon_unqual(unwrap!(f->type_)->canonical),
+            0,
+            true,
+        )
+    }
+
+    /// Why a brace initializer of the record type `of` that leaves field
+    /// `f` out cannot build it: the field then starts from its type's
+    /// default, as the implicit default constructor would build it, and
+    /// its type there has none (_why_field_through). Empty for a `const`
+    /// field, as why_field_has_no_default is.
+    fn why_omitted_field_has_no_default(self, of: *Type?, f: *FieldDecl) -> string {
+        var *rd? = self.tu.default_record(of)
+        if rd == &null || f->storage == StorageClass::Const {
+            return ""
+        }
+
+        return self._why_field_through(canon_unqual(of), rd, f, 0)
+    }
+
+    /// `f` is an instance field with no initializer of any kind, which the
+    /// implicit default constructor has to build from nothing.
+    priv fn _built_from_nothing(self, f: *FieldDecl?) -> bool {
+        if f == &null || f->is_anonymous_union {
+            return false
+        }
+
+        if f->storage == StorageClass::Static || f->storage == StorageClass::Eval {
+            return false
+        }
+
+        return f->init == &null && f->init_thunk == &null && f->init_fold == FieldFold::None
     }
 }

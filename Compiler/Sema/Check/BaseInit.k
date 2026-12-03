@@ -24,7 +24,12 @@
 ///     initialized by EVERY constructor of a class deriving it (an
 ///     implicit one included, which is then no constructor at all). Left to
 ///     clang, each was CL001E "constructor for 'Dog' must explicitly
-///     initialize the base class 'Animal'" in the generated C++.
+///     initialize the base class 'Animal'" in the generated C++. A base
+///     that declares no constructor is the same error when its own implicit
+///     one cannot exist (a `const` field with no initializer): nothing can
+///     build it from nothing. The class is the one place it is reported: a
+///     `var d: D` or `D()` of a class whose base was judged here is no
+///     second error (TypeUtil::base_checked_at_decl).
 ///
 ///     A transfer constructor that is `= default` copies or moves its bases
 ///     itself, and one with a body builds them like any other constructor.
@@ -91,6 +96,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 
@@ -245,7 +251,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                     continue
                 }
 
-                var why = self._needs_init(e->base, false)
+                var why = self._needs_init(e->base)
                 if why.size() == 0 {
                     continue
                 }
@@ -262,13 +268,9 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                 )
 
                 b.first(def->name.range, "base not initialized")
-                var hint = f"'{bname}' is a base here; call one of its constructors first in the body: '{bname}::{self._leaf(e->base)}(self, ...)'"
-                var *brd? = self._tu.default_record(
-                    canon_unqual(e->base->canonical),
-                )
-
-                if brd != &null && !self._tu.declares_ctor(brd) {
-                    hint = f"'{bname}' is a base here and declares no constructor to call; give it one, or make its implicit one possible"
+                var hint = self._no_ctor_hint(e->base, bname)
+                if hint.is_empty() {
+                    hint = f"'{bname}' is a base here; call one of its constructors first in the body: '{bname}::{self._leaf(e->base)}(self, ...)'"
                 }
 
                 b.note(DiagCode(DiagID::SC181N), e->range.start, hint)->child_first(
@@ -290,7 +292,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                 continue
             }
 
-            var why = self._needs_init(e->base, true)
+            var why = self._needs_init(e->base)
             if why.size() == 0 {
                 continue
             }
@@ -303,44 +305,43 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             )
 
             b.first(n->name.range)
-            b.note(
-                DiagCode(DiagID::SC181N),
-                e->range.start,
-                f"'{bname}' is a base here; declare a constructor whose first statement calls one of its own: '{bname}::{self._leaf(e->base)}(self, ...)'",
-            )->child_first(e->range)
+            var hint = self._no_ctor_hint(e->base, bname)
+            if hint.is_empty() {
+                hint = f"'{bname}' is a base here; declare a constructor whose first statement calls one of its own: '{bname}::{self._leaf(e->base)}(self, ...)'"
+            }
+
+            b.note(DiagCode(DiagID::SC181N), e->range.start, hint)->child_first(
+                e->range,
+            )
+
             b.emit()
         }
 
         return true
     }
 
-    /// Why base `t` cannot be built from nothing, "" when it can (or when
-    /// clang decides: an imported or dependent base).
-    ///
-    /// `implicit`: the derived class declares no constructor. Its implicit
-    /// one is then judged where it is used (TypeUtil::why_no_default covers
-    /// the base too), so only a base that declares constructors, and so
-    /// visibly has none to default to, is reported at the class. A base
-    /// that is only forward-declared is the by-value check's error.
-    priv fn _needs_init(self, t: *Type?, implicit: bool) -> string {
-        if t == &null || t->canonical == &null {
+    /// SC181N's text for a base that declares no constructor, so there is
+    /// none for the deriving class to call; "" for any other base.
+    priv fn _no_ctor_hint(self, t: *Type?, const bname: string) -> string {
+        var *brd? = self._tu.base_checked_at_decl(t)
+        if brd == &null || self._tu.declares_ctor(brd) {
             return ""
         }
 
-        var *c? = canon_unqual(t->canonical)
-        if c == &null || c->is_dependent() {
+        return f"'{bname}' is a base here and declares no constructor to call; give it one, or make its implicit one possible"
+    }
+
+    /// Why base `t` cannot be built from nothing, "" when it can, or when
+    /// it is not this check's to judge (TypeUtil::base_checked_at_decl: a
+    /// dependent base is its instance's, an imported one clang's, and one
+    /// only forward-declared the by-value check's error).
+    priv fn _needs_init(self, t: *Type?) -> string {
+        var *rd? = self._tu.base_checked_at_decl(t)
+        if rd == &null {
             return ""
         }
 
-        var *rd? = self._tu.default_record(c)
-        if rd == &null || !isa<ClassDecl>(rd) || self.sc->only_forward(rd) {
-            return ""
-        }
-
-        if implicit && !self._tu.declares_ctor(rd) {
-            return ""
-        }
-
+        var *c?  = canon_unqual(unwrap!(t)->canonical)
         var nm   = self._tu.decl_name(rd)
         var *dc? = self._tu.default_ctor_of(rd)
         if dc != &null {
@@ -375,9 +376,9 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         }
 
         // No constructor declared: the implicit one exists only when it can
-        // build every base and field of its own (TypeUtil's rule, the one
-        // `X()` and a field of type X are judged by).
-        return self._tu.why_no_default(c)
+        // build every base and field of its own (the rule `X()` and a field
+        // of type X are judged by).
+        return Substitution(self.sc).why_no_default(c)
     }
 
     /// The base's own name, the constructor's spelling after `::`.

@@ -14,7 +14,7 @@
 ///
 ///     A field with no initializer whose type has no default (variables.mdx:
 ///     `bool`, an enum with payloads, a record with no usable default
-///     constructor, an array of any of those; TypeUtil::why_no_default) is
+///     constructor, an array of any of those; Substitution::why_no_default) is
 ///     the same problem from the other side: C++ cannot build it before the
 ///     body runs, so the constructor's FIRST whole write (`self.f = e`) is
 ///     its initializer, exactly as a const field's one write is. Later writes
@@ -164,6 +164,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 import std
@@ -2004,14 +2005,14 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         return f->is_const() || self._why(f).size() > 0
     }
 
-    /// Why `f`'s type has no default (TypeUtil::why_no_default); empty when
-    /// it has one, or is not known.
+    /// Why `f`'s type has no default (Substitution::why_no_default); empty
+    /// when it has one, or is not known.
     priv fn _why(self, f: *FieldDecl) -> string {
         if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return ""
         }
 
-        return self._tu.why_no_default(unwrap!(f->type_)->canonical)
+        return Substitution(self.sc).why_no_default(unwrap!(f->type_)->canonical)
     }
 
     /// The first statement after which each field with no default that is

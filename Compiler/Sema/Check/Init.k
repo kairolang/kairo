@@ -22,12 +22,16 @@
 ///     A brace initializer (`Foo{...}`, `{...}` against a target) builds an
 ///     aggregate field by field, which a class that declares a constructor
 ///     is not: the constructor is the only way to build one, and EmitIR has
-///     no lowering from the braces to it. SC088E.
+///     no lowering from the braces to it. SC088E. A field the braces leave
+///     out starts from its type's default, so the type needs one: a record's
+///     own declaration answers for its fields (SC371E, below), and a field
+///     a generic parameter decides is judged here, at the instance the
+///     braces build (`Box<bool>{}`).
 ///
 ///     A `var x: T` with no initializer is default-constructed, so T must
 ///     have a default: a number or a pointer (0, null), a nullable, a
 ///     record with a usable constructor callable on `self` alone, an
-///     array of any of those (TypeUtil::why_no_default). `bool` has no
+///     array of any of those (Substitution::why_no_default). `bool` has no
 ///     zero state to assume. A record without such a constructor (none
 ///     at all, or one deleted) is never built, and an enum with
 ///     payloads has no variant to pick.
@@ -98,6 +102,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 
 /// The sibling fields one default reads, each refused if it is not built
@@ -299,6 +304,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
         var *ctor? = self._first_ctor(rd)
         if ctor == &null {
+            self._check_omitted_fields(e, rd)
             return
         }
 
@@ -324,6 +330,63 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
         b.emit()
         e->poison()
+    }
+
+    /// The fields of `rd`, the body that serves `e`'s record type, that
+    /// the brace initializer `e` leaves out: each starts from its type's
+    /// default, and one whose type has none there is SC371E at the braces
+    /// (Substitution::why_omitted_field_has_no_default, which answers
+    /// empty for every field `rd`'s own declaration was judged by).
+    priv fn _check_omitted_fields(self, e: *Expr, rd: *Decl) {
+        var given = if (isa<NamedInitializerExpr>(e)) => (cast<NamedInitializerExpr>(
+                        e,
+                    )->fields)
+                    else => cast<AnonInitializerExpr>(e)->fields
+        var fs = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if f == &null || f->is_poisoned() {
+                continue
+            }
+
+            // By name, as EmitIR matches a record's fields to the braces.
+            var fnm = self.sc->ctx->get_spelling(f->name)
+            var has = false
+            for var j: usize = 0; j < given.size(); ++j {
+                if self.sc->ctx->get_spelling(given.get(j)->name) == fnm {
+                    has = true
+                    break
+                }
+            }
+
+            if has {
+                continue
+            }
+
+            var why = Substitution(self.sc).why_omitted_field_has_no_default(
+                e->type_,
+                f,
+            )
+
+            if why.is_empty() {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC371E,
+                e->range.start,
+                f"this initializer leaves out field '{fnm}' of '{self._tu.str(e->type_)}', which then needs a default, and {why}",
+            )
+
+            b.first(e->range)
+            b.note(
+                DiagCode(DiagID::SC371N),
+                f->range.start,
+                f"'{fnm}' is declared here without an initializer; give it a value in the braces",
+            )->child_first(f->range)
+            b.emit()
+            e->poison()
+        }
     }
 
     priv fn _check_default_init(self, v: *VariableDecl) {
@@ -410,7 +473,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
                 continue
             }
 
-            var why = self._tu.why_field_has_no_default(f)
+            var why = Substitution(self.sc).why_field_has_no_default(f)
             if why.is_empty() {
                 continue
             }
@@ -466,10 +529,10 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     /// Empty when `t` has a default value; otherwise the reason, phrased
-    /// to follow "and" in _check_default_init's message. TypeUtil owns the
-    /// answer: CtorInitCheck asks the same question of a field.
+    /// to follow "and" in _check_default_init's message. Substitution owns
+    /// the answer: CtorInitCheck asks the same question of a field.
     priv fn _why_no_default(self, t: *Type?) -> string {
-        return self._tu.why_no_default(t)
+        return Substitution(self.sc).why_no_default(t)
     }
 
     /// A Kairo class or struct, pattern side (TypeUtil::default_record).

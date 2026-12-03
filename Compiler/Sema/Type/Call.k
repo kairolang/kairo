@@ -3754,8 +3754,8 @@ pub class <T: type> CallTyping {
             if n->args.size() == 0 {
                 // The implicit default constructor, which exists only when
                 // every base and field can be built from nothing: the one
-                // answer `var x: R` gets too (TypeUtil::why_no_default).
-                var why = if (dep) => ("") else => self.dyn()->tu.why_no_default(rec)
+                // answer `var x: R` gets too (Substitution::why_no_default).
+                var why = if (dep) => ("") else => Substitution(self.dyn()->sc).why_no_default(rec)
                 if !why.is_empty() {
                     var nm = self.dyn()->tu.decl_name(d)
                     self.dyn()->sc->diag->report(

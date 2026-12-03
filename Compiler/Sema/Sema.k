@@ -70,6 +70,7 @@ import Sema::Check::Conformance::{
 import Sema::Check::ConstraintExtraction::ConstraintExtraction
 import Sema::Check::ControlFlowAnalysis::ControlFlowAnalysis
 import Sema::Check::CtorInit::CtorInitCheck
+import Sema::Check::Destructible::DestructibleCheck
 import Sema::Check::EvalUsage::EvalUsageChecking
 import Sema::Check::FeatureGate::FeatureGateCheck
 import Sema::Check::FfiRefReturn::FfiRefReturnCheck
@@ -940,6 +941,12 @@ pub class Sema {
             var _p = TimeRegion("ClassLifecycle")
             self.lifecycle.run()
         }
+
+        // A value of a type that cannot be destroyed: a local, field,
+        // by-value parameter, return or temporary. REQUIRES ExprTyper
+        // (expression types, selected callees) and ClassLifecycle (the
+        // facts). Before every lowering, so it sees what the user wrote.
+        self._pass<DestructibleCheck>("Destructible")
 
         // `@move` arguments: movability, and use-after-move over each body.
         // REQUIRES ExprTyper complete (promoted callees, typed arguments) and
