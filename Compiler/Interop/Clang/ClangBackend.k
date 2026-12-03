@@ -100,6 +100,7 @@ import Native::SharedVFS::{
     shared_layer_view,
 }
 import Support::Ascii::copy_strings
+import Support::FileIO::Path::Path
 import std
 import std::c_char
 
@@ -590,6 +591,10 @@ pub class ClangBackend {
             self._arg(&argv, f"-std={self._cfg.cxx_std}")
         }
 
+        // The debug-info compile unit's name, as clang's driver passes it;
+        // without it the unit is `<stdin>` in the source's directory.
+        self._arg(&argv, "-main-file-name")
+        self._arg(&argv, Path::filename_of(src))
         self._arg(&argv, "-x")
         self._arg(&argv, xlang)
         self._arg(&argv, src)

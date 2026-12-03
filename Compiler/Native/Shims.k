@@ -1,8 +1,8 @@
 /// --- The Kairo Project ------------------------------ Native/Shims.k --- ///
 ///
-///   The build-wide counters, the exact-bytes file write and the f8
-///   literal encoder: the parts of the Native shims that are ordinary
-///   code. Native/Shims.hh keeps the spellings Kairo has no syntax for
+///   The build-wide counters, the exact-bytes file write, the f8 literal
+///   encoder and the tool's version: the parts of the Native shims that
+///   are ordinary code. Native/Shims.hh keeps the spellings Kairo has no syntax for
 ///   (macros, `volatile`, `struct stat`, the weakly linked heap census).
 ///
 ///   The counters are function-local statics of inline functions: one
@@ -17,6 +17,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Shims.hh" // version_string
 ffi "c++" import "Native/Types.hh" // Atomic
 ffi "c++" import "llvm/ADT/APFloat.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
@@ -114,4 +115,14 @@ pub fn f8_literal_bits(s: unsafe *const u8, n: usize, e5m2: bool) -> i32 {
     }
 
     return v.bitcastToAPInt().getZExtValue() as i32
+}
+
+/// This tool's version as --version prints it (`kairo-0.3.2`,
+/// `kairo-0.3.2+dev.<date>`, or `unknown` for a build that defines none).
+/// version_string() is a C `const char *`: an f-string would format the
+/// pointer, so the text is copied into a string.
+pub fn kairo_version() -> string {
+    return string(
+        unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
+    )
 }

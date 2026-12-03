@@ -248,7 +248,7 @@ pub class ClangLocMap {
     /// Virtual fid -> MemoryBufferRef over the VFM mapping. Either way the
     /// SLoc block stays contiguous, which is the only thing the math needs.
     priv fn _register_one(self, fm: unsafe *clang::FileManager, kfid: FileID) -> clang::FileID {
-        var path = self._ksm->get_filename(kfid)
+        var path = self.clang_path(kfid)
 
         // Stat only, not open (OpenFile=false): rebind registers EVERY fid,
         // the C++ headers Kairo indexed included (hundreds of them) and an open
@@ -401,6 +401,12 @@ pub class ClangLocMap {
         }
 
         return SourceRange::from_bounds(b, e)
+    }
+
+    /// The path `kfid` is registered under in clang's file table: the name
+    /// clang's locations, and so the debug info's files, carry for it.
+    pub fn clang_path(self, kfid: FileID) -> string {
+        return self._ksm->get_filename(kfid)
     }
 
     /// # fid arithmetic

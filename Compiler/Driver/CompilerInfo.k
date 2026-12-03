@@ -57,6 +57,7 @@ import Driver::InputKinds::{
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangJobs::ClangJobs
 import Native::ObjCache::objcache_clang_version
+import Native::Shims::kairo_version
 import Native::Types::thread_model_cstr
 import Optimize::KairoPass::pass_point_name
 import Optimize::PassRegistry::{
@@ -92,12 +93,7 @@ extend CompilerInstance {
     }
 
     fn print_version(self) {
-        // version_string() is a C `const char *`, and an f-string formats a
-        // pointer as `const c_char @ 0x...`: copy the text into a string.
-        var ver = string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
-
+        var ver = kairo_version()
         io::println(f"installed version: {ver}")
         // "target" is what this run would compile for (--target when given),
         // "host" is the machine running the compiler; reporting only the host
@@ -125,9 +121,7 @@ extend CompilerInstance {
     /// __clang_*__ macros report; kcc's own version follows in parentheses.
     /// Target is the triple a compile would use, as -dumpmachine prints it.
     fn print_kcc_banner(self, to_stderr: bool) {
-        var ver = string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
+        var ver = kairo_version()
 
         var lines: [string]
         lines.push(f"kcc-{objcache_clang_version()} ({ver})")

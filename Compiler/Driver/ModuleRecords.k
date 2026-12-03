@@ -46,6 +46,7 @@ import Driver::CacheFormat::{
 }
 import Driver::ObjectCache::ObjectCache
 import Native::ObjCache::objcache_file_hash
+import Native::Shims::kairo_version
 import Sema::Incremental::Plan::PlanModule
 import Support::Ascii::{
     find,
@@ -233,9 +234,7 @@ pub class ModuleRecords {
             envs += n->copy() + "=" + LinkFS::env(*n) + "\n"
         }
 
-        var ver = string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
+        var ver = kairo_version()
 
         self._f_lines = fingerprint_schema_key() + f" {INCR_SEMA_SCHEMA}.{CACHE_SCHEMA}\n"
         self._f_lines += fingerprint_version_key() + " " + ObjectCache::clean(

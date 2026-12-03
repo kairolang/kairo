@@ -44,6 +44,7 @@ import API::SysrootManifest::{
     TomlValue,
 }
 import API::Text::LinkText
+import Native::Shims::kairo_version
 import Sysroot::Cache::{
     SysCache,
     SysLock,
@@ -148,9 +149,7 @@ pub class SysGen {
     }
 
     pub static fn tool_version() -> string {
-        return string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
+        return kairo_version()
     }
 
     pub fn cache(self) -> SysCache {

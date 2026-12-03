@@ -913,10 +913,12 @@ def _find_llvm_tool(name):
             return plain
     return None
 
-for _tool, _sub in (("llvm-objdump", "%objdump"), ("llvm-nm", "%nm")):
+# llvm-dwarfdump's feature is `dwarfdump` (the debug-info tests, Tests/debugger).
+for _tool, _sub, _feat in (("llvm-objdump", "%objdump", "llvm-objdump"), ("llvm-nm", "%nm", "llvm-nm"),
+                           ("llvm-dwarfdump", "%dwarfdump", "dwarfdump")):
     _p = _find_llvm_tool(_tool)
     if _p:
-        config.available_features.add(_tool)
+        config.available_features.add(_feat)
         config.substitutions.append((_sub, _sh(_p)))
     else:
         config.substitutions.append(

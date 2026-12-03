@@ -121,6 +121,8 @@ import Optimize::PassRegistry::{
     kairo_passes,
 }
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Support::Ascii::string_from_ref
+import Support::FileIO::Path::Path
 import Support::TimeReport::{
     TimeRegion,
     time_bill_since,
@@ -496,6 +498,22 @@ pub class CodegenBackend derives TokenFiller {
         //    named after one, but .ll text and the `# %bb` comments in .s
         //    are, and the tests read both.
         var *cgo = &inv->getCodeGenOpts()
+        // The debug-info compile unit is named after the main input, which
+        // is an empty buffer here: clang would name it `<stdin>`. It is the
+        // .k file, spelled as its functions' file is. A file main input sits
+        // in the codegen VFS, and clang puts a relative name under that
+        // directory: there the name is made absolute first.
+        var main_file = self._locmap->clang_path(self._kfid)
+        if codegen_main_is_file(inv.get()) {
+            var dir = string_from_ref(llvm::StringRef(cgo->DebugCompilationDir))
+            if dir.is_empty() {
+                dir = Path::cwd().path_data.copy()
+            }
+
+            main_file = Path::join_str(dir, main_file.copy())
+        }
+
+        cgo->MainFileName          = kairo::std::to_std_string(main_file)
         cgo->VerifyModule          = (false as u32)
         cgo->ClearASTBeforeBackend = (true as u32)
         if kind == EmitKind::Obj {
@@ -510,6 +528,7 @@ pub class CodegenBackend derives TokenFiller {
         var pass_off   = self._be->kairo_pass_off()
         var passes     = kairo_passes()
         self._passes_ctx = DebugPassContext {
+            main_file: main_file.copy(),
             ast:       self._ctx,
             kfid:      self._kfid,
             psym:      self._psym,

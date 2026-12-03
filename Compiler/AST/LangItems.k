@@ -2553,6 +2553,37 @@ pub class LowerTargets {
         return "__kairo_op_panic"
     }
 
+    /// Whether `name` is an operator a Kairo type declares, under the name
+    /// it is emitted with: one of the rows above, or an extension or
+    /// witness operator (`__kairo_op_*`). A user's code, though spelled
+    /// with the reserved prefix.
+    pub static fn is_operator_name(const name: string) -> bool {
+        return name == LowerTargets::op_contains()
+            || name == LowerTargets::op_iter()
+            || name == LowerTargets::op_pow()
+            || name == LowerTargets::op_await()
+            || name == LowerTargets::op_spawn()
+            || name == LowerTargets::op_thread()
+            || name.starts_with(LowerTargets::ext_op_prefix())
+    }
+
+    /// # Operator lambdas (writer: Emit/Operators.k)
+
+    /// The parameters and the temporary of the lambda a generic body's
+    /// operator is emitted as when the operand's type may define only the
+    /// compound form (`a + b` from `op +=`).
+    pub static fn op_lambda_lhs() -> string {
+        return "__ka"
+    }
+
+    pub static fn op_lambda_rhs() -> string {
+        return "__kb"
+    }
+
+    pub static fn op_lambda_tmp() -> string {
+        return "__kt"
+    }
+
     /// An extension operator's receiver in its C++ definition. The static
     /// member takes `X&` (so its forwarder, the C++ operator, has the
     /// class-typed parameter [over.oper]/7 wants), and the body's first
@@ -2918,6 +2949,11 @@ pub class LowerTargets {
         return "__kairo_ginit_" + name
     }
 
+    /// What every ext_op name starts with.
+    pub static fn ext_op_prefix() -> string {
+        return "__kairo_op_"
+    }
+
     /// An extension operator's static-member name. A static member cannot be
     /// named `operator+`, so it gets a mnemonic, and a namespace-scope
     /// `operator+` forwarder (InterfaceEmitter) gives C++ callers the
@@ -2926,7 +2962,7 @@ pub class LowerTargets {
     /// above (`in`, `^^`, `await`, `spawn`, `thread`) keep it and never
     /// reach here. "" for a symbol with no row; the caller ICEs.
     pub static fn ext_op(const sym: string) -> string {
-        var p = "__kairo_op_"
+        var p = LowerTargets::ext_op_prefix()
         if sym == "l++" {
             return p + "preinc"
         }

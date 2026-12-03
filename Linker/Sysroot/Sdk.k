@@ -50,6 +50,7 @@ import API::FS::LinkFS
 import API::SysrootManifest::SysrootManifest
 import API::Text::LinkText
 import API::Toolchain::Toolchain
+import Native::Shims::kairo_version
 import Sysroot::Cache::{
     SysCache,
     SysLock,
@@ -849,9 +850,7 @@ pub class SysSdk {
     /// # Helpers
 
     priv static fn _tool_version() -> string {
-        return string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
+        return kairo_version()
     }
 
     /// The root's key: the target, the SDK it was staged from (the macOS

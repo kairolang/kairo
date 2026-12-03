@@ -75,6 +75,7 @@ import Native::ObjCache::{
     objcache_hash128,
     objcache_record,
 }
+import Native::Shims::kairo_version
 import Support::Ascii::find
 import Support::Escape::{
     CEscapeStyle,
@@ -913,9 +914,7 @@ pub class ObjectCache {
     ///          content) or through debug info. With -g they stay, since the
     ///          object records them.
     priv fn _fingerprint(self, be: *ClangBackend, args: *[string]) -> string {
-        var ver = string(
-            unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
-        )
+        var ver = kairo_version()
 
         var core = ObjectCache::_version_core(ver)
         var out  = fingerprint_schema_key() + f" {CACHE_SCHEMA}\n"

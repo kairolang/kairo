@@ -606,20 +606,23 @@ extend EmitIR {
             // from `a` as it was passed: a temporary moves, so a MOVE type,
             // which has no copy, is not copied.
             var *s = self._cg->out()
+            var a  = LowerTargets::op_lambda_lhs()
+            var b  = LowerTargets::op_lambda_rhs()
+            var t  = LowerTargets::op_lambda_tmp()
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
             s->spell(
                 n->range,
-                "([](auto&& __ka, auto&& __kb) { if constexpr (requires { __ka ",
+                "([](auto&& " + a + ", auto&& " + b + ") { if constexpr (requires { " + a + " ",
             )
 
             s->create(n->op_token)
-            s->spell(n->range, " __kb; }) { return (__ka ")
+            s->spell(n->range, " " + b + "; }) { return (" + a + " ")
             s->create(n->op_token)
             s->spell(
                 n->range,
-                " __kb); } else { auto __kt = static_cast<decltype(__ka)&&>(__ka); __kt " + OperatorFacts::cxx_symbol(
+                " " + b + "); } else { auto " + t + " = static_cast<decltype(" + a + ")&&>(" + a + "); " + t + " " + OperatorFacts::cxx_symbol(
                     self._compound_op_of_binary(k),
-                ) + " __kb; return __kt; } }(",
+                ) + " " + b + "; return " + t + "; } }(",
             )
 
             // A sequencing snapshot (`auto __kairo_ord0 = a;`) stands for the
@@ -917,19 +920,21 @@ extend EmitIR {
             // only if the type declares it (an enum never does), and Kairo
             // takes `a = a | b` from the plain one.
             var *s = self._cg->out()
+            var a  = LowerTargets::op_lambda_lhs()
+            var b  = LowerTargets::op_lambda_rhs()
             s->spell(
                 n->range,
-                "([](auto& __ka, auto&& __kb) -> decltype(auto) { if constexpr (requires { __ka ",
+                "([](auto& " + a + ", auto&& " + b + ") -> decltype(auto) { if constexpr (requires { " + a + " ",
             )
 
             s->create(n->op_token)
-            s->spell(n->range, " __kb; }) { return (__ka ")
+            s->spell(n->range, " " + b + "; }) { return (" + a + " ")
             s->create(n->op_token)
             s->spell(
                 n->range,
-                " __kb); } else { __ka = __ka " + OperatorFacts::cxx_symbol(
+                " " + b + "); } else { " + a + " = " + a + " " + OperatorFacts::cxx_symbol(
                     OperatorFacts::compound_base(ck2),
-                ) + " __kb; return (__ka); } }(",
+                ) + " " + b + "; return (" + a + "); } }(",
             )
 
             self.emit(n->lhs)

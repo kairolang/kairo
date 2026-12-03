@@ -28,11 +28,15 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/BinaryFormat/Dwarf.h"
+ffi "c++" import "llvm/IR/DebugInfoMetadata.h"
 ffi "c++" import "llvm/IR/Function.h"
 ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "Native/Types.hh"
 
+import Native::Shims::kairo_version
 import Optimize::DebugContext::DebugPassContext
+import Optimize::DebugHide::DebugHide
 import Optimize::DebugInfo::{
     DebugRemap,
     debug_units,
@@ -41,6 +45,97 @@ import Optimize::DebugRename::debug_rename
 import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
+}
+import Support::Ascii::string_from_ref
+import Support::FileIO::Path::Path
+import Support::TimeReport::TimeRegion
+
+/// A Kairo compile unit's producer: `kairo <version>`, the version
+/// --version prints (`kairo-0.3.2` there, `kairo 0.3.2` here, as a C
+/// compiler's producer is its name, a space and its version).
+pub fn debug_producer() -> string {
+    var v    = kairo_version()
+    var stem = "kairo-"
+    if v.starts_with(stem) {
+        return "kairo " + v.subslice(stem.size(), v.size() - stem.size())
+    }
+
+    return "kairo " + v
+}
+
+/// The file a Kairo compile unit names: the DIFile of its functions in the
+/// same file, which has the checksum the unit's own (made from the name
+/// alone, the main input being an empty buffer) lacks; the unit's own when
+/// no function is in it. One node for the file keeps it one entry, with its
+/// checksum, in the line table.
+fn unit_file(m: unsafe *llvm::Module, cu: unsafe *llvm::DICompileUnit) -> unsafe *llvm::DIFile {
+    var unsafe *own = cu->getFile()
+    if own == &null {
+        return own
+    }
+
+    var want = full_path(own)
+
+    for var fit = m->begin(); fit != m->end(); ++fit {
+        var unsafe *sp = fit->getSubprogram()
+        if sp == &null {
+            continue
+        }
+
+        var unsafe *file = sp->getFile()
+        if file != &null
+            && file != own
+            && file->getChecksum().has_value()
+            && full_path(file) == want {
+            return file
+        }
+    }
+
+    return own
+}
+
+/// `f`'s path: its name under its directory, unless the name is absolute.
+fn full_path(f: unsafe *llvm::DIFile) -> string {
+    return Path::join_str(
+        string_from_ref(f->getDirectory()),
+        string_from_ref(f->getFilename()),
+    )
+}
+
+/// `cu` as a Kairo compile unit: DW_LANG_C11 (a debugger then reads the
+/// unit's names and types as written, not as C++ ones; no DWARF code names
+/// Kairo), `file`, and debug_producer(); every other field as `cu` has it.
+fn kairo_unit(m: unsafe *llvm::Module, cu: unsafe *llvm::DICompileUnit, file: unsafe *llvm::DIFile)
+    -> unsafe *llvm::DICompileUnit {
+    var lang = llvm::DISourceLanguageName(
+        (llvm::dwarf::DW_LANG_C11 as u32) as u16,
+        cu->getSourceLanguage().getDialect(),
+    )
+
+    var producer = debug_producer()
+    return llvm::DICompileUnit::getDistinct(
+        &m->getContext(),
+        lang,
+        file,
+        kairo::sref(producer),
+        cu->isOptimized(),
+        cu->getFlags(),
+        cu->getRuntimeVersion(),
+        cu->getSplitDebugFilename(),
+        cu->getEmissionKind(),
+        cu->getEnumTypes(),
+        cu->getRetainedTypes(),
+        cu->getGlobalVariables(),
+        cu->getImportedEntities(),
+        cu->getMacros(),
+        cu->getDWOId(),
+        cu->getSplitDebugInlining(),
+        cu->getDebugInfoForProfiling(),
+        cu->getNameTableKind(),
+        cu->getRangesBaseAddress(),
+        cu->getSysRoot(),
+        cu->getSDK(),
+    )
 }
 
 /// The pass. One instance per module run (Optimize/PassRegistry.k).
@@ -77,8 +172,23 @@ pub class DebugNames impl KairoPass {
         var unsafe *raw = unsafe (ctx as unsafe *DebugPassContext)
         var dctx: *DebugPassContext = if raw != &null => unsafe (raw as *DebugPassContext)
                                       else => &own
+        // Its own row under --time-passes: it runs at every -O level with -g.
+        var _t      = TimeRegion("DebugInfo")
+        var hide    = DebugHide()
+        var changed = hide.collect(m)
         var remap   = DebugRemap()
-        var changed = debug_rename(m, dctx, &remap)
+        if debug_rename(m, dctx, &remap) {
+            changed = true
+        }
+
+        hide.seed(m, &remap)
+        // A kcc host's unit stays C++: its C++ frames are C++ ones.
+        if !dctx->foreign {
+            for *cu in units {
+                remap.seed(*cu, kairo_unit(m, *cu, unit_file(m, *cu)))
+            }
+        }
+
         if remap.run(m) {
             changed = true
         }
