@@ -559,9 +559,7 @@ extend EmitPlan {
                 }
 
                 // Not an `eval for` binding: a local, declared where it stands.
-                var local = v->vdecl != &null
-                    && (unwrap!(v->vdecl)->semantic_dc == &null || Speller::in_function_scope(v->vdecl))
-                if v->vdecl != &null && !local {
+                if v->vdecl != &null && !Speller::is_body_local(v->vdecl) {
                     self._admit_use(v->vdecl)
                 }
 

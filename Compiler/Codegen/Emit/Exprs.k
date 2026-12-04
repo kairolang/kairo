@@ -900,8 +900,10 @@ extend EmitIR {
     /// whatever the construction lowered to is the initializer as written.
     /// `@cxx::new [T; n]` -> `(new T[n])`. Parenthesized so a postfix after
     /// it applies to the pointer. `@create T(args)` -> `(::new (<storage>)
-    /// T(<T(args)>))`: the same in-place build, in the block alloc.k's
-    /// storage call returns (its header brings <new>).
+    /// <T(args)>)`, in the block alloc.k's storage call returns (its header
+    /// brings <new>): a construction spelled type first is placement new's
+    /// type and initializer as it stands (_in_place). Anything else is
+    /// wrapped, `T(<init>)`, as for `@cxx::new`.
     priv fn _cxx_new(self, n: *CxxNewExpr) {
         var *s = self._cg->out()
         if n->is_array() {
@@ -927,6 +929,13 @@ extend EmitIR {
         if n->storage != &null {
             s->spell(n->range, "(::new (")
             self.emit(unwrap!(n->storage))
+            if self._in_place(unwrap!(n->init), ty) {
+                s->spell(n->range, ") ")
+                self.emit(unwrap!(n->init))
+                s->spell(n->range, ")")
+                return
+            }
+
             s->spell(n->range, ") " + ty + "(")
             self.emit(unwrap!(n->init))
             s->spell(n->range, "))")
@@ -936,6 +945,26 @@ extend EmitIR {
         s->spell(n->range, "(new " + ty + "(")
         self.emit(unwrap!(n->init))
         s->spell(n->range, "))")
+    }
+
+    /// Whether `init` spells itself as a construction of the type spelled
+    /// `ty`, type first: `T(args)`, `T { f: v }`, an ADT variant. Wrapped
+    /// as `T(<init>)` it is a prvalue whose destructor clang requires even
+    /// though nothing destroys it, so a type with a deleted or inaccessible
+    /// one could not be created at all.
+    priv fn _in_place(self, init: *Expr, const ty: string) -> bool {
+        if init->type_ == &null || self._spell._type(init->type_) != ty {
+            return false
+        }
+
+        if init->kind == ExprKind::NamedInitializerExpr
+            || init->kind == ExprKind::AnonInitializerExpr
+            || init->kind == ExprKind::VariantInitExpr {
+            return true
+        }
+
+        var *c? = dyn_cast<CallExpr>(init)
+        return c != &null && self._spells_construction(unwrap!(c))
     }
 
     priv fn _subscript(self, n: *SubscriptExpr) {

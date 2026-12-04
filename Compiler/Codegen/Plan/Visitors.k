@@ -318,8 +318,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 self._rec(v->vdecl)
                 self._members(v->vdecl)
             } else {
-                var local = unwrap!(v->vdecl)->semantic_dc == &null || Speller::in_function_scope(v->vdecl)
-                if !local {
+                if !Speller::is_body_local(v->vdecl) {
                     self.named(v->vdecl)
                 }
             }
@@ -424,7 +423,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     /// An eval local's initializer is a constant expression C++ evaluates
     /// at the definition (`constexpr T k = g(1);`).
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        var ev = n->is_eval() && n->semantic_dc != &null && Speller::in_function_scope(n)
+        var ev = n->is_eval() && Speller::is_body_local(n)
         if ev {
             self._const += 1
         }

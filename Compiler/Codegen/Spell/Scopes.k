@@ -453,6 +453,14 @@ extend Speller {
         return false
     }
 
+    /// `d` is a local: declared in a function body (in_function_scope), or a
+    /// decl with no semantic scope at all. The parser stamps a scope only on
+    /// a scope-owning local (StmtParse::_attach_local_decl), so a local
+    /// variable has none, and neither does an `eval for` binding.
+    static fn is_body_local(d: *Decl?) -> bool {
+        return d != &null && (d->semantic_dc == &null || Speller::in_function_scope(d))
+    }
+
     /// `d` is a `fn`, class, struct, union or enum the user wrote in a
     /// function body. C++ has no local functions, and a local class can have
     /// no member template, no static data member and no out-of-line member,

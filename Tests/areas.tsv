@@ -23,6 +23,7 @@ alloc/create_inout_ctor.k	alloc.create	params.modes,life.special-members
 alloc/create_move_arg_once.k	alloc.create	life.special-members,life.destruction
 alloc/create_positional_and_init.k	alloc.create	life.init
 alloc/create_routes_and_frees.k	alloc.create	alloc.scoped,life.init
+alloc/create_undestroyable_run.k	alloc.create	life.destruction,life.special-members,cxx.types,cg.core
 alloc/destroy_null_noop_run.k	alloc.create	alloc.global
 alloc/error_types_std_only.k	mod.prelude	panic.try-catch
 alloc/generic_arg_complete.k	alloc.global	iface.conformance,cxx.templates
@@ -1430,8 +1431,11 @@ codegen/functions/move_param_from_deref.k	move.check	params.modes,ptr.kinds
 codegen/functions/out_of_line_eval_member.k	class.out-of-line	eval.constants,cg.core
 codegen/functions/out_of_line_eval_other_file.k	class.out-of-line	eval.constants,mod.import-forms
 codegen/functions/out_of_line_eval_other_file_helpers.k	class.out-of-line	eval.constants,mod.import-forms,cg.plan
+codegen/functions/out_of_line_eval_same_helper_name.k	class.out-of-line	eval.constants,resolve.visibility,cg.plan
+codegen/functions/out_of_line_eval_third_file.k	class.out-of-line	eval.constants,mod.import-forms,ops.overloading,cg.plan
 codegen/functions/out_of_line_inline_other_file.k	resolve.redecl	class.out-of-line,mod.import-forms
 codegen/functions/out_of_line_member_template_other_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
+codegen/functions/out_of_line_member_template_third_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
 codegen/functions/out_of_line_other_file.k	class.out-of-line	mod.import-forms,cg.plan,resolve.redecl
 codegen/functions/out_of_line_other_file_mismatch.k	resolve.redecl	class.out-of-line,mod.import-forms
 codegen/functions/out_of_line_static_free_twin.k	class.out-of-line	cg.core,resolve.redecl
@@ -3350,6 +3354,8 @@ sema/eval/own_class_extent.k	eval.constants	arrays,class.out-of-line
 sema/eval/qualified_call_path_errors.k	eval.constants	arrays,generics.instantiation
 sema/eval/qualified_member_extent_identity.k	eval.constants	arrays,generics.instantiation
 sema/eval/requires_runtime.k	requires	eval.constants
+sema/eval/undefined_function_use.k	eval.constants	class.out-of-line,generics.instantiation,attrs
+sema/eval/undefined_function_use_files.k	eval.constants	class.out-of-line,generics.instantiation,mod.import-forms
 sema/eval/value_generic_errors.k	eval.constants	generics.instantiation,arrays
 sema/eval/value_generic_loop.k	iter.for-loops	arrays,eval.constants,conv.primitive,sema.unsupported
 sema/expr_typer/aggregate_holes.k	iter.for-loops	tuples,expr.literals,lib.slice
@@ -4396,3 +4402,4 @@ sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.type
 sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.types
 sema/check/cxx_field_private_copy.k	move.copy	life.special-members,cxx.types
 sema/ffi/macro_const/views_undef.k	cxx.macro-const	cxx.headers,drv.caches
+codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings

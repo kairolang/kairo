@@ -597,8 +597,7 @@ extend Speller {
                     v->vdecl,
                 )
 
-                if vd != &null
-                    && (vd->semantic_dc == &null || Speller::in_function_scope(v->vdecl)) {
+                if vd != &null && Speller::is_body_local(v->vdecl) {
                     return self.tok_name(
                         vd->name,
                         self._cg->ctx->sm->get_fid(vd->name.range),

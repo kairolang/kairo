@@ -22,6 +22,9 @@
 ///                                 operator, a type segment), with a note at
 ///                                 the attribute. A use inside the deprecated
 ///                                 declaration itself is not reported.
+///                                 The same walk reports a use of an `eval`
+///                                 function or member template no file defines
+///                                 (_undefined_use).
 ///
 ///     The rules. The name is read as written (LangAttrs is the list of
 ///     known names, LangAttrs::known):
@@ -79,6 +82,8 @@ import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
+    decl_has_ffi_linkage,
+    decl_is_imported,
     decl_pattern,
 }
 import AST::LangItems::{
@@ -113,6 +118,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FieldDecl,
     FunctionDecl,
+    InterfaceDecl,
     ProcedureMacroDecl,
     StructDecl,
     UnionDecl,
@@ -179,6 +185,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// The uses already reported (a type segment's name may be reached
     /// twice): one warning per location.
     priv var _seen: [SourceLocation]
+    /// The same, for _undefined_use.
+    priv var _undef_seen: [SourceLocation]
     /// Every valid `@export` of the TU, in walk order: the name, the
     /// attribute and the function (_check_export_clashes).
     priv var _exp_names: [string]
@@ -1405,6 +1413,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        self._undefined_use(d, at)
         var dep = self._deprecation(d)
         var *e? = dep.entry
         if e == &null {
@@ -1437,6 +1446,67 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var b = self.sc->diag->report(DiagID::SC146W, at.start, msg.copy())
         b.first(at)
         b.note(e->range.start, "'" + name + "' was marked deprecated here")
+        b.emit()
+    }
+
+    /// `d` is an `eval` function or a member template of a record that is
+    /// not generic, and no file defines it: every use needs the body (a call
+    /// is evaluated from it, an instance is made from it), so the program
+    /// cannot build whatever the use is. An `inline` one is R062E at its
+    /// declaration; an interface requirement, an `ffi` or a header function
+    /// is defined elsewhere by design. A free generic function may be served
+    /// by `fn <> name<Args>` and a member of a generic record or extension by
+    /// an extension's specialization, in a file no import reaches, so those
+    /// are not known to be undefined here.
+    priv fn _undefined_use(self, d: *Decl, at: SourceRange) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(decl_pattern(d))
+        if f == &null || f->is_implicit || f->is_inline() || f->is_poisoned() {
+            return
+        }
+
+        if decl_is_imported(f) || decl_has_ffi_linkage(f) || decl_extension_of(f) != &null {
+            return
+        }
+
+        var owner: *Decl? = null
+        if f->semantic_dc != &null {
+            owner = unwrap!(f->semantic_dc)->owner_decl()
+        }
+
+        if owner != &null && (isa<InterfaceDecl>(owner) || decl_generic_params(owner).size() > 0) {
+            return
+        }
+
+        var member = isa_and_present<ClassDecl>(owner)
+            || isa_and_present<StructDecl>(owner)
+            || isa_and_present<UnionDecl>(owner)
+        var generic = f->generic_params.size() > 0
+        if (generic && !member) || (!generic && !f->is_eval()) {
+            return
+        }
+
+        if !self.sc->defined_nowhere(unwrap!(f)) {
+            return
+        }
+
+        for var i: usize = 0; i < self._undef_seen.size(); ++i {
+            if self._undef_seen[i] == at.start {
+                return
+            }
+        }
+
+        self._undef_seen.push(at.start)
+        var name = self._tu.decl_name(f)
+        var why = if (f->is_eval()) => ("an eval function is evaluated from its body")
+                  else => "each instance of a member template is made from its body"
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            at.start,
+            f"'{name}' is used but no file defines it; {why}",
+        )
+
+        b.first(at)
+        self.sc->note_never_defined(&b, unwrap!(f))
         b.emit()
     }
 

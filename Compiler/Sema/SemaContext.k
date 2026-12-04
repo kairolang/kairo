@@ -1337,13 +1337,67 @@ pub class SemaContext {
             return
         }
 
-        var rn  = decl_name(body, self.ctx)
-        var msg = f"'{rn}' is forward-declared here and never defined"
-        if decl_is_instance(d) {
-            msg = f"'{shown}' takes its body from this declaration of '{rn}', which has none"
+        if !decl_is_instance(d) {
+            self.note_never_defined(b, unwrap!(body))
+            return
         }
 
-        b->note(body->range.start, msg)->child_first(decl_name_tok(body).range)
+        var rn = decl_name(body, self.ctx)
+        b->note(
+            body->range.start,
+            f"'{shown}' takes its body from this declaration of '{rn}', which has none",
+        )->child_first(decl_name_tok(body).range)
+    }
+
+    /// Note at `d`, a declaration no file defines, with its name labelled.
+    pub fn note_never_defined(self, b: *DiagBuilder, d: *Decl) {
+        b->note(
+            d->range.start,
+            f"'{decl_name(d, self.ctx)}' is forward-declared here and never defined",
+        )->child_first(decl_name_tok(d).range)
+    }
+
+    /// No file of the build defines the Kairo function `f`: no link of its
+    /// chain has a body, and no file holds an out-of-line definition of a
+    /// function of its name. The files' out-of-line lists are the parser's,
+    /// complete before any Sema runs, so the answer does not depend on
+    /// whether the file defining `f` has merged its definitions yet: that
+    /// file need not be imported by this one (`fn C::m` written beside a
+    /// file that only imports C), and may still be in its own Sema. By name
+    /// only, so a definition that turns out to be another overload counts
+    /// as one: never a false error.
+    pub fn defined_nowhere(self, f: *FunctionDecl) -> bool {
+        if f->has_definition() || f->has_body() || self.g == &null {
+            return false
+        }
+
+        var name = decl_name(f, self.ctx)
+        var fids = self.g->all_fids()
+        for var i: usize = 0; i < fids.size(); ++i {
+            var *ctx? = self.g->get_context(fids[i])
+            if ctx == &null || ctx->tu == &null || unwrap!(ctx->tu)->is_foreign {
+                continue
+            }
+
+            var *ool = &unwrap!(ctx->tu)->out_of_line
+            for var k: usize = 0; k < ool->size(); ++k {
+                var *d? = *ool->get(k)
+                if d == &null {
+                    continue
+                }
+
+                // The definition's tokens are its file's: decl_ctx would
+                // read them through the class it is attached to.
+                var *df? = dyn_cast<FunctionDecl>(d)
+                var dn = if (df != &null && unwrap!(df)->is_operator) => (decl_name(d))
+                           else => unwrap!(ctx)->get_spelling(decl_name_tok(d))
+                if dn == name {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
     /// The partial instance node `d`'s body comes from, or null

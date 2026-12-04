@@ -118,20 +118,11 @@ extend EmitIR {
             return
         }
 
-        // Read off the callee as bound, without _callee_decl's gates (a
-        // dependent or deferred call is checked below, by the inner path).
-        var rd:   *Decl? = null
-        var *cni?        = dyn_cast<NamedIdentExpr>(n->callee)
-        if cni != &null {
-            rd = cni->resolved_decl
-        }
+        // A dependent or deferred call is checked below, by the inner path.
+        var *rf? = dyn_cast_if_present<FunctionDecl>(
+            self._bound_callee(n->callee),
+        )
 
-        var *cch? = dyn_cast<ChainExpr>(n->callee)
-        if cch != &null && cch->steps.size() > 0 {
-            rd = cch->steps.get(cch->steps.size() - 1)->resolved_decl
-        }
-
-        var *rf? = dyn_cast_if_present<FunctionDecl>(rd)
         if rf != &null && rf->cxx_ref_return {
             self._cg->out()->spell(n->range, "(&")
             self._call_inner(n)
@@ -448,17 +439,8 @@ extend EmitIR {
             return
         }
 
-        // `T::Node(args)`: the callee is the requirement, the type is the
-        // witness's member type, constructed as any type is (CallTyping
-        // admitted it through a constructor bound).
-        var assoc_ctor = isa_and_present<TypeAliasDecl>(callee)
-            && n->type_ != &null
-            && isa_and_present<AssocType>(canon_unqual(n->type_))
-        var bound = n->ctor_decl != &null
-            || self._is_type_decl(callee)
-            || self._is_ctor(f)
-            || assoc_ctor
-            || last != &null && last->access_kind != ChainExpr::AccessKind::ColonColon
+        var ctor  = self._constructs(n, callee)
+        var bound = ctor || last != &null && last->access_kind != ChainExpr::AccessKind::ColonColon
         self._check_arity(n, f, bound)
 
         // `Base::m(obj)`: a record's own method named by its qualified name,
@@ -516,10 +498,7 @@ extend EmitIR {
             return
         }
 
-        // ctor_decl too: a constructor call a lowering minted naming the
-        // constructor (OperatorLowering::_ctor_cast), whose owner may be a
-        // class template instance that _is_ctor's name match misses.
-        if self._is_ctor(f) || self._is_type_decl(callee) || assoc_ctor || n->ctor_decl != &null {
+        if ctor {
             if n->type_ == &null {
                 self._ice_untyped(
                     n,
@@ -711,6 +690,65 @@ extend EmitIR {
         self._deduced_args = outer_deduced
         self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
         self._agree(n, f)
+    }
+
+    /// Whether call `n`, its callee bound to `callee`, constructs its type,
+    /// spelled `T(args)` with the type first. ctor_decl too: a constructor
+    /// call a lowering minted naming the constructor
+    /// (OperatorLowering::_ctor_cast), whose owner may be a class template
+    /// instance that _is_ctor's name match misses. And `T::Node(args)`: the
+    /// callee is the requirement, the type is the witness's member type,
+    /// constructed as any type is (CallTyping admitted it through a
+    /// constructor bound).
+    prot fn _constructs(self, n: *CallExpr, callee: *Decl?) -> bool {
+        if n->ctor_decl != &null
+            || self._is_type_decl(callee)
+            || self._is_ctor(dyn_cast_if_present<FunctionDecl>(callee)) {
+            return true
+        }
+
+        return isa_and_present<TypeAliasDecl>(callee)
+            && n->type_ != &null
+            && isa_and_present<AssocType>(canon_unqual(n->type_))
+    }
+
+    /// The declaration callee `c` is bound to, read without _callee_decl's
+    /// gates: null for a callee left unbound or a callee that is no name.
+    priv fn _bound_callee(self, c: *Expr) -> *Decl? {
+        var *ni? = dyn_cast<NamedIdentExpr>(c)
+        if ni != &null {
+            return ni->resolved_decl
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(c)
+        if ch != &null && ch->steps.size() > 0 {
+            return ch->steps.get(ch->steps.size() - 1)->resolved_decl
+        }
+
+        return &null
+    }
+
+    /// Whether _call_inner spells `n` as its constructor form and nothing
+    /// around it, `T(args)` with the type first. Every form it tries ahead
+    /// of that one needs a callee left unbound, a function, a value or a
+    /// dependent alias, so a callee bound to a type or a constructor reaches
+    /// it. An alias reaches it only with the constructor recorded.
+    prot fn _spells_construction(self, n: *CallExpr) -> bool {
+        if n->finalize != FinalizeKind::None || n->fmt_dyn || n->functor_op != &null {
+            return false
+        }
+
+        var *callee? = self._bound_callee(n->callee)
+        if callee == &null {
+            return false
+        }
+
+        if isa<TypeAliasDecl>(callee)
+            && (n->ctor_decl == &null || self._fn_value_type(n->callee, callee) != &null) {
+            return false
+        }
+
+        return self._constructs(n, callee)
     }
 
     /// A call of `f` whose own `T` is `::__kairo_param<T>`
