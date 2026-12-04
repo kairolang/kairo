@@ -223,6 +223,15 @@ pub enum BodyMark derives u8 {
     Hoisted  = 1 << 2, ///< an eval binding emit_tu defines ahead of the walk
 }
 
+/// What _agree_ident tells the sink of one macro-made function
+/// (EmitSink::agree_ident). An empty `name`: nothing, the function is
+/// alone at its position.
+pub struct AgreeIdentMemo {
+    pub var name: string
+    pub var ord:  u32    = u32::MAX
+    pub var n:    u32    = 0
+}
+
 pub class EmitIR {
     /// The bodies and eval bindings the interface PCH this TU loads already
     /// defines (IncludedDecls::body_set, by decl address), or null: each is
@@ -237,6 +246,10 @@ pub class EmitIR {
     /// about: every call of one body asks the same question.
     prot var _agree_fn:   *FunctionDecl? = null
     prot var _agree_duck: bool           = false
+    /// _agree_ident's answer per function (by first declaration): every
+    /// call of one function gets the same one, and working it out reads the
+    /// function's whole scope.
+    prot var _agree_ids: {usize: AgreeIdentMemo}
     /// The callee step of the call being emitted whose overload only an
     /// instance can pick because an argument is dependent (_dependent_arg_member).
     prot var _arg_dep_step: *ChainExpr::Step? = null

@@ -5,7 +5,7 @@
 // clang bound to the sibling of the function Kairo chose counts as agreed
 // (by range), and nothing is reported.
 //
-// XFAIL: *
+//
 // Waiting on a second component of a declaration's identity for the pass
 // (its name and parameter types, or its ordinal among the declarations at
 // one position), recorded by EmitIR::_agree and compared by

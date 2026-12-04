@@ -331,6 +331,7 @@ import Sema::Type::BinderBorrow::{
     is_borrowing_binder,
     note_borrowed_binder,
 }
+import Sema::Type::Conversion::Conversion
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Ascii::rfind_byte
 import Token::Token::Token
@@ -6063,6 +6064,13 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                               kind:      MoveKind     = MoveKind::Transfer,
                               dest:      *Type? = null) {
         if e == &null || e->is_poisoned() {
+            return
+        }
+
+        // array viewed as a slice: the view transfers nothing, the array stays
+        // live. element_of first so the common case never builds a Conversion
+        if self._tu.element_of(e->type_) != &null
+            && Conversion(self.sc).array_views_as(unwrap!(e->type_), dest) {
             return
         }
 

@@ -1924,22 +1924,20 @@ pub class TypeUtil {
     /// `t` as a fixed array whose members and operators are its slice
     /// view's (Compiler/Spec/MemberLookup.md#fixed-arrays). A type-parameter
     /// element keeps the extent, so `[T; 4]` in a generic body is viewed as
-    /// `[T;]` too. An extent C++ computes that depends on no generic
-    /// parameter (an eval call, an eval constant that does not fold) is one
-    /// length for every instance, and the view carries it at run time;
-    /// `numeric` asks for an extent Sema knows as a number, which `size()`
-    /// folds to. Null for C's incomplete `[T;]` from a header and for an
-    /// extent that depends on a generic parameter, type or value (`[T; N]`,
-    /// `[T; N + 1]`, `[T; sz<T>()]`, `[T; sz(N)]`): its length changes per
-    /// instance, and no view is built for it.
+    /// `[T;]` too. An extent C++ computes (an eval call, an eval constant
+    /// that does not fold, or one over a generic parameter: `[T; N]`,
+    /// `[T; N + 1]`, `[T; sz<T>()]`, `[T; sz(N)]`) gets the view as well:
+    /// the view's length is that extent, spelled where the view is built,
+    /// so each instance reads its own. `numeric` asks for an extent Sema
+    /// knows as a number, which `size()` folds to. Null for C's incomplete
+    /// `[T;]` from a header.
     fn viewable_array(self, t: *Type?, numeric: bool = false) -> *Types::FixedArrayType? {
         var *u? = dyn_cast_if_present<Types::FixedArrayType>(canon_unqual(t))
         if u == &null || u->is_incomplete {
             return &null
         }
 
-        var *x? = u->extent_param
-        if x != &null && (numeric || x->is_dependent()) {
+        if numeric && u->extent_param != &null {
             return &null
         }
 

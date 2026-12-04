@@ -25,6 +25,7 @@ ffi "c++" import "vector"
 
 import API::LinkABI::call_conv_note_bit
 import AST::ASTSupport::FrozenList
+import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
@@ -95,7 +96,10 @@ import AST::ParamMode::ParamMode
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
-import Codegen::Emit::EmitIR::EmitIR
+import Codegen::Emit::EmitIR::{
+    AgreeIdentMemo,
+    EmitIR,
+}
 import Codegen::Emit::Exprs
 import Codegen::Emit::Locals
 import Codegen::Emit::Names
@@ -765,6 +769,10 @@ extend EmitIR {
             self._cg->out()->agree_adl()
         }
 
+        if !d->is_operator && d->name.kind == TokenKind::TkMacroExpand {
+            self._agree_ident(d)
+        }
+
         // Declared more than once (a prototype and its definition, an
         // out-of-line method): the stream may have written any of them, and
         // each is the same function.
@@ -780,6 +788,122 @@ extend EmitIR {
         }
     }
 
+    /// Every declaration of a macro invocation is at the invocation, so for
+    /// a macro-made `d` the position does not say which function it is:
+    /// tells the sink which one it is (EmitSink::agree_ident).
+    priv fn _agree_ident(self, d: *FunctionDecl) {
+        var me = d->first_decl() as usize
+        if self._agree_ids.get(me) == null {
+            self._agree_ids[me] = self._agree_ident_of(d)
+        }
+
+        var *m? = self._agree_ids.get(me)
+        if m != &null && !m->name.is_empty() {
+            self._cg->out()->agree_ident(m->name, m->ord, m->n)
+        }
+    }
+
+    /// `d`'s C++ name when other functions share its position, plus which
+    /// of them `d` is when the invocation declares more than one function
+    /// of that name. The rank is given only when every function of that
+    /// name in the scope is at the invocation and this TU declares them:
+    /// a TU writes its own declarations in scope order, the order clang
+    /// counts them in, but an imported function's prototype where the TU
+    /// first uses it.
+    priv fn _agree_ident_of(self, d: *FunctionDecl) -> AgreeIdentMemo {
+        var out  = AgreeIdentMemo{}
+        var *dc? = d->semantic_dc
+        if dc == &null {
+            return out
+        }
+
+        var fns                   = self._scope_fns(unwrap!(dc))
+        var at                    = d->name.range.start.id
+        var me                    = d->first_decl() as usize
+        var here: [*FunctionDecl]
+        var sib                   = false
+        for var i: usize = 0; i < fns.size(); ++i {
+            var *g = fns[i]
+            if g->is_operator || g->name.range.start.id != at {
+                continue
+            }
+
+            here.push(g)
+            sib = sib || (g->first_decl() as usize) != me
+        }
+
+        // alone at its position, the position names it
+        if !sib {
+            return out
+        }
+
+        out.name = self._spell.tok_name(d->name, Speller::fid_of(d))
+        var ord:        u32     = u32::MAX
+        var named_here: [usize]
+        for var i: usize = 0; i < here.size(); ++i {
+            var *g = here[i]
+            var gf = g->first_decl() as usize
+            if gf in named_here || self._spell.tok_name(g->name, Speller::fid_of(g)) != out.name {
+                continue
+            }
+
+            if gf == me {
+                ord = named_here.size() as u32
+            }
+
+            named_here.push(gf)
+        }
+
+        if named_here.size() < 2 {
+            return out
+        }
+
+        var named: [usize]
+        for var i: usize = 0; i < fns.size(); ++i {
+            var *g = fns[i]
+            var gf = g->first_decl() as usize
+            if g->is_operator
+                || gf in named
+                || self._spell.tok_name(g->name, Speller::fid_of(g)) != out.name {
+                continue
+            }
+
+            named.push(gf)
+        }
+
+        out.n = named.size() as u32
+        if named.size() == named_here.size() && Speller::tu_of(d) == self._cg->tu {
+            out.ord = ord
+        }
+
+        return out
+    }
+
+    /// The functions declared directly in `dc`: its record's methods (a
+    /// record keeps them in its own list, not its scope's), then its
+    /// scope's. One function may be listed twice.
+    priv fn _scope_fns(self, dc: *DeclContext) -> [*FunctionDecl] {
+        var out: [*FunctionDecl]
+        var *oc?                 = dyn_cast_if_present<ClassDecl>(dc->dc_owner)
+        if oc != &null {
+            for var i: usize = 0; i < oc->methods.size(); ++i {
+                var *m? = oc->methods[i]
+                if m != &null {
+                    out.push(unwrap!(m))
+                }
+            }
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *g? = dyn_cast<FunctionDecl>(*dc->dc_decls.get(i))
+            if g != &null {
+                out.push(unwrap!(g))
+            }
+        }
+
+        return out
+    }
+
     /// --test-sema-agreement-swap: for a call bound to a function named as
     /// the flag's first half, the function named as its second half, looked
     /// for in the scopes enclosing `f`, innermost first.
@@ -791,23 +915,10 @@ extend EmitIR {
 
         var *dc? = f->semantic_dc
         for var depth: u32 = 0; dc != &null && depth < 64; ++depth {
-            // A record's methods are its own list, not its scope's.
-            var *oc? = dyn_cast_if_present<ClassDecl>(dc->dc_owner)
-            if oc != &null {
-                for var i: usize = 0; i < oc->methods.size(); ++i {
-                    var *m = oc->methods[i]
-                    if m != &null
-                        && !m->is_operator
-                        && self._cg->ctx->get_spelling(m->name) == self._cg->opts.agree_swap_to {
-                        return m
-                    }
-                }
-            }
-
-            for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                var *g? = dyn_cast<FunctionDecl>(*dc->dc_decls.get(i))
-                if g != &null
-                    && !g->is_operator
+            var fns = self._scope_fns(unwrap!(dc))
+            for var i: usize = 0; i < fns.size(); ++i {
+                var *g = fns[i]
+                if !g->is_operator
                     && self._cg->ctx->get_spelling(g->name) == self._cg->opts.agree_swap_to {
                     return g
                 }

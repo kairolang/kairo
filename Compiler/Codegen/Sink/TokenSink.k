@@ -126,6 +126,15 @@ pub struct AgreeAlt {
     pub var name: SourceRange
 }
 
+/// Which of the functions at one position site `site`'s declaration is
+/// (EmitSink::agree_ident).
+pub struct AgreeIdent {
+    pub var site: u32
+    pub var name: string
+    pub var ord:  u32
+    pub var n:    u32
+}
+
 pub class TokenSink derives EmitSink {
     priv var _pp:     unsafe *clang::Preprocessor
     priv var _csm:    unsafe *clang::SourceManager
@@ -220,6 +229,7 @@ pub class TokenSink derives EmitSink {
     /// token's location is final only after finish().
     pub var agree_sites: [AgreeSite]
     pub var agree_alts:  [AgreeAlt]
+    pub var agree_ids:   [AgreeIdent]
 
     fn TokenSink(self,
                  pp:     unsafe *clang::Preprocessor,
@@ -288,6 +298,19 @@ pub class TokenSink derives EmitSink {
         if self.agree_on && self.agree_sites.size() > 0 {
             self.agree_sites[self.agree_sites.size() - 1].adl = true
         }
+    }
+
+    override fn agree_ident(self, const name: string, ord: u32, n: u32) {
+        if !self.agree_on || self.agree_sites.size() == 0 {
+            return
+        }
+
+        var a = AgreeIdent{}
+        a.site = (self.agree_sites.size() - 1) as u32
+        a.name = name.copy()
+        a.ord  = ord
+        a.n    = n
+        self.agree_ids.push(a)
     }
 
     override fn agree_alt(self, name: SourceRange) {

@@ -109,7 +109,7 @@ pub enum EmitKind derives u8 {
 /// nothing else that tells two compilers of one version apart. A check
 /// that is added, or a parse that starts being walked, adds a word.
 pub fn sema_agree_checks() -> string {
-    return "callee adl pch"
+    return "callee adl pch ident"
 }
 
 /// Whether the Sema agreement pass reports what it finds (I012W) under
@@ -121,7 +121,7 @@ pub fn sema_agree_reports(want: i32, quiet: bool) -> bool {
     return want == 1 || want != 0 && !quiet && kairo::sema_agree_reports_unasked()
 }
 
-/// Adds `sink`'s records (EmitSink::agree_call, agree_alt) to `t` in
+/// Adds `sink`'s records (EmitSink::agree_call, agree_alt, agree_ident) to `t` in
 /// order, as the walk reads them. After the sink's finish(), when a
 /// token's location is final, and before clang lexes it. A parse of
 /// several sinks (the interface PCH's) adds each in turn: record
@@ -148,6 +148,15 @@ pub fn agree_fill_from(t: unsafe *kairo::SemaAgreeTable, sink: *TokenSink) {
         var a = sink->agree_alts[i]
         t->add_alt(base + a.site, sink->clang_raw_loc(a.name.start))
     }
+
+    for var i: usize = 0; i < sink->agree_ids.size(); ++i {
+        t->add_ident(
+            base + sink->agree_ids[i].site,
+            kairo::std::to_std_string(sink->agree_ids[i].name),
+            sink->agree_ids[i].ord,
+            sink->agree_ids[i].n,
+        )
+    }
 }
 
 /// The INFO line that gives the counts of `t`'s walk over `what` (a
@@ -168,9 +177,16 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
                      ctx:     *ASTContext,
                      locmap:  unsafe *ClangLocMap) -> AgreeFinding {
     var cn = kairo::std::from_std_string<string>(t->finding_clang_name(i))
-    var kn = "<unnamed>"
-    if s.name.is_valid() {
+    // A macro-made function's name token spells the whole invocation; the
+    // record's identity has the function's own name.
+    var kn = kairo::std::from_std_string<string>(
+        t->ident_name(t->finding_call(i)),
+    )
+
+    if kn.is_empty() && s.name.is_valid() {
         kn = ctx->get_spelling(s.name)
+    } else if kn.is_empty() {
+        kn = "<unnamed>"
     }
 
     var how = "found by argument-dependent lookup; "

@@ -139,6 +139,11 @@ pub class EmitSink {
     /// Sema found the declaration of the last agree_call by
     /// argument-dependent lookup (CallExpr::via_adl).
     virtual fn agree_adl(self) { }
+    /// The declaration of the last agree_call shares its position with
+    /// other functions (one macro invocation made them): its C++ `name`
+    /// and, when `ord` is not u32::MAX, that it is the `ord`th of the `n`
+    /// functions of that name in its scope.
+    virtual fn agree_ident(self, const name: string, ord: u32, n: u32) { }
     /// Whether agree_call records: an emitter asks before it works out what
     /// to say. Set by the owner of a sink that has clang behind it.
     pub var agree_on: bool = false

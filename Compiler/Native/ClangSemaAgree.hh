@@ -25,6 +25,14 @@
 ///   token on a free byte nearby, so only such a location says where a
 ///   declaration is written.
 ///
+///   Every declaration one macro invocation makes is written at the
+///   invocation, so its position names none of them. A record of a call
+///   bound to such a declaration also carries its C++ name, and its rank
+///   among the functions of that name in its scope when the invocation
+///   declares several and the TU declares them itself (SemaAgreeIdent):
+///   clang's callee is compared with the function of its own scope that
+///   matches them, and a repair goes to that function of Kairo's scope.
+///
 ///   The walk runs as an ASTConsumer ahead of clang's CodeGen consumer, on
 ///   each top-level declaration as Sema finishes it, because clang's
 ///   CodeGen consumes a declaration in the same callback: a call that is
@@ -63,6 +71,7 @@
 #include "clang/Sema/SemaConsumer.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
@@ -82,7 +91,17 @@ struct SemaAgreeCall {
     uint32_t name = 0;     ///< the name token of the declaration Kairo chose; 0 when it has no clang location
     uint32_t decl = 0;     ///< first byte of that declaration; 0 likewise
     uint32_t decl_len = 0; ///< its length in bytes
-    uint8_t state = 0;     ///< bit 0: clang's AST held the call; bit 1: reported; bit 2: has entries in SemaAgreeTable::alts; bit 3: another record has its closing token's location; bit 4: Sema found the declaration by argument-dependent lookup
+    uint8_t state = 0;     ///< bit 0: clang's AST held the call; bit 1: reported; bit 2: has entries in SemaAgreeTable::alts; bit 3: another record has its closing token's location; bit 4: Sema found the declaration by argument-dependent lookup; bit 5: has an entry in SemaAgreeTable::idents
+};
+
+/// Which function a call's declaration is, for one that shares its position
+/// with other functions (one macro invocation made them all).
+struct SemaAgreeIdent {
+    ::std::string name; ///< its C++ name
+    /// It is the ord-th, in declaration order, of the n functions named
+    /// \p name in its scope; ord is UINT32_MAX when that is not known.
+    uint32_t ord = UINT32_MAX;
+    uint32_t n = 0;
 };
 
 /// One disagreement.
@@ -133,6 +152,7 @@ public:
         calls.clear();
         findings.clear();
         alts.clear();
+        idents.clear();
         _by_loc.clear();
         seen = agreed = agreed_inside = unchecked = dependent = by_instance = unrecorded = 0;
         adl_clang = adl_sema = 0;
@@ -171,6 +191,35 @@ public:
     /// (call, name token) for each redeclaration of a call's declaration,
     /// sorted by call.
     ::std::vector<::std::pair<uint32_t, uint32_t>> alts;
+
+    /// Call \p call's declaration shares its position with other functions:
+    /// which of them it is. In call order.
+    void add_ident(uint32_t call, ::std::string name, uint32_t ord, uint32_t n) {
+        if (call < calls.size() && !name.empty()) {
+            calls[call].state |= 32;
+            SemaAgreeIdent id;
+            id.name = ::std::move(name);
+            id.ord = ord;
+            id.n = n;
+            idents.emplace_back(call, ::std::move(id));
+        }
+    }
+
+    /// The SemaAgreeIdent of call \p call, or null.
+    const SemaAgreeIdent *ident_of(uint32_t call) const {
+        auto it = ::std::lower_bound(idents.begin(), idents.end(), call,
+                                     [](const ::std::pair<uint32_t, SemaAgreeIdent> &e, uint32_t c) { return e.first < c; });
+        return it != idents.end() && it->first == call ? &it->second : nullptr;
+    }
+
+    /// The C++ name call \p call's SemaAgreeIdent gives, or "".
+    ::std::string ident_name(uint32_t call) const {
+        const SemaAgreeIdent *id = ident_of(call);
+        return id != nullptr ? id->name : ::std::string();
+    }
+
+    /// (call, identity), sorted by call.
+    ::std::vector<::std::pair<uint32_t, SemaAgreeIdent>> idents;
 
     /// The record of the call closed by the token at \p raw, or null.
     SemaAgreeCall *find(uint32_t raw) {
@@ -563,21 +612,164 @@ private:
     /// template, since which specialization serves an instance is C++'s
     /// choice (Compiler/Spec/Generics.md).
     void _scan_all(const clang::FunctionDecl *fd, FilePos want, FilePos k, unsigned len, Where &w) {
-        _scan(fd, want, k, len, w);
-        _scan(fd->getTemplateInstantiationPattern(), want, k, len, w);
+        _stands_for(fd, [&](const clang::FunctionDecl *r) { _scan(r, want, k, len, w); });
+    }
+
+    /// Calls \p f on \p fd and on each declaration it stands for (as
+    /// _scan_all reads them); some may be null.
+    template <class F> static void _stands_for(const clang::FunctionDecl *fd, F &&f) {
+        f(fd);
+        f(fd->getTemplateInstantiationPattern());
         if (const clang::FunctionTemplateDecl *pt = fd->getPrimaryTemplate()) {
-            _scan(pt->getTemplatedDecl(), want, k, len, w);
+            f(pt->getTemplatedDecl());
             if (const clang::FunctionTemplateDecl *mt = pt->getInstantiatedFromMemberTemplate()) {
-                _scan(mt->getTemplatedDecl(), want, k, len, w);
+                f(mt->getTemplatedDecl());
             }
         }
 
-        _scan(fd->getInstantiatedFromMemberFunction(), want, k, len, w);
+        f(fd->getInstantiatedFromMemberFunction());
         if (const auto *ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(fd)) {
             if (const clang::CXXConstructorDecl *base = ctor->getInheritedConstructor().getConstructor()) {
-                _scan_all(base, want, k, len, w);
+                _stands_for(base, f);
             }
         }
+    }
+
+    /// Whether \p fd is \p y or stands for it.
+    static bool _same_fn(const clang::FunctionDecl *fd, const clang::FunctionDecl *y) {
+        bool same = false;
+        const clang::Decl *cy = y->getCanonicalDecl();
+        _stands_for(fd, [&](const clang::FunctionDecl *r) { same = same || (r != nullptr && r->getCanonicalDecl() == cy); });
+        return same;
+    }
+
+    /// The functions named \p name declared directly in \p dc's scope, one
+    /// per function, in declaration order when \p ordered (a walk of the
+    /// scope), else in lookup order.
+    void _named_fns(const clang::DeclContext *dc, llvm::StringRef name, bool ordered,
+                    llvm::SmallVectorImpl<clang::FunctionDecl *> &out) {
+        clang::DeclContext *rc = const_cast<clang::DeclContext *>(dc->getRedeclContext());
+        if (!ordered) {
+            clang::DeclarationName dn(&_ctx->Idents.get(name));
+            for (clang::NamedDecl *nd : rc->getPrimaryContext()->lookup(dn)) {
+                clang::FunctionDecl *f = nd->getAsFunction();
+                if (f == nullptr) {
+                    continue;
+                }
+
+                f = f->getFirstDecl();
+                if (::std::find(out.begin(), out.end(), f) == out.end()) {
+                    out.push_back(f);
+                }
+            }
+
+            return;
+        }
+
+        // A namespace is reopened for each declaration the stream writes in
+        // it; its reopenings, oldest first, hold them in order.
+        llvm::SmallVector<const clang::DeclContext *, 8> parts;
+        if (const auto *ns = llvm::dyn_cast<clang::NamespaceDecl>(rc)) {
+            for (const clang::NamespaceDecl *r = ns->getMostRecentDecl(); r != nullptr; r = r->getPreviousDecl()) {
+                parts.push_back(r);
+            }
+
+            ::std::reverse(parts.begin(), parts.end());
+        } else {
+            parts.push_back(rc);
+        }
+
+        for (const clang::DeclContext *p : parts) {
+            _named_fns_in(p, name, out);
+        }
+    }
+
+    void _named_fns_in(const clang::DeclContext *dc, llvm::StringRef name,
+                       llvm::SmallVectorImpl<clang::FunctionDecl *> &out) {
+        for (clang::Decl *d : dc->decls()) {
+            // `extern "C" { }` and the like are part of the scope around them.
+            if (auto *inner = llvm::dyn_cast<clang::DeclContext>(d); inner != nullptr && inner->isTransparentContext()) {
+                _named_fns_in(inner, name, out);
+                continue;
+            }
+
+            clang::FunctionDecl *f = d->getAsFunction();
+            if (f != nullptr && f->isFirstDecl() && f->getDeclName().isIdentifier() && f->getName() == name) {
+                out.push_back(f);
+            }
+        }
+    }
+
+    /// The function \p id names among those declared directly in \p dc's
+    /// scope, or null when it does not single one out. \p named gets the
+    /// functions of that name.
+    clang::FunctionDecl *_ident_fn(const clang::DeclContext *dc, const SemaAgreeIdent &id,
+                                   llvm::SmallVectorImpl<clang::FunctionDecl *> &named) {
+        _named_fns(dc, id.name, false, named);
+        if (named.size() == 1) {
+            return named[0];
+        }
+
+        if (id.ord == UINT32_MAX || named.size() != id.n) {
+            return nullptr;
+        }
+
+        named.clear();
+        _named_fns(dc, id.name, true, named);
+        return named.size() == id.n && id.ord < named.size() ? named[id.ord] : nullptr;
+    }
+
+    /// Compares clang's callee \p fd with the function \p id names in
+    /// \p fd's scope. 1: they agree; 0: they differ, and the finding is
+    /// recorded; -1: \p id does not single out a function there.
+    int _check_ident(SemaAgreeCall *c, clang::FunctionDecl *fd, const SemaAgreeIdent &id, clang::Expr *node, bool adl) {
+        if (!fd->getDeclName().isIdentifier()) {
+            return -1;
+        }
+
+        llvm::SmallVector<clang::FunctionDecl *, 4> named;
+        clang::FunctionDecl *y = _ident_fn(fd->getDeclContext(), id, named);
+        if (y != nullptr && _same_fn(fd, y)) {
+            _t->agreed += 1;
+            return 1;
+        }
+
+        // Another function of that scope, or one with another name than
+        // the one Kairo chose, which that scope holds.
+        if (y == nullptr && (named.empty() || fd->getName() == id.name)) {
+            return -1;
+        }
+
+        if ((c->state & 2) != 0) {
+            return 0;
+        }
+
+        uint8_t why = 2;
+        if (!_t->repair) {
+            why = 1;
+        } else if (y != nullptr) {
+            why = _repoint(y, fd, node);
+        }
+
+        SemaAgreeFinding &f = _finding(c, fd, fd->getLocation(), _name_len(fd), adl);
+        f.why = why;
+        f.repaired = why == 0;
+        return 0;
+    }
+
+    /// Records a finding for \p c's call, whose callee clang made \p fd,
+    /// named at \p at.
+    SemaAgreeFinding &_finding(SemaAgreeCall *c, const clang::FunctionDecl *fd, clang::SourceLocation at, unsigned len,
+                               bool adl) {
+        c->state |= 2;
+        SemaAgreeFinding f;
+        f.call = _t->index_of(c);
+        f.clang_at = at.getRawEncoding();
+        f.clang_len = len;
+        f.adl = adl;
+        f.clang_name = _name(fd);
+        _t->findings.push_back(::std::move(f));
+        return _t->findings.back();
     }
 
     /// Clang found \p fd, the callee of \p c's call, by argument-dependent
@@ -596,16 +788,9 @@ private:
             return;
         }
 
-        c->state |= 2;
-        SemaAgreeFinding f;
-        f.call = _t->index_of(c);
-        f.clang_at = fd->getLocation().getRawEncoding();
-        f.clang_len = _name_len(fd);
-        f.adl = true;
+        SemaAgreeFinding &f = _finding(c, fd, fd->getLocation(), _name_len(fd), true);
         f.lookup = true;
-        f.clang_name = _name(fd);
         f.why = 6;
-        _t->findings.push_back(::std::move(f));
     }
 
     /// Whether clang's callee \p fd is the declaration \p c records.
@@ -624,6 +809,17 @@ private:
 
         Where w;
         _scan_all(fd, want, k, c->decl_len, w);
+
+        // At Kairo's position, or not written on its own name: the position
+        // does not tell a macro's declarations apart, the identity does.
+        const SemaAgreeIdent *id = (c->state & 32) != 0 ? _t->ident_of(_t->index_of(c)) : nullptr;
+        if (id != nullptr && (w.hit || !w.spelled)) {
+            int r = _check_ident(c, fd, *id, node, adl);
+            if (r >= 0) {
+                return r == 1;
+            }
+        }
+
         if (w.hit) {
             _t->agreed += 1;
             return true;
@@ -673,16 +869,10 @@ private:
             return false;
         }
 
-        c->state |= 2;
-        SemaAgreeFinding f;
-        f.call = _t->index_of(c);
-        f.clang_at = w.name_loc.getRawEncoding();
-        f.clang_len = w.name_len;
-        f.adl = adl;
-        f.clang_name = _name(fd);
-        f.why = _repair(want, fd, node);
-        f.repaired = f.why == 0;
-        _t->findings.push_back(::std::move(f));
+        uint8_t why = _repair(want, id, fd, node);
+        SemaAgreeFinding &f = _finding(c, fd, w.name_loc, w.name_len, adl);
+        f.why = why;
+        f.repaired = why == 0;
         return false;
     }
 
@@ -727,9 +917,10 @@ private:
         return s;
     }
 
-    /// Points \p node at the declaration Kairo chose, when that is sound.
-    /// Returns 0, or why not (SemaAgreeFinding::why).
-    uint8_t _repair(FilePos want, clang::FunctionDecl *x, clang::Expr *node) {
+    /// Points \p node at the declaration Kairo chose, written at \p want
+    /// and, when it shares that position with others, the one \p id names,
+    /// when that is sound. Returns 0, or why not (SemaAgreeFinding::why).
+    uint8_t _repair(FilePos want, const SemaAgreeIdent *id, clang::FunctionDecl *x, clang::Expr *node) {
         if (!_t->repair) {
             return 1;
         }
@@ -744,6 +935,22 @@ private:
         sema_agree_detail::DeclFinder finder(*_sm, want);
         finder.TraverseDecl(_ctx->getTranslationUnitDecl());
         clang::FunctionDecl *y = finder.found;
+        if (id != nullptr) {
+            // For a macro's functions the finder meets whichever of them,
+            // if any, sits on the invocation's first byte, not Kairo's: all
+            // of them are in that one's scope, Kairo's is named there by
+            // its identity. Nothing there: clang's callee's scope, where an
+            // overload set is looked up.
+            llvm::SmallVector<clang::FunctionDecl *, 4> named;
+            y = _ident_fn((y != nullptr ? y : x)->getDeclContext(), *id, named);
+        }
+
+        return _repoint(y, x, node);
+    }
+
+    /// Points \p node, a call of \p x, at \p y, when that is sound. Returns 0,
+    /// or why not (SemaAgreeFinding::why).
+    uint8_t _repoint(clang::FunctionDecl *y, clang::FunctionDecl *x, clang::Expr *node) {
         if (y == nullptr || y->isInvalidDecl() || y->isDeleted()) {
             return 2;
         }

@@ -1234,9 +1234,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // dependent non-record (`T`, `*T`, `[T]`) has no scope of its own:
         // what it has is whatever its DECLARATION promised, which is the
         // dependent path's question. Hand it the PEELED type: `p->draw()` on
-        // a `p: *T` asks about T, not about the pointer. `[T; 4]` is no
-        // such type: its members are its slice view's, bound below as a
-        // concrete array's are.
+        // a `p: *T` asks about T, not about the pointer. A fixed array
+        // (`[T; 4]`, `[i32; N]`) is no such type: its members are its slice
+        // view's, bound below as a concrete array's are.
         if ty->is_dependent() && !isa<RecordType>(ty) && !self._viewable_array(ty) {
             var dep = Anchor()
             dep.kind = AnchorKind::Dependent

@@ -3,7 +3,6 @@
 // a type parameter (`[T; sized<T>()]`), an eval call over a value parameter
 // (`[i32; plus_one(N)]`) and a plain value parameter (`[i32; N]`).
 //
-// XFAIL: *
 // Members on an array whose extent depends on a generic parameter are not
 // bound in a generic body. Today: I003E "EmitIR: unbound callee reached
 // codegen" at the member call, for each of the three. When it XPASSes,

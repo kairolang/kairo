@@ -96,6 +96,11 @@ import Sema::Type::Substitution::{
     unified_through,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::Ascii::{
+    hex_value,
+    is_digit,
+    is_hex_digit,
+}
 import Token::TokenKind::TokenKind
 
 /// Lattice §1. The class of an ordered primitive pair.
@@ -125,11 +130,15 @@ pub enum RefRel derives u8 {
 
 /// Can a literal whose number text is `text` (FloatData::number_text, or
 /// IntData::float_text for an integer) take the float `bk`: is it finite once
-/// rounded to it? Only IEEE overflow fails. The f8 formats are not checked,
-/// as their literal overflow is defined (E4M3 saturates to 448, E5M2 is
-/// inf), and f256 / f512 have no APFloat format. Text APFloat does not read
-/// is left to the code that spells it.
-pub fn literal_fits_float(const text: string, bk: BuiltinKind) -> bool {
+/// rounded to it? Only IEEE overflow fails. Text APFloat does not read is
+/// left to the code that spells it.
+///
+/// `strict` false is the typer's rule: an f8 literal's overflow is defined
+/// (E4M3 saturates to 448, E5M2 is inf) and f256 / f512 literals are not
+/// range-checked, so those always fit. `strict` true is overload ranking's:
+/// an f8 fits only inside its finite range and f256 only inside binary256's,
+/// or an f8 / f256 overload would outrank one whose float holds the value.
+pub fn literal_fits_float(const text: string, bk: BuiltinKind, strict: bool) -> bool {
     var st: i32 = 0
     var s       = kairo::sref(text)
     match bk {
@@ -151,6 +160,23 @@ pub fn literal_fits_float(const text: string, bk: BuiltinKind) -> bool {
         } case BuiltinKind::F128 {
             var v = llvm::APFloat(llvm::APFloat::IEEEquad())
             st = read_float_text(&v, s)
+        } case BuiltinKind::F8E4M3 {
+            if !strict {
+                return true
+            }
+
+            // E4M3FN: APFloat flags the overflow and gives NaN, no inf.
+            var v = llvm::APFloat(llvm::APFloat::Float8E4M3FN())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F8E5M2 {
+            if !strict {
+                return true
+            }
+
+            var v = llvm::APFloat(llvm::APFloat::Float8E5M2())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F256 {
+            return !strict || literal_fits_f256(text)
         } default {
             return true
         }
@@ -159,15 +185,195 @@ pub fn literal_fits_float(const text: string, bk: BuiltinKind) -> bool {
     return st < 0 || ((st as u32) & (llvm::APFloat::opOverflow as u32)) == 0
 }
 
+/// f256 is binary256: a 237-bit significand (236 fraction bits) and emax
+/// 262143. The least value that rounds to an infinity there is
+/// (2 - 2^-237) * 2^262143, about 1.611e78913.
+eval F256_EMAX:      i64 = 262143
+eval F256_FRAC_BITS: i64 = 236
+eval F256_LIMIT_E10: i64 = 78913
+
+/// The exponent starting at `text[i]` (just past the `e` / `p`): an optional
+/// sign and decimal digits, saturated far past any float's range so a long
+/// exponent cannot wrap.
+fn literal_exponent(const text: string, i: usize) -> i64 {
+    var neg = false
+    var j   = i
+    if j < text.size() && (text.data()[j] == ('+' as u8) || text.data()[j] == ('-' as u8)) {
+        neg = text.data()[j] == ('-' as u8)
+        ++j
+    }
+
+    var v: i64 = 0
+    while j < text.size() {
+        var c = text.data()[j]
+        if !is_digit(c) {
+            break
+        }
+
+        if v < 1000000000000 {
+            v = v * 10 + ((c - ('0' as u8)) as i64)
+        }
+
+        ++j
+    }
+
+    return if neg => -v else => v
+}
+
+/// A hex number text (`0x<digits>[.<digits>]p<exp>`) at f256: past emax it
+/// overflows; at emax it rounds to an infinity only when its 236 fraction
+/// bits are all 1 and the bit after them is 1 (half an ulp of the max or
+/// more, and a tie goes to the even infinity).
+fn hex_literal_fits_f256(const text: string) -> bool {
+    var int_digits:  i64 = 0
+    var frac_digits: i64 = 0
+    var point            = false
+    var exp:         i64 = 0
+    var seen             = false
+    var lead_frac        = false ///< the leading 1 bit is after the point.
+    var lead_digit:  i64 = 0     ///< its digit's index, in its part.
+    var lead_bit:    i64 = 0     ///< its place in that digit, 3 the top.
+    var after:       i64 = 0     ///< bits read after the leading one.
+    var all_ones         = true  ///< every fraction bit read so far is 1.
+    var round_bit        = false ///< the bit after the 236 fraction bits.
+    for var i: usize = 2; i < text.size(); ++i {
+        var c = text.data()[i]
+        if c == ('.' as u8) {
+            point = true
+            continue
+        }
+
+        if c == ('p' as u8) || c == ('P' as u8) {
+            exp = literal_exponent(text, i + 1)
+            break
+        }
+
+        if !is_hex_digit(c) {
+            return true
+        }
+
+        var d = hex_value(c) as i32
+
+        for var b: i32 = 3; b >= 0; --b {
+            var bit = ((d >> b) & 1) != 0
+            if !seen {
+                if bit {
+                    seen       = true
+                    lead_frac  = point
+                    lead_digit = if (point) => (frac_digits) else => int_digits
+                    lead_bit   = b
+                }
+            } else if after < F256_FRAC_BITS {
+                ++after
+                all_ones = all_ones && bit
+            } else if after == F256_FRAC_BITS {
+                ++after
+                round_bit = bit
+            }
+        }
+
+        if point {
+            ++frac_digits
+        } else {
+            ++int_digits
+        }
+    }
+
+    if !seen {
+        return true
+    }
+
+    // The leading bit's power of two, counted from the point.
+    var place: i64 = if (lead_frac) => (-4 * (lead_digit + 1))
+                     else => 4 * (int_digits - 1 - lead_digit)
+    var top = exp + lead_bit + place
+    if top != F256_EMAX {
+        return top < F256_EMAX
+    }
+
+    return !(all_ones && after > F256_FRAC_BITS && round_bit)
+}
+
+/// Is the literal with number text `text` (FloatData::number_text) finite
+/// once rounded to f256? No APFloat format has f256's range, so the text is
+/// read here. A decimal literal is compared by its power of ten, then by its
+/// leading digits against those of the overflow bound; one matching all 80
+/// of them counts as overflowing (it then takes f512, which holds it). Text
+/// that is no number counts as fitting, as literal_fits_float has it.
+fn literal_fits_f256(const text: string) -> bool {
+    if text.size() >= 2
+        && text.data()[0] == ('0' as u8)
+        && (text.data()[1] == ('x' as u8) || text.data()[1] == ('X' as u8)) {
+        return hex_literal_fits_f256(text)
+    }
+
+    var digits           = ""
+    var before:      i64 = 0     ///< significant digits before the point.
+    var zeros_after: i64 = 0     ///< zeros after the point before the first digit.
+    var point            = false
+    var exp:         i64 = 0
+    for var i: usize = 0; i < text.size(); ++i {
+        var c = text.data()[i]
+        if c == ('.' as u8) {
+            point = true
+            continue
+        }
+
+        if c == ('e' as u8) || c == ('E' as u8) {
+            exp = literal_exponent(text, i + 1)
+            break
+        }
+
+        if !is_digit(c) {
+            return true
+        }
+
+        if digits.size() == 0 && c == ('0' as u8) {
+            if point {
+                ++zeros_after
+            }
+
+            continue
+        }
+
+        if !point {
+            ++before
+        }
+
+        digits.push(c)
+    }
+
+    if digits.size() == 0 {
+        return true
+    }
+
+    var e10 = exp + (if (before > 0) => (before - 1) else => -(zeros_after + 1))
+    if e10 != F256_LIMIT_E10 {
+        return e10 < F256_LIMIT_E10
+    }
+
+    // The bound's leading digits: (2^238 - 1) * 2^261906 in decimal.
+    var limit = "16113257174857604736195721184520050106440238745496695174763712504960718306344411"
+    for var i: usize = 0; i < limit.size(); ++i {
+        var d = if (i < digits.size()) => (digits.data()[i]) else => ('0' as u8)
+        var t = limit.data()[i]
+        if d != t {
+            return d < t
+        }
+    }
+
+    return false
+}
+
 /// The float an untyped float literal with number text `text` takes where no
 /// float type is expected (primitives.mdx, Floating-Point): f64 when it fits,
-/// else the first of f80, f128 (each only where `ctx`'s target has it) and
-/// f256 that holds it. f128's range is a hair wider than f80's, so a literal
-/// just past f80's max takes f128 where the target has it. literal_fits_float
-/// accepts any text at f256, so nothing past f128 is checked and f512 is never
-/// picked here. A null `ctx` has no target facts: f80 and f128 both count.
+/// else the first of f80, f128 (each only where `ctx`'s target has it), f256
+/// and f512 that holds it. f128's range is a hair wider than f80's, so a
+/// literal just past f80's max takes f128 where the target has it. Past f512
+/// nothing holds it; it stays f512, whose literals are not range-checked. A
+/// null `ctx` has no target facts: f80 and f128 both count.
 pub fn untyped_float_kind(ctx: *ASTContext?, const text: string) -> BuiltinKind {
-    if literal_fits_float(text, BuiltinKind::F64) {
+    if literal_fits_float(text, BuiltinKind::F64, false) {
         return BuiltinKind::F64
     }
 
@@ -178,15 +384,16 @@ pub fn untyped_float_kind(ctx: *ASTContext?, const text: string) -> BuiltinKind 
         has_128 = ctx->target_has_f128()
     }
 
-    if has_80 && literal_fits_float(text, BuiltinKind::F80) {
+    if has_80 && literal_fits_float(text, BuiltinKind::F80, false) {
         return BuiltinKind::F80
     }
 
-    if has_128 && literal_fits_float(text, BuiltinKind::F128) {
+    if has_128 && literal_fits_float(text, BuiltinKind::F128, false) {
         return BuiltinKind::F128
     }
 
-    return BuiltinKind::F256
+    return if literal_fits_float(text, BuiltinKind::F256, true) => (BuiltinKind::F256)
+           else => BuiltinKind::F512
 }
 
 /// Can an untyped integer literal of the given magnitude take builtin `bk`?

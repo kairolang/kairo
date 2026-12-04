@@ -938,6 +938,7 @@ codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.instantiation
 codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
+codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
 codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
@@ -2050,6 +2051,8 @@ codegen/sema_agreement/if_value_not_place.k	expr.control	sema.const,ops.builtin
 codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx.args
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
 codegen/sema_agreement/interface_pch_walk.k	cxx.sema-agreement	cg.pch,drv.caches
+codegen/sema_agreement/macro_sibling_import.k	cxx.sema-agreement	pp.macros,mod.import-forms
+codegen/sema_agreement/macro_sibling_overloads.k	cxx.sema-agreement	pp.macros,expr.overloads
 codegen/sema_agreement/macro_siblings.k	cxx.sema-agreement	pp.macros,cxx.calls
 codegen/sema_agreement/optional_move_only_ctor.k	cxx.sema-agreement	cxx.calls,move.copy
 codegen/sema_agreement/stats_summary.k	cxx.sema-agreement	drv.info
@@ -3413,6 +3416,7 @@ sema/ffi/cxx_hash_key_conforming.k	cxx.std-containers	iface.conformance,lib.map-
 sema/ffi/cxx_hash_key_nonconforming.k	iface.conformance	cxx.std-containers,lib.map-set
 sema/ffi/cxx_identity_cast_reject.k	conv.casts	cxx.calls,cxx.types
 sema/ffi/cxx_identity_cast_run.k	conv.casts	cxx.types
+sema/ffi/cxx_float_literal_overload_fit.k	expr.overloads	expr.literals,cxx.calls
 sema/ffi/cxx_implicit_conv_split.k	conv.user	cxx.calls,conv.primitive
 sema/ffi/cxx_implicit_conv_split_as.k	conv.casts	conv.user,cxx.calls
 sema/ffi/cxx_implicit_conv_split_many.k	expr.overloads	conv.user,cxx.calls
@@ -3822,6 +3826,7 @@ sema/lookup/base_member_type_bare_name.k	resolve.members	resolve.types,class.vir
 sema/lookup/bound_fixity_operator_requirements.k	ops.overloading	iface.conformance,resolve.members
 sema/lookup/const_element_mutator.k	resolve.members	sema.const,generics.specialization
 sema/lookup/conversion_hop_errors.k	conv.user	resolve.members,sema.const
+sema/lookup/dependent_extent_members_reject.k	resolve.members	arrays,generics.instantiation
 sema/lookup/eval_decl_positions.k	eval.constants	resolve.names
 sema/lookup/extension_dependent_receiver.k	extend	expr.overloads,generics.instantiation
 sema/lookup/field_hides_base_member.k	resolve.members	class.virtual
@@ -4163,6 +4168,8 @@ sema/types/f80_target_msvc.k	types.primitives	target.windows
 sema/types/f8_not_a_type.k	resolve.types	types.primitives
 sema/types/f8_not_a_type_accept.k	types.primitives	resolve.types
 sema/types/f8_unsupported.k	sema.unsupported	types.primitives,conv.primitive
+sema/types/float_literal_overload_fit_reject.k	expr.overloads	expr.literals,types.primitives
+sema/types/float_literal_overload_fit_run.k	expr.overloads	expr.literals,types.primitives
 sema/types/float_literal_range_reject.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_range_run.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_untyped_wide_reject.k	expr.literals	types.primitives,conv.primitive
@@ -4278,3 +4285,7 @@ codegen/eval/generic_eval_class_value_param.k	eval.constants	generics.instantiat
 codegen/eval/nested_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 sema/eval/qualified_call_path_not_generic.k	eval.constants	arrays,generics.instantiation
 sema/eval/value_param_generic_class_structural.k	eval.constants	generics.instantiation
+codegen/eval/nested_generic_construct_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
+sema/eval/nested_generic_construct_no_list.k	eval.constants	arrays,generics.instantiation,resolve.types
+sema/eval/nested_generic_path_no_list.k	eval.constants	arrays,generics.instantiation,resolve.types
+codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types

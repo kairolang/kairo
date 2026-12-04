@@ -165,6 +165,7 @@ import Sema::Type::Conversion::{
     Conversion,
     ImplicitRank,
     RefRel,
+    literal_fits_float,
     literal_fits_int,
     untyped_float_kind,
 }
@@ -270,7 +271,7 @@ pub class ListShape {
     pub var lit_bits: u32     = 0             ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:  bool    = false
     pub var lit_name: string  = ""            ///< LitKind::Variant: the name after the dot.
-    pub var lit_text: string  = ""            ///< LitKind::Float: FloatData::number_text.
+    pub var lit_text: string  = ""            ///< As ArgInfo::lit_text.
     pub var ty:       *Type?  = null          ///< set when the element is not an untyped literal.
     pub var kids_lo:  usize   = 0             ///< a nested list literal's own elements.
     pub var kids_n:   usize   = 0
@@ -327,9 +328,11 @@ pub class ArgInfo {
     /// LitKind::Variant only: the name written after the dot. Written by
     /// ControlTyping::dotted_variant_shape.
     pub var lit_name: string = ""
-    /// LitKind::Float only: the number text (FloatData::number_text), which
-    /// picks the float an untyped literal takes past f64. Written by
-    /// LiteralTyping::literal_shape.
+    /// LitKind::Float: the number text (FloatData::number_text), which picks
+    /// the float an untyped literal takes past f64. LitKind::Int: the
+    /// magnitude as IntData::float_text. Both decide which float parameters
+    /// the literal fits. Written by LiteralTyping::literal_shape; empty for
+    /// folded literal arithmetic, which then fits every float.
     pub var lit_text: string = ""
     /// LitKind::List only: the element shapes, as a range in
     /// OverloadResolution::list_shapes. Written by
@@ -2031,11 +2034,15 @@ pub class OverloadResolution {
         return better
     }
 
-    /// ArgJudgment::flit_kind code for a float literal ranked Exact against
-    /// `pt`, read through a reference and a nullable as _rank_literal_arg
-    /// reads it. A dependent parameter is not judged: what the literal
-    /// deduces there is the generic tiebreak's business, not this one's.
-    priv fn _flit_code(self, pt: *Type?) -> ExactFit {
+    /// ArgJudgment::flit_kind code for float literal `a` ranked Exact
+    /// against `pt`, read through a reference and a nullable as
+    /// _rank_literal_arg reads it: Natural the float the literal takes with
+    /// no expected type (f64 unless it does not fit there). For an imported
+    /// candidate (`cxx`) Natural is f64 always: to C++ the literal is a
+    /// double whatever its value. A dependent parameter is not judged: what
+    /// the literal deduces there is the generic tiebreak's business, not
+    /// this one's.
+    priv fn _flit_code(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
@@ -2052,8 +2059,9 @@ pub class OverloadResolution {
             return ExactFit::Unjudged
         }
 
-        return if (self.tu.kind_of(t) == BuiltinKind::F64) => (ExactFit::Natural)
-               else => ExactFit::Alias
+        var natural = if (cxx) => (BuiltinKind::F64)
+                      else => untyped_float_kind(self.sc->ctx, a->lit_text)
+        return if (self.tu.kind_of(t) == natural) => (ExactFit::Natural) else => ExactFit::Alias
     }
 
     /// ArgJudgment::flit_kind code for an int literal ranked Exact against an
@@ -3828,7 +3836,7 @@ pub class OverloadResolution {
             }
 
             if r == ImplicitRank::Exact && a->lit == LitKind::Float {
-                c->judged[i].flit_kind = self._flit_code(pt)
+                c->judged[i].flit_kind = self._flit_code(a, pt, unwrap!(f)->is_imported())
             }
 
             // An imported overload set is ranked as C++ ranks it (docs:
@@ -3951,6 +3959,7 @@ pub class OverloadResolution {
                       pt:      *Type?,
                       is_pack: bool,
                       mode:    ParamMode) -> ImplicitRank {
+        var cxx = c->f != &null && unwrap!(c->f)->is_imported()
         // A parameter the receiver already decided ranks as the type it is: a
         // literal takes it (§5), an argument converts to it, nothing re-deduces it.
         if c->ded.seeded && pt != &null && (pt->is_dependent() || pt->in_generic_owner()) {
@@ -4072,7 +4081,7 @@ pub class OverloadResolution {
             }
 
             if a->lit != LitKind::None {
-                return self._rank_literal_arg(a, pt)
+                return self._rank_literal_arg(a, pt, cxx)
             }
 
             return unwrap!(self.conv)->implicit_arg(a->ty, pt, a->cat, a->is_const)
@@ -4086,7 +4095,7 @@ pub class OverloadResolution {
                 if a->lit == LitKind::Range {
                     var *sp? = c->ded.substitute(pt)
                     if sp != &null && !sp->is_dependent() {
-                        return self._rank_literal_arg(a, sp)
+                        return self._rank_literal_arg(a, sp, cxx)
                     }
                 }
 
@@ -4117,7 +4126,7 @@ pub class OverloadResolution {
                 return ur
             }
 
-            return self._rank_literal_arg(a, pt)
+            return self._rank_literal_arg(a, pt, cxx)
         }
 
         if a->ty == &null {
@@ -4210,8 +4219,9 @@ pub class OverloadResolution {
     /// parameter that makes it the referee exactly (Same) when it takes that
     /// type (§5), a temporary (Converts) when it only fits by conversion, and
     /// Conversion::ref_binding decides from there. The literal has no
-    /// reference rule of its own.
-    priv fn _rank_literal_arg(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+    /// reference rule of its own. `cxx`: the candidate is imported
+    /// (_rank_float_fit).
+    priv fn _rank_literal_arg(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var referee: *Type? = null
         if isa_and_present<CXXLValueRefType>(pt) {
             referee = cast<CXXLValueRefType>(unwrap!(pt))->referee
@@ -4222,10 +4232,10 @@ pub class OverloadResolution {
         }
 
         if referee == &null {
-            return self._rank_literal(a, pt)
+            return self._rank_literal(a, pt, cxx)
         }
 
-        var vr = self._rank_literal(a, canon_unqual(referee))
+        var vr = self._rank_literal(a, canon_unqual(referee), cxx)
         var rel =      if (vr == ImplicitRank::Exact) => (RefRel::Same)
                   else if (vr == ImplicitRank::Converted) => (RefRel::Converts)
                   else => RefRel::None
@@ -4237,7 +4247,21 @@ pub class OverloadResolution {
         )
     }
 
-    priv fn _rank_literal(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+    /// An untyped literal `a` at float `k` (§5: the literal takes the type):
+    /// Exact when it fits `k`, Converted when it rounds to an infinity there.
+    /// Never None: a lone candidate stays viable and the typer reports the
+    /// literal (SC075E), while any candidate whose float it fits outranks
+    /// this one, so `g(70000)` over `g(f16)` / `g(f32)` takes f32. An
+    /// imported candidate (`cxx`) ranks Exact whatever the value: its set is
+    /// ranked as C++ ranks it (docs: c-cpp-calling.mdx), where a literal's
+    /// value never picks the overload.
+    priv fn _rank_float_fit(self, a: *ArgInfo, k: BuiltinKind, cxx: bool) -> ImplicitRank {
+        return if (cxx || literal_fits_float(a->lit_text, k, true)) => (ImplicitRank::Exact)
+               else => ImplicitRank::Converted
+    }
+
+    /// `cxx`: the candidate is imported (_rank_float_fit).
+    priv fn _rank_literal(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var *target? = self.tu.strip_nullable(pt)
         match a->lit {
             case LitKind::Int {
@@ -4246,8 +4270,8 @@ pub class OverloadResolution {
                     return ImplicitRank::None
                 }
 
-                if builtin_info(k)->is_float() { // §5: the literal takes the type.
-                    return ImplicitRank::Exact
+                if builtin_info(k)->is_float() {
+                    return self._rank_float_fit(a, k, cxx)
                 }
 
                 var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
@@ -4262,8 +4286,11 @@ pub class OverloadResolution {
                        )) => (ImplicitRank::Exact)
                        else => ImplicitRank::None
             } case LitKind::Float {
-                return if (self.tu.is_float(target)) => (ImplicitRank::Exact)
-                       else => ImplicitRank::None
+                if !self.tu.is_float(target) {
+                    return ImplicitRank::None
+                }
+
+                return self._rank_float_fit(a, self.tu.kind_of(target), cxx)
             } case LitKind::Null {
                 return if (self.tu.nullable_inner(pt) != &null) => (ImplicitRank::Exact)
                        else => ImplicitRank::None
@@ -4288,9 +4315,9 @@ pub class OverloadResolution {
                 return if (self.tu.pointee(target) != &null) => (ImplicitRank::Converted)
                        else => ImplicitRank::None
             } case LitKind::List {
-                return self._rank_list(a, pt)
+                return self._rank_list(a, pt, cxx)
             } case LitKind::Range {
-                return self._rank_range(a, pt)
+                return self._rank_range(a, pt, cxx)
             } case LitKind::Variant {
                 // `.V` TAKES the parameter's enum when it has a variant of
                 // that name (§5, as a literal takes its type); it converts to
@@ -4356,7 +4383,7 @@ pub class OverloadResolution {
     /// literal's own type and ranks as the worst element does. Slice and Vector
     /// are Converted, and unordered against each other: with only those two
     /// overloads the call is ambiguous, as in C++.
-    priv fn _rank_list(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+    priv fn _rank_list(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var *target? = canon_unqual(self.tu.strip_nullable(pt))
         if target == &null {
             return ImplicitRank::None
@@ -4382,7 +4409,7 @@ pub class OverloadResolution {
         var worst = ImplicitRank::Exact
         for var i: usize = 0; i < a->elems_n; ++i {
             var *el = &self.list_shapes[a->elems_lo + i]
-            var r   = self._rank_elem(el, elem)
+            var r   = self._rank_elem(el, elem, cxx)
             if r == ImplicitRank::None {
                 return ImplicitRank::None
             }
@@ -4415,7 +4442,7 @@ pub class OverloadResolution {
     /// A range literal TAKES its parameter's range type (§5) when that is
     /// the record of its form over an integer every bound fits; it converts
     /// to nothing else.
-    priv fn _rank_range(self, a: *ArgInfo, pt: *Type?) -> ImplicitRank {
+    priv fn _rank_range(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var *target? = canon_unqual(self.tu.strip_nullable(pt))
         if target == &null || !self.tu.is_lang(target, self._range_record(a->lit_bits)) {
             return ImplicitRank::None
@@ -4428,7 +4455,7 @@ pub class OverloadResolution {
 
         for var i: usize = 0; i < a->elems_n; ++i {
             var *el = &self.list_shapes[a->elems_lo + i]
-            if self._rank_elem(el, args[0]) != ImplicitRank::Exact {
+            if self._rank_elem(el, args[0], cxx) != ImplicitRank::Exact {
                 return ImplicitRank::None
             }
         }
@@ -4465,14 +4492,14 @@ pub class OverloadResolution {
 
     /// One element against the container's element type. A nested list is
     /// ranked through its own range; everything else is its literal shape or
-    /// its type.
-    priv fn _rank_elem(self, el: *ListShape, elem: *Type) -> ImplicitRank {
+    /// its type. `cxx`: the candidate is imported (_rank_float_fit).
+    priv fn _rank_elem(self, el: *ListShape, elem: *Type, cxx: bool) -> ImplicitRank {
         if el->lit == LitKind::List {
             var sub = ArgInfo()
             sub.lit      = LitKind::List
             sub.elems_lo = el->kids_lo
             sub.elems_n  = el->kids_n
-            return self._rank_list(&sub, elem)
+            return self._rank_list(&sub, elem, cxx)
         }
 
         if el->lit == LitKind::Range {
@@ -4481,12 +4508,12 @@ pub class OverloadResolution {
             sub.lit_bits = el->lit_bits
             sub.elems_lo = el->kids_lo
             sub.elems_n  = el->kids_n
-            return self._rank_range(&sub, elem)
+            return self._rank_range(&sub, elem, cxx)
         }
 
         if el->lit != LitKind::None {
             var sub = el->literal_arg()
-            return self._rank_literal(&sub, elem)
+            return self._rank_literal(&sub, elem, cxx)
         }
 
         if el->ty != &null {

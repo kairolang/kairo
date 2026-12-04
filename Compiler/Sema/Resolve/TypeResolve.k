@@ -1341,13 +1341,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 self._vx_in_call -= 1
-                var bad = false
-                var *inst? = self._vx_written_record(
-                    rec,
-                    &cast<NamedIdentExpr>(unwrap!(strip_parens(call->callee)))->generic_args,
-                    call->callee->range,
-                    &bad,
-                )
+                // On a path, the class is read through the instances written
+                // before it: `Outer<i32>::Gin<i64>(4)` builds the Gin<i64> of
+                // Outer<i32>, which the pattern's Gin alone does not name.
+                var bad          = false
+                var *ce_?        = strip_parens(call->callee)
+                var *cch?        = dyn_cast_if_present<ChainExpr>(ce_)
+                var inst: *Type? = null
+                if cch != &null {
+                    inst = self._vx_path_type(unwrap!(cch), cch->steps.size() + 1, false, &bad)
+                } else {
+                    inst = self._vx_written_record(
+                        rec,
+                        &cast<NamedIdentExpr>(unwrap!(ce_))->generic_args,
+                        call->callee->range,
+                        &bad,
+                    )
+                }
 
                 if bad {
                     return self._vx_fail(
@@ -1798,14 +1808,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// arguments in, as a type position applies it (`BB<i64>` of
     /// `type <U> BB = Box<U>` is `Box<i64>`). Null with nothing written,
     /// `d` neither, or a list that does not apply to it (reported); `bad`
-    /// when an argument does not resolve.
+    /// when an argument does not resolve. `listed`: `d` is a name on a
+    /// path, which a type position never reads as a generic record or
+    /// alias without its list: nothing written is checked as an empty
+    /// list (R032E unless every parameter has a default).
     priv fn _vx_written_record(self,
-                               d:     *Decl?,
-                               gargs: *FrozenList<ChainType::GenericArg>,
-                               range: SourceRange,
-                               bad:   *bool) -> *Type? {
+                               d:      *Decl?,
+                               gargs:  *FrozenList<ChainType::GenericArg>,
+                               range:  SourceRange,
+                               bad:    *bool,
+                               listed: bool = false) -> *Type? {
         *bad = false
-        if gargs->size() == 0 {
+        if gargs->size() == 0 && !listed {
             return &null
         }
 
@@ -1837,12 +1851,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// instance (`Box<i64>::sz()`, `m::Box<i64>::K`, an alias of one,
     /// `Box<T>::sz()` in a generic body): GenericArgs::instance_qualifier,
     /// the rule an ordinary call takes. Null for any other member; `bad`
-    /// when an argument written on the path does not resolve. A record
-    /// nested in a generic one is read through the instances written on
-    /// the names before it, as a type position reads its last segment
-    /// (_read_through): `Outer<i32>::Inner::sz()` is named through
-    /// `Outer<i32>::Inner`, `Outer<i32>::Gin<i64>::sz()` through
-    /// `Outer<i32>::Gin<i64>`.
+    /// when an argument written on the path does not resolve. The path is
+    /// read by _vx_path_type.
     priv fn _vx_qualifier(self, path: *Expr?, m: *Decl?, bad: *bool) -> *Type? {
         *bad = false
         var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(path))
@@ -1855,13 +1865,35 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        // Each name before the member, the head first: k = 0 is the head,
-        // k > 0 is step k - 1. The instances on the names before the last
-        // are what the last one is read through.
+        var *recv? = self._vx_path_type(unwrap!(ch), n, true, bad)
+        return GenericArgs::instance_qualifier(m, recv, true)
+    }
+
+    /// The type the first `names` names of path `ch` name in a computed
+    /// value (the head is name 0, step k - 1 is name k; every step `::`),
+    /// with the generic arguments written on each. A record nested in a
+    /// generic one is read through the instances written on the names
+    /// before it, as a type position reads its last segment
+    /// (_read_through): `Outer<i32>::Inner` is the Inner of Outer<i32>,
+    /// `Outer<i32>::Gin<i64>` the Gin<i64> of Outer<i32>. A generic record
+    /// or alias written with no list is R032E on any name before the last,
+    /// as in a type position; on the last under `last_listed`, or when a
+    /// name before it is a generic record's instance (`Outer<i32>::Gin(4)`,
+    /// `Self::Gin(4)` in Outer): a construction's class may be deduced only
+    /// where nothing before it carries arguments, the backend cannot deduce
+    /// a member template of an instance. Null when the names do not say,
+    /// `bad` when a written argument does not resolve.
+    priv fn _vx_path_type(self,
+                          ch:          *ChainExpr,
+                          names:       usize,
+                          last_listed: bool,
+                          bad:         *bool) -> *Type? {
+        *bad = false
         var through: [*Type]
         var recv:    *Type?  = null
         var d:       *Decl?  = null
-        for var k: usize = 0; k < n; ++k {
+        var in_inst          = false
+        for var k: usize = 0; k < names; ++k {
             var gargs: *FrozenList<ChainType::GenericArg>? = null
             var range                                      = ch->range
             if k == 0 {
@@ -1879,29 +1911,39 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return &null
                 }
 
-                d     = ConstEval(self.sc).scope_path(unwrap!(ch), k, true)
+                d     = ConstEval(self.sc).scope_path(ch, k, true)
                 gargs = &st->generic_args
                 range = st->range
             }
 
-            var t: *Type? = null
+            var listed        = k + 1 < names || last_listed || in_inst
+            var t:     *Type? = null
             var *td? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
-            if td != &null && gargs->size() == 0 {
-                // A generic alias with no arguments names no instance.
-                if !td->is_associated && td->generic_params.size() == 0 {
+            var *hd? = if (k == 0) => (dyn_cast_if_present<NamedIdentExpr>(ch->base)) else => &null
+            if hd != &null && self.sc->ctx->unwrap_token(hd->name).kind == TokenKind::BiSelf {
+                // `Self::sz()`: the enclosing type with its own arguments, as
+                // a type position reads `Self`; its decl alone is the
+                // generic record with no list.
+                t = self._current_self()
+            } else if td != &null
+                && gargs->size() == 0
+                && (td->is_associated || td->generic_params.size() == 0) {
+                if !td->is_associated {
                     t = self._expand_alias(unwrap!(td), range)
                 }
             } else {
-                t = self._vx_written_record(d, unwrap!(gargs), range, bad)
+                t = self._vx_written_record(d, unwrap!(gargs), range, bad, listed)
             }
 
             if *bad {
                 return &null
             }
 
-            if k + 1 < n {
-                if isa_and_present<RecordType>(canon_unqual(t)) {
-                    through.push(unwrap!(canon_unqual(t)))
+            if k + 1 < names {
+                var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+                if rt != &null {
+                    through.push(unwrap!(rt))
+                    in_inst = in_inst || rt->args.size() > 0 || rt->outer != &null
                 }
 
                 continue
@@ -1931,19 +1973,21 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        return GenericArgs::instance_qualifier(m, recv, true)
+        return recv
     }
 
     /// The class `c` constructs, when it names a record with an `eval`
     /// constructor taking that many arguments (Compiler/Spec/Eval.md#eval-classes); null otherwise.
+    /// The callee is a name or a `::` path (`Outer<i32>::Gin<i64>(4)`).
     priv fn _vx_record_callee(self, c: *CallExpr) -> *Decl? {
-        var *e? = strip_parens(c->callee)
-
-        if e == &null || !isa<NamedIdentExpr>(e) {
-            return &null
+        var *e?        = strip_parens(c->callee)
+        var d:  *Decl? = null
+        if isa_and_present<NamedIdentExpr>(e) {
+            d = cast<NamedIdentExpr>(unwrap!(e))->resolved_decl
+        } else if isa_and_present<ChainExpr>(e) {
+            d = ConstEval(self.sc).scope_path(cast<ChainExpr>(unwrap!(e)), usize::MAX, true)
         }
 
-        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
         if d == &null || (!isa<Declarations::ClassDecl>(d)) && !isa<Declarations::StructDecl>(d) {
             return &null
         }

@@ -187,6 +187,7 @@ pub class <T: type> LiteralTyping {
             a->lit_big  = n->is_big()
             a->lit_bits = n->big_bits()
             a->lit_neg  = neg
+            a->lit_text = n->imm->float_text()
             return true
         }
 
@@ -832,7 +833,7 @@ pub class <T: type> LiteralTyping {
                         const text: string,
                         const src:  string,
                         k:          BuiltinKind) -> bool {
-        if literal_fits_float(text, k) {
+        if literal_fits_float(text, k, false) {
             return true
         }
 
