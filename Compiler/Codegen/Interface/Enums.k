@@ -956,9 +956,13 @@ extend InterfaceEmitter {
                     )
                 }
 
+                // `constexpr`, as the prefix form's: an `eval` body builds
+                // and passes the ADT (a `T?` parameter, `null`), and a
+                // payload that is not a literal type only makes the call
+                // non-constant, never the declaration ill-formed.
                 var init = tag.copy() + "(" + tt + "::" + self._tag_leaf(en, v) + ")" + site_init
                 if v->adt_member == &null {
-                    return nm.copy() + "(" + vt + ")" + nx + " : " + init + " {}"
+                    return "constexpr " + nm + "(" + vt + ")" + nx + " : " + init + " {}"
                 }
 
                 if v->is_pack_expansion {
@@ -988,12 +992,12 @@ extend InterfaceEmitter {
 
                 // The payload is the callable's prvalue, so the union member
                 // is built straight from it: nothing is copied or moved.
-                var lam = "template <class F> " + nm + "(" + vt + ", F&& f)" + nx + " : " + init + ", " + self._spell->leaf(
+                var lam = "template <class F> constexpr " + nm + "(" + vt + ", F&& f)" + nx + " : " + init + ", " + self._spell->leaf(
                     v->adt_member,
                 ) + "(static_cast<F&&>(f)()) {}"
                 match v->adt_ctor {
                     case Declarations::AdtCtorForm::Fields {
-                        return self._field_ctor(
+                        return "constexpr " + self._field_ctor(
                             en,
                             v,
                             nm,
@@ -1004,7 +1008,7 @@ extend InterfaceEmitter {
                             "",
                         )
                     } case Declarations::AdtCtorForm::Both {
-                        return self._field_ctor(
+                        return "constexpr " + self._field_ctor(
                             en,
                             v,
                             nm,
@@ -1096,7 +1100,7 @@ extend InterfaceEmitter {
 
             // The tagged form; the niche-filled one is _niche_record's.
             case Declarations::AdtRole::Which {
-                return tt + " " + LowerTargets::adt_which() + "() const" + nx + " { return " + tag + "; }"
+                return "constexpr " + tt + " " + LowerTargets::adt_which() + "() const" + nx + " { return " + tag + "; }"
             } default {
                 0
             }
@@ -1262,7 +1266,7 @@ extend InterfaceEmitter {
         var nx  = self._adt_noexcept()
         match m->adt_role {
             case Declarations::AdtRole::NullDefault {
-                return nm.copy() + "()" + nx + null_init
+                return "constexpr " + nm + "()" + nx + null_init
             } case Declarations::AdtRole::NullFrom {
                 if m->params.size() != 1 {
                     self._ice(
@@ -1273,7 +1277,7 @@ extend InterfaceEmitter {
                     return ""
                 }
 
-                return nm.copy() + "(" + self._spell->decl(
+                return "constexpr " + nm + "(" + self._spell->decl(
                     m->params[0]->type_,
                     "",
                     &null,
@@ -1285,19 +1289,22 @@ extend InterfaceEmitter {
             // one field is built straight from the argument. Constrained by
             // the ADT's own flags, because an explicit instantiation defines
             // every member whose constraints hold: an unconstrained copy
-            // constructor of a `Null<MoveOnly>` is a hard error there.
+            // constructor of a `Null<MoveOnly>` is a hard error there. An
+            // array payload is copyable as a struct member but no array
+            // initializes from another, so both are off for one; its value
+            // goes in through the lambda form (EmitIR::_nullable_array_literal).
             case Declarations::AdtRole::ValueCopy {
-                return nm.copy() + "(const " + t + "& v)" + nx + " requires " + LowerTargets::adt_copyable() + " : " + present_init + "{v} {}"
+                return "constexpr " + nm + "(const " + t + "& v)" + nx + " requires (" + LowerTargets::adt_copyable() + " && !__is_array(" + t + ")) : " + present_init + "{v} {}"
             } case Declarations::AdtRole::ValueMove {
-                return nm.copy() + "(" + t + "&& v)" + nx + " requires " + LowerTargets::adt_movable() + " : " + present_init + "{static_cast<" + t + "&&>(v)} {}"
+                return "constexpr " + nm + "(" + t + "&& v)" + nx + " requires (" + LowerTargets::adt_movable() + " && !__is_array(" + t + ")) : " + present_init + "{static_cast<" + t + "&&>(v)} {}"
             } case Declarations::AdtRole::IsNull {
-                return "bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + is_null + "; }"
+                return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + is_null + "; }"
             } case Declarations::AdtRole::ValueRef {
-                return t + "& " + val + "()" + nx + " { return " + mem + "." + fld + "; }"
+                return "constexpr " + t + "& " + val + "()" + nx + " { return " + mem + "." + fld + "; }"
             } case Declarations::AdtRole::ValueCref {
-                return "const " + t + "& " + val + "() const" + nx + " { return " + mem + "." + fld + "; }"
+                return "constexpr const " + t + "& " + val + "() const" + nx + " { return " + mem + "." + fld + "; }"
             } case Declarations::AdtRole::Equal {
-                return "bool operator==(const " + nm + "& o) const" + nx + " requires requires (const " + t + "& a) { a == a; } { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + mem + "." + fld + " == o." + mem + "." + fld + "); }"
+                return "constexpr bool operator==(const " + nm + "& o) const" + nx + " requires requires (const " + t + "& a) { a == a; } { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + mem + "." + fld + " == o." + mem + "." + fld + "); }"
             } default {
                 0
             }

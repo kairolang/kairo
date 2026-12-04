@@ -24,6 +24,7 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_bases,
     decl_fields,
@@ -75,6 +76,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Types::{
     FixedArrayType,
     GenericParamType,
+    NullableType,
     PointerType,
 }
 import AST::PrimitiveLimits::{
@@ -1576,14 +1578,9 @@ extend EmitIR {
             }
         }
 
-        // noexcept unless -funwind, as the constructor it is passed to is
-        // (InterfaceEmitter::_adt_noexcept): the lambda is a Kairo frame.
-        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
-        self._cg->out()->spell(
-            n->range,
-            t + "(" + tag + ", [&]()" + nx + " -> " + pt + " { return {",
-        )
-
+        self._cg->out()->spell(n->range, self._payload_lambda_head(t, tag, pt))
+        var saved_ns = self._ns_init
+        self._ns_init = false
         for var i: usize = 0; i < n->fields.size(); ++i {
             if i > 0 {
                 self._cg->out()->spell(n->range, ",")
@@ -1608,7 +1605,115 @@ extend EmitIR {
             }
         }
 
+        self._ns_init = saved_ns
         self._cg->out()->spell(n->range, "}; })")
+    }
+
+    /// `T(tag, <lambda>() -> P { return {`, the head of the lambda form of
+    /// a variant's construction: the payload P is the lambda's prvalue, so
+    /// the union member is built straight from it and nothing asks P (or an
+    /// array field of it) to be copied or moved. noexcept unless -funwind,
+    /// as the constructor it is passed to is (InterfaceEmitter::
+    /// _adt_noexcept). `[&]` reaches the fields' locals; a global's
+    /// initializer has none to capture and no capture-default is allowed
+    /// there, so it gets `[]`. The caller emits the payload's fields with
+    /// _ns_init off (the lambda body is a block scope) and closes with
+    /// `}; })`.
+    prot fn _payload_lambda_head(self,
+                                 const t:   string,
+                                 const tag: string,
+                                 const pt:  string) -> string {
+        var nx  = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var cap = if (self._ns_init) => ("[]") else => "[&]"
+        return t.copy() + "(" + tag + ", " + cap + "()" + nx + " -> " + pt + " { return {"
+    }
+
+    /// An array literal where a `[T; N]?` is wanted. A C++ array is not
+    /// copy-initializable from another, so neither of the nullable's
+    /// value constructors can take `__kairo_array<T, N>{...}` (both are
+    /// constrained off for an array, InterfaceEmitter::_nullable_member).
+    /// The present variant is built as any other variant's payload: the
+    /// lambda form, its one field from the bare braces C++ initializes an
+    /// array member from (_init, _variant_init).
+    ///
+    ///   N(::__kairo_vt<I>{}, [&]() noexcept -> N::__kairo_Value_t { return {{ a, b }}; })
+    ///
+    /// An array has no other source (collections.mdx: it is built from a
+    /// list literal only), so this is every `T -> T?` of an array. True
+    /// when it emitted.
+    prot fn _nullable_array_literal(self,
+                                    e:     *Expr?,
+                                    want:  *Type?,
+                                    subst: *InstanceEntry? = null) -> bool {
+        if e == &null || want == &null || want->canonical == &null {
+            return false
+        }
+
+        var *x? = e
+        while x != &null && isa<ParenExpr>(x) {
+            x = cast<ParenExpr>(x)->inner
+        }
+
+        var *il? = dyn_cast_if_present<InitListExpr>(x)
+        if il == &null || il->type_ == &null {
+            return false
+        }
+
+        var *ac? = canon_unqual(il->type_)
+        if ac == &null || ac->kind != TypeKind::FixedArrayType {
+            return false
+        }
+
+        var *nt? = dyn_cast_if_present<NullableType>(
+            canon_unqual(want->canonical),
+        )
+
+        if nt == &null || nt->lowered == &null {
+            return false
+        }
+
+        var *rc? = dyn_cast_if_present<RecordType>(canon_unqual(nt->lowered))
+        if rc == &null {
+            return false
+        }
+
+        var *en? = dyn_cast_if_present<EnumDecl>(rc->decl)
+        if en == &null || !unwrap!(en)->is_adt {
+            return false
+        }
+
+        // The present variant is the one with a payload, found, not assumed
+        // (as InterfaceEmitter::_nullable_member finds it).
+        var vi: i64 = -1
+        for var i: usize = 0; i < unwrap!(en)->variants.size(); ++i {
+            var *v = unwrap!(en)->variants[i]
+            if v != &null && v->adt_member != &null {
+                vi = i as i64
+            }
+        }
+
+        if vi < 0 {
+            return false
+        }
+
+        var *v = unwrap!(en)->variants[vi as usize]
+        var t  = self._spell._type(want, subst)
+        var tag = "::" + LowerTargets::adt_variant_tag() + "<" + f"{vi}" + ">{}"
+        var leaf = LowerTargets::adt_payload_type(self._spell.leaf(v))
+        var pt = self._spell.dependent_member_type(
+            nt->lowered,
+            leaf,
+            &null,
+            subst,
+        )
+
+        self._cg->out()->spell(il->range, self._payload_lambda_head(t, tag, pt))
+        var saved_ns = self._ns_init
+        self._ns_init = false
+        self._init_list(unwrap!(il), true)
+        self._ns_init = saved_ns
+        self._cg->out()->spell(il->range, "}; })")
+        return true
     }
 
     priv fn _has_user_ctor(self, d: *Decl?) -> bool {

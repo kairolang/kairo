@@ -101,6 +101,7 @@ import AST::Node::Statements::{
     DeclStmt,
 }
 import AST::Node::Types::{
+    CXXLValueRefType,
     FixedArrayType,
     PointerType,
 }
@@ -923,12 +924,18 @@ extend EmitIR {
         }
 
         // A pointer to an array is `T (*name)[N]` (SequenceLowering binds an
-        // array place by address): the name is inside that declarator too.
-        var ptr_to_array = c != &null
-            && c->kind == TypeKind::PointerType
-            && canon_unqual(cast<PointerType>(c)->pointee) != &null
-            && unwrap!(canon_unqual(cast<PointerType>(c)->pointee))->kind == TypeKind::FixedArrayType
-        if c != &null && (c->kind == TypeKind::FixedArrayType || ptr_to_array) {
+        // array place by address), and a reference to one `T (&name)[N]` (a
+        // match binding of an array payload): the name is inside that
+        // declarator too.
+        var to: *Type? = null
+        if c != &null && c->kind == TypeKind::PointerType {
+            to = canon_unqual(cast<PointerType>(c)->pointee)
+        } else if c != &null && c->kind == TypeKind::CXXLValueRefType {
+            to = canon_unqual(cast<CXXLValueRefType>(c)->referee)
+        }
+
+        var to_array = to != &null && to->kind == TypeKind::FixedArrayType
+        if c != &null && (c->kind == TypeKind::FixedArrayType || to_array) {
             // `T name[N]`: the name sits inside the declarator.
             var nm = self._local_name(n)
             var ds = if (ptr_const) => (self._spell.const_decl(n->type_, nm))

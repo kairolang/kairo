@@ -538,7 +538,7 @@ extend EmitIR {
                 (if (sep_arrow) => ("->") else => ".") + bq,
             )
 
-            self._name(unwrap!(st->name)->name)
+            self._member_name(st)
             // A pack-expanded variant's member holds one payload per element:
             // element K is its getter's (EnumLayoutQuery::payload_ref).
             if st->pack_index >= 0 {
@@ -991,6 +991,25 @@ extend EmitIR {
         }
 
         return self._type_is_pointer(e->type_)
+    }
+
+    /// A bound member step's name. A member of an imported C or C++ record
+    /// is spelled by its declaration, as a `::` path names it (Speller::leaf):
+    /// `s.#type` is the C++ field `type`, the `#` only lets Kairo source
+    /// write a keyword there, and the use token's own spelling (`__x23type`,
+    /// Speller::ident_safe) names no member. A Kairo member keeps the
+    /// spelling its declaration and every use share.
+    prot fn _member_name(self, st: *ChainExpr::Step) {
+        var t = unwrap!(st->name)->name
+        if st->resolved_decl != &null && decl_is_imported(st->resolved_decl) {
+            var nm = self._spell.leaf(st->resolved_decl)
+            if nm != "<?>" {
+                self._cg->out()->create_ident(t.range, nm)
+                return
+            }
+        }
+
+        self._name(t)
     }
 
     /// An identifier is spelled from its IMM, never borrowed: TokenSink takes

@@ -1040,7 +1040,7 @@ extend EmitIR {
             (if (sep_arrow) => ("->") else => ".") + "template ",
         )
 
-        self._name(unwrap!(last->name)->name)
+        self._member_name(last)
         self._cg->out()->spell(last->range, ta)
     }
 

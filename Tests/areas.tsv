@@ -597,6 +597,7 @@ cli/driver/multibyte_args.k	drv.cli	diag.rendering,lex.utf8
 cli/driver/native_actions.k	cxx.native-inputs	tools.kcc,cg.options
 cli/driver/native_drift.k	cxx.native-inputs	drv.target,tools.kcc
 cli/driver/native_inputs.k	cxx.native-inputs	drv.cli,tools.kcc
+cli/driver/native_shared_pic.k	cxx.native-inputs	link.elf,tools.kcc,cg.options
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/output.k	drv.pipeline	diag.rendering
@@ -905,6 +906,7 @@ cli/sysroot/validate.k	ksys.core	drv.target
 cli/sysroot/validate_share.k	ksys.core	drv.target
 cli/sysroot/x32_kairo_link.k	ksys.providers	link.elf,lib.root
 cli/windows_compiler/header_rewrite_while_held.k	incr.sema	cxx.headers,target.windows
+codegen/adt/array_payload_global_run.k	enum.adt	arrays,match.lowering,storage.globals
 codegen/adt/categories.k	enum.adt	life.special-members,layout.records
 codegen/adt/const_binder_pointer_payload.k	match.patterns	match.lowering,ptr.kinds
 codegen/adt/construct.k	enum.adt	life.init,life.special-members
@@ -1276,6 +1278,7 @@ codegen/eval/late_fold_extent.k	eval.if	resolve.types,arrays,generics.instantiat
 codegen/eval/late_fold_holder.k	eval.if	layout.records,eval.constants
 codegen/eval/late_fold_pin.k	eval.if	eval.constants,build.infra
 codegen/eval/long_strings/use.k	eval.constants	strings.literals,cxx.view
+codegen/eval/nullable_param_run.k	eval.constants	null.operators,enum.adt
 codegen/eval/qualified_generic_call_extent.k	eval.constants	arrays,generics.instantiation,expr.calls
 codegen/eval/qualified_generic_member_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 codegen/eval/requires_enum.k	requires	enum.adt,eval.constants,diag.registry
@@ -1766,6 +1769,7 @@ codegen/nullable/duck_annotated_local_unwrap_run.k	null.narrowing	generics.unbou
 codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
+codegen/nullable/fixed_array_nullable_run.k	null.operators	arrays,enum.adt,expr.literals,storage.globals
 codegen/nullable/inner_convert.k	null.operators	conv.casts,class.virtual
 codegen/nullable/inner_convert_reject.k	null.operators	conv.primitive,class.virtual,conv.casts
 codegen/nullable/layout.k	null.layout	ptr.kinds,layout.records
@@ -3669,6 +3673,7 @@ sema/ffi/kairo_include_in_header/member.k	interop.include-k	cxx.headers
 sema/ffi/kairo_include_in_header/nested.k	interop.include-k	cxx.headers
 sema/ffi/kairo_include_in_header/self_include.k	interop.include-k	cxx.headers
 sema/ffi/kairo_record_arg.k	cxx.args	cxx.templates,cxx.types
+sema/ffi/keyword_escape_cxx_members.k	cxx.names	cxx.headers,cg.core
 sema/ffi/keyword_escape_cxx_names.k	cxx.names	cxx.headers
 sema/ffi/literal_operator_no_space.k	cxx.calls	lex.literals,parse.expr
 sema/ffi/llvm_adt_imports.k	cxx.headers	cxx.templates

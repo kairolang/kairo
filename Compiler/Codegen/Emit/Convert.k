@@ -82,6 +82,7 @@ import Codegen::Emit::Calls
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Literals
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
@@ -91,6 +92,10 @@ extend EmitIR {
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
     prot fn _value(self, e: *Expr?, want: *Type?, subst: *InstanceEntry? = null) {
+        if self._nullable_array_literal(e, want, subst) {
+            return
+        }
+
         if self._array_view(e, want, subst) || self._const_slice_view(e, want, subst) {
             return
         }

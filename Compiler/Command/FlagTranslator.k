@@ -1401,6 +1401,11 @@ pub class FlagTranslator {
         }
 
         var line_tri = if (clang_tri.is_empty()) => (triple.copy()) else => clang_tri.copy()
+        var line_elf = llvm::Triple(
+            llvm::Triple::normalize(
+                kairo::sref(FlagTranslator::clang_triple(line_tri.copy())),
+            ),
+        ).isOSBinFormatELF()
         for var a in FlagTranslator::isa_driver(FlagTranslator::clang_triple(line_tri)) {
             _fx_push(&o, a)
         }
@@ -1426,6 +1431,16 @@ pub class FlagTranslator {
         if !asm_only {
             for var a in FlagTranslator::codegen(&inv, triple, ClangSpelling::Driver, missing_plugins) {
                 _fx_push(&o, a)
+            }
+
+            // Kairo's own objects are always PIC (cc1's default relocation
+            // model, no PIE), the driver's default for a C/C++ input on ELF
+            // is PIE: in a --shared link its globals then take PC32
+            // relocations a shared object can't hold. Only when the user
+            // chose no PIC model; --cxx-flags below still wins. Mach-O is
+            // always PIC and clang rejects -fPIC for COFF.
+            if inv.linker.shared && line_elf && tgt->pic_level == 0 && cgo->f_pic == -1 {
+                _fx_push(&o, "-fPIC")
             }
 
             // A C/C++ input that includes Kairo (a `.k`, or a header
