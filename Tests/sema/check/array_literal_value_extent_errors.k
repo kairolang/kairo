@@ -1,8 +1,8 @@
 // A list literal that is a fixed array whose extent is a value parameter
 // is counted at each instance, once the extent is known: too many or too
-// few elements is SC079E at the use that makes the instance, with a note
-// at the literal and one per instantiation hop. An instance whose extent
-// the literal fills is fine.
+// few elements is SC079E at the use that makes the instance, one report
+// per instance, with a note at each bad literal and one per instantiation
+// hop. An instance whose extent the literal fills is fine.
 
 class <eval N: usize> A {
     pub var a: [i32; N] = [1, 2, 3]
@@ -37,7 +37,7 @@ fn main() -> i32 {
 // RUN: %FileCheck --input-file=%t.out %s --check-prefix=FN
 // RUN: %FileCheck --input-file=%t.out %s --check-prefix=HOP
 // RUN: grep -c "error \[" %t.out | %FileCheck %s --check-prefix=COUNT
-// COUNT: {{^}}5{{$}}
+// COUNT: {{^}}4{{$}}
 
 // BIG: array_literal_value_extent_errors.k:27:{{[0-9]+}}: error [SC079E]: array literal has 3 element(s), but '[i32; 2]' needs 2
 // BIG-NEXT: array_literal_value_extent_errors.k:8:27: note [I900N]: this literal is '{{.*}}', which is '[i32; 2]' in 'A<2>'
@@ -47,12 +47,11 @@ fn main() -> i32 {
 
 // FN: array_literal_value_extent_errors.k:30:{{[0-9]+}}: error [SC079E]: array literal has 2 element(s), but '[i32; 3]' needs 3
 // FN-NEXT: array_literal_value_extent_errors.k:16:29: note [I900N]: this literal is '{{.*}}', which is '[i32; 3]' in 'f<3>'
-// FN: array_literal_value_extent_errors.k:30:{{[0-9]+}}: error [SC079E]: array literal has 2 element(s), but '[i32; 3]' needs 3
-// FN-NEXT: array_literal_value_extent_errors.k:16:37: note [I900N]: this literal is '{{.*}}', which is '[i32; 3]' in 'f<3>'
+// FN-NEXT: array_literal_value_extent_errors.k:16:37: note [I900N]: this literal too: array literal has 2 element(s), but '[i32; 3]' needs 3
 
 // HOP: array_literal_value_extent_errors.k:30:{{[0-9]+}}: error [SC079E]: array literal has 3 element(s), but '[i32; 4]' needs 4
 // HOP-NEXT: array_literal_value_extent_errors.k:8:27: note [I900N]: this literal is '{{.*}}', which is '[i32; 4]' in 'A<4>'
-// HOP-NEXT: array_literal_value_extent_errors.k:21:{{[0-9]+}}: note [I900N]: in instantiation of 'A<4>' required here
+// HOP-NEXT: array_literal_value_extent_errors.k:30:{{[0-9]+}}: note [I900N]: in instantiation of 'A<4>' required here
 
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=BUILD

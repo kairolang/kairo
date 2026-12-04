@@ -80,6 +80,7 @@ import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 import Native::Shims::{
     bf16_literal_bits,
+    f32_literal_exact,
     f8_literal_bits,
 }
 import Support::Escape::c_string_literal
@@ -531,13 +532,37 @@ extend EmitIR {
         self._cg->out()->spell(at, text)
     }
 
-    /// A bf16 literal: the digits rounded once to bf16 at compile time
-    /// (bf16_literal_bits, APFloat), spelled as the f32 hex float of that
-    /// value, `static_cast<__bf16>(0x1.fep127f)`. bf16 widens to f32
-    /// exactly, so the cast does not round. `<digits>f` would round twice,
-    /// to f32 then to bf16: a value just past a bf16 tie lands on the tie
-    /// in f32 and goes to even, so 3.396177529e38 would be inf, not MAX.
+    /// A bf16 literal: `static_cast<__bf16>(<digits>f)` when the digits are
+    /// exact in f32 (f32_literal_exact), since then the cast is the only
+    /// rounding. Otherwise `<digits>f` would round twice, to f32 then to
+    /// bf16: a value just past a bf16 tie lands on the tie in f32 and goes
+    /// to even, so 3.396177529e38 would be inf, not MAX. Those digits are
+    /// rounded once to bf16 at compile time (bf16_literal_bits, APFloat) and
+    /// spelled as the f32 hex float of that value,
+    /// `static_cast<__bf16>(0x1.fep127f)`; it is exact in f32, so the cast
+    /// does not round.
     priv fn _bf16_lit(self, at: SourceRange, ty: *Type?, digits: *string) {
+        var exact = false
+        unsafe {
+            exact = f32_literal_exact(
+                unsafe (digits->data() as unsafe *const u8),
+                digits->size(),
+            )
+        }
+
+        if exact {
+            *digits += "f"
+        } else {
+            *digits = self._bf16_hex(at, digits)
+        }
+
+        self._cg->out()->spell(at, f"static_cast<{self._spell._type(ty)}>(")
+        self._cg->out()->create_int(at, &*digits)
+        self._cg->out()->spell(at, ")")
+    }
+
+    /// The digits rounded once to bf16, as an f32 hex float literal.
+    priv fn _bf16_hex(self, at: SourceRange, digits: *string) -> string {
         var b: i32 = 0
         unsafe {
             b = bf16_literal_bits(
@@ -564,10 +589,7 @@ extend EmitIR {
         text.push(hex.data()[(m & 15) as usize])
         var p = if e == 0 => -126 else => e - 127
         text += f"p{p}f"
-
-        self._cg->out()->spell(at, f"static_cast<{self._spell._type(ty)}>(")
-        self._cg->out()->create_int(at, &text)
-        self._cg->out()->spell(at, ")")
+        return text
     }
 
     /// An f8e4m3 / f8e5m2 literal: its class's `from_bits(b)`, the

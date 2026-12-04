@@ -134,6 +134,19 @@ pub fn bf16_literal_bits(s: unsafe *const u8, n: usize) -> i32 {
     return v.bitcastToAPInt().getZExtValue() as i32
 }
 
+/// Whether a float literal's digits `s[0..n)` (as f8_literal_bits takes
+/// them) are exact in f32: APFloat reads them without rounding. false when
+/// APFloat does not read the digits.
+pub fn f32_literal_exact(s: unsafe *const u8, n: usize) -> bool {
+    var v = llvm::APFloat(llvm::APFloat::IEEEsingle())
+    var st = read_float_text(
+        &v,
+        llvm::StringRef(unsafe (s as unsafe *const c_char), n),
+    )
+
+    return st >= 0 && ((st as u32) & (llvm::APFloat::opInexact as u32)) == 0
+}
+
 /// Reads the number text `text` (FloatData::number_text's form: no
 /// separators, no suffix) into `v` at its format, rounded once to nearest
 /// even. APFloat's opStatus bits (opOverflow: the value rounded to an

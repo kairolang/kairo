@@ -570,10 +570,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
 /// SC079E at each live instance: a list literal ArrayIndexCheck recorded
 /// (`[i32; N] = [1, 2, 3]`) whose type, at the instance's arguments, is a
-/// fixed array of known extent the literal does not fill exactly. Reported
-/// at the use that made the instance live, with a note at the literal and
-/// one per instantiation hop (Compiler/Spec/Generics.md#instance-diagnostics),
-/// once per instance for the build (InstanceLatch::ExtentChecked).
+/// fixed array of known extent the literal does not fill exactly. One
+/// report per instance, at the use that made it live, with a note at each
+/// such literal and one per instantiation hop
+/// (Compiler/Spec/Generics.md#instance-diagnostics), once per instance for
+/// the build (InstanceLatch::ExtentChecked).
 ///
 ///   Phase: CHECKED, after PanicEffectChecking: Conformance, which makes
 ///   this TU's instances live, has run.
@@ -637,6 +638,8 @@ pub class ExtentInstanceCheck {
 
             var d = Deduction(self.sc, &null)
             cc.bind_body(&d, e, body, pattern_args, true)
+            var bad:    [*ExtentLiteral]
+            var bad_at: [*FixedArrayType]
             for var k: usize = 0; k < lits.size(); ++k {
                 var *lit = &all_lits[lits[k]]
                 var *x?  = d.substitute(lit->type_)
@@ -645,28 +648,49 @@ pub class ExtentInstanceCheck {
                     continue
                 }
 
-                var msg = self._tu.list_extent_error(a, lit->count)
-                if msg != "" {
-                    self._report(&cc, e, lit, a, msg)
+                if self._tu.list_extent_error(a, lit->count) != "" {
+                    bad.push(lit)
+                    bad_at.push(a)
                 }
+            }
+
+            if bad.size() > 0 {
+                self._report(&cc, e, &bad, &bad_at)
             }
         }
     }
 
+    /// One SC079E per instance, at its use: every bad literal of the body
+    /// sits at that one use, and the engine drops a second report with the
+    /// same code, place and text, so each literal is a note of the one
+    /// report, never a report of its own.
     priv fn _report(self,
-                    cc:        *ConformanceChecking,
-                    e:         *InstanceEntry,
-                    lit:       *ExtentLiteral,
-                    a:         *FixedArrayType,
-                    const msg: string) {
-        var inst = cc->inst_name(e)
-        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
-        var b  = self.sc->diag->report(DiagID::SC079E, at.start, msg.copy())
+                    cc:  *ConformanceChecking,
+                    e:   *InstanceEntry,
+                    lit: *[*ExtentLiteral],
+                    a:   *[*FixedArrayType]) {
+        var inst   = cc->inst_name(e)
+        var *first = (*lit)[0]
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => first->at
+        var b = self.sc->diag->report(
+            DiagID::SC079E,
+            at.start,
+            self._tu.list_extent_error((*a)[0], first->count),
+        )
+
         b.first(at, f"'{inst}' is instantiated here")
         b.note(
-            lit->at.start,
-            f"this literal is '{self._tu.str(lit->type_)}', which is '{self._tu.str(a)}' in '{inst}'",
-        )->child_first(lit->at)
+            first->at.start,
+            f"this literal is '{self._tu.str(first->type_)}', which is '{self._tu.str((*a)[0])}' in '{inst}'",
+        )->child_first(first->at)
+        for var i: usize = 1; i < lit->size(); ++i {
+            var *l = (*lit)[i]
+            b.note(
+                l->at.start,
+                f"this literal too: {self._tu.list_extent_error((*a)[i], l->count)}",
+            )->child_first(l->at)
+        }
+
         cc->chain_notes(&b, e)
         b.emit()
     }

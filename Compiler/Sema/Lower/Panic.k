@@ -931,11 +931,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         var leaves    = self._leaves(n->payload)
         var *payload? = self.transform_expr(n->payload)
+        // the payload's own type, read before the bind: a bound class value
+        // is used as a T&&, and the panic result holds only T
+        var *x? = canon_unqual(unwrap!(payload)->type_)
         if leaves { // as a returned value is.
             payload = self._bound(at, unwrap!(payload), &out)
         }
 
-        var *x?  = canon_unqual(unwrap!(payload)->type_)
         var site = PanicSets(self.sc).site_id(at.start)
         var tg   = self._b.targets[self._b.targets.size() - 1]
         // Into the function's return the payload is the local's last use

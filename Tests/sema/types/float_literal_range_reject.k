@@ -63,7 +63,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
+// RUN: { %kairo %s --type-check-only --cmax-errors=0 2>&1 || true; } | %FileCheck %s
 // CHECK: float_literal_range_reject.k:14:19: error [SC075E]: literal '70000' does not fit in 'f16': it rounds to infinity
 // CHECK-NEXT: float_literal_range_reject.k:15:19: error [SC075E]: literal '65520' does not fit in 'f16': it rounds to infinity
 // CHECK-NEXT: float_literal_range_reject.k:16:19: error [SC075E]: literal '1267650600228229401496703205376' does not fit in 'f16': it rounds to infinity

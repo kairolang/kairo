@@ -89,6 +89,10 @@ fn panic_value(c: bool) panic(Oops) -> i32 {
     panic Oops { code: ({ if c { return 9 }; (4); }) }
 }
 
+fn panic_held(c: bool) panic(Oops) -> i32 {
+    panic Oops { code: p(c) }
+}
+
 // `break` and `continue` of the loop around the construction
 fn loops(c: bool) -> i32 {
     var s: i32 = 0
@@ -168,6 +172,7 @@ fn caught(c: bool, which: i32) -> i32 {
         if which == 1 { v = ret_value(c) }
         if which == 2 { v = panic_value(c) }
         if which == 3 { v = held_call(c) }
+        if which == 4 { v = panic_held(c) }
     } catch e: Oops {
         v = -100 - e.code
     }
@@ -182,6 +187,7 @@ fn main() -> i32 {
     println(f"panicky {caught(false, 0)} {caught(true, 0)}")
     println(f"ret_value {caught(false, 1)} {caught(true, 1)}")
     println(f"panic_value {caught(false, 2)} {caught(true, 2)}")
+    println(f"panic_held {caught(false, 4)} {caught(true, 4)}")
     println(f"loops {loops(false)} {loops(true)}")
     println(f"inner {inner(false)} {inner(true)}")
     println(f"created {created(false)} {created(true)}")
@@ -204,6 +210,7 @@ fn main() -> i32 {
 // CHECK-NEXT: panicky 81 5
 // CHECK-NEXT: ret_value 1 5
 // CHECK-NEXT: panic_value -104 9
+// CHECK-NEXT: panic_held -102 -101
 // CHECK-NEXT: loops 63 0
 // CHECK-NEXT: inner 43 44
 // CHECK-NEXT: created 52 7
