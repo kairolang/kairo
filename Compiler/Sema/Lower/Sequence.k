@@ -2295,12 +2295,40 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         self.plan.end_beside(saved)
-        var kept = self._keep_in_place(pinned, free, at, &binds)
+        var asked        = binds.copy()
+        var kept         = self._keep_in_place(pinned, free, at, &binds)
+        var spec: *Decl? = null
+        if kept.size() > 0 && kept[0] == usize::MAX {
+            // a dependent initializer's in-place fields run in the order of
+            // whichever declaration serves the instance: each must run them
+            // as written, not only the primary
+            var all:  [usize]
+            var from: [*Decl]
+            self.plan.synth.spec_positions(n, fields, &all, &from)
+            var w = fields.size()
+            for var s: usize = 0; w > 0 && s + w <= all.size(); s += w {
+                var at_s: [usize]
+                for var i: usize = 0; i < w; ++i {
+                    at_s.push(all[s + i])
+                }
+
+                var b_s = asked.copy()
+                var k_s = self._keep_in_place(pinned, free, at_s, &b_s)
+                if k_s.size() > 0 && k_s[0] != usize::MAX {
+                    kept = k_s
+                    spec = from[s / w]
+                    break
+                }
+            }
+        }
+
         if kept.size() > 0 && kept[0] != usize::MAX {
             // No prvalue runs these fields as written. A local's own
             // storage can: each field is built in it, in place, in the
-            // order written, and nothing is bound.
-            if self._raw_capable(n) {
+            // order written, and nothing is bound. Not one a
+            // specialization declares otherwise: a field left out is built
+            // from the primary's default.
+            if spec == &null && self._raw_capable(n) {
                 Expressions::set_raw_order(n)
                 return out
             }
@@ -2308,7 +2336,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._report_pinned(
                 fields.get(kept[0])->range,
                 fields.get(kept[1])->range,
-                self._raw_body() && self._raw_record(n) != &null,
+                spec == &null && self._raw_body() && self._raw_record(n) != &null,
+                spec,
             )
 
             // still out of order: SequenceCheck would take it for a missed
@@ -2467,7 +2496,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// before it, and both run in place (_keep_in_place). `local_helps`:
     /// a local initialized with this value would be built in the order
     /// written (_raw_body, _raw_record).
-    priv fn _report_pinned(self, later: SourceRange, before: SourceRange, local_helps: bool) {
+    /// `spec`: the specialization that declares them in that order, when
+    /// the record's own declaration does not.
+    priv fn _report_pinned(self,
+                           later:       SourceRange,
+                           before:      SourceRange,
+                           local_helps: bool,
+                           spec:        *Decl?) {
         var b = self.sc->diag->report(
             DiagID::SC001E,
             later.start,
@@ -2475,6 +2510,22 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         )
 
         b.first(later)
+        if spec != &null {
+            b.note(
+                DiagCode(DiagID::SC001N),
+                before.start,
+                "written before it, but a specialization that serves some instances of this initializer declares it after it; write the fields in an order every declaration of the record shares",
+            )->child_first(before)
+            b.note(
+                DiagCode(DiagID::SC001N),
+                unwrap!(spec)->range.start,
+                "this specialization declares the fields in another order",
+            )
+
+            b.emit()
+            return
+        }
+
         b.note(
             DiagCode(DiagID::SC001N),
             before.start,
@@ -3006,6 +3057,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 n->fields[order[kept[0]]]->range,
                 n->fields[order[kept[1]]]->range,
                 false,
+                null,
             )
 
             // still out of order: SequenceCheck would take it for a missed
@@ -3266,14 +3318,29 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
             return
         }
 
-        var c: u32 = 0
+        var c:  u32  = 0
+        var fx: [u8]
         for var i: usize = 0; i < fields.size(); ++i {
-            c += self._fx(fields.get(i)->value)
+            var e = self._fx(fields.get(i)->value)
+            c += e
+            fx.push(e as u8)
         }
 
-        if c >= (2 as u32) {
-            self._fail(n, "an initializer written out of declaration order", c)
+        if c < (2 as u32) {
+            return
         }
+
+        // A dependent one is out of order for some declaration that may
+        // serve it; fields left in place (SequenceLowering::_keep_in_place)
+        // run as written when every declaration orders them as written.
+        var *t? = n->type_
+        if t != &null
+            && (t->is_dependent() || t->is_instantiation_dependent())
+            && self.synth.marked_run_as_written(n, fields, fx) {
+            return
+        }
+
+        self._fail(n, "an initializer written out of declaration order", c)
     }
 
     fn visit_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> bool {

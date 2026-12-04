@@ -260,7 +260,7 @@ pub class MuslProvider derives SysrootProvider {
         if !jobs.wait_all() {
             var text = ""
             LinkFS::read(jobs.failed_log, &text)
-            var first = MuslProvider::_first_error(text)
+            var first = SysUtil::first_error(text)
             return out.fail(f"musl: {first}", "")
         }
 
@@ -687,18 +687,5 @@ pub class MuslProvider derives SysrootProvider {
         }
 
         return out
-    }
-
-    /// The first line of a compile log that says error, else its first line.
-    priv static fn _first_error(const text: string) -> string {
-        var lines = MuslProvider::_lines(text)
-        for *l in lines {
-            if LinkText::contains(*l, "error") {
-                return LinkText::trim(*l)
-            }
-        }
-
-        return if (lines.is_empty()) => ("a compile failed with no output")
-               else => LinkText::trim(lines[0])
     }
 }

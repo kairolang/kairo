@@ -877,6 +877,7 @@ cli/sysroot/build_glibc_source.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_libc_source.k	ksys.providers	ksys.core,target.windows
 cli/sysroot/build_musl.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_runtimes.k	ksys.providers	ksys.core,drv.caches
+cli/sysroot/builtins_assert_compiles.k	ksys.providers	ksys.core
 cli/sysroot/builtins_required_symbols.k	ksys.providers	ksys.core,link.core
 cli/sysroot/cache.k	ksys.core	drv.caches,drv.target
 cli/sysroot/glibc_mips_link.k	link.elf	ksys.providers,drv.target
@@ -2128,6 +2129,8 @@ codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.def
 codegen/sequence/no_transfer_borrow_run.k	lower.sequencing	move.copy,generics.unbounded
 codegen/sequence/no_transfer_borrow_run_reject.k	move.copy	lower.sequencing
 codegen/sequence/partial_spec_init_field_order_run.k	lower.sequencing	generics.specialization,generics.instantiation
+codegen/sequence/partial_spec_init_in_place_reject.k	lower.sequencing	generics.specialization,move.copy,life.init
+codegen/sequence/partial_spec_init_in_place_run.k	lower.sequencing	generics.specialization,move.copy,life.init
 codegen/sequence/receiver_temp_lifetime.k	lower.sequencing	life.destruction
 codegen/sequence/receiver_temp_lifetime_reject.k	life.destruction	lower.sequencing
 codegen/slices/ext_const_element.k	lib.slice	extend,sema.const

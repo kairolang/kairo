@@ -3,10 +3,12 @@
 // argument writes by name (an assignment, `++`, a method that changes its
 // receiver, a move) is read at its own turn: an argument written before the
 // write sees the old value, one written after it sees the new one, after
-// the call is put back in parameter order.
+// the call is put back in parameter order. A call whose result is a record
+// is ordered the same way.
 import std::io
 
-var live: i32 = 0
+var live: i32    = 0
+var gs:   string = "g"
 
 class Res {
     pub var id: i32 = 0
@@ -39,6 +41,11 @@ class Ctr {
     }
 }
 
+fn setgs() -> i32 {
+    gs = "G"
+    return 3
+}
+
 fn h(a: i32, b: i32) -> i32 {
     return a * 10 + b
 }
@@ -69,6 +76,7 @@ fn main() -> i32 {
     io::println(f"method: {h(b: c.bump(), a: c.v)}")
     var s = "s"
     io::println(f"string: {hs(b: ({ s = "t"; 2; }), a: s)}")
+    io::println(f"record result: {hs(b: setgs(), a: gs)}")
     io::println(f"move: {moved()} live={live}")
     return 0
 }
@@ -84,4 +92,5 @@ fn main() -> i32 {
 // OUT-NEXT: increment: 43
 // OUT-NEXT: method: 52
 // OUT-NEXT: string: t2
+// OUT-NEXT: record result: G3
 // OUT-NEXT: move: 91 live=0

@@ -268,6 +268,19 @@ pub class SysUtil {
         return out
     }
 
+    /// The line of a tool's log a refusal or failure quotes: the first that
+    /// says error, else the first line, else "(no output)".
+    pub static fn first_error(const text: string) -> string {
+        var lines = LinkText::split_lines(text.copy())
+        for *l in lines {
+            if LinkText::contains(*l, "error") {
+                return LinkText::trim(*l)
+            }
+        }
+
+        return if (lines.is_empty()) => ("(no output)") else => LinkText::trim(lines[0])
+    }
+
     /// Every `{name}` in `tmpl` replaced by `value`.
     pub static fn fill(const tmpl: string, const name: string, const value: string) -> string {
         var pat        = "{" + name + "}"

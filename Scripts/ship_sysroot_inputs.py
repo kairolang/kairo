@@ -1186,9 +1186,13 @@ cmake_stages  = ["builtins"]
 cmake_defs    = ["COMPILER_RT_ENABLE_SOFTWARE_INT128=ON"]
 
 # build-builtins.sh:65, build-bsd-runtimes.sh:84, msvc.sh:266, darwin.sh check_float128:
-# without the fork's __float128 on the target the TF sources compile empty.
+# without the fork's __float128 on the target the TF sources compile empty. Only the arches
+# the fork gives __float128: powerpc*, s390x, mips* and loongarch64 have none (CL001E), and
+# their TF builtins come from a quad long double or are not built at all.
 [quirk.float128-required]
 match_family    = ["musl", "mingw", "freebsd", "netbsd", "msvc", "darwin"]
+match_arch      = ["x86_64", "x32", "i686", "aarch64", "aarch64_be", "armv7", "armv6", "thumbv7",
+                   "riscv64", "riscv32", "arm64", "arm64e"]
 assert_compiles = ["__float128 kairo_q(__float128 x) { return x + x; }"]
 
 # build-builtins.sh:59-61,107: MinGW has no libatomic; __atomic_* live in the builtins.

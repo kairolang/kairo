@@ -105,8 +105,25 @@ pub class SysRuntimes {
     /// Stage builtins: <out>/<builtins_name>. `toml` is the target's
     /// SYSROOT.toml text, for the libc-headers root.
     pub static fn builtins(ctx: *StageCtx, const toml: string, @inout out: SysOutcome) -> bool {
+        // post_archive merges a shim into the archive (msvc's TF compare
+        // aliases). msvc roots are staged from the SDK and never reach this
+        // stage, so the merge is not built here: a quirk that asks for it
+        // is refused, never skipped, or the archive misses what it adds.
+        for *q in ctx->quirks {
+            if !q->post_archive.is_empty() {
+                return out.refuse(
+                    f"quirk {q->id}: post_archive {q->post_archive} is not supported by the builtins stage",
+                    "only the msvc SDK staging applies post_archive; drop the key or the quirk's match for this target",
+                )
+            }
+        }
+
         var env = RtEnv()
         if !SysRuntimes::_prepare(ctx, toml, &env, false, &out) {
+            return false
+        }
+
+        if !SysRuntimes::_assert_compiles(ctx, &env, &out) {
             return false
         }
 
@@ -150,6 +167,58 @@ pub class SysRuntimes {
             ctx->stage.copy() + "/out/" + bn,
             &out,
         )
+    }
+
+    /// Every assert_compiles entry of a matched quirk compiles for the
+    /// target, at -O0 and at -O2, against the stage's headers root. Runs
+    /// before the builtins compile: without the type a check names
+    /// (__float128, a legal __bf16) compiler-rt's TF and BF sources compile
+    /// to empty objects, and the archive builds with the functions missing.
+    priv static fn _assert_compiles(ctx: *StageCtx, env: *RtEnv, @inout out: SysOutcome) -> bool {
+        var dir            = env->work.copy() + "/assert"
+        var logs           = ctx->log_dir.copy() + "/assert"
+        var opts: [string]
+        opts.push("-O0")
+        opts.push("-O2")
+        var n: usize = 0
+        for *q in ctx->quirks {
+            for var i: usize = 0; i < q->assert_compiles.size(); ++i {
+                if n == 0 && (!LinkFS::make_dirs(dir) || !LinkFS::make_dirs(logs)) {
+                    return out.fail(f"cannot create {dir}", "")
+                }
+
+                var src = f"{dir}/{n}.c"
+                if !LinkFS::write(src, q->assert_compiles[i].copy() + "\n") {
+                    return out.fail(f"cannot write {src}", "")
+                }
+
+                for *o in opts {
+                    var argv = ctx->kcc(env->sysroot)
+                    argv.push(o->copy())
+                    argv.push("-c")
+                    argv.push(src.copy())
+                    argv.push("-o")
+                    argv.push(f"{dir}/{n}.o")
+                    var log = f"{logs}/{n}{*o}.log"
+                    if SysRun::run(argv, log) != 0 {
+                        var text = ""
+                        LinkFS::read(log, &text)
+                        return out.fail(
+                            f"quirk {q->id}: assert_compiles entry {i + 1} does not compile at {*o}: {SysUtil::first_error(text)}",
+                            f"compile log: {log}",
+                        )
+                    }
+                }
+
+                n += 1
+            }
+        }
+
+        if n > 0 {
+            LinkFS::remove_tree(logs)
+        }
+
+        return true
     }
 
     /// Every symbol a matched quirk's required_symbols names is defined in
@@ -705,7 +774,7 @@ pub class SysRuntimes {
         if !jobs.wait_all() {
             var text = ""
             LinkFS::read(jobs.failed_log, &text)
-            var first = SysRuntimes::_first_error(text)
+            var first = SysUtil::first_error(text)
             // The note, not the message: the generator renames the stage
             // dir to .failed and rewrites the note's path to match.
             return out.fail(first, f"compile log: {jobs.failed_log}")
@@ -816,17 +885,5 @@ pub class SysRuntimes {
         s = SysUtil::fill(s, "build", env->build)
         s = SysUtil::fill(s, "sysroot", env->sysroot)
         return SysUtil::fill(s, "share", env->share)
-    }
-
-    priv static fn _first_error(const text: string) -> string {
-        for *l in LinkText::split_lines(text.copy()) {
-            if LinkText::contains(*l, "error") {
-                return LinkText::trim(*l)
-            }
-        }
-
-        var lines = LinkText::split_lines(text.copy())
-        return if (lines.is_empty()) => ("compile failed (no output)")
-               else => LinkText::trim(lines[0])
     }
 }

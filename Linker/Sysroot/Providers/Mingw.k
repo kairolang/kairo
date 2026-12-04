@@ -306,7 +306,7 @@ pub class MingwProvider derives SysrootProvider {
             var text = ""
             LinkFS::read(jobs.failed_log, &text)
             return out.fail(
-                f"llvm-ar qc failed: {SysCrt::first_error(text)}",
+                f"llvm-ar qc failed: {SysUtil::first_error(text)}",
                 f"log: {jobs.failed_log}",
             )
         }
@@ -328,7 +328,7 @@ pub class MingwProvider derives SysrootProvider {
                     var text = ""
                     LinkFS::read(log, &text)
                     return out.fail(
-                        f"llvm-ar qcL {a->out} failed: {SysCrt::first_error(text)}",
+                        f"llvm-ar qcL {a->out} failed: {SysUtil::first_error(text)}",
                         f"log: {log}",
                     )
                 }

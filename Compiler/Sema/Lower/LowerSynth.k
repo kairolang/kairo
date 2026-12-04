@@ -470,10 +470,29 @@ pub class LowerSynth {
 
     /// Written order is declaration order when the positions rise.
     priv static fn _rises(const at: [usize]) -> bool {
-        for var i: usize = 1; i < at.size(); ++i {
-            if at[i] < at[i - 1] {
+        var every: [u8]
+        return LowerSynth::_rises_in(at, 0, at.size(), every)
+    }
+
+    /// _rises over `at[from .. from + count]`, one declaration's span of
+    /// spec_positions; over the positions a nonempty `mask` marks only.
+    priv static fn _rises_in(const at:   [usize],
+                             from:       usize,
+                             count:      usize,
+                             const mask: [u8]) -> bool {
+        var any       = false
+        var hi: usize = 0
+        for var i: usize = 0; i < count; ++i {
+            if mask.size() > 0 && mask[i] == 0 {
+                continue
+            }
+
+            if any && at[from + i] < hi {
                 return false
             }
+
+            any = true
+            hi  = at[from + i]
         }
 
         return true
@@ -486,20 +505,45 @@ pub class LowerSynth {
     /// may declare them in another order. True when one of them declares
     /// `fields` out of the order written; binding them in that order
     /// is then right for every instance. A specialization lacking one
-    /// of the fields cannot serve this initializer and is skipped.
-    /// Specializations registered after the body is lowered (one declared
-    /// in a module importing the generic) are not seen.
+    /// of the fields cannot serve this initializer and is skipped. Every
+    /// specialization is seen: a class specialization is declared in its
+    /// primary's module (R042E).
     priv fn _spec_reorders(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
+        var all:   [usize]
+        var from:  [*Decl]
+        var every: [u8]
+        self.spec_positions(n, fields, &all, &from)
+        var w = fields.size()
+        for var s: usize = 0; w > 0 && s + w <= all.size(); s += w {
+            if !LowerSynth::_rises_in(all, s, w, every) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `out` gets, per specialization that may serve an instance of the
+    /// dependent initializer `n`, the declared position of each of
+    /// `fields` in written order: one span of `fields.size()` after
+    /// another, and `from` that span's specialization. A specialization
+    /// lacking one of the fields cannot serve `n` and has no span; neither
+    /// has an initializer of one declaration.
+    fn spec_positions(self,
+                      n:           *Expr,
+                      fields:      FrozenList<InitField>,
+                      @inout out:  [usize],
+                      @inout from: [*Decl]) {
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
         if rt == &null || self.sc->instances == &null {
-            return false
+            return
         }
 
         // the record type itself must vary per instance; `F<i32> { x: t }`
         // is dependent only through a value and has one declaration
         var *t = unwrap!(n->type_)
         if !t->is_dependent() && !t->is_instantiation_dependent() {
-            return false
+            return
         }
 
         // layout_of gives the primary, or the partial already selected
@@ -512,20 +556,51 @@ pub class LowerSynth {
         }
 
         if prim == &null {
-            return false
+            return
         }
 
         var specs: [*Decl]
         self.sc->instances->specs_of(prim, &specs)
         for var i: usize = 0; i < specs.size(); ++i {
             var at: [usize]
-            if self._positions_in(fields, decl_fields(specs[i]), false, &at)
-                && !LowerSynth::_rises(at) {
-                return true
+            if self._positions_in(fields, decl_fields(specs[i]), false, &at) {
+                for var j: usize = 0; j < at.size(); ++j {
+                    out.push(at[j])
+                }
+
+                from.push(specs[i])
+            }
+        }
+    }
+
+    /// The fields of the initializer `n` that `mask` marks (one entry per
+    /// field, in written order) are declared in the order written by
+    /// every declaration that may serve it: its record's, and for a
+    /// dependent `n` each specialization's (spec_positions). C++ runs a
+    /// braced initializer's fields in the order of the declaration that
+    /// serves the instance, so the marked ones run as written in every
+    /// instance. False when an order cannot be told.
+    fn marked_run_as_written(self,
+                             n:          *Expr,
+                             fields:     FrozenList<InitField>,
+                             const mask: [u8]) -> bool {
+        var at: [usize]
+        if !self.declared_positions(n, fields, &at)
+            || !LowerSynth::_rises_in(at, 0, at.size(), mask) {
+            return false
+        }
+
+        var all:  [usize]
+        var from: [*Decl]
+        self.spec_positions(n, fields, &all, &from)
+        var w = fields.size()
+        for var s: usize = 0; w > 0 && s + w <= all.size(); s += w {
+            if !LowerSynth::_rises_in(all, s, w, mask) {
+                return false
             }
         }
 
-        return false
+        return true
     }
 
     /// `at` gets each of `fields`' position in the declaration of what the

@@ -57,10 +57,9 @@
 ///     which are already in parameter order. "Reads state" and the binding
 ///     are SeqPlan's, the ones SequenceLowering uses (SeqPlan::reads_state,
 ///     SeqPlan::hoist_value): a place or a value whose type cannot be copied
-///     is borrowed, never copied. A call whose result is an lvalue or a
-///     record is not wrapped (a statement expression is a prvalue and copies
-///     a record out): those keep C++'s order, the same documented hole
-///     SequenceLowering has.
+///     is borrowed, never copied. A call whose result is a reference, or
+///     one C++ decides per instance, is not wrapped: those keep C++'s
+///     order, the same documented hole SequenceLowering has.
 ///
 ///     A local another argument writes by name (an assignment, `++`, a
 ///     move, a method that changes it) reads state for the rest, so
@@ -110,7 +109,6 @@ import AST::DeclFacts::{
     decl_is_ctor,
     param_is_type_pack,
 }
-import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     WellKnownType,
@@ -151,11 +149,7 @@ import AST::Node::Statements::{
     ExpressionStmt,
     ReturnStmt,
 }
-import AST::Node::Types::{
-    CXXLValueRefType,
-    CXXRValueRefType,
-    GenericParamType,
-}
+import AST::Node::Types::GenericParamType
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
@@ -163,7 +157,10 @@ import AST::Visitor::ASTWriter::{
 import Location::FullSourceLocation::FullSourceLocation
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
-import Sema::Lower::Sequence::SeqPlan
+import Sema::Lower::Sequence::{
+    SeqPlan,
+    SequenceLowering,
+}
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -1088,25 +1085,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
     /// # wrapping
 
+    /// The block may stand where `n` stood: SequenceLowering's rule. A
+    /// record result leaves the block by C++17's guaranteed elision.
     priv fn _sequenceable(self, n: *CallExpr) -> bool {
-        if n->value_category == Expr::ValueCategory::LValue {
-            return false
-        }
-
-        var *t? = n->type_
-        if t == &null {
-            return true
-        }
-
-        if isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
-            return false
-        }
-
-        var *c? = canon_unqual(t)
-        if c != &null && c->kind == TypeKind::RecordType {
-            return false
-        }
-
-        return true
+        return !SequenceLowering::ref_result(n) && !SequenceLowering::dependent_result(n)
     }
 }

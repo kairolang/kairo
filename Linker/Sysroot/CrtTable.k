@@ -340,7 +340,7 @@ pub class SysCrt {
             var text = ""
             LinkFS::read(jobs.failed_log, &text)
             return out.fail(
-                SysCrt::first_error(text),
+                SysUtil::first_error(text),
                 f"compile log: {jobs.failed_log}",
             )
         }
@@ -408,18 +408,6 @@ pub class SysCrt {
         }
 
         return res
-    }
-
-    pub static fn first_error(const text: string) -> string {
-        for *l in LinkText::split_lines(text.copy()) {
-            if LinkText::contains(*l, "error") {
-                return LinkText::trim(*l)
-            }
-        }
-
-        var lines = LinkText::split_lines(text.copy())
-        return if (lines.is_empty()) => ("compile failed (no output)")
-               else => LinkText::trim(lines[0])
     }
 
     /// An archive with no members, as `llvm-ar crs` writes one.

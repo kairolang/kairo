@@ -39,6 +39,7 @@ import Sysroot::Provider::{
     SysrootProvider,
 }
 import Sysroot::SysRun::SysRun
+import Sysroot::SysUtil::SysUtil
 
 pub class WasiProvider derives SysrootProvider {
     pub fn WasiProvider(self) = default
@@ -223,7 +224,7 @@ pub class WasiProvider derives SysrootProvider {
                 var text = ""
                 LinkFS::read(log, &text)
                 return out.fail(
-                    f"{l->out}: link failed: {SysCrt::first_error(text)}",
+                    f"{l->out}: link failed: {SysUtil::first_error(text)}",
                     f"log: {log}",
                 )
             }

@@ -622,7 +622,7 @@ pub class SysGen {
                 var text = ""
                 LinkFS::read(blog, &text)
                 return out.fail(
-                    f"validation failed at {*src}: the build exited {rc}: {SysGen::_first_line(text)}",
+                    f"validation failed at {*src}: the build exited {rc}: {SysUtil::first_error(text)}",
                     f"log: {blog}",
                 )
             }
@@ -1772,17 +1772,6 @@ pub class SysGen {
         )
     }
 
-    priv static fn _first_line(const text: string) -> string {
-        for *l in LinkText::split_lines(text.copy()) {
-            if LinkText::contains(*l, "error") {
-                return LinkText::trim(*l)
-            }
-        }
-
-        var lines = LinkText::split_lines(text.copy())
-        return if (lines.is_empty()) => ("(no output)") else => LinkText::trim(lines[0])
-    }
-
     /// kcc, kld, llvm-ar, cmake, ninja: beside the running binary first (a
     /// release tree's own), then PATH. "" when neither has it.
     pub static fn find_tool(const name: string) -> string {
@@ -1874,7 +1863,12 @@ pub class SysGen {
             return true
         }
 
-        if stage == "builtins" && (!q->post_archive.is_empty() || !q->required_symbols.is_empty()) {
+        // The builtins stage refuses post_archive, compiles assert_compiles
+        // and checks required_symbols (Runtimes.k).
+        if stage == "builtins"
+            && (!q->post_archive.is_empty()
+                || !q->required_symbols.is_empty()
+                || !q->assert_compiles.is_empty()) {
             return true
         }
 
