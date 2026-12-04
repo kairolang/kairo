@@ -5770,19 +5770,31 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        for var i: usize = 0; i < uses.types.size(); ++i {
-            var *s? = d.substitute(self._canon(uses.types[i]))
-            if s == &null || s->is_dependent() {
-                continue
-            }
+        // an instance keeps the place it's first taken at (mark_live runs
+        // once), so placed uses go first: `var a = A<M>()` collects the
+        // local's inferred type with no range before the `A<M>()` that
+        // names it, and the hop note must land on that expression. A type
+        // only rangeless uses name falls back to the root's use.
+        for var pass: u32 = 0; pass < 2; ++pass {
+            for var i: usize = 0; i < uses.types.size(); ++i {
+                var at     = uses.type_at[i]
+                var placed = at.start.is_valid()
+                if placed != (pass == 0) {
+                    continue
+                }
 
-            var at = uses.type_at[i]
-            if !at.start.is_valid() {
-                at = e->use_at
-            }
+                var *s? = d.substitute(self._canon(uses.types[i]))
+                if s == &null || s->is_dependent() {
+                    continue
+                }
 
-            if !self._take_type(e, s, at, 0) {
-                return
+                if !placed {
+                    at = e->use_at
+                }
+
+                if !self._take_type(e, s, at, 0) {
+                    return
+                }
             }
         }
     }

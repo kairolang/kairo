@@ -51,7 +51,7 @@ fn main() -> i32 {
 
 // HOP: array_literal_value_extent_errors.k:30:{{[0-9]+}}: error [SC079E]: array literal has 3 element(s), but '[i32; 4]' needs 4
 // HOP-NEXT: array_literal_value_extent_errors.k:8:27: note [I900N]: this literal is '{{.*}}', which is '[i32; 4]' in 'A<4>'
-// HOP-NEXT: array_literal_value_extent_errors.k:30:{{[0-9]+}}: note [I900N]: in instantiation of 'A<4>' required here
+// HOP-NEXT: array_literal_value_extent_errors.k:21:{{[0-9]+}}: note [I900N]: in instantiation of 'A<4>' required here
 
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --check-prefix=BUILD

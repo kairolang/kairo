@@ -32,7 +32,9 @@ import AST::ASTSupport::FrozenList
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_fields,
+    decl_instantiated_from,
     decl_pattern,
+    decl_spec_kind,
 }
 import AST::Kind::ExprKind::{
     ExprKind,
@@ -69,6 +71,7 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
+    SpecKind,
     StorageClass,
     VariableDecl,
 }
@@ -411,10 +414,8 @@ pub class LowerSynth {
     /// SequenceLowering puts the fields of the initializer `n` in the order
     /// written: it has a type for `n` and for every field value to declare
     /// a local with. A dependent `n` (`BG<T> { .. }` in a generic body) is
-    /// ordered too, against the primary template's declaration order
-    /// (_field_order). An instance a partial specialization serves with
-    /// another field order is not covered: fields in order for the primary
-    /// stay as written even when the partial declares them otherwise.
+    /// ordered too, against the primary's declaration order and every
+    /// specialization's (_spec_reorders).
     static fn orders_fields(n: *Expr, fields: FrozenList<InitField>) -> bool {
         if n->is_poisoned() || n->type_ == &null {
             return false
@@ -460,14 +461,71 @@ pub class LowerSynth {
             return FIELDS_UNKNOWN
         }
 
-        // Written order is declaration order when the positions rise.
-        for var i: usize = 1; i < at.size(); ++i {
-            if at[i] < at[i - 1] {
-                return FIELDS_REORDERED
-            }
+        if !LowerSynth::_rises(at) || self._spec_reorders(n, fields) {
+            return FIELDS_REORDERED
         }
 
         return FIELDS_DECLARED
+    }
+
+    /// Written order is declaration order when the positions rise.
+    priv static fn _rises(const at: [usize]) -> bool {
+        for var i: usize = 1; i < at.size(); ++i {
+            if at[i] < at[i - 1] {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// A dependent initializer (`F<T> { .. }` in a generic body) is one
+    /// body for every instance, and each instance runs its fields in the
+    /// order of the declaration that serves it: the primary, or a partial
+    /// or explicit specialization (`struct <T> F<*T> { b, a, .. }`) that
+    /// may declare them in another order. True when one of them declares
+    /// `fields` out of the order written; binding them in that order
+    /// is then right for every instance. A specialization lacking one
+    /// of the fields cannot serve this initializer and is skipped.
+    /// Specializations registered after the body is lowered (one declared
+    /// in a module importing the generic) are not seen.
+    priv fn _spec_reorders(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
+        if rt == &null || self.sc->instances == &null {
+            return false
+        }
+
+        // the record type itself must vary per instance; `F<i32> { x: t }`
+        // is dependent only through a value and has one declaration
+        var *t = unwrap!(n->type_)
+        if !t->is_dependent() && !t->is_instantiation_dependent() {
+            return false
+        }
+
+        // layout_of gives the primary, or the partial already selected
+        // for the dependent arguments; the specializations hang off the
+        // primary.
+        var *prim? = Speller::layout_of(rt->decl, self.sc->instances)
+        var k      = decl_spec_kind(prim)
+        if k == SpecKind::Partial || k == SpecKind::Explicit {
+            prim = decl_instantiated_from(prim)
+        }
+
+        if prim == &null {
+            return false
+        }
+
+        var specs: [*Decl]
+        self.sc->instances->specs_of(prim, &specs)
+        for var i: usize = 0; i < specs.size(); ++i {
+            var at: [usize]
+            if self._positions_in(fields, decl_fields(specs[i]), false, &at)
+                && !LowerSynth::_rises(at) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `at` gets each of `fields`' position in the declaration of what the

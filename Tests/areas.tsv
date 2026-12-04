@@ -2061,6 +2061,7 @@ codegen/sequence/named_arg_borrow_read_run.k	lower.sequencing	expr.calls,expr.de
 codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
 codegen/sequence/no_transfer_borrow_run.k	lower.sequencing	move.copy,generics.unbounded
 codegen/sequence/no_transfer_borrow_run_reject.k	move.copy	lower.sequencing
+codegen/sequence/partial_spec_init_field_order_run.k	lower.sequencing	generics.specialization,generics.instantiation
 codegen/sequence/receiver_temp_lifetime.k	lower.sequencing	life.destruction
 codegen/sequence/receiver_temp_lifetime_reject.k	life.destruction	lower.sequencing
 codegen/slices/ext_const_element.k	lib.slice	extend,sema.const
@@ -2787,6 +2788,7 @@ preprocessor/macro_eval_block_transparent.k	pp.macros	eval.if
 preprocessor/macro_ffi_block_transparent.k	pp.macros	ffi.declarations
 preprocessor/macro_ident_import.k	pp.macros	mod.import-forms
 preprocessor/macro_import_by_name.k	mod.import-forms	pp.macros
+preprocessor/macro_prot.k	pp.macros	mod.import-forms,resolve.visibility
 preprocessor/macro_too_many_args_code.k	pp.macros	diag.registry
 preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
@@ -4257,3 +4259,4 @@ codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
 codegen/generics/partial_spec_value_param_run.k	generics.specialization	eval.constants,generics.instantiation,cxx.templates
 sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/check/instance_hop_inferred_local.k	generics.instantiation	life.special-members

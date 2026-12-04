@@ -276,15 +276,14 @@ pub class FileImportIndex {
         self.record(id, from)
     }
 
-    /// Whether `id` re-exports macros: `item` -1 asks for the import as a
-    /// whole (`import m::*`, `import m::mac!`), else for its `items[item]`
-    /// (`{*}`, `{mac!}`). A `pub import` re-exports macros as it does
-    /// declarations (macros.mdx: macros follow the visibility rules of
-    /// other declarations); a plain module import or a non-macro item
-    /// carries none. A `prot` import does not here: MacroTable::find has no
-    /// same-library query and reads a `prot` macro as `priv` too.
-    /// The language server's tables call this too, to offer what the
-    /// compiler expands and nothing else.
+    /// Whether `id` re-exports macros to every importer: `item` -1 asks for
+    /// the import as a whole (`import m::*`, `import m::mac!`), else for its
+    /// `items[item]` (`{*}`, `{mac!}`). A `pub import` re-exports macros as
+    /// it does declarations (macros.mdx: macros follow the visibility rules
+    /// of other declarations); a plain module import or a non-macro item
+    /// carries none. A `prot import` re-exports them only to the files of
+    /// its own module (_reexport). The language server's tables call this
+    /// too, to offer what the compiler expands and nothing else.
     pub static fn reexports_macros(id: *ImportDecl, item: i64) -> bool {
         return id->is_public() && Self::imports_macros(id, item)
     }
@@ -303,7 +302,9 @@ pub class FileImportIndex {
     }
 
     /// The edge of a re-exporting import: `all` for a wildcard, else the
-    /// one macro `name`; `item` as reexports_macros reads it.
+    /// one macro `name`; `item` as reexports_macros reads it. A `prot`
+    /// import's edge is marked so MacroTable::find follows it only for a
+    /// file of this file's module (VisibilityFacts::reexports_to).
     priv fn _reexport(self,
                       id:           *ImportDecl,
                       item:         i64,
@@ -311,8 +312,16 @@ pub class FileImportIndex {
                       const target: ModulePath,
                       name:         SymbolID,
                       all:          bool) {
-        if Self::reexports_macros(id, item) {
-            self._tbl->register_reexport(from, target, name, all, self._fid)
+        var to_all = Self::reexports_macros(id, item)
+        if to_all || (id->is_protected() && Self::imports_macros(id, item)) {
+            self._tbl->register_reexport(
+                from,
+                target,
+                name,
+                all,
+                !to_all,
+                self._fid,
+            )
         }
     }
 
@@ -365,7 +374,12 @@ pub class FileImportIndex {
     fn bare_macro_import(self, name: SymbolID) -> SourceRange {
         for var i: usize = 0; i < self._bare.size(); ++i {
             var *b = &self._bare[i]
-            if b->name == name && self._tbl->find_ignoring_visibility(b->scope, name) != &null {
+            if b->name == name
+                && self._tbl->find_ignoring_visibility(
+                    b->scope,
+                    name,
+                    self._fid,
+                ) != &null {
                 return b->at
             }
         }
@@ -388,7 +402,12 @@ pub class FileImportIndex {
         if entry == &null {
             // could be unresolved OR a visibility violation find() returns
             // null for both. Distinguish for a good message:
-            var *raw? = self._tbl->find_ignoring_visibility(scope, name)
+            var *raw? = self._tbl->find_ignoring_visibility(
+                scope,
+                name,
+                self._fid,
+            )
+
             if raw != &null {
                 self._diag->report(
                     DiagCode(DiagID::R047E),

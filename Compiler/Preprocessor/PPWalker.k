@@ -46,6 +46,7 @@ import AST::Node::Statements::{
     ffi_lang_of_literal,
     unsupported_ffi_lang_message,
 }
+import AST::VisibilityFacts::module_dir_of_path
 import Config::Invocation::CompilerInvocation
 import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Code::DiagCode
@@ -434,6 +435,11 @@ pub class PPWalker {
 
         self._src->set_preserve_comments(opts.preserve_comments)
         self._src->set_file_name(sm->get_filename(fid))
+
+        // before this file registers a macro or looks one up: `prot` is
+        // checked against it on both sides
+        macros->set_module_dir(fid, module_dir_of_path(sm->get_filename(fid)))
+
         self._imports = @create FileImportIndex(
             sym,
             sm,

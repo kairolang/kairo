@@ -159,12 +159,14 @@ pub fn same_module(a: *TranslationUnit?, b: *TranslationUnit?) -> bool {
         return false
     }
 
-    var da = tu_module_dir(a)
-    if da.is_empty() {
-        return false
-    }
+    return same_module_dir(tu_module_dir(a), tu_module_dir(b))
+}
 
-    return da == tu_module_dir(b)
+/// Two module directories (module_dir_of_path) name one module. "" is no
+/// module, never equal to anything, itself included. The preprocessor asks
+/// this for a `prot` macro before any TU is stamped.
+pub fn same_module_dir(const a: string, const b: string) -> bool {
+    return !a.is_empty() && a == b
 }
 
 /// `edge`, an import written in `src`, re-exports what it brings in to
