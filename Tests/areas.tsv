@@ -1242,6 +1242,8 @@ codegen/eval/interface_constexpr/use.k	eval.constants	iface.witnesses,cxx.view
 codegen/eval/late_fold_holder.k	eval.if	layout.records,eval.constants
 codegen/eval/late_fold_pin.k	eval.if	eval.constants,build.infra
 codegen/eval/long_strings/use.k	eval.constants	strings.literals,cxx.view
+codegen/eval/qualified_generic_call_extent.k	eval.constants	arrays,generics.instantiation,expr.calls
+codegen/eval/qualified_generic_member_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 codegen/eval/requires_enum.k	requires	enum.adt,eval.constants,diag.registry
 codegen/eval/requires_predicates.k	requires	eval.constants,generics.instantiation,diag.registry,diag.rendering
 codegen/eval/requires_record_items.k	requires	eval.constants,generics.instantiation,diag.registry
@@ -1399,6 +1401,9 @@ codegen/functions/local_decls_shapes.k	class.out-of-line	life.special-members,en
 codegen/functions/move_param_from_deref.k	move.check	params.modes,ptr.kinds
 codegen/functions/out_of_line_eval_member.k	class.out-of-line	eval.constants,cg.core
 codegen/functions/out_of_line_eval_other_file.k	class.out-of-line	eval.constants,mod.import-forms
+codegen/functions/out_of_line_eval_other_file_helpers.k	class.out-of-line	eval.constants,mod.import-forms,cg.plan
+codegen/functions/out_of_line_inline_other_file.k	resolve.redecl	class.out-of-line,mod.import-forms
+codegen/functions/out_of_line_member_template_other_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
 codegen/functions/out_of_line_other_file.k	class.out-of-line	mod.import-forms,cg.plan,resolve.redecl
 codegen/functions/out_of_line_other_file_mismatch.k	resolve.redecl	class.out-of-line,mod.import-forms
 codegen/functions/out_of_line_static_free_twin.k	class.out-of-line	cg.core,resolve.redecl
@@ -3259,6 +3264,8 @@ sema/eval/late_fold_siblings_same_branch.k	resolve.redecl	eval.if
 sema/eval/late_fold_type_in_branch.k	eval.if	resolve.types
 sema/eval/late_fold_untaken.k	eval.if	resolve.names,types.cycles
 sema/eval/own_class_extent.k	eval.constants	arrays,class.out-of-line
+sema/eval/qualified_call_path_errors.k	eval.constants	arrays,generics.instantiation
+sema/eval/qualified_member_extent_identity.k	eval.constants	arrays,generics.instantiation
 sema/eval/requires_runtime.k	requires	eval.constants
 sema/eval/value_generic_errors.k	eval.constants	generics.instantiation,arrays
 sema/eval/value_generic_loop.k	iter.for-loops	arrays,eval.constants,conv.primitive,sema.unsupported

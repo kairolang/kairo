@@ -69,7 +69,6 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
     decl_is_cxx_handoff,
-    decl_is_generic,
     decl_is_imported,
     decl_requires_clause,
     is_global_storage,
@@ -167,6 +166,7 @@ import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
+import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
@@ -2931,38 +2931,6 @@ pub class <T: type> CallTyping {
         return true
     }
 
-    /// `Box<i32>::zero()`: the record a static member is named THROUGH,
-    /// when that record is a generic one's instance (or a pattern used
-    /// dependently, `Box<T>::zero()`); null otherwise. The member's decl is
-    /// the pattern's: an instance shell has no members of its own, so
-    /// the decl alone spells `Box::zero`, a class template with no
-    /// arguments, and clang rejects it. The arguments are on the qualifier
-    /// and nowhere else after X. A requirement goes through its witness
-    /// and an extension member is rewritten to a free call, so neither is
-    /// named through a record here.
-    priv fn _instance_qualifier(self, f: *FunctionDecl?, recv: *Type?) -> *Type? {
-        if f == &null || recv == &null || f->is_method() || f->semantic_dc == &null {
-            return &null
-        }
-
-        var *dc? = f->semantic_dc
-        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
-            return &null
-        }
-
-        var *owner? = unwrap!(dc)->owner_decl()
-        if owner == &null || isa_and_present<InterfaceDecl>(NameLookup::representative(owner)) {
-            return &null
-        }
-
-        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
-        if r == &null || r->args.size() == 0 && !decl_is_generic(r->decl) {
-            return &null
-        }
-
-        return r
-    }
-
     /// `A::begin(self)` in a class that derives its type parameter A: the
     /// method is found in A's bound, and the call names it through A, so
     /// each instance calls its own base's (the argument's override), not
@@ -3202,7 +3170,7 @@ pub class <T: type> CallTyping {
         }
 
         if step != &null && step->access_kind == ChainExpr::AccessKind::ColonColon {
-            n->qualifier = self._instance_qualifier(r.decl, recv)
+            n->qualifier = GenericArgs::instance_qualifier(r.decl, recv)
             if n->qualifier == &null && r.decl != &null && unwrap!(r.decl)->is_method() {
                 n->qualifier = self._param_base_qualifier(n)
             }

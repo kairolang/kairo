@@ -958,13 +958,22 @@ pub class Substitution {
                     ops.push(o)
                 }
 
+                // A Call's record (`Box<T>::sz()`) is an instance's too.
+                var *vt? = v->vty
+                if vt != &null && unwrap!(vt)->is_dependent() {
+                    vt = self.substitute(vt)
+                    if vt == &null {
+                        return &null
+                    }
+                }
+
                 var ce = ConstEval(self.sc)
                 return ce.value_node(
                     v->vop,
                     v->vtok,
                     v->vdecl,
                     unsafe &ops,
-                    v->vty,
+                    vt,
                     v->vmag,
                 )
             } case TypeKind::AssocType {

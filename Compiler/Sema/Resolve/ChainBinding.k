@@ -479,56 +479,30 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                                d:     *Decl?,
                                gargs: *FrozenList<ChainType::GenericArg>,
                                range: SourceRange) -> Anchor {
-        var a       = Anchor()
-        var *canon? = NameLookup::representative(d)
-        a.decl = canon
-        var gps = decl_generic_params(canon)
-        if gps.size() == 0 {
-            a.kind = AnchorKind::NeedsInference // not a record with params.
-            return a
-        }
-
-        for var i: usize = 0; i < gargs->size(); ++i {
-            var *g = gargs->get(i)
-            if g->ty == &null || g->ty->is_poisoned() {
-                a.kind = AnchorKind::Errored
-                return a
-            }
-
-            if g->ty->canonical == &null
-                && !g->ty->is_dependent()
-                && !g->ty->is_instantiation_dependent() {
-                a.kind = AnchorKind::Errored
-                return a // T left it unresolved and undiagnosed: ICE territory.
-            }
-        }
-
+        var a = Anchor()
+        a.decl = NameLookup::representative(d)
         var ga = GenericArgs(self.sc)
         ga.report = false
-        var args: [*Type]
-        if !ga.check_arity(unwrap!(canon), "", gps, gargs->size(), true, range)
-            || !ga.collect(canon, gps, *gargs, true, &args) {
-            a.kind = AnchorKind::NeedsInference
-            return a
-        }
-
-        var dep = ga.inst_dependent
-        for var i: usize = 0; i < args.size(); ++i {
-            if args[i]->is_dependent() || args[i]->is_instantiation_dependent() {
-                dep = true
-            }
-        }
-
-        if dep {
+        var dep     = false
+        var errored = false
+        var *t?     = ga.written_record(d, "", gargs, range, &dep, &errored)
+        if errored {
+            a.kind = AnchorKind::Errored
+        } else if t == &null
+            && isa_and_present<Declarations::TypeAliasDecl>(d)
+            && decl_generic_params(d).size() > 0 {
+            // `BB<i64>::make()` of `type <U> BB = Box<U>`: the alias's
+            // anchor, as for a `::` step naming it (`m::BB<i64>::make()`).
+            return self._anchor_after(d, &null)
+        } else if t == &null {
+            a.kind = AnchorKind::NeedsInference // not a record with params, or the list does not apply.
+        } else if dep {
             a.kind = AnchorKind::Dependent
-            return a
+        } else {
+            a.kind = AnchorKind::Type
+            a.ty   = t
         }
 
-        var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
-
-        var *inst? = if (e != &null) => (e->decl) else => canon
-        a.kind = AnchorKind::Type
-        a.ty   = self.sc->types->record(inst, unsafe &args) // lookup walks inst's body: the spec's, if any.
         return a
     }
 

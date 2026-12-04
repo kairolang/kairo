@@ -620,10 +620,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         // bodies the walk has not seen (a kcc include's string, reached only
         // through a signature), and those are emitted, so what they name must
         // be planned too. Re-walking is idempotent; the set only grows.
-        var planned = usize::MAX
+        var elsewhere = self.own_bodies_elsewhere()
+        var planned   = usize::MAX
         while planned != self._set.size() {
             planned = self._set.size()
-            self._walk_visible()
+            self._walk_visible(&elsewhere)
             self._close()
         }
 

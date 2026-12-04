@@ -277,7 +277,7 @@ pub class <T: type> MemberTyping {
     /// instance or a nested type of one (`L<i32>::P::k`), else null. The
     /// member's decl is the pattern's, and the arguments are on `cur_type`
     /// and nowhere else once this chain is typed. The value-chain twin of
-    /// CallTyping::_instance_qualifier.
+    /// GenericArgs::instance_qualifier.
     priv fn _instance_through(self,
                               st:       *ChainExpr::Step,
                               cur_kind: ChainKind,

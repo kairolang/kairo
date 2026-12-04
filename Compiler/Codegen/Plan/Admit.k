@@ -565,8 +565,15 @@ extend EmitPlan {
                     self._admit_use(v->vdecl)
                 }
 
+                // A Call's or Decl's record (the instance it constructs, or
+                // the one a static member is named through) is needed
+                // complete.
                 if v->vty != &null {
-                    self._admit_type(v->vty, PlanNeed::Fwd)
+                    var named = v->vop == ValueOp::Call || v->vop == ValueOp::Decl
+                    self._admit_type(
+                        v->vty,
+                        if (named) => (PlanNeed::Complete) else => PlanNeed::Fwd,
+                    )
                 }
 
                 // A Call's explicit generic arguments lead vops (vmag of

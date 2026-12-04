@@ -1196,10 +1196,21 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             if d == &null {
-                d = ce.scope_path(ch)
+                d = ce.scope_path(ch, usize::MAX, true)
             }
 
-            return self._vx_name(e, d)
+            // `Box<i64>::K`: as for a call, the record it is named through
+            // keeps the path's arguments; the decl alone is the pattern's.
+            var qbad   = false
+            var *qual? = self._vx_qualifier(e, d, &qbad)
+            if qbad {
+                return self._vx_fail(
+                    e,
+                    "a generic argument of this name's path does not resolve",
+                )
+            }
+
+            return self._vx_name(e, d, qual)
         }
 
         if isa<UnaryOperatorExpr>(e) {
@@ -1330,12 +1341,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 self._vx_in_call -= 1
+                var bad = false
+                var *inst? = self._vx_written_record(
+                    rec,
+                    &cast<NamedIdentExpr>(unwrap!(strip_parens(call->callee)))->generic_args,
+                    call->callee->range,
+                    &bad,
+                )
+
+                if bad {
+                    return self._vx_fail(
+                        e,
+                        "a generic argument of this class does not resolve",
+                    )
+                }
+
                 return ce.value_node(
                     ValueOp::Call,
                     TokenKind::TkUnknown,
                     rec,
                     unsafe &cargs,
-                    &null,
+                    inst,
                 )
             }
 
@@ -1372,12 +1398,22 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 self._vx_in_call -= 1
+                // The instance it constructs, as the written form carries it.
+                var *orec? = dyn_cast_if_present<RecordType>(canon_unqual(
+                    if (call->type_ != &null) => (unwrap!(call->type_)->canonical) else => &null,
+                ))
+
+                var oinst: *Type? = null
+                if orec != &null && orec->args.size() > 0 {
+                    oinst = orec
+                }
+
                 return ce.value_node(
                     ValueOp::Call,
                     TokenKind::TkUnknown,
                     own,
                     unsafe &oargs,
-                    &null,
+                    oinst,
                 )
             }
 
@@ -1399,6 +1435,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
+            // `Box<i64>::sz()`: the record it is named through carries the
+            // arguments written on the path; dropped, it reaches the backend
+            // as `Box::sz()`, a class template with no arguments.
+            var qbad   = false
+            var *qual? = self._vx_qualifier(call->callee, f, &qbad)
+            if qbad {
+                return self._vx_fail(
+                    e,
+                    "a generic argument of this call's path does not resolve",
+                )
+            }
+
             var nexp = args.size() as u64
             self._vx_in_call += 1
             for var i: usize = 0; i < call->args.size(); ++i {
@@ -1417,7 +1465,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 TokenKind::TkUnknown,
                 f,
                 unsafe &args,
-                &null,
+                qual,
                 nexp,
             )
         }
@@ -1426,7 +1474,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// A name in a computed value.
-    priv fn _vx_name(self, e: *Expr, d: *Decl?) -> *Type? {
+    /// `qual`: the record a static member is named through
+    /// (_vx_qualifier), kept on a node that does not fold.
+    priv fn _vx_name(self, e: *Expr, d: *Decl?, qual: *Type? = null) -> *Type? {
         if d == &null {
             return self._vx_fail(e, "this name does not resolve here")
         }
@@ -1505,7 +1555,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             TokenKind::TkUnknown,
             d,
             &null,
-            &null,
+            qual,
         )
     }
 
@@ -1705,7 +1755,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if d == &null {
             var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(c->callee))
             if ch != &null {
-                d = ConstEval(self.sc).scope_path(ch)
+                d = ConstEval(self.sc).scope_path(ch, usize::MAX, true)
             }
         }
 
@@ -1723,6 +1773,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return true
         }
 
+        self._vx_resolve_args(unwrap!(gargs))
+        return explicit_canon_args(gargs, out)
+    }
+
+    /// Resolves the positional arguments of a generic-argument list written
+    /// in a computed value, each in a nested walk (_vx_enter): a value one
+    /// that does not fold is a computed value of its own.
+    priv fn _vx_resolve_args(self, gargs: *FrozenList<ChainType::GenericArg>) {
         for var i: usize = 0; i < gargs->size(); ++i {
             var *a = gargs->get(i)
             if a->name == &null && a->ty != &null {
@@ -1731,8 +1789,106 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 self._vx_leave(&saved)
             }
         }
+    }
 
-        return explicit_canon_args(gargs, out)
+    /// The type `d` names with `gargs` written on it in a computed value
+    /// (`Cfg<i32>` of `Cfg<i32>(4)`, `Box<i64>` of `Box<i64>::sz()`): a
+    /// generic record's instance, or the pattern over dependent arguments
+    /// (GenericArgs::written_record); a generic alias's body with the
+    /// arguments in, as a type position applies it (`BB<i64>` of
+    /// `type <U> BB = Box<U>` is `Box<i64>`). Null with nothing written,
+    /// `d` neither, or a list that does not apply to it (reported); `bad`
+    /// when an argument does not resolve.
+    priv fn _vx_written_record(self,
+                               d:     *Decl?,
+                               gargs: *FrozenList<ChainType::GenericArg>,
+                               range: SourceRange,
+                               bad:   *bool) -> *Type? {
+        *bad = false
+        if gargs->size() == 0 {
+            return &null
+        }
+
+        // Reported here: nothing types a computed value's path after T.
+        self._vx_resolve_args(gargs)
+        var ga  = GenericArgs(self.sc)
+        var dep = false
+        var nm = ConstEval(self.sc).tu.decl_name(NameLookup::representative(d))
+        var *td? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
+        if td == &null {
+            return ga.written_record(d, nm, gargs, range, &dep, bad)
+        }
+
+        if td->is_associated {
+            return &null
+        }
+
+        var args: [*Type]
+        if ga.written_args(d, nm, gargs, range, &args, &dep, bad) == &null {
+            return &null
+        }
+
+        var *body? = self._expand_alias(unwrap!(td), range)
+        return self._apply_alias(unwrap!(td), td->generic_params, args, body)
+    }
+
+    /// The record static member `m` is named through, when the path before
+    /// it (`path`, a call's callee or a name) names a generic record's
+    /// instance (`Box<i64>::sz()`, `m::Box<i64>::K`, an alias of one,
+    /// `Box<T>::sz()` in a generic body): GenericArgs::instance_qualifier,
+    /// the rule an ordinary call takes. Null for any other member; `bad`
+    /// when an argument written on the path does not resolve. Only the
+    /// step right before `m` is read: `Outer<i32>::Inner::sz()` keeps no
+    /// qualifier, and `Outer<i32>::Inner<i64>::sz()` names Inner<i64> of
+    /// Outer's pattern.
+    priv fn _vx_qualifier(self, path: *Expr?, m: *Decl?, bad: *bool) -> *Type? {
+        *bad = false
+        var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(path))
+        if m == &null || ch == &null || ch->steps.size() == 0 {
+            return &null
+        }
+
+        var n = ch->steps.size()
+        if ch->steps.get(n - 1)->access_kind != ChainExpr::AccessKind::ColonColon {
+            return &null
+        }
+
+        // The path before the member: the head alone, or through its steps.
+        var d:     *Decl?                              = null
+        var gargs: *FrozenList<ChainType::GenericArg>? = null
+        var range                                      = ch->range
+        if n == 1 {
+            var *id? = dyn_cast_if_present<NamedIdentExpr>(ch->base)
+            if id == &null {
+                return &null
+            }
+
+            d     = id->resolved_decl
+            gargs = &id->generic_args
+            range = id->range
+        } else {
+            var *st = ch->steps.get(n - 2)
+            d     = ConstEval(self.sc).scope_path(unwrap!(ch), n - 1, true)
+            gargs = &st->generic_args
+            range = st->range
+        }
+
+        var recv: *Type? = null
+        var *td?         = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
+        if td != &null && gargs->size() == 0 {
+            // A generic alias with no arguments names no instance.
+            if !td->is_associated && td->generic_params.size() == 0 {
+                recv = self._expand_alias(unwrap!(td), range)
+            }
+        } else {
+            recv = self._vx_written_record(d, unwrap!(gargs), range, bad)
+        }
+
+        if *bad {
+            return &null
+        }
+
+        return GenericArgs::instance_qualifier(m, recv)
     }
 
     /// The class `c` constructs, when it names a record with an `eval`

@@ -7,7 +7,6 @@
 // in another file being written with the defining file's imports; a
 // member of a generic class defined in another file has the same gap.
 
-// XFAIL: *
 // REQUIRES: clang
 // RUN: rm -f %t.exe
 // RUN: cd %S/inputs/out_of_line_eval_other_file && %kairo app.k --type-check-only

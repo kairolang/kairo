@@ -36,19 +36,34 @@
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::DeclContext::DeclContextKind
 import AST::Context::InstantiationRegistry::InstanceEntry
-import AST::DeclFacts::decl_generic_params
+import AST::DeclFacts::{
+    decl_generic_params,
+    decl_is_generic,
+}
 import AST::Node::Base::{
     Decl,
     Type,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::GenericParamDecl
+import AST::Node::Declarations::{
+    ClassDecl,
+    FunctionDecl,
+    GenericParamDecl,
+    InterfaceDecl,
+    StructDecl,
+    UnionDecl,
+}
 import AST::Node::Types::{
     ChainType,
     GenericParamType,
@@ -446,6 +461,147 @@ pub class GenericArgs {
         }
 
         return true
+    }
+
+    /// The arguments `gargs` give generic `d` (a record or an alias), as a
+    /// path's head or `::` step writes them, pushed to `out` with `dep` set
+    /// when one is dependent. Null when `d` has no generic parameters or
+    /// the list does not apply to them (reported under `report`, naming
+    /// `d` as `nm`), and with `errored` set when an argument is poisoned or
+    /// left unresolved; else `d`'s representative.
+    fn written_args(self,
+                    d:        *Decl?,
+                    const nm: string,
+                    gargs:    *FrozenList<ChainType::GenericArg>,
+                    range:    SourceRange,
+                    out:      *[*Type],
+                    dep:      *bool,
+                    errored:  *bool) -> *Decl? {
+        *dep     = false
+        *errored = false
+        var *canon? = NameLookup::representative(d)
+        if canon == &null {
+            return &null
+        }
+
+        var gps = decl_generic_params(canon)
+        if gps.size() == 0 {
+            return &null
+        }
+
+        for var i: usize = 0; i < gargs->size(); ++i {
+            var *g = gargs->get(i)
+            if g->ty == &null || g->ty->is_poisoned() {
+                *errored = true
+                return &null
+            }
+
+            // T left it unresolved and undiagnosed.
+            if g->ty->canonical == &null
+                && !g->ty->is_dependent()
+                && !g->ty->is_instantiation_dependent() {
+                *errored = true
+                return &null
+            }
+        }
+
+        if !self.check_arity(unwrap!(canon), nm, gps, gargs->size(), true, range)
+            || !self.collect(canon, gps, *gargs, true, out) {
+            return &null
+        }
+
+        var is_dep = self.inst_dependent
+        for var i: usize = 0; i < out->size(); ++i {
+            if (*out)[i]->is_dependent() || (*out)[i]->is_instantiation_dependent() {
+                is_dep = true
+            }
+        }
+
+        *dep = is_dep
+        return canon
+    }
+
+    /// The record generic record `d` names with `gargs` written on it
+    /// (written_args): its registry instance when every argument is
+    /// concrete, else the pattern over the written arguments with `dep`
+    /// set. Null for a `d` that is no class, struct or union: an alias's
+    /// arguments go into its body, not onto a record of the alias.
+    fn written_record(self,
+                      d:        *Decl?,
+                      const nm: string,
+                      gargs:    *FrozenList<ChainType::GenericArg>,
+                      range:    SourceRange,
+                      dep:      *bool,
+                      errored:  *bool) -> *Type? {
+        *dep     = false
+        *errored = false
+        var *rd? = NameLookup::representative(d)
+        if !isa_and_present<ClassDecl>(rd)
+            && !isa_and_present<StructDecl>(rd)
+            && !isa_and_present<UnionDecl>(rd) {
+            return &null
+        }
+
+        var args: [*Type]
+        var *canon? = self.written_args(
+            d,
+            nm,
+            gargs,
+            range,
+            &args,
+            dep,
+            errored,
+        )
+
+        if canon == &null {
+            return &null
+        }
+
+        if *dep {
+            return self.sc->types->record(canon, unsafe &args)
+        }
+
+        var *e? = GenericArgs::instance(self.sc, canon, unsafe &args)
+
+        var *inst? = if (e != &null) => (e->decl) else => canon
+        return self.sc->types->record(inst, unsafe &args) // lookup walks inst's body: the spec's, if any.
+    }
+
+    /// `Box<i32>::zero()`, `Box<i32>::K`: the record static member `f` is
+    /// named THROUGH
+    /// (`recv`, the type the path before it names), when that record is a
+    /// generic one's instance (or a pattern used dependently,
+    /// `Box<T>::zero()`); null otherwise. The member's decl is the
+    /// pattern's: an instance shell has no members of its own, so the decl
+    /// alone spells `Box::zero`, a class template with no arguments, and
+    /// clang rejects it. A requirement goes through its witness and an
+    /// extension member is rewritten to a free call, so neither is named
+    /// through a record here.
+    static fn instance_qualifier(f: *Decl?, recv: *Type?) -> *Type? {
+        if f == &null || recv == &null || f->semantic_dc == &null {
+            return &null
+        }
+
+        if isa<FunctionDecl>(f) && cast<FunctionDecl>(unwrap!(f))->is_method() {
+            return &null
+        }
+
+        var *dc? = f->semantic_dc
+        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
+            return &null
+        }
+
+        var *owner? = unwrap!(dc)->owner_decl()
+        if owner == &null || isa_and_present<InterfaceDecl>(NameLookup::representative(owner)) {
+            return &null
+        }
+
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
+        if r == &null || r->args.size() == 0 && !decl_is_generic(r->decl) {
+            return &null
+        }
+
+        return r
     }
 
     /// The registry entry for `primary` instantiated with the complete,

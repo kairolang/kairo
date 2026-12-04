@@ -60,6 +60,10 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -74,6 +78,7 @@ import AST::Node::Declarations::{
     IntConst,
     ModuleDecl,
     ParamDecl,
+    TypeAliasDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
@@ -953,14 +958,21 @@ pub class ConstEval {
     /// evaluates an array length (`[i32; m::K]`) in phase T, where only the
     /// head of a chain is resolved. A path of `::` steps through modules and
     /// types is looked up here as ChainBinding would, through the frozen
-    /// tables; a single unambiguous hit or nothing.
-    fn scope_path(self, ch: *ChainExpr) -> *Decl? {
+    /// tables; a single unambiguous hit or nothing. `count`: only the first
+    /// that many steps (the path before a callee). `through_alias`: a step
+    /// after an alias of a record looks in the record's pattern, for a
+    /// caller that keeps the alias's arguments itself (TypeResolve's
+    /// computed values); without them the hit names the class template.
+    fn scope_path(self,
+                  ch:            *ChainExpr,
+                  count:         usize = usize::MAX,
+                  through_alias: bool  = false) -> *Decl? {
         if ch->base == &null || !isa_and_present<NamedIdentExpr>(ch->base) {
             return &null
         }
 
         var *d? = cast<NamedIdentExpr>(unwrap!(ch->base))->resolved_decl
-        for var i: usize = 0; i < ch->steps.size(); ++i {
+        for var i: usize = 0; i < ch->steps.size() && i < count; ++i {
             var *st = ch->steps.get(i)
             if d == &null
                 || st->access_kind != ChainExpr::AccessKind::ColonColon
@@ -973,8 +985,32 @@ pub class ConstEval {
                 return &null
             }
 
-            var name                   = DeclName::ident(imm)
-            var spelled                = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
+            var name    = DeclName::ident(imm)
+            var spelled = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
+            // `B4::sz` through `type B4 = Box<i32>`: the members are the
+            // pattern's, an instance shell has none of its own. An
+            // associated type is abstract whatever its default, as for
+            // ChainBinding: which type it is depends on the head.
+            if isa<TypeAliasDecl>(d) {
+                if !through_alias || cast<TypeAliasDecl>(unwrap!(d))->is_associated {
+                    return &null
+                }
+
+                var *al? = cast<TypeAliasDecl>(unwrap!(d))->aliased
+                var *rt? = dyn_cast_if_present<RecordType>(
+                    canon_unqual(if (al != &null) => (unwrap!(al)->canonical) else => &null),
+                )
+
+                if rt == &null {
+                    return &null
+                }
+
+                d = self.tu.pattern_of(rt->decl)
+                if d == &null {
+                    return &null
+                }
+            }
+
             var scopes: [*DeclContext]
             if isa<ModuleDecl>(d) {
                 NameLookup::module_scopes(d, &scopes)

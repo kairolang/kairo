@@ -3370,10 +3370,30 @@ pub class TypeUtil {
                 // A computed value (Compiler/Spec/Eval.md#value-nodes), as Kairo would write it.
                 match v->vop {
                     case Types::ValueOp::Decl {
+                        // As written: `Box<i64>::K` through its record.
+                        if v->vty != &null {
+                            return self.str(v->vty) + "::" + self.decl_name(
+                                v->vdecl,
+                            )
+                        }
+
                         return self.decl_name(v->vdecl)
                     } case Types::ValueOp::Call {
+                        // As written: through the record that carries the
+                        // path's arguments (`Box<i64>::sz()`, `Cfg<i32>(4)`).
                         var nexp = v->vmag as usize
                         var s    = self.decl_name(v->vdecl)
+                        if v->vty != &null {
+                            var isrec = isa_and_present<Declarations::ClassDecl>(
+                                v->vdecl,
+                            )
+                                || isa_and_present<Declarations::StructDecl>(
+                                    v->vdecl,
+                                )
+
+                            s = if (isrec) => (self.str(v->vty)) else => self.str(v->vty) + "::" + s
+                        }
+
                         if nexp > 0 {
                             s += "<"
                             for var i: usize = 0; i < nexp; ++i {

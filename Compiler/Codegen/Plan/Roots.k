@@ -603,9 +603,11 @@ extend EmitPlan {
         self.run(self._cg->tu)
     }
 
-    /// Walk visible_bodies() at body strengths, both modes: a preamble's foreign
-    /// template and inline bodies, a header's own.
-    priv fn _walk_visible(self) {
+    /// Walk visible_bodies() and `elsewhere` (own_bodies_elsewhere(), made once
+    /// per run) at body strengths, in every mode: a preamble's foreign template
+    /// and inline bodies plus its own ones written in another file, a header's
+    /// own, an include's both.
+    priv fn _walk_visible(self, @inout elsewhere: [*Declarations::FunctionDecl]) {
         // Every template and inline body visible here is this TU's body too:
         // EmitIR emits each one into this TU (emit_tu), so what it names has to
         // be in this preamble (`alignof(YieldPromise<T>)`, `p->cur`, `return Suspend {}`)
@@ -616,7 +618,13 @@ extend EmitPlan {
         // body names: _collect_own left them out, _admit does not.
         var walked: [*Declarations::FunctionDecl]
         var walked_vars = llvm::SmallVector<*Declarations::VariableDecl, 64>()
-        var progressed  = true
+        // own bodies, disjoint from visible_bodies()'s foreign ones; walked
+        // first so the loop sees what they make Complete
+        for var i: usize = 0; i < elsewhere.size(); ++i {
+            self._walk_body(elsewhere[i])
+        }
+
+        var progressed = true
         while progressed {
             progressed = false
             var vis = self.visible_bodies()

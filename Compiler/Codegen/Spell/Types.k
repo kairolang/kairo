@@ -543,19 +543,43 @@ extend Speller {
                     )
                 }
 
+                // A static member named through a generic record's
+                // instance (`Box<i64>::K`): the decl alone is the pattern's.
+                if v->vty != &null {
+                    return self._type(v->vty, subst, scope) + "::" + self.leaf(
+                        v->vdecl,
+                    )
+                }
+
                 return self.qual_name(v->vdecl)
             } case ValueOp::Call {
                 // An eval class's constructor (Compiler/Spec/Eval.md#eval-classes) is named by its
                 // class; with no arguments, braced, or `X()` reads as a type.
+                // A generic one's instance is vty; a static call through a
+                // generic record's instance is named through vty, as the
+                // member's decl alone names the class template.
                 var isrec = isa_and_present<Declarations::ClassDecl>(v->vdecl)
                     || isa_and_present<Declarations::StructDecl>(v->vdecl)
+                var nexp = v->vmag as usize
+                var s    = ""
+                if v->vty == &null {
+                    s = self.qual_name(v->vdecl)
+                } else if isrec {
+                    s = self._type(v->vty, subst, scope)
+                } else {
+                    s = self._type(v->vty, subst, scope) + "::"
+                    if nexp > 0 && unwrap!(v->vty)->is_dependent() {
+                        s += "template "
+                    }
+
+                    s += self.leaf(v->vdecl)
+                }
+
                 if isrec && v->vops.size() == 0 {
-                    return self.qual_name(v->vdecl) + "{}"
+                    return s + "{}"
                 }
 
                 // The explicit generic arguments lead vops (vmag of them).
-                var nexp = v->vmag as usize
-                var s    = self.qual_name(v->vdecl)
                 if nexp > 0 {
                     s += "<"
                     for var i: usize = 0; i < nexp; ++i {

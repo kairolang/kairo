@@ -492,8 +492,9 @@ extend EmitPlan {
     /// THE list of foreign bodies this TU emits, beside its own (which EmitIR
     /// walks off the program): every template and `inline` definition visible
     /// here, once each, as the defining link. EmitIR emits exactly this list and
-    /// _walk_visible walks exactly this list, so what is planned and what is
-    /// emitted cannot drift.
+    /// _walk_visible walks it, plus, in a preamble, own_bodies_elsewhere() (the
+    /// own bodies EmitIR::_record_bodies writes from another file), so what is
+    /// planned and what is emitted cannot drift.
     ///
     /// In Header mode the same rule picks the OWN bodies instead: a header is
     /// the interface for C++ consumers and for nothing else, so it carries
@@ -545,6 +546,32 @@ extend EmitPlan {
         }
 
         return self._bodies(self._mode == PlanMode::Header)
+    }
+
+    /// An own record's member bodies that every TU compiles
+    /// (Speller::body_in_every_tu) but that are written out of line in another
+    /// file: an `eval` member, a member template of a non-generic class.
+    /// Preamble only; empty in a header or an include. This TU writes them
+    /// (EmitIR::_record_bodies), but its own tree holds only the in-class
+    /// declarations, so the walk off the program never reaches them and
+    /// nothing they name (an import only the defining file has, that file's
+    /// priv helpers) gets declared unless _walk_visible walks them: CL001E at
+    /// the backend. Fixed for the whole run, since _collect_own admits every
+    /// own record Complete before the first walk.
+    fn own_bodies_elsewhere(self) -> [*Declarations::FunctionDecl] {
+        var out: [*Declarations::FunctionDecl]
+        if self._mode != PlanMode::Preamble {
+            return out
+        }
+
+        var own = self._bodies(true)
+        for var i: usize = 0; i < own.size(); ++i {
+            if Speller::tu_of(own[i]) != self._cg->tu {
+                out.push(own[i])
+            }
+        }
+
+        return out
     }
 
     /// The plan declares a generator: a function, a member of a record it
