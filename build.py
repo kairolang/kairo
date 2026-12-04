@@ -1,42 +1,37 @@
 #!/usr/bin/env python3
-"""Stage 1 build of the Kairo toolchain, the stop-gap for kbld.
+"""The build of the Kairo toolchain.
 
-The repo is self-hosted: Compiler/ is Stage 1.5 source and the last good release
-compiler builds it.
+The repo is self-hosted: the toolchain under Compiler/, Analyzer/, Linker/ and Extras/ is
+Kairo source, and a released compiler (the seed) builds it.
 
-    python3 build.py --release kairo kcc   # N-1 -> staging -> release, then PATH (the gate)
+    python3 build.py --release kairo kcc   # seed -> staging -> release (the gate)
     python3 build.py --debug kairo kcc     # debug profile (the edit/test loop)
 
     Source              Output                                Registry object
     the repo            build/<triple>/<mode>                 compiled here from build/registry, which
-                                                              gen_diag.py writes (Stage 1) on every build
+                                                              gen_diag.py writes on every build
 
     python3 build.py --print-jobs          # show the clang jobs and the link, build nothing
 
-This is build.k's logic restated for a Stage 1 compiler. kbld (Extras/BuildTool) drives
-Stage 0 and is not ported to Stage 1 yet, and won't be for a while; until it is, this
-script is the build of record once Stage 1 self-hosts. Keep it in step with build.k: same
-targets, same prebuild/postbuild hooks, same toolchain linkage invariant.
+kbld (Extras/BuildTool) does not build this tree.
 
-TOOLCHAIN LINKAGE INVARIANT, as in build.k, do not violate:
+TOOLCHAIN LINKAGE INVARIANT, do not violate:
   Linux/macOS : shared (libLLVM.so / .dylib), one copy in lib/, thin bins.
   Windows     : static (.lib), forced; libLLVM.dll is unsupported there.
   No system-LLVM fallback on any platform: we link the patched fork (custom Clang
   PP-token injection); system LLVM lacks the patch. Absence is a hard error.
 
-Stage 0 and Stage 1 flags are NOT the same, and where a Stage 0 flag has no Stage 1
-counterpart this script says so instead of guessing (see STAGE1_GAPS):
-  - Stage 0 passed clang words for the WHOLE build (one transpiled TU). Stage 1's
-    --cxx-flags reach only C/C++ inputs (here, the generated *_meta.cpp); Kairo's own
+What a build flag reaches (--explain-gaps lists the clang flags with no spelling yet):
+  - --cxx-flags reach only C/C++ inputs (here, the generated *_meta.cpp); Kairo's own
     codegen never sees them. So -fvisibility=hidden, the deterministic-FP set
     (-fno-fast-math, -ffp-contract=off, ...), -Xclang -vectorize-* and
-    -gline-tables-only have no Stage 1 spelling yet.
+    -gline-tables-only have no spelling yet.
   - -D defines a KAIRO macro only; a C++ macro (VERSION, DEBUG, NDEBUG, NOMINMAX) is
     --cxx-define. Debug builds pass DEBUG to both, as Compiler/Spec/BuildSystem.md#compile-line does.
-  - Stage 1 always links with its bundled lld (-fuse-ld=lld is implied), has no -w
+  - The compiler always links with its bundled lld (-fuse-ld=lld is implied), has no -w
     (warnings stay on), and --lto is unimplemented (objects are not bitcode).
-  - Include roots: Stage 1 module identity depends on the -I set, so every tool gets
-    the SAME roots; `-I .` and the lib-helix core are gone (Compiler/Spec/SelfHosting.md#pre-migration-audits).
+  - Include roots: module identity depends on the -I set, so every tool gets the SAME
+    roots (Compiler/Spec/SelfHosting.md#pre-migration-audits).
 
 Portable: Linux, macOS, Windows. No shell; subprocess with argument lists only.
 """
@@ -54,12 +49,11 @@ EXE = ".exe" if os.name == "nt" else ""
 # The full registry source (declarations + bodies, one module), written by gen_diag.py on
 # every build from Compiler/Diagnostic/TableGen; never committed.
 REGISTRY_DIR = ROOT / "build" / "registry"
-# The repo's own Compiler/ + Linker/ are the self-hosted (Stage 1 syntax) tree since the
-# switch-over; kbld (Stage 0) cannot build it.
+# Compiler/ and Linker/ are Kairo source that a released compiler builds; kbld does not
+# build them.
 REPO_SELFHOSTED = True
 
-# What Stage 1 cannot express yet, printed with --explain-gaps so nobody wonders
-# why a build.k flag is missing below.
+# Clang flags the compiler cannot pass to its own codegen yet, printed with --explain-gaps.
 STAGE1_GAPS = [
     ("-fvisibility=hidden / -fvisibility-inlines-hidden", "no flag reaches Kairo codegen; --cxx-flags is C/C++ inputs only"),
     ("-fno-fast-math -fno-approx-func -ffp-contract=off -fno-associative-math -fno-rounding-math",
@@ -130,7 +124,7 @@ DEV = f"-{KAIRO_VERSION}+dev"
 
 
 def version(target: str, suffix: str, epoch=None) -> str:
-    """build.k version(): a +dev / +rc suffix gets the build date. Under --reproducible
+    """A +dev / +rc suffix gets the build date. Under --reproducible
     the date comes from the source epoch, never from today."""
     date = ""
     if "+rc" in suffix or "+dev" in suffix:
@@ -169,7 +163,7 @@ def runtimes_revision() -> str:
 
 
 def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None) -> Path:
-    """The *_meta.cpp kbld generates: one string in a named section, read back by
+    """The generated *_meta.cpp: one string in a named section, read back by
     tooling. Section syntax is per object format (ELF / Mach-O / COFF).
 
     With `ver` it also defines kairo_version_cstr(), the tool's version string, which
@@ -205,13 +199,12 @@ def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None) 
     return p
 
 
-# --- targets (build.k main()) -------------------------------------------------
+# --- targets --------------------------------------------------------------------
 
 # name -> (entry, version string target, version suffix, extra include roots).
-# Every tool gets the same Stage 1 roots: Compiler and Linker. KaTAR and kfmt
-# add their own root. Tools whose sources are outside the self-host scope
-# (Extras/BuildTool, PackageManager) are listed so the table matches build.k,
-# but refused until their trees are migrated.
+# Every tool gets the same roots: Compiler and Linker. KaTAR and kfmt add their own
+# root. Tools whose sources are not migrated yet (Extras/BuildTool, PackageManager) are
+# listed but refused.
 STAGE1_ROOTS = ["Compiler", "Linker"]
 TARGETS = {
     "kairo":               ("Compiler/Driver/Kairo.k",                "kairo",  DEV, []),
@@ -232,7 +225,7 @@ NOT_MIGRATED = {
     "kbld": "Extras/BuildTool",
     "kpkg": "Extras/PackageManager",
 }
-# build.k stages the tree after these (post_build). kld, kfmt, ksys and kals ship in the
+# The tree is staged after these. kld, kfmt, ksys and kals ship in the
 # staged tree beside kairo and kcc, so a build of it alone stages too.
 STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals"}
 
@@ -271,7 +264,7 @@ def write_compile_json(src: Path, common: list) -> Path:
     return path
 
 
-# --- LLVM linkage (build.k llvm_static_components / clang_static_components) -
+# --- LLVM linkage ---------------------------------------------------------------
 
 LLVM_STATIC_CORE = "Core Support Demangle Target TargetParser".split()
 LLVM_STATIC = """
@@ -541,7 +534,7 @@ def shared_libcxx_args(os_: str, native: bool) -> list:
     return []
 
 
-# --- platform glue (build.k platform_glue / windows_sdk_paths / host_sysroot_glue)
+# --- platform glue --------------------------------------------------------------
 
 def windows_sdk_args() -> list:
     """Host-toolchain probing for the MSVC link (NOT LLVM linkage)."""
@@ -586,8 +579,8 @@ def host_sysroot_args() -> list:
     run_or_die([sys.executable, script, "--check"])
     cflags = run_or_die([sys.executable, script, "--cflags"]).split()
     ldflags = run_or_die([sys.executable, script, "--ldflags"]).split()
-    # Stage 0 passed both straight to clang. In Stage 1 the compile side reaches
-    # C/C++ inputs and ffi headers through --cxx-flags; the link side is lld's.
+    # The compile side reaches C/C++ inputs and ffi headers through --cxx-flags; the
+    # link side is lld's.
     return [f"--cxx-flags={f}" for f in cflags] + [f"--ld-flags={f}" for f in ldflags]
 
 
@@ -599,7 +592,7 @@ def platform_args(os_: str) -> list:
     return windows_sdk_args()
 
 
-# --- profile (build.k optimize) ---------------------------------------------
+# --- profile --------------------------------------------------------------------
 
 def profile_args(debug: bool, sanitize_ub: bool, os_: str = "linux") -> list:
     if debug:
@@ -615,14 +608,14 @@ def profile_args(debug: bool, sanitize_ub: bool, os_: str = "linux") -> list:
         if sanitize_ub:
             a += ["-fsanitize-ub"]
         return a
-    # -O3 as build.k; ICF is on by default above -O0 in Stage 1. --strip-debug: Kairo emits
+    # -O3; ICF is on by default above -O0. --strip-debug: Kairo emits
     # no -g here, but the sysroot's prebuilt archives (musl libc.a, libc++/libc++abi) carry
     # DWARF, and without it every release binary shipped ~6 MB of their debug sections.
     # Symbols stay, so backtraces still name functions.
     return ["--profile", "release", "-O3", "--cxx-define", "NDEBUG", "--strip-debug"]
 
 
-# --- hooks (build.k prebuild_script / postbuild_script) ------------------------
+# --- hooks (prebuild / postbuild) ---------------------------------------------
 
 def run_or_die(argv: list, cwd: Path = ROOT, env=None) -> str:
     r = subprocess.run(argv, cwd=str(cwd), env=env, text=True, stdout=subprocess.PIPE)
@@ -1610,7 +1603,7 @@ def main() -> int:
                          "build keeps real paths and the real build date")
     ap.add_argument("--source-date-epoch", type=int, default=None,
                     help="--reproducible: the epoch to embed (default $SOURCE_DATE_EPOCH, else the source tree's HEAD commit time)")
-    ap.add_argument("--explain-gaps", action="store_true", help="list the build.k flags Stage 1 cannot express, and exit")
+    ap.add_argument("--explain-gaps", action="store_true", help="list the clang flags the compiler cannot pass to its own codegen yet, and exit")
     ap.add_argument("--cache-dir", metavar="DIR",
                     help="the build's PERMANENT object cache (tu/, shared by every target, plus registry/); default "
                          "<out>/obj. The pipeline passes build/<triple>/cache/<stage>; kairo reuses the objects "
