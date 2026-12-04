@@ -572,6 +572,57 @@ pub class MemberLookup {
         return SymbolTable::lookup_foreign(dc->dc_symbols, imms, spelling)
     }
 
+    /// `name` in every scope of `scopes`, the reopenings one module or
+    /// namespace denotes (libc++ opens `std` in dozens of headers), each
+    /// decl once, appended to `out`. Own tables only: a module's re-exports
+    /// are the caller's (reexport_lookup).
+    ///
+    /// ### Returns
+    /// the one frozen cell when a single scope answered, so a caller may
+    /// keep it as the set; null when none did or several did (the union is
+    /// then a new set).
+    fn in_scopes(self,
+                 const scopes:   [*DeclContext],
+                 name:           DeclName,
+                 const spelling: string,
+                 @inout out:     [*Decl]) -> *OverloadCell? {
+        var nhit                   = 0
+        var frozen: *OverloadCell? = null
+        for var si: usize = 0; si < scopes.size(); ++si {
+            var *cell? = self.in_scope(scopes[si], name, spelling)
+            if cell == &null || cell->size() == 0 {
+                continue
+            }
+
+            nhit += 1
+            frozen = cell
+            for var i: usize = 0; i < cell->size(); ++i {
+                var *d? = cell->get(i)
+                if d == &null {
+                    continue
+                }
+
+                var dup = false
+                for var k: usize = 0; k < out.size(); ++k {
+                    if out[k] == d {
+                        dup = true
+                        break
+                    }
+                }
+
+                if !dup {
+                    out.push(d)
+                }
+            }
+        }
+
+        if nhit > 1 {
+            return &null
+        }
+
+        return frozen
+    }
+
     /// This TU's spelling of an identifier DeclName, for re-interning into a
     /// foreign scope's imm space. Empty for a non-identifier key, which needs
     /// no translation.

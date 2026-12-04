@@ -4292,6 +4292,13 @@ pub class OverloadResolution {
                else => ImplicitRank::Converted
     }
 
+    /// Untyped literal `a` takes `t` as it is and fits it: the rank an
+    /// argument gets, asked outside a call. Operand typing reads it to tell
+    /// whether a literal fits the other literal's default.
+    fn literal_takes(self, a: *ArgInfo, t: *Type?) -> bool {
+        return self._rank_literal(a, t, false) == ImplicitRank::Exact
+    }
+
     /// `cxx`: the candidate is imported (_rank_float_fit).
     priv fn _rank_literal(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var *target? = self.tu.strip_nullable(pt)

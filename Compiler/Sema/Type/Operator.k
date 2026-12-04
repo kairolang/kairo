@@ -1395,12 +1395,7 @@ pub class <T: type> OperatorTyping {
             && numeric_ctx
             && pass_down == &null
             && !self._is_shift(k)
-            && self.dyn()->is_c_macro_literal(n->rhs)
-            && !self.dyn()->is_c_macro_literal(n->lhs) {
-            // `1 + DEV_MASK!`: the C macro has a type of its own, as `1u32`
-            // would, so it is typed first and the plain literal takes it
-            // (C's usual arithmetic conversions give the same unsigned int).
-            // Typed left first, 0xFFFFFFFF would not fit the left's i32.
+            && self._literal_rhs_first(n->lhs, n->rhs) {
             var next_rt: *Type? = self.dyn()->type_of(n->rhs, &null)
             rt = next_rt
 
@@ -2668,6 +2663,39 @@ pub class <T: type> OperatorTyping {
         }
 
         return true
+    }
+
+    /// Two untyped literal operands where the right one is typed first and
+    /// the left takes its type. Neither gives the other a type (primitives
+    /// §5), so this is only typing order: the right one's own type is the
+    /// one the pair unifies to anyway.
+    ///   `1 + DEV_MASK!`  the C macro has a C type of its own, as `1u32`
+    ///                    would (C's usual arithmetic conversions give the
+    ///                    same unsigned int)
+    ///   `1 + 3000000000` the right one's default is i64, the left's i32:
+    ///                    an i64 sum (lattice §6)
+    /// Typed left first, 0xFFFFFFFF and 3000000000 would not fit the left's
+    /// i32 (SC075E). A right literal past i64 is left alone: its default is
+    /// extended width, which no i32 widens to.
+    priv fn _literal_rhs_first(self, lhs: *Expr, rhs: *Expr) -> bool {
+        if self.dyn()->is_c_macro_literal(rhs) {
+            return !self.dyn()->is_c_macro_literal(lhs)
+        }
+
+        var l = ArgInfo()
+        var r = ArgInfo()
+        if !self.dyn()->literal_shape(lhs, &l)
+            || !self.dyn()->literal_shape(rhs, &r)
+            || l.lit != LitKind::Int
+            || r.lit != LitKind::Int {
+            return false
+        }
+
+        var i32t = self.dyn()->tu.builtin(BuiltinKind::I32)
+        var i64t = self.dyn()->tu.builtin(BuiltinKind::I64)
+        return self.dyn()->ovl.literal_takes(&l, i32t)
+            && !self.dyn()->ovl.literal_takes(&r, i32t)
+            && self.dyn()->ovl.literal_takes(&r, i64t)
     }
 
     /// `t`, or its referee when it is a C++ reference.

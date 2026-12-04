@@ -23,6 +23,7 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::DeclFacts::import_names_cxx_overlay
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Declarations::{
     ImportDecl,
@@ -678,6 +679,12 @@ pub class FileImportIndex {
 
         // `import module::x` with no module root already said why.
         if id->import_kind == ImportKind::ModuleRelative && !self._has_module_root() {
+            return
+        }
+
+        // no file named cxx: the path names C++ entities, phase I binds or
+        // reports it once the header closure is indexed
+        if segs.size() > 0 && import_names_cxx_overlay(id, segs[0]) {
             return
         }
 

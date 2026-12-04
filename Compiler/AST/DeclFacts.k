@@ -40,7 +40,10 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::entry_point_name
+import AST::LangItems::{
+    cxx_root_name,
+    entry_point_name,
+}
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Mixin::FFILinkage::{
     ForeignLayout,
@@ -394,6 +397,33 @@ pub fn decl_publish_fill(d: *Decl, f: ForeignFill) {
     }
 
     __builtin_atomic_store(unsafe (s as *u8), f as u8, MemoryOrder::Release)
+}
+
+/// `import cxx::std::vector`: a plain path through the `cxx` overlay,
+/// `first` being path_segments[0] as spelled. No file answers it, so the
+/// preprocessor leaves it alone and phase I binds the C++ names
+/// (ImportResolution::_resolve_cxx). A macro in the path keeps the
+/// preprocessor's R011E: a header's macros belong to no namespace.
+pub fn import_names_cxx_overlay(id: *Declarations::ImportDecl, const first: string) -> bool {
+    if id->has_ffi_linkage() || id->import_kind != Declarations::ImportKind::Native {
+        return false
+    }
+
+    if id->path_segments.size() == 0 || first != cxx_root_name() {
+        return false
+    }
+
+    if id->last_seg_is_macro {
+        return false
+    }
+
+    for var i: usize = 0; i < id->items.size(); ++i {
+        if id->items[i].is_macro {
+            return false
+        }
+    }
+
+    return true
 }
 
 /// # FFILinkage

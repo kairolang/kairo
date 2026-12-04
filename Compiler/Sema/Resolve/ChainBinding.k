@@ -977,41 +977,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
             if a.kind == AnchorKind::Module {
                 // Search every scope the anchor denotes and union the hits.
-                var cands:  [*Decl]
-                var nhit:   usize          = 0
-                var frozen: *OverloadCell? = null
-                for var si: usize = 0; si < a.scopes.size(); ++si {
-                    var *cell? = self.ml.in_scope(a.scopes[si], name, spelled)
-
-                    if cell == &null {
-                        continue
-                    }
-
-                    if cell->size() == 0 {
-                        continue
-                    }
-
-                    nhit += 1
-                    frozen = cell
-                    for var i: usize = 0; i < cell->size(); ++i {
-                        var *d? = cell->get(i)
-                        if d == &null {
-                            continue
-                        }
-
-                        var dup = false
-                        for var k: usize = 0; k < cands.size(); ++k {
-                            if cands[k] == d {
-                                dup = true
-                                break
-                            }
-                        }
-
-                        if !dup {
-                            cands.push(d)
-                        }
-                    }
-                }
+                var cands: [*Decl]
+                var *frozen? = self.ml.in_scopes(
+                    a.scopes,
+                    name,
+                    spelled,
+                    &cands,
+                )
 
                 if cands.is_empty() {
                     // Nothing in the module's own table. Its pub/prot imports
@@ -1064,12 +1036,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     return r
                 }
 
-                // A frozen cell may only be reused when it IS the answer: with
-                // two contributing scopes the union is a new set.
-                if nhit > 1 {
-                    frozen = &null
-                }
-
+                // frozen is null when several scopes contributed (in_scopes)
                 return self._commit(st, loc, &cands, a.decl, frozen)
             }
 

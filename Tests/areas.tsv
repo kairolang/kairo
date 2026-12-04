@@ -1930,6 +1930,7 @@ codegen/operators/subscript_split_run.k	ops.subscript	ops.semantics,resolve.memb
 codegen/operators/subscript_split_settle.k	ops.subscript	lower.sequencing,ops.semantics
 codegen/operators/subscript_value.k	ops.subscript	ops.semantics,cxx.view
 codegen/operators/subscript_value_generic.k	ops.subscript	generics.instantiation,cxx.types
+codegen/operators/untyped_literal_operands_wide_run.k	ops.semantics	expr.literals
 codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
 codegen/packs/classes.k	packs	layout.records,class.virtual
@@ -3788,6 +3789,11 @@ sema/imports/body_error_contained.k	resolve.names	mod.import-forms
 sema/imports/builtin_file_as_entry.k	mod.prelude	mod.paths,lang.gates
 sema/imports/call_module_rejected.k	mod.paths	mod.import-forms,expr.calls,diag.registry,diag.rendering
 sema/imports/cxx_overlay.k	cxx.headers	mod.prelude,cxx.view
+sema/imports/cxx_overlay_import_collision.k	mod.import-forms	cxx.headers,cxx.view
+sema/imports/cxx_overlay_import_errors.k	mod.import-forms	cxx.headers,cxx.view
+sema/imports/cxx_overlay_import_named_wins.k	mod.import-forms	cxx.headers,cxx.view
+sema/imports/cxx_overlay_import_no_ffi.k	mod.import-forms	cxx.headers,cxx.view
+sema/imports/cxx_overlay_import_run.k	mod.import-forms	cxx.headers,cxx.view,cxx.templates
 sema/imports/cxx_overlay_no_ffi.k	resolve.types	cxx.headers
 sema/imports/cycle_base_member/stmts.k	mod.import-forms	resolve.members,types.cycles
 sema/imports/cycle_refold_once.k	mod.import-forms	drv.info
@@ -4150,6 +4156,7 @@ sema/operators/subscript_split_signatures.k	ops.subscript	ops.overloading
 sema/operators/unify_ambiguous_mix.k	ops.builtin	conv.primitive
 sema/operators/unify_ambiguous_mix_accept.k	ops.builtin	conv.primitive
 sema/operators/unsafe_return_dependent.k	ptr.kinds	generics.instantiation,ops.overloading
+sema/operators/untyped_literal_operands_wide.k	expr.literals	ops.builtin
 sema/panic/arm_order.k	panic.try-catch	parse.stmt
 sema/panic/arm_order_expr.k	parse.expr.control	panic.try-catch
 sema/panic/closures.k	panic.sets	closures,panic.try-catch
@@ -4439,3 +4446,5 @@ codegen/generic_nested_generic_ctor_run.k	generics.instantiation	cg.plan,cg.core
 codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve.members
 sema/operators/finally_visibility.k	ops.overloading	life.destruction,resolve.visibility,parse.decl
 sema/operators/finally_visibility_pub.k	life.finally-call	ops.overloading,life.destruction,resolve.visibility
+codegen/generics/deduce_slice_const_not_dropped.k	expr.overloads	lib.slice,sema.const
+codegen/witness/member_template_xmod/use_site.k	iface.witnesses	mod.import-forms,generics.instantiation,extend

@@ -47,6 +47,7 @@ import AST::Context::ImportOverlay::{
     OverlayVisibility,
 }
 import AST::Context::SymbolTable::{
+    DeclName,
     DeclNameKind,
     OverloadCell,
     SymbolTable,
@@ -59,6 +60,7 @@ import AST::DeclFacts::{
     decl_is_ffi_typedef_of,
     decl_name_tok,
     decl_set_ffi_tag_target,
+    import_names_cxx_overlay,
 }
 import AST::LangItems::{
     cxx_root_name,
@@ -90,6 +92,7 @@ import AST::VisibilityFacts::{
     reexports_to,
 }
 import Diagnostic::Code::DiagCode
+import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::ImmediateTable
 import Location::SourceRange::SourceRange
@@ -157,6 +160,8 @@ pub class ImportResolution {
         self._cxx_std_seen.clear()
         self._cxx_std_fids.clear()
         var ffi_orig: *ImportDecl? = null
+        // `import cxx::...` paths: they start at the `cxx` bound below
+        var cxx_imps: [*ImportDecl]
 
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i) // *(*Decl)
@@ -173,11 +178,20 @@ pub class ImportResolution {
                 ffi_orig = id
             }
 
+            if self._names_cxx(id) {
+                cxx_imps.push(id)
+                continue
+            }
+
             self._resolve_one(id, overlay, &cxx_std)
         }
 
         if cxx_std.size() > 0 && ffi_orig != &null {
             self._bind_cxx(overlay, cxx_std, ffi_orig)
+        }
+
+        for var i: usize = 0; i < cxx_imps.size(); ++i {
+            self._resolve_cxx(cxx_imps[i], overlay, ffi_orig)
         }
 
         if ffi_orig != &null {
@@ -808,11 +822,15 @@ pub class ImportResolution {
         if self._is_function_cell(cell) {
             t.kind = OverlayTargetKind::FunctionSet
             t.cell = cell
-        } else if unwrap!(cell)->size() > 1 && self._is_ffi_cell(unwrap!(cell)) {
+        } else if unwrap!(cell)->size() > 1
+            && (self._is_ffi_cell(unwrap!(cell)) || self._is_module_cell(unwrap!(cell))) {
             // A header cell holding more than one entity: two inline
             // namespaces declaring one name, or a tag a set saw unhidden.
             // Each is its own target, so hiding and the ambiguity count see
-            // all of them instead of only the first.
+            // all of them instead of only the first. A C++ namespace's
+            // openings in several headers are separate decls with no ring
+            // between them (`cxx::std::chrono`): each is a handle too, or
+            // the names of every opening but the first are lost.
             self._fold_ffi_cell(overlay, visible, unwrap!(cell), t)
             return
         } else {
@@ -883,6 +901,16 @@ pub class ImportResolution {
             t.cell = fns
             self._add(overlay, visible, t)
         }
+    }
+
+    priv fn _is_module_cell(self, cell: *OverloadCell) -> bool {
+        for var i: usize = 0; i < cell->size(); ++i {
+            if !isa_and_present<ModuleDecl>(cell->get(i)) {
+                return false
+            }
+        }
+
+        return true
     }
 
     priv fn _is_ffi_cell(self, cell: *OverloadCell) -> bool {
@@ -1191,6 +1219,258 @@ pub class ImportResolution {
         t.vis     = OverlayVisibility::Public
         t.src_fid = self.sc->ctx->fid
         self._add(overlay, cxx_root_name(), t)
+    }
+
+    /// `import cxx::...` that no file answered (FileImportIndex leaves it
+    /// to this pass, import_names_cxx_overlay).
+    priv fn _names_cxx(self, id: *ImportDecl) -> bool {
+        if id->file_seg_count != 0 || id->path_segments.size() == 0 {
+            return false
+        }
+
+        return import_names_cxx_overlay(
+            id,
+            self.sc->ctx->get_spelling(id->path_segments[0]),
+        )
+    }
+
+    /// Compiler/Spec/Interop.md#cxxstd. `import cxx::std::vector`, its
+    /// `as` form and the brace list bind the C++ entity the path names under
+    /// the last segment or the alias, through _fold_cell like a named Kairo
+    /// import, so the collision rules are a named import's: R016E at the
+    /// import against a Kairo entity, at the use between two C++ ones.
+    /// `ffi_orig` is the TU's first ffi import, for the notes.
+    priv fn _resolve_cxx(self, id: *ImportDecl, overlay: *ImportOverlay, ffi_orig: *ImportDecl?) {
+        var path = self._cxx_path(id, id->path_segments.size())
+        // re-exporting a C++ name is open (pub ffi import has the same
+        // question); refused, the import still binds for this file
+        if id->is_public() || id->is_protected() {
+            var vw = if (id->is_public()) => ("pub") else => "prot"
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                id->range.start,
+                f"a C++ name cannot be re-exported: '{vw} import {path}' would hand it to every importer",
+            )
+
+            b.first(id->range)
+            if id->visibility_range().is_valid() {
+                b.remove(id->visibility_range(), f"remove '{vw}'")
+            }
+
+            b.emit()
+        }
+
+        var *md? = unwrap!(self.sc->tu)->cxx_module
+        if md == &null {
+            var b = self.sc->diag->report(
+                DiagID::R011E,
+                id->range.start,
+                f"failed to resolve import path '{path}'",
+            )
+
+            b.first(id->range)
+            b.note(
+                "'cxx::std' is the C++ standard library, there only in a file that imports a C++ header declaring it ('ffi \"c++\" import \"vector\"')",
+            )
+
+            b.emit()
+            return
+        }
+
+        var nseg = id->path_segments.size()
+        if nseg == 1 && !id->is_wildcard && !id->has_items {
+            var b = self.sc->diag->report(
+                DiagID::R053E,
+                id->range.start,
+                "'cxx' cannot be imported on its own: its one member is 'std'; import a name from 'cxx::std'",
+            )
+
+            b.first(id->range)->emit()
+            return
+        }
+
+        if id->is_wildcard {
+            self._cxx_wildcard(id->range, path)
+            return
+        }
+
+        var cands: [*Decl]
+        cands.push(unwrap!(md))
+        for var i: usize = 1; i < nseg; ++i {
+            var tok = id->path_segments[i]
+            if !self._cxx_step(&cands, self._cxx_path(id, i), tok, ffi_orig) {
+                return
+            }
+        }
+
+        if !id->has_items {
+            var last = id->path_segments[nseg - 1]
+            var vis  = if (id->has_alias) => (id->alias) else => last
+            self._fold_cxx(id, overlay, cands, vis, id->has_alias)
+            return
+        }
+
+        for var j: usize = 0; j < id->items.size(); ++j {
+            var it = id->items[j]
+            if it.is_wildcard {
+                self._cxx_wildcard(it.range, path)
+                continue
+            }
+
+            if it.sub_path.size() == 0 {
+                continue
+            }
+
+            var ic      = cands.copy()
+            var at_path = path.copy()
+            var ok      = true
+            for var s: usize = 0; s < it.sub_path.size(); ++s {
+                var tok = it.sub_path[s]
+                if !self._cxx_step(&ic, at_path, tok, ffi_orig) {
+                    ok = false
+                    break
+                }
+
+                at_path = at_path + "::" + self.sc->ctx->get_spelling(tok)
+            }
+
+            if !ok {
+                continue
+            }
+
+            var last = it.sub_path[it.sub_path.size() - 1]
+            var vis  = if (it.has_alias) => (it.alias) else => last
+            self._fold_cxx(id, overlay, ic, vis, it.has_alias)
+        }
+    }
+
+    /// The first `n` segments of `id`'s path, as written.
+    priv fn _cxx_path(self, id: *ImportDecl, n: usize) -> string {
+        var out = ""
+        for var i: usize = 0; i < n && i < id->path_segments.size(); ++i {
+            if i > 0 {
+                out = out + "::"
+            }
+
+            out = out + self.sc->ctx->get_spelling(id->path_segments[i])
+        }
+
+        return out
+    }
+
+    /// One `::` step of a cxx path: `tok` in every opening of the
+    /// namespaces in `cands`, which becomes what it names. Only a namespace
+    /// is stepped through, as a C++ using-declaration at namespace scope
+    /// names a namespace member. False after reporting (R015E).
+    priv fn _cxx_step(self,
+                      @inout cands:  [*Decl],
+                      const at_path: string,
+                      tok:           Token,
+                      ffi_orig:      *ImportDecl?) -> bool {
+        var name                   = self.sc->ctx->get_spelling(tok)
+        var scopes: [*DeclContext]
+        var have                   = llvm::DenseSet<u64>()
+        for var i: usize = 0; i < cands.size(); ++i {
+            if !isa<ModuleDecl>(cands[i]) {
+                var b = self.sc->diag->report(
+                    DiagID::R015E,
+                    tok.range.start,
+                    f"'{at_path}' is not a namespace; '{name}' cannot be imported through it",
+                )
+
+                b.first(tok.range)
+                var *d = cands[i]
+                if d->range.is_valid() {
+                    b.note(d->range.start, named_declared_here(at_path))->child_first(
+                        d->range,
+                    )
+                }
+
+                b.emit()
+                return false
+            }
+
+            NameLookup::module_scopes_once(cands[i], &have, &scopes)
+        }
+
+        var imm           = self.sc->imm_table()->intern_ident_copy(name)
+        var next: [*Decl]
+        var ml            = MemberLookup(self.sc)
+        ml.in_scopes(scopes, DeclName::ident(imm), name, &next)
+        if next.size() > 0 {
+            cands = next
+            return true
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::R015E,
+            tok.range.start,
+            f"'{name}' is not declared in '{at_path}'",
+        )
+
+        b.first(tok.range)
+        if at_path == cxx_root_name() {
+            b.note("'cxx' has one member, 'std': the C++ standard library")
+        } else if ffi_orig != &null {
+            b.note(
+                ffi_orig->range.start,
+                "a C++ name is found only in the headers this file imports",
+            )->child_first(ffi_orig->range)
+        }
+
+        b.emit()
+        return false
+    }
+
+    /// Bind what a cxx path named under `vis`. Never under `std`: a bare
+    /// `std` is Kairo's standard library or nothing
+    /// (Compiler/Spec/Interop.md#cxxstd).
+    priv fn _fold_cxx(self,
+                      id:          *ImportDecl,
+                      overlay:     *ImportOverlay,
+                      const cands: [*Decl],
+                      vis:         Token,
+                      aliased:     bool) {
+        var visible = self.sc->ctx->get_spelling(vis)
+        if visible.size() == 0 {
+            return
+        }
+
+        if visible == cxx_std_name() {
+            var what = if (aliased) => ("'as std'")
+                       else => f"'import {self._cxx_path(id, id->path_segments.size())}'"
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                vis.range.start,
+                f"{what} would bind 'std', which names Kairo's standard library; import the C++ name under another name with 'as'",
+            )
+
+            b.first(vis.range)->emit()
+            return
+        }
+
+        var *cell = unsafe (self.sc->ctx->alloc_init_cleanup<OverloadCell>() as *OverloadCell)
+        for var i: usize = 0; i < cands.size(); ++i {
+            cell->append(cands[i])
+        }
+
+        var fid  = self.sc->ctx->fid
+        var *tu? = NameLookup::tu_of(cands[0]->lexical_dc)
+        if tu != &null {
+            fid = tu->fid
+        }
+
+        self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
+    }
+
+    /// `import cxx::std::*`, `{*}`: open (a glob over a C++ namespace
+    /// would fold each name once per header that opens it), refused.
+    priv fn _cxx_wildcard(self, at: SourceRange, const path: string) {
+        self.sc->diag->report(
+            DiagID::R001E,
+            at.start,
+            f"'{path}' is a C++ namespace and cannot be imported with '*': name each item, as in 'import {path}::" + "{a, b}'",
+        ).first(at)->emit()
     }
 
     /// An imported C++ variable already held under this key. The import
