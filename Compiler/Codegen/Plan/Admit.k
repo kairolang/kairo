@@ -568,8 +568,14 @@ extend EmitPlan {
                     self._admit_type(v->vty, PlanNeed::Fwd)
                 }
 
+                // A Call's explicit generic arguments lead vops (vmag of
+                // them); its body may read a type one whole (`sizeof(T)`).
+                var nexp = if (v->vop == ValueOp::Call) => (v->vmag as usize) else => 0
                 for var i: usize = 0; i < v->vops.size(); ++i {
-                    self._admit_type(v->vops[i], PlanNeed::Fwd)
+                    self._admit_type(
+                        v->vops[i],
+                        if (i < nexp) => (PlanNeed::Complete) else => PlanNeed::Fwd,
+                    )
                 }
             } case TypeKind::FunctionPointerType {
                 var *f = cast<FunctionPointerType>(c)

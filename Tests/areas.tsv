@@ -1223,6 +1223,7 @@ codegen/eval/field_extent.k	eval.constants	class.out-of-line,arrays
 codegen/eval/field_initializer.k	eval.constants	storage.globals,class.out-of-line
 codegen/eval/for_bound_import/main.k	eval.if	mod.import-forms,mod.paths
 codegen/eval/generic_body_per_instance.k	eval.if	generics.instantiation,eval.constants
+codegen/eval/generic_call_extent.k	eval.constants	arrays,generics.instantiation,expr.calls
 codegen/eval/if_declarations.k	eval.if	eval.constants,mod.import-forms
 codegen/eval/if_impl_per_instance.k	eval.if	iface.conformance,generics.instantiation
 codegen/eval/if_impl_per_instance_reject.k	resolve.members	eval.if,iface.conformance
@@ -1311,6 +1312,11 @@ codegen/ffi_friend_redeclared.k	cxx.names	cxx.headers,cxx.calls
 codegen/ffi_hidden_tag_value_init.k	cxx.types	life.init
 codegen/ffi_include_next/math_c.k	cxx.headers	cg.pch
 codegen/ffi_include_next/math_cxx.k	cxx.headers	cxx.calls
+codegen/ffi_header_odr/c_header.k	cg.pch	cxx.headers,link.core,cg.backend
+codegen/ffi_header_odr/namespaced.k	cg.pch	cxx.headers,link.core,cg.backend
+codegen/ffi_header_odr/own_import.k	cg.pch	cxx.headers,link.core,cg.backend
+codegen/ffi_header_odr/through_module.k	cg.pch	cxx.headers,link.core,cg.backend
+codegen/ffi_header_odr/two_importers.k	cg.pch	cxx.headers,link.core,cg.backend
 codegen/ffi_kairo_args/adt_elems.k	cxx.args	cxx.templates,enum.adt,lib.map-set
 codegen/ffi_kairo_args/cross_module.k	cxx.args	cxx.templates,mod.import-forms
 codegen/ffi_kairo_args/enum_elems.k	cxx.args	enum.plain,cxx.templates

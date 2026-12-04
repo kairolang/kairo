@@ -61,6 +61,8 @@ ffi "c++" import "memory"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Node::Base::Decl
+import AST::Node::Casting::dyn_cast
+import AST::Node::Declarations::ImportDecl
 import Codegen::Backend::CodegenAction::{
     EmitKind,
     KairoEmitAsm,
@@ -181,6 +183,10 @@ pub class CodegenBackend derives TokenFiller {
     /// again without the interface PCH), and the disagreements it found.
     priv var _agree_said:  bool           = false
     priv var _agree_found: [AgreeFinding]
+    /// Kairo fids of the header files in _sets outside every include closure
+    /// of this file's ffi imports: their strong definitions are another
+    /// TU's to emit (defines_from).
+    priv var _foreign_hdrs: {u32}
     /// Where what this TU prints goes, and as which TU of the fan-out
     /// (PrintedStreams). Nothing prints without one.
     priv var _streams: *PrintedStreams? = null
@@ -224,6 +230,45 @@ pub class CodegenBackend derives TokenFiller {
     /// text, so the driver puts the biggest first.
     fn set_header_sets(self, sets: [unsafe *HeaderSet]) {
         self._sets = sets
+        // own = the include closures of this file's ffi imports. not
+        // tu->header_set: under the shared header set that's the whole
+        // build's union, which would make every header this TU's
+        var own: {u32}
+        var *tu?       = self._ctx->tu
+        if tu != &null {
+            for var i: usize = 0; i < tu->imports.size(); ++i {
+                var **slot = tu->imports.at(i)
+                if slot == &null {
+                    continue
+                }
+
+                var *id? = dyn_cast<ImportDecl>(*slot)
+                if id == &null || !id->has_ffi_linkage() {
+                    continue
+                }
+
+                for var f: usize = 0; f < id->ffi_closure_fids.size(); ++f {
+                    own.insert(id->ffi_closure_fids[f])
+                }
+            }
+        }
+
+        for var hs: unsafe *HeaderSet in self._sets {
+            for var i: usize = 0; i < hs->files.size(); ++i {
+                var k = hs->files[i].kfid
+                if k != 0 && !(k in own) {
+                    self._foreign_hdrs.insert(k)
+                }
+            }
+        }
+    }
+
+    /// C++ puts a header's non-inline definitions in each TU that includes
+    /// it, so a header set's are emitted only by the TUs that import it: every
+    /// TU loads the whole graph's sets (the merged PCH), and the rest would
+    /// define the same symbols again.
+    override fn defines_from(self, kfid: FileID) -> bool {
+        return !(kfid in self._foreign_hdrs)
     }
 
     /// The one PCH holding every set (HeaderSetCache::codegen_pch). When it

@@ -22,10 +22,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::ASTSupport::FrozenList
 import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
     Expr,
+    Type,
 }
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
@@ -46,7 +48,10 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Types::FixedArrayType
+import AST::Node::Types::{
+    ChainType,
+    FixedArrayType,
+}
 import AST::OperatorFacts::OperatorFacts
 import Support::FlagSet::{
     FlagBit,
@@ -190,6 +195,49 @@ pub fn callee_expr_decl(callee: *Expr,
     }
 
     return &null
+}
+
+/// The explicit generic arguments written on the name `callee` calls
+/// (`f<3>()`, `m::f<i32>()`: a chain's last step), through parentheses.
+/// Null for a callee that is neither a name nor a chain. A chain's earlier
+/// steps (`Box<i64>::sz()`) are not read.
+pub fn callee_generic_args(callee: *Expr?) -> *FrozenList<ChainType::GenericArg>? {
+    var *c? = strip_parens(callee)
+    if c == &null {
+        return &null
+    }
+
+    if isa<NamedIdentExpr>(c) {
+        return &cast<NamedIdentExpr>(c)->generic_args
+    }
+
+    if isa<ChainExpr>(c) {
+        var *ch = cast<ChainExpr>(c)
+        if ch->steps.size() == 0 {
+            return &null
+        }
+
+        return &ch->steps.get(ch->steps.size() - 1)->generic_args
+    }
+
+    return &null
+}
+
+/// The canonicals of explicit generic arguments `gargs`, in order, pushed
+/// to `out`. False at the first one that is named or not resolved to a
+/// canonical; `out` then holds the ones before it, and a caller that binds
+/// all or none clears it. Resolving the arguments is the caller's.
+pub fn explicit_canon_args(gargs: *FrozenList<ChainType::GenericArg>, out: *[*Type]) -> bool {
+    for var i: usize = 0; i < gargs->size(); ++i {
+        var *a = gargs->get(i)
+        if a->name != &null || a->ty == &null || a->ty->canonical == &null {
+            return false
+        }
+
+        out->push(unwrap!(a->ty->canonical))
+    }
+
+    return true
 }
 
 /// The declaration `call` calls: the slots `opts` selects, in CalleeOpt's

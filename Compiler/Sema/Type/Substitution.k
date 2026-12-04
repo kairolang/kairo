@@ -892,6 +892,7 @@ pub class Substitution {
                     v->vdecl,
                     unsafe &ops,
                     v->vty,
+                    v->vmag,
                 )
             } case TypeKind::AssocType {
                 // `T::Node` under T := C is C's Node: the instance fact,

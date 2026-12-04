@@ -409,7 +409,8 @@ pub class ConstEval {
                   tok:  TokenKind,
                   decl: *Decl?,
                   ops:  unsafe *[*Type],
-                  ty:   *Type?) -> *Type {
+                  ty:   *Type?,
+                  nexp: u64 = 0) -> *Type {
         var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
         var vals: [IntConst]
         for var i: usize = 0; i < ops->size(); ++i {
@@ -448,7 +449,7 @@ pub class ConstEval {
             }
         }
 
-        return self.sc->types->value_expr(vk, tok, decl, ops, ty)
+        return self.sc->types->value_expr(vk, tok, decl, ops, ty, nexp)
     }
 
     /// The builtin binary operators on exact values, C++'s truncating `/`

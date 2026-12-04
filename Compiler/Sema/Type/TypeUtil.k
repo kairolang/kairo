@@ -3339,9 +3339,24 @@ pub class TypeUtil {
                     case Types::ValueOp::Decl {
                         return self.decl_name(v->vdecl)
                     } case Types::ValueOp::Call {
-                        var s = self.decl_name(v->vdecl) + "("
-                        for var i: usize = 0; i < v->vops.size(); ++i {
-                            if i > 0 {
+                        var nexp = v->vmag as usize
+                        var s    = self.decl_name(v->vdecl)
+                        if nexp > 0 {
+                            s += "<"
+                            for var i: usize = 0; i < nexp; ++i {
+                                if i > 0 {
+                                    s += ", "
+                                }
+
+                                s += self.str(v->vops[i])
+                            }
+
+                            s += ">"
+                        }
+
+                        s += "("
+                        for var i: usize = nexp; i < v->vops.size(); ++i {
+                            if i > nexp {
                                 s += ", "
                             }
 

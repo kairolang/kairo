@@ -540,9 +540,25 @@ extend Speller {
                     return self.qual_name(v->vdecl) + "{}"
                 }
 
-                var s = self.qual_name(v->vdecl) + "("
-                for var i: usize = 0; i < v->vops.size(); ++i {
-                    if i > 0 {
+                // The explicit generic arguments lead vops (vmag of them).
+                var nexp = v->vmag as usize
+                var s    = self.qual_name(v->vdecl)
+                if nexp > 0 {
+                    s += "<"
+                    for var i: usize = 0; i < nexp; ++i {
+                        if i > 0 {
+                            s += ", "
+                        }
+
+                        s += self._type(v->vops[i], subst, scope)
+                    }
+
+                    s += ">"
+                }
+
+                s += "("
+                for var i: usize = nexp; i < v->vops.size(); ++i {
+                    if i > nexp {
                         s += ", "
                     }
 

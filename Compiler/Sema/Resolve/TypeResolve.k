@@ -91,6 +91,8 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    callee_generic_args,
+    explicit_canon_args,
     strip_parens,
 }
 import AST::Kind::DeclKind::{
@@ -242,6 +244,16 @@ pub class SavedDeclScope {
     pub var selfs:  [*Type]
     pub var ltypes: [LocalScope]
     fn SavedDeclScope(self) { }
+}
+
+/// The computed-value walk's state (TypeResolution::_vx_enter) as it was
+/// before a nested walk; handed back to _vx_leave unchanged.
+pub class SavedValueWalk {
+    pub var bad:     *Expr?                       = null
+    pub var why:     string
+    pub var fn_:     *Declarations::FunctionDecl? = null
+    pub var in_call: u32                          = 0
+    fn SavedValueWalk(self) { }
 }
 
 /// The pack expansions under a partial's written pattern argument: every
@@ -1347,7 +1359,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 )
             }
 
+            // The explicit generic arguments lead the operands: dropped,
+            // `sz<i32>()` reaches the backend as `sz()`, which cannot deduce.
             var args: [*Type]
+            if !self._vx_explicit(call->callee, &args) {
+                return self._vx_fail(
+                    e,
+                    "a generic argument of this call does not resolve",
+                )
+            }
+
+            var nexp = args.size() as u64
             self._vx_in_call += 1
             for var i: usize = 0; i < call->args.size(); ++i {
                 var *a? = self._vx(call->args[i])
@@ -1366,6 +1388,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 f,
                 unsafe &args,
                 &null,
+                nexp,
             )
         }
 
@@ -1462,6 +1485,30 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Inside the arguments of a Call node: where a string is a value.
     priv var _vx_in_call: u32 = 0
 
+    /// Starts a computed-value walk nested in the running one (an eval
+    /// binding's initializer, a callee's generic value argument): the
+    /// running walk's failure and call depth are saved and the nested one
+    /// starts outside any call. Every _vx_enter is paired with _vx_leave
+    /// before the running walk reads that state again, or a nested failure
+    /// is reported for the outer expression and a string argument of the
+    /// outer call is refused.
+    priv fn _vx_enter(self) -> SavedValueWalk {
+        var saved = SavedValueWalk()
+        saved.bad        = self._vx_bad
+        saved.why        = self._vx_why.copy()
+        saved.fn_        = self._vx_fn
+        saved.in_call    = self._vx_in_call
+        self._vx_in_call = 0
+        return saved
+    }
+
+    priv fn _vx_leave(self, saved: *SavedValueWalk) {
+        self._vx_in_call = saved->in_call
+        self._vx_bad     = saved->bad
+        self._vx_why     = saved->why.copy()
+        self._vx_fn      = saved->fn_
+    }
+
     /// An eval binding of an eval class whose initializer is a constructor
     /// call over literals (`eval SMALL = Config(4, "small")`) IS that
     /// call's value (Compiler/Spec/Eval.md#eval-classes, §11, USER): `Widget<SMALL>` and
@@ -1475,18 +1522,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        var *sb? = self._vx_bad
-        var sw   = self._vx_why.copy()
-        var *sf? = self._vx_fn
-        var sic  = self._vx_in_call
-        self._vx_in_call = 0
+        var saved = self._vx_enter()
         self._vx_through_depth += 1
         var *iv? = self._vx(vd->init)
         self._vx_through_depth -= 1
-        self._vx_in_call = sic
-        self._vx_bad     = sb
-        self._vx_why     = sw.copy()
-        self._vx_fn      = sf
+        self._vx_leave(&saved)
         if iv == &null {
             return &null
         }
@@ -1640,6 +1680,29 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         return dyn_cast_if_present<Declarations::FunctionDecl>(d)
+    }
+
+    /// The canonicals of the explicit generic arguments on `callee`'s name
+    /// (`sz<i32>()`, `m::sz<4>()`), pushed to `out`. False when one is
+    /// named or does not resolve. An argument is resolved in a nested walk
+    /// (_vx_enter): a value one that does not fold is a computed value of
+    /// its own (`scaled<N + 1>()`).
+    priv fn _vx_explicit(self, callee: *Expr?, out: *[*Type]) -> bool {
+        var *gargs? = callee_generic_args(callee)
+        if gargs == &null {
+            return true
+        }
+
+        for var i: usize = 0; i < gargs->size(); ++i {
+            var *a = gargs->get(i)
+            if a->name == &null && a->ty != &null {
+                var saved = self._vx_enter()
+                self.resolve(a->ty)
+                self._vx_leave(&saved)
+            }
+        }
+
+        return explicit_canon_args(gargs, out)
     }
 
     /// The class `c` constructs, when it names a record with an `eval`

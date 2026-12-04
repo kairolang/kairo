@@ -73,6 +73,7 @@ import AST::DeclFacts::{
     param_type_pack_param,
     peel_ref,
 }
+import AST::ExprFacts::explicit_canon_args
 import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
@@ -2786,18 +2787,8 @@ pub class <T: type> CallTyping {
     priv fn _set_explicit(self, gargs: *FrozenList<ChainType::GenericArg>) {
         var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
         eargs->clear()
-        var tmp = llvm::SmallVector<*Type, 2>()
-        for var i: usize = 0; i < gargs->size(); ++i {
-            var *a = gargs->get(i)
-            if a->name != &null || a->ty == &null || a->ty->canonical == &null {
-                return
-            }
-
-            tmp.push_back(unwrap!(a->ty->canonical))
-        }
-
-        for var i: usize = 0; i < tmp.size(); ++i {
-            eargs->push(tmp[i])
+        if !explicit_canon_args(gargs, eargs) {
+            eargs->clear()
         }
     }
 

@@ -984,7 +984,7 @@ pub class OpaqueFFIType derives Type {
 pub enum ValueOp derives u8 {
     Literal = 0,
     Decl,   ///< vdecl: an eval constant whose initializer does not fold, or an `eval for` binding.
-    Call,   ///< vdecl: the eval fn; vops: the arguments.
+    Call,   ///< vdecl: the eval fn; vops: explicit generic args (vmag), then the args.
     Unary,  ///< vtok: `-` or `~`; vops[0].
     Binary, ///< vtok: the operator; vops[0], vops[1].
     Cast,   ///< vty: the integer target; vops[0].

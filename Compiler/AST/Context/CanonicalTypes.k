@@ -709,12 +709,15 @@ pub class CanonicalTypeStore {
     /// fields and its operands' canonicals, which are interned themselves,
     /// so two nodes are the same type exactly when they are the same
     /// expression. Dependent when an operand is (a value parameter).
+    /// `nexp`: a Call's explicit generic arguments, the first `nexp` of
+    /// `ops` (kept in vmag; `sz<i32>()` and `sz<i64>()` are two values).
     pub fn value_expr(self,
                       vk:   ValueOp,
                       tok:  TokenKind,
                       decl: *Decl?,
                       ops:  unsafe *[*Type],
-                      ty:   *Type?) -> *Type {
+                      ty:   *Type?,
+                      nexp: u64 = 0) -> *Type {
         var n: usize = 0
         if ops != &null {
             n = ops->size()
@@ -727,6 +730,7 @@ pub class CanonicalTypeStore {
         h = canon_hash_ptr(h, (if (decl != null) => (unsafe (unwrap!(decl) as unsafe *void)) else => &null))
         h = canon_hash_ptr(h, unsafe (type_word(ty) as unsafe *void))
         h = canon_hash_u64(h, n as u64)
+        h = canon_hash_u64(h, nexp)
         for var i: usize = 0; i < n; ++i {
             h = canon_hash_ptr(h, unsafe ((*ops)[i] as unsafe *void))
         }
@@ -745,7 +749,8 @@ pub class CanonicalTypeStore {
                     || v->vop != vk
                     || v->vtok != tok
                     || v->vdecl != decl
-                    || v->vty != ty {
+                    || v->vty != ty
+                    || v->vmag != nexp {
                     continue
                 }
 
@@ -773,7 +778,7 @@ pub class CanonicalTypeStore {
         te->expr     = &null
         te->is_value = true
         te->vneg     = false
-        te->vmag     = (0)
+        te->vmag     = nexp
         te->vop      = vk
         te->vtok     = tok
         te->vdecl    = decl
