@@ -22,3 +22,4 @@ fn main() -> i32 { return (slow(0) + dispatch(0)) as i32 + slow_fp(0.0) as i32 }
 // RUN: { %kairo %s --type-check-only --target=x86_64-linux-gnu 2>&1 || true; } | %FileCheck %s --check-prefix=OK --allow-empty
 // RUN: { %kairo %s --type-check-only --target=aarch64-linux-gnu 2>&1 || true; } | %FileCheck %s --check-prefix=OK --allow-empty
 // OK-NOT: {{error|warning}}
+// REQUIRES: sysroot-riscv64-linux-gnu, sysroot-aarch64-linux-gnu

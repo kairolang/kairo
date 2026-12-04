@@ -27,9 +27,12 @@
 ///     hoisted at all (see LowerSynth::mark_extended).
 ///
 ///     A literal, an eval constant, a local nothing else can reach and `&x`
-///     never need binding, so almost every node is untouched. The receiver
-///     of `x.m(...)` is operand zero for a member call, and argument zero for
-///     an extension call after ExtensionLowering. A place is bound as
+///     never need binding, so almost every node is untouched. "Nothing
+///     else" includes the node's other operands: a local one of them
+///     assigns, increments, moves or calls a changing method on is state
+///     for the rest (SeqPlan::beside). The receiver of `x.m(...)` is
+///     operand zero for a member call, and argument zero for an extension
+///     call after ExtensionLowering. A place is bound as
 ///     `auto&&` (VariableDecl::place_ref), a value by value; a value of a
 ///     type that cannot be copied is borrowed instead, and one of a generic
 ///     parameter's type is a copy or a borrow per instance
@@ -167,12 +170,27 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
 /// The name a place is rooted at: `x` of `x`, `x.f`, `x[i]`, parens aside.
-/// Null when it is rooted at no name.
-priv fn _place_root(e: *Expr?) -> *NamedIdentExpr? {
+/// Null when it is rooted at no name. `via_calls` also walks a call to its
+/// receiver (`x` of `x.at(i)`, of `x.get().f`): a write through what a
+/// method hands back can land in its receiver.
+priv fn _place_root(e: *Expr?, via_calls: bool = false) -> *NamedIdentExpr? {
     var *x? = e
     while x != &null {
         if isa<Expressions::ParenExpr>(x) {
             x = cast<Expressions::ParenExpr>(x)->inner
+            continue
+        }
+
+        if via_calls && isa<Expressions::CallExpr>(x) {
+            var *ch? = dyn_cast_if_present<ChainExpr>(
+                cast<Expressions::CallExpr>(x)->callee,
+            )
+
+            if ch == &null {
+                break
+            }
+
+            x = ch
             continue
         }
 
@@ -274,14 +292,58 @@ pub class SeqAddrScan derives RecursiveASTVisitor<SeqAddrScan> {
 
 /// What the moves inside an expression empty, and what it reads besides:
 /// `moved` gets the binding each move is rooted at (`x` of `x as T&&`, of
-/// `x.f as T&&`), `read` every other name the expression uses.
+/// `x.f as T&&`), `read` every other name the expression uses. `written`
+/// gets the binding each write by name is rooted at: an assignment's
+/// target, a builtin `++` / `--`, and the receiver of a call whose method
+/// may change it (one not known to be `const`). A write through a pointer
+/// or an `inout` argument is not here: SeqAddrScan counts those locals as
+/// state for the whole function.
 pub class SeqMoveScan derives RecursiveASTVisitor<SeqMoveScan> {
-    pub var moved: [*Decl]
-    pub var read:  [*Decl]
+    pub var moved:   [*Decl]
+    pub var read:    [*Decl]
+    pub var written: [*Decl]
     /// The name the move being walked is rooted at: the move, not a read.
     priv var _at: *NamedIdentExpr? = null
 
     fn SeqMoveScan(self) { }
+
+    priv fn _write(self, e: *Expr?) {
+        var *r? = _place_root(e, true)
+        if r != &null && r->resolved_decl != &null {
+            self.written.push(unwrap!(r->resolved_decl))
+        }
+    }
+
+    fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
+        self._write(n->lhs)
+        return true
+    }
+
+    fn visit_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> bool {
+        var k = n->op_token.kind
+        if n->resolved_op == &null && (k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus) {
+            self._write(n->operand)
+        }
+
+        return true
+    }
+
+    fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
+        var *ch? = dyn_cast_if_present<ChainExpr>(n->callee)
+        if ch == &null || ch->base == &null || ch->steps.size() == 0 {
+            return true
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+        )
+
+        if f == &null || f->mutates_receiver() {
+            self._write(ch->base)
+        }
+
+        return true
+    }
 
     fn traverse_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> *Expressions::TypeCastExpr {
         var *p? = _moved_place(n)
@@ -433,6 +495,10 @@ pub class SeqPlan {
     /// other than a plain write can change (SeqAddrScan): a read of one is a
     /// state read.
     priv var _escaped: [*Decl]
+    /// The locals an operand of the node being ordered writes by name
+    /// (beside): a read of one in another operand is a state read too, as
+    /// the write lands at its own operand's turn.
+    priv var _beside: [*Decl]
 
     fn SeqPlan(self, sc: *SemaContext) {
         self.tu    = TypeUtil(sc)
@@ -451,6 +517,40 @@ pub class SeqPlan {
 
     pub fn leave_fn(self, saved: [*Decl]) {
         self._escaped = saved
+    }
+
+    /// The locals the operands `ops` of one node write by name (SeqMoveScan:
+    /// moves, assignments, `++` / `--`, receiver-changing calls) in force
+    /// for reads_state until end_beside; returns the set it replaces. Only
+    /// an operand with an effect can write, so only those are scanned. A
+    /// node nested in an operand is ordered on its own, before or after,
+    /// so the set is the node's own, never merged with an outer one.
+    pub fn beside(self, const ops: [*Expr]) -> [*Decl] {
+        var saved         = self._beside.copy()
+        var out:  [*Decl]
+        for var i: usize = 0; i < ops.size(); ++i {
+            var *e? = ops[i]
+            if e == &null || self.synth.pure_read(e) {
+                continue
+            }
+
+            var scan = SeqMoveScan()
+            scan.dyn()->dispatch_expr(unwrap!(e))
+            for var k: usize = 0; k < scan.moved.size(); ++k {
+                out.push(scan.moved[k])
+            }
+
+            for var k: usize = 0; k < scan.written.size(); ++k {
+                out.push(scan.written[k])
+            }
+        }
+
+        self._beside = out
+        return saved
+    }
+
+    pub fn end_beside(self, saved: [*Decl]) {
+        self._beside = saved
     }
 
     /// `ops` in evaluation order; `hoist` gets, per operand, whether it is
@@ -485,6 +585,16 @@ pub class SeqPlan {
             return false
         }
 
+        // a write by name only matters to a pure operand ahead of the last
+        // effect; none, no scan
+        var reader = false
+        for var i: usize = 0; i < last; ++i {
+            if !self._effect((*ops)[i], forced, i) {
+                reader = true
+            }
+        }
+
+        var saved = if (reader) => (self.beside(*ops)) else => self._beside.copy()
         var any = false
         for var i: usize = 0; i < last; ++i {
             var *e = (*ops)[i]
@@ -496,6 +606,7 @@ pub class SeqPlan {
             }
         }
 
+        self.end_beside(saved)
         return any
     }
 
@@ -506,7 +617,8 @@ pub class SeqPlan {
 
     /// Pure `e` reads a place an effect elsewhere in the expression could
     /// change: anything but a literal, an eval constant, or a local whose
-    /// value only its own writes change (_escaped), its fields and its
+    /// value only its own writes change (_escaped) and that no other
+    /// operand of the node writes by name (_beside), its fields and its
     /// array elements included.
     pub fn reads_state(self, e_in: *Expr?) -> bool {
         var *e? = self.tu.strip_parens(e_in)
@@ -726,7 +838,8 @@ pub class SeqPlan {
     }
 
     /// `d` is a local or parameter of the function being lowered that no
-    /// pointer, `inout` argument or closure can reach.
+    /// pointer, `inout` argument or closure can reach, and that no operand
+    /// of the node being ordered writes by name (beside).
     pub fn state_free_local(self, d: *Decl) -> bool {
         if (!isa<ParamDecl>(d)) && !isa<VariableDecl>(d) {
             return false
@@ -754,6 +867,12 @@ pub class SeqPlan {
 
         for var i: usize = 0; i < self._escaped.size(); ++i {
             if self._escaped[i] == d {
+                return false
+            }
+        }
+
+        for var i: usize = 0; i < self._beside.size(); ++i {
+            if self._beside[i] == d {
                 return false
             }
         }
@@ -1843,11 +1962,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *early   = (ops)[1]
         var late_fx  = !self.plan.synth.pure_read(late)
         var early_fx = !self.plan.synth.pure_read(early)
+        var saved    = self.plan.beside(ops)
         var late_st = late_fx
             || (if ((places)[0] != 0) => (self.plan.place_moves(late))
                 else => self.plan.reads_state(late))
         var early_st = early_fx || self.plan.reads_state(early)
-        var need     = late_fx && early_st || early_fx && late_st
+        self.plan.end_beside(saved)
+        var need = late_fx && early_st || early_fx && late_st
         (hoist)[0] = 0
         (hoist)[1] = (need && early->type_ != &null) as u8
         return (hoist)[1] != 0
@@ -2129,6 +2250,16 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
+        // What one field writes by name is state for the others.
+        var vals: [*Expr]
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            if v != &null {
+                vals.push(unwrap!(v))
+            }
+        }
+
+        var saved  = self.plan.beside(vals)
         var impure = false
         var moves  = SeqMoves()
         for var i: usize = 0; i < fields.size(); ++i {
@@ -2163,6 +2294,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             free.push(if (fx) => (1 as u8) else => (0 as u8))
         }
 
+        self.plan.end_beside(saved)
         var kept = self._keep_in_place(pinned, free, at, &binds)
         if kept.size() > 0 && kept[0] != usize::MAX {
             // No prvalue runs these fields as written. A local's own

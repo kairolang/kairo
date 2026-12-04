@@ -2104,6 +2104,8 @@ codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
 codegen/sema_agreement/interface_pch_walk.k	cxx.sema-agreement	cg.pch,drv.caches
 codegen/sema_agreement/macro_sibling_import.k	cxx.sema-agreement	pp.macros,mod.import-forms
+codegen/sema_agreement/macro_sibling_import_swap.k	cxx.sema-agreement	pp.macros,mod.import-forms
+codegen/sema_agreement/macro_sibling_mixed.k	cxx.sema-agreement	pp.macros,expr.overloads
 codegen/sema_agreement/macro_sibling_overloads.k	cxx.sema-agreement	pp.macros,expr.overloads
 codegen/sema_agreement/macro_siblings.k	cxx.sema-agreement	pp.macros,cxx.calls
 codegen/sema_agreement/optional_move_only_ctor.k	cxx.sema-agreement	cxx.calls,move.copy
@@ -4403,6 +4405,7 @@ sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,ge
 sema/check/fixed_array_eq_conformance_reject.k	iface.conformance	arrays,lib.slice,lib.vector
 codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
+codegen/arrays/eval_expr_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
 codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
 codegen/generics/partial_spec_value_param_run.k	generics.specialization	eval.constants,generics.instantiation,cxx.templates
 sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
@@ -4447,8 +4450,15 @@ codegen/generic_nested_static_bare_run.k	generics.instantiation	resolve.members,
 codegen/generic_nested_static_self_run.k	generics.instantiation	resolve.members,cg.core
 codegen/generic_nested_static_listed_run.k	generics.instantiation	resolve.members,cg.core
 codegen/generic_nested_generic_ctor_run.k	generics.instantiation	cg.plan,cg.core,resolve.types
+codegen/generics/deduce_slice_view_vector_reject.k	expr.overloads	lib.slice,lib.vector,params.modes
+codegen/generics/deduce_slice_view_vector_run.k	expr.overloads	lib.slice,lib.vector,generics.instantiation
 codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve.members
 sema/operators/finally_visibility.k	ops.overloading	life.destruction,resolve.visibility,parse.decl
 sema/operators/finally_visibility_pub.k	life.finally-call	ops.overloading,life.destruction,resolve.visibility
 codegen/generics/deduce_slice_const_not_dropped.k	expr.overloads	lib.slice,sema.const
 codegen/witness/member_template_xmod/use_site.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
+codegen/sequence/named_arg_written_local_run.k	lower.sequencing	expr.calls,move.check
+codegen/sequence/assign_index_written_local_run.k	lower.sequencing	ops.semantics
+codegen/sequence/init_field_written_local_run.k	lower.sequencing	life.init
+codegen/sequence/fstring_hole_written_local_run.k	lower.sequencing	fmt.fstrings
+codegen/sequence/operand_written_local.k	lower.sequencing	expr.calls,ops.semantics

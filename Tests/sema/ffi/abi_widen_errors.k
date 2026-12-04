@@ -43,3 +43,4 @@ fn gated(c: u32) {
 // DIAG-NOT:  abi_widen_errors.k:27:{{[0-9]+}}: error
 
 // NOIMP:     abi_widen_errors.k:27:5: error [SC063E]: no matching overload for call to 'take_size'
+// REQUIRES: sysroot-i686-linux-gnu

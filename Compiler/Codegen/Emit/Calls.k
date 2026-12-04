@@ -843,11 +843,10 @@ extend EmitIR {
 
     /// `d`'s C++ name when other functions share its position, plus which
     /// of them `d` is when the invocation declares more than one function
-    /// of that name. The rank is given only when every function of that
-    /// name in the scope is at the invocation and this TU declares them:
-    /// a TU writes its own declarations in scope order, the order clang
-    /// counts them in, but an imported function's prototype where the TU
-    /// first uses it.
+    /// of that name. The rank comes from the plan (_agree_plan_rank); for a
+    /// function the plan does not list, it is given only when every
+    /// function of that name in the scope is at the invocation and this TU
+    /// declares them, since a TU writes its own declarations in scope order.
     priv fn _agree_ident_of(self, d: *FunctionDecl) -> AgreeIdentMemo {
         var out  = AgreeIdentMemo{}
         var *dc? = d->semantic_dc
@@ -892,7 +891,7 @@ extend EmitIR {
             named_here.push(gf)
         }
 
-        if named_here.size() < 2 {
+        if named_here.size() < 2 || self._agree_plan_rank(d, &out) {
             return out
         }
 
@@ -915,6 +914,66 @@ extend EmitIR {
         }
 
         return out
+    }
+
+    /// `d`'s rank among the functions named `out.name` in its scope, in the
+    /// order the plan first lists them: the order the TU first declares
+    /// them in, so the order clang counts them in, overloads that are not
+    /// a macro's and imported ones (declared where the TU first uses them)
+    /// included. False when the plan does not list `d`: a method, whose
+    /// record's definition declares it, or no plan. A count clang does not
+    /// match (a declaration the plan left to an interface PCH) only makes
+    /// clang fall back to the position.
+    priv fn _agree_plan_rank(self, d: *FunctionDecl, @inout out: AgreeIdentMemo) -> bool {
+        var *p?  = self.plan
+        var *dc? = d->semantic_dc
+        if p == &null || dc == &null {
+            return false
+        }
+
+        var at             = unwrap!(dc) as usize
+        var me             = d->first_decl() as usize
+        var ord:   u32     = u32::MAX
+        var named: [usize]
+        var *pl            = unwrap!(p)
+        for var i: usize = 0; i < pl->entries.size(); ++i {
+            var *e = &pl->entries[i]
+            // an early item's definition is the first declaration of a
+            // compile-time function, ahead of tier 2
+            var *g? = dyn_cast_if_present<FunctionDecl>(e->decl)
+            if g == &null {
+                g = dyn_cast_if_present<FunctionDecl>(e->eval_item)
+            }
+
+            if g == &null {
+                continue
+            }
+
+            var *f    = unwrap!(g)
+            var *gdc? = f->semantic_dc
+            var gf    = f->first_decl() as usize
+            if f->is_operator
+                || gdc == &null
+                || (unwrap!(gdc) as usize) != at
+                || gf in named
+                || self._spell.tok_name(f->name, Speller::fid_of(f)) != out.name {
+                continue
+            }
+
+            if gf == me {
+                ord = named.size() as u32
+            }
+
+            named.push(gf)
+        }
+
+        if ord == u32::MAX {
+            return false
+        }
+
+        out.ord = ord
+        out.n   = named.size() as u32
+        return true
     }
 
     /// The functions declared directly in `dc`: its record's methods (a

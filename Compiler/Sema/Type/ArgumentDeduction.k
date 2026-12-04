@@ -711,7 +711,8 @@ pub class Deduction derives Substitution {
     /// A by-value argument seen as the generic slice parameter `param`
     /// through the view Conversion gives it: an array as its slice
     /// (TypeUtil::array_view, a const array as `[const E;]`), and a slice or
-    /// a single-word vector of E as `[const E;]` (views_as_const_slice).
+    /// a vector of E as the `[E;]` or `[const E;]` it converts to
+    /// (Conversion::implicit, the vector's `@implicit op as` included).
     /// The array stands for the slice of its elements, as C++ deduces from
     /// the pointer an array decays to ([temp.deduct.call]/2), and T deduces
     /// from the view's element, which may add const the way a pointer's
@@ -730,14 +731,24 @@ pub class Deduction derives Substitution {
 
         var *ref?  = peel_ref(arg)
         var *view? = self.tu.array_view(ref)
-        if view == &null && self.conv != &null {
+        if view == &null
+            && self.conv != &null
+            && (self.tu.is_slice(ref) || self.tu.is_vector_like(ref)) {
             var have = self.tu.record_args(ref)
             if have.size() == 1 {
+                // whichever view a concrete `[E;]` / `[const E;]` parameter
+                // would take: the two-word Vector's comes from its own
+                // `@implicit op as`, and a const vector has only the const
+                // one. mutable view first so `[T;]` deduces from it too
+                var *conv = unwrap!(self.conv)
+                var *mv?  = self.tu.slice_of(have[0])
                 var *cv? = self.tu.slice_of(
                     self.sc->types->qualified(have[0], QUAL_CONST),
                 )
 
-                if unwrap!(self.conv)->views_as_const_slice(ref, cv) {
+                if conv->implicit(ref, mv) != ImplicitRank::None {
+                    view = mv
+                } else if conv->implicit(ref, cv) != ImplicitRank::None {
                     view = cv
                 }
             }

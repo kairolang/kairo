@@ -399,6 +399,7 @@ pub class CodegenBackend derives TokenFiller {
         // body emitter is shared: the interface defines the early items
         // through it (EmitPlan::early), and it skips them after.
         var ir = EmitIR(cg)
+        ir.plan = plan
         var ie = InterfaceEmitter(cg, plan)
         ie.ir = &ir
         if pch != &null {

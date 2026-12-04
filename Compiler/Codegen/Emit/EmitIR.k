@@ -237,9 +237,12 @@ pub class EmitIR {
     /// defines (IncludedDecls::body_set, by decl address), or null: each is
     /// left out here, as a kcc include leaves out what an earlier one wrote.
     /// Shared and read-only during the fan-out.
-    pub var  pch_bodies: unsafe *llvm::DenseSet<u64> = &null
-    prot var _cg:        *CodegenContext
-    prot var _spell:     Speller
+    pub var pch_bodies: unsafe *llvm::DenseSet<u64> = &null
+    /// The plan this TU's declarations are written from, or null: its
+    /// entries are the order clang meets them in (_agree_plan_rank).
+    pub var  plan:   *EmitPlan?      = null
+    prot var _cg:    *CodegenContext
+    prot var _spell: Speller
     /// The function whose body is being emitted. Decides what `self` means.
     prot var _cur_fn: *FunctionDecl? = null
     /// _agree's answer to plan_under_duck for the function it last asked
@@ -376,6 +379,7 @@ pub class EmitIR {
     /// foreign template and `inline` body visible here.
     fn emit_tu(self, plan: *EmitPlan) {
         self._cg->require_phase(CodegenPhase::Planned)
+        self.plan = plan
         var *tu? = self._cg->tu
         if tu == &null {
             kairo::std::ice_fail("EmitIR: no TU")

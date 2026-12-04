@@ -62,6 +62,10 @@
 ///     a record out): those keep C++'s order, the same documented hole
 ///     SequenceLowering has.
 ///
+///     A local another argument writes by name (an assignment, `++`, a
+///     move, a method that changes it) reads state for the rest, so
+///     `f(b: ({ x = 5; 2; }), a: x)` reads 5 (SeqPlan::beside).
+///
 ///   \par Packs
 ///     A pack is a `Slice<E>` by value. Its contiguous run of arguments
 ///     becomes a ListLiteralExpr of that type, FullExpr storage, slice ctor
@@ -759,10 +763,12 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // An effect may not move ahead of an earlier effect or state read, a
         // state read not ahead of an earlier effect, and neither may run
         // after a thunk call (defaults run last, and a default may write).
-        var need_bind     = false
-        var last_fx:  i32 = -1
-        var last_st:  i32 = -1
-        var saw_thunk     = false
+        // A local one argument writes by name is state for the others.
+        var beside_saved     = self.seq.beside(vals)
+        var need_bind        = false
+        var last_fx:     i32 = -1
+        var last_st:     i32 = -1
+        var saw_thunk        = false
         for var i: usize = 0; i < plan.size(); ++i {
             var *s = &plan[i]
             if s->kind == PlanKind::Thunk {
@@ -849,6 +855,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 )
             }
         }
+
+        self.seq.end_beside(beside_saved)
 
         // (c) rebuild in parameter order; (d) the C `...` tail after it.
         var out = self.list_builder<*Expr>()

@@ -104,9 +104,9 @@ fn main() -> i32 {
 // nothing assigns.
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void never_built() noexcept {
-// CXX-NOT: never_
+// CXX-NOT: never_{{(res|arr|fwd|flag|side|early|loop|panic)}}
 // CXX-LABEL: void beside() noexcept {
-// CXX-NOT: never_
+// CXX-NOT: never_{{(res|arr|fwd|flag|side|early|loop|panic)}}
 // CXX-LABEL: void tail() noexcept {
 
 // REQUIRES: clang

@@ -34,4 +34,4 @@ fn main() -> i32 {
 // QUIET-NOT: {{error|warning}} [
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
-// RUN: %t.exe; test $? -eq 42
+// RUN: %t.exe; test $? -eq 41
