@@ -908,12 +908,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// # One step
 
     priv fn _bind_step(self, chain: *ChainExpr, st: *ChainExpr::Step, a: Anchor) -> Anchor {
-        var at  = st->range
-        var loc = st->range.start.id
-        if st->name != &null {
-            at  = unwrap!(st->name)->range
-            loc = unwrap!(st->name)->range.start.id
-        }
+        var at  = st->name_range()
+        var loc = at.start.id
 
         // Unusable left side: record why and stop the chain.
         if a.kind == AnchorKind::Errored {
@@ -2442,12 +2438,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
     /// One step whose left side is dependent.
     priv fn _bind_dependent_step(self, st: *ChainExpr::Step, a: Anchor) -> Anchor {
-        var at  = st->range
-        var loc = st->range.start.id
-        if st->name != &null {
-            at  = unwrap!(st->name)->range
-            loc = unwrap!(st->name)->range.start.id
-        }
+        var at  = st->name_range()
+        var loc = at.start.id
 
         var *gp? = self._param_of(a.ty)
         var b    = Self::ParamBounds()

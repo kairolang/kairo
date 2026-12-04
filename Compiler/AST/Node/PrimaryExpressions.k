@@ -318,6 +318,17 @@ pub class ChainExpr derives Expr {
         pub fn has_arg_list(self) -> bool {
             return self.empty_arg_list || !self.generic_args.is_empty()
         }
+
+        /// Where a diagnostic about the member this step names goes: its
+        /// name, else (an operator or a tuple index) the whole step. `range`
+        /// starts at the separator, a column off the member.
+        pub fn name_range(self) -> SourceRange {
+            if self.name != &null {
+                return unwrap!(self.name)->range
+            }
+
+            return self.range
+        }
     }
 
     /// the root expression of the chain. any primary expression.

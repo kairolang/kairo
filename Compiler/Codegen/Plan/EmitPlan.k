@@ -1276,19 +1276,30 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     /// # Predicates
 
-    /// `d` is a member of a generic record (its own generic params aside).
+    /// `d`, a function or a type, is a member of a generic record at any
+    /// depth (`Box<T>::f`, `Outer<T>::Gin<U>`, `Outer<T>::Inner::g<U>`); its
+    /// own generic params aside. A member of an extension is not: its scope
+    /// struct is no template.
     fn _member_of_template(self, d: *Decl?) -> bool {
-        if d == &null || !isa<Declarations::FunctionDecl>(d) || d->semantic_dc == &null {
+        if d == &null || !(isa<Declarations::FunctionDecl>(d) || self._is_type_decl(unwrap!(d))) {
             return false
         }
 
         var *dc? = d->semantic_dc
-        if !unwrap!(dc)->is_type_scope() || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
+        if dc == &null || unwrap!(dc)->dc_kind == DeclContextKind::Extension {
             return false
         }
 
-        var *owner? = unwrap!(dc)->owner_decl()
-        return owner != &null && DeclFacts::decl_generic_params(owner).size() > 0
+        while dc != &null && unwrap!(dc)->is_type_scope() && unwrap!(dc)->dc_kind != DeclContextKind::Extension {
+            var *owner? = unwrap!(dc)->owner_decl()
+            if owner != &null && DeclFacts::decl_generic_params(owner).size() > 0 {
+                return true
+            }
+
+            dc = unwrap!(dc)->dc_parent
+        }
+
+        return false
     }
 
     /// `d` is declared in an interface: a requirement, never a C++ function.

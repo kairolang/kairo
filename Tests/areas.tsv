@@ -652,6 +652,7 @@ cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
 cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
 cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibility
+cli/kals/macro_completion_prot_import.k	kals.features	pp.macros,resolve.visibility,mod.import-forms
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/progress_create.k	kals.server	-
@@ -4370,6 +4371,7 @@ sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constan
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/check/instance_hop_inferred_local.k	generics.instantiation	life.special-members
 codegen/eval/generic_eval_class_value_param.k	eval.constants	generics.instantiation
+codegen/eval/generic_eval_class_value_param_run.k	eval.constants	generics.instantiation
 codegen/eval/nested_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 sema/eval/qualified_call_path_not_generic.k	eval.constants	arrays,generics.instantiation
 codegen/eval/nested_generic_dependent_path_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
@@ -4403,3 +4405,8 @@ sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.t
 sema/check/cxx_field_private_copy.k	move.copy	life.special-members,cxx.types
 sema/ffi/macro_const/views_undef.k	cxx.macro-const	cxx.headers,drv.caches
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
+codegen/generic_nested_static_bare_run.k	generics.instantiation	resolve.members,cg.core
+codegen/generic_nested_static_self_run.k	generics.instantiation	resolve.members,cg.core
+codegen/generic_nested_static_listed_run.k	generics.instantiation	resolve.members,cg.core
+codegen/generic_nested_generic_ctor_run.k	generics.instantiation	cg.plan,cg.core,resolve.types
+codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve.members

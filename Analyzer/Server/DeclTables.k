@@ -26,12 +26,13 @@ import Json::{
 /// names the columns), a column per array: a row is an index.
 pub class DeclTable {
     pub var path:    string   = ""
-    pub var mod:     string   = ""    ///< the file's module directory, "" for none
+    pub var mod:     string   = "" ///< the file's module directory, "" for none
     pub var builtin: bool     = false
-    pub var files:   [string]         ///< what `tfile` and a base's file index
-    pub var mimp:    [string]         ///< the files its imports bring macros of (SK_MIMP)
-    pub var mimp_m:  [string]         ///< beside each: the one macro brought, "" for all
-    pub var mimp_re: [bool]           ///< beside each: the import re-exports it too
+    pub var files:   [string] ///< what `tfile` and a base's file index
+    pub var mimp:    [string] ///< the files its imports bring macros of (SK_MIMP)
+    pub var mimp_m:  [string] ///< beside each: the one macro brought, "" for all
+    pub var mimp_re: [bool] ///< beside each: the import re-exports it to every importer
+    pub var mimp_pr: [bool] ///< beside each: a `prot import`, re-exported to its module's files only
 
     pub var name:   [string]
     pub var kind:   [i64]
@@ -104,7 +105,9 @@ pub class DeclTable {
             var m = d->next(c)
             self.mimp.push(d->str(c))
             self.mimp_m.push(d->str(m))
-            self.mimp_re.push(d->boolean(d->next(m)))
+            var re = d->next(m)
+            self.mimp_re.push(d->boolean(re))
+            self.mimp_pr.push(d->boolean(d->next(re)))
             mi = d->next(mi)
         }
 

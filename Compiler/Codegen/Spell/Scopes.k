@@ -790,11 +790,19 @@ extend Speller {
             }
         }
 
-        // An enumerator of an enum nested in a class template: the plain
-        // `::ns::G::E::B` names the template without arguments, which C++
+        // A member under a class template or a specialization (an enumerator
+        // of `G<T>::E`, a static of `G<T>::P` or of `G<i32>`): the plain
+        // `::ns::G::P::f` names the template without arguments, which C++
         // rejects. Spell the owner chain over its own parameters, as the
-        // template body sees it (the same path a nested type takes).
-        if isa_and_present<Declarations::EnumVariantDecl>(r) {
+        // owner's body sees it (the same path a nested type takes); valid
+        // anywhere in that body, which is the only place such a member is
+        // named without an instance (one named through an instance takes
+        // the step's qualifier instead). A nested type keeps its own path
+        // (_record_name), and an extension member its scope struct.
+        var member = isa_and_present<Declarations::EnumVariantDecl>(r)
+            || isa_and_present<Declarations::FieldDecl>(r)
+            || isa_and_present<Declarations::FunctionDecl>(r)
+        if member && DeclFacts::decl_extension_of(r) == &null {
             var gq = self._generic_owner_qual(r)
             if gq.size() > 0 {
                 return gq + "::" + self.leaf(r)

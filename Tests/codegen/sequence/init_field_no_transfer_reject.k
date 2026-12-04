@@ -1,9 +1,9 @@
 // The negative of init_field_no_transfer_run.k: a field whose type can be
-// neither copied nor moved is built in place, in declaration order. A
-// field written after it with an effect, but declared before it, would
-// have to run after it and be built before it; that initializer is
-// refused with a note at the field written first, never handed on to
-// fail in the backend.
+// neither copied nor moved is built in place. A local's initializer is
+// built field by field, so its fields run as written (flat, nested); a
+// variant payload would have to run a field after the one declared ahead
+// of it, and is refused with a note at the field written first, never
+// handed on to fail in the backend.
 
 class Pin {
     pub var v: i32 = 0
@@ -42,10 +42,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefix=ICE
 // ICE-NOT: internal compiler error
-// CHECK: init_field_no_transfer_reject.k:23:31: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_no_transfer_reject.k:23:20: note [SC001N]: written before it, but declared after it
-// CHECK: init_field_no_transfer_reject.k:28:41: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_no_transfer_reject.k:28:21: note [SC001N]: written before it, but declared after it
+// CHECK-NOT: init_field_no_transfer_reject.k:{{2[38]}}:
 // A variant's payload keeps no field names, so its two sites are the values.
 // CHECK: init_field_no_transfer_reject.k:33:33: error [SC001E]: this field cannot run in the order written
 // CHECK: init_field_no_transfer_reject.k:33:23: note [SC001N]: written before it, but declared after it

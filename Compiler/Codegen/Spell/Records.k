@@ -607,7 +607,15 @@ extend Speller {
     /// Sema keeps the owner's arguments on a nested type (`L<i32>::P`
     /// canonicalizes to the pattern's `P`), and the qualified form
     /// would be just as wrong there.
-    priv fn _record_name(self, d_in: *Decl?, const targs: string, scope: *Decl?) -> string {
+    ///
+    /// A specialization named with no arguments (`Self` in `class <> Box<i32>`,
+    /// whose type is the specialization itself) takes its pattern as its
+    /// list: `::ns::Box` alone names the primary template.
+    priv fn _record_name(self, d_in: *Decl?, const targs_in: string, scope: *Decl?) -> string {
+        var targs = if (targs_in.size() == 0 && Speller::is_record_spec(d_in)) => (self.spec_suffix(
+                        d_in,
+                    ))
+                    else => targs_in.copy()
         if Speller::in_function_scope(d_in) {
             return self.leaf(d_in) + targs
         }
@@ -646,11 +654,12 @@ extend Speller {
     }
 
     /// `::ns::L<K>::Q`: `d`'s owners, each generic one spelled with its own
-    /// parameters, i.e. the owner chain as its own template body sees it;
-    /// "" when no owner is generic, because then qual_name is already a
-    /// complete name. A generic owner past the first is a member template of
-    /// a dependent type and takes `template`, as dependent_member_type
-    /// spells it.
+    /// parameters and a specialization with its pattern (owner_segment), i.e.
+    /// the owner chain as its own body sees it; "" when no owner is generic
+    /// or a specialization, because then qual_name is already a complete
+    /// name. A generic owner past a generic one is a member template of a
+    /// dependent type and takes `template`, as dependent_member_type spells
+    /// it.
     prot fn _generic_owner_qual(self, d: *Decl?) -> string {
         var rev  = llvm::SmallVector<*Decl, 2>()
         var *dc? = self._home_dc(unwrap!(d))
@@ -670,37 +679,21 @@ extend Speller {
         }
 
         var dependent = false
+        var listed    = false
         for var i: usize = 0; i < rev.size(); ++i {
-            var *o  = rev[rev.size() - 1 - i]
-            var gps = DeclFacts::decl_generic_params(o)
+            var *o      = rev[rev.size() - 1 - i]
+            var generic = DeclFacts::decl_generic_params(o).size() > 0
             s += "::"
-            if dependent && gps.size() > 0 {
+            if dependent && generic {
                 s += "template "
             }
 
-            s += self.leaf(o)
-            if gps.size() == 0 {
-                continue
-            }
-
-            dependent = true
-            var fid = Speller::fid_of(o)
-            s += "<"
-            for var j: usize = 0; j < gps.size(); ++j {
-                if j > 0 {
-                    s += ", "
-                }
-
-                s += self.tok_name(gps[j]->name, fid)
-                if gps[j]->is_pack {
-                    s += "..."
-                }
-            }
-
-            s += ">"
+            s += self.owner_segment(o)
+            dependent = dependent || generic
+            listed    = listed || generic || Speller::is_record_spec(o)
         }
 
-        return if (dependent) => (s) else => ""
+        return if (listed) => (s) else => ""
     }
 
     /// A Kairo type pack parameter that lowers to `T&&... xs` (param_type):

@@ -337,12 +337,18 @@ extend EmitPlan {
             return
         }
 
-        // A member template of a CLASS TEMPLATE: the entry holds the member's own
-        // arguments only, not the owner's, so it names no one C++ entity
+        // A member template of a CLASS TEMPLATE, a function or a nested record
+        // (`Outer<T>::Gin<U>`): the entry holds the member's own arguments
+        // only, not the owner's, so it names no one C++ entity
         // (`Box<A>::both<X>` and `Box<B>::both<X>` are one entry) and no tier-3
         // line can spell it. Its body is visible wherever the owner is complete
         // (§7), so the C++ instantiates it implicitly; its rows still apply.
         if self._member_of_template(prim) {
+            // A nested record is defined inside its outermost owner.
+            if !isa_and_present<Declarations::FunctionDecl>(prim) {
+                self._admit(prim, PlanNeed::Complete)
+            }
+
             for var i: usize = 0; i < e->rows.size(); ++i {
                 self._witness_row(e->rows[i])
             }

@@ -294,6 +294,14 @@ pub class FileImportIndex {
         return id->is_public() && Self::imports_macros(id, item)
     }
 
+    /// Whether `id` re-exports macros only to the files of the importing
+    /// file's module: a `prot import` that brings macros in; `item` as
+    /// reexports_macros reads it. MacroTable::find checks the module at each
+    /// hop; the language server's tables record it beside reexports_macros.
+    pub static fn reexports_macros_to_module(id: *ImportDecl, item: i64) -> bool {
+        return id->is_protected() && Self::imports_macros(id, item)
+    }
+
     /// Whether `id` brings macros into the importing file's bare scope,
     /// whatever its visibility; `item` as reexports_macros reads it. Only
     /// a wildcard or a named macro does: `import m` leaves `m`'s macros
@@ -319,7 +327,7 @@ pub class FileImportIndex {
                       name:         SymbolID,
                       all:          bool) {
         var to_all = Self::reexports_macros(id, item)
-        if to_all || (id->is_protected() && Self::imports_macros(id, item)) {
+        if to_all || Self::reexports_macros_to_module(id, item) {
             self._tbl->register_reexport(
                 from,
                 target,

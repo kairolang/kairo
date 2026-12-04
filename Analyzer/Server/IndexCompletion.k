@@ -476,13 +476,18 @@ fn hover_head(const md: string) -> string {
 }
 
 /// Table `t` is in `from` for macro `name` already: for all its macros,
-/// or for that one (Server::macro_candidates_).
+/// or for that one, reached by a file of module `mod` (a `prot import` of
+/// `t`'s is followed or not by that module; Server::macro_candidates_).
 fn macro_reached(const from: *[usize],
                  const only: *[string],
+                 const by:   *[string],
                  t:          usize,
-                 const name: string) -> bool {
+                 const name: string,
+                 const mod:  string) -> bool {
     for var k: usize = 0; k < from->size(); ++k {
-        if ((*from)[k] == t) && ((*only)[k].is_empty() || ((*only)[k] == name)) {
+        if ((*from)[k] == t)
+            && ((*only)[k].is_empty() || ((*only)[k] == name))
+            && ((*by)[k] == mod) {
             return true
         }
     }
@@ -2269,8 +2274,9 @@ extend Server {
 
     /// The macros a `name!` can be here: the file's own, the `pub` ones its
     /// macro imports bring in (and `prot` ones, from a file of its module)
-    /// and what those files re-export (SK_MIMP: all
-    /// of a file's, or the one a named import carries), those of the
+    /// and what those files re-export (SK_MIMP: all of a file's, or the one
+    /// a named import carries; a `prot import` only to an importer of its
+    /// module, as MacroTable::find checks it at each hop), those of the
     /// builtin library, and the compiler's. `tb` holds the tables and `ti`
     /// is the file's own among them (usize::MAX: none): the entry's for
     /// the index path, a run's for the compiler's path (finish_complete),
@@ -2278,14 +2284,19 @@ extend Server {
     fn macro_candidates_(self, req: *CompReq, tb: *DeclTables, ti: usize) {
         var from: [usize]
         var only: [string] ///< beside each table: the one macro it is reached for, "" for all
-        // `from` grows while it is walked, and a (table, macro) already
-        // reached is not added twice, so a cycle of re-exports ends. The
-        // file's own table passes on every macro import it writes, any
-        // other only what it re-exports; a table reached for one macro
-        // passes on that one only.
+        var by:   [string] ///< beside each table: the module of the file whose import reached it
+        // `from` grows while it is walked, and a (table, macro, importer's
+        // module) already reached is not added twice, so a cycle of
+        // re-exports ends. The file's own table passes on every macro
+        // import it writes, any other only what it re-exports: a `pub
+        // import` to anyone, a `prot import` when the table's file is in
+        // the module of the file that reached it, so an outside `pub
+        // import` in the chain does not carry a `prot import` on. A table
+        // reached for one macro passes on that one only.
         if ti != usize::MAX {
             from.push(ti)
             only.push("")
+            by.push(tb->t[ti].mod.copy())
         }
 
         for var k: usize = 0; k < from.size(); ++k {
@@ -2294,9 +2305,10 @@ extend Server {
                 continue // reached back through a cycle: walked at k == 0
             }
 
-            var *t = &tb->t[from[k]]
+            var *t      = &tb->t[from[k]]
+            var reaches = same_module_dir(t->mod, by[k])
             for var j: usize = 0; j < t->mimp.size(); ++j {
-                if !own && !t->mimp_re[j] {
+                if !own && !t->mimp_re[j] && !(t->mimp_pr[j] && reaches) {
                     continue
                 }
 
@@ -2314,9 +2326,10 @@ extend Server {
                     carried = only[k].copy()
                 }
 
-                if !macro_reached(&from, &only, tt, carried) {
+                if !macro_reached(&from, &only, &by, tt, carried, t->mod) {
                     from.push(tt)
                     only.push(carried)
+                    by.push(t->mod.copy())
                 }
             }
         }
@@ -2325,6 +2338,7 @@ extend Server {
             if tb->t[k].builtin {
                 from.push(k)
                 only.push("")
+                by.push("")
             }
         }
 

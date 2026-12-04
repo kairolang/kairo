@@ -545,8 +545,15 @@ extend IndexWalker {
     }
 
     /// An SK_MIMP row: the file a macro import names, the one macro it
-    /// brings, "" for all of them, and whether it is re-exported too.
-    fn t_mimp_(self, w: *JsonWriter, const file: string, const name: string, re: bool) {
+    /// brings, "" for all of them, whether it is re-exported to every
+    /// importer (`re`) and whether only to the files of this file's module
+    /// (`module_only`, a `prot import`).
+    fn t_mimp_(self,
+               w:           *JsonWriter,
+               const file:  string,
+               const name:  string,
+               re:          bool,
+               module_only: bool) {
         var nm = name.copy()
         if nm.ends_with("!") {
             nm = nm.subslice(0, nm.size() - 1)
@@ -556,6 +563,7 @@ extend IndexWalker {
         w->str(file)
         w->str(nm)
         w->boolean(re)
+        w->boolean(module_only)
         w->end_array()
     }
 
@@ -621,7 +629,8 @@ extend IndexWalker {
         w.end_array()
         // the macros each import brings into this file and which of them
         // it re-exports, as the compiler decides both
-        // (FileImportIndex::imports_macros / reexports_macros), so
+        // (FileImportIndex::imports_macros / reexports_macros /
+        // reexports_macros_to_module), so
         // completion offers only what the compiler expands
         w.key(SK_MIMP)
         w.begin_array()
@@ -646,6 +655,7 @@ extend IndexWalker {
                     file,
                     nm,
                     FileImportIndex::reexports_macros(id, -1),
+                    FileImportIndex::reexports_macros_to_module(id, -1),
                 )
             }
 
@@ -667,6 +677,7 @@ extend IndexWalker {
                     file,
                     nm,
                     FileImportIndex::reexports_macros(id, k as i64),
+                    FileImportIndex::reexports_macros_to_module(id, k as i64),
                 )
             }
         }

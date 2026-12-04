@@ -1408,12 +1408,14 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return Deprecation{}
     }
 
-    priv fn _use(self, d: *Decl?, at: SourceRange) {
+    /// `name_at`: the member's name when the use is a chain step (the
+    /// undefined-function error goes there); `at` otherwise.
+    priv fn _use(self, d: *Decl?, at: SourceRange, name_at: SourceRange = SourceRange::invalid()) {
         if self._mode != 2 || d == &null || !at.is_valid() {
             return
         }
 
-        self._undefined_use(d, at)
+        self._undefined_use(d, if (name_at.is_valid()) => (name_at) else => at)
         var dep = self._deprecation(d)
         var *e? = dep.entry
         if e == &null {
@@ -1529,7 +1531,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            self._use(st->resolved_decl, st->range)
+            self._use(st->resolved_decl, st->range, st->name_range())
         }
 
         return true
