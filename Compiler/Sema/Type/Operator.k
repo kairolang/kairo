@@ -345,6 +345,16 @@ pub class <T: type> OperatorTyping {
             || k == TokenKind::KwNotEq
     }
 
+    /// `==` / `!=` on two nullables of different types (`*D?` and `*B?`,
+    /// `*T?` and `*const T?`): the backend has no equality taking two
+    /// different nullables, so emission has to step in.
+    priv fn _nullable_pair(self, k: TokenKind, lt: *Type, rt: *Type) -> bool {
+        return self._is_equality(k)
+            && self.dyn()->tu.nullable_inner(lt) != &null
+            && self.dyn()->tu.nullable_inner(rt) != &null
+            && canon_unqual(lt) != canon_unqual(rt)
+    }
+
     priv fn _is_inequality(self, k: TokenKind) -> bool {
         return k == TokenKind::OpExclaimEqual || k == TokenKind::KwNotEq
     }
@@ -1651,6 +1661,14 @@ pub class <T: type> OperatorTyping {
                 return self.dyn()->tu.builtin(BuiltinKind::Bool)
             }
 
+            // `*T? == *const T?`: no common type to convert to until the
+            // instance, so both nulls are tested and only two values are
+            // compared, per instance. bool whatever T is.
+            if self._nullable_pair(k, lt, rt) {
+                n->nullable_eq = true
+                return self.dyn()->tu.builtin(BuiltinKind::Bool)
+            }
+
             if own_op && self._refuse_checked(n, k, lt, rt) {
                 return &null
             }
@@ -2101,6 +2119,12 @@ pub class <T: type> OperatorTyping {
             }
 
             return &null
+        }
+
+        // `*D? == *B?`: the operand that is not `u` is converted to it at
+        // emission.
+        if self._nullable_pair(k, lt, rt) {
+            n->cmp_type = u
         }
 
         return self.dyn()->tu.builtin(BuiltinKind::Bool)

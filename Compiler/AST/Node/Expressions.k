@@ -1007,6 +1007,18 @@ pub class BinaryOperatorExpr derives Expr {
     /// spells `__is_same(L, R)`: the operands are types, never emitted.
     pub var type_cmp_lhs: *Type? = null
     pub var type_cmp_rhs: *Type? = null
+    /// `==` / `!=` on two nullables whose inners differ and convert
+    /// (`*D?` and `*B?`, `i32?` and `i64?`): the operand type both are
+    /// compared as, one of the two. The backend has no equality between two
+    /// different nullables, so EmitIR converts the other operand to it as an
+    /// initializer would (`T? -> U?` keeps the null, converts the value).
+    /// Null on every other operator. One writer: OperatorTyping.
+    pub var cmp_type: *Type? = null
+    /// The same pair where an operand is dependent (`*T? == *const T?`):
+    /// no type to convert to before the instance, so EmitIR tests both
+    /// nulls and compares the two values only when neither is null. One
+    /// writer: OperatorTyping.
+    pub var nullable_eq: bool = false
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1028,6 +1040,8 @@ pub class BinaryOperatorExpr derives Expr {
         node->op_instance  = &null
         node->type_cmp_lhs = &null
         node->type_cmp_rhs = &null
+        node->cmp_type     = &null
+        node->nullable_eq  = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }
@@ -1045,6 +1059,8 @@ pub class BinaryOperatorExpr derives Expr {
         node->op_instance   = &null
         node->type_cmp_lhs  = &null
         node->type_cmp_rhs  = &null
+        node->cmp_type      = &null
+        node->nullable_eq   = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }

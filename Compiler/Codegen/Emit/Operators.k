@@ -671,10 +671,15 @@ extend EmitIR {
             return
         }
 
+        if n->nullable_eq {
+            self._nullable_compare(n)
+            return
+        }
+
         self._cg->out()->spell(n->range, "(")
-        self._operand(n->lhs, n->rhs)
+        self._operand(n->lhs, n->rhs, n->cmp_type)
         self._cg->out()->create(n->op_token)
-        self._operand(n->rhs, n->lhs)
+        self._operand(n->rhs, n->lhs, n->cmp_type)
         self._cg->out()->spell(n->range, ")")
     }
 
@@ -683,8 +688,15 @@ extend EmitIR {
     /// (the conversion lattice's W) in so many words: the f8 formats are
     /// classes in C++, where `a + w` would weigh the class's `operator+`
     /// against the built-in one and find the call ambiguous. Every other
-    /// pair of operands is C++'s own promotion, the same one.
-    priv fn _operand(self, e: *Expr, other: *Expr?) {
+    /// pair of operands is C++'s own promotion, the same one. `want`, when
+    /// set, is the type Sema compares both operands as
+    /// (BinaryOperatorExpr::cmp_type): `e` is converted to it.
+    priv fn _operand(self, e: *Expr, other: *Expr?, want: *Type? = null) {
+        if want != &null {
+            self._value(e, want)
+            return
+        }
+
         if other != &null && self._f8(e->type_) && !self._f8(other->type_) {
             var *o? = Speller::strip_ref(other->type_)
             if o != &null

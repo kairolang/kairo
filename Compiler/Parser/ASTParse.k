@@ -86,6 +86,7 @@ import AST::Node::Declarations::{
     FFIBlockDecl,
     FieldDecl,
     FunctionDecl,
+    GenericParamDecl,
     InterfaceDecl,
     ModuleDecl,
     ProcedureMacroDecl,
@@ -4326,6 +4327,33 @@ pub class ASTParse
     /// pushes a new lexical scope and associates it with `dc`.
     fn enter_scope(self, kind: ScopeKind, dc: *DeclContext?) -> *LexicalScope {
         return self.scope.push(kind, dc)
+    }
+
+    /// pushes the scope of a generic decl's body and binds its type params
+    /// there, so `T<...>` / `T<>` in the body is a generic list whatever
+    /// follows it (disambiguation rule 1). value params stay unbound: `N < 3`
+    /// is a comparison.
+    fn enter_generic_scope(self,
+                           kind:         ScopeKind,
+                           dc:           *DeclContext?,
+                           const params: FrozenList<*GenericParamDecl>) -> *LexicalScope {
+        var *s = self.scope.push(kind, dc)
+        for var i: usize = 0; i < params.size(); ++i {
+            var *gp = params[i]
+            if gp == &null || gp->is_const_param {
+                continue
+            }
+
+            var name = self.ctx->get_spelling(gp->name)
+            s->bind(name, gp, gp->name.range)
+
+            var *b? = s->lookup_local(name)
+            if b != &null {
+                b->is_tparam = true
+            }
+        }
+
+        return s
     }
 
     /// pops the current lexical scope.

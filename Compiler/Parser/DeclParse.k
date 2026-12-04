@@ -2196,7 +2196,11 @@ pub class <T: type> DeclParse {
         }
 
         // parameter list
-        self.dyn()->enter_scope(ScopeKind::Function, fd)
+        self.dyn()->enter_generic_scope(
+            ScopeKind::Function,
+            fd,
+            fd->generic_params,
+        )
 
         if !self.dyn()->check(TokenKind::OpLParen) {
             self.dyn()->report_tok(
@@ -4977,7 +4981,12 @@ pub class <T: type> DeclParse {
 
         if self.dyn()->check(TokenKind::OpLBrace) {
             var body_dc: *DeclContext = unwrap!(slots.dc)
-            self.dyn()->enter_scope(ScopeKind::Block, body_dc)
+            self.dyn()->enter_generic_scope(
+                ScopeKind::Block,
+                body_dc,
+                *slots.generic_params,
+            )
+
             var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8>
             var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
             self._parse_member_body(body_dc, name, &fields, &methods, is_class)
@@ -5132,7 +5141,12 @@ pub class <T: type> DeclParse {
         // body: method signatures (bodies are a sema error; parser still
         // accepts a body for recovery via _parse_member_body's method path,
         // which yields FunctionDecls with body_kind set sema rejects bodies).
-        self.dyn()->enter_scope(ScopeKind::Block, id)
+        self.dyn()->enter_generic_scope(
+            ScopeKind::Block,
+            id,
+            id->generic_params,
+        )
+
         var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // sema rejects fields in interfaces
         var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(id, name, &fields, &methods, true)
@@ -5225,7 +5239,12 @@ pub class <T: type> DeclParse {
             }
         }
 
-        self.dyn()->enter_scope(ScopeKind::Block, ed)
+        self.dyn()->enter_generic_scope(
+            ScopeKind::Block,
+            ed,
+            ed->generic_params,
+        )
+
         var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // not valid in extends; sema rejects
         var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(ed, Token(), &fields, &methods, true)

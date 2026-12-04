@@ -1138,19 +1138,7 @@ pub class ExprTyper
                 // type (Compiler/Spec/Eval.md#generic-value-parameters): a prvalue, the same in every instance.
                 var *gp = cast<GenericParamDecl>(unwrap!(d))
 
-                // `T<i32>` / `T<>`: a parameter takes no arguments, as in a
-                // type position (the parser keeps the list, T is generic to it)
-                if n->has_arg_list() {
-                    var ga = GenericArgs(self.sc)
-                    ga.check_arity(
-                        unwrap!(d),
-                        self.tu.decl_name(d),
-                        self.tu.generic_params_of(d), // none: a parameter's own list is empty
-                        n->generic_args.size(),
-                        true,
-                        n->range,
-                    )
-
+                if self.refuse_param_arg_list(n, unwrap!(d)) {
                     self.poison_only(n)
                     return &null
                 }
@@ -2078,6 +2066,28 @@ pub class ExprTyper
     }
 
     /// Poison without a diagnostic: the child already reported.
+    /// `T<i32>` / `T<>`: a generic param takes no arguments, in an expression
+    /// as in a type position (the parser keeps the list, T is generic to it).
+    /// reports R032E and returns true when `id` writes a list; the caller
+    /// poisons its own node, the name or the call through it.
+    fn refuse_param_arg_list(self, id: *NamedIdentExpr, d: *Decl) -> bool {
+        if !id->has_arg_list() {
+            return false
+        }
+
+        var ga = GenericArgs(self.sc)
+        ga.check_arity(
+            d,
+            self.tu.decl_name(d),
+            self.tu.generic_params_of(d), // none: a parameter's own list is empty
+            id->generic_args.size(),
+            true,
+            id->range,
+        )
+
+        return true
+    }
+
     fn poison_only(self, e: *Expr?) {
         if e != &null {
             e->poison()

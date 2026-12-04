@@ -1713,6 +1713,8 @@ codegen/nullable/ported/moves_run.k	move.check	null.narrowing,life.destruction
 codegen/nullable/ported/narrow_run.k	null.narrowing	null.operators,match.patterns
 codegen/nullable/ported/operators_run.k	null.operators	ops.semantics,lower.sequencing
 codegen/nullable/ported/unwrap_trap_run.k	null.operators	panic.crash
+codegen/nullable/related_compare_dependent_run.k	null.operators	ptr.kinds,generics.unbounded,generics.instantiation
+codegen/nullable/related_compare_run.k	null.operators	ptr.kinds,conv.casts,generics.unbounded
 codegen/nullable/safe_access.k	null.operators	ptr.kinds,lower.sequencing
 codegen/nullable/safe_call_args.k	null.operators	expr.calls,null.narrowing
 codegen/nullable/safe_fn_field.k	null.operators	expr.calls
@@ -3866,6 +3868,7 @@ sema/nullable/ported/loop_narrowing.k	null.narrowing	flow.control
 sema/nullable/ported/match_and_generics.k	null.narrowing	match.patterns,generics.instantiation
 sema/nullable/ported/places_and_captures.k	null.narrowing	closures
 sema/nullable/ported/pointers.k	null.narrowing	ptr.kinds,null.operators
+sema/nullable/related_compare_reject.k	null.operators	ptr.kinds,conv.primitive
 sema/nullable/safe_access_types.k	null.operators	expr.calls
 sema/nullable/safe_fn_field_nullable_reject.k	expr.calls	null.operators
 sema/nullable/shorthand.k	stmt.bindings	null.operators,expr.literals,null.narrowing
@@ -4033,6 +4036,7 @@ sema/types/const_addr_typing.k	sema.const	conv.casts,params.modes
 sema/types/const_slice_view.k	sema.const	lib.slice,arrays
 sema/types/containers.k	lib.vector	lib.map-set,lib.slice
 sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema.unsupported
+sema/types/empty_arg_list_expr_errors.k	generics.instantiation	packs,parse.disambiguation,expr.calls
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows

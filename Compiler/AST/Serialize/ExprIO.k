@@ -627,6 +627,9 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
                 n->type_cmp_rhs,
                 "BinaryOperatorExpr::type_cmp_rhs",
             )
+
+            ar->sema_none<Type>(n->cmp_type, "BinaryOperatorExpr::cmp_type")
+            ar->sema_false(n->nullable_eq, "BinaryOperatorExpr::nullable_eq")
         }
     }
 }

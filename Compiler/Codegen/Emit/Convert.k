@@ -56,6 +56,7 @@ import AST::Node::Declarations::{
     ModuleDecl,
 }
 import AST::Node::Expressions::{
+    BinaryOperatorExpr,
     CastMode,
     ParenExpr,
     TypeCastExpr,
@@ -162,6 +163,39 @@ extend EmitIR {
         self.emit(e)
         self._cg->out()->spell(e->range, ")")
         return true
+    }
+
+    /// `a == b` / `a != b` on two different nullables where an operand is
+    /// dependent (BinaryOperatorExpr::nullable_eq): there is no type to
+    /// convert one to before the instance, so neither is converted. A
+    /// parameter lambda tests both nulls (two nulls are equal, a null never
+    /// equals a value) and compares the values only when both are present:
+    ///
+    ///   ([](auto&& __ka, auto&& __kb) noexcept -> bool {
+    ///       if (__ka.is_null() || __kb.is_null()) { return __ka.is_null() == __kb.is_null(); }
+    ///       return __ka.__value() == __kb.__value(); }(a, b))
+    ///
+    /// Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
+    prot fn _nullable_compare(self, n: *BinaryOperatorExpr) {
+        var *s = self._cg->out()
+        var a  = LowerTargets::op_lambda_lhs()
+        var b  = LowerTargets::op_lambda_rhs()
+        var nn = "." + LowerTargets::nullable_is_null() + "()"
+        var nv = "." + LowerTargets::nullable_value() + "()"
+        var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        s->spell(
+            n->range,
+            "([](auto&& " + a + ", auto&& " + b + ")" + nx + " -> bool { if (" + a + nn + " || " + b + nn + ") { return " + a + nn + " ",
+        )
+
+        s->create(n->op_token)
+        s->spell(n->range, " " + b + nn + "; } return " + a + nv + " ")
+        s->create(n->op_token)
+        s->spell(n->range, " " + b + nv + "; }(")
+        self.emit(n->lhs)
+        s->spell(n->range, ", ")
+        self.emit(n->rhs)
+        s->spell(n->range, "))")
     }
 
     /// True when clang would see a conversion Kairo already decided. Both

@@ -2311,6 +2311,13 @@ pub class <T: type> CallTyping {
             }
 
             if isa_and_present<GenericParamDecl>(d) {
+                // `T<i32>(x)`: the callee is never typed as a name, so its
+                // list is refused here
+                if self.dyn()->refuse_param_arg_list(id, unwrap!(d)) {
+                    self.dyn()->poison_only(n)
+                    return &null
+                }
+
                 return self._param_ctor_call(
                     n,
                     cast<GenericParamDecl>(unwrap!(d)),
