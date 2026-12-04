@@ -23,12 +23,18 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Declarations::{
     ImportDecl,
     ImportKind,
 }
+import AST::VisibilityFacts::{
+    module_dir_of_path,
+    not_visible_reason,
+}
 import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
+import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
@@ -409,12 +415,7 @@ pub class FileImportIndex {
             )
 
             if raw != &null {
-                self._diag->report(
-                    DiagCode(DiagID::R047E),
-                    loc.start,
-                    f"macro '{self._sym_name(name)}!' is not visible here (it is declared "
-                    "private or protected in its module)",
-                ).first(loc)->emit()
+                self._report_hidden_macro(unwrap!(raw), name, loc)
             } else {
                 self._diag->report(
                     DiagCode(DiagID::R011E),
@@ -427,6 +428,41 @@ pub class FileImportIndex {
         }
 
         self.named[alias as u64] = unwrap!(entry)
+    }
+
+    /// R047E for a named import of `e`, which exists but is out of reach:
+    /// why, a note at its name, and a fix-it making it `pub` (the written
+    /// `priv` / `prot` replaced, else `pub ` inserted).
+    priv fn _report_hidden_macro(self, e: *MacroEntry, name: SymbolID, loc: SourceRange) {
+        var nm      = self._sym_name(name) + "!"
+        var *d      = e->decl
+        var written = d->visibility
+        var in_module = !module_dir_of_path(
+            self._sm->get_filename(e->source_fid),
+        ).is_empty()
+        var b = self._diag->report(
+            DiagCode(DiagID::R047E),
+            loc.start,
+            f"macro '{nm}' is not visible here (it " + not_visible_reason(
+                written,
+                e->visibility == VisibilityKind::Protected,
+                in_module,
+            ) + ")",
+        )
+
+        b.first(loc)
+        var nt = d->name.range
+        if nt.is_valid() {
+            b.note(DiagCode(DiagID::R047N), nt.start, named_declared_here(nm))->child_first(
+                nt,
+            )
+        }
+
+        if d->range.is_valid() {
+            b.fix_make_pub(d->visibility_range(), d->range.start, nm)
+        }
+
+        b.emit()
     }
 
     priv fn _sym_name(self, id: SymbolID) -> string {

@@ -145,6 +145,12 @@ pub class LinkerOptions {
         return self.emit_scope == "inputs" || self.print_scope != 0
     }
 
+    /// clang's -nodefaultlibs, or --freestanding: the link takes no libc, C++
+    /// library, unwinder or compiler-rt builtins.
+    pub fn no_libs(self) -> bool {
+        return self.no_default_libs || self.freestanding
+    }
+
     /// inputs_only, plus each input's direct imports: --print-ir-imports-only.
     pub fn emits_direct_imports(self) -> bool {
         return self.print_scope == 2

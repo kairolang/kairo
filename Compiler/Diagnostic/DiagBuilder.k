@@ -264,6 +264,20 @@ pub class DiagBuilder {
         return &self
     }
 
+    /// The fix-it making `name` public: replaces its written visibility
+    /// keyword `written`, or inserts `pub ` at `decl_start` when it has none.
+    pub fn fix_make_pub(self,
+                        written:    SourceRange,
+                        decl_start: SourceLocation,
+                        const name: string) -> *Self {
+        var msg = f"make '{name}' public"
+        if written.is_valid() {
+            return self.fix(written, "pub", msg)
+        }
+
+        return self.insert(decl_start, "pub ", msg)
+    }
+
     /// ## Child diagnostics
 
     /// The one child adder: a dropped builder attaches nothing, and an

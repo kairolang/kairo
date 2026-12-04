@@ -124,7 +124,7 @@ pub class COFFArgs {
 
         var shared  = o->shared
         var no_crt  = o->no_crt || o->freestanding
-        var no_libs = o->no_default_libs || o->freestanding
+        var no_libs = o->no_libs()
 
         if no_crt && !shared && o->entry.is_empty() {
             msgs.push(

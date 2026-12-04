@@ -64,19 +64,26 @@ extend EmitPlan {
     /// (its shell is empty until M2 fills it), and for an ADT enum its layout
     /// record (adt_record); the representative otherwise.
     fn layout_decl(self, d: *Decl?) -> *Decl? {
+        return self.adt_record(self.defining_decl(d))
+    }
+
+    /// The rep of the decl that defines `d`: for an implicit instance, the
+    /// partial specialization the registry selected for it, else its
+    /// pattern (`Store<*i32>` has the partial's fields, not T's); `d`'s rep
+    /// otherwise. An instance has no plan entry of its own, so whatever
+    /// must follow its definition follows this decl's.
+    fn defining_decl(self, d: *Decl?) -> *Decl? {
         var *r? = Speller::rep(d)
-        if r != &null && DeclFacts::decl_is_instance(r) {
-            // Laid out by the partial specialization the registry selected for
-            // it, when one was: `Store<*i32>` has the partial's fields, not T's.
-            var *e? = unwrap!(self._cg->instances)->entry_of(r)
-            if e != &null && e->pattern != &null {
-                r = Speller::rep(e->pattern)
-            } else {
-                r = Speller::rep(DeclFacts::decl_pattern(r))
-            }
+        if r == &null || !DeclFacts::decl_is_instance(r) {
+            return r
         }
 
-        return self.adt_record(r)
+        var *e? = unwrap!(self._cg->instances)->entry_of(r)
+        if e != &null && e->pattern != &null {
+            return Speller::rep(e->pattern)
+        }
+
+        return Speller::rep(DeclFacts::decl_pattern(r))
     }
 
     /// The extension scope a record-targeted extension belongs to, keyed by
@@ -383,7 +390,9 @@ extend EmitPlan {
                     continue
                 }
 
-                var *r? = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
+                // `<eval C: Cfg<i32>>`: Cfg's definition (or the partial
+                // Cfg<i32> takes) comes first.
+                var *r? = self.defining_decl(cast<RecordType>(unwrap!(c))->decl)
                 if r != &null {
                     out->push(unwrap!(r))
                 }
@@ -517,13 +526,10 @@ extend EmitPlan {
                 var *r  = cast<RecordType>(c)
                 var *d? = Speller::rep(r->decl)
                 if d != &null {
-                    // value_param_record(rep(pattern), dep) for any dep: the
-                    // record-typed value parameters of the named template.
+                    // The record-typed value parameters of the template (or
+                    // partial) that defines the named record, for any dep.
                     var vrecs: [*Decl]
-                    self.value_param_records(
-                        Speller::rep(DeclFacts::decl_pattern(d)),
-                        &vrecs,
-                    )
+                    self.value_param_records(self.defining_decl(d), &vrecs)
 
                     for var i: usize = 0; i < vrecs.size(); ++i {
                         row->vp.insert(vrecs[i] as usize as u64)

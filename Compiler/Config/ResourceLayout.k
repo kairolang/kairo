@@ -122,31 +122,20 @@ pub class ResourceLayout {
         return root
     }
 
-    /// `file` is under the std root as spelled, without resolving
-    /// a symlink on either side.
-    priv static fn _under_std_as_spelled(ci: *CompilerInvocation, const file: string) -> bool {
-        var root = ResourceLayout::std_root_of(ci)
+    /// `file` is under `root`: as spelled, or once both are resolved (a
+    /// library file reached through a symlinked tree). False for "".
+    priv static fn _is_under_root(const root: string, const file: string) -> bool {
         if root.is_empty() {
             return false
         }
 
-        if !root.ends_with("/") {
-            root += "/"
+        var spelled = root.copy()
+        if !spelled.ends_with("/") {
+            spelled += "/"
         }
 
-        return file.starts_with(root)
-    }
-
-    /// `file` is in std: under the root as spelled, or once both
-    /// are resolved (a std file reached through a symlinked tree).
-    pub static fn is_std_file(ci: *CompilerInvocation, const file: string) -> bool {
-        if ResourceLayout::_under_std_as_spelled(ci, file) {
+        if file.starts_with(spelled) {
             return true
-        }
-
-        var root = ResourceLayout::std_root_of(ci)
-        if root.is_empty() {
-            return false
         }
 
         var real_root = Path::real_path_of(root.copy())
@@ -155,5 +144,22 @@ pub class ResourceLayout {
         }
 
         return Path::real_path_of(file.copy()).starts_with(real_root)
+    }
+
+    /// `file` is in std (under std_root_of).
+    pub static fn is_std_file(ci: *CompilerInvocation, const file: string) -> bool {
+        return ResourceLayout::_is_under_root(
+            ResourceLayout::std_root_of(ci),
+            file,
+        )
+    }
+
+    /// `file` is in builtin (under builtin_root_of). Answers before the
+    /// driver marks the builtin fids, which happens after preprocessing.
+    pub static fn is_builtin_file(ci: *CompilerInvocation, const file: string) -> bool {
+        return ResourceLayout::_is_under_root(
+            ResourceLayout::builtin_root_of(ci),
+            file,
+        )
     }
 }

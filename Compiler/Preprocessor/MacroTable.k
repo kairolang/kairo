@@ -30,7 +30,7 @@ pub class MacroEntry {
     pub var name_sym:   SymbolID           = 0
     pub var scope:      ModulePath
     pub var source_fid: u32                = 0
-    pub var visibility: VisibilityKind     = VisibilityKind::Public ///< as written; `macro` alone is pub
+    pub var visibility: VisibilityKind     = VisibilityKind::Public ///< as written, else the file's default (tu_default_vis)
     pub var order_idx:  u32                = 0
 
     /// The body and default-argument tokens; every registered entry owns them.

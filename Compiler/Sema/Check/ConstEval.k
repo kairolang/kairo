@@ -256,7 +256,7 @@ pub class ConstEval {
             rt = self.tu.pointee(self.tu.as_value(rt))
         }
 
-        var *arr? = self.tu.viewable_array(self.tu.as_value(rt))
+        var *arr? = self.tu.viewable_array(self.tu.as_value(rt), true)
         if arr == &null {
             return ArrayExtentCall::None
         }

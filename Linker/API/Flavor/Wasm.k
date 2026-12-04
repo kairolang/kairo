@@ -76,7 +76,7 @@ pub class WasmArgs {
         }
 
         var bare    = tc.libc.is_empty()
-        var no_libs = o->no_default_libs || o->freestanding
+        var no_libs = o->no_libs()
         var reactor = o->wasm_exec_model == "reactor"
         if o->wasm_exec_model != "command" && !reactor {
             msgs.push(

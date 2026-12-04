@@ -662,6 +662,9 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
                 mac += "|" + incr_range_text(self.ctx, mm->body_span)
             }
 
+            // range starts at `macro`, so the keyword is not in its text;
+            // who may import the macro is (an importer's expansion can change)
+            mac += "|" + self._vis(md, tu)
             mac += "\n"
         }
 
@@ -752,10 +755,10 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     /// # The interface
 
-    priv fn _vis(self, d: *Decl) -> string {
+    priv fn _vis(self, d: *Decl, home: *TranslationUnit? = null) -> string {
         var v = d->visibility
         if v == VisibilityKind::None {
-            v = default_visibility_of(d)
+            v = default_visibility_of(d, home)
         }
 
         return f"v{v as u8}"

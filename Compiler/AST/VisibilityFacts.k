@@ -96,7 +96,10 @@ priv fn _is_lib_tu(tu: *TranslationUnit?) -> bool {
         return false
     }
 
-    return ResourceLayout::is_std_file(ci, tu->ctx->sm->get_filename(tu->fid))
+    // by path as well: the PP asks (macro defaults) before the driver marks
+    // the builtin fids, and both answers must agree
+    var file = tu->ctx->sm->get_filename(tu->fid)
+    return ResourceLayout::is_builtin_file(ci, file) || ResourceLayout::is_std_file(ci, file)
 }
 
 /// `tu` is builtin or std (the library compiles in one fixed mode
@@ -221,10 +224,16 @@ pub fn tu_of_scope(dc: *DeclContext) -> *TranslationUnit? {
 
 /// What `d` is when it writes no visibility keyword, `home` being the
 /// file it is relative to (a member's class's file: a generic instance's
-/// members are minted wherever it is used; null for `d`'s own).
+/// members are minted wherever it is used; null for `d`'s own). A macro
+/// is in no scope, so its file must be `home`.
 pub fn default_visibility_of(d: *Decl?, home: *TranslationUnit? = null) -> VisibilityKind {
     if d == &null {
         return VisibilityKind::Public
+    }
+
+    // the file's default, what MacroTable::find checks
+    if isa<Declarations::MacroDecl>(d) {
+        return tu_default_vis(home)
     }
 
     var *dc? = d->semantic_dc
@@ -359,4 +368,23 @@ pub fn fn_crosses_tu(f: *Declarations::FunctionDecl?) -> bool {
 pub fn is_operator_fn(d: *Decl) -> bool {
     var *f? = dyn_cast<Declarations::FunctionDecl>(d)
     return f != &null && f->is_operator
+}
+
+/// Why an imported name is out of reach (R047E), from "is" on: `written`
+/// is its keyword as written (None for the file's default), `is_prot` the
+/// visibility it ended with is `prot`, `in_module` its file has a module.k
+/// above it. Names (NameResolution) and named macro imports (the
+/// preprocessor) word it alike.
+pub fn not_visible_reason(written: VisibilityKind, is_prot: bool, in_module: bool) -> string {
+    if written == VisibilityKind::Protected {
+        return if (in_module) => ("is declared protected: visible only in the files of its module")
+               else => "is declared protected, and its file is in no module: visible only in its file"
+    }
+
+    if written == VisibilityKind::None {
+        return if (is_prot) => ("is protected to its module: a declaration with no visibility keyword is 'prot' in a module")
+               else => "is private to its file: a declaration with no visibility keyword is 'priv' when its file has no module.k above it"
+    }
+
+    return "is declared private in its module"
 }

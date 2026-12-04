@@ -110,6 +110,19 @@ import Token::TokenKind::{
 }
 import Token::TokenText::TokenText
 
+/// `v`, a visibility already resolved, as a VIS_* word.
+priv fn vis_word(v: VisibilityKind) -> i64 {
+    if v == VisibilityKind::Private {
+        return VIS_PRIV
+    }
+
+    if (v == VisibilityKind::Protected) || (v == VisibilityKind::Internal) {
+        return VIS_PROT
+    }
+
+    return VIS_PUB
+}
+
 extend IndexWalker {
     // The tables are what completion is answered from with no compile
     // (LanguageServer.md section 8): one per file of the graph, the file's
@@ -142,15 +155,7 @@ extend IndexWalker {
             v = default_visibility_of(d)
         }
 
-        if v == VisibilityKind::Private {
-            return VIS_PRIV
-        }
-
-        if (v == VisibilityKind::Protected) || (v == VisibilityKind::Internal) {
-            return VIS_PROT
-        }
-
-        return VIS_PUB
+        return vis_word(v)
     }
 
     /// Whether the walk has written `d` already: a method is in its
@@ -515,12 +520,13 @@ extend IndexWalker {
             use += ")"
         }
 
-        var vis = VIS_PUB
-        if d->visibility == VisibilityKind::Private {
-            vis = VIS_PRIV
-        } else if d->visibility == VisibilityKind::Protected {
-            vis = VIS_PROT
+        // unmarked: the file's default, what MacroTable::find checks
+        var v = d->visibility
+        if v == VisibilityKind::None {
+            v = default_visibility_of(d, unwrap!(self.sc)->tu)
         }
+
+        var vis = vis_word(v)
 
         self.t_put_(
             w,

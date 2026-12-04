@@ -44,7 +44,7 @@ extend CompilerInstance {
     /// ones (KairoIncludeScan). After _plan_outputs: a discovered
     /// file is no output -o can name, and before _kairo_order, which
     /// loads the inputs.
-    priv fn _discover_includes(self) {
+    prot fn _discover_includes(self) {
         var scan = KairoIncludeScan(self._quote_dirs(), self._angle_dirs())
         var any  = false
         for *k in self._inputs {

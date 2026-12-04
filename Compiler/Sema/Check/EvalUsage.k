@@ -140,6 +140,7 @@ import Sema::Check::ConstEval::{
     ConstEval,
 }
 import Sema::SemaContext::SemaContext
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Token::Token::Token
@@ -567,10 +568,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         // An eval class (Compiler/Spec/Eval.md#eval-classes): a C++20 class-type template
-        // parameter, which C++ allows only for a structural type.
+        // parameter, which C++ allows only for a structural type. A generic
+        // one's instance (`<eval C: Cfg<i32>>`) is checked on the body it
+        // takes its fields from (the instance shell has none), with each
+        // field's type read through the instance's arguments.
         var *rd? = self.tu.record_decl(c)
         if rd != &null && (isa<Declarations::ClassDecl>(rd) || isa<Declarations::StructDecl>(rd)) {
-            self._check_structural(n, rd)
+            self._check_structural(n, unwrap!(c))
             return true
         }
 
@@ -600,15 +604,15 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// C++ compares template arguments of class type member by member, and
     /// only a structural class may be one. The first field (or
     /// constructor) that is not is the error, with a note at it.
-    priv fn _check_structural(self, n: *Declarations::GenericParamDecl, rd: *Decl) {
+    priv fn _check_structural(self, n: *Declarations::GenericParamDecl, t: *Type) {
         var why        = ""
         var at: *Decl? = null
-        self._structural(rd, &why, &at, 0)
+        self._structural(t, &why, &at, 0)
         if why.size() == 0 {
             return
         }
 
-        var tn = self.tu.decl_name(rd)
+        var tn = self.tu.decl_name(self.tu.record_decl(t))
         var b = self.sc->diag->report(
             DiagID::SC183E,
             unwrap!(n->value_type)->range.start,
@@ -625,11 +629,25 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         b.emit()
     }
 
-    /// The first reason `rd` is not structural, into `why` / `at`.
-    priv fn _structural(self, rd: *Decl, why: *string, at: *(*Decl?), depth: u32) {
+    /// The first reason record type `t` is not structural, into `why` /
+    /// `at`. Its fields come from the decl it takes them from
+    /// (SemaContext::record_body: an instance's pattern, or the partial
+    /// or explicit spec selected for it), and each field's type is read
+    /// through `t`'s arguments: `Cfg<*i32>`'s `x: T` is a `*i32`.
+    priv fn _structural(self, t: *Type, why: *string, at: *(*Decl?), depth: u32) {
         if depth > (8 as u32) {
             return
         }
+
+        var *own? = self.tu.record_decl(t)
+        if own == &null {
+            return
+        }
+
+        var *body? = self.sc->record_body(t)
+        var *rd    = if (body != &null) => (body) else => own
+        var sub    = Substitution(self.sc)
+        sub.bind_from_record(t)
 
         var tn = self.tu.decl_name(rd)
         var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
@@ -703,8 +721,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 continue
             }
 
-            var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
-            var *pt? = dyn_cast_if_present<PointerType>(ft)
+            // Unread (null) when a parameter stays unbound, as in a
+            // dependent `<eval C: Cfg<T>>`: the written type is checked.
+            var *raw? = unwrap!(f->type_)->canonical
+            var *st?  = sub.substitute(raw)
+            var *ft?  = canon_unqual(if (st != &null) => (st) else => raw)
+            var *pt?  = dyn_cast_if_present<PointerType>(ft)
             if pt != &null && (canon_quals(pt->pointee) & QUAL_CONST) == 0 {
                 *why = f"its field '{fnm}' points to mutable memory"
                 *at  = f
@@ -713,7 +735,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
             var *frd? = self.tu.record_decl(ft)
             if frd != &null && pt == &null {
-                self._structural(frd, why, at, depth + (1 as u32))
+                self._structural(unwrap!(ft), why, at, depth + (1 as u32))
                 if why->size() > 0 {
                     var inner = why->copy()
                     *why = f"its field '{fnm}' is a '{self.tu.decl_name(frd)}', and " + inner

@@ -269,7 +269,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return &null
         }
 
-        if b == BuiltinKind::F80 && !self._has_f80() {
+        if b == BuiltinKind::F80 && self.sc->ctx != &null && !self.sc->ctx->target_has_f80() {
             var *t = &self.sc->ctx->ci->target
             self.sc->diag->report(
                 DiagID::P003E,
@@ -329,21 +329,6 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         return ""
-    }
-
-    /// TypeResolution's f80 gate, restated: no target facts (a hand-built
-    /// invocation) is permissive there too.
-    priv fn _has_f80(self) -> bool {
-        if self.sc->ctx == &null || self.sc->ctx->ci == &null {
-            return true
-        }
-
-        var *t = &self.sc->ctx->ci->target
-        if !t->resolved {
-            return true
-        }
-
-        return t->long_double_is_x87
     }
 
     priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> *Expr {

@@ -1684,10 +1684,7 @@ pub class CompilerInstance {
 
         // Before the library: its objects are cached by this bit too.
         self._settle_global_allocator()
-        if !self._link_out.is_empty()
-            && self.invocation()->linker.kairo_lib
-            && !self.invocation()->linker.prints_subset()
-            && self._link_has_kairo() {
+        if !self._link_out.is_empty() && self._links_kairo_lib() {
             if !self._kairo_lib() {
                 result.aborted = true
                 return result

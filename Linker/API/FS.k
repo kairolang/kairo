@@ -331,6 +331,34 @@ pub class LinkFS {
         return true
     }
 
+    /// The names in the symbol table of the archive at `path`: every global
+    /// its members define. False when `path` is not a readable archive.
+    pub static fn archive_symbols(const path: string, @inout out: [string]) -> bool {
+        var mb = llvm::MemoryBuffer::getFile(llvm::Twine(kairo::sref(path)))
+        if mb.getError().value() != 0 {
+            return false
+        }
+
+        var ar = llvm::object::Archive::create(mb.get()->getMemBufferRef())
+        if !(ar as bool) {
+            llvm::consumeError(ar.takeError())
+            return false
+        }
+
+        out.clear()
+        for s in ar.get()->symbols() {
+            var n = s.getName()
+            out.push(
+                string::from_bytes_unchecked(
+                    unsafe ((n.data() as unsafe *const u8) as *const u8),
+                    n.size(),
+                ),
+            )
+        }
+
+        return true
+    }
+
     pub static fn make_dirs(const p: string) -> bool {
         var ec = llvm::sys::fs::create_directories(
             llvm::Twine(kairo::sref(p)),

@@ -645,6 +645,7 @@ cli/init/init_project.k	drv.init	mod.paths
 cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
 cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
+cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibility
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/progress_create.k	kals.server	-
@@ -700,6 +701,7 @@ cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
+cli/kcc/kcc_nostdlib_c_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_ns_collision.k	cxx.names	interop.include-k,cxx.calls
 cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_nullable_host.k	cxx.view	null.operators,cxx.args
@@ -861,6 +863,7 @@ cli/sysroot/build_glibc_source.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_libc_source.k	ksys.providers	ksys.core,target.windows
 cli/sysroot/build_musl.k	ksys.providers	ksys.core,drv.caches
 cli/sysroot/build_runtimes.k	ksys.providers	ksys.core,drv.caches
+cli/sysroot/builtins_required_symbols.k	ksys.providers	ksys.core,link.core
 cli/sysroot/cache.k	ksys.core	drv.caches,drv.target
 cli/sysroot/glibc_mips_link.k	link.elf	ksys.providers,drv.target
 cli/sysroot/glibc_own_start_files.k	ksys.providers	ksys.core,build.infra
@@ -934,6 +937,9 @@ codegen/arms/never_arm_reject.k	expr.control	-
 codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.instantiation
+codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
+codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
+codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
 codegen/arrays/generic_array_extension_unsupported.k	sema.unsupported	arrays,extend
@@ -2789,6 +2795,9 @@ preprocessor/macro_ffi_block_transparent.k	pp.macros	ffi.declarations
 preprocessor/macro_ident_import.k	pp.macros	mod.import-forms
 preprocessor/macro_import_by_name.k	mod.import-forms	pp.macros
 preprocessor/macro_prot.k	pp.macros	mod.import-forms,resolve.visibility
+preprocessor/macro_default_visibility.k	pp.macros	resolve.visibility,mod.import-forms
+preprocessor/macro_default_visibility_builtin.k	pp.macros	resolve.visibility
+preprocessor/macro_written_visibility_fixit.k	pp.macros	resolve.visibility,diag.rendering
 preprocessor/macro_too_many_args_code.k	pp.macros	diag.registry
 preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
@@ -3237,6 +3246,8 @@ sema/eval/class_value_string_bytes.k	eval.constants	strings.literals,conv.primit
 sema/eval/class_value_string_identity.k	eval.constants	strings.literals,lib.string,conv.primitive
 sema/eval/computed_extent_errors.k	eval.constants	arrays
 sema/eval/computed_extent_identity.k	eval.constants	arrays,expr.overloads
+sema/eval/eval_call_extent_size_eval_reject.k	eval.constants	arrays,expr.calls
+sema/eval/eval_call_extent_size_reject.k	eval.constants	arrays,expr.calls
 sema/eval/eval_class_errors.k	eval.constants	sema.unsupported
 sema/eval/eval_for_errors.k	eval.if	eval.constants,sema.unsupported
 sema/eval/eval_if_errors.k	eval.if	eval.constants
@@ -3785,6 +3796,7 @@ sema/incremental/manifest_tab_name.k	incr.sema	drv.caches
 sema/incremental/oracle.k	incr.sema	expr.overloads,resolve.members
 sema/incremental/plan.k	incr.sema	drv.caches,drv.pipeline,mod.import-forms
 sema/incremental/plan_fixity.k	incr.sema	ops.overloading
+sema/incremental/plan_macro_visibility.k	incr.sema	pp.macros,resolve.visibility
 sema/incremental/plan_operator_other_file.k	incr.sema	ops.overloading,panic.sets,class.out-of-line
 sema/incremental/plan_oracle.k	incr.sema	-
 sema/incremental/plan_shared_cache.k	incr.sema	drv.caches
@@ -4153,6 +4165,8 @@ sema/types/f8_not_a_type_accept.k	types.primitives	resolve.types
 sema/types/f8_unsupported.k	sema.unsupported	types.primitives,conv.primitive
 sema/types/float_literal_range_reject.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_literal_range_run.k	expr.literals	types.primitives,conv.primitive
+sema/types/float_literal_untyped_wide_reject.k	expr.literals	types.primitives,conv.primitive
+sema/types/float_literal_untyped_wide_run.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_widening_table.k	conv.primitive	types.primitives
 sema/types/forward_body_notes.k	resolve.members	types.cycles,generics.specialization
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members
@@ -4260,3 +4274,7 @@ codegen/generics/partial_spec_value_param_run.k	generics.specialization	eval.con
 sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/check/instance_hop_inferred_local.k	generics.instantiation	life.special-members
+codegen/eval/generic_eval_class_value_param.k	eval.constants	generics.instantiation
+codegen/eval/nested_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
+sema/eval/qualified_call_path_not_generic.k	eval.constants	arrays,generics.instantiation
+sema/eval/value_param_generic_class_structural.k	eval.constants	generics.instantiation

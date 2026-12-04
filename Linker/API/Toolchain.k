@@ -333,14 +333,18 @@ pub class Toolchain {
         }
 
         self._pick_runtimes(o, &msgs)
+        // A link with no default libs never links the builtins (-nostdlib, as
+        // clang), so a missing one is no error there; still looked up, since
+        // crt_object takes compiler-rt's crtbegin/crtend from rt_dir.
+        var rt_miss = if (o->no_libs()) => (LinkSeverity::Verbose) else => LinkSeverity::Error
         if darwin {
             self._find_darwin_rt(t, &msgs)
         } else if self.libc == "msvc" {
             if self.rtlib == "compiler-rt" {
-                self._find_msvc_rt(t, &msgs)
+                self._find_msvc_rt(t, rt_miss, &msgs)
             }
         } else if self.rtlib == "compiler-rt" {
-            self._find_compiler_rt(t, &msgs)
+            self._find_compiler_rt(t, rt_miss, &msgs)
         }
 
         if !o->sanitizers.is_empty() {
@@ -909,7 +913,12 @@ pub class Toolchain {
         return roots
     }
 
-    priv fn _find_compiler_rt(self, t: *TargetOptions, @inout msgs: [LinkMessage]) {
+    /// `miss`: the severity of not finding them (Error unless the link takes
+    /// no default libs).
+    priv fn _find_compiler_rt(self,
+                              t:           *TargetOptions,
+                              miss:        LinkSeverity,
+                              @inout msgs: [LinkMessage]) {
         var roots  = self._rt_roots(t)
         var tris   = self._rt_triples(t)
         var osdir  = Toolchain::os_dir(self.os)
@@ -967,7 +976,7 @@ pub class Toolchain {
 
         msgs.push(
             LinkDiag::make(
-                LinkSeverity::Error,
+                miss,
                 f"compiler-rt builtins for {self.triple} not found; looked in:{looked}",
             ),
         )
@@ -1002,7 +1011,8 @@ pub class Toolchain {
 
     /// clang_rt.builtins for MSVC: <resource>/lib/<triple>/clang_rt.builtins.lib,
     /// then the old <resource>/lib/windows/clang_rt.builtins-<arch>.lib.
-    priv fn _find_msvc_rt(self, t: *TargetOptions, @inout msgs: [LinkMessage]) {
+    /// `miss` as for _find_compiler_rt.
+    priv fn _find_msvc_rt(self, t: *TargetOptions, miss: LinkSeverity, @inout msgs: [LinkMessage]) {
         var looked = ""
         for *root in self._rt_roots(t) {
             var lib = LinkText::join(root->copy(), "lib")
@@ -1058,7 +1068,7 @@ pub class Toolchain {
 
         msgs.push(
             LinkDiag::make(
-                LinkSeverity::Error,
+                miss,
                 f"--rtlib=compiler-rt: clang_rt.builtins for {self.triple} not found; looked for:{looked}",
             ),
         )

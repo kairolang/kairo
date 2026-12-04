@@ -1837,10 +1837,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// instance (`Box<i64>::sz()`, `m::Box<i64>::K`, an alias of one,
     /// `Box<T>::sz()` in a generic body): GenericArgs::instance_qualifier,
     /// the rule an ordinary call takes. Null for any other member; `bad`
-    /// when an argument written on the path does not resolve. Only the
-    /// step right before `m` is read: `Outer<i32>::Inner::sz()` keeps no
-    /// qualifier, and `Outer<i32>::Inner<i64>::sz()` names Inner<i64> of
-    /// Outer's pattern.
+    /// when an argument written on the path does not resolve. A record
+    /// nested in a generic one is read through the instances written on
+    /// the names before it, as a type position reads its last segment
+    /// (_read_through): `Outer<i32>::Inner::sz()` is named through
+    /// `Outer<i32>::Inner`, `Outer<i32>::Gin<i64>::sz()` through
+    /// `Outer<i32>::Gin<i64>`.
     priv fn _vx_qualifier(self, path: *Expr?, m: *Decl?, bad: *bool) -> *Type? {
         *bad = false
         var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(path))
@@ -1853,42 +1855,83 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        // The path before the member: the head alone, or through its steps.
-        var d:     *Decl?                              = null
-        var gargs: *FrozenList<ChainType::GenericArg>? = null
-        var range                                      = ch->range
-        if n == 1 {
-            var *id? = dyn_cast_if_present<NamedIdentExpr>(ch->base)
-            if id == &null {
+        // Each name before the member, the head first: k = 0 is the head,
+        // k > 0 is step k - 1. The instances on the names before the last
+        // are what the last one is read through.
+        var through: [*Type]
+        var recv:    *Type?  = null
+        var d:       *Decl?  = null
+        for var k: usize = 0; k < n; ++k {
+            var gargs: *FrozenList<ChainType::GenericArg>? = null
+            var range                                      = ch->range
+            if k == 0 {
+                var *id? = dyn_cast_if_present<NamedIdentExpr>(ch->base)
+                if id == &null {
+                    return &null
+                }
+
+                d     = id->resolved_decl
+                gargs = &id->generic_args
+                range = id->range
+            } else {
+                var *st = ch->steps.get(k - 1)
+                if st->access_kind != ChainExpr::AccessKind::ColonColon {
+                    return &null
+                }
+
+                d     = ConstEval(self.sc).scope_path(unwrap!(ch), k, true)
+                gargs = &st->generic_args
+                range = st->range
+            }
+
+            var t: *Type? = null
+            var *td? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
+            if td != &null && gargs->size() == 0 {
+                // A generic alias with no arguments names no instance.
+                if !td->is_associated && td->generic_params.size() == 0 {
+                    t = self._expand_alias(unwrap!(td), range)
+                }
+            } else {
+                t = self._vx_written_record(d, unwrap!(gargs), range, bad)
+            }
+
+            if *bad {
                 return &null
             }
 
-            d     = id->resolved_decl
-            gargs = &id->generic_args
-            range = id->range
-        } else {
-            var *st = ch->steps.get(n - 2)
-            d     = ConstEval(self.sc).scope_path(unwrap!(ch), n - 1, true)
-            gargs = &st->generic_args
-            range = st->range
-        }
+            if k + 1 < n {
+                if isa_and_present<RecordType>(canon_unqual(t)) {
+                    through.push(unwrap!(canon_unqual(t)))
+                }
 
-        var recv: *Type? = null
-        var *td?         = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
-        if td != &null && gargs->size() == 0 {
-            // A generic alias with no arguments names no instance.
-            if !td->is_associated && td->generic_params.size() == 0 {
-                recv = self._expand_alias(unwrap!(td), range)
+                continue
             }
-        } else {
-            recv = self._vx_written_record(d, unwrap!(gargs), range, bad)
+
+            // `Outer<i32>::Inner`: a non-generic record named with no list
+            // is the pattern's, read through the instances before it.
+            var *rd? = NameLookup::representative(d)
+            if t == &null
+                && through.size() > 0
+                && gargs->size() == 0
+                && (isa_and_present<Declarations::ClassDecl>(rd)
+                    || isa_and_present<Declarations::StructDecl>(rd)
+                    || isa_and_present<Declarations::UnionDecl>(rd))
+                && decl_generic_params(rd).size() == 0 {
+                var none: [*Type]
+                t = self.sc->types->record(rd, unsafe &none)
+            }
+
+            // As a type position keeps it: unread when substitution fails.
+            recv = t
+            if recv != &null && through.size() > 0 {
+                var *sub? = self._read_through(through, d, recv)
+                if sub != &null {
+                    recv = sub
+                }
+            }
         }
 
-        if *bad {
-            return &null
-        }
-
-        return GenericArgs::instance_qualifier(m, recv)
+        return GenericArgs::instance_qualifier(m, recv, true)
     }
 
     /// The class `c` constructs, when it names a record with an `eval`
@@ -2574,23 +2617,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return true
         }
 
-        if self.sc->ctx == &null {
+        if self.sc->ctx == &null || self.sc->ctx->target_has_f80() {
             return true
         }
 
-        if self.sc->ctx->ci == &null {
-            return true
-        }
-
-        var *t = &self.sc->ctx->ci->target
-        if !t->resolved {
-            return true
-        }
-
-        if t->long_double_is_x87 {
-            return true
-        }
-
+        var *t   = &self.sc->ctx->ci->target
         var tri  = t->describe()
         var arch = t->arch_name.copy()
         var ld   = t->long_double_fmt_name.copy()

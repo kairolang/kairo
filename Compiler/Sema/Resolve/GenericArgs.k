@@ -484,8 +484,14 @@ pub class GenericArgs {
             return &null
         }
 
+        // `Plain<i32>::f()`: a list on a record with no parameters is
+        // R032E, as check_arity reports it for any other written list.
         var gps = decl_generic_params(canon)
         if gps.size() == 0 {
+            if gargs->size() > 0 {
+                self.check_arity(unwrap!(canon), nm, gps, gargs->size(), true, range)
+            }
+
             return &null
         }
 
@@ -576,8 +582,12 @@ pub class GenericArgs {
     /// alone spells `Box::zero`, a class template with no arguments, and
     /// clang rejects it. A requirement goes through its witness and an
     /// extension member is rewritten to a free call, so neither is named
-    /// through a record here.
-    static fn instance_qualifier(f: *Decl?, recv: *Type?) -> *Type? {
+    /// through a record here. `nested`: a record nested in a generic one
+    /// and named through its instance (`Outer<i32>::Inner`, RecordType's
+    /// outer) qualifies too, for a caller that spells the qualifier from
+    /// it alone (a computed value); an ordinary call spells its path as
+    /// written.
+    static fn instance_qualifier(f: *Decl?, recv: *Type?, nested: bool = false) -> *Type? {
         if f == &null || recv == &null || f->semantic_dc == &null {
             return &null
         }
@@ -597,7 +607,8 @@ pub class GenericArgs {
         }
 
         var *r? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
-        if r == &null || r->args.size() == 0 && !decl_is_generic(r->decl) {
+        if r == &null
+            || r->args.size() == 0 && !decl_is_generic(r->decl) && !(nested && r->outer != &null) {
             return &null
         }
 

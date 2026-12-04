@@ -166,6 +166,7 @@ import Sema::Type::Conversion::{
     ImplicitRank,
     RefRel,
     literal_fits_int,
+    untyped_float_kind,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
@@ -269,6 +270,7 @@ pub class ListShape {
     pub var lit_bits: u32     = 0             ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:  bool    = false
     pub var lit_name: string  = ""            ///< LitKind::Variant: the name after the dot.
+    pub var lit_text: string  = ""            ///< LitKind::Float: FloatData::number_text.
     pub var ty:       *Type?  = null          ///< set when the element is not an untyped literal.
     pub var kids_lo:  usize   = 0             ///< a nested list literal's own elements.
     pub var kids_n:   usize   = 0
@@ -283,10 +285,26 @@ pub class ListShape {
         r.lit_bits = self.lit_bits
         r.lit_neg  = self.lit_neg
         r.lit_name = self.lit_name.copy()
+        r.lit_text = self.lit_text.copy()
         r.ty       = self.ty
         r.kids_lo  = self.kids_lo
         r.kids_n   = self.kids_n
         return r
+    }
+
+    /// An untyped literal element as the ArgInfo its own literal would get,
+    /// for the rankers and defaults that take one.
+    fn literal_arg(const self) -> ArgInfo {
+        var a = ArgInfo()
+        a.lit      = self.lit
+        a.lit_lo   = self.lit_lo
+        a.lit_hi   = self.lit_hi
+        a.lit_big  = self.lit_big
+        a.lit_bits = self.lit_bits
+        a.lit_neg  = self.lit_neg
+        a.lit_name = self.lit_name.copy()
+        a.lit_text = self.lit_text.copy()
+        return a
     }
 }
 
@@ -309,6 +327,10 @@ pub class ArgInfo {
     /// LitKind::Variant only: the name written after the dot. Written by
     /// ControlTyping::dotted_variant_shape.
     pub var lit_name: string = ""
+    /// LitKind::Float only: the number text (FloatData::number_text), which
+    /// picks the float an untyped literal takes past f64. Written by
+    /// LiteralTyping::literal_shape.
+    pub var lit_text: string = ""
     /// LitKind::List only: the element shapes, as a range in
     /// OverloadResolution::list_shapes. Written by
     /// LiteralTyping::list_literal_shape.
@@ -356,6 +378,7 @@ pub class ArgInfo {
         r.lit_bits    = self.lit_bits
         r.lit_neg     = self.lit_neg
         r.lit_name    = self.lit_name.copy()
+        r.lit_text    = self.lit_text.copy()
         r.elems_lo    = self.elems_lo
         r.elems_n     = self.elems_n
         r.dependent   = self.dependent
@@ -4419,13 +4442,7 @@ pub class OverloadResolution {
         var e: *Type? = null
         for var i: usize = 0; i < a->elems_n; ++i {
             var *el = &self.list_shapes[a->elems_lo + i]
-            var sub = ArgInfo()
-            sub.lit      = el->lit
-            sub.lit_lo   = el->lit_lo
-            sub.lit_hi   = el->lit_hi
-            sub.lit_big  = el->lit_big
-            sub.lit_bits = el->lit_bits
-            sub.lit_neg  = el->lit_neg
+            var sub = el->literal_arg()
             var *t? = self._literal_default(&sub, &null)
             if t == &null {
                 return &null
@@ -4468,14 +4485,7 @@ pub class OverloadResolution {
         }
 
         if el->lit != LitKind::None {
-            var sub = ArgInfo()
-            sub.lit      = el->lit
-            sub.lit_lo   = el->lit_lo
-            sub.lit_hi   = el->lit_hi
-            sub.lit_big  = el->lit_big
-            sub.lit_bits = el->lit_bits
-            sub.lit_neg  = el->lit_neg
-            sub.lit_name = el->lit_name.copy()
+            var sub = el->literal_arg()
             return self._rank_literal(&sub, elem)
         }
 
@@ -4542,7 +4552,9 @@ pub class OverloadResolution {
 
                 return self.tu.builtin(BuiltinKind::U128)
             } case LitKind::Float {
-                return self.tu.builtin(BuiltinKind::F64)
+                return self.tu.builtin(
+                    untyped_float_kind(self.sc->ctx, a->lit_text),
+                )
             }
 
             // `&null` deduces `std::nullptr_t` as C++'s `nullptr` does: a
@@ -4585,15 +4597,8 @@ pub class OverloadResolution {
                 sub.elems_n  = el->kids_n
                 t            = self._range_default(&sub)
             } else if el->lit != LitKind::None {
-                var sub = ArgInfo()
-                sub.lit      = el->lit
-                sub.lit_lo   = el->lit_lo
-                sub.lit_hi   = el->lit_hi
-                sub.lit_big  = el->lit_big
-                sub.lit_bits = el->lit_bits
-                sub.lit_neg  = el->lit_neg
-                sub.lit_name = el->lit_name.copy()
-                t            = self._literal_default(&sub, ept)
+                var sub = el->literal_arg()
+                t = self._literal_default(&sub, ept)
             } else {
                 t = el->ty
             }

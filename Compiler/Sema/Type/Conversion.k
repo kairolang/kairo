@@ -41,6 +41,7 @@ ffi "c++" import "llvm/ADT/APFloat.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
@@ -156,6 +157,36 @@ pub fn literal_fits_float(const text: string, bk: BuiltinKind) -> bool {
     }
 
     return st < 0 || ((st as u32) & (llvm::APFloat::opOverflow as u32)) == 0
+}
+
+/// The float an untyped float literal with number text `text` takes where no
+/// float type is expected (primitives.mdx, Floating-Point): f64 when it fits,
+/// else the first of f80, f128 (each only where `ctx`'s target has it) and
+/// f256 that holds it. f128's range is a hair wider than f80's, so a literal
+/// just past f80's max takes f128 where the target has it. literal_fits_float
+/// accepts any text at f256, so nothing past f128 is checked and f512 is never
+/// picked here. A null `ctx` has no target facts: f80 and f128 both count.
+pub fn untyped_float_kind(ctx: *ASTContext?, const text: string) -> BuiltinKind {
+    if literal_fits_float(text, BuiltinKind::F64) {
+        return BuiltinKind::F64
+    }
+
+    var has_80  = true
+    var has_128 = true
+    if ctx != &null {
+        has_80  = ctx->target_has_f80()
+        has_128 = ctx->target_has_f128()
+    }
+
+    if has_80 && literal_fits_float(text, BuiltinKind::F80) {
+        return BuiltinKind::F80
+    }
+
+    if has_128 && literal_fits_float(text, BuiltinKind::F128) {
+        return BuiltinKind::F128
+    }
+
+    return BuiltinKind::F256
 }
 
 /// Can an untyped integer literal of the given magnitude take builtin `bk`?

@@ -145,7 +145,56 @@ pub class SysRuntimes {
         }
 
         LinkFS::remove_tree(env.work)
-        return true
+        return SysRuntimes::_required_symbols(
+            ctx,
+            ctx->stage.copy() + "/out/" + bn,
+            &out,
+        )
+    }
+
+    /// Every symbol a matched quirk's required_symbols names is defined in
+    /// the builtins archive at `path` (SysRoot.md 4.5). A table that lost a
+    /// source would otherwise build a root whose links fail with an
+    /// undefined reference. COFF i386 and Mach-O spell a C name with one
+    /// leading underscore, so either spelling counts.
+    priv static fn _required_symbols(ctx:        *StageCtx,
+                                     const path: string,
+                                     @inout out: SysOutcome) -> bool {
+        var want: [string]
+        var who:  [string]
+        for *q in ctx->quirks {
+            for *s in q->required_symbols {
+                want.push(s->copy())
+                who.push(q->id.copy())
+            }
+        }
+
+        if want.is_empty() {
+            return true
+        }
+
+        var have: [string]
+        if !LinkFS::archive_symbols(path, &have) {
+            return out.fail(f"cannot read the symbol table of {path}", "")
+        }
+
+        var missing: [string]
+        for var i: usize = 0; i < want.size(); ++i {
+            if !SysUtil::contains(have, want[i]) && !SysUtil::contains(have, "_" + want[i]) {
+                missing.push(f"{want[i]} (quirk {who[i]})")
+            }
+        }
+
+        if missing.is_empty() {
+            return true
+        }
+
+        var name = LinkFS::filename(path)
+        var list = SysUtil::joined(missing, ", ")
+        return out.fail(
+            f"the builtins archive {name} does not define {list}",
+            "",
+        )
     }
 
     /// Stage runtimes: every [layout] gather item at <out>/<item>, and

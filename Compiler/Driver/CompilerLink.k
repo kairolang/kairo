@@ -447,6 +447,16 @@ extend CompilerInstance {
         return false
     }
 
+    /// True when the link takes the Kairo library: --kairo-lib, a link that
+    /// runs (a --print-ir subset scope stops before it), and Kairo code in it.
+    /// execute builds the library on this and kcc -### lists it on this, so
+    /// the plan shows what the run links.
+    prot fn _links_kairo_lib(self) -> bool {
+        return self.invocation()->linker.kairo_lib
+            && !self.invocation()->linker.prints_subset()
+            && self._link_has_kairo()
+    }
+
     /// The --heaplib a link of no Kairo code asked for: true for kairo,
     /// which gives the program the runtime's heap alone (_link_heap_only).
     /// A link that holds Kairo code takes the runtime whole whatever the

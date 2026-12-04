@@ -79,7 +79,7 @@ pub class MachOArgs {
         }
 
         var shared  = o->shared
-        var no_libs = o->no_default_libs || o->freestanding
+        var no_libs = o->no_libs()
         var arm     = LinkText::starts_with(tc.darwin_arch.copy(), "arm64")
 
         MachOArgs::_elf_only(o, &msgs)

@@ -118,6 +118,7 @@ import Sema::Type::Conversion::{
     ImplicitRank,
     literal_fits_float,
     literal_fits_int,
+    untyped_float_kind,
 }
 import Sema::Type::OverloadResolution::{
     ArgInfo,
@@ -196,6 +197,10 @@ pub class <T: type> LiteralTyping {
             }
 
             a->lit = LitKind::Float
+            if n->imm != &null {
+                a->lit_text = self._float_number_text(n)
+            }
+
             return true
         }
 
@@ -404,6 +409,7 @@ pub class <T: type> LiteralTyping {
             sh.lit_bits = el.lit_bits
             sh.lit_neg  = el.lit_neg
             sh.lit_name = el.lit_name.copy()
+            sh.lit_text = el.lit_text.copy()
             sh.ty       = el.ty
             sh.kids_lo  = el.elems_lo
             sh.kids_n   = el.elems_n
@@ -803,7 +809,9 @@ pub class <T: type> LiteralTyping {
             return target
         }
 
-        return self.dyn()->tu.builtin(BuiltinKind::F64)
+        return self.dyn()->tu.builtin(
+            untyped_float_kind(self.dyn()->sc->ctx, self._float_number_text(n)),
+        )
     }
 
     /// `n`'s number text (FloatData::number_text), or "" when it has no

@@ -46,6 +46,7 @@ import Diagnostic::Registry::{
     DiagID,
     diag_explain,
 }
+import Driver::CompilerGraph
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
 import Driver::CompilerNative
@@ -911,36 +912,35 @@ extend CompilerInstance {
             var job = LinkJob(&self.invocation()->target, lk)
             job.output = if (!self.invocation()->frontend.output.is_empty()) => (self.invocation()->frontend.output.copy())
                          else => "a.out"
+            // _inputs first: kairo_object_stem and _links_kairo_lib both read it.
             for var i: usize = 0; i < n_in; ++i {
-                var k = classify_input(
-                    self.invocation()->input_files[i],
-                    self.invocation()->input_lang(i),
+                self._inputs.push(
+                    classify_input(
+                        self.invocation()->input_files[i],
+                        self.invocation()->input_lang(i),
+                    ),
                 )
+            }
 
-                if k.cls == InputClass::Source {
-                    job.add_object(Path(k.path).stem() + self._native_obj_ext())
-                } else if k.cls == InputClass::Kairo {
-                    // kairo_object_stem's rule; _inputs is not built for an info query.
-                    var stem  = Path(k.path).stem()
-                    var taken = false
-                    for var j: usize = 0; j < n_in; ++j {
-                        var o = classify_input(
-                            self.invocation()->input_files[j],
-                            self.invocation()->input_lang(j),
-                        )
-
-                        if o.cls == InputClass::Source && Path::stem_of(o.path) == stem {
-                            taken = true
-                        }
-                    }
-
-                    job.add_object(stem + (if (taken) => (".k.o") else => ".o"))
-                } else if k.cls == InputClass::LinkInput {
-                    job.add_object(k.path)
+            for *k in self._inputs {
+                if k->cls == InputClass::Source {
+                    job.add_object(
+                        Path(k->path).stem() + self._native_obj_ext(),
+                    )
+                } else if k->cls == InputClass::Kairo {
+                    job.add_object(
+                        self.kairo_object_stem(Path(k->path).stem()) + ".o",
+                    )
+                } else if k->cls == InputClass::LinkInput {
+                    job.add_object(k->path)
                 }
             }
 
-            if lk->kairo_lib {
+            // Same gate as execute's library build: a link with no Kairo code
+            // (no Kairo input, no .k included by a C++ input, no object carrying
+            // the ABI note) does not show the library.
+            self._discover_includes()
+            if self._links_kairo_lib() {
                 job.lazy_objects.push("<kairo-library>/*.o")
             }
 

@@ -169,6 +169,7 @@ import AST::Node::Statements::{
 import AST::Node::Types::ChainType
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
+    not_visible_reason,
     same_module,
     tu_module_dir,
 }
@@ -4057,19 +4058,16 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var *d?       = self._target_decl(t)
         var *home?    = self._target_tu(t)
         var in_module = !tu_module_dir(home).is_empty()
-        var msg       = f"'{nm}' is imported but is declared private in its module"
         var written   = VisibilityKind::None
         if d != &null {
             written = d->visibility
         }
 
-        if written == VisibilityKind::Protected {
-            msg = if (in_module) => (f"'{nm}' is imported but is declared protected: visible only in the files of its module")
-                  else => f"'{nm}' is imported but is declared protected, and its file is in no module: visible only in its file"
-        } else if written == VisibilityKind::None {
-            msg = if (t->vis == OverlayVisibility::Protected) => (f"'{nm}' is imported but is protected to its module: a declaration with no visibility keyword is 'prot' in a module")
-                  else => f"'{nm}' is imported but is private to its file: a declaration with no visibility keyword is 'priv' when its file has no module.k above it"
-        }
+        var msg = f"'{nm}' is imported but " + not_visible_reason(
+            written,
+            t->vis == OverlayVisibility::Protected,
+            in_module,
+        )
 
         var b = self.sc->diag->report(DiagID::R047E, n->range.start, msg.copy())
         b.first(n->range)
@@ -4079,12 +4077,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 nt,
             )
 
-            var wr = d->visibility_range()
-            if wr.is_valid() {
-                b.fix(wr, "pub", f"make '{nm}' public")
-            } else {
-                b.insert(d->range.start, "pub ", f"make '{nm}' public")
-            }
+            b.fix_make_pub(d->visibility_range(), d->range.start, nm)
         }
 
         if t->vis == OverlayVisibility::Protected && !in_module {

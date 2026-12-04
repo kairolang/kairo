@@ -24,6 +24,7 @@ ffi "c++" import "chrono"
 
 import API::FS::LinkFS
 import AST::Node::CanonicalNodes::BuiltinKind
+import AST::VisibilityFacts::same_module_dir
 import CompletionSite::*
 import DocComment::{
     is_cxx_path,
@@ -1272,8 +1273,10 @@ extend Server {
     /// Whether the file that asks is in the module of table `ti`'s file
     /// (VisibilityFacts.k, same_module: one module directory, not none).
     fn same_module_(self, req: *CompReq, ti: usize) -> bool {
-        var m = self.entries[req->ei].tb.t[ti].mod.copy()
-        return (!m.is_empty()) && (m == self.use_mod_(req))
+        return same_module_dir(
+            self.entries[req->ei].tb.t[ti].mod,
+            self.use_mod_(req),
+        )
     }
 
     /// whether the cursor may name member row `r` of table `ti`.
@@ -2265,7 +2268,8 @@ extend Server {
     }
 
     /// The macros a `name!` can be here: the file's own, the `pub` ones its
-    /// macro imports bring in and what those files re-export (SK_MIMP: all
+    /// macro imports bring in (and `prot` ones, from a file of its module)
+    /// and what those files re-export (SK_MIMP: all
     /// of a file's, or the one a named import carries), those of the
     /// builtin library, and the compiler's. `tb` holds the tables and `ti`
     /// is the file's own among them (usize::MAX: none): the entry's for
@@ -2324,14 +2328,23 @@ extend Server {
             }
         }
 
+        // a `prot` macro reaches the files of its module (MacroTable::find)
+        var own_mod: string = ""
+        if ti != usize::MAX {
+            own_mod = tb->t[ti].mod.copy()
+        }
+
         for var k: usize = 0; k < from.size(); ++k {
-            var *t = &tb->t[from[k]]
+            var *t      = &tb->t[from[k]]
+            var sibling = same_module_dir(t->mod, own_mod)
             for var r: usize = 0; r < t->rows(); ++r {
                 if (t->flags[r] & DF_MACRO) == 0 {
                     continue
                 }
 
-                if (from[k] != ti) && (t->vis[r] != VIS_PUB) {
+                if (from[k] != ti)
+                    && (t->vis[r] != VIS_PUB)
+                    && !((t->vis[r] == VIS_PROT) && sibling) {
                     continue
                 }
 

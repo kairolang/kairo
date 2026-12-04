@@ -46,7 +46,10 @@ import AST::Node::Statements::{
     ffi_lang_of_literal,
     unsupported_ffi_lang_message,
 }
-import AST::VisibilityFacts::module_dir_of_path
+import AST::VisibilityFacts::{
+    default_visibility_of,
+    module_dir_of_path,
+}
 import Config::Invocation::CompilerInvocation
 import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Code::DiagCode
@@ -627,7 +630,10 @@ pub class PPWalker {
                 if self._in_block() {
                     self._skip_macro_def()
                 } else {
-                    self._handle_macro_def(VisibilityKind::Public)
+                    self._handle_macro_def(
+                        VisibilityKind::None,
+                        SourceRange::invalid(),
+                    )
                 }
 
                 continue
@@ -657,11 +663,11 @@ pub class PPWalker {
                 }
 
                 if nk == TokenKind::KwMacro {
-                    self._src->next()
+                    var vr = self._src->next().range
                     if self._in_block() {
                         self._skip_macro_def()
                     } else {
-                        self._handle_macro_def(vis)
+                        self._handle_macro_def(vis, vr)
                     }
 
                     continue
@@ -789,10 +795,13 @@ pub class PPWalker {
             } // an import is priv by default
 
             if k == TokenKind::KwMacro {
-                if self._macros_known && !self._in_block() { // a macro is pub by default
+                if self._macros_known && !self._in_block() {
                     self._skip_macro_def()
                 } else {
-                    self._handle_macro_def(VisibilityKind::Public)
+                    self._handle_macro_def(
+                        VisibilityKind::None,
+                        SourceRange::invalid(),
+                    )
                 }
 
                 continue
@@ -810,11 +819,11 @@ pub class PPWalker {
                 }
 
                 if nk == TokenKind::KwMacro {
-                    self._src->next()
+                    var vr = self._src->next().range
                     if self._macros_known && !self._in_block() {
                         self._skip_macro_def()
                     } else {
-                        self._handle_macro_def(vis)
+                        self._handle_macro_def(vis, vr)
                     }
 
                     continue
@@ -1367,7 +1376,8 @@ pub class PPWalker {
     /// A macro definition at peek(0), kind `k`, in dead text: defined as
     /// the walk defines one in live text. False when peek(0) starts none.
     priv fn _dead_macro_def(self, k: TokenKind) -> bool {
-        var vis = VisibilityKind::Public
+        var vis = VisibilityKind::None
+        var vr  = SourceRange::invalid()
         if k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt {
             if self._src->peek(1).kind != TokenKind::KwMacro {
                 return false
@@ -1376,7 +1386,7 @@ pub class PPWalker {
             vis =      if (k == TokenKind::KwPub) => (VisibilityKind::Public)
                   else if (k == TokenKind::KwPriv) => (VisibilityKind::Private)
                   else => VisibilityKind::Protected
-            self._src->next()
+            vr = self._src->next().range
         } else if k != TokenKind::KwMacro {
             return false
         }
@@ -1384,7 +1394,7 @@ pub class PPWalker {
         if self._macros_known && !self._in_block() {
             self._skip_macro_def()
         } else {
-            self._handle_macro_def(vis)
+            self._handle_macro_def(vis, vr)
         }
 
         return true
@@ -2027,7 +2037,9 @@ pub class PPWalker {
 
     //  Macro definitions
 
-    priv fn _handle_macro_def(self, vis: VisibilityKind) {
+    /// `vis` is the keyword written before `macro` (None when there is
+    /// none), `vis_kw` its range: R047E's fix-it replaces it.
+    priv fn _handle_macro_def(self, vis: VisibilityKind, vis_kw: SourceRange) {
         var _t = TimeRegion("MacroDef")
 
         var kw = self._src->next() // `macro`
@@ -2198,7 +2210,10 @@ pub class PPWalker {
             )->range
         }
 
-        decl->set_visibility(vis, kw.range | lbrace)
+        if vis != VisibilityKind::None {
+            decl->set_visibility(vis, vis_kw)
+        }
+
         self._tu->macros.push(decl)
 
         var *entry = @create MacroEntry()
@@ -2211,7 +2226,13 @@ pub class PPWalker {
 
         entry->scope      = self._tracker->current_scope()->copy() // the entry keeps its own copy
         entry->source_fid = self._fid
-        entry->visibility = vis
+        // unmarked: the file's default, as for any top-level declaration
+        // (priv, prot under a module.k); find() reads only this field
+        entry->visibility = if (vis == VisibilityKind::None) => (default_visibility_of(
+                                decl,
+                                self._tu,
+                            ))
+                            else => vis
 
         var fresh = true
         if self._in_block() {
