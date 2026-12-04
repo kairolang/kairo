@@ -204,24 +204,14 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return true
         }
 
-        self._declared(
-            n,
-            n->type_,
-            n->name.range,
-            f"variable '{self.sc->ctx->get_spelling(n->name)}' holds",
-        )
+        self._declared(n, n->type_, n->name.range, "holds")
 
         return true
     }
 
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
         self._take(n->init)
-        self._declared(
-            n,
-            n->type_,
-            n->name.range,
-            f"field '{self.sc->ctx->get_spelling(n->name)}' holds",
-        )
+        self._declared(n, n->type_, n->name.range, "holds")
 
         return true
     }
@@ -232,12 +222,9 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return true
         }
 
-        self._declared(
-            n,
-            n->type_,
-            n->name.range,
-            f"parameter '{self.sc->ctx->get_spelling(n->name)}' takes",
-        )
+        // an unnamed one has no name token to point at, only its type
+        var at = if (n->unname) => n->range else => n->name.range
+        self._declared(n, n->type_, at, "takes")
 
         return true
     }
@@ -248,14 +235,13 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         }
 
         var *rt = unwrap!(n->return_type)
-        self._declared(n, rt, rt->range, f"function '{decl_name(n)}' returns")
+        self._declared(n, rt, rt->range, "returns")
         return true
     }
 
     /// SC001E at `at` when `t`, the type of the value `d` declares, cannot
-    /// be destroyed; `what` is the phrase before the type ("variable 'a'
-    /// holds").
-    priv fn _declared(self, d: *Decl, t: *Type?, at: SourceRange, const what: string) {
+    /// be destroyed; `verb` follows d's label ("variable 'a' holds").
+    priv fn _declared(self, d: *Decl, t: *Type?, at: SourceRange, const verb: string) {
         if decl_is_imported(d) || d->is_poisoned() {
             return
         }
@@ -273,10 +259,33 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         var ts = self._tu.str(it)
         self._report(
             at,
-            f"{what} a '{ts}' by value, which cannot be destroyed: {why_or(f.why_not_destructible)}",
+            f"{self._label(d)} {verb} a '{ts}' by value, which cannot be destroyed: {why_or(f.why_not_destructible)}",
             "a value that cannot be destroyed is only held through a pointer",
             it,
         )
+    }
+
+    /// How `d` is named in a message, built only when one is reported: an
+    /// unnamed parameter's name token has no text to spell.
+    priv fn _label(self, d: *Decl) -> string {
+        if isa<ParamDecl>(d) {
+            var *p = cast<ParamDecl>(d)
+            if p->unname {
+                return "an unnamed parameter"
+            }
+
+            return f"parameter '{decl_name(d, self.sc->ctx)}'"
+        }
+
+        if isa<FieldDecl>(d) {
+            return f"field '{decl_name(d, self.sc->ctx)}'"
+        }
+
+        if isa<FunctionDecl>(d) {
+            return f"function '{decl_name(d, self.sc->ctx)}'"
+        }
+
+        return f"variable '{decl_name(d, self.sc->ctx)}'"
     }
 
     /// # values

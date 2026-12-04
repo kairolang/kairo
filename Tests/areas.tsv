@@ -95,6 +95,7 @@ builtins/base/iter_from_iterator.k	lib.iter	-
 builtins/base/iter_run.k	lib.iter	generators,iter.for-loops
 builtins/base/iter_yield_bound.k	generators	iface.conformance,lib.iter
 builtins/base/prim_bounds.k	iface.conformance	lib.map-set,lib.root
+builtins/base/string_to_string.k	iface.conformance	lib.root
 builtins/base/range_cxx.k	iface.conformance	cxx.std-containers,cxx.types
 builtins/base/static_arena_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_program.k	alloc.global	alloc.heap,lib.string,lib.vector
@@ -4390,6 +4391,7 @@ sema/ffi/macro_const/consistency_per_list.k	cxx.macro-const	cxx.headers,cxx.type
 sema/ffi/macro_const/fixit.k	cxx.macro-const	resolve.names,diag.rendering
 sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema
 codegen/eval/generic_ctor_in_eval_fn_run.k	eval.constants	generics.instantiation,resolve.types
+sema/check/undestroyable_unnamed_param.k	life.special-members	life.destruction
 sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation
 sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.types
 sema/check/cxx_field_private_copy.k	move.copy	life.special-members,cxx.types

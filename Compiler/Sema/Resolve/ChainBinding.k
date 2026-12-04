@@ -1289,7 +1289,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return self._bind_hop(st, loc, at, a, ty, spelled, &hop)
             }
 
-            if hop.conv != &null && !hop.ambiguous() && self._maybe_step(st) {
+            // the note's advice (test for null, then '.') fits only a `?`
+            // step that guards a nullable; on any other receiver the miss
+            // stays the plain R025E below
+            var *recv? = self.ml.peel_ref(a.ty)
+            var guards = self._maybe_step(st) && recv != &null && self._peel_maybe(recv, st) != recv
+            if hop.conv != &null && !hop.ambiguous() && guards {
                 self._err_hop_through_maybe(at, st, ty, spelled, &hop)
                 unwrap!(st->name)->poison()
                 self._record(loc, MemberOutcome::Errored, &null, 0, a.decl)

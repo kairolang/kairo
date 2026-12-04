@@ -1977,31 +1977,33 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         return LifecycleCategory::Unknown
     }
 
-    /// A NON_TRANSFER record is not trivially copyable (file header). Run
-    /// once the category is final (a derived category is only known after
-    /// the fold), and only for a definite one: an Unknown category leaves
-    /// the bit to the instance. Overrides clang too: std::mutex deletes both
-    /// transfers yet reads trivially copyable there, and a later lowering
-    /// that read that Yes would default a copy the type forbids.
     /// Turn `f` (an imported record's) to No wherever clang's copy, move
-    /// or destructor is not public (ForeignLayout::no_public_copy, ...),
-    /// keeping a No a part already gave with its reason. True when the
-    /// copy or move changed, so the category is read off the facts again.
+    /// or destructor is private or protected (ForeignLayout::hidden_copy,
+    /// ...), or its destructor is missing or deleted, keeping a No a part
+    /// already gave with its reason. A deleted copy or move is left to the
+    /// reason that deletes it (`expected<Mv, E>`: its element type). True
+    /// when the copy or move changed, so the category is read off the facts
+    /// again.
     priv fn _hidden_specials(self, f: *LifecycleFacts, lay: *ForeignLayout) -> bool {
         var changed = false
-        if lay->no_public_copy && f->copyable == LifecycleTri::Yes {
+        if lay->hidden_copy && f->copyable == LifecycleTri::Yes {
             f->copyable         = LifecycleTri::No
             f->why_not_copyable = "its copy constructor is not public"
             changed             = true
         }
 
-        if lay->no_public_move && f->movable == LifecycleTri::Yes {
+        if lay->hidden_move && f->movable == LifecycleTri::Yes {
             f->movable         = LifecycleTri::No
             f->why_not_movable = "its move constructor is not public"
             changed            = true
         }
 
-        if lay->no_public_dtor && f->destructible == LifecycleTri::Yes {
+        if lay->no_dtor && !lay->hidden_dtor && f->destructible == LifecycleTri::Yes {
+            f->destructible         = LifecycleTri::No
+            f->why_not_destructible = "its destructor is deleted"
+        }
+
+        if lay->hidden_dtor && f->destructible == LifecycleTri::Yes {
             f->destructible         = LifecycleTri::No
             f->why_not_destructible = "its destructor is not public"
         }
@@ -2014,19 +2016,25 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// one's, so only a missing, deleted or private one (no_copy, ...)
     /// keeps the No _hidden_specials gave.
     priv fn _protected_reachable(self, bf: *LifecycleFacts, lay: *ForeignLayout) {
-        if lay->no_public_copy && !lay->no_copy {
+        if lay->hidden_copy && !lay->no_copy {
             bf->copyable = LifecycleTri::Yes
         }
 
-        if lay->no_public_move && !lay->no_move {
+        if lay->hidden_move && !lay->no_move {
             bf->movable = LifecycleTri::Yes
         }
 
-        if lay->no_public_dtor && !lay->no_dtor {
+        if lay->hidden_dtor && !lay->no_dtor {
             bf->destructible = LifecycleTri::Yes
         }
     }
 
+    /// A NON_TRANSFER record is not trivially copyable (file header). Run
+    /// once the category is final (a derived category is only known after
+    /// the fold), and only for a definite one: an Unknown category leaves
+    /// the bit to the instance. Overrides clang too: std::mutex deletes both
+    /// transfers yet reads trivially copyable there, and a later lowering
+    /// that read that Yes would default a copy the type forbids.
     priv fn _settle_non_transfer(self, f: *LifecycleFacts) {
         if f->category == LifecycleCategory::NonTransfer {
             f->trivially_copyable = LifecycleTri::No

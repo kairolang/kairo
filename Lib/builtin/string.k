@@ -2990,6 +2990,14 @@ extend string impl Append {
     }
 }
 
+// a ToString bound takes string like every primitive, `x as string` on one
+// is a copy. explicit only: no @implicit, a string never converts unasked
+extend string impl ToString {
+    inline fn op as (const self) -> string {
+        return self.copy()
+    }
+}
+
 extend string impl Pattern {
     inline fn find_in(const self, const hay: string, from: usize) -> (usize, usize) {
         return find_in_(hay.raw(), hay.size(), self.raw(), self.size(), from)

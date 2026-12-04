@@ -75,18 +75,19 @@ pub class ForeignLayout {
     /// clang Sema could be asked.
     pub var no_copy: bool = false
     pub var no_move: bool = false
-    /// As no_copy / no_move, or the one picked is protected.
-    pub var no_public_copy: bool = false
-    pub var no_public_move: bool = false
+    /// The one picked exists and is not deleted but is private or
+    /// protected: callable from no Kairo code that holds the value (a
+    /// derived class's may still call a protected one).
+    pub var hidden_copy: bool = false
+    pub var hidden_move: bool = false
     /// Cannot be destroyed even from a derived class: clang's destructor
     /// lookup finds none, a deleted one (`~T() = delete`, or an implicit
     /// one a member deletes) or a private one. A derived class's
     /// destructor may call a protected one. False when no clang Sema could
     /// be asked.
     pub var no_dtor: bool = false
-    /// Cannot be destroyed as a value: no_dtor, or the destructor is
-    /// protected.
-    pub var no_public_dtor: bool = false
+    /// As hidden_copy, for the destructor.
+    pub var hidden_dtor: bool = false
     /// Passed and returned as its bytes under the Itanium C++ ABI: no copy
     /// constructor, move constructor or destructor that is non-trivial for
     /// calls, which a `trivial_abi` record has with a destructor. The same
