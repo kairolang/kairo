@@ -16,7 +16,8 @@ Compiler/
 ├── Preprocessor/   import scanning, expansion driving, scope tracking
 │                   (Preprocessor.k batch driver, WaveExecutor.k the wave
 │                   loop, PPWalker.k per-fid walk, DepScanner.k import-only
-│                   scan, MacroTable.k, FileImportIndex.k, ScopeTracker.k,
+│                   scan, ImportPlace.k the one rule for where an import's
+│                   path leads (shared by the scan and the walk), MacroTable.k, FileImportIndex.k, ScopeTracker.k,
 │                   PreprocessorSymbolTable.k identifier interning;
 │                   TokenSource / StreamCursor / TokenRunCursor feed the
 │                   shared grammars)
@@ -27,7 +28,9 @@ Compiler/
 ├── Parser/         tokens -> AST, two-pass hoisted (ASTParse.k entry; Decl /
 │   │               Expr / Stmt / Type / Pattern parse files; LexicalScope)
 │   └── Shared/     grammars shared with the preprocessor (ImportGrammar,
-│                   MacroHeaderGrammar)
+│                   MacroHeaderGrammar), and StringOperand (a string literal
+│                   in operand position: `ffi "c++"`, `inline "asm"`, an ffi
+│                   header)
 ├── Sema/           Compiler/Spec/Pipeline.md (pass spec), Compiler/Spec/Imports.md
 │   │               (import/overlay model); Sema.k schedules, SemaContext.k
 │   │               carries state, SemaDump.k is --print-sema
@@ -35,14 +38,18 @@ Compiler/
 │   │               redeclaration merge, access checks
 │   ├── Type/       expression typing, calls, casts, conversions, overloads,
 │   │               argument deduction, substitution, nullness flow, panic sets
-│   ├── Check/      conformance, lifecycle, init/move, purity, control flow,
-│   │               patterns, effects, local disposition (union storage for
-│   │               locals a finally() ends early), feature gates
+│   ├── Check/      conformance, lifecycle, init/move, control flow, patterns,
+│   │               attributes, scope escape and allocator-scope escape
+│   │               (ScopePlace, ArenaEscape), where guards, the lints (field
+│   │               order: FieldOrderLint; near-miss overloads:
+│   │               ParamNearMiss), effect propagation and panic effects, eval
+│   │               usage, feature and flag gates
 │   ├── Verify/     structural checks between expansion and name resolution
 │   │               (arm order, labels, loop context, pattern bindings, C++
 │   │               names, module pins)
 │   ├── Expand/     eval-if folding, primitive-limit / alloc / requires
-│   │               desugaring (MacroExpansion.k is a stub)
+│   │               desugaring, scoped-allocator expansion, declared-query
+│   │               folding
 │   ├── Foreign/    C++ (ffi) decls in and out: header index, decl/type
 │   │               import and export, clang-filled template instances and
 │   │               the C++ body walk for moves (ForeignInstantiate)
@@ -68,6 +75,8 @@ Compiler/
 │   ├── Sink/       what the emitters write through: located clang tokens,
 │   │               text (--print-cxx, headers), the object cache's hash; the
 │   │               token stream printer
+│   ├── Debug/      the Kairo names a unit's debug info describes (NameMap),
+│   │               which the debug-info pass (Optimize/DebugNames) writes in
 │   └── Backend/    the clang invocation per TU, C++ headers (--emit-headers),
 │                   the #include "foo.k" emitter, the program's interface PCH
 ├── Optimize/       the optimisation passes, a module (module.k): what only
@@ -81,7 +90,11 @@ Compiler/
 │   │               call with a few targets), AllocModel (the runtime heap's
 │   │               entry points as allocation functions), AllocSplit (a path
 │   │               of its own for the global heap through a function that
-│   │               allocates and frees with the allocator in effect); and
+│   │               allocates and frees with the allocator in effect),
+│   │               DebugNames (the debug-info pass: last in the pipeline at
+│   │               every -O level, so a stock debugger shows Kairo frames,
+│   │               names and types; its parts are DebugRename, DebugHide,
+│   │               DebugInfo, DebugContext and DebugInfoEdit.hh); and
 │   │               PassBridge.hh, the C++ that registers a pass at its point
 │   │               with clang's PassBuilder. Passes over the Kairo tree:
 │   │               FnPurity (const fn / @pure rules and purity inference),
@@ -113,13 +126,15 @@ Compiler/
 │                   the shared styles; Printers.k the TypePrinter /
 │                   ExprPrinter / ... / ASTPrinter entry points)
 │                   Top level: shared fact tables (DeclFacts, AttrFacts,
-│                   OperatorFacts, LangItems, EnumNiche, ParamMode,
+│                   ExprFacts, OperatorFacts, LangItems, EnumNiche, ParamMode,
 │                   PrimitiveLimits, ForeignReservedWords, VisibilityFacts),
 │                   FrozenList (ASTSupport), the completion callback the
 │                   parser calls (CodeCompleteConsumer)
 ├── Interop/
 │   └── Clang/      clang jobs for C/C++ inputs (ClangJobs), the one shared
-│                   clang instance (ClangBackend), BuiltinsSet, the
+│                   clang instance (ClangBackend), the setup steps every
+│                   hand-built clang instance takes (ClangInstance),
+│                   BuiltinsSet, the P012W host-header check (HostInclude), the
 │                   #include "foo.k" hook and include scan (KairoInclude,
 │                   KairoIncludeScan), loc mapping (ClangLocMap); header sets
 │                   (HeaderSet.k, HeaderSetCache.k) and the merged codegen
@@ -157,14 +172,17 @@ Compiler/
 ├── Config/         resolved CompilerInvocation + per-subsystem option structs,
 │                   the toolchain's directory layout (ResourceLayout)
 ├── Location/       source locations, ranges, managers, line tables
-├── Memory/         arena allocation, memory buffers, mmap regions
+├── Memory/         arena allocation, memory buffers, mmap regions, a list
+│                   that usually keeps one element (SmallList)
 ├── Threading/      thread pool, task queues, partitioning, cache-line consts
 ├── Support/        the compile-time string hash (EvalHash), assertions,
-│   │               limits, terminal rendering, shell quoting, timers (Timer,
+│   │               limits, terminal rendering, shell quoting, the C and JSON
+│   │               string escapers (Escape), timers (Timer,
 │   │               TimeReport), byte classes (Ascii), UTF-8 iteration
 │   │               (UTF8View), bit sets over enums (FlagSet), internal caps
 │   │               (Tuning), exit statuses (ExitCodes)
-│   └── FileIO/     Path, FileSystem, VirtualFileManager
+│   └── FileIO/     Path, FileSystem, VirtualFileManager, AtomicFile (the
+│                   caches' atomic publish and its lock)
 ├── Tooling/        the compiler as a library: parse API for tools (ParseAPI,
 │                   ToolDiagnostics), Sema's checked tree for a tool
 │                   (SemaObserver), the live check a long-running process
@@ -179,7 +197,8 @@ Compiler/
 └── Native/         the base layer under the compiler, a module (module.k).
                     Kairo: character tables and UTF-8 decoding (CharTable,
                     UTF8Decode), arenas (ArenaBlock, GlobalRecycler), Int128,
-                    Locale, Thread, timing and progress (TimeReport,
+                    Locale, Thread, the host CPU and its x86-64 level
+                    (HostCPU), timing and progress (TimeReport,
                     ClangTime, Progress), the object cache's hashing
                     (ObjCache), SharedVFS (a codegen TU's view of the
                     fan-out's shared in-memory file layer), ClangDiag,
@@ -191,8 +210,14 @@ Compiler/
                     Kairo cannot spell: Prelude, Types, SmallFunction, Shims,
                     TokenArray, Placement, AddrRanges, Log, the rest of
                     Thread, ArenaBlock and Int128, FileSystem, Cc1As.hh
-                    (clang's -cc1as entry point), ClangSemaAgree, and the
-                    Win32 calls (Win32.hh/.cpp)
+                    (clang's -cc1as entry point), ClangSemaAgree,
+                    ClangCompat.hh and LlvmCompat.hh (the clang and LLVM
+                    APIs spelled differently in the releases the tree builds
+                    against), UnmappedFS (the file system clang reads
+                    through: files are read, never mapped), DebugLines.hh
+                    (the line queries tokens are placed by under debug info,
+                    and the line note that gives a TU's helpers line 0), and
+                    the Win32 calls (Win32.hh/.cpp)
 
 The toolchain's other tools are outside Compiler/, built from the same tree
 by build.py:
@@ -245,8 +270,7 @@ sets, try/catch, tagged `Panic<T, ...E>` returns (every Kairo function
 stays noexcept), the C++ view (`::builtin::value_or_throw`, ...) and C++
 exception arms; what it does not cover yet is SC116E
 (Compiler/Spec/Panic.md#gates). `crash!` and every crash-family check go
-through one signal-safe runtime call (Lib/rt/crash.c). The LLVM IR safety pass is
-designed, not built.
+through one signal-safe runtime call (Lib/rt/crash.c).
 
 CodeGen constructs an in-memory clang::Token stream located into the
 original .k files, and Clang consumes it directly (via EnterTokenStream, or
@@ -256,7 +280,7 @@ all resolved Kairo-side by Sema before a token is built. Clang is not the
 semantic engine. It's a lowering target: Kairo passes through Clang to
 reach LLVM IR the same way Clang passes through LLVM IR to reach machine code.
 Kairo owns the large backend surface above that line, instance enumeration,
-ABI shaping, the safety pass; Clang is the narrow, ABI-correct interchange stage
+ABI shaping, its own LLVM passes (Optimize/); Clang is the narrow, ABI-correct interchange stage
 it feeds already-resolved constructs into.
 
 Generics: Kairo has no monomorphizer. A generic body is checked once, at its
@@ -300,20 +324,20 @@ Lowering stays ABI-stable with C++ throughout; Kairo stays the richer
 language above that line, but the boundary is clean and stable.
 
 The tokens live only in memory; their locations resolve to Kairo source the
-whole way down, which keeps diagnostics, debug info, and the LLVM IR safety
-pass anchored to one source of truth: the .k
+whole way down, which keeps diagnostics and debug info anchored to one
+source of truth: the .k
 
 Each stage owns one transformation and hands off; the directory layout
 follows the pipeline.
 
   Load -> Lex -> Preprocess -> Index -> Parse -> Import Resolution
-       -> Sema (KIR lowering) -> CodeGen -> Sema agreement
-       -> LLVM IR safety -> Link
+       -> Sema (checks, then lowering) -> CodeGen -> Sema agreement
+       -> clang CodeGen + LLVM -> Link
 
 Built: Load, Lex, Preprocess, Index (the parser's hoisting pass), Parse,
 Import Resolution, Sema, lowering, CodeGen, Link, and the callee check of
 Sema agreement (Compiler/Spec/SemaAgreement.md). Designed, not built: the
-rest of Sema agreement (template choice, conversions, ADL), LLVM IR safety.
+rest of Sema agreement (template choice, conversions, ADL).
 
 Index is a pass of its own over every file, not a sub-step of the parse;
 Import Resolution is Sema's first stage (I). C++ FFI is not a linear stage:
@@ -481,7 +505,7 @@ Per-Action pipeline (parallelism shown explicitly):
         |  EffectTable solves the group's inferred panic  |
         |  sets to one fixpoint; then each TU goes on to  |   Sema/Check/PanicEffect.k
         |  the late checks (panic effects, eval usage,    |
-        |  feature gates).                                |
+        |  feature and flag gates, match compilation).    |
         |                                                 |
         |  Lowering: Kairo's IR layer IS Kairo. Each      |   Sema/Lower/* (one pass per
         |  high-level construct is rewritten into more    |   construct; the fixed order
@@ -539,16 +563,13 @@ Per-Action pipeline (parallelism shown explicitly):
         *=================================================*
                                 v
                   *------------------------------*
-                  |  LLVM IR safety pass         |   (post-Clang IR walk; not built)
-                  |  Clang hands back ABI-       |
-                  |  correct LLVM IR. Walk it    |
-                  |  and inject safety instrs:   |
-                  |  - integer overflow checks   |
-                  |  - UB sanitization           |
-                  |  - stack probes              |
-                  |  - target-specific hardening |
-                  |  - optional CFI              |
-                  |  - backend-only transforms   |
+                  |  clang CodeGen -> LLVM IR,    |   Spec/Codegen.md
+                  |  LLVM's pipeline with        |   Optimize/KairoPass.k,
+                  |  Kairo's own passes at their |   Optimize/PassRegistry.k,
+                  |  points (SpecDevirt,         |   Optimize/PassBridge.hh
+                  |  AllocModel, AllocSplit,     |   Optimize/DebugNames.k
+                  |  DebugNames)                 |
+                  |  -> object                   |
                   *-------------*----------------*
                                 v
                   *---------------------------*
@@ -709,13 +730,11 @@ the two will want splitting as the folder grows.
 Native/ headers are pooled rather than co-located because their #include
 paths are relative and mutually dependent; -I does not reach them.
 
-Native/ is plain C++ on the C++ standard library. Every header includes
-Native/Prelude.hh, which defines KAIRO_NATIVE_STAGE0 from whether
-lib-helix's <include/core.hh> is on the include path. No build of this tree
-puts it there, so the switch is 0 and the code behind `#if
-KAIRO_NATIVE_STAGE0` (lib-helix's string, null_t, std::Function, the print
-family) is never compiled; it is to be removed. Text parameters are
-templates over native::bytes.
+Native/'s C++ is plain C++ on the C++ standard library: a .k file
+ffi-imports its headers through clang. Every header includes
+Native/Prelude.hh, which gives the fixed-width names (u8 .. usize),
+`kairo::libcxx` for C++'s std inside namespace kairo (where a bare `std::`
+is kairo::std), and the string and stderr helpers in kairo::native.
 
 --------------------------------------------------------------------------------
 
@@ -738,7 +757,7 @@ Scripts/build_llvm.py (gen_diag.py always runs).
 
 kunit (Tooling/UnitTests.k) calls each module's Test() function in a fixed
 order (ThreadPool, MappedFileBuffer, SourceManager, Lexer, FlagRegistry,
-TermRenderer), prints `ok <name>` or `FAIL <name>` after each, and exits 1
+TermRenderer, AtomicFile, DocComment, HostCPU, ArenaScope), prints `ok <name>` or `FAIL <name>` after each, and exits 1
 when any failed. `kunit <name> ...` runs those alone, `--list` names them,
 `--bench` adds the lexer's 1 GiB throughput benchmark. It is not staged or
 installed; Tests/unit runs it when it sits beside the kairo under test.
