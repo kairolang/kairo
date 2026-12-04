@@ -2997,8 +2997,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// One arm of a `try`, by its filter (null for a bare arm) and its
-    /// binding, onto `fr` (TryFrame::arm_any, arm_ty, types).
-    priv fn _arm_of(self, @inout fr: TryFrame, filter: *Type?, bind: *Decl?) {
+    /// binding, onto `fr` (TryFrame::arm_any, arm_ty, types): a C++
+    /// exception arm (`is_cxx`, _cxx_arm) marks the frame cxx_arm, and a
+    /// bare arm catch_all.
+    priv fn _arm_of(self, @inout fr: TryFrame, is_cxx: bool, filter: *Type?, bind: *Decl?) {
+        if self._cxx_arm(is_cxx, filter) {
+            fr.cxx_arm = true
+        } else if filter == &null {
+            fr.catch_all = true
+        }
+
         var one: [*Type]
         var c:   *Type?  = null
         if filter != &null {
@@ -3662,187 +3670,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 // place without a subscript is names, type arguments and
                 // dereferences, which read nothing else; one with a
                 // subscript is walked, and reads its container and index.
-                var pl = self._place(e)
-                if pl.d == &null || pl.elem {
+                if !self._read_place(e) {
                     return RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                         self,
                         e,
                     )
                 }
 
-                self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
                 return e
             } case ExprKind::AssignOperatorExpr {
-                var *asn = cast<Expressions::AssignOperatorExpr>(e)
-                // `x = e` / `p.a = e`: the value first (it may read x, or move
-                // it: `x = f(x)`), then that storage is whole again.
-                if asn->op_token.kind == TokenKind::OpEqual
-                    && asn->lhs != &null
-                    && asn->rhs != &null {
-                    var pl = self._place(asn->lhs)
-                    if pl.d != &null && pl.whole && !pl.elem {
-                        // A store through a pointer reads the pointer.
-                        if pl.has_ptr {
-                            self._read_part(
-                                unwrap!(pl.name),
-                                pl.d,
-                                pl.ptr_path,
-                                pl.ptr_shown,
-                            )
-                        }
-
-                        // The first visit of this run forgets an earlier
-                        // check's states.
-                        if self._remake_seen.count(asn as usize as u64) == 0 {
-                            self._remake_seen.insert(asn as usize as u64)
-                            asn->remake = 0
-                        }
-
-                        var visits = self._ends.visits_of(pl.d)
-                        var hands  = self._hand_log_e.size()
-                        var before = self._ends.clock
-                        self.dispatch_expr(asn->rhs)
-                        // `x = f(x)`: the call's result is built in `x`'s
-                        // storage where the assignment constructs it
-                        // (AssignOperatorExpr::remake), which is the object
-                        // an argument that handed `x` over still names.
-                        if pl.path.size() == 0 {
-                            self._unhand(pl.d, hands)
-                        }
-
-                        self._assigning = asn
-                        self._transfer(
-                            asn->rhs,
-                            f"into '{self._spelled(asn->lhs)}'",
-                            asn->lhs->type_,
-                        )
-
-                        self._assigning = &null
-                        // `x = x`, or a value that may be `x` itself: built
-                        // in place it would be built from its own storage.
-                        // Only a function's result is a new object for
-                        // certain; `T(x)` is the move constructor run on
-                        // the storage it reads (guaranteed elision).
-                        if self._ends.visits_of(pl.d) != visits && pl.path.size() == 0 {
-                            var *rx? = self._tu.strip_parens(asn->rhs)
-                            if rx == &null
-                                || !isa<Expressions::CallExpr>(rx)
-                                || cast<Expressions::CallExpr>(rx)->ctor_decl != &null
-                                || rx->value_category != Expr::ValueCategory::RValue {
-                                self._ends.spoil(pl.d)
-                            }
-                        }
-
-                        // Moved by an operand of a list still being
-                        // walked: this assignment may run ahead of that
-                        // move, on the live object (_list_mark).
-                        if pl.path.size() == 0
-                            && self._ends.moved_between(
-                                pl.d,
-                                self._list_mark,
-                                before,
-                            ) {
-                            self._ends.spoil(pl.d)
-                        }
-
-                        // A store into a part of a local moved (or maybe
-                        // moved) whole puts a live value into the moved-from
-                        // object: only its destructor can release it.
-                        if pl.path.size() > 0
-                            && !self._st.dead
-                            && self._ends.is_cand(pl.d)
-                            && (self._st.is_disarmed(pl.d)
-                                || self._st.index_of(pl.d, "") != usize::MAX) {
-                            self._ends.spoil(pl.d)
-                        }
-
-                        // A whole assignment, or a store into a moved part
-                        // or into what holds one, builds a value the
-                        // field-by-field destruction would leave out.
-                        if self._ends.is_pcand(pl.d)
-                            && (pl.path.size() == 0
-                                || self._st.overlap_of(pl.d, pl.path) != usize::MAX) {
-                            self._ends.spoil_parts(pl.d)
-                        }
-
-                        var moved = self._move_remake_state(pl)
-                        self._st.clear(pl.d, pl.path)
-                        if pl.path.size() == 0 {
-                            self._hold_move_fn(unwrap!(pl.d), asn->rhs)
-                        }
-
-                        if self._remake(asn, pl, moved) {
-                            return e
-                        }
-
-                        // A store into a part of a finalized or unbuilt
-                        // local runs on storage with no object.
-                        var fi = self._st.empty_at(pl.d)
-                        if fi != usize::MAX
-                            && !self._st.dead
-                            && !self._st.was_reported(pl.d)
-                            && !unwrap!(pl.name)->is_poisoned() {
-                            self._st.reported.push(pl.d)
-                            self._empty_use(unwrap!(pl.name), self._st.moved[fi])
-                        }
-
-                        return e
-                    }
-
-                    self.dispatch_expr(asn->lhs)
-                    self.dispatch_expr(asn->rhs)
-                    // `v[i] = v[j]` of a MOVE element would move out of an
-                    // element into another one. Whether a move out of
-                    // `x[i]` is allowed is not decided, and clang rejected
-                    // this shape before SequenceLowering's statement form
-                    // stopped copying the store's result, so it is
-                    // refused rather than becoming a silent move.
-                    if self._is_element(asn->lhs)
-                        && self._is_element(asn->rhs)
-                        && moves_on_pass(self.sc, asn->rhs->type_)
-                        && !asn->rhs->is_poisoned() {
-                        self._no_copy(
-                            asn->rhs,
-                            f"'{self._spelled(asn->rhs)}' is an element of a container, and moving an element out into another element is not supported; swap them, or move through a local",
-                        )
-
-                        return e
-                    }
-
-                    // `m[k] = v` through the setter form of `op []=` is a
-                    // call: the value is passed as its parameter takes it.
-                    var *vp? = self._setter_value_param(asn)
-                    if vp != &null {
-                        self._pass(asn->rhs, vp, vp->mode)
-                        return e
-                    }
-
-                    self._assigning = asn
-                    self._transfer(
-                        asn->rhs,
-                        f"into '{self._spelled(asn->lhs)}'",
-                    )
-
-                    self._assigning = &null
-                    return e
-                }
-
-                // `acc += s` through a user `op +=` is a call taking `s`.
-                var *cout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
-                    self,
-                    e,
-                )
-
-                if asn->resolved_op != &null {
-                    self._operator_operands(
-                        asn->resolved_op,
-                        asn->op_via_free,
-                        asn->lhs,
-                        asn->rhs,
-                    )
-                }
-
-                return cout
+                return self._assign(e)
             } case ExprKind::BinaryOperatorExpr {
                 var *bo = cast<Expressions::BinaryOperatorExpr>(e)
                 var k   = bo->op_token.kind
@@ -3904,12 +3741,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 }
 
                 // `*p` reads what `p` points at, not `p`.
-                if self._is_deref(u) {
-                    var pl = self._place(e)
-                    if pl.d != &null && !pl.elem {
-                        self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
-                        return e
-                    }
+                if self._is_deref(u) && self._read_place(e) {
+                    return e
                 }
 
                 var *uout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
@@ -3998,35 +3831,24 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     self._unbuilt_tuple = saved_ut
                 }
 
-                var yields = self._discarded_match != e
-                self._arms_start()
-                for var i: usize = 0; i < m->cases.size(); ++i {
-                    self._arm_begin()
-                    self._match_case(m->cases.get(i), m->scrutinee, yields)
+                self._match_arms(
+                    &m->cases,
+                    m->scrutinee,
+                    self._discarded_match != e,
+                )
 
-                    self._arm_end()
-                }
-
-                self._arms_finish(false)
                 return e
             } case ExprKind::TryCatchExpr {
                 var *t     = cast<Expressions::TryCatchExpr>(e)
                 var before = self._st.copy()
                 var frame  = TryFrame()
-                var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < t->catch_arms.size(); ++i {
                     var *arm = t->catch_arms.get(i)
-                    if self._cxx_arm(arm->is_cxx, arm->filter) {
-                        cxx = true
-                    } else if arm->filter == &null {
-                        frame.catch_all = true
-                    }
-
-                    self._arm_of(&frame, arm->filter, arm->decl)
+                    self._arm_of(&frame, arm->is_cxx, arm->filter, arm->decl)
                 }
 
-                frame.cxx_arm = cxx
+                var cxx = frame.cxx_arm
                 self._tries.push(frame)
                 if t->try_expr != &null {
                     self.dispatch_expr(t->try_expr)
@@ -4059,6 +3881,169 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 return RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
             }
         }
+    }
+
+    /// An assignment `e`: `x = v` or `p.a = v` makes that storage whole
+    /// again after the value is walked (and maybe built in place,
+    /// _remake); a store into an element or through a setter `op []=`
+    /// is a transfer or a pass; a compound assignment through a user
+    /// `op +=` is a call taking its operands.
+    priv fn _assign(self, e: *Expr) -> *Expr? {
+        var *asn = cast<Expressions::AssignOperatorExpr>(e)
+        // `x = e` / `p.a = e`: the value first (it may read x, or move
+        // it: `x = f(x)`), then that storage is whole again.
+        if asn->op_token.kind == TokenKind::OpEqual && asn->lhs != &null && asn->rhs != &null {
+            var pl = self._place(asn->lhs)
+            if pl.d != &null && pl.whole && !pl.elem {
+                // A store through a pointer reads the pointer.
+                if pl.has_ptr {
+                    self._read_part(
+                        unwrap!(pl.name),
+                        pl.d,
+                        pl.ptr_path,
+                        pl.ptr_shown,
+                    )
+                }
+
+                // The first visit of this run forgets an earlier
+                // check's states.
+                if self._remake_seen.count(asn as usize as u64) == 0 {
+                    self._remake_seen.insert(asn as usize as u64)
+                    asn->remake = 0
+                }
+
+                var visits = self._ends.visits_of(pl.d)
+                var hands  = self._hand_log_e.size()
+                var before = self._ends.clock
+                self.dispatch_expr(asn->rhs)
+                // `x = f(x)`: the call's result is built in `x`'s
+                // storage where the assignment constructs it
+                // (AssignOperatorExpr::remake), which is the object
+                // an argument that handed `x` over still names.
+                if pl.path.size() == 0 {
+                    self._unhand(pl.d, hands)
+                }
+
+                self._assigning = asn
+                self._transfer(
+                    asn->rhs,
+                    f"into '{self._spelled(asn->lhs)}'",
+                    asn->lhs->type_,
+                )
+
+                self._assigning = &null
+                // `x = x`, or a value that may be `x` itself: built
+                // in place it would be built from its own storage.
+                // Only a function's result is a new object for
+                // certain; `T(x)` is the move constructor run on
+                // the storage it reads (guaranteed elision).
+                if self._ends.visits_of(pl.d) != visits && pl.path.size() == 0 {
+                    var *rx? = self._tu.strip_parens(asn->rhs)
+                    if rx == &null
+                        || !isa<Expressions::CallExpr>(rx)
+                        || cast<Expressions::CallExpr>(rx)->ctor_decl != &null
+                        || rx->value_category != Expr::ValueCategory::RValue {
+                        self._ends.spoil(pl.d)
+                    }
+                }
+
+                // Moved by an operand of a list still being
+                // walked: this assignment may run ahead of that
+                // move, on the live object (_list_mark).
+                if pl.path.size() == 0 && self._ends.moved_between(pl.d, self._list_mark, before) {
+                    self._ends.spoil(pl.d)
+                }
+
+                // A store into a part of a local moved (or maybe
+                // moved) whole puts a live value into the moved-from
+                // object: only its destructor can release it.
+                if pl.path.size() > 0
+                    && !self._st.dead
+                    && self._ends.is_cand(pl.d)
+                    && (self._st.is_disarmed(pl.d) || self._st.index_of(pl.d, "") != usize::MAX) {
+                    self._ends.spoil(pl.d)
+                }
+
+                // A whole assignment, or a store into a moved part
+                // or into what holds one, builds a value the
+                // field-by-field destruction would leave out.
+                if self._ends.is_pcand(pl.d)
+                    && (pl.path.size() == 0 || self._st.overlap_of(pl.d, pl.path) != usize::MAX) {
+                    self._ends.spoil_parts(pl.d)
+                }
+
+                var moved = self._move_remake_state(pl)
+                self._st.clear(pl.d, pl.path)
+                if pl.path.size() == 0 {
+                    self._hold_move_fn(unwrap!(pl.d), asn->rhs)
+                }
+
+                if self._remake(asn, pl, moved) {
+                    return e
+                }
+
+                // A store into a part of a finalized or unbuilt
+                // local runs on storage with no object.
+                var fi = self._st.empty_at(pl.d)
+                if fi != usize::MAX
+                    && !self._st.dead
+                    && !self._st.was_reported(pl.d)
+                    && !unwrap!(pl.name)->is_poisoned() {
+                    self._st.reported.push(pl.d)
+                    self._empty_use(unwrap!(pl.name), self._st.moved[fi])
+                }
+
+                return e
+            }
+
+            self.dispatch_expr(asn->lhs)
+            self.dispatch_expr(asn->rhs)
+            // `v[i] = v[j]` of a MOVE element would move out of an
+            // element into another one. Whether a move out of
+            // `x[i]` is allowed is not decided, and clang rejected
+            // this shape before SequenceLowering's statement form
+            // stopped copying the store's result, so it is
+            // refused rather than becoming a silent move.
+            if self._is_element(asn->lhs)
+                && self._is_element(asn->rhs)
+                && moves_on_pass(self.sc, asn->rhs->type_)
+                && !asn->rhs->is_poisoned() {
+                self._no_copy(
+                    asn->rhs,
+                    f"'{self._spelled(asn->rhs)}' is an element of a container, and moving an element out into another element is not supported; swap them, or move through a local",
+                )
+
+                return e
+            }
+
+            // `m[k] = v` through the setter form of `op []=` is a
+            // call: the value is passed as its parameter takes it.
+            var *vp? = self._setter_value_param(asn)
+            if vp != &null {
+                self._pass(asn->rhs, vp, vp->mode)
+                return e
+            }
+
+            self._assigning = asn
+            self._transfer(asn->rhs, f"into '{self._spelled(asn->lhs)}'")
+
+            self._assigning = &null
+            return e
+        }
+
+        // `acc += s` through a user `op +=` is a call taking `s`.
+        var *cout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+
+        if asn->resolved_op != &null {
+            self._operator_operands(
+                asn->resolved_op,
+                asn->op_via_free,
+                asn->lhs,
+                asn->rhs,
+            )
+        }
+
+        return cout
     }
 
     /// Each arm runs on its condition's true state; the next condition, and
@@ -4174,6 +4159,23 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// # match arms
+
+    /// The cases of a match over `scrut`, each an arm from the state the
+    /// scrutinee left; the match leaves the join of the arms' exits.
+    /// `value`: the match yields its arms' values (_match_case).
+    priv fn _match_arms(self,
+                        cases: *FrozenList<Statements::MatchCase>,
+                        scrut: *Expr?,
+                        value: bool) {
+        self._arms_start()
+        for var i: usize = 0; i < cases->size(); ++i {
+            self._arm_begin()
+            self._match_case(cases->get(i), scrut, value)
+            self._arm_end()
+        }
+
+        self._arms_finish(false)
+    }
 
     /// One case of a match over `scrut`: its patterns' binders are recorded
     /// against `scrut`, and in a match that yields a value (`value`) an arm
@@ -4480,34 +4482,19 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                     self.dispatch_expr(n->scrutinee)
                 }
 
-                self._arms_start()
-                for var i: usize = 0; i < n->cases.size(); ++i {
-                    self._arm_begin()
-                    self._match_case(n->cases.get(i), n->scrutinee, false)
-
-                    self._arm_end()
-                }
-
-                self._arms_finish(false)
+                self._match_arms(&n->cases, n->scrutinee, false)
                 return s
             } case StmtKind::TryCatchStmt {
                 var *n     = cast<Statements::TryCatchStmt>(s)
                 var before = self._st.copy()
                 var frame  = TryFrame()
-                var cxx    = false
                 frame.block_depth = self._blocks.size()
                 for var i: usize = 0; i < n->arms.size(); ++i {
                     var *arm = n->arms.get(i)
-                    if self._cxx_arm(arm->is_cxx, arm->filter) {
-                        cxx = true
-                    } else if arm->filter == &null {
-                        frame.catch_all = true
-                    }
-
-                    self._arm_of(&frame, arm->filter, arm->decl)
+                    self._arm_of(&frame, arm->is_cxx, arm->filter, arm->decl)
                 }
 
-                frame.cxx_arm = cxx
+                var cxx = frame.cxx_arm
                 self._tries.push(frame)
                 self.dyn()->traverse_block(n->try_body)
                 var met = self._tries[self._tries.size() - 1].copy()
@@ -9103,6 +9090,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     }
 
     /// # reads
+
+    /// A read of the place `e` names (`p.a.b`, `*p`): the part it reads
+    /// under its binding, not all of it. False, reading nothing, when `e`
+    /// is not rooted at a tracked binding or reaches an element (`v[i]`):
+    /// the caller walks it then, which reads its container and index.
+    priv fn _read_place(self, e: *Expr) -> bool {
+        var pl = self._place(e)
+        if pl.d == &null || pl.elem {
+            return false
+        }
+
+        self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
+        return true
+    }
 
     priv fn _read(self, n: *NamedIdentExpr) {
         var *d? = n->resolved_decl
