@@ -1337,6 +1337,7 @@ codegen/f256_literals.k	lib.num	expr.literals,lex.literals
 codegen/f256_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f512_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f8_ops.k	lib.num	ops.semantics,fmt.fstrings,expr.literals
+codegen/ffi_c_block_ctypes.k	ffi.declarations	cxx.types,lib.std
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/f8_widening.k	conv.primitive	lib.num
 codegen/ffi_block_in_body_unsupported.k	sema.unsupported	ffi.declarations
@@ -2985,6 +2986,8 @@ sema/check/closure_default_call_arity.k	expr.calls	expr.default-args,closures
 sema/check/closure_default_rebound.k	expr.default-args	expr.calls,closures
 sema/check/closure_default_script_rebound.k	expr.default-args	script,closures,expr.calls
 sema/check/closure_pointer_capture_escape.k	closures	ptr.kinds
+sema/check/closure_pointer_capture_escapes.k	closures	ptr.kinds,generators,life.destruction
+sema/check/closure_pointer_capture_ok.k	closures	ptr.kinds,generators
 sema/check/conformance_at_instantiation.k	iface.conformance	generics.instantiation
 sema/check/conformance_base_missing.k	iface.conformance	iface.composition
 sema/check/conformance_composed.k	iface.composition	iface.conformance
@@ -3045,6 +3048,7 @@ sema/check/cxx_default_ctor_lookup.k	life.init	cxx.types,life.special-members
 sema/check/cxx_default_ctor_lookup_ok.k	life.init	cxx.types,life.special-members
 sema/check/cxx_field_no_copy_assign.k	move.copy	life.special-members,cxx.types,life.init
 sema/check/cxx_field_no_copy_assign_ok.k	life.init	move.copy,cxx.types,life.special-members
+sema/check/cxx_keyword_ctypes_names.k	cxx.names	lib.std
 sema/check/cxx_keyword_language_filter.k	cxx.names	-
 sema/check/cxx_name_check.k	cxx.names	ast.printer,parse.decl
 sema/check/cxx_no_default_reject.k	life.init	cxx.types,life.special-members
@@ -3233,6 +3237,9 @@ sema/check/pack_bound_conversions.k	packs	conv.casts,fmt.fstrings,iface.conforma
 sema/check/pack_bound_element_reject.k	packs	iface.conformance,generics.instantiation
 sema/check/pack_errors.k	packs	-
 sema/check/pack_param_mode.k	packs	params.modes
+sema/check/pack_pattern_alone.k	packs	sema.unsupported
+sema/check/pack_pattern_params.k	packs	sema.unsupported
+sema/check/pack_pattern_type_args.k	packs	sema.unsupported,generics.specialization
 sema/check/panic_type_errors.k	panic.sets	sema.unsupported
 sema/check/param_base_abstract.k	class.virtual	class.crtp
 sema/check/param_base_access.k	resolve.visibility	class.crtp
@@ -3485,6 +3492,8 @@ sema/ffi/c_char_errors.k	cxx.types	conv.primitive,cxx.calls
 sema/ffi/c_string_literal_errors.k	cxx.args	cxx.calls,cxx.types
 sema/ffi/c_string_literal_template_member.k	cxx.args	cxx.templates
 sema/ffi/c_wchar_errors.k	cxx.types	expr.literals,conv.primitive
+sema/ffi/ctypes_agree_targets.k	cxx.types	lib.std,target.windows
+sema/ffi/ctypes_long_width.k	cxx.types	lib.std,target.windows
 sema/ffi/cxx_compare_result_type.k	ops.overloading	ops.semantics
 sema/ffi/cxx_compare_result_type_errors.k	ops.overloading	ops.semantics
 sema/ffi/capturing_closure_raw_fn_arg.k	closures	cxx.calls,expr.overloads

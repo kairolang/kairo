@@ -912,12 +912,6 @@ pub class Sema {
         // stands for and nothing minted is mistaken for user code.
         self._pass<ScopeEscapeCheck>("ScopeEscape")
 
-        // A generator kept past the life of the object or `@inout` argument
-        // it borrows (SC001E). REQUIRES ExprTyper: resolved callees,
-        // `is_generator` and arg_map. Before every lowering, which rewrites
-        // receiver temporaries and `for` headers.
-        self._pass<GeneratorEscapeCheck>("GeneratorEscape")
-
         // Unreachable code (SC003W), on the same divergence rule as
         // ReturnPath (FallThrough). Same REQUIRES; before every lowering, so
         // it warns only on code the user wrote.
@@ -955,15 +949,23 @@ pub class Sema {
         // facts). Before every lowering, so it sees what the user wrote.
         self._pass<DestructibleCheck>("Destructible")
 
-        // `@move` arguments: movability, and use-after-move over each body.
-        // REQUIRES ExprTyper complete (promoted callees, typed arguments) and
-        // ClassLifecycle (movability).
         // What each closure captures and how (closures.md, Capture Modes):
         // recorded on the ClosureExpr for MoveCheck, FinallyLowering and
         // EmitIR; a binding a named list or `||` leaves out is an error.
         // REQUIRES ExprTyper (bindings, types) and ClassLifecycle (a MOVE
         // capture is moved in).
         self._pass<ClosureCaptures>("ClosureCaptures")
+
+        // A generator, or a closure capturing by pointer, kept past the life
+        // of what it borrows (SC001E). REQUIRES ExprTyper: resolved callees,
+        // `is_generator` and arg_map; ClosureCaptures: each closure's pointer
+        // captures. Before every lowering, which rewrites receiver
+        // temporaries and `for` headers.
+        self._pass<GeneratorEscapeCheck>("GeneratorEscape")
+
+        // `@move` arguments: movability, and use-after-move over each body.
+        // REQUIRES ExprTyper complete (promoted callees, typed arguments) and
+        // ClassLifecycle (movability).
         self._pass<MoveCheck>("MoveCheck")
 
         // A value owning memory from an allocator scope or an object's

@@ -388,7 +388,7 @@ extend InterfaceEmitter {
             s += "consteval "
         }
 
-        s += self._spell->declared_return(f)
+        s += self._declared_return(f)
         s += " "
         s += self._fn_name(f) + self._spell->spec_suffix(f)
         s += "("
@@ -693,7 +693,16 @@ extend InterfaceEmitter {
                 nm = self._spell->param_name(p, Speller::fid_of(f))
             }
 
-            s += self._spell->param_decl(p, nm, &null, scope, f)
+            var csp = self._c_param_spelling(f, p)
+            if csp.size() > 0 {
+                s += csp
+                if nm.size() > 0 {
+                    s += " " + nm
+                }
+            } else {
+                s += self._spell->param_decl(p, nm, &null, scope, f)
+            }
+
             if defaults {
                 s += self._default_arg(f, i)
             }
@@ -710,6 +719,35 @@ extend InterfaceEmitter {
         }
 
         return s
+    }
+
+    /// The C type a bodiless FFI declaration's value parameter `p` was
+    /// written with (`ctypes::long` is `signed long`), or "" to spell it
+    /// from its Kairo type. Only a Kairo-written declaration carries one
+    /// (TypeResolve::_ffi_c_type_spellings): the C library's own
+    /// declaration of the function must agree with it in C++.
+    priv fn _c_param_spelling(self,
+                              f: *Declarations::FunctionDecl,
+                              p: *Declarations::ParamDecl) -> string {
+        if f->is_imported() || f->has_body() {
+            return ""
+        }
+
+        return Speller::cxx_param_spelling(f, p)
+    }
+
+    /// `f`'s declared return, or the C type a bodiless FFI declaration's
+    /// result was written with, as _c_param_spelling.
+    priv fn _declared_return(self, f: *Declarations::FunctionDecl) -> string {
+        if !f->is_imported()
+            && !f->has_body()
+            && f->panic_result == &null
+            && !f->is_noreturn
+            && f->cxx_return_spelling.size() > 0 {
+            return f->cxx_return_spelling.copy()
+        }
+
+        return self._spell->declared_return(f)
     }
 
     /// ` = __kairo_default_f_x()` for parameter `i` of `f` when it is the

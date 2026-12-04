@@ -1061,6 +1061,15 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::F8E5M2)
         self._spell_builtin_as(BuiltinKind::F8E4M3, WellKnownType::F8E4M3)
         self._spell_builtin_as(BuiltinKind::F8E5M2, WellKnownType::F8E5M2)
+
+        // std::ctypes' target-following C types. Bound before ctypes.k's own
+        // type resolution stamps each alias with the target's type, which a
+        // TU importing it reads off the alias (TypeResolve::_c_type_alias).
+        self._bind_lang(root, WellKnownType::CLong)
+        self._bind_lang(root, WellKnownType::CULong)
+        self._bind_lang(root, WellKnownType::CLongLong)
+        self._bind_lang(root, WellKnownType::CULongLong)
+        self._bind_lang(root, WellKnownType::CLongDouble)
     }
 
     /// Builtin `b` is spelled in C++ as lang item `k`'s declaration

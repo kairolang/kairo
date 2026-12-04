@@ -51,6 +51,7 @@ import AST::ForeignReservedWords::{
     CxxKeywordSet,
     cxx_reserved_everywhere,
     cxx_reserved_reason,
+    is_c_scalar_keyword,
 }
 import AST::LangItems::{
     LowerTargets,
@@ -609,7 +610,15 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
     }
 
     fn visit_type_alias_decl(self, n: *Declarations::TypeAliasDecl) -> bool {
-        self._check(n->name, "type alias", self._exported(n->visibility))
+        // std::ctypes names C's `long` `long`: a top-level alias is never
+        // declared to C++, and its uses are spelled as the C type itself.
+        var c_scalar = self.sc->in_library()
+            && self._fn_depth == 0
+            && is_c_scalar_keyword(self.sc->ctx->get_spelling(n->name))
+        if !c_scalar {
+            self._check(n->name, "type alias", self._exported(n->visibility))
+        }
+
         if !self._foreign_spelled(n) {
             self._style(n, n->name, NameStyle::Pascal, "type alias")
         }

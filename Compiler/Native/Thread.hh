@@ -32,6 +32,7 @@
 #define __KAIRO_NATIVE_KTHREAD_HH__
 
 #include "Prelude.hh"
+#include "clang/Basic/Stack.h"
 #include <atomic>
 #include <exception>
 #include <utility>
@@ -56,18 +57,34 @@ namespace native {
     ::std::_Exit(1);
 }
 
+/// The stack a thread started here gets: \p requested, never under the 8 MiB
+/// clang wants (clang::DesiredStackSize). clang's own stack check assumes that
+/// much below the bottom noted by thread_started(); on a smaller stack the
+/// thread overflows before the check fires.
+inline usize thread_stack_bytes(usize requested) noexcept {
+    return requested < clang::DesiredStackSize ? static_cast<usize>(clang::DesiredStackSize)
+                                               : requested;
+}
+
+/// First call on every thread started here. Notes the stack's bottom for clang:
+/// without it clang::isStackNearlyExhausted() is always false, so deep template
+/// instantiation on this thread runs straight into the guard page instead of
+/// moving onto a fresh DesiredStackSize stack (runWithSufficientStackSpace).
+inline void thread_started() noexcept { clang::noteBottomOfStack(); }
+
 }  // namespace native
 
 /// Starts \p count detached native threads, thread i running
 /// `pool->worker_loop(i)`, each with a stack of \p stack_bytes
-/// (Support/Tuning.k's WORKER_STACK_BYTES). Templated on the pool
-/// so this header needs no declaration of ThreadPool, which is a Kairo
-/// class; the pair handed to the thread is freed by the thread.
+/// (Support/Tuning.k's WORKER_STACK_BYTES, raised to native::thread_stack_bytes).
+/// Templated on the pool so this header needs no declaration of ThreadPool,
+/// which is a Kairo class; the pair handed to the thread is freed by the thread.
 ///
 /// Every thread is started or the process ends (native::worker_start_failed).
 /// A wasm host has no threads and starts none.
 template <typename Pool>
 inline void spawn_pool_workers(Pool *pool, usize count, usize stack_bytes) {
+    stack_bytes = native::thread_stack_bytes(stack_bytes);
 #if !defined(_WIN32) && !defined(__wasm__)
     for (usize i = 0; i < count; ++i) {
         pthread_attr_t attr;
@@ -79,6 +96,7 @@ inline void spawn_pool_workers(Pool *pool, usize count, usize stack_bytes) {
         auto *arg = new ::std::pair<Pool *, usize>(pool, i);
         if (rc == 0) {
             rc = pthread_create(&tid, &attr, [](void *raw) -> void * {
+                native::thread_started();
                 auto *p = static_cast<::std::pair<Pool *, usize> *>(raw);
                 p->first->worker_loop(p->second);
                 delete p;
@@ -96,6 +114,7 @@ inline void spawn_pool_workers(Pool *pool, usize count, usize stack_bytes) {
     for (usize i = 0; i < count; ++i) {
         auto *arg = new ::std::pair<Pool *, usize>(pool, i);
         bool started = kairo::win32::spawn_thread([](void *raw) {
+            native::thread_started();
             auto *p = static_cast<::std::pair<Pool *, usize> *>(raw);
             p->first->worker_loop(p->second);
             delete p;
@@ -123,6 +142,7 @@ struct BigStackJob {
     ::std::exception_ptr err;
 
     static void run(void *raw) noexcept {
+        thread_started();
         auto *j = static_cast<BigStackJob *>(raw);
         try {
             *j->out = j->ci->execute();
@@ -147,6 +167,7 @@ struct BigStackJob {
 template <typename Ci, typename R>
 inline void execute_on_big_stack(Ci *ci, R *out, usize stack_bytes) {
 #if !defined(__wasm__)
+    stack_bytes = native::thread_stack_bytes(stack_bytes);
     using Job = native::BigStackJob<Ci, R>;
     Job  job{ci, out, nullptr};
     bool ran = false;

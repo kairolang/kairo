@@ -180,6 +180,17 @@ pub enum WellKnownType derives u8 {
     /// the expansion.
     CrashWith,
     Unreachable,
+    /// `type long`, `ulong`, `longlong`, `ulonglong` and `longdouble`
+    /// (std/ctypes.k): the C types whose Kairo type or spelling follows the
+    /// target. TypeResolve gives each alias the target's Kairo type for it
+    /// (`long` is i32 where C's `long` is 32 bits), and a bodiless FFI
+    /// function written with one is declared with that C type. Bound in
+    /// std's TUs (NameResolution::_fill_std_lang_items).
+    CLong,
+    CULong,
+    CLongLong,
+    CULongLong,
+    CLongDouble,
 
     COUNT, ///< keep last.
 }
@@ -300,6 +311,16 @@ pub fn to_string(k: WellKnownType) -> string {
             return "crash_with"
         } case WellKnownType::Unreachable {
             return "__builtin_unreachable"
+        } case WellKnownType::CLong {
+            return "long"
+        } case WellKnownType::CULong {
+            return "ulong"
+        } case WellKnownType::CLongLong {
+            return "longlong"
+        } case WellKnownType::CULongLong {
+            return "ulonglong"
+        } case WellKnownType::CLongDouble {
+            return "longdouble"
         } case WellKnownType::COUNT {
             return "<count>"
         }

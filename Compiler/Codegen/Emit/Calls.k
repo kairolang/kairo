@@ -1595,24 +1595,7 @@ extend EmitIR {
             return ""
         }
 
-        // cxx_param_spellings holds the value parameters only.
-        var k: usize = 0
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *q = f->params[i]
-            if q == p {
-                break
-            }
-
-            if q != &null && !q->is_self {
-                k += 1
-            }
-        }
-
-        if k >= f->cxx_param_spellings.size() {
-            return ""
-        }
-
-        return f->cxx_param_spellings[k].copy()
+        return Speller::cxx_param_spelling(f, p)
     }
 
     /// The imported by-value parameter's own C++ spelling when a `usize` /
@@ -1655,24 +1638,8 @@ extend EmitIR {
             return ""
         }
 
-        var k_: usize = 0
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *q = f->params[i]
-            if q == p {
-                break
-            }
-
-            if q != &null && !q->is_self {
-                k_ += 1
-            }
-        }
-
-        if k_ >= f->cxx_param_spellings.size() {
-            return ""
-        }
-
         // A reference parameter binds its own type; only a value is cast.
-        var sp = f->cxx_param_spellings[k_].copy()
+        var sp = Speller::cxx_param_spelling(f, p)
         for var j: usize = 0; j < sp.size(); ++j {
             if sp.data()[j] == ('&' as u8) || sp.data()[j] == ('*' as u8) {
                 return ""

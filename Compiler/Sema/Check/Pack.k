@@ -16,6 +16,8 @@
 ///
 ///       a field, variable, return or plain parameter typed by a bare pack
 ///       a pack named, unexpanded, inside a type argument list (`Box<T>`)
+///       a pattern over a pack (`Box<T>...`, `...xs: Box<T>`): only a bare
+///         pack expands, so this one is "not yet supported"
 ///       a pack parameter read as a value (`var y = xs`)
 ///       an expansion `e...` outside a call's argument list, or of anything
 ///         but a pack parameter's name
@@ -33,7 +35,8 @@
 ///     it; any other offender is poisoned where it stands.
 ///
 ///   Errors: SC203E (a type pack where one type is needed), SC204E (a mode on a pack), SC205E (pack-expanded
-///   variant rules), SC206E (a pack expansion in the wrong place), SC207E (a pack of different types).
+///   variant rules), SC206E (a pack expansion in the wrong place), SC207E (a pack of different types),
+///   SC116E (a pattern over a pack; T asks this one while it resolves the expansion).
 ///
 ///   Phase: CHECK, before ExprTyper: it reads only resolved names and
 ///   types (N and T), and typing a pack where it means nothing would only
@@ -89,7 +92,9 @@ import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
     named_call_arg_value,
 }
+import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 
@@ -203,6 +208,36 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return self._check_type(t, "a specialization's pattern argument", owner)
     }
 
+    /// Whether `pattern`, repeated once per element of a pack, is one the
+    /// compiler expands: a bare pack (`T...`, `const T...`) or a type that
+    /// names no pack. A pattern over a pack (`Box<T>...`, `[T]...`, `*T...`,
+    /// a pack parameter typed `Box<T>`) is SC116E at `at`, false then:
+    /// substitution splices a bare pack's elements and nothing maps a
+    /// pattern over them, so an unrefused one reached CallLowering's abort or
+    /// the backend without a canonical. The caller poisons what it resolves.
+    pub fn expansion_ok(self, pattern: *Type?, at: SourceRange) -> bool {
+        var *b? = self._bare(pattern)
+        if b == &null || b == pattern {
+            return true
+        }
+
+        var nm = self._pack_name(b)
+        var d = self.sc->diag->report(
+            DiagID::SC116E,
+            at.start,
+            "a pack expansion over a pattern is not yet supported",
+        )
+
+        d.first(at)
+        d.note(
+            DiagCode(DiagID::SC116N),
+            b->range.start,
+            f"the pattern repeats type pack '{nm}'; only a bare pack expands, as '{nm}...'",
+        )->child_first(b->range)
+        d.emit()
+        return false
+    }
+
     fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
         if n != &null && !self._in_variant && n->type_ != &null {
             self._check_type(n->type_, "a field", n)
@@ -240,6 +275,16 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
                 // `...xs: T` is the one parameter a bare pack types.
                 if p->is_pack && param_is_type_pack(p) {
+                    continue
+                }
+
+                // `...xs: Box<T>` is `...xs: Box<T>...`: a pattern over the
+                // pack, not a parameter that fails to be a pack.
+                if p->is_pack {
+                    if !self.expansion_ok(p->type_, unwrap!(p->type_)->range) {
+                        p->poison()
+                    }
+
                     continue
                 }
 

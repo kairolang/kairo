@@ -624,6 +624,35 @@ extend Speller {
         return first != null && first != f && DeclFacts::decl_is_imported(first)
     }
 
+    /// The C++ spelling recorded for `f`'s parameter `p`
+    /// (FFILinkage::cxx_param_spellings: an imported function's, as clang
+    /// spells it, or the C type a Kairo FFI declaration was written with),
+    /// or "" when there is none. The list holds the value parameters only.
+    pub static fn cxx_param_spelling(f: *Declarations::FunctionDecl?,
+                                     p: *Declarations::ParamDecl?) -> string {
+        if f == &null || p == &null || p->is_self {
+            return ""
+        }
+
+        var k: usize = 0
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *q = f->params[i]
+            if q == p {
+                break
+            }
+
+            if q != &null && !q->is_self {
+                k += 1
+            }
+        }
+
+        if k >= f->cxx_param_spellings.size() {
+            return ""
+        }
+
+        return f->cxx_param_spellings[k].copy()
+    }
+
     /// `f` is a definition written out of line, whose own file (lexical_dc)
     /// is where its names were interned (tu_of).
     priv static fn _defined_out_of_line(f: *Declarations::FunctionDecl?) -> bool {

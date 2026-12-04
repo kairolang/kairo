@@ -74,9 +74,9 @@
 ///         a declaration, and is compiled.)
 ///
 ///       - a context binding (`x as var r { }`), a
-///         `test` block, an `ffi` block in a function body, and a pack
-///         expansion over a pattern (`Box<T>...`): nothing lowers or emits
-///         them.
+///         `test` block, an `ffi` block in a function body: nothing lowers
+///         or emits them. (A pack expansion over a pattern, `Box<T>...`, is
+///         refused where T resolves it, through PackChecking::expansion_ok.)
 ///
 ///       - `for x in e` where only the instance can type `e` (a duck call
 ///         in a `: type` body): nothing picks its iteration protocol.
@@ -167,11 +167,9 @@ import AST::Node::Statements::{
     RangedForStmt,
 }
 import AST::Node::Types::{
-    ChainType,
     FixedArrayType,
     GenericParamType,
     NullableType,
-    PackExpansionType,
     PointerType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
@@ -515,18 +513,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             SourceRange::from_bounds(n->range.start, 4 as u32),
             "an 'eval' block in a function body",
         )
-
-        return true
-    }
-
-    /// `Box<T>...`: a pack expansion over a pattern. Only a bare pack
-    /// (`T...`, `Box<T...>`) is expanded; no pass maps a pattern over the
-    /// elements.
-    fn visit_pack_expansion_type(self, n: *PackExpansionType) -> bool {
-        var *c? = dyn_cast<ChainType>(n->pattern)
-        if c != &null && !c->is_simple() {
-            self._gate(n->range, "a pack expansion over a pattern")
-        }
 
         return true
     }

@@ -1,6 +1,7 @@
 /// --- The Kairo Project ----------------- Sema/Check/GeneratorEscape.k --- ///
 ///
-/// A generator kept past the life of what it borrows.
+/// A generator, or a closure that captures by pointer, kept past the life
+/// of what it borrows.
 ///
 ///   \detail
 ///     A generator's suspended body keeps references to `self` and to its
@@ -32,14 +33,23 @@
 ///     literal, a temporary array or a temporary vector, and behind the
 ///     receiver of a method found through a conversion (`v.windows(2)` on
 ///     a vector runs on the `[T;]` view, a temporary). Otherwise a value
-///     handed into a call is not followed, nor anything a closure does. A
-///     pointer ends the walk: a generator over `p->x` or `(*p).x` borrows a
-///     pointee whose life is not known here, and so does one over a `const`
-///     or reference parameter of the walked function.
+///     handed into a call is not followed. A pointer ends the walk: a
+///     generator over `p->x` or `(*p).x` borrows a pointee whose life is
+///     not known here, and so does one over a `const` or reference
+///     parameter of the walked function.
+///
+///     A closure that captures a local or a by-value parameter by pointer
+///     (`|*x|`, `|const *x|`, `|*|`, as ClosureCaptures decided) borrows it
+///     the same way, so the rules above report it when it leaves the
+///     local's block (closures.mdx, Tether and Lifetime Safety). A copy
+///     capture, `self`, a static, and a name an enclosing closure already
+///     holds as a pointer borrow nothing here. What a closure's body does
+///     is not followed.
 ///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees, `is_generator`
-///          and `arg_map`; before every lowering, so it sees only what the
-///          user wrote)
+///          and `arg_map`; after ClosureCaptures: reads each closure's
+///          `held`; before every lowering, so it sees only what the user
+///          wrote)
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -50,6 +60,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import AST::DeclFacts::decl_name_tok
 import AST::ExprFacts::is_temporary
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -72,6 +83,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
+    CaptureMode,
     ClosureExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -82,6 +94,7 @@ import AST::Node::Statements::{
     CompoundStmt,
     ReturnStmt,
 }
+import AST::Node::Types::FunctionPointerType
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
@@ -186,8 +199,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         return false
     }
 
-    /// A closure's body is its own function, and where the closure goes is
-    /// not followed.
+    /// A closure's body is its own function; the closure as a value is
+    /// judged by what it captures (_captured).
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
         return false
     }
@@ -394,6 +407,10 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return GenBorrow {}
         }
 
+        if isa<ClosureExpr>(e) {
+            return self._captured(cast<ClosureExpr>(e))
+        }
+
         if !isa<CallExpr>(e) {
             return GenBorrow {}
         }
@@ -418,6 +435,29 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             if fl.held_val {
                 out = self._shorter(out, self._param_borrow(c, f, i, false))
             }
+        }
+
+        return out
+    }
+
+    /// What closure `c` holds by pointer that dies first, read off its
+    /// first use of each pointer capture (the name in a named list). A
+    /// copy, `self`, and an enclosing closure's pointer copied in
+    /// (`via_ptr`) are not followed.
+    priv fn _captured(self, c: *ClosureExpr) -> GenBorrow {
+        var out = GenBorrow {}
+        if !c->caps_resolved {
+            return out
+        }
+
+        for var i: usize = 0; i < c->held.size(); ++i {
+            var m = c->held[i].mode
+            if c->held[i].via_ptr || (m != CaptureMode::Ptr && m != CaptureMode::ConstPtr) {
+                continue
+            }
+
+            var *at_use? = c->held[i].first_use
+            out = self._shorter(out, self._held(at_use, false))
         }
 
         return out
@@ -567,8 +607,8 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// # reporting
 
     /// What the escaping value is, for the message: "slice", "generator",
-    /// a record's type in quotes, or "value". Read off `ty` when given (a
-    /// declared type), else off `e`'s type.
+    /// "closure" (a `fn` value), a record's type in quotes, or "value".
+    /// Read off `ty` when given (a declared type), else off `e`'s type.
     priv fn _kind(self, e: *Expr?, ty: *Type?) -> string {
         var t: *Type? = null
         if ty != &null {
@@ -583,6 +623,12 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         if t == &null || self._tu.is_lang(t, WellKnownType::Yield) {
             return "generator"
+        }
+
+        // A `fn` value borrows only through a closure's pointer capture.
+        var *ct? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+        if isa_and_present<FunctionPointerType>(ct) {
+            return "closure"
         }
 
         if self._tu.record_decl(t) == &null {
@@ -607,25 +653,40 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             here = f"the {kind} borrows the temporary '{self._tu.str(b.made)}' this converts to"
         }
 
+        var borrows = "borrows " + nm
+        var *root?  = place_root_decl(b.at)
+        var capture = !b.temp && kind == "closure"
         if !b.temp {
             dies = f"{nm} is destroyed at the end of its block"
-            if isa_and_present<ParamDecl>(place_root_decl(b.at)) {
+            if isa_and_present<ParamDecl>(root) {
                 dies = f"{nm} is destroyed when the function returns"
             }
 
             here = f"the {kind} borrows {nm} here"
         }
 
+        if capture {
+            borrows = f"captures {nm} by pointer"
+            here    = f"{nm} is captured by pointer here"
+        }
+
         var at = at_e->range
         var d = self.sc->diag->report(
             DiagID::SC001E,
             at.start,
-            f"a {kind} that borrows {nm} {what}, but {dies}",
+            f"a {kind} that {borrows} {what}, but {dies}",
         )
 
         d.first(at)
         if b.at != &null {
             d.note(unwrap!(b.at)->range.start, here)->child_first(unwrap!(b.at)->range)
+        }
+
+        var decl_at = decl_name_tok(root).range
+        if capture && decl_at.is_valid() {
+            d.note(decl_at.start, f"{nm} is declared here")->child_first(
+                decl_at,
+            )
         }
 
         d.emit()

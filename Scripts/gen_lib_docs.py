@@ -87,13 +87,14 @@ POW_NOTE = ("`x ^^ n` on a primitive base is lowered to a call to `pow`. The fun
 PRIMS = {"bool", "char", "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128",
          "usize", "isize", "f32", "f64"}
 
-STD_ORDER = ["io", "env", "mem", "ctypes"]
+STD_ORDER = ["io", "env", "mem", "ctypes", "cchars"]
 # One-line page descriptions for std modules (file headers are developer notes, not page text).
 STD_BLURBS = {
     "io": "Printing to standard output and standard error.",
     "env": "The process's view of its host.",
     "mem": "Heap allocation, re-exported from the core library.",
-    "ctypes": "Types for talking to C and C++ that Kairo's primitives do not cover.",
+    "ctypes": "C's scalar types by their C names, each the type the target's C gives it.",
+    "cchars": "C and C++'s character types: char, wchar_t, char16_t and char8_t.",
     "rt-float8": "The OCP FP8 formats F8E4M3 and F8E5M2 as library structs.",
 }
 

@@ -244,6 +244,11 @@ pub class TargetOptions {
     /// never filled, and the store keeps 32.
     pub var wchar_bits: usize = 0
 
+    /// sizeof(long) * 8: 64 on LP64 (64-bit Linux, Darwin, the BSDs), 32 on
+    /// LLP64 (Windows) and every 32-bit target. Which Kairo integer
+    /// `std::ctypes::long` is. 0 means never filled, read as 64.
+    pub var long_bits: usize = 0
+
     /// TargetInfo::getMaxBitIntWidth() without -fexperimental-max-bitint-width:
     /// the widest `_BitInt` clang accepts for this target by default. 128 on
     /// AArch64, 32-bit Arm and WebAssembly, below the 512 that i256 / u512

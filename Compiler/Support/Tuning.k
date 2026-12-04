@@ -99,6 +99,8 @@ eval MTIME_SLACK_NS: u64 = 2 * NS_PER_SEC
 /// nested expression, so this bounds how deep a chain a worker can check.
 /// The main thread keeps the stack the OS gave it, which is
 /// usually smaller and also runs Sema. Higher: deeper input survives; lower:
-/// less address space reserved per worker.
+/// less address space reserved per worker. Never below clang's 8 MiB
+/// (Native/Thread.hh thread_stack_bytes raises it): clang work runs on these
+/// threads and its stack check assumes that much.
 pub
 eval WORKER_STACK_BYTES: usize = (32 * 1024 * 1024) as usize

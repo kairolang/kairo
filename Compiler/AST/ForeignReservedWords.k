@@ -240,3 +240,11 @@ pub fn is_cxx_keyword(const s: string) -> bool {
         || s == "xor"
         || s == "xor_eq"
 }
+
+/// True if `s` is a C++ keyword that alone names a C scalar type, which
+/// std::ctypes declares under that name (`ctypes::long`). Such a library
+/// alias is not refused (SC004E): it is never declared to C++ by its name,
+/// and every use is spelled as the type it stands for.
+pub fn is_c_scalar_keyword(const s: string) -> bool {
+    return s == "short" || s == "int" || s == "long" || s == "float" || s == "double"
+}

@@ -3,7 +3,6 @@
 // local variables by pointer in a closure that escapes the current scope is
 // always a Tether error").
 //
-// XFAIL: *
 // Waits on a diagnostic for a `|*x|` closure that outlives `x`.
 // Today it compiles, codegen
 // emits `x = &x`, and the returned closure reads a dead stack slot

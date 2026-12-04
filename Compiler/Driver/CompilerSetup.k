@@ -2164,6 +2164,7 @@ extend CompilerInstance {
             t->usize_is_fixed     = !tt.isOSDarwin()
             t->isize_is_fixed     = !tt.isOSDarwin()
             t->wchar_bits         = if (tt.isOSWindows()) => (16) else => 32
+            t->long_bits = if (tt.isOSWindows() || t->pointer_width != 64) => (32) else => 64
             return
         }
 
@@ -2226,6 +2227,7 @@ extend CompilerInstance {
         t->long_double_align    = (ti->getLongDoubleAlign() as usize)
         t->has_float128         = ti->hasFloat128Type()
         t->wchar_bits           = (ti->getWCharWidth() as usize)
+        t->long_bits            = (ti->getLongWidth() as usize)
         t->bitint_max_width     = (ti->getMaxBitIntWidth() as usize)
         _fill_builtin_align(t, ti.get())
     }

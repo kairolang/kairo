@@ -40,8 +40,9 @@ Compiler/
 │   │               argument deduction, substitution, nullness flow, panic sets
 │   ├── Check/      conformance, lifecycle, init/move, control flow, patterns,
 │   │               attributes, scope escape and allocator-scope escape
-│   │               (ScopePlace, ArenaEscape), a generator or slice outliving
-│   │               what it borrows, through a call too (GeneratorEscape,
+│   │               (ScopePlace, ArenaEscape), a generator, slice or
+│   │               pointer-capturing closure outliving what it borrows,
+│   │               through a call too (GeneratorEscape,
 │   │               ParamEscape), where guards, the lints (field
 │   │               order: FieldOrderLint; near-miss overloads:
 │   │               ParamNearMiss), effect propagation and panic effects, eval

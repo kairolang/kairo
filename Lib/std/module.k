@@ -21,9 +21,15 @@
 
 module kairo::std
 
-/// C and C++ character types (`c_char`, `c_wchar`, `c_char16`, `c_char8`), re-exported at
-/// the std root, so they are spelled `std::c_char` and so on.
-pub import ctypes::*
+/// The C and C++ character types (`c_char`, `c_wchar`, `c_char16`, `c_char8`),
+/// re-exported at the std root, so they are spelled `std::c_char` and so on.
+/// The other C types are `std::ctypes`' (`ctypes::long`), never the root's.
+pub import cchars::{
+    c_char,
+    c_char16,
+    c_char8,
+    c_wchar,
+}
 /// The `std::env` module: the process's view of its host (`exe_path`).
 pub import env
 /// The `std::io` module: `print`, `println`, `eprint`, `eprintln` and `flush`.
