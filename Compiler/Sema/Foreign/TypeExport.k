@@ -1307,6 +1307,10 @@ pub class TypeExport {
 
     /// The clang integer for builtin integer kind `k`, as _builtin spells it.
     priv fn _int_type(self, k: BuiltinKind) -> clang::QualType {
+        if k == BuiltinKind::USize || k == BuiltinKind::ISize {
+            return self._size_type(k)
+        }
+
         var bits = builtin_info(k)->bits
         if bits == 0 {
             bits = (self.cctx->getTypeSize(self.cctx->getSizeType()) as usize)
@@ -1339,6 +1343,22 @@ pub class TypeExport {
         }
 
         return self.cctx->getIntTypeForBitwidth(bits, sgn)
+    }
+
+    /// usize / isize are the target's size_t / ptrdiff_t, the types the backend
+    /// spells them as (`decltype(sizeof(0))`, a pointer difference). Width
+    /// can't pick them: Darwin's size_t is `unsigned long` beside an `unsigned
+    /// long long` uint64_t, so a `C<usize>` built by width is `C<uint64_t>`
+    /// while its members come back through usize, and begin()/end() of one
+    /// object end up two pointer types.
+    priv fn _size_type(self, k: BuiltinKind) -> clang::QualType {
+        if k == BuiltinKind::ISize {
+            return self.cctx->getPointerDiffType()
+        }
+
+        return clang::QualType::getFromOpaquePtr(
+            (self.cctx->getSizeType()).getAsOpaquePtr(),
+        )
     }
 
     /// The speller for the name EmitIR gives a Kairo decl. Speller only
@@ -2964,15 +2984,15 @@ pub class TypeExport {
 
     /// Mirrors TypeImport::_builtin, so a round trip is the identity on every
     /// canonical import can produce. Integers go by (width, sign) through the
-    /// target, exactly as they came in.
+    /// target, exactly as they came in; usize / isize by _size_type.
     priv fn _builtin(self, bt: *BuiltinType) -> clang::QualType {
         var k = bt->builtin
-        if builtin_info(k)->is_integer() {
-            var bits = builtin_info(k)->bits
-            if bits == 0 { // usize/isize: the store's target width.
-                bits = bt->size_bits
-            }
+        if k == BuiltinKind::USize || k == BuiltinKind::ISize {
+            return self._size_type(k)
+        }
 
+        if builtin_info(k)->is_integer() {
+            var bits     = builtin_info(k)->bits
             var sgn: u32 = if (builtin_info(k)->is_signed()) => (1) else => 0
             // Past 128 there is no fundamental type to find; i256/u512 are
             // _BitInt, exactly as BuiltinTable spells them.

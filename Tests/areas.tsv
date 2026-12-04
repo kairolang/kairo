@@ -682,6 +682,7 @@ cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_heaplib.k	tools.kcc	alloc.heap,drv.link,drv.cli
 cli/kcc/kcc_heaplib_libc_kairo.k	tools.kcc	alloc.heap,drv.link
 cli/kcc/kcc_heaplib_libc_kairo_runs.k	tools.kcc	alloc.heap,drv.caches
+cli/kcc/kcc_host_gcc_libdir.k	drv.target	link.core,tools.kcc
 cli/kcc/kcc_host_header_named_root.k	cxx.headers	tools.kcc,drv.target
 cli/kcc/kcc_include_bitint_wide.k	cxx.types	cxx.view,types.primitives,tools.kcc
 cli/kcc/kcc_include_order.k	tools.kcc	cxx.headers,interop.include-k
@@ -3593,6 +3594,7 @@ sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types
 sema/ffi/unscoped_enum_in_record.k	resolve.members	cxx.types,expr.calls
 sema/ffi/using.k	cxx.types	resolve.types,cxx.headers
 sema/ffi/using_decl.k	resolve.names	cxx.headers,cxx.calls
+sema/ffi/usize_template_arg_darwin.k	cxx.types	cxx.templates,cxx.calls,drv.target
 sema/ffi/value_param_generic_standin.k	cxx.templates	generics.instantiation,cxx.types
 sema/ffi/vector_of_generic_member.k	cxx.templates	cxx.std-containers,generics.instantiation
 sema/ffi/vector_type.k	cxx.types	intrinsics,cxx.args
@@ -4173,3 +4175,5 @@ unit/unit_tests.k	tooling.api	build.infra
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
 sema/check/cxx_same_size_fold_r052.k	resolve.redecl	ptr.kinds,cxx.types
 sema/check/cxx_same_size_fold_near_miss.k	resolve.redecl	expr.overloads,ptr.kinds
+codegen/eval/array_field_initializer_generic.k	life.init	arrays,generics.instantiation
+sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation

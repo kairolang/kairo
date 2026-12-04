@@ -80,9 +80,9 @@
 ///
 ///   \par What is NOT emitted (each an ICE naming its owner)
 ///     Named unions (later; an anonymous one is written inline as the field
-///     that declares it), interfaces (no entity; witnesses MISSING), the
-///     initializer of an eval array-typed field (FeatureGateCheck
-///     rejects it), packs in expansion position, structural containers (the
+///     that declares it), interfaces (no entity; witnesses MISSING), a
+///     field initializer FieldInitLowering did not lower (it leaves only an
+///     eval array field's, which FeatureGateCheck rejects), packs in expansion position, structural containers (the
 ///     container migration). Parameter defaults are not declared:
 ///     CallLowering's thunks supply them at every call.
 ///

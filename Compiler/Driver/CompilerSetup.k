@@ -1420,6 +1420,14 @@ extend CompilerInstance {
             )
 
             var is64 = eff.isArch64Bit()
+            var root = LinkFS::env(EnvNames::kairo_host_root())
+            if !root.is_empty() {
+                root = LinkText::strip_slash(root)
+                // "/" stripped is still "/": the machine's own root
+                if root == "/" {
+                    root = ""
+                }
+            }
 
             var inc:  [string]
             var seen: [string]
@@ -1434,7 +1442,7 @@ extend CompilerInstance {
                 }
             }
 
-            for *d in HostSystem::include_dirs(arch, env) {
+            for *d in HostSystem::include_dirs(root, arch, env) {
                 HostSystem::add_dir(&inc, &seen, *d)
             }
 
@@ -1465,7 +1473,7 @@ extend CompilerInstance {
                 }
             }
 
-            for *d in HostSystem::lib_dirs(arch, env, is64) {
+            for *d in HostSystem::lib_dirs(root, arch, env, is64) {
                 HostSystem::add_dir(&libs, &seenl, *d)
             }
 

@@ -77,47 +77,67 @@ pub class HostSystem {
 
     /// # System dirs, in clang's Linux order
 
-    /// /usr/local/include, /usr/include/<multiarch>, /usr/include.
-    pub static fn include_dirs(const arch: string, const env: string) -> [string] {
+    /// /usr/local/include, /usr/include/<multiarch>, /usr/include, under
+    /// `root` ("" for the machine's own /, see EnvNames::kairo_host_root).
+    pub static fn include_dirs(const root: string,
+                               const arch: string,
+                               const env:  string) -> [string] {
         var out:  [string]
         var seen: [string]
         var ma             = Toolchain::multiarch(arch, "linux", env)
-        HostSystem::add_dir(&out, &seen, "/usr/local/include")
+        HostSystem::add_dir(&out, &seen, f"{root}/usr/local/include")
         if !ma.is_empty() {
-            HostSystem::add_dir(&out, &seen, f"/usr/include/{ma}")
+            HostSystem::add_dir(&out, &seen, f"{root}/usr/include/{ma}")
         }
 
-        HostSystem::add_dir(&out, &seen, "/usr/include")
+        HostSystem::add_dir(&out, &seen, f"{root}/usr/include")
         return out
     }
 
     /// /usr/local/lib, /usr/lib/<multiarch>, /usr/lib64, /usr/lib,
-    /// /lib/<multiarch>, /lib64, /lib. lib64 only for a 64-bit target: it is
-    /// where Fedora and SUSE keep 64-bit libraries, and the wrong class
-    /// for 32-bit ones.
-    pub static fn lib_dirs(const arch: string, const env: string, is64: bool) -> [string] {
+    /// /lib/<multiarch>, /lib64, /lib, then the newest GCC install dir,
+    /// all under `root` as include_dirs. lib64 only for a 64-bit target: it
+    /// is where Fedora and SUSE keep 64-bit libraries, and the wrong class
+    /// for 32-bit ones. The GCC dir is the only place Debian and Ubuntu put
+    /// the unversioned libatomic.so and libstdc++.so (the multiarch dir has
+    /// just the .so.N), so -latomic fails without it; last, so it never
+    /// shadows a library a system dir has.
+    pub static fn lib_dirs(const root: string,
+                           const arch: string,
+                           const env:  string,
+                           is64:       bool) -> [string] {
         var out:  [string]
         var seen: [string]
         var ma             = Toolchain::multiarch(arch, "linux", env)
-        HostSystem::add_dir(&out, &seen, "/usr/local/lib")
+        HostSystem::add_dir(&out, &seen, f"{root}/usr/local/lib")
         if !ma.is_empty() {
-            HostSystem::add_dir(&out, &seen, f"/usr/lib/{ma}")
+            HostSystem::add_dir(&out, &seen, f"{root}/usr/lib/{ma}")
         }
 
         if is64 {
-            HostSystem::add_dir(&out, &seen, "/usr/lib64")
+            HostSystem::add_dir(&out, &seen, f"{root}/usr/lib64")
         }
 
-        HostSystem::add_dir(&out, &seen, "/usr/lib")
+        HostSystem::add_dir(&out, &seen, f"{root}/usr/lib")
         if !ma.is_empty() {
-            HostSystem::add_dir(&out, &seen, f"/lib/{ma}")
+            HostSystem::add_dir(&out, &seen, f"{root}/lib/{ma}")
         }
 
         if is64 {
-            HostSystem::add_dir(&out, &seen, "/lib64")
+            HostSystem::add_dir(&out, &seen, f"{root}/lib64")
         }
 
-        HostSystem::add_dir(&out, &seen, "/lib")
+        HostSystem::add_dir(&out, &seen, f"{root}/lib")
+
+        var bases: [string]
+        bases.push(f"{root}/usr")
+        bases.push(if (root.is_empty()) => ("/") else => root.copy())
+        HostSystem::add_dir(
+            &out,
+            &seen,
+            Toolchain::find_gcc_dir(bases, arch, arch, env),
+        )
+
         return out
     }
 

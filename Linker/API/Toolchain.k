@@ -528,7 +528,12 @@ pub class Toolchain {
             }
         }
 
-        self._find_gcc(bases, spelled_arch)
+        self.gcc_dir = Toolchain::find_gcc_dir(
+            bases,
+            spelled_arch,
+            self.arch,
+            self.env,
+        )
     }
 
     /// A mingw-w64 install without a manifest: a distro's
@@ -593,7 +598,7 @@ pub class Toolchain {
         var best_v = ""
         for *g in groots {
             if LinkFS::is_dir(*g) {
-                self._scan_gcc(*g, tris, "", &best, &best_v)
+                Toolchain::scan_gcc(*g, tris, "", &best, &best_v)
             }
         }
 
@@ -1406,11 +1411,18 @@ pub class Toolchain {
         return LinkText::slice(name, b, e)
     }
 
-    priv fn _find_gcc(self, const bases: [string], const spelled_arch: string) {
+    /// Newest GCC install dir (<base>/lib{,64}/gcc/<triple>/<v>, holding
+    /// crtbegin.o) under any of `bases`, or "". Debian keeps the
+    /// unversioned dev symlinks there (libatomic.so, libstdc++.so), the
+    /// multiarch dir only has the .so.N.
+    static fn find_gcc_dir(const bases:        [string],
+                           const spelled_arch: string,
+                           const arch:         string,
+                           const env:          string) -> string {
         var best   = ""
         var best_v = ""
-        var tris   = Toolchain::gcc_triples(spelled_arch, self.arch, self.env)
-        var tris64 = Toolchain::gcc_triples("x86_64", "x86_64", self.env)
+        var tris   = Toolchain::gcc_triples(spelled_arch, arch, env)
+        var tris64 = Toolchain::gcc_triples("x86_64", "x86_64", env)
 
         var libnames: [string]
         libnames.push("lib")
@@ -1427,23 +1439,22 @@ pub class Toolchain {
                     continue
                 }
 
-                self._scan_gcc(groot, tris, "", &best, &best_v)
+                Toolchain::scan_gcc(groot, tris, "", &best, &best_v)
                 // i386 on an x86_64 host: the 64-bit GCC's 32/ multilib.
-                if self.arch == "i386" {
-                    self._scan_gcc(groot, tris64, "32", &best, &best_v)
+                if arch == "i386" {
+                    Toolchain::scan_gcc(groot, tris64, "32", &best, &best_v)
                 }
             }
         }
 
-        self.gcc_dir = best.copy()
+        return best
     }
 
-    priv fn _scan_gcc(self,
-                      const groot:    string,
-                      const tris:     [string],
-                      const multilib: string,
-                      @inout best:    string,
-                      @inout best_v:  string) {
+    static fn scan_gcc(const groot:    string,
+                       const tris:     [string],
+                       const multilib: string,
+                       @inout best:    string,
+                       @inout best_v:  string) {
         for const *t in tris {
             var tdir = LinkText::join(groot.copy(), t->copy())
             if !LinkFS::is_dir(tdir) {

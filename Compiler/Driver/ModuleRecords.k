@@ -88,6 +88,7 @@ fn incr_env_names() -> [string] {
     v.push(EnvNames::kairo_incr_test())
     v.push(EnvNames::sdkroot())
     v.push(EnvNames::developer_dir())
+    v.push(EnvNames::kairo_host_root())
     v.push(EnvNames::nix_cflags_compile())
     v.push(EnvNames::pkg_config_sysroot_dir())
     v.push(EnvNames::pkg_config_libdir())

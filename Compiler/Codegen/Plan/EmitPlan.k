@@ -652,6 +652,27 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 break
             }
         }
+
+        // `fn C::m` for a C of another file is this object's body
+        // (Speller::ool_body_owner) but no entry of its own: it sits in
+        // tu->out_of_line, not dc_decls, and the plan admits C, another
+        // file's. Counted empty, a file of only such bodies writes no object
+        // and every one of them is an undefined symbol at the link.
+        var *tu? = self._cg->tu
+        if !self._empty || self._mode != PlanMode::Preamble || tu == &null {
+            return
+        }
+
+        for var i: usize = 0; i < tu->out_of_line.size(); ++i {
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                *tu->out_of_line.get(i),
+            )
+
+            if Speller::ool_body_owner(f) != &null {
+                self._empty = false
+                return
+            }
+        }
     }
 
     /// Tier 3 again, under the homes assign_homes chose. The driver runs

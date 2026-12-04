@@ -84,6 +84,12 @@ pub class EnvNames {
 
     /// # Host header and library search (--native / --host)
 
+    /// Directory read in place of / for the host's system include and
+    /// library dirs, so a test can stand up another distro's layout.
+    pub static fn kairo_host_root() -> string {
+        return "KAIRO_HOST_ROOT"
+    }
+
     pub static fn nix_cflags_compile() -> string {
         return "NIX_CFLAGS_COMPILE"
     }

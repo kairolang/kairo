@@ -106,12 +106,14 @@ extend InterfaceEmitter {
             }
         }
 
-        // An initializer still on the field is one FieldInitLowering leaves
-        // (an eval array field), which FeatureGateCheck rejects.
+        // any field whose init is still here never went through
+        // FieldInitLowering: the one kind it leaves is an eval array field,
+        // which FeatureGateCheck rejects first, so this is a sema hole (the
+        // field's TU stopped before lowering, or a check missed the init)
         if f->init != &null {
             self._ice(
                 f->name.range,
-                "InterfaceEmitter: initializer of an array-typed field reached codegen; FeatureGateCheck rejects it",
+                "InterfaceEmitter: a field's initializer reached codegen unlowered; FieldInitLowering lowers every one but an eval array field's, which FeatureGateCheck rejects",
             )
         }
 
