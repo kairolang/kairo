@@ -172,6 +172,14 @@ pub enum WellKnownType derives u8 {
     /// file the preprocessor loads for it (_add_wide_floats).
     F8E4M3,
     F8E5M2,
+    /// `fn crash_with(msg: string = "") -> !` (errors/crash.k): the callee
+    /// the parser makes for `todo!` and `unreachable!`, and
+    /// `fn __builtin_unreachable() -> !` (base/intrinsics.k), the one it
+    /// makes for `unreachable_unchecked!`. Bound by kind
+    /// (NamedIdentExpr::lang_head), so a user name in scope cannot capture
+    /// the expansion.
+    CrashWith,
+    Unreachable,
 
     COUNT, ///< keep last.
 }
@@ -288,6 +296,10 @@ pub fn to_string(k: WellKnownType) -> string {
             return "F8E4M3"
         } case WellKnownType::F8E5M2 {
             return "F8E5M2"
+        } case WellKnownType::CrashWith {
+            return "crash_with"
+        } case WellKnownType::Unreachable {
+            return "__builtin_unreachable"
         } case WellKnownType::COUNT {
             return "<count>"
         }
@@ -608,9 +620,9 @@ pub class LangTypes {
 /// Builtin-library functions the compiler names with no lang item row:
 /// the intrinsics Lib/builtin/base/intrinsics.k declares, which a check
 /// recognizes BY NAME in the builtin files only (nothing lowers them, a
-/// pass only needs to know what a call of one promises), and the callees
-/// the parser synthesizes for a builtin macro (`crash_with`, in
-/// Lib/builtin/errors/crash.k, for `todo!` and `unreachable!`).
+/// pass only needs to know what a call of one promises). The callees the
+/// parser makes for a builtin macro are lang items (WellKnownType::
+/// CrashWith, Unreachable): a name would be captured by the user's.
 pub class LangBuiltins {
     /// Hints and queries with no effect at run time.
     pub static fn expect() -> string {
@@ -627,16 +639,6 @@ pub class LangBuiltins {
 
     pub static fn assume_aligned() -> string {
         return "__builtin_assume_aligned"
-    }
-
-    pub static fn unreachable() -> string {
-        return "__builtin_unreachable"
-    }
-
-    /// `crash_with(msg: string = "") -> !`, what `crash!` calls; `todo!` and
-    /// `unreachable!` call it too, so all three end a process the same way.
-    pub static fn crash_with() -> string {
-        return "crash_with"
     }
 
     pub static fn is_constant_evaluated() -> string {

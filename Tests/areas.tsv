@@ -950,6 +950,7 @@ codegen/assert_message_forms_run.k	panic.crash	strings.literals,fmt.fstrings
 codegen/assert_message_not_string.k	conv.primitive	panic.crash
 codegen/assert_stmt.k	panic.crash	cg.core
 codegen/assert_stmt_run.k	panic.crash	-
+codegen/assume_callee_not_captured.k	attrs	resolve.names,parse.stmt,opt.pipeline
 codegen/assume_checked_unoptimized.k	attrs	cg.options,opt.pipeline
 codegen/assume_stmt.k	attrs	cg.options,opt.pipeline
 codegen/async/await_async_fn.k	generators	-
@@ -1898,6 +1899,7 @@ codegen/panic/builtin_one_cxx_type.k	panic.lowering	panic.sets,cxx.types
 codegen/panic/conformer.k	panic.lowering	iface.conformance,panic.sets
 codegen/panic/conformer_structural.k	panic.lowering	iface.conformance,iface.witnesses
 codegen/panic/crash.k	panic.crash	panic.lowering
+codegen/panic/crash_macro_callee_not_captured.k	panic.crash	pp.macros,parse.expr,resolve.names
 codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import-forms
 codegen/panic/crash_silent.k	panic.crash	lib.fmt
 codegen/panic/crash_under_handler.k	panic.crash	panic.lowering

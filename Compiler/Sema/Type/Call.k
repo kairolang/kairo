@@ -81,6 +81,7 @@ import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
     LangAttrs,
+    WellKnownType,
     alloc_fn_name,
 }
 import AST::Node::Base::{
@@ -641,6 +642,13 @@ pub class <T: type> CallTyping {
         return false
     }
 
+    /// True when `fd`, a representative, is lang item `k`; false when `k`
+    /// is unbound.
+    priv fn _is_lang_fn(self, fd: *Decl?, k: WellKnownType) -> bool {
+        var d: *Decl? = self.dyn()->sc->well_known->get(k)
+        return d != &null && NameLookup::representative(d) == fd
+    }
+
     /// `@assume(c)` and `__builtin_unreachable()` outside an unsafe context
     /// at -O1 and above: the assert that checks the promise at -O0 is gone
     /// there, so a false condition is undefined behavior the compiler no
@@ -655,7 +663,10 @@ pub class <T: type> CallTyping {
         if f->lowers_to_assume || f->canonical_decl()->lowers_to_assume {
             which = "'@assume'"
             ub    = "a false condition"
-        } else if !f->is_method() && self.dyn()->tu.decl_name(f) == "__builtin_unreachable" {
+        } else if self._is_lang_fn(
+            NameLookup::representative(unsafe (f as *Decl)),
+            WellKnownType::Unreachable,
+        ) {
             which = "'__builtin_unreachable'"
             ub    = "reaching it"
         }

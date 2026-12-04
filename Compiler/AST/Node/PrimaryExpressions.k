@@ -22,7 +22,10 @@ import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::OverloadCell
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::FormatKind
+import AST::LangItems::{
+    FormatKind,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -111,6 +114,12 @@ pub class NamedIdentExpr derives Expr {
     /// the builtin record that type spells, not by name. RecoveryType for
     /// every named head.
     pub var container_head: TypeKind = TypeKind::RecoveryType
+
+    /// A callee the parser makes for a builtin macro (`crash_with` for
+    /// `todo!`): N binds it to this lang item, not by lookup, so a user
+    /// declaration or local of that name cannot capture the expansion.
+    /// COUNT for every name the user wrote.
+    pub var lang_head: WellKnownType = WellKnownType::COUNT
 
     pub fn is_bound(self) -> bool {
         return self.resolved_decl != &null

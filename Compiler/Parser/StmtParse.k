@@ -350,8 +350,11 @@ pub class <T: type> StmtParse {
             to_string(WellKnownType::Assume),
         )
 
+        // bound by lang item, so a user `__builtin_assume` in scope never
+        // takes the call and the assumption still reaches the optimizer
         var callee = NamedIdentExpr::create(self.dyn()->ctx, name_r, nt)
-        var ce     = CallExpr::create(self.dyn()->ctx, full, callee)
+        callee->lang_head = WellKnownType::Assume
+        var ce = CallExpr::create(self.dyn()->ctx, full, callee)
         ce->args.from_buf(args.data(), args.size(), self.dyn()->ctx)
         return Statements::ExpressionStmt::create(self.dyn()->ctx, full, ce)
     }

@@ -29,6 +29,7 @@ import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::WellKnownType
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -361,6 +362,7 @@ fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
     io_generic_args(ar, &n->generic_args)
     ar->flag(&n->empty_arg_list)
     ar->en<TypeKind>(&n->container_head)
+    ar->en<WellKnownType>(&n->lang_head)
     if ar->reading() {
         n->ctx = ar->ctx
     }

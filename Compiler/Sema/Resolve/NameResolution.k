@@ -908,6 +908,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // declares them; every other builtin TU misses and writes nothing.
         self._bind_lang(root, WellKnownType::Destroy)
         self._bind_alloc_fns(root)
+
+        // the callees of todo! / unreachable! / unreachable_unchecked!
+        // (NamedIdentExpr::lang_head)
+        self._bind_lang(root, WellKnownType::CrashWith)
+        self._bind_lang(root, WellKnownType::Unreachable)
         var *dsz? = dyn_cast_if_present<Declarations::FunctionDecl>(
             self.sc->well_known->get(WellKnownType::DynamicSize),
         )
@@ -3446,8 +3451,20 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             k = WellKnownType::HashSet
         }
 
+        return self._bind_lang_head(n, k, true)
+    }
+
+    /// Bind `n` to lang item `k`, no lookup. An unbound item is R055E when
+    /// `required`; otherwise false, and the caller looks `n` up as written:
+    /// a macro's callee under `--no-prelude`, or in a builtin file typed
+    /// before the one that declares it, is an ordinary name.
+    priv fn _bind_lang_head(self, n: *NamedIdentExpr, k: WellKnownType, required: bool) -> bool {
         var *d? = self.sc->well_known->get(k)
         if d == &null {
+            if !required {
+                return false
+            }
+
             self.sc->diag->report(
                 DiagID::R055E,
                 n->range.start,
@@ -3482,6 +3499,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         if n->container_head != TypeKind::RecoveryType {
             return self._bind_container_head(n)
+        }
+
+        if n->lang_head != WellKnownType::COUNT && self._bind_lang_head(n, n->lang_head, false) {
+            return true
         }
 
         var imm = self._name_imm(n->name)

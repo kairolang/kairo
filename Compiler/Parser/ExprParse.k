@@ -34,9 +34,10 @@ import AST::Context::DisambigTable::{
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::LangItems::{
     LangAttrs,
-    LangBuiltins,
     LangIntrinsics,
     LangMacros,
+    WellKnownType,
+    to_string,
 }
 import AST::Node::Base::{
     Expr,
@@ -4228,13 +4229,15 @@ pub class <T: type> ExprParse {
     /// `todo!` and `unreachable!` become the callee `crash_with`, and
     /// `unreachable_unchecked!` `__builtin_unreachable`: the PP put the
     /// `( args )` after the sentinel, so the postfix loop makes the call.
-    /// Both return `!`, so the flow checks treat the path as ended.
+    /// Both return `!`, so the flow checks treat the path as ended. The
+    /// callee is marked with its lang item and N binds it by that, so a
+    /// user function or local of the same name never takes the call.
     priv fn _parse_builtin_sentinel(self, imm: u32, range: SourceRange) -> *Expr? {
-        var callee = ""
+        var callee = WellKnownType::COUNT
         if imm == (MacroSentinel::Todo as u32) || imm == (MacroSentinel::Unreachable as u32) {
-            callee = LangBuiltins::crash_with()
+            callee = WellKnownType::CrashWith
         } else if imm == (MacroSentinel::UnreachableUnchecked as u32) {
-            callee = LangBuiltins::unreachable()
+            callee = WellKnownType::Unreachable
         } else if imm == (MacroSentinel::Include as u32) {
             self.dyn()->advance()
             return self._unsupported_builtin_macro(LangMacros::include(), range)
@@ -4251,14 +4254,16 @@ pub class <T: type> ExprParse {
         }
 
         // `range` is the outermost invocation's, in this file, so the name
-        // resolves through this file's table, the one interned into here.
+        // is spelled through this file's table, the one interned into here.
         var tok = Token()
         tok.kind  = TokenKind::LitIdentifier
         tok.range = range
-        tok.imm   = imms->intern_ident_copy(callee)
+        tok.imm   = imms->intern_ident_copy(to_string(callee))
 
         self.dyn()->advance() // the sentinel
-        return NamedIdentExpr::create(self.dyn()->ctx, range, tok)
+        var *id = NamedIdentExpr::create(self.dyn()->ctx, range, tok)
+        id->lang_head = callee
+        return id
     }
 
     /// SC116E for builtin macro `name!` at `range`, which has no expansion yet.
