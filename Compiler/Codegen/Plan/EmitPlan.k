@@ -1137,6 +1137,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return true
         }
 
+        // `fn C::m` defines a member of C: C++ needs C complete there even
+        // when the body names none of it, and C may be another file's.
+        if n->is_out_of_line() && Speller::member_owner(n) != &null {
+            self._admit_use(n)
+        }
+
         var rt: *Type? = null
         if !n->is_noreturn {
             rt = n->return_type

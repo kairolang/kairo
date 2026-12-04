@@ -707,7 +707,7 @@ extend EmitPlan {
             }
 
             // Neither template nor inline: linked from its own TU.
-            if !templ && m->generic_params.size() == 0 && !m->is_inline() && !m->is_eval() {
+            if !Speller::body_in_interface(m, templ) {
                 continue
             }
 

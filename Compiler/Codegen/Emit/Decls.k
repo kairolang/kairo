@@ -196,9 +196,12 @@ extend EmitIR {
         // (emit_tu): the eval bindings defined after it call them.
         if self._pass != EmitPass::Runtime {
             if d->kind == DeclKind::FunctionDecl {
+                // An out-of-line `eval fn C::f` is C's: its record's pass
+                // writes it (_record_bodies), and marked done here it never was.
                 if cast<FunctionDecl>(d)->is_eval()
                     && self._pass != EmitPass::EvalRecords
-                    && !self._done(cast<FunctionDecl>(d)) {
+                    && !self._done(cast<FunctionDecl>(d))
+                    && Speller::member_owner(cast<FunctionDecl>(d)) == &null {
                     self._free_fn(cast<FunctionDecl>(d), &null)
                     self._mark_done(cast<FunctionDecl>(d))
                 }
@@ -315,6 +318,11 @@ extend EmitIR {
                 }
             }
 
+            // Written in another file: that file's TU writes it (_free_fn).
+            if self._spell.ool_body_owner(m) != &null {
+                continue
+            }
+
             // The eval pass writes the compile-time ones; the second pass
             // the rest (emit).
             if self._done(m) {
@@ -361,9 +369,9 @@ extend EmitIR {
             return
         }
 
-        var *dc? = f->semantic_dc
-        if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
-            self._method(f, Speller::rep(dc->dc_owner))
+        var *owner? = Speller::member_owner(f)
+        if owner != &null {
+            self._method(f, owner)
             return
         }
 
@@ -438,8 +446,22 @@ extend EmitIR {
             return
         }
 
-        if n->is_method() && ext == &null { // a method reached the free path; its owner emits it.
-            return
+        // A member reached the free path, a static one too: its record's TU
+        // writes it (_record_bodies). Written here as a free function, a
+        // `static fn C::make` collided with a free `fn make` of this file.
+        // One written in another file than its record's is this file's to
+        // write (Speller::ool_body_owner).
+        if ext == &null {
+            var *owner? = Speller::member_owner(n)
+            if owner != &null || n->is_method() {
+                if owner != &null
+                    && self._spell.ool_body_owner(n) != &null
+                    && Speller::tu_of(n) == self._cg->tu {
+                    self._method(n, owner)
+                }
+
+                return
+            }
         }
 
         var at          = Speller::at(n)

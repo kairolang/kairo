@@ -1387,6 +1387,10 @@ codegen/functions/local_decls_generic.k	class.out-of-line	generics.instantiation
 codegen/functions/local_decls_selfhost.k	class.out-of-line	closures
 codegen/functions/local_decls_shapes.k	class.out-of-line	life.special-members,enum.adt
 codegen/functions/move_param_from_deref.k	move.check	params.modes,ptr.kinds
+codegen/functions/out_of_line_eval_member.k	class.out-of-line	eval.constants,cg.core
+codegen/functions/out_of_line_other_file.k	class.out-of-line	mod.import-forms,cg.plan,resolve.redecl
+codegen/functions/out_of_line_other_file_mismatch.k	resolve.redecl	class.out-of-line,mod.import-forms
+codegen/functions/out_of_line_static_free_twin.k	class.out-of-line	cg.core,resolve.redecl
 codegen/functions/operator.k	cxx.names	cg.core,mod.paths
 codegen/functions/param_const_ref.k	params.passing	sema.const,life.special-members
 codegen/functions/param_const_ref_copy_record.k	params.passing	life.special-members,move.copy
