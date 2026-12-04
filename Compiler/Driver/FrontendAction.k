@@ -438,6 +438,17 @@ pub class FrontendAction {
             return
         }
 
+        // Only past a clean Sema: an error Sema found between sets (R073E,
+        // R001E) is the same clash, and would be reported twice.
+        if self._ci->diag()->error_count() == self.errors_at_start && self._ci->headers() != &null {
+            var _tv = TimeRegion("HeaderView")
+            unwrap!(self._ci->headers())->report_view(
+                self._graph_header_sets(),
+                self._ci->diag(),
+                self._ci->sm(),
+            )
+        }
+
         if self._ci->diag()->error_count() > self.errors_at_start {
             self._stage = TUStage::Failed
             return
@@ -1139,12 +1150,12 @@ pub class FrontendAction {
             // Phase B's merged PCH needs nothing but the sets that just joined:
             // build it on the pool now, overlapping Sema and the lowerings,
             // rather than on the driver thread when codegen starts (about 45 ms
-            // there on a hello-sized program). _codegen joins it.
-            if !fe->stops_before_codegen() {
-                var gsets = self._graph_header_sets()
-                if gsets.size() > 0 {
-                    hc->prebuild_codegen_pch(gsets, TimeReport::current())
-                }
+            // there on a hello-sized program). _codegen joins it. A run that
+            // stops earlier still needs it with two sets or more: it is the
+            // view a clash between sets shows in (HeaderSetCache::report_view).
+            var gsets = self._graph_header_sets()
+            if gsets.size() > 1 || (gsets.size() > 0 && !fe->stops_before_codegen()) {
+                hc->prebuild_codegen_pch(gsets, TimeReport::current())
             }
         }
 

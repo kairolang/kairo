@@ -481,6 +481,37 @@ pub class HeaderSetCache {
         return p
     }
 
+    /// Reports what the backend rejects in the headers of `sets`, the graph's
+    /// sets in graph order, the one header view every codegen TU compiles
+    /// against (codegen_pch). Sema checks each set alone, so with two sets or
+    /// more a clash between them (two definitions, `int f()` beside `long
+    /// f()`, a macro one header defines over a name another declares)
+    /// otherwise type-checks clean and fails once per object. One set is
+    /// its own view, and a set that failed already reported its errors.
+    ///
+    /// Driver thread, after wait_all(). Builds the view when the driver did
+    /// not start it (prebuild_codegen_pch); a full build then reuses it.
+    pub fn report_view(self,
+                       sets:   [const unsafe *HeaderSet;],
+                       engine: *DiagEngine,
+                       sm:     *SourceManager) {
+        if sets.size() < 2 {
+            return
+        }
+
+        for var i: usize = 0; i < sets.size(); ++i {
+            if !sets[i]->ok {
+                return
+            }
+        }
+
+        self.wait_codegen_pch()
+        var *p = self.codegen_pch(sets)
+        if !p->ok {
+            p->diag.drain_into(engine, sm)
+        }
+    }
+
     /// starts codegen_pch(`sets`) on the pool, off the critical
     /// path: it then overlaps Sema and the lowerings instead of
     /// running on the driver thread at the start of codegen.

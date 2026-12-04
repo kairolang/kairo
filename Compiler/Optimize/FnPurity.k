@@ -1403,15 +1403,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         self._reads(n->resolved_decl)
-        var *v? = dyn_cast_if_present<VariableDecl>(n->resolved_decl)
-        if v != &null {
-            if v->type_ != &null && canon_has_volatile(unwrap!(v->type_)->canonical) {
-                self._report(
-                    n->range,
-                    "read the volatile '" + self._tu.decl_name(v) + "'",
-                )
-            }
-
+        if isa_and_present<VariableDecl>(n->resolved_decl) {
+            self._volatile(n->range, n->resolved_decl, "read")
             return true
         }
 
@@ -2476,6 +2469,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 self._global(at, rd, "write")
             }
 
+            self._volatile(at, rd, "write")
             // A parameter passed by reference is the caller's memory.
             var *p? = dyn_cast_if_present<ParamDecl>(rd)
             if p != &null && (p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
@@ -2614,6 +2608,20 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         var what = if (isa_and_present<FieldDecl>(d)) => (" the static field '")
                    else => " the global '"
         self._report(at, verb.copy() + what + self._tu.decl_name(d) + "'")
+    }
+
+    /// `d` is read or written: a volatile variable's every access is a side
+    /// effect, so neither promise allows one.
+    priv fn _volatile(self, at: SourceRange, d: *Decl?, const verb: string) {
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
+        if v == &null || v->type_ == &null || !canon_has_volatile(unwrap!(v->type_)->canonical) {
+            return
+        }
+
+        self._report(
+            at,
+            verb.copy() + " the volatile '" + self._tu.decl_name(v) + "'",
+        )
     }
 
     priv fn _deref(self, at: SourceRange, const what: string) {

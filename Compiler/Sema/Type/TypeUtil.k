@@ -3033,25 +3033,29 @@ pub class TypeUtil {
                 continue
             }
 
-            var ok = true
-            for var j: usize = 0; j < m->params.size(); ++j {
-                var *p = m->params[j]
-                if p->is_self {
-                    continue
-                }
-
-                if p->default_val == &null && !p->has_default && !p->is_pack {
-                    ok = false
-                    break
-                }
-            }
-
-            if ok {
+            if self.takes_no_args(m) {
                 return m
             }
         }
 
         return &null
+    }
+
+    /// `f` is callable with no arguments: every parameter but `self` is
+    /// defaulted or a pack, which takes none.
+    pub fn takes_no_args(self, f: *Declarations::FunctionDecl) -> bool {
+        for var j: usize = 0; j < f->params.size(); ++j {
+            var *p = f->params[j]
+            if p->is_self || p->is_pack {
+                continue
+            }
+
+            if p->default_val == &null && !p->has_default {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// SC079E's message for a list literal of `count` elements that is the
@@ -3179,6 +3183,22 @@ pub class TypeUtil {
 
     pub fn strip_parens(self, e: *Expr?) -> *Expr? {
         return ExprFacts::strip_parens(e)
+    }
+
+    /// What name `x` resolved to: `f`, `f<T>`, the last step of `ns::f` or
+    /// `a.f`; null for any other expression.
+    pub fn name_decl(self, x: *Expr?) -> *Decl? {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+        if id != &null {
+            return id->resolved_decl
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch != &null && ch->steps.size() > 0 {
+            return ch->steps.get(ch->steps.size() - 1)->resolved_decl
+        }
+
+        return &null
     }
 
     /// # rendering

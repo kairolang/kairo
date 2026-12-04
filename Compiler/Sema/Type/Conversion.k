@@ -899,6 +899,46 @@ pub class Conversion {
         return self._seq(self.unified(from), self.unified(to), true)
     }
 
+    /// `e` names a function without its call where a value of `want` is
+    /// expected, and the call with no arguments (defaults filling the rest)
+    /// gives one: `if ready`, `take(get_n)` for an i32 parameter. The name,
+    /// parens stripped, or null. Callers ask only once `e` itself failed to
+    /// convert: where the function value fits (`take_fn(get_n)`), taking it
+    /// is legal and nothing is asked.
+    fn uncalled_fn_name(self, e: *Expr?, want: *Type?) -> *Expr? {
+        if e == &null || want == &null || e->is_poisoned() || e->type_ == &null {
+            return &null
+        }
+
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
+        if fp == &null || fp->return_type == &null {
+            return &null
+        }
+
+        if self.implicit(unwrap!(fp->return_type), want) == ImplicitRank::None {
+            return &null
+        }
+
+        var *x? = self.tu.strip_parens(e)
+        if x == &null {
+            return &null
+        }
+
+        // A pointer value has no defaults to fill its parameters; only a
+        // function declaration does.
+        if fp->params.size() > 0 {
+            var *f? = dyn_cast_if_present<FunctionDecl>(self.tu.name_decl(x))
+            if f == &null || !self.tu.takes_no_args(unwrap!(f)) {
+                return &null
+            }
+        }
+
+        return x
+    }
+
     /// `t` as the declaration being typed reads it: every type its
     /// `requires __builtin_is_same<A, B>()` clauses equate is one type
     /// (SemaContext::same_types). `t` itself outside such a declaration.

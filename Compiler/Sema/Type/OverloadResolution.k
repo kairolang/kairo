@@ -3763,6 +3763,15 @@ pub class OverloadResolution {
                     c->reason += "; a string other than a literal passes its bytes with '.c_str()'"
                     c->fix_text = ".c_str()"
                     c->fix_at   = a->range.end
+                } else if uvia == "" {
+                    // `take(get_n)`: the call's result is what fits.
+                    var *un? = unwrap!(self.conv)->uncalled_fn_name(a->expr, shown)
+                    if un != &null {
+                        var nm = self.sc->ctx->get_spelling(unwrap!(un)->range)
+                        c->reason += f"; did you mean to call '{nm}'?"
+                        c->fix_text = "()"
+                        c->fix_at   = unwrap!(un)->range.end
+                    }
                 }
 
                 return
@@ -5199,6 +5208,10 @@ pub class OverloadResolution {
                           else => "reinterpret the pointer inside an 'unsafe' block"
                 if c->uconv_to != "" {
                     why = "convert explicitly"
+                }
+
+                if c->fix_text == "()" {
+                    why = "call it"
                 }
 
                 if c->fix_paren {

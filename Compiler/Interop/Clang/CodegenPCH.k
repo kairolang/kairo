@@ -28,6 +28,8 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "memory"
 ffi "c++" import "vector"
 
+import Diagnostic::BufferedDiagSink::BufferedDiagSink
+import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangInstance::{
     begin_and_execute,
@@ -65,11 +67,19 @@ pub class CodegenPCH {
     pub var ok:   bool                                   = false
     pub var path: string
     /// The backend's VFS holds the bytes at `path`. Driver thread only.
-    pub var  mounted: bool   = false
-    priv var _text:   string         ///< the injected buffer; must outlive the parse.
+    pub var mounted: bool = false
+    /// The failed parse's errors, warnings dropped (each set's own parse
+    /// reported those). Kept only while `ok` is false: the one report of a
+    /// clash between sets that each parsed alone (HeaderSetCache::report_view).
+    pub var  diag:  BufferedDiagSink
+    priv var _text: string           ///< the injected buffer; must outlive the parse.
 
     fn CodegenPCH(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
+    }
+
+    fn op finally (self) {
+        self.diag.discard() // nobody asked for the report; dropping it is the answer.
     }
 
     fn build(self, be: *ClangBackend, sets: [const unsafe *HeaderSet;]) {
@@ -139,9 +149,23 @@ pub class CodegenPCH {
         // need not match it for the PCH to load.
         inv->getLangOpts().PCHInstantiateTemplates = 1
 
+        // No fid table: the merged parse mints its own clang FileIDs, so the
+        // adapter maps each header by path (ClangDiagAdapter::_kfid_of).
+        var unsafe *a = kairo::std::create<ClangDiagAdapter>()
+        a->sink = &self.diag
+        a->ksm  = be->ksm()
+        a->BeginSourceFile(be->invocation()->getLangOpts(), &null)
+
         var unsafe *ci = @cxx::new clang::CompilerInstance(inv)
-        var        ok  = self._parse(ci, be, fe->Inputs[0])
+        var        ok  = self._parse(ci, be, a, fe->Inputs[0])
         @cxx::delete ci
+        a->EndSourceFile()
+        a->finish()
+        kairo::std::destroy(a)
+        if ok {
+            self.diag.discard()
+        }
+
         self.ok = ok
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
@@ -165,20 +189,19 @@ pub class CodegenPCH {
         return "#if defined(KAIRO_LLVM_DUMP_UNUSED) && __has_include(<llvm/Support/Compiler.h>)\n" + "#include <llvm/Support/Compiler.h>\n" + "#undef LLVM_DUMP_METHOD\n" + "#define LLVM_DUMP_METHOD LLVM_ATTRIBUTE_NOINLINE\n" + "#endif\n"
     }
 
-    /// The errors are the per-set builds' to report, and they already have:
-    /// this parse only says whether the merged text holds together.
+    /// An error a set's own parse also hits is that set's to report, and it
+    /// has: `diag` matters only when every set parsed alone and the merged
+    /// text still fails, which is a clash between sets.
     priv fn _parse(self,
                    ci:    unsafe *clang::CompilerInstance,
                    be:    *ClangBackend,
+                   a:     unsafe *ClangDiagAdapter,
                    input: clang::FrontendInputFile) -> bool {
-        if !setup_diagnostics(
-            ci,
-            be->vfs(),
-            @cxx::new clang::IgnoringDiagConsumer(),
-            true,
-        ) {
+        if !setup_diagnostics(ci, be->vfs(), a, false) {
             return false
         }
+
+        ci->getDiagnostics().setIgnoreAllWarnings(true)
 
         if !setup_target(ci) {
             return false

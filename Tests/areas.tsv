@@ -1957,6 +1957,7 @@ codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import
 codegen/panic/crash_silent.k	panic.crash	lib.fmt
 codegen/panic/crash_under_handler.k	panic.crash	panic.lowering
 codegen/panic/crash_user_crash_with.k	panic.crash	pp.macros,parse.expr
+codegen/panic/crash_wildcard_import.k	panic.crash	pp.macros,resolve.names,mod.import-forms
 codegen/panic/duck_discard.k	panic.lowering	generics.unbounded,panic.sets,diag.registry,diag.rendering
 codegen/panic/duck_operators.k	panic.lowering	generics.unbounded,ops.overloading,diag.registry,diag.rendering
 codegen/panic/edge.k	panic.lowering	panic.try-catch,class.virtual
@@ -2014,6 +2015,7 @@ codegen/purity/infer_implicit_conv.k	purity	conv.user
 codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
 codegen/purity/infer_purity.k	purity	-
 codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
+codegen/purity/promise_write_wording.k	purity	cxx.types
 codegen/purity/pure_cxx_ref_field.k	purity	cxx.types
 codegen/purity/speculatable.k	purity	intrinsics
 codegen/purity/termination_import.k	purity	mod.import-forms
@@ -3442,6 +3444,7 @@ sema/expr_typer/type_as_value.k	sema.core	resolve.types,types.primitives
 sema/expr_typer/typeof_type_operand.k	expr.type-queries	generics.instantiation
 sema/expr_typer/typeof_type_operand_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/expr_typer/uncalled_fn.k	expr.calls	requires,parse.decl,expr.control,ops.builtin,conv.primitive,eval.if,diag.rendering
+sema/expr_typer/uncalled_fn_positions.k	expr.calls	expr.overloads,conv.primitive,expr.control,sema.core,diag.rendering
 sema/expr_typer/variant_init.k	enum.adt	expr.control
 sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
 sema/expr_typer/init_field_given_twice.k	life.init	move.check,enum.adt
@@ -3627,6 +3630,7 @@ sema/ffi/header_diag/parse_error_drains.k	cxx.headers	drv.pipeline,parse.recover
 sema/ffi/header_diag/set_failed_log_quiet.k	cxx.headers	drv.info,diag.clang,diag.registry
 sema/ffi/header_typedef_builtin_name.k	mod.import-forms	cxx.headers,cxx.types
 sema/ffi/header_typedef_builtin_name_use.k	mod.import-forms	cxx.headers,cxx.types
+sema/ffi/header_view_clash.k	cxx.headers	cg.pch,diag.clang
 sema/ffi/hidden_friend_variants.k	cxx.templates	cxx.calls,expr.overloads
 sema/ffi/if_expr_lvalue_ref.k	cxx.calls	cxx.args,expr.control
 sema/ffi/if_expr_ref_branch.k	expr.control	cxx.calls,cxx.ref-returns

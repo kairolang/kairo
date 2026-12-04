@@ -1815,9 +1815,10 @@ pub class ExprTyper
     /// reported once at `e` (reject_callable_value, reject_type_value), `e`
     /// poisoned. Every value consumer that receives an untyped child asks
     /// this, directly or through propagate, so none returns null with no
-    /// outcome (finish).
-    fn reject_non_value(self, e: *Expr) -> bool {
-        return self.reject_callable_value(e) || self.reject_type_value(e)
+    /// outcome (finish). `want` is the type the value converts to, null
+    /// when inferred or not known.
+    fn reject_non_value(self, e: *Expr, want: *Type? = null) -> bool {
+        return self.reject_callable_value(e, want) || self.reject_type_value(e)
     }
 
     fn denotes_module(self, e: *Expr?) -> bool {
@@ -2043,9 +2044,11 @@ pub class ExprTyper
     /// with a type (a plain function, a generic one's instance) never gets
     /// here.
     ///
+    /// `want` is the type the value converts to, null when not known.
+    ///
     /// ### Returns
     /// reported.
-    fn reject_callable_value(self, child: *Expr) -> bool {
+    fn reject_callable_value(self, child: *Expr, want: *Type? = null) -> bool {
         if !self.names_callable(child) {
             return false
         }
@@ -2072,6 +2075,34 @@ pub class ExprTyper
         )
 
         b.first(child->range)
+        // `var k: i32 = s.len` / an overload set where exactly one candidate
+        // takes no arguments and returns what `want` takes: the call is the
+        // likely intent. With `want` unknown (`var m = s.len`) the method
+        // itself may be meant, and a function-typed `want` takes the
+        // function, which no result converts to: no edit for either. A
+        // generic one still needs its arguments written.
+        if !gen && want != &null {
+            var nzero: usize = 0
+            for var k: usize = 0; k < it->second->callable_cands.size(); ++k {
+                var *z? = dyn_cast<FunctionDecl>(it->second->callable_cands[k])
+                if z == &null || z->generic_params.size() > 0 || z->return_type == &null {
+                    continue
+                }
+
+                if !self.tu.takes_no_args(unwrap!(z)) {
+                    continue
+                }
+
+                if self.conv.implicit(unwrap!(z->return_type)->canonical, want) != ImplicitRank::None {
+                    nzero += 1
+                }
+            }
+
+            if nzero == 1 {
+                b.insert(child->range.end, "()", "call it")
+            }
+        }
+
         // Three notes at most: a C++ overload set (`cxx::std::abs`) has a
         // candidate per header overload, and the error is the same at each.
         var i: usize = 0
@@ -2204,42 +2235,30 @@ pub class ExprTyper
     }
 
     /// `e` is a function where a value of `want` is expected, and calling
-    /// it with no arguments gives one: `if ready`, `requires A || f<T>`,
-    /// `var b: bool = f`. Every such site reports this one error, with the
+    /// it with no arguments (defaults filling the rest) gives one: `if
+    /// ready`, `requires A || f<T>`, `var b: bool = f`
+    /// (Conversion::uncalled_fn_name). Every such site reports this one error, with the
     /// `()` fix-it, in place of its own type mismatch. False, and nothing
     /// reported, when `e` is no such function.
     fn uncalled_fn(self, e: *Expr?, want: *Type?) -> bool {
-        if e == &null || want == &null || e->is_poisoned() || e->type_ == &null {
+        var *xn? = self.conv.uncalled_fn_name(e, want)
+        if xn == &null {
             return false
         }
 
-        var *fp? = dyn_cast_if_present<FunctionPointerType>(
-            canon_unqual(e->type_),
-        )
-
-        if fp == &null || fp->params.size() > 0 || fp->return_type == &null {
-            return false
-        }
-
-        if self.conv.implicit(unwrap!(fp->return_type), want) == ImplicitRank::None {
-            return false
-        }
-
-        var *x = unwrap!(self.tu.strip_parens(e))
+        var *x = unwrap!(xn)
         // An overload set names functions too; a variable, a field or any
         // other value only holds one.
-        var d:   *Decl? = &null
-        var set         = false
-        var *id?        = dyn_cast<NamedIdentExpr>(x)
+        var *d?  = self.tu.name_decl(x)
+        var set  = false
+        var *id? = dyn_cast<NamedIdentExpr>(x)
         if id != &null {
-            d   = id->resolved_decl
             set = id->candidate_cell != &null
         }
 
         var *ch? = dyn_cast<ChainExpr>(x)
         if ch != &null && ch->steps.size() > 0 {
             var *st = ch->steps.get(ch->steps.size() - 1)
-            d = st->resolved_decl
             set = st->name != &null && unwrap!(st->name)->candidate_cell != &null
         }
 
@@ -2262,7 +2281,7 @@ pub class ExprTyper
         }
 
         b.emit()
-        e->poison()
+        unwrap!(e)->poison()
         return true
     }
 
@@ -2625,7 +2644,7 @@ pub class ExprTyper
 
         var *from? = e->type_
         if from == &null { // unknown: nothing to check here; a type, a module or a callable is no value.
-            return !self.reject_non_value(e)
+            return !self.reject_non_value(unwrap!(e), to)
         }
 
         // Two types the body knows only by their bounds (`T`, `J::Item`)
