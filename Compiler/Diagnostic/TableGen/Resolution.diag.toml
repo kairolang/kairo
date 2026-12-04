@@ -1314,7 +1314,13 @@ group = "member-lookup"
     """
 
     [R051.N]
-    explain = "Points at the generic parameter's declaration, which is where a bound would go."
+    explain = """
+    Points at the generic parameter's declaration, which is where a bound would go. When something
+    reads like a bound and grants none, it points there instead: an `X impl I` of the `requires`
+    clause on one side of `||` or under `!` (only a conjunct of the clause bounds `X`, since either
+    side of `||` may be the one that holds), or the condition of an enclosing `eval if` that tests the
+    parameter (each branch is checked against the bounds the parameter is declared with).
+    """
 
 [R052]
 brief = "overloads distinct in kairo get the same ABI symbol"

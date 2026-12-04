@@ -146,7 +146,10 @@ import Sema::SemaContext::{
 }
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    note_no_bound,
+}
 import Support::FileIO::Path::Path
 import Token::Token::Token
 import Token::TokenKind::{
@@ -2540,11 +2543,14 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             )
 
             d.first(at)
-            d.note(
-                DiagCode(DiagID::R051N),
-                gp->range.start,
-                f"'{pname}' is declared with no bound; add 'impl <Interface>' to give it members",
-            )->child_first(gp->range)
+            note_no_bound(
+                self.sc,
+                &d,
+                gp,
+                &null,
+                "; add 'impl <Interface>' to give it members",
+            )
+
             d.emit()
             if st->name != &null {
                 unwrap!(st->name)->poison()

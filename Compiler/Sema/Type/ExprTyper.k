@@ -163,6 +163,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::FullSourceLocation::FullSourceLocation
@@ -218,7 +219,11 @@ import Sema::Type::Stmt::{
     TyperFrame,
 }
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    eval_cond_tests_param,
+    note_no_bound,
+}
 import Token::TokenKind::{
     TokenKind,
     is_annotation,
@@ -406,6 +411,10 @@ pub class ExprTyper
     /// setter takes it as an argument. Set by OperatorTyping::type_assign,
     /// taken by MemberTyping::type_subscript; null otherwise.
     pub var store_value: *Expr? = null
+    /// The conditions of the `eval if`s around the statement being typed,
+    /// innermost last (StmtTyping::traverse_conditional_stmt). Read only for
+    /// R051E's note: a branch does not bound the parameter it tests.
+    pub var eval_conds: [*Expr]
 
     /// ## side tables
     /// Keyed by expr address: a pointer can never be DenseMap's reserved
@@ -2159,15 +2168,39 @@ pub class ExprTyper
             )
 
             b.first(e->range)
-            b.note(
-                DiagCode(DiagID::R051N),
-                gp->range.start,
-                f"'{pname}' is declared with no bound",
-            )->child_first(gp->range)
+            self.no_bound_note(&b, gp)
             b.emit()
         }
 
         e->poison()
+    }
+
+    // StmtTyping is a CRTP base, and a member call on a list field through
+    // self.dyn() does not reach the backend: it pushes and pops through these
+    pub fn enter_eval_cond(self, cond: *Expr) {
+        self.eval_conds.push(cond)
+    }
+
+    pub fn leave_eval_cond(self) {
+        self.eval_conds.pop()
+    }
+
+    /// The R051N notes of an R051E on `gp`, a parameter with no bound, for
+    /// a use typed here: note_no_bound, with the innermost enclosing `eval
+    /// if` that tests `gp`.
+    fn no_bound_note(self, b: *DiagBuilder, gp: *Decl) {
+        var at: *Expr? = &null
+        var *g?        = dyn_cast<GenericParamDecl>(gp)
+        var i:  usize  = self.eval_conds.size()
+        while g != &null && i > 0 {
+            i -= 1
+            if eval_cond_tests_param(self.eval_conds[i], unwrap!(g)) {
+                at = self.eval_conds[i]
+                break
+            }
+        }
+
+        note_no_bound(self.sc, b, gp, at, "")
     }
 
     /// `e` is a function where a value of `want` is expected, and calling

@@ -1930,6 +1930,7 @@ codegen/packs/forwarding_reread.k	packs	move.check,iter.for-loops
 codegen/packs/functions.k	packs	expr.calls,expr.default-args
 codegen/packs/functions_run.k	packs	expr.calls,iter.for-loops
 codegen/packs/pack_element_copy_run.k	packs	move.copy,params.passing
+codegen/packs/primitive_bound_run.k	packs	iface.conformance,generics.instantiation
 codegen/packs/variadic_enum.k	packs	enum.adt,life.special-members
 codegen/packs/variadic_enum_move_only.k	packs	enum.adt,move.check
 codegen/panic/builtin_one_cxx_type.k	panic.lowering	panic.sets,cxx.types
@@ -3184,6 +3185,7 @@ sema/check/override_return_kairo_ok.k	class.virtual	ptr.kinds,cxx.calls
 sema/check/override_return_kairo_virtual.k	class.virtual	cxx.calls
 sema/check/override_return_void_fixits.k	class.virtual	diag.rendering
 sema/check/pack_bound_conversions.k	packs	conv.casts,fmt.fstrings,iface.conformance
+sema/check/pack_bound_element_reject.k	packs	iface.conformance,generics.instantiation
 sema/check/pack_errors.k	packs	-
 sema/check/pack_param_mode.k	packs	params.modes
 sema/check/panic_type_errors.k	panic.sets	sema.unsupported
@@ -3221,6 +3223,8 @@ sema/check/requires_eval/overload_constrained_not_in_head.k	expr.overloads	requi
 sema/check/requires_eval/overload_constrained_undecided.k	expr.overloads	requires,eval.constants
 sema/check/requires_is_same.k	requires	iface.conformance,conv.primitive
 sema/check/requires_member_move_reuse.k	move.check	requires,generics.instantiation
+sema/check/requires_or_bound_member_note.k	requires	resolve.members,diag.rendering
+sema/check/requires_or_bound_note.k	requires	generics.unbounded,eval.if,conv.casts,diag.rendering
 sema/check/scope_escape.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_indexed_member.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_nested.k	alloc.scoped	ptr.kinds

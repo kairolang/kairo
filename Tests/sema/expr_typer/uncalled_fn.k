@@ -68,9 +68,9 @@ fn <T> called(x: T) -> i32 requires T impl ToString || __builtin_is_same<T, stri
 // DIAG-DAG: {{.*}}uncalled_fn.k:34:19: error [SC001E]: 'h' holds a function; did you mean to call it?
 // DIAG-DAG: {{.*}}uncalled_fn.k:40:12: error [SC001E]: 'h' holds a function; did you mean to call it?
 // FIX-COUNT-10: fix-it:{{.*}}:"()"
-// NOTE-DAG: {{.*}}uncalled_fn.k:9:4: note [I900N]: 'ready' is declared here
-// NOTE-DAG: {{.*}}uncalled_fn.k:10:4: note [I900N]: 'count' is declared here
-// NOTE-DAG: {{.*}}uncalled_fn.k:8:13: note [I900N]: 'small' is declared here
+// NOTE-DAG: {{.*}}uncalled_fn.k:9:1: note [I900N]: 'ready' is declared here
+// NOTE-DAG: {{.*}}uncalled_fn.k:10:1: note [I900N]: 'count' is declared here
+// NOTE-DAG: {{.*}}uncalled_fn.k:8:1: note [I900N]: 'small' is declared here
 // NOTE-DAG: {{.*}}: note [I900N]: '__builtin_is_same' is declared here
-// NOTE-DAG: {{.*}}uncalled_fn.k:33:9: note [I900N]: 'h' is declared here
-// NOTE-DAG: {{.*}}uncalled_fn.k:39:9: note [I900N]: 'h' is declared here
+// NOTE-DAG: {{.*}}uncalled_fn.k:33:5: note [I900N]: 'h' is declared here
+// NOTE-DAG: {{.*}}uncalled_fn.k:39:5: note [I900N]: 'h' is declared here

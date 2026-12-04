@@ -3471,6 +3471,41 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return k
     }
 
+    /// The arguments instance `e` gives `prim`'s parameter `gp`, appended to
+    /// `out`: its one argument, or every element of a type pack, since a
+    /// pack's bound holds for each element. A dependent element (a pack
+    /// forwarded from a generic body) is left out: the forwarding body's
+    /// own bounds answer for it (R051E at the definition).
+    priv fn _bound_args(self,
+                        e:    *InstanceEntry,
+                        prim: *Decl,
+                        gp:   *Declarations::GenericParamDecl,
+                        out:  *[*Type]) {
+        if !gp->is_pack {
+            var *x? = self._arg_of(e, prim, gp)
+            if x != &null {
+                out->push(unwrap!(x))
+            }
+
+            return
+        }
+
+        var k = self._pack_arg_start(prim)
+        if k == usize::MAX {
+            return
+        }
+
+        for var j: usize = k; j < e->args.size(); ++j {
+            var *a? = e->args[j]
+            if a != &null && !unwrap!(a)->is_dependent() {
+                var *c? = canon_unqual(a)
+                if c != &null {
+                    out->push(unwrap!(c))
+                }
+            }
+        }
+    }
+
     /// `prim`'s type pack bound in `d` to its elements at instance `e`, so
     /// a type that expands it (`Outcome<i32, E...>`) substitutes.
     /// bind_instance_args without packs binds the pack's parameter as one type, which is
@@ -3589,18 +3624,27 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             for var i: usize = 0; i < bounds.size(); ++i {
                 var *b   = bounds[i]
                 var *gp? = self._param_named(b, prim)
-                if gp == &null || gp->is_pack {
+                if gp == &null {
                     continue
                 }
 
-                var *x?     = self._arg_of(e, prim, gp)
+                // _bound_iface binds a pack to its first element only, so
+                // an interface that names the pack has no one value here
+                if gp->is_pack && b->rhs != &null && b->rhs->is_dependent() {
+                    continue
+                }
+
                 var *iface? = self._bound_iface(b, prim, e)
-                if x == &null || iface == &null {
+                if iface == &null {
                     continue
                 }
 
-                if !self._take_bound_row(x, iface, b, at, chain, rows) {
-                    ok = false
+                var xs: [*Type]
+                self._bound_args(e, prim, unwrap!(gp), &xs)
+                for var j: usize = 0; j < xs.size(); ++j {
+                    if !self._take_bound_row(xs[j], unwrap!(iface), b, at, chain, rows) {
+                        ok = false
+                    }
                 }
             }
 
@@ -3622,43 +3666,45 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             for var i: usize = 0; i < ds.size(); ++i {
                 var *b   = ds[i]
                 var *gp? = self._param_named(b, prim)
-                if gp == &null || gp->is_pack {
+                if gp == &null {
                     continue
                 }
 
-                var *x?    = self._arg_of(e, prim, gp)
                 var *base? = self._bound_iface(b, prim, e)
-                if x == &null || base == &null || x->is_dependent() || base->is_dependent() {
+                if base == &null
+                    || base->is_dependent()
+                    || !isa_and_present<RecordType>(canon_unqual(base)) {
                     continue
                 }
 
-                if !isa_and_present<RecordType>(canon_unqual(base)) {
-                    continue
+                var args: [*Type]
+                self._bound_args(e, prim, unwrap!(gp), &args)
+                for var j: usize = 0; j < args.size(); ++j {
+                    var *x = args[j]
+                    if x->is_dependent() || Substitution(self.sc).derives_from(x, base) {
+                        continue
+                    }
+
+                    var xs = self.tu.str(x)
+                    var bs = self.tu.str(base)
+                    var bd = self.sc->diag->report(
+                        DiagID::SC156E,
+                        at.start,
+                        f"'{xs}' does not derive '{bs}'",
+                    )
+
+                    bd.first(at)
+                    bd.note(b->range.start, "required by this bound")->child_first(
+                        b->range,
+                    )
+
+                    if chain != &null {
+                        self.chain_notes(&bd, chain)
+                    }
+
+                    bd.emit()
+                    ok = false
                 }
-
-                if Substitution(self.sc).derives_from(x, base) {
-                    continue
-                }
-
-                var xs = self.tu.str(x)
-                var bs = self.tu.str(base)
-                var bd = self.sc->diag->report(
-                    DiagID::SC156E,
-                    at.start,
-                    f"'{xs}' does not derive '{bs}'",
-                )
-
-                bd.first(at)
-                bd.note(b->range.start, "required by this bound")->child_first(
-                    b->range,
-                )
-
-                if chain != &null {
-                    self.chain_notes(&bd, chain)
-                }
-
-                bd.emit()
-                ok = false
             }
 
             if !self._kind_bounds_ok(e, prim, at, chain) {

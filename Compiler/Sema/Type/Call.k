@@ -2055,11 +2055,7 @@ pub class <T: type> CallTyping {
                 )
             }
 
-            b.note(
-                DiagCode(DiagID::R051N),
-                x.start,
-                f"'{pname}' is declared with no bound",
-            )->child_first(x)
+            self.dyn()->no_bound_note(&b, cgp)
 
             if fixit {
                 b.insert(x.end, f" impl {is}", f"bound '{pname}' by '{is}'")
@@ -2116,11 +2112,7 @@ pub class <T: type> CallTyping {
                 part->range,
             )
 
-            b.note(
-                DiagCode(DiagID::R051N),
-                x.start,
-                f"'{pname}' is declared with no bound",
-            )->child_first(x)
+            self.dyn()->no_bound_note(&b, cgp)
             b.emit()
         }
     }

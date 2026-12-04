@@ -31,6 +31,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     decl_methods,
+    decl_name,
     decl_pattern,
     decl_requires_clause,
     decl_type_owner,
@@ -86,8 +87,10 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
+    CallExpr,
     ConstraintExpr,
     ListLiteralExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -102,6 +105,9 @@ import AST::ParamMode::{
     ParamMode,
     param_mode_prefix,
 }
+import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
+import Diagnostic::Registry::DiagID
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Token::TokenKind::TokenKind
@@ -166,6 +172,216 @@ pub fn constraint_conjuncts(e: *Expr?, out: *[*ConstraintExpr]) -> bool {
     }
 
     return only
+}
+
+/// The R051N notes of an R051E on `gp`, a generic parameter with no bound.
+/// What reads like a bound and grants none is pointed at: `eval_cond`, the
+/// condition of an enclosing `eval if` that tests `gp` (each branch is
+/// checked against the declared bounds, as the rest of the body is), and a
+/// `gp impl I` of the declaration's clause on one side of `||` or under `!`
+/// (only a conjunct is a bound). Neither: the parameter, where the bound
+/// would go, its note followed by `hint`.
+pub fn note_no_bound(sc:         *SemaContext,
+                     b:          *DiagBuilder,
+                     gp:         *Decl,
+                     eval_cond:  *Expr?,
+                     const hint: string) {
+    var pname = decl_name(gp, sc->ctx)
+    var said  = false
+    if eval_cond != &null {
+        b->note(
+            DiagCode(DiagID::R051N),
+            eval_cond->range.start,
+            f"a branch of an 'eval if' on '{pname}' does not give '{pname}' a bound; the body is checked against the bounds declared for '{pname}'",
+        )->child_first(eval_cond->range)
+        said = true
+    }
+
+    var *g? = dyn_cast<Declarations::GenericParamDecl>(gp)
+    if g != &null {
+        var *req? = decl_requires_clause(g->owner)
+        if req == &null {
+            req = decl_requires_clause(NameLookup::representative(g->owner))
+        }
+
+        var leaves: [*Expr]
+        conjuncts(req, &leaves)
+        var negated = false
+        for var i: usize = 0; i < leaves.size(); ++i {
+            var *k? = _bound_under(leaves[i], unwrap!(g), 0, &negated)
+            if k == &null {
+                continue
+            }
+
+            var side = if (negated) => ("is under '!'") else => "is one side of '||'"
+            b->note(
+                DiagCode(DiagID::R051N),
+                k->range.start,
+                f"this bound of '{pname}' {side}, so the body cannot rely on it; only a conjunct of the 'requires' clause bounds '{pname}'",
+            )->child_first(k->range)
+            said = true
+            break
+        }
+    }
+
+    if !said {
+        b->note(
+            DiagCode(DiagID::R051N),
+            gp->range.start,
+            f"'{pname}' is declared with no bound{hint}",
+        )->child_first(gp->range)
+    }
+}
+
+/// The `g impl I` / `g derives B` in `e0` that sits under `||` or `!`
+/// (`under`: 0 neither yet, 1 `||`, 2 `!`), or null; `negated` says which.
+/// A conjunct's own `&&` is walked through; any other operator ends the
+/// search, its operands are values, not bounds.
+priv fn _bound_under(e0:             *Expr?,
+                     g:              *Declarations::GenericParamDecl,
+                     under:          u8,
+                     @inout negated: bool) -> *Expr? {
+    var *e? = ExprFacts::strip_parens(e0)
+    if e == &null {
+        return &null
+    }
+
+    var *k? = dyn_cast<ConstraintExpr>(e)
+    if k != &null {
+        if under != 0 && names_param(k->lhs, g) {
+            negated = under == 2
+            return e
+        }
+
+        return &null
+    }
+
+    var *u? = dyn_cast<UnaryOperatorExpr>(e)
+    if u != &null
+        && u->is_prefix()
+        && (u->op_token.kind == TokenKind::OpExclaim || u->op_token.kind == TokenKind::KwNot) {
+        var nu: u8 = if (under == 0) => (2) else => under
+        return _bound_under(u->operand, g, nu, &negated)
+    }
+
+    var *bo? = dyn_cast<BinaryOperatorExpr>(e)
+    if bo == &null {
+        return &null
+    }
+
+    var bk       = bo->op_token.kind
+    var next: u8 = under
+    if bk == TokenKind::OpPipePipe || bk == TokenKind::KwOr {
+        if under == 0 {
+            next = 1
+        }
+    } else if bk != TokenKind::OpAmpAmp && bk != TokenKind::KwAnd {
+        return &null
+    }
+
+    var *l? = _bound_under(bo->lhs, g, next, &negated)
+    if l != &null {
+        return l
+    }
+
+    return _bound_under(bo->rhs, g, next, &negated)
+}
+
+/// `e0`, an `eval if` condition, tests `g`: one of its operands under `!`,
+/// `&&`, `||` and parentheses is `g impl I`, `typeof g == U`, or a call or
+/// name with `g` among its generic arguments (`__builtin_is_same<g, U>()`).
+pub fn eval_cond_tests_param(e0: *Expr?, g: *Declarations::GenericParamDecl) -> bool {
+    var *e? = ExprFacts::strip_parens(e0)
+    if e == &null {
+        return false
+    }
+
+    var *k? = dyn_cast<ConstraintExpr>(e)
+    if k != &null {
+        return names_param(k->lhs, g)
+    }
+
+    var *u? = dyn_cast<UnaryOperatorExpr>(e)
+    if u != &null {
+        return eval_cond_tests_param(u->operand, g)
+    }
+
+    var *bo? = dyn_cast<BinaryOperatorExpr>(e)
+    if bo != &null {
+        if bo->type_cmp_lhs != &null {
+            return type_is_param(bo->type_cmp_lhs, g) || type_is_param(bo->type_cmp_rhs, g)
+        }
+
+        return eval_cond_tests_param(bo->lhs, g) || eval_cond_tests_param(bo->rhs, g)
+    }
+
+    var *x?    = e
+    var *call? = dyn_cast<CallExpr>(e)
+    if call != &null {
+        x = ExprFacts::strip_parens(call->callee)
+    }
+
+    var *ch? = dyn_cast_if_present<ChainExpr>(x)
+    if ch != &null && ch->steps.size() > 0 {
+        var *st = ch->steps.get(ch->steps.size() - 1)
+        for var i: usize = 0; i < st->generic_args.size(); ++i {
+            if type_is_param(st->generic_args.get(i)->ty, g) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+    if id == &null {
+        return false
+    }
+
+    for var i: usize = 0; i < id->generic_args.size(); ++i {
+        if type_is_param(id->generic_args.get(i)->ty, g) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// `e` is the bare name of generic parameter `g` (`T` in `T impl I`), by
+/// position and owner: a redeclaration's `T` is another node.
+pub fn names_param(e: *Expr?, g: *Declarations::GenericParamDecl) -> bool {
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(ExprFacts::strip_parens(e))
+    if id == &null {
+        return false
+    }
+
+    var *d? = dyn_cast_if_present<Declarations::GenericParamDecl>(
+        id->resolved_decl,
+    )
+
+    return d != &null
+        && d->index == g->index
+        && NameLookup::representative(d->owner) == NameLookup::representative(
+            g->owner,
+        )
+}
+
+/// `t` is generic parameter `g` itself, by position and owner.
+pub fn type_is_param(t: *Type?, g: *Declarations::GenericParamDecl) -> bool {
+    if t == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
+    var *gt? = dyn_cast_if_present<Types::GenericParamType>(c)
+    return gt != &null
+        && gt->param_index == g->index
+        && NameLookup::representative(gt->owner) == NameLookup::representative(
+            g->owner,
+        )
 }
 
 /// Says where a record is declared, for a spelling that has to tell two
