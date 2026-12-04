@@ -736,7 +736,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         w.keep_sites = true
         w.walk_expr(fd->init)
         var kind = if (fd->is_static()) => (PanicBody::Global) else => PanicBody::Field
-        self._judge(&w, kind, &null, &null, unsafe (fd as *Decl))
+        self._judge(&w, kind, &null, &null, fd)
         return true
     }
 

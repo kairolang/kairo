@@ -3678,7 +3678,7 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        if !dep && self.reject_abstract(unsafe ((n as unsafe *Expr) as *Expr), d, rec) {
+        if !dep && self.reject_abstract(n, d, rec) {
             self._type_args_blind(n)
             return &null
         }

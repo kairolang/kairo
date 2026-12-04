@@ -5226,13 +5226,7 @@ pub class <T: type> DeclParse {
         self.dyn()->enter_scope(ScopeKind::Block, ed)
         var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // not valid in extends; sema rejects
         var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
-        self._parse_member_body(
-            unsafe ((ed as unsafe *DeclContext) as *DeclContext),
-            Token(),
-            &fields,
-            &methods,
-            true,
-        )
+        self._parse_member_body(ed, Token(), &fields, &methods, true)
 
         ed->methods.from_buf(methods.data(), methods.size(), self.dyn()->ctx)
 
@@ -5790,9 +5784,7 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            (unsafe ((md as unsafe *DeclContext) as *DeclContext))->add_decl(
-                inner,
-            )
+            md->add_decl(inner)
         }
 
         if self.dyn()->check(TokenKind::OpRBrace) {

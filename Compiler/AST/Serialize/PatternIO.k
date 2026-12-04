@@ -24,6 +24,7 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::Casting::cast_class
 import AST::Node::Patterns
 import AST::Serialize::Archive::ASTArchive
 import AST::Serialize::NodeCommon::io_annotations
@@ -162,45 +163,33 @@ pub fn pattern_io(ar: *ASTArchive, p: *AstPattern) {
         case PatternKind::WildcardPattern {
             // no fields of its own
         } case PatternKind::LiteralPattern {
-            io_literal_pattern(
-                ar,
-                unsafe ((p as unsafe *Patterns::LiteralPattern) as *Patterns::LiteralPattern),
-            )
+            io_literal_pattern(ar, cast_class<Patterns::LiteralPattern>(p))
         } case PatternKind::BindingPattern {
-            io_binding_pattern(
-                ar,
-                unsafe ((p as unsafe *Patterns::BindingPattern) as *Patterns::BindingPattern),
-            )
+            io_binding_pattern(ar, cast_class<Patterns::BindingPattern>(p))
         } case PatternKind::TupleDestructurePattern {
             io_tuple_destructure_pattern(
                 ar,
-                unsafe ((p as unsafe *Patterns::TupleDestructurePattern) as *Patterns::TupleDestructurePattern),
+                cast_class<Patterns::TupleDestructurePattern>(p),
             )
         } case PatternKind::ConstructorPattern {
             io_constructor_pattern(
                 ar,
-                unsafe ((p as unsafe *Patterns::ConstructorPattern) as *Patterns::ConstructorPattern),
+                cast_class<Patterns::ConstructorPattern>(p),
             )
         } case PatternKind::UnresolvedConstructorPattern {
             io_unresolved_constructor_pattern(
                 ar,
-                unsafe ((p as unsafe *Patterns::UnresolvedConstructorPattern) as *Patterns::UnresolvedConstructorPattern),
+                cast_class<Patterns::UnresolvedConstructorPattern>(p),
             )
         } case PatternKind::AlternationPattern {
             io_alternation_pattern(
                 ar,
-                unsafe ((p as unsafe *Patterns::AlternationPattern) as *Patterns::AlternationPattern),
+                cast_class<Patterns::AlternationPattern>(p),
             )
         } case PatternKind::RangePattern {
-            io_range_pattern(
-                ar,
-                unsafe ((p as unsafe *Patterns::RangePattern) as *Patterns::RangePattern),
-            )
+            io_range_pattern(ar, cast_class<Patterns::RangePattern>(p))
         } case PatternKind::SlicePattern {
-            io_slice_pattern(
-                ar,
-                unsafe ((p as unsafe *Patterns::SlicePattern) as *Patterns::SlicePattern),
-            )
+            io_slice_pattern(ar, cast_class<Patterns::SlicePattern>(p))
         } default {
             ar->fail("pattern of an unknown kind")
         }

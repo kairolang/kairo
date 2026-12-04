@@ -2326,12 +2326,7 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         var rt_out: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
-        self._record(
-            unsafe ((n as unsafe *Expr) as *Expr),
-            r.decl,
-            false,
-            r.instance,
-        )
+        self._record(n, r.decl, false, r.instance)
 
         return rt_out
     }
@@ -3103,12 +3098,7 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &fargs, &r)
         self.dyn()->call_result_type(unwrap!(r.decl), &r) // registers the instance; B := lt.
-        self._record(
-            unsafe ((n as unsafe *Expr) as *Expr),
-            r.decl,
-            true,
-            r.instance,
-        )
+        self._record(n, r.decl, true, r.instance)
 
         return canon_unqual(lt)
     }

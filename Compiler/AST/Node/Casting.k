@@ -226,6 +226,18 @@ pub fn <T: type> cast_present(ptr: *Base_?) -> *T {
     return unsafe (p as unsafe *T as *T)
 }
 
+/// cast to the class a match on the node's class proved: its kind, or its
+/// recovery_kind on a Recovery node (cast<T> alone ICEs on the latter).
+pub fn <T: type> cast_class(ptr: *Base_) -> *T {
+    eval if defined!(DEBUG) {
+        if !T::classof(ptr) && !(ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_()) {
+            kairo::std::ice_fail(r"cast_class<>: incorrect type")
+        }
+    }
+
+    return unsafe (ptr as unsafe *T as *T)
+}
+
 /// is_recovery on a pointer that may be absent: false for null.
 pub fn is_recovery_if_present(ptr: *Base_?) -> bool {
     if ptr? {

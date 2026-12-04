@@ -38,6 +38,7 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
+import AST::Node::Casting::cast_class
 import AST::Node::Declarations
 import AST::Node::Statements::CompoundStmt
 import AST::ParamMode::ParamMode
@@ -195,25 +196,25 @@ pub fn decl_dc(d: *Decl?) -> *DeclContext? {
 
     match decl_class(d) {
         case DeclKind::FunctionDecl {
-            return unsafe ((d as unsafe *Declarations::FunctionDecl) as *Declarations::FunctionDecl)
+            return cast_class<Declarations::FunctionDecl>(d)
         } case DeclKind::StructDecl {
-            return unsafe ((d as unsafe *Declarations::StructDecl) as *Declarations::StructDecl)
+            return cast_class<Declarations::StructDecl>(d)
         } case DeclKind::ClassDecl {
-            return unsafe ((d as unsafe *Declarations::ClassDecl) as *Declarations::ClassDecl)
+            return cast_class<Declarations::ClassDecl>(d)
         } case DeclKind::InterfaceDecl {
-            return unsafe ((d as unsafe *Declarations::InterfaceDecl) as *Declarations::InterfaceDecl)
+            return cast_class<Declarations::InterfaceDecl>(d)
         } case DeclKind::ExtensionDecl {
-            return unsafe ((d as unsafe *Declarations::ExtensionDecl) as *Declarations::ExtensionDecl)
+            return cast_class<Declarations::ExtensionDecl>(d)
         } case DeclKind::EnumDecl {
-            return unsafe ((d as unsafe *Declarations::EnumDecl) as *Declarations::EnumDecl)
+            return cast_class<Declarations::EnumDecl>(d)
         } case DeclKind::UnionDecl {
-            return unsafe ((d as unsafe *Declarations::UnionDecl) as *Declarations::UnionDecl)
+            return cast_class<Declarations::UnionDecl>(d)
         } case DeclKind::ModuleDecl {
-            return unsafe ((d as unsafe *Declarations::ModuleDecl) as *Declarations::ModuleDecl)
+            return cast_class<Declarations::ModuleDecl>(d)
         } case DeclKind::TestDecl {
-            return unsafe ((d as unsafe *Declarations::TestDecl) as *Declarations::TestDecl)
+            return cast_class<Declarations::TestDecl>(d)
         } case DeclKind::ProcedureMacroDecl {
-            return unsafe ((d as unsafe *Declarations::ProcedureMacroDecl) as *Declarations::ProcedureMacroDecl)
+            return cast_class<Declarations::ProcedureMacroDecl>(d)
         } default {
             return &null
         }
@@ -968,109 +969,58 @@ pub fn decl_io(ar: *ASTArchive, d: *Decl) {
 
     match decl_class(d) {
         case DeclKind::FunctionDecl {
-            io_function_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::FunctionDecl) as *Declarations::FunctionDecl),
-            )
+            io_function_decl(ar, cast_class<Declarations::FunctionDecl>(d))
         } case DeclKind::VariableDecl {
-            io_variable_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::VariableDecl) as *Declarations::VariableDecl),
-            )
+            io_variable_decl(ar, cast_class<Declarations::VariableDecl>(d))
         } case DeclKind::FieldDecl {
-            io_field_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::FieldDecl) as *Declarations::FieldDecl),
-            )
+            io_field_decl(ar, cast_class<Declarations::FieldDecl>(d))
         } case DeclKind::ParamDecl {
-            io_param_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::ParamDecl) as *Declarations::ParamDecl),
-            )
+            io_param_decl(ar, cast_class<Declarations::ParamDecl>(d))
         } case DeclKind::GenericParamDecl {
             io_generic_param_decl(
                 ar,
-                unsafe ((d as unsafe *Declarations::GenericParamDecl) as *Declarations::GenericParamDecl),
+                cast_class<Declarations::GenericParamDecl>(d),
             )
         } case DeclKind::StructDecl {
-            io_struct_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::StructDecl) as *Declarations::StructDecl),
-            )
+            io_struct_decl(ar, cast_class<Declarations::StructDecl>(d))
         } case DeclKind::ClassDecl {
-            io_class_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::ClassDecl) as *Declarations::ClassDecl),
-            )
+            io_class_decl(ar, cast_class<Declarations::ClassDecl>(d))
         } case DeclKind::InterfaceDecl {
-            io_interface_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::InterfaceDecl) as *Declarations::InterfaceDecl),
-            )
+            io_interface_decl(ar, cast_class<Declarations::InterfaceDecl>(d))
         } case DeclKind::ExtensionDecl {
-            io_extension_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::ExtensionDecl) as *Declarations::ExtensionDecl),
-            )
+            io_extension_decl(ar, cast_class<Declarations::ExtensionDecl>(d))
         } case DeclKind::EnumDecl {
-            io_enum_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::EnumDecl) as *Declarations::EnumDecl),
-            )
+            io_enum_decl(ar, cast_class<Declarations::EnumDecl>(d))
         } case DeclKind::EnumVariantDecl {
             io_enum_variant_decl(
                 ar,
-                unsafe ((d as unsafe *Declarations::EnumVariantDecl) as *Declarations::EnumVariantDecl),
+                cast_class<Declarations::EnumVariantDecl>(d),
             )
         } case DeclKind::UnionDecl {
-            io_union_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::UnionDecl) as *Declarations::UnionDecl),
-            )
+            io_union_decl(ar, cast_class<Declarations::UnionDecl>(d))
         } case DeclKind::TypeAliasDecl {
-            io_type_alias_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::TypeAliasDecl) as *Declarations::TypeAliasDecl),
-            )
+            io_type_alias_decl(ar, cast_class<Declarations::TypeAliasDecl>(d))
         } case DeclKind::ModuleDecl {
-            io_module_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::ModuleDecl) as *Declarations::ModuleDecl),
-            )
+            io_module_decl(ar, cast_class<Declarations::ModuleDecl>(d))
         } case DeclKind::ImportDecl {
-            io_import_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::ImportDecl) as *Declarations::ImportDecl),
-            )
+            io_import_decl(ar, cast_class<Declarations::ImportDecl>(d))
         } case DeclKind::VisibilityGroupDecl {
             io_visibility_group_decl(
                 ar,
-                unsafe ((d as unsafe *Declarations::VisibilityGroupDecl) as *Declarations::VisibilityGroupDecl),
+                cast_class<Declarations::VisibilityGroupDecl>(d),
             )
         } case DeclKind::FFIBlockDecl {
-            io_ffi_block_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::FFIBlockDecl) as *Declarations::FFIBlockDecl),
-            )
+            io_ffi_block_decl(ar, cast_class<Declarations::FFIBlockDecl>(d))
         } case DeclKind::EvalBlockDecl {
-            io_eval_block_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::EvalBlockDecl) as *Declarations::EvalBlockDecl),
-            )
+            io_eval_block_decl(ar, cast_class<Declarations::EvalBlockDecl>(d))
         } case DeclKind::TestDecl {
-            io_test_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::TestDecl) as *Declarations::TestDecl),
-            )
+            io_test_decl(ar, cast_class<Declarations::TestDecl>(d))
         } case DeclKind::MacroDecl {
-            io_macro_decl(
-                ar,
-                unsafe ((d as unsafe *Declarations::MacroDecl) as *Declarations::MacroDecl),
-            )
+            io_macro_decl(ar, cast_class<Declarations::MacroDecl>(d))
         } case DeclKind::ProcedureMacroDecl {
             io_procedure_macro_decl(
                 ar,
-                unsafe ((d as unsafe *Declarations::ProcedureMacroDecl) as *Declarations::ProcedureMacroDecl),
+                cast_class<Declarations::ProcedureMacroDecl>(d),
             )
         } default {
             ar->fail("declaration of an unknown kind")

@@ -590,11 +590,11 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             return
         }
 
-        var *cd? = dyn_cast<ClassDecl>(d)
-        var *sd? = dyn_cast<StructDecl>(d)
-        var *dc = if (cd != &null) => (unsafe ((cd as unsafe *DeclContext) as *DeclContext))
-                  else => unsafe ((unwrap!(sd) as unsafe *DeclContext) as *DeclContext)
-        var old = if (cd != &null) => (cd->fields) else => unwrap!(sd)->fields
+        var *cd?               = dyn_cast<ClassDecl>(d)
+        var *sd?               = dyn_cast<StructDecl>(d)
+        var cdc: *DeclContext? = cd
+        var dc:  *DeclContext  = if (cdc != &null) => (cdc) else => unwrap!(sd)
+        var old                = if (cd != &null) => (cd->fields) else => unwrap!(sd)->fields
         var end = SourceRange::from_bounds(
             d->range.end.with_offset(-1),
             1 as u32,

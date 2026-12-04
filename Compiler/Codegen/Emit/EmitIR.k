@@ -781,7 +781,7 @@ pub class EmitIR {
     }
 
     prot fn _mark_done(self, f: *FunctionDecl) {
-        self._mark(unsafe (f as *Decl), BodyMark::Done)
+        self._mark(f, BodyMark::Done)
     }
 
     /// One early item (EmitPlan::early, Compiler/Spec/Eval.md#value-nodes), defined where
