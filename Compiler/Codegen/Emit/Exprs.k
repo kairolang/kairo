@@ -387,7 +387,7 @@ extend EmitIR {
     /// EvalUsageChecking admits only `impl` over a generic parameter in an
     /// `eval if`; `P derives B` reaches here as a requires-clause predicate
     /// the function's head could not carry (EmitIR::_body's static_asserts)
-    /// and is `(__is_base_of(B, P))`, Speller::derives_text.
+    /// and is `(::__kairo_derives<P, B>)`, Speller::derives_text.
     priv fn _constraint(self, c: *ConstraintExpr) {
         var *e = c
         if c->is_derives() {

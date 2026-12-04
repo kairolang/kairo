@@ -415,6 +415,14 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
+            // `T derives B` (Speller::derives_text); a named concept, so the
+            // same bound in two heads is one atom to clang's ordering.
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T, class B> concept " + LowerTargets::derives_concept() + " = __is_base_of(B, T);",
+            )
+
+            self._cg->out()->brk()
             // An ADT's variant tags: `E(::__kairo_vt<I>{}, ...)` picks variant I's
             // constructor. The explicit default constructor keeps a bare `{}`
             // from converting into a tag.

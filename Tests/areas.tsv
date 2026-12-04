@@ -1946,7 +1946,9 @@ codegen/requires/member_impl_bound_run.k	requires	iface.conformance,extend
 codegen/requires/overload_constrained_run.k	expr.overloads	requires,cxx.templates
 codegen/requires/overload_constrained_value_run.k	requires	expr.overloads,cxx.templates
 codegen/requires/overload_derives_reject.k	requires	class.virtual
+codegen/requires/overload_derives_ranked_run.k	requires	expr.overloads,class.virtual
 codegen/requires/overload_derives_run.k	requires	expr.overloads,class.virtual
+codegen/requires/overload_derives_unordered_reject.k	requires	expr.overloads,class.virtual
 codegen/requires/overload_none_viable.k	expr.overloads	requires,iface.conformance
 codegen/requires/overload_select_run.k	requires	expr.overloads,cxx.templates
 codegen/runtime_notices.k	link.core	cg.options

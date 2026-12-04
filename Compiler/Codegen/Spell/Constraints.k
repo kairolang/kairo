@@ -1229,9 +1229,10 @@ extend Speller {
         return self.qual_name(target) + "<" + s + ">()"
     }
 
-    /// `P derives B` as `__is_base_of(B, P)`, for a class bound on a
-    /// template parameter; "" for anything else (an `impl` test, a pack).
-    /// `B` itself satisfies the bound, as it does in Kairo.
+    /// `P derives B` as `::__kairo_derives<P, B>` (LowerTargets::
+    /// derives_concept), for a class bound on a template parameter; "" for
+    /// anything else (an `impl` test, a pack). `B` itself satisfies the
+    /// bound, as it does in Kairo.
     fn derives_text(self, c: *ConstraintExpr?) -> string {
         if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
             return ""
@@ -1247,10 +1248,10 @@ extend Speller {
             return ""
         }
 
-        return "__is_base_of(" + base + ", " + self.tparam_name(
+        return "::" + LowerTargets::derives_concept() + "<" + self.tparam_name(
             gp,
             Speller::rep(gp->owner),
-        ) + ")"
+        ) + ", " + base + ">"
     }
 
     /// `P impl I<A...>` as `::ns::I_c<P, A...>`, for an interface bound on a

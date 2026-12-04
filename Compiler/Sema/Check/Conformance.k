@@ -279,10 +279,12 @@ pub struct PredFalse {
 /// them. `P impl I` with a concrete `I` is identified by what it tests, as
 /// the concept `I_c<P>` it is emitted as is: P by its position in the
 /// candidate's own parameter list (`param`), or by the parameter itself
-/// when it is another declaration's (`gp`, a class's). Every other atom,
-/// a negation, a value predicate, a `derives` test or a dependent bound, is
-/// identified by where it is written (`expr`), as C++ identifies an atomic
-/// constraint that is not a concept-id by its appearance in the source.
+/// when it is another declaration's (`gp`, a class's). `P derives B` with a
+/// concrete `B` likewise, as the concept `__kairo_derives<P, B>` it is
+/// emitted as. Every other atom, a negation, a value predicate or a
+/// dependent bound, is identified by where it is written (`expr`), as C++
+/// identifies an atomic constraint that is not a concept-id by its
+/// appearance in the source.
 /// ClauseAtom::param of an extension's parameter: its index past this, so
 /// it meets no parameter of the member's own.
 eval EXT_PARAM_BASE: u32 = 0x10000
@@ -292,6 +294,9 @@ struct ClauseAtom {
     pub var gp:    *Decl? = null
     pub var iface: *Type? = null
     pub var expr:  *Expr? = null
+    /// `iface` is the base of a `P derives B` atom, which the head spells
+    /// as one concept for every overload (Speller::derives_text).
+    pub var is_derives: bool = false
 }
 
 pub struct ClauseFalse {
@@ -3964,10 +3969,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *rb?                = self._clause_of(b)
         var *xa?                = self._ext_clause_of(a)
         var *xb?                = self._ext_clause_of(b)
-        if !self._in_cxx_head(ra, 0)
-            || !self._in_cxx_head(rb, 0)
-            || !self._in_cxx_head(xa, 0)
-            || !self._in_cxx_head(xb, 0) {
+        if !self._in_cxx_head(ra, a, 0)
+            || !self._in_cxx_head(rb, b, 0)
+            || !self._in_cxx_head(xa, &null, 0)
+            || !self._in_cxx_head(xb, &null, 0) {
             return false
         }
 
@@ -3980,11 +3985,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// conformances to a concrete interface, which are concepts there, and
     /// value predicates over literals, value parameters, `sizeof` and
     /// `alignof`, under `!` `-` `~`, builtin arithmetic, comparisons, `&&`
-    /// and `||`. A `derives` test is not in the head, and neither is a call
-    /// or a trait test this does not know to spell, so two overloads told
-    /// apart only by one are one C++ template: ordering them in Kairo would
-    /// accept what clang rejects, and they stay ambiguous. Null holds.
-    priv fn _in_cxx_head(self, e0: *Expr?, depth: u32) -> bool {
+    /// and `||`, and `P derives B` over a type parameter of `f` itself,
+    /// which the head spells as one concept (Speller::derives_text). `f` is
+    /// null for an extension's clause, whose `derives` bounds stay off its
+    /// members' heads. A call or a trait test this does not know to spell
+    /// is not in the head, so two overloads told apart only by one are one
+    /// C++ template: ordering them in Kairo would accept what clang
+    /// rejects, and they stay ambiguous. Null holds.
+    priv fn _in_cxx_head(self, e0: *Expr?, f: *Declarations::FunctionDecl?, depth: u32) -> bool {
         var *e? = self.tu.strip_parens(e0)
         if e == &null {
             return true
@@ -4003,8 +4011,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var *ce? = dyn_cast<ConstraintExpr>(e)
         if ce != &null {
-            if ce->is_derives() || ce->rhs == &null || ce->rhs->canonical == &null {
+            if ce->rhs == &null || ce->rhs->canonical == &null {
                 return false
+            }
+
+            if ce->is_derives() {
+                var *gp? = self._own_bound_param(ce)
+                return f != &null
+                    && gp != &null
+                    && NameLookup::representative(gp->owner) == NameLookup::representative(
+                        f,
+                    )
             }
 
             return self._iface_decl(canon_unqual(ce->rhs->canonical)) != &null
@@ -4030,7 +4047,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return false
             }
 
-            return self._in_cxx_head(u->operand, depth + 1)
+            return self._in_cxx_head(u->operand, f, depth + 1)
         }
 
         var *b? = dyn_cast<BinaryOperatorExpr>(e)
@@ -4039,7 +4056,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return false
             }
 
-            return self._in_cxx_head(b->lhs, depth + 1) && self._in_cxx_head(b->rhs, depth + 1)
+            return self._in_cxx_head(b->lhs, f, depth + 1)
+                && self._in_cxx_head(b->rhs, f, depth + 1)
         }
 
         return false
@@ -4270,24 +4288,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var a = ClauseAtom{}
         a.expr = e
         var *ce? = dyn_cast<ConstraintExpr>(e)
-        if ce != &null && !ce->is_derives() && ce->rhs != &null && ce->rhs->canonical != &null {
+        if ce != &null && ce->rhs != &null && ce->rhs->canonical != &null {
             var *rhs? = canon_unqual(ce->rhs->canonical)
-            var *id? = dyn_cast_if_present<NamedIdentExpr>(
-                self.tu.strip_parens(ce->lhs),
-            )
-
-            var *gp? = if (id != &null) => (dyn_cast_if_present<Declarations::GenericParamDecl>(
-                           id->resolved_decl,
-                       ))
-                       else => &null
+            var *gp?  = self._own_bound_param(ce)
             if gp != &null
-                && !gp->is_pack
-                && gp->owner != &null
                 && rhs != &null
                 && !rhs->is_dependent()
-                && self._iface_decl(rhs) != &null {
-                a.expr  = &null
-                a.iface = rhs
+                && (ce->is_derives() || self._iface_decl(rhs) != &null) {
+                a.expr       = &null
+                a.iface      = rhs
+                a.is_derives = ce->is_derives()
                 var *ext? = decl_extension_of(f)
                 if NameLookup::representative(gp->owner) == NameLookup::representative(
                     f,
@@ -4317,13 +4327,35 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            if o->iface == a.iface && o->gp == a.gp && o->param == a.param {
+            if o->iface == a.iface
+                && o->is_derives == a.is_derives
+                && o->gp == a.gp
+                && o->param == a.param {
                 return i as u32
             }
         }
 
         atoms->push(a)
         return (atoms->size() - 1) as u32
+    }
+
+    /// The type parameter conjunct `ce` bounds (`T` of `T impl I`, `T
+    /// derives B`), or null for a pack, an associated type or anything
+    /// else the C++ head does not spell as a concept over a parameter.
+    priv fn _own_bound_param(self, ce: *ConstraintExpr) -> *Declarations::GenericParamDecl? {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            self.tu.strip_parens(ce->lhs),
+        )
+
+        var *gp? = if (id != &null) => (dyn_cast_if_present<Declarations::GenericParamDecl>(
+                       id->resolved_decl,
+                   ))
+                   else => &null
+        if gp == &null || gp->is_pack || gp->owner == &null {
+            return &null
+        }
+
+        return gp
     }
 
     /// `P impl I` / `P derives B` under `d`: known when P's argument and the
