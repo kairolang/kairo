@@ -21,7 +21,6 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
-import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
@@ -638,7 +637,7 @@ extend EmitPlan {
                     continue
                 }
 
-                self._visible_record_bodies(d, false, &out)
+                self._visible_record_bodies(d, &out)
                 continue
             }
 
@@ -691,14 +690,11 @@ extend EmitPlan {
         return out
     }
 
-    /// `d`'s member bodies that are part of its interface: all of them under a
-    /// class template (`in_template`), only its member templates and `inline`
-    /// members otherwise. Nested records recurse, as EmitIR::_record_bodies does.
-    priv fn _visible_record_bodies(self,
-                                   d:           *Decl,
-                                   in_template: bool,
-                                   out:         *[*Declarations::FunctionDecl]) {
-        var templ = in_template || DeclFacts::decl_generic_params(d).size() > 0
+    /// `d`'s member bodies that are part of its interface
+    /// (Speller::body_in_every_tu): all of them under a class template, only
+    /// its member templates and `inline` and `eval` members otherwise.
+    /// Nested records recurse, as EmitIR::_record_bodies does.
+    priv fn _visible_record_bodies(self, d: *Decl, out: *[*Declarations::FunctionDecl]) {
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
@@ -706,8 +702,8 @@ extend EmitPlan {
                 continue
             }
 
-            // Neither template nor inline: linked from its own TU.
-            if !Speller::body_in_interface(m, templ) {
+            // Neither template, inline nor eval: linked from its own TU.
+            if !Speller::body_in_every_tu(m) {
                 continue
             }
 
@@ -728,7 +724,7 @@ extend EmitPlan {
             if isa<Declarations::ClassDecl>(nd)
                 || isa<Declarations::StructDecl>(nd)
                 || isa<Declarations::UnionDecl>(nd) {
-                self._visible_record_bodies(nd, templ, out)
+                self._visible_record_bodies(nd, out)
             }
         }
     }
@@ -821,7 +817,7 @@ extend EmitPlan {
             return
         }
 
-        var *owner? = self._member_owner(d)
+        var *owner? = Speller::member_owner(d)
         if owner != &null {
             self._admit(owner, PlanNeed::Complete)
             return
@@ -1005,23 +1001,5 @@ extend EmitPlan {
                 self._duck_reach(m->return_type, depth + 1)
             }
         }
-    }
-
-    /// The type whose scope holds `d`, or null for a namespace-scope decl.
-    priv fn _member_owner(self, d: *Decl) -> *Decl? {
-        var *dc? = d->semantic_dc
-        if dc == &null {
-            return &null
-        }
-
-        if !dc->is_type_scope() {
-            return &null
-        }
-
-        if dc->dc_kind == DeclContextKind::Extension { // its scope's static member, not the target's.
-            return &null
-        }
-
-        return dc->dc_owner
     }
 }

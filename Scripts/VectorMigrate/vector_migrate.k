@@ -909,7 +909,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
             // Past the first step a pointer leads out of the const object.
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                var unsafe *st = ch->steps.get(i)
+                var *st = ch->steps.get(i)
                 if st->resolved_decl == &null
                     || !isa_and_present<FieldDecl>(st->resolved_decl)
                     || (i > 0 && st->access_kind != ChainExpr::AccessKind::Dot) {
@@ -1066,7 +1066,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             for var i: usize = 0; i < ch->steps.size(); ++i {
-                var unsafe *st = ch->steps.get(i)
+                var *st = ch->steps.get(i)
                 if st->access_kind != ChainExpr::AccessKind::Dot
                     || st->resolved_decl == &null
                     || !isa_and_present<FieldDecl>(st->resolved_decl) {
@@ -1310,9 +1310,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
 
             var *ch? = dyn_cast<ChainExpr>(x)
             if ch != &null && ch->base != &null && ch->steps.size() == 1 {
-                var unsafe *st  = ch->steps.get(0)
-                var        *sn? = st->name
-                var        *bx? = strip_parens(ch->base)
+                var *st  = ch->steps.get(0)
+                var *sn? = st->name
+                var *bx? = strip_parens(ch->base)
                 if bx != &null
                     && isa<NamedIdentExpr>(bx)
                     && sn != &null
@@ -1481,7 +1481,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         for var i: usize = 0; i < n; ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             if !mentions(st->resolved_type, 0) {
                 o = origin(O_NONE, "")
                 continue
@@ -1524,8 +1524,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return false
         }
 
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
-        var        *ln?  = last->name
+        var *last = ch->steps.get(ch->steps.size() - 1)
+        var *ln?  = last->name
         return ln != &null
             && last->access_kind == ChainExpr::AccessKind::ColonColon
             && ln->ctx->get_spelling(ln->name) == "vector"
@@ -1539,7 +1539,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             return &null
         }
 
-        var unsafe *last = ch->steps.get(n - 1)
+        var *last = ch->steps.get(n - 1)
         if last->name == &null
             || (last->access_kind != ChainExpr::AccessKind::Dot
                 && last->access_kind != ChainExpr::AccessKind::Arrow) {
@@ -1573,9 +1573,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // receiver_type answers only for a last step that has a name.
         var *ch? = dyn_cast<ChainExpr>(callee)
         if ch != &null && vector_of(self.receiver_type(ch), true) != &null {
-            var        n   = ch->steps.size()
-            var unsafe *l  = ch->steps.get(n - 1)
-            var        *ln = unwrap!(l->name)
+            var n   = ch->steps.size()
+            var *l  = ch->steps.get(n - 1)
+            var *ln = unwrap!(l->name)
             if is_element_read(ln->ctx->get_spelling(ln->name)) {
                 return self.chain_origin(ch, n - 1)
             }
@@ -1692,14 +1692,14 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 return
             }
 
-            var unsafe *last        = ct->segments.get(n - 1)
-            var        name: string = ""
+            var *last        = ct->segments.get(n - 1)
+            var name: string = ""
             if last->name != &null {
                 name = last->name->ctx->get_spelling(last->name->name)
             }
 
             if name == "vector" && vector_of(t, false) != &null && last->generic_args.size() == 1 {
-                var unsafe *arg = last->generic_args.get(0)
+                var *arg = last->generic_args.get(0)
                 self.claimed.insert(t as usize as u64)
                 if arg->ty == &null || !arg->ty->range.is_valid() {
                     self.pin(
@@ -1755,9 +1755,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             for var i: usize = 0; i < n; ++i {
-                var unsafe *seg = ct->segments.get(i)
+                var *seg = ct->segments.get(i)
                 for var j: usize = 0; j < seg->generic_args.size(); ++j {
-                    var unsafe *ga = seg->generic_args.get(j)
+                    var *ga = seg->generic_args.get(j)
                     if ga->ty != &null && mentions(ga->ty, 0) {
                         found = true
                         self.scan_type(ga->ty, key, name)
@@ -1965,7 +1965,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             for var i: usize = 0; i < n; ++i {
-                var unsafe *seg = ct->segments.get(i)
+                var *seg = ct->segments.get(i)
                 for var j: usize = 0; j < seg->generic_args.size(); ++j {
                     if self.spells_vector(
                         seg->generic_args.get(j)->ty,
@@ -2040,8 +2040,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// variable with no written type (`var v = cxx::std::vector<T>()`), 0
     /// otherwise.
     priv fn ctor_site(self, const key: string, c: *CallExpr, name_end: usize) {
-        var        *ch   = cast_present<ChainExpr>(strip_parens(c->callee))
-        var unsafe *last = ch->steps.get(ch->steps.size() - 1)
+        var *ch   = cast_present<ChainExpr>(strip_parens(c->callee))
+        var *last = ch->steps.get(ch->steps.size() - 1)
         if c->args.size() != 0
             && self.here(c->range.start)
             && last->generic_args.size() == 1
@@ -2138,8 +2138,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             // receiver_type answers only for a last step that has a name.
             var *cc? = dyn_cast<ChainExpr>(callee)
             if cc != &null && vector_of(self.receiver_type(cc), true) != &null {
-                var unsafe *l  = cc->steps.get(cc->steps.size() - 1)
-                var        *ln = unwrap!(l->name)
+                var *l  = cc->steps.get(cc->steps.size() - 1)
+                var *ln = unwrap!(l->name)
                 return is_element_read(ln->ctx->get_spelling(ln->name))
             }
         }
@@ -2543,8 +2543,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         for var i: usize = 0; i < n->steps.size(); ++i {
-            var unsafe *st  = n->steps.get(i)
-            var        *sn? = st->name
+            var *st  = n->steps.get(i)
+            var *sn? = st->name
             if sn == &null
                 || (st->access_kind != ChainExpr::AccessKind::Dot
                     && st->access_kind != ChainExpr::AccessKind::Arrow) {
@@ -2862,7 +2862,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             for var i: usize = 0; i < n->bindings.size(); ++i {
-                var unsafe *b = n->bindings.get(i)
+                var *b = n->bindings.get(i)
                 if !b->shorthand.has(BindingShorthand::Pointer) || (b->is_explicit && b->is_const) {
                     continue
                 }
@@ -2909,7 +2909,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             // A binder that is neither `*x` nor const copies its row each
             // round, and the body may change the copy. A Kairo vector
             // cannot be copied, so its binder borrows the row read-only.
-            var unsafe *bn = n->bindings.get(i)
+            var *bn = n->bindings.get(i)
             if bn->shorthand.has(BindingShorthand::Pointer) {
                 self.rows.push(f"R\t{k}")
                 if self.const_place(iter) {
@@ -3369,10 +3369,10 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// node the receiver is read from, and the elements it stores.
     priv fn member_call(self, c: *CallExpr, ch: *ChainExpr) {
         // Called only where receiver_type answers: the last step has a name.
-        var        n     = ch->steps.size()
-        var unsafe *last = ch->steps.get(n - 1)
-        var        *ln   = unwrap!(last->name)
-        var        name  = ln->ctx->get_spelling(ln->name)
+        var n     = ch->steps.size()
+        var *last = ch->steps.get(n - 1)
+        var *ln   = unwrap!(last->name)
+        var name  = ln->ctx->get_spelling(ln->name)
         self.account(ch->base)
         var o = self.chain_origin(ch, n - 1)
         if o.kind != O_NODE {
@@ -3412,7 +3412,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         for var i: usize = 0; i + 1 < n; ++i {
-            var unsafe *st = ch->steps.get(i)
+            var *st = ch->steps.get(i)
             re = off(self.wctx, st->range.end)
             if st->name == &null || st->generic_args.size() > 0 {
                 simple = 0
@@ -3496,8 +3496,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         // elsewhere, in this tree from an arena: nothing runs its destructor
         // unless the caller does.
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *ps  = ch->steps.get(ch->steps.size() - 1)
-            var        *pn? = ps->name
+            var *ps  = ch->steps.get(ch->steps.size() - 1)
+            var *pn? = ps->name
             if pn != &null
                 && ps->generic_args.size() > 0
                 && ps->generic_args.get(0)->ty != &null
@@ -3511,9 +3511,9 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
         }
 
         if ch != &null && ch->steps.size() > 0 {
-            var unsafe *ls   = ch->steps.get(ch->steps.size() - 1)
-            var        *lsn? = ls->name
-            var        *on?  = record_of(self.receiver_type(ch), true)
+            var *ls   = ch->steps.get(ch->steps.size() - 1)
+            var *lsn? = ls->name
+            var *on?  = record_of(self.receiver_type(ch), true)
 
             // `ctx->alloc<T>()`, `arena.alloc_init<T>(..)`: a T that lives
             // in the arena. The `_cleanup` forms register its destructor;
@@ -3547,7 +3547,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 && ch->base != &null {
                 var plain = true
                 for var i: usize = 0; i + 1 < ch->steps.size(); ++i {
-                    var unsafe *st = ch->steps.get(i)
+                    var *st = ch->steps.get(i)
                     if st->access_kind != ChainExpr::AccessKind::Dot
                         || st->resolved_decl == &null
                         || !isa_and_present<FieldDecl>(st->resolved_decl) {
@@ -3591,8 +3591,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             // `xs.copy()` on a Kairo container copies each element: the
             // element's record must stay copyable. receiver_type answered,
             // so the last step has a name.
-            var unsafe *ls = ch->steps.get(ch->steps.size() - 1)
-            var        *ln = unwrap!(ls->name)
+            var *ls = ch->steps.get(ch->steps.size() - 1)
+            var *ln = unwrap!(ls->name)
             if n->args.size() == 0 && ln->ctx->get_spelling(ln->name) == "copy" {
                 self.copied_records(rt, n->range.start, 0)
             }
@@ -3785,8 +3785,8 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
                 }
 
                 // receiver_type answered, so the last step has a name.
-                var unsafe *al  = ach->steps.get(ach->steps.size() - 1)
-                var        *aln = unwrap!(al->name)
+                var *al  = ach->steps.get(ach->steps.size() - 1)
+                var *aln = unwrap!(al->name)
                 if !is_storage_read(aln->ctx->get_spelling(aln->name)) {
                     continue
                 }
@@ -3941,7 +3941,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     opts.stop_at       = TUStage::Sema
     opts.capture_diags = true
     var unit = parse_file(
-        ci,
+        unsafe (ci as *CompilerInstance),
         Path(ci->invocation()->input_files[0].copy()),
         opts,
     )

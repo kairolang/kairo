@@ -197,7 +197,8 @@ extend EmitIR {
         if self._pass != EmitPass::Runtime {
             if d->kind == DeclKind::FunctionDecl {
                 // An out-of-line `eval fn C::f` is C's: its record's pass
-                // writes it (_record_bodies), and marked done here it never was.
+                // writes it (_record_bodies). Marked done on this path, that
+                // pass skips it and nothing defines it.
                 if cast<FunctionDecl>(d)->is_eval()
                     && self._pass != EmitPass::EvalRecords
                     && !self._done(cast<FunctionDecl>(d))
@@ -319,7 +320,7 @@ extend EmitIR {
             }
 
             // Written in another file: that file's TU writes it (_free_fn).
-            if self._spell.ool_body_owner(m) != &null {
+            if Speller::ool_body_owner(m) != &null {
                 continue
             }
 
@@ -447,15 +448,15 @@ extend EmitIR {
         }
 
         // A member reached the free path, a static one too: its record's TU
-        // writes it (_record_bodies). Written here as a free function, a
-        // `static fn C::make` collided with a free `fn make` of this file.
-        // One written in another file than its record's is this file's to
-        // write (Speller::ool_body_owner).
+        // writes it (_record_bodies). Written here too, it is a second `make`
+        // beside a free `fn make` of this file (redefinition). One written
+        // in another file than its record's is this file's to write
+        // (Speller::ool_body_owner).
         if ext == &null {
             var *owner? = Speller::member_owner(n)
             if owner != &null || n->is_method() {
                 if owner != &null
-                    && self._spell.ool_body_owner(n) != &null
+                    && Speller::ool_body_owner(n) != &null
                     && Speller::tu_of(n) == self._cg->tu {
                     self._method(n, owner)
                 }

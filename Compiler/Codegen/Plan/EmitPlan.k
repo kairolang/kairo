@@ -1139,8 +1139,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         // `fn C::m` defines a member of C: C++ needs C complete there even
         // when the body names none of it, and C may be another file's.
-        if n->is_out_of_line() && Speller::member_owner(n) != &null {
-            self._admit_use(n)
+        if n->is_out_of_line() {
+            self._admit(Speller::member_owner(n), PlanNeed::Complete)
         }
 
         var rt: *Type? = null
@@ -1285,7 +1285,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     /// A variable with namespace scope: its home is the TU or a module. Every
     /// local reaches _admit too (_admit_use on each NamedIdentExpr) and must
-    /// stay out; a static data member never gets here (_member_owner
+    /// stay out; a static data member never gets here (Speller::member_owner
     /// redirects it to its owner). Same predicate as EmitIR::_is_local.
     priv fn _is_global_var(self, d: *Decl) -> bool {
         if d->kind != DeclKind::VariableDecl {

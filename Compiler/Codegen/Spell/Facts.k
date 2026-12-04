@@ -442,7 +442,14 @@ extend Speller {
             return false
         }
 
-        return !self.in_class_template(unwrap!(owner))
+        var chain = self.owner_chain(unwrap!(owner))
+        for var i: usize = 0; i < chain.size(); ++i {
+            if DeclFacts::decl_generic_params(chain[i]).size() > 0 {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// The leading parameter of a tagged transfer constructor
@@ -559,7 +566,7 @@ extend Speller {
                     c->dc_owner,
                 )
 
-                if of != &null && Speller::_written_elsewhere(of) {
+                if of != &null && Speller::_defined_out_of_line(of) {
                     c = of->lexical_dc
                     continue
                 }
@@ -587,66 +594,56 @@ extend Speller {
 
     /// `f` is a definition written out of line, whose own file (lexical_dc)
     /// is where its names were interned (tu_of).
-    priv static fn _written_elsewhere(f: *Declarations::FunctionDecl?) -> bool {
+    priv static fn _defined_out_of_line(f: *Declarations::FunctionDecl?) -> bool {
         return f != &null && f->is_out_of_line() && f->lexical_dc != &null
     }
 
-    /// The record `f` is a member of (a method, a constructor, a static
-    /// one), or null: a free function, an extension member (its scope's
-    /// static member, not the target's).
-    pub static fn member_owner(f: *Declarations::FunctionDecl?) -> *Decl? {
-        if f == &null {
+    /// The record `d` is a member of (a method, a constructor, a field, a
+    /// static one, a nested type), or null for a namespace-scope decl. An
+    /// extension member is its scope's static member, not the target's:
+    /// null, unless `with_extension`, which answers the extension.
+    pub static fn member_owner(d: *Decl?, with_extension: bool = false) -> *Decl? {
+        if d == &null {
             return &null
         }
 
-        var *dc? = f->semantic_dc
-        if dc == &null
-            || !dc->is_type_scope()
-            || dc->dc_kind == DeclContextKind::Extension
-            || dc->dc_owner == &null {
+        var *dc? = d->semantic_dc
+        if dc == &null || !dc->is_type_scope() || dc->dc_owner == &null {
+            return &null
+        }
+
+        if dc->dc_kind == DeclContextKind::Extension && !with_extension {
             return &null
         }
 
         return Speller::rep(dc->dc_owner)
     }
 
-    /// A member body every TU that declares the member compiles, not one
-    /// object's: a template's (`in_template`: a member of a class template),
-    /// an `inline` or an `eval` one.
-    pub static fn body_in_interface(m: *Declarations::FunctionDecl, in_template: bool) -> bool {
-        return in_template || m->generic_params.size() > 0 || m->is_inline() || m->is_eval()
-    }
-
-    /// `owner` or a record around it is generic.
-    fn in_class_template(self, owner: *Decl) -> bool {
-        var chain = self.owner_chain(owner)
-        for var i: usize = 0; i < chain.size(); ++i {
-            if DeclFacts::decl_generic_params(chain[i]).size() > 0 {
-                return true
-            }
-        }
-
-        return false
+    /// `f`'s body is written in every TU that declares it, not one
+    /// object's: a body compiled into its dependents
+    /// (DeclFacts::fn_body_in_dependents) or an `eval` one, which every
+    /// TU that evaluates a call needs.
+    pub static fn body_in_every_tu(f: *Declarations::FunctionDecl?) -> bool {
+        return DeclFacts::fn_body_in_dependents(f) || f != &null && f->is_eval()
     }
 
     /// The record `f` defines a member of, when `f` is written out of line
     /// in another file than the record's and its body is one object's
-    /// (body_in_interface): that file's TU writes it. Only that TU's plan
-    /// walked the body, only its imports declare what the body names, and
-    /// an object built from the record's file alone never sees it. Null
-    /// for anything else, which the record's TU writes
+    /// (body_in_every_tu false): that file's TU writes it. Only that TU's
+    /// plan walked the body, only its imports declare what the body names,
+    /// and an object built from the record's file alone never sees it.
+    /// Null for anything else, which the record's TU writes
     /// (EmitIR::_record_bodies).
-    fn ool_body_owner(self, f: *Declarations::FunctionDecl?) -> *Decl? {
-        if f == &null || !f->is_out_of_line() || !f->has_body() {
+    static fn ool_body_owner(f: *Declarations::FunctionDecl?) -> *Decl? {
+        if f == &null
+            || !Speller::_defined_out_of_line(f)
+            || !f->has_body()
+            || Speller::body_in_every_tu(f) {
             return &null
         }
 
         var *owner? = Speller::member_owner(f)
         if owner == &null || Speller::tu_of(f) == Speller::tu_of(owner) {
-            return &null
-        }
-
-        if Speller::body_in_interface(unwrap!(f), self.in_class_template(unwrap!(owner))) {
             return &null
         }
 
@@ -663,9 +660,9 @@ extend Speller {
         // file's it is written in, which need not be the class's. Every name
         // in it (its own, its parameters', its locals') was interned there,
         // so that file's table spells them: read through the class's, `m`
-        // came out as whatever name sat at its index (`no_warn`).
+        // is whatever name sits at its index there (`no_warn`).
         var *of? = dyn_cast<Declarations::FunctionDecl>(d)
-        if Speller::_written_elsewhere(of) {
+        if Speller::_defined_out_of_line(of) {
             return Speller::tu_of_dc(d->lexical_dc)
         }
 

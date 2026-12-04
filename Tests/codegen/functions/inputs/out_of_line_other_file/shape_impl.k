@@ -25,3 +25,23 @@ fn Shape::tag(self) -> i32 {
 static fn Shape::square(side: i32) -> Shape {
     return Shape(side, side)
 }
+
+fn Tally::Tally(self, hits: *i32) {
+    self.hits = hits
+}
+
+fn Tally::op + (const self, k: i32) -> i32 {
+    return scaled(k, 2)
+}
+
+fn Tally::op finally(self) {
+    *self.hits = scaled(*self.hits, 3)
+}
+
+fn Outer::Inner::Inner(self, v: i32) {
+    self.v = v
+}
+
+fn Outer::Inner::m(const self) -> i32 {
+    return scaled(self.v, 2)
+}

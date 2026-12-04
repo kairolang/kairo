@@ -111,8 +111,9 @@ extend EmitPlan {
         }
 
         // An extension member reached through a use (`l.pos.len()`) is not a
-        // member by _member_owner, so without this it is admitted a second time
-        // as an ordinary function; it is its scope's static member instead.
+        // member by Speller::member_owner, so without this it is admitted a
+        // second time as an ordinary function; it is its scope's static
+        // member instead.
         var *x? = DeclFacts::decl_extension_of(c)
         if x != &null {
             self._scope_for(x, true)

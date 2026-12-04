@@ -306,9 +306,9 @@ extend EmitIR {
             return true
         }
 
-        var *dc? = f->semantic_dc
-        if dc != &null && dc->is_type_scope() && dc->dc_owner != &null {
-            return self._spell.owner_template_head(Speller::rep(dc->dc_owner)).size() > 0
+        var *owner? = Speller::member_owner(f, true)
+        if owner != &null {
+            return self._spell.owner_template_head(owner).size() > 0
         }
 
         return false
