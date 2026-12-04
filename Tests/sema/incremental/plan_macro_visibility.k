@@ -2,8 +2,9 @@
 // file's macros, so a change to it re-checks the files that import it (R7).
 //
 // inputs/plan_macro_vis: a.k and b.k each define a `pub` m!, main.k imports
-// both by wildcard and uses m!. a.k's m! (an i32) is the one main.k expands;
-// once it is out of reach, b.k's (a bool) is, and main.k fails to type-check.
+// both by wildcard and uses m!. With both in reach the use is ambiguous;
+// once a.k's is out of reach, b.k's (a bool) is the one main.k expands, and
+// main.k fails to type-check.
 // No edit touches main.k or the text after `macro`, so only the visibility
 // tells the plan that main.k reads something new. Each step's diagnostics
 // are compared with a run that has no switch at all.
@@ -27,13 +28,14 @@
 // DEL-NEXT: incremental: plan: verified
 // DIAG: main.k:5:12: error [SC067E]: arithmetic requires numeric operands
 //
-// `pub` written again: a.k's m! is the one main.k expands, and main.k is clean.
+// `pub` written again: both m! are in reach, and main.k's use is ambiguous.
 // RUN: sed -e 's/^macro/pub macro/' %t.d/s/a.k > %t.d/u && mv %t.d/u %t.d/s/a.k
 // RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=ADD --input-file=%t.d/o
 // RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
-// RUN: test ! -s %t.d/e
+// RUN: %FileCheck %s --check-prefix=AMB --input-file=%t.d/e
+// AMB: main.k:5:12: error [R016E]: ambiguous import: macro 'm!' is brought by more than one wildcard import
 // ADD-NOT: verify FAILED
 // ADD: incremental: plan: {{.*}}verified
 //

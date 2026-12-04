@@ -56,6 +56,16 @@ pub enum OverlayTargetKind derives u8 {
     ModuleHandle, ///< a module handle: a Kairo file's ModuleDecl, or one C++ header's under an ffi alias.
 }
 
+/// How the import that folded a target named it. A named import beats a
+/// wildcard one for a non-function name, and two wildcard imports that
+/// bring distinct entities under one name collide only where the name is
+/// used (Compiler/Spec/Imports.md#overlay-entries).
+pub enum ImportRoute derives u8 {
+    Other = 0, ///< a plain or ffi import, a module handle, the cxx root.
+    Named,     ///< `import foo::X`, or an item `X` of `import foo::{X}`.
+    Wildcard,  ///< `import foo::*`, a `*` item, or a re-export folded through one.
+}
+
 /// One reference an overlay entry holds. Points into a SOURCE TU's
 /// frozen arena (cell) or at a decl; carries the originating import for
 /// diagnostics + edge visibility, and the visibility fact N reads.
@@ -72,7 +82,8 @@ pub class OverlayTarget {
     /// A C/C++ tag hidden by an imported ordinary name under the same key
     /// (`struct timezone` beside `extern long timezone`). Kept for dumps,
     /// left out of `merged` and of the ambiguity count. One writer: I.
-    pub var hidden: bool = false
+    pub var hidden: bool        = false
+    pub var route:  ImportRoute = ImportRoute::Other
 }
 
 /// All targets folded under one THIS-TU imm key. Most entries carry a
@@ -88,10 +99,11 @@ pub class OverlayTarget {
 pub class OverlayEntry {
     pub var targets: [OverlayTarget]
     pub var merged:  OverloadCell    ///< unioned candidate view; what lookup returns.
-    /// Ambiguous, and every entity in the collision came from a header: C++
-    /// reports such a collision only where the name is USED, so I records it
-    /// here and N / T emit R016E at the use (Compiler/Spec/Interop.md#ffi-imports). A collision
-    /// any Kairo import takes part in is reported by I, at the import.
+    /// Ambiguous, and every entity in the collision came from a header or
+    /// through a wildcard import: such a collision is an error only where the
+    /// name is USED, so I records it here and N / T emit R016E at the use
+    /// (Compiler/Spec/Interop.md#ffi-imports, Compiler/Spec/Imports.md#overlay-entries).
+    /// A collision a named import takes part in is reported by I, at the import.
     pub var lazy:     bool = false
     pub var reported: bool = false ///< I already emitted the eager R016E for this key.
 

@@ -26,6 +26,7 @@ import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagLookup::clang_diag_number
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
+import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::{
     Diag,
     DiagID,
@@ -38,9 +39,15 @@ import Location::SourceManager::{
 }
 import Location::SourceRange::SourceRange
 import Native::ClangDiag::{
+    CopyDeletedBy,
+    CopyFault,
     clang_ctor_source,
+    clang_diag_copy_fault,
+    clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_param_of_record,
+    clang_record_copies_itself,
 }
 import Support::Ascii::{
     find,
@@ -61,6 +68,11 @@ pub struct ClangNote {
     pub var at:    SourceRange = SourceRange::invalid()
     pub var msg:   string      = ""
     pub var frame: bool        = false ///< an instantiation-context note (ClangDiagAdapter::_is_frame)
+    /// A frame's function: where it is declared, and which of its
+    /// parameters takes the group's record that cannot be copied
+    /// (ClangDiagGroup::nocopy_rd), u32::MAX for none or not known yet.
+    pub var callee_at: SourceRange = SourceRange::invalid()
+    pub var arg_index: u32         = u32::MAX
 }
 
 /// One clang primary and its notes, collected by ClangDiagAdapter until the
@@ -86,6 +98,20 @@ pub class ClangDiagGroup {
     /// Some text of the group is about building or copying a value, so the
     /// record above is the cause, not a bystander named in a frame.
     pub var about_copy: bool = false
+    /// A Kairo record of the group that has no copy from a const object
+    /// (CopyFault::Deleted): the record, read only while clang reports the
+    /// group (the AST may be gone at the flush); its qualified C++ name and
+    /// Kairo name; what deletes its copy; where it is declared; and whether
+    /// `.copy()` makes the copy instead.
+    pub var nocopy_rd:   unsafe *const clang::CXXRecordDecl = &null
+    pub var nocopy_qual: string                             = ""
+    pub var nocopy_name: string                             = ""
+    pub var nocopy_by:   CopyDeletedBy                      = CopyDeletedBy::Declared
+    pub var nocopy_at:   SourceRange = SourceRange::invalid()
+    pub var nocopy_self: bool        = false
+    /// The record clang's text says it could not copy ("call to deleted
+    /// constructor of 'X'"), as clang names it.
+    pub var nocopy_said: string = ""
 
     fn ClangDiagGroup(self) { }
 
@@ -103,12 +129,31 @@ pub class ClangDiagGroup {
         self.why_ctor_at  = SourceRange::invalid()
         self.why_param_at = SourceRange::invalid()
         self.about_copy   = false
+        self.nocopy_rd    = &null
+        self.nocopy_qual  = ""
+        self.nocopy_name  = ""
+        self.nocopy_by    = CopyDeletedBy::Declared
+        self.nocopy_at    = SourceRange::invalid()
+        self.nocopy_self  = false
+        self.nocopy_said  = ""
     }
 
     /// The group names a Kairo record that copies only from a non-const
     /// lvalue, and is about copying one.
     fn explained(self) -> bool {
         return self.about_copy && !self.why_rec.is_empty() && self.why_ctor_at.is_valid()
+    }
+
+    /// The group is clang failing to copy a Kairo record that has no copy
+    /// from a const object: the record its text names is the one found.
+    fn cannot_copy(self) -> bool {
+        if self.nocopy_qual.is_empty() || self.nocopy_said.is_empty() {
+            return false
+        }
+
+        // A specialization is named with its arguments, `ns::Box<int>`.
+        return self.nocopy_said == self.nocopy_qual
+            || self.nocopy_said.starts_with(f"{self.nocopy_qual}<")
     }
 }
 
@@ -234,8 +279,13 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         if is_note && self._last_fwded && self._g.on {
-            self._add_note(kloc, msg, ClangDiagAdapter::_is_frame(msg))
+            var frame = ClangDiagAdapter::_is_frame(msg)
+            self._add_note(kloc, msg, frame)
             self._note_cause(info, msg)
+            if frame {
+                self._note_callee(info)
+            }
+
             self._explain_redefinition(kloc, info)
             return
         }
@@ -1047,27 +1097,43 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         self._emit_held()
         var what      = ClangDiagAdapter::_frame_entity(self._g.notes[ai].msg)
         var explained = self._g.explained()
+        var nocopy    = !explained && self._g.cannot_copy()
         var code      = DiagCode(DiagID::CL002E)
         var text      = f"instantiating {what} here does not compile in C++: {self._g.msg}"
+        var first     = at
+        var on_arg    = false
         if explained {
             code = DiagCode(DiagID::SC302E)
             text = f"'{self._g.why_rec}' cannot be copied here: instantiating {what} copies it from a const object or a temporary, and {self._copy_cause()}"
+        } else if nocopy {
+            // At the argument when the call's text gives it, else at the call.
+            code = DiagCode(DiagID::SC182E)
+            text = f"cannot copy a value of type '{self._g.nocopy_name}': {self._no_copy_cause()}"
+            var arg = self._call_arg(at, self._g.notes[ai].arg_index)
+            if arg.is_valid() {
+                first  = arg
+                on_arg = true
+            }
         }
 
         var *b = @create DiagBuilder(
             self.sink,
             code,
-            at.start,
+            first.start,
             text,
         )
 
-        b->first(at)
+        b->first(first)
         if explained {
             self._explain_copy(b)
         }
 
+        if nocopy {
+            self._explain_no_copy(b, ai, what, first, on_arg)
+        }
+
         var at_text = "the C++ error is here, in the template's body"
-        if explained {
+        if explained || nocopy {
             at_text = f"C++ reports: {self._g.msg}"
         }
 
@@ -1079,7 +1145,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 frames += 1
             }
 
-            if self.cxx_chain || (!frame && !explained) {
+            if self.cxx_chain || (!frame && !explained && !nocopy) {
                 self._note_into(b, i)
             }
         }
@@ -1128,6 +1194,322 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             || msg.ends_with(" requested here")
     }
 
+    /// Why the group's record has no copy from a const object, in the words
+    /// Sema's SC182E uses for a Kairo record (LifecycleFacts::why_not_copyable).
+    priv fn _no_copy_cause(self) -> string {
+        if self._g.nocopy_by == CopyDeletedBy::Declared {
+            return "its copy constructor is deleted"
+        }
+
+        if self._g.nocopy_by == CopyDeletedBy::Move {
+            return "it declares a move constructor and no copy constructor"
+        }
+
+        return "a base or field of it cannot be copied"
+    }
+
+    /// The notes of an SC182E re-anchored at frame `ai`: why the call
+    /// copies, the `.copy()` fix where the record copies itself and the
+    /// argument (`first`, when `on_arg`) is known, the C++ function, and
+    /// the record.
+    priv fn _explain_no_copy(self,
+                             b:          *DiagBuilder,
+                             ai:         usize,
+                             const what: string,
+                             at:         SourceRange,
+                             on_arg:     bool) {
+        var rec = self._g.nocopy_name.copy()
+        b->note(
+            at.start,
+            f"instantiating {what} here copies this argument in C++: a value passed by reference is borrowed, never moved, so the copy needs a copy constructor",
+        )
+
+        if on_arg && self._g.nocopy_self {
+            var t = self.ksm->get_text(at)
+            if ClangDiagAdapter::_bare_arg(t) {
+                b->note(
+                    at.end,
+                    f"'{rec}' has a 'copy' method: write '{t}.copy()' for an explicit copy",
+                )
+
+                b->child_fix(
+                    SourceRange(at.end, at.end),
+                    ".copy()",
+                    "copy it explicitly",
+                )
+            } else {
+                b->note(
+                    at.end,
+                    f"'{rec}' has a 'copy' method: write '({t}).copy()' for an explicit copy",
+                )
+
+                b->child_fix(
+                    SourceRange(at.start, at.start),
+                    "(",
+                    "copy it explicitly",
+                )
+
+                b->child_fix(
+                    SourceRange(at.end, at.end),
+                    ").copy()",
+                    "copy it explicitly",
+                )
+            }
+        }
+
+        var cat = self._g.notes[ai].callee_at
+        if cat.is_valid() {
+            b->note(
+                cat.start,
+                "the C++ function is declared here: it takes the argument by reference, and its body copies it",
+            )->child_first(cat)
+        }
+
+        if self._g.nocopy_at.is_valid() {
+            b->note(self._g.nocopy_at.start, type_declared_here())->child_first(
+                self._g.nocopy_at,
+            )
+        }
+    }
+
+    /// `t` reads as the receiver of a `.copy()` written after it: a name,
+    /// a member, a call or an element. Anything else (`*p`, `a + b`) binds
+    /// looser than `.copy()` and is wrapped.
+    priv static fn _bare_arg(const t: string) -> bool {
+        if t.is_empty() {
+            return false
+        }
+
+        var depth: usize = 0
+        for var i: usize = 0; i < t.size(); ++i {
+            var c = t.data()[i]
+            if c == ('(' as u8) || c == ('[' as u8) {
+                depth += 1
+                continue
+            }
+
+            if c == (')' as u8) || c == (']' as u8) {
+                if depth == 0 {
+                    return false
+                }
+
+                depth -= 1
+                continue
+            }
+
+            if depth > 0 || is_ident_char(c) || c == ('.' as u8) || c == (':' as u8) {
+                continue
+            }
+
+            // `->` only; a `-` or `>` alone is an operator.
+            var arrow = (c == ('-' as u8) && i + 1 < t.size() && t.data()[i + 1] == ('>' as u8))
+                || (c == ('>' as u8) && i > 0 && t.data()[i - 1] == ('-' as u8))
+            if !arrow {
+                return false
+            }
+        }
+
+        return depth == 0
+    }
+
+    /// The Kairo argument `idx` of the call whose callee name starts at
+    /// `at`, or its only argument when `idx` is u32::MAX; invalid when the
+    /// text after the name is not a plain argument list. clang knows the
+    /// call only by the place of its callee's name, so the list is read in
+    /// the Kairo text: past the name (and generic arguments `<...>`), a
+    /// `(`, then arguments split at commas outside brackets and literals.
+    priv fn _call_arg(self, at: SourceRange, idx: u32) -> SourceRange {
+        if !at.is_valid() || !self._in_kairo_source(at) {
+            return SourceRange::invalid()
+        }
+
+        var res  = self.ksm->resolve(at.start)
+        var kf   = (res.fid as FileID)
+        var off  = res.offset
+        var size = self.ksm->get_file_size(kf)
+        if off >= size {
+            return SourceRange::invalid()
+        }
+
+        var n = size - off
+        if n > 4096 {
+            n = 4096
+        }
+
+        var t        = self.ksm->get_text(self.ksm->get_range(kf, off, n))
+        var i: usize = 0
+        while i < t.size() && (is_ident_char(t.data()[i]) || t.data()[i] == (':' as u8)) {
+            i += 1
+        }
+
+        if i < t.size() && t.data()[i] == ('<' as u8) {
+            var ad: usize = 0
+            while i < t.size() {
+                var c = t.data()[i]
+                i += 1
+                if c == ('<' as u8) {
+                    ad += 1
+                } else if c == ('>' as u8) {
+                    ad -= 1
+                    if ad == 0 {
+                        break
+                    }
+                } else if c == ('(' as u8) || c == (';' as u8) || c == ('{' as u8) {
+                    return SourceRange::invalid()
+                }
+            }
+        }
+
+        while i < t.size() && ClangDiagAdapter::_is_space(t.data()[i]) {
+            i += 1
+        }
+
+        if i >= t.size() || t.data()[i] != ('(' as u8) {
+            return SourceRange::invalid()
+        }
+
+        i += 1
+        var starts: [usize]
+        var ends:   [usize]
+        var depth:  usize   = 0
+        var start           = i
+        while i < t.size() {
+            var c = t.data()[i]
+            if c == ('"' as u8) || c == ('\x27' as u8) {
+                i += 1
+                while i < t.size() && t.data()[i] != c {
+                    if t.data()[i] == ('\\' as u8) {
+                        i += 1
+                    }
+
+                    i += 1
+                }
+
+                i += 1
+                continue
+            }
+
+            if c == ('(' as u8) || c == ('[' as u8) || c == ('{' as u8) {
+                depth += 1
+            } else if (c == (')' as u8) || c == (']' as u8) || c == ('}' as u8)) && depth > 0 {
+                depth -= 1
+            } else if depth == 0 && (c == (',' as u8) || c == (')' as u8)) {
+                starts.push(start)
+                ends.push(i)
+                start = i + 1
+                if c == (')' as u8) {
+                    break
+                }
+            }
+
+            i += 1
+        }
+
+        var k = idx as usize
+        if idx == u32::MAX {
+            if starts.size() != 1 {
+                return SourceRange::invalid()
+            }
+
+            k = 0
+        }
+
+        if k >= starts.size() {
+            return SourceRange::invalid()
+        }
+
+        var a = starts[k]
+        var e = ends[k]
+        while a < e && ClangDiagAdapter::_is_space(t.data()[a]) {
+            a += 1
+        }
+
+        while e > a && ClangDiagAdapter::_is_space(t.data()[e - 1]) {
+            e -= 1
+        }
+
+        if e == a {
+            return SourceRange::invalid()
+        }
+
+        return self.ksm->get_range(kf, off + a, e - a)
+    }
+
+    priv static fn _is_space(c: u8) -> bool {
+        return c == (' ' as u8) || c == ('\t' as u8) || c == ('\n' as u8) || c == ('\r' as u8)
+    }
+
+    /// The record clang's text says a copy of it is deleted: X of "call to
+    /// implicitly-deleted copy constructor of 'X'" or "call to deleted
+    /// constructor of 'X'", also inside a candidate note's substitution
+    /// failure. "" for none.
+    priv static fn _deleted_copy_of(const msg: string) -> string {
+        var key = "deleted copy constructor of '"
+        var p   = find(msg, key, 0)
+        if p == usize::MAX {
+            key = "call to deleted constructor of '"
+            p   = find(msg, key, 0)
+        }
+
+        if p == usize::MAX {
+            return ""
+        }
+
+        var a = p + key.size()
+        var e = find(msg, "'", a)
+        return if (e != usize::MAX && e > a) => (msg[a..e].copy()) else => ""
+    }
+
+    /// The first Kairo record of the group whose copy from a const object
+    /// is deleted (CopyFault::Deleted), read off `info`'s arguments. A C++
+    /// record's copy is C++'s business, and stays clang's error.
+    priv fn _note_no_copy(self, const info: clang::Diagnostic) {
+        if self._g.nocopy_rd != &null {
+            return
+        }
+
+        var c = clang_diag_copy_fault(info, CopyFault::Deleted)
+        if c.rec == &null {
+            return
+        }
+
+        var unsafe *csm = unsafe &info.getSourceManager()
+        var name = kairo::std::from_std_string<string>(c.rec->getNameAsString())
+        var at   = self._kairo_range_at(c.rec->getLocation(), csm, name.size())
+        if !at.is_valid() || !self._in_kairo_source(at) {
+            return
+        }
+
+        self._g.nocopy_rd = c.rec
+        self._g.nocopy_qual = kairo::std::from_std_string<string>(
+            c.rec->getQualifiedNameAsString(),
+        )
+
+        self._g.nocopy_name = name.copy()
+        self._g.nocopy_by   = c.deleted_by
+        self._g.nocopy_at   = at
+        self._g.nocopy_self = clang_record_copies_itself(c.rec)
+    }
+
+    /// The function the frame just added names: where it is declared and,
+    /// once the group's record that cannot be copied is known, which
+    /// parameter takes it (ClangNote::arg_index). Read here, while clang's
+    /// AST is alive.
+    priv fn _note_callee(self, const info: clang::Diagnostic) {
+        var unsafe *fd = clang_diag_function(info)
+        if fd == &null || !info.hasSourceManager() || self._g.notes.is_empty() {
+            return
+        }
+
+        var unsafe *csm = unsafe &info.getSourceManager()
+        var nm = kairo::std::from_std_string<string>(fd->getNameAsString())
+        var *n = &self._g.notes[self._g.notes.size() - 1]
+        n->callee_at = self._kairo_range_at(fd->getLocation(), csm, nm.size())
+        if self._g.nocopy_rd != &null {
+            n->arg_index = clang_param_of_record(fd, self._g.nocopy_rd)
+        }
+    }
+
     /// Why the group's record copies only from a non-const lvalue.
     priv fn _copy_cause(self) -> string {
         var c    = self._g.why_ctor_rec.copy()
@@ -1172,7 +1554,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 || self._has(msg, "conversion")
         }
 
-        if !self._g.why_rec.is_empty() || !info.hasSourceManager() {
+        if self._g.nocopy_said.is_empty() {
+            self._g.nocopy_said = ClangDiagAdapter::_deleted_copy_of(msg)
+        }
+
+        if !info.hasSourceManager() {
+            return
+        }
+
+        self._note_no_copy(info)
+        if !self._g.why_rec.is_empty() {
             return
         }
 

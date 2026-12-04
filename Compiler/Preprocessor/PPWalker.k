@@ -2577,7 +2577,14 @@ pub class PPWalker {
             return
         }
 
-        var *entry? = self._resolve(*inv)
+        var rivals: [*MacroEntry]
+        var *entry?               = self._resolve_tiers(*inv, &rivals)
+        if rivals.size() > 1 {
+            self._report_ambiguous_macro(inv, rivals)
+            self._emit_poison(inv)
+            return
+        }
+
         if entry == &null {
             var *late? = self._try_shadowable_builtin(inv)
             if late != &null {
@@ -4564,6 +4571,16 @@ pub class PPWalker {
     //  Resolution
 
     priv fn _resolve(self, const inv: Self::InvocationInfo) -> *MacroEntry? {
+        var rivals: [*MacroEntry]
+        return self._resolve_tiers(inv, &rivals)
+    }
+
+    /// _resolve, and the distinct macros the wildcard tier offered when that
+    /// tier answered: two or more there make the use ambiguous (R016E, at
+    /// the use only), while one entity re-exported along two paths is one.
+    priv fn _resolve_tiers(self,
+                           const inv:     Self::InvocationInfo,
+                           @inout rivals: [*MacroEntry]) -> *MacroEntry? {
         if inv.is_qualified {
             // The rule Sema uses for a qualified name (Compiler/Spec/NameResolution.md#name-resolution N,
             // T "Heads"): the HEAD is looked up in the scopes that LEXICALLY
@@ -4653,9 +4670,25 @@ pub class PPWalker {
 
         for *wscope in self._imports->wildcards {
             var *w? = self._macros->find(*wscope, inv.name_sym, self._fid)
-            if w != &null {
-                return w
+            if w == &null {
+                continue
             }
+
+            var dup = false
+            for var i: usize = 0; i < rivals.size(); ++i {
+                if rivals[i] == w {
+                    dup = true
+                    break
+                }
+            }
+
+            if !dup {
+                rivals.push(unwrap!(w))
+            }
+        }
+
+        if rivals.size() > 0 {
+            return rivals[0]
         }
 
         // the prelude's own `import builtin::*`, last of the imports
@@ -4673,6 +4706,34 @@ pub class PPWalker {
 
         // global scope (empty ModulePath)
         return self._macros->find(ModulePath(), inv.name_sym, self._fid)
+    }
+
+    /// R016E at a use of a macro two wildcard imports each bring, one note
+    /// R016N per macro. The imports themselves are fine: only a use picks.
+    priv fn _report_ambiguous_macro(self, inv: *Self::InvocationInfo, const rivals: [*MacroEntry]) {
+        var nm      = self._sym_name(inv->name_sym)
+        var message = f"ambiguous import: macro '{nm}!' is brought by more than one wildcard import"
+        // In a branch only Sema decides, the use is an error only if the
+        // branch is kept: Sema reports it then, without the notes.
+        if self._open_depth > 0 && self._tu != &null {
+            self._defer_to_sema(inv, DiagID::R016E, message)
+            return
+        }
+
+        var site = self._inv_site(inv)
+        var b    = self._diag->report(DiagID::R016E, site.start, message.copy())
+
+        b.first(site)
+        for var i: usize = 0; i < rivals.size(); ++i {
+            var *d = rivals[i]->decl
+            b.note(
+                DiagCode(DiagID::R016N),
+                d->range.start,
+                f"'{nm}!' could be the macro declared here",
+            )->child_first(d->range)
+        }
+
+        b.emit()
     }
 
     /// The macro `name` of an open block, innermost first, or null.

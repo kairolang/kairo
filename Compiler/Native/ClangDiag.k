@@ -28,6 +28,27 @@ pub struct MutableCopyCause {
     pub var rec:   unsafe *const clang::CXXRecordDecl      = &null
     pub var ctor:  unsafe *const clang::CXXConstructorDecl = &null
     pub var field: unsafe *const clang::FieldDecl          = &null
+    /// CopyFault::Deleted only: what deletes `rec`'s copy.
+    pub var deleted_by: CopyDeletedBy = CopyDeletedBy::Declared
+}
+
+/// What makes a record's copy from a const object deleted (copy_deleted).
+pub enum CopyDeletedBy derives u8 {
+    /// `= delete` on the copy constructor.
+    Declared = 0,
+    /// A user-declared move constructor or move assignment.
+    Move,
+    /// A base or field that cannot be copied.
+    Member,
+}
+
+/// What clang_diag_copy_fault looks for in a record.
+pub enum CopyFault derives u8 {
+    /// Copies only from a non-const lvalue (`X(X&)`, mutable_copy_ctor).
+    NonConstSource = 0,
+    /// Has no copy from a const object at all: the copy constructor is
+    /// deleted, or implicitly deleted by a user-declared move.
+    Deleted,
 }
 
 module detail {
@@ -121,9 +142,71 @@ module detail {
         return &null
     }
 
-    /// Fills `out` when `rd` itself copies only from a non-const lvalue.
-    pub fn mutable_copy_of_record(rd:         unsafe *const clang::CXXRecordDecl,
-                                  @inout out: MutableCopyCause) -> bool {
+    /// `rd_in` has no copy from a const object: a copy constructor from
+    /// `const X&` that is deleted, or none, with the implicit one deleted by
+    /// a user-declared move or defined as deleted for a base or field.
+    /// `by` receives which.
+    pub fn copy_deleted(rd_in: unsafe *const clang::CXXRecordDecl,
+                        by:    unsafe *CopyDeletedBy) -> bool {
+        if rd_in == &null {
+            return false
+        }
+
+        var unsafe *rd = rd_in->getDefinition()
+        if rd == &null || rd->isUnion() || rd->isLambda() {
+            return false
+        }
+
+        for c in rd->ctors() {
+            var q: u32 = 0
+            if !c->isCopyConstructor(&q) || ((q as u64) & (clang::Qualifiers::Const as u64)) == 0 {
+                continue
+            }
+
+            if !c->isDeleted() {
+                return false
+            }
+
+            if !c->isImplicit() && !c->isDefaulted() {
+                *by = CopyDeletedBy::Declared
+            } else if rd->hasUserDeclaredMoveConstructor() || rd->hasUserDeclaredMoveAssignment() {
+                *by = CopyDeletedBy::Move
+            } else {
+                *by = CopyDeletedBy::Member
+            }
+
+            return true
+        }
+
+        // An `X(X&)` only is CopyFault::NonConstSource's, not this.
+        if rd->hasUserDeclaredCopyConstructor() {
+            return false
+        }
+
+        if rd->hasUserDeclaredMoveConstructor() || rd->hasUserDeclaredMoveAssignment() {
+            *by = CopyDeletedBy::Move
+            return true
+        }
+
+        *by = CopyDeletedBy::Member
+        return rd->needsImplicitCopyConstructor() && rd->defaultedCopyConstructorIsDeleted()
+    }
+
+    /// Fills `out` when `rd` itself has the fault `kind`.
+    pub fn fault_of_record(rd:         unsafe *const clang::CXXRecordDecl,
+                           @inout out: MutableCopyCause,
+                           kind:       CopyFault) -> bool {
+        if kind == CopyFault::Deleted {
+            var by = CopyDeletedBy::Declared
+            if !copy_deleted(rd, unsafe &by) {
+                return false
+            }
+
+            out.rec        = rd
+            out.deleted_by = by
+            return true
+        }
+
         var via: unsafe *const clang::FieldDecl = &null
         var unsafe *c = mutable_copy_ctor(rd, unsafe &via, 0)
         if c == &null {
@@ -136,26 +219,27 @@ module detail {
         return true
     }
 
-    pub fn mutable_copy_in_args(al:         unsafe *const clang::TemplateArgumentList,
-                                @inout out: MutableCopyCause,
-                                depth:      u32) {
+    pub fn fault_in_args(al:         unsafe *const clang::TemplateArgumentList,
+                         @inout out: MutableCopyCause,
+                         kind:       CopyFault,
+                         depth:      u32) {
         if al == &null {
             return
         }
 
         for a in al->asArray() {
-            if out.ctor != &null {
+            if out.rec != &null {
                 return
             }
 
             if a.getKind() == clang::TemplateArgument::Type {
-                mutable_copy_in_type(a.getAsType(), &out, depth + 1)
+                fault_in_type(a.getAsType(), &out, kind, depth + 1)
             }
 
             if a.getKind() == clang::TemplateArgument::Pack {
                 for p in a.pack_elements() {
                     if p.getKind() == clang::TemplateArgument::Type {
-                        mutable_copy_in_type(p.getAsType(), &out, depth + 1)
+                        fault_in_type(p.getAsType(), &out, kind, depth + 1)
                     }
                 }
             }
@@ -163,11 +247,13 @@ module detail {
     }
 
     /// `t_in` through references, pointers, arrays and qualifiers; a record
-    /// that copies only from a non-const lvalue is the answer, a template
-    /// specialization is searched through its type arguments
-    /// (`allocator<X>`).
-    pub fn mutable_copy_in_type(t_in: clang::QualType, @inout out: MutableCopyCause, depth: u32) {
-        if t_in.isNull() || out.ctor != &null || depth > MUTABLE_COPY_TYPE_DEPTH {
+    /// with the fault `kind` is the answer, a template specialization is
+    /// searched through its type arguments (`allocator<X>`).
+    pub fn fault_in_type(t_in:       clang::QualType,
+                         @inout out: MutableCopyCause,
+                         kind:       CopyFault,
+                         depth:      u32) {
+        if t_in.isNull() || out.rec != &null || depth > MUTABLE_COPY_TYPE_DEPTH {
             return
         }
 
@@ -199,7 +285,7 @@ module detail {
             return
         }
 
-        if mutable_copy_of_record(rd, &out) {
+        if fault_of_record(rd, &out, kind) {
             return
         }
 
@@ -208,7 +294,7 @@ module detail {
         )
 
         if cs != &null {
-            mutable_copy_in_args(unsafe &cs->getTemplateArgs(), &out, depth)
+            fault_in_args(unsafe &cs->getTemplateArgs(), &out, kind, depth)
         }
     }
 }
@@ -220,16 +306,23 @@ module detail {
 /// real C++ classes the TU is compiled with, so the cause is exact; whether
 /// the record is a Kairo one is the caller's question (where `ctor` is).
 pub fn clang_diag_mutable_copy(const info: clang::Diagnostic) -> MutableCopyCause {
+    return clang_diag_copy_fault(info, CopyFault::NonConstSource)
+}
+
+/// The first record among `info`'s arguments with the fault `kind`, found
+/// as clang_diag_mutable_copy finds one.
+pub fn clang_diag_copy_fault(const info: clang::Diagnostic, kind: CopyFault) -> MutableCopyCause {
     var   out     = MutableCopyCause()
     const n:  u32 = info.getNumArgs()
-    for var i: u32 = 0; i < n && out.ctor == &null; ++i {
+    for var i: u32 = 0; i < n && out.rec == &null; ++i {
         const k = info.getArgKind(i)
         if k == clang::DiagnosticsEngine::ak_qualtype {
-            detail::mutable_copy_in_type(
+            detail::fault_in_type(
                 clang::QualType::getFromOpaquePtr(
                     unsafe (info.getRawArg(i) as unsafe *void),
                 ),
                 &out,
+                kind,
                 0,
             )
 
@@ -247,13 +340,14 @@ pub fn clang_diag_mutable_copy(const info: clang::Diagnostic) -> MutableCopyCaus
 
         var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(d)
         if fd != &null {
-            detail::mutable_copy_in_args(
+            detail::fault_in_args(
                 fd->getTemplateSpecializationArgs(),
                 &out,
+                kind,
                 0,
             )
 
-            if out.ctor == &null {
+            if out.rec == &null {
                 var unsafe *md = llvm::dyn_cast<clang::CXXMethodDecl>(fd)
                 if md != &null {
                     var unsafe *p = md->getParent()
@@ -262,13 +356,14 @@ pub fn clang_diag_mutable_copy(const info: clang::Diagnostic) -> MutableCopyCaus
                     )
 
                     if cs != &null {
-                        detail::mutable_copy_in_args(
+                        detail::fault_in_args(
                             unsafe &cs->getTemplateArgs(),
                             &out,
+                            kind,
                             0,
                         )
                     } else {
-                        detail::mutable_copy_of_record(p, &out)
+                        detail::fault_of_record(p, &out, kind)
                     }
                 }
             }
@@ -285,21 +380,92 @@ pub fn clang_diag_mutable_copy(const info: clang::Diagnostic) -> MutableCopyCaus
                 )
 
                 if cs != &null {
-                    detail::mutable_copy_in_args(
+                    detail::fault_in_args(
                         unsafe &cs->getTemplateArgs(),
                         &out,
+                        kind,
                         0,
                     )
                 }
 
-                if out.ctor == &null {
-                    detail::mutable_copy_of_record(rd, &out)
+                if out.rec == &null {
+                    detail::fault_of_record(rd, &out, kind)
                 }
             }
         }
     }
 
     return out
+}
+
+/// `rd` has a `copy` method a const object can call with no arguments
+/// (Kairo's `fn copy(const self) -> Self`), so `.copy()` makes the copy
+/// its copy constructor cannot.
+pub fn clang_record_copies_itself(rd: unsafe *const clang::CXXRecordDecl) -> bool {
+    var def: unsafe *const clang::CXXRecordDecl = &null
+    if rd != &null {
+        def = rd->getDefinition()
+    }
+
+    if def == &null {
+        return false
+    }
+
+    for m in def->methods() {
+        if m->isStatic() || m->isDeleted() || !m->isConst() || m->getMinRequiredArguments() != 0 {
+            continue
+        }
+
+        if m->getIdentifier() != &null && m->getName() == llvm::StringRef("copy") {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// The index of the first parameter of `fd` that takes `rd` by value or by
+/// reference, or u32::MAX for none.
+pub fn clang_param_of_record(fd: unsafe *const clang::FunctionDecl,
+                             rd: unsafe *const clang::CXXRecordDecl) -> u32 {
+    if fd == &null || rd == &null {
+        return u32::MAX
+    }
+
+    var unsafe *want     = rd->getCanonicalDecl()
+    const      n:    u32 = fd->getNumParams()
+    for var i: u32 = 0; i < n; ++i {
+        var t = fd->getParamDecl(i)->getType().getNonReferenceType().getCanonicalType()
+        var unsafe *prd = t->getAsCXXRecordDecl()
+        if prd != &null && prd->getCanonicalDecl() == want {
+            return i
+        }
+    }
+
+    return u32::MAX
+}
+
+/// The first argument of `info` that is a function declaration (the
+/// function an instantiation-context note names), or null.
+pub fn clang_diag_function(const info: clang::Diagnostic) -> unsafe *const clang::FunctionDecl {
+    const n: u32 = info.getNumArgs()
+    for var i: u32 = 0; i < n; ++i {
+        if info.getArgKind(i) != clang::DiagnosticsEngine::ak_nameddecl {
+            continue
+        }
+
+        var unsafe *d = unsafe (info.getRawArg(i) as unsafe *const clang::NamedDecl)
+        if d == &null {
+            continue
+        }
+
+        var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(d)
+        if fd != &null {
+            return fd
+        }
+    }
+
+    return &null
 }
 
 /// The first parameter of `c` (a copy constructor's source).

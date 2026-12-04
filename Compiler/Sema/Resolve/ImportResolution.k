@@ -9,8 +9,9 @@
 ///   One error, one home (hard invariant #3):
 ///     - import EXISTENCE (selective miss)  -> here (R015).
 ///     - import AMBIGUITY (>=2 non-fn same key) -> here (R016), unless
-///       every colliding entity came from a header: then N / T at the
-///       use, as C++ does (Compiler/Spec/Interop.md#ffi-imports).
+///       every colliding entity came from a header or a wildcard import:
+///       then N / T at the use (Compiler/Spec/Interop.md#ffi-imports,
+///       Compiler/Spec/Imports.md#overlay-entries).
 ///     - import ACCESS ("exists but priv/prot") -> N(b), reading the
 ///       visibility fact THIS pass records on the overlay entry. Not here.
 ///
@@ -38,6 +39,7 @@ ffi "c++" import "string"
 import AST::Context::DeclContext::DeclContext
 import AST::Context::ImportOverlay::{
     ImportOverlay,
+    ImportRoute,
     ImportUseLog,
     OverlayEntry,
     OverlayTarget,
@@ -399,6 +401,7 @@ pub class ImportResolution {
                 // DAG spent minutes here rebuilding entries thousands of
                 // targets long.
                 t.origin = id
+                t.route  = ImportRoute::Wildcard // only a wildcard import folds re-exports
                 self._add(unwrap!(overlay), spelling, t)
             }
         }
@@ -500,7 +503,7 @@ pub class ImportResolution {
             return
         }
 
-        self._fold_cell(id, overlay, visible, cell, fid)
+        self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
     }
 
     /// One segment of a symbol path inside an already-resolved source file.
@@ -650,7 +653,15 @@ pub class ImportResolution {
         for var j: usize = 0; j < id->items.size(); ++j {
             var it = id->items[j]
             if it.is_wildcard {
-                self._fold_all_cells(id, overlay, src_syms, fid, false)
+                self._fold_all_cells(
+                    id,
+                    overlay,
+                    src_syms,
+                    fid,
+                    false,
+                    ImportRoute::Wildcard,
+                )
+
                 continue
             }
 
@@ -700,7 +711,7 @@ pub class ImportResolution {
                 continue
             }
 
-            self._fold_cell(id, overlay, visible, cell, fid)
+            self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
         }
     }
 
@@ -709,7 +720,14 @@ pub class ImportResolution {
                            overlay:  *ImportOverlay,
                            src_syms: *SymbolTable,
                            fid:      u32) {
-        self._fold_all_cells(id, overlay, src_syms, fid, false)
+        self._fold_all_cells(
+            id,
+            overlay,
+            src_syms,
+            fid,
+            false,
+            ImportRoute::Wildcard,
+        )
     }
 
     /// ### Parameters
@@ -719,12 +737,15 @@ pub class ImportResolution {
     ///   callers: the bare ffi fold, `import foo::*`, and a `*` item in a
     ///   selective import. Skipping the name unconditionally would also
     ///   skip it for `import kairo::std::*`.
+    /// - `route`: Wildcard for the two Kairo wildcard forms, Other for the
+    ///   bare ffi fold, whose collisions follow the header rule instead.
     priv fn _fold_all_cells(self,
                             id:       *ImportDecl,
                             overlay:  *ImportOverlay,
                             src_syms: *SymbolTable,
                             fid:      u32,
-                            skip_std: bool) {
+                            skip_std: bool,
+                            route:    ImportRoute) {
         var rows: [SymbolTable::Entry]
         src_syms->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
@@ -766,7 +787,7 @@ pub class ImportResolution {
             }
 
             self._cur_src = ((fid as u64) << 32) | (e.name.payload as u64)
-            self._fold_cell(id, overlay, spelling, e.cell, fid)
+            self._fold_cell(id, overlay, spelling, e.cell, fid, route)
             self._cur_src = u64::MAX
         }
     }
@@ -776,11 +797,13 @@ pub class ImportResolution {
                        overlay:       *ImportOverlay,
                        const visible: string,
                        cell:          *OverloadCell?,
-                       fid:           u32) {
+                       fid:           u32,
+                       route:         ImportRoute) {
         var t = OverlayTarget{}
         t.origin  = id
         t.src_fid = fid
         t.vis     = self._cell_vis(unwrap!(cell))
+        t.route = route
 
         if self._is_function_cell(cell) {
             t.kind = OverlayTargetKind::FunctionSet
@@ -921,7 +944,14 @@ pub class ImportResolution {
             // else folds as the `#include` it stands for would, so `boost::`,
             // `absl::` and friends are untouched: `cxx` is one alias for one
             // name, not a general prefix.
-            self._fold_all_cells(id, overlay, syms, fid, true)
+            self._fold_all_cells(
+                id,
+                overlay,
+                syms,
+                fid,
+                true,
+                ImportRoute::Other,
+            )
         }
     }
 
@@ -1277,6 +1307,18 @@ pub class ImportResolution {
             self._drop_prelude_yielders(entry)
         }
 
+        // A named import beats a wildcard one: `import a::C` beside
+        // `import b::*` means a's C, with nothing to report. Only between
+        // distinct entities: one entity reached both ways keeps both
+        // targets, since either may be the one a `pub` edge re-exports.
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            if self._yields_to_named(t, entry->targets[i]) {
+                return
+            }
+        }
+
+        self._drop_wildcard_rivals(entry, t)
+
         entry->add_target(t)
 
         // C++ tag hiding across headers: a tag one header declares and an
@@ -1296,17 +1338,18 @@ pub class ImportResolution {
             return
         }
 
-        // Every colliding entity from a header: C++ only objects where the
-        // name is used, and a header set routinely declares names nobody
-        // uses. N / T report it at the use (MemberLookup::report_lazy_ambiguity).
-        if self._collision_is_ffi_only(entry) {
+        // Every colliding entity from a header or a wildcard import: the
+        // duplicate alone is no error, a header set routinely declares names
+        // nobody uses and two wildcards often share one. N / T report it at
+        // the use (MemberLookup::report_lazy_ambiguity).
+        if self._collision_waits_for_use(entry) {
             entry->lazy = true
             return
         }
 
         entry->lazy = false
 
-        // A Kairo import takes part: the import itself is the mistake.
+        // A named Kairo import takes part: the import itself is the mistake.
         if entry->reported {
             return
         }
@@ -1457,14 +1500,15 @@ pub class ImportResolution {
     }
 
     /// True when every entity in an ambiguous entry's collision came from
-    /// a header, or from the builtin prelude beside at least one header
-    /// entity. The prelude is part of every TU, so a header that merely
-    /// declares a builtin's name (zlib's `typedef unsigned char Byte`) is no
-    /// import the user wrote wrong: reported eagerly, it killed the whole
-    /// header over a name nothing used. Docs (c-cpp-calling, R016E)
-    /// put a foreign collision at the use, so it goes there.
-    priv fn _collision_is_ffi_only(self, entry: *OverlayEntry) -> bool {
-        var any_ffi     = false
+    /// a header or through a Kairo wildcard import, or from the builtin
+    /// prelude beside at least one of those. The prelude is part of every
+    /// TU, so a header that merely declares a builtin's name (zlib's
+    /// `typedef unsigned char Byte`) is no import the user wrote wrong:
+    /// reported eagerly, it killed the whole header over a name nothing
+    /// used. A foreign collision and a wildcard one are both errors only
+    /// at a use (docs c-cpp-calling and imports, R016E).
+    priv fn _collision_waits_for_use(self, entry: *OverlayEntry) -> bool {
+        var any_late    = false
         var any_prelude = false
         for var i: usize = 0; i < entry->targets.size(); ++i {
             var t = entry->targets[i]
@@ -1477,11 +1521,16 @@ pub class ImportResolution {
             }
 
             if decl_is_ffi(t.decl) {
-                any_ffi = true
+                any_late = true
                 continue
             }
 
             var *o? = dyn_cast_if_present<ImportDecl>(t.origin)
+            if o != &null && (!o->is_prelude) && t.route == ImportRoute::Wildcard {
+                any_late = true
+                continue
+            }
+
             if o == &null || (!o->is_prelude) {
                 return false
             }
@@ -1489,7 +1538,43 @@ pub class ImportResolution {
             any_prelude = true
         }
 
-        return any_ffi || (!any_prelude)
+        return any_late || (!any_prelude)
+    }
+
+    /// `w`, a non-function target a wildcard folded, yields to `named`, one
+    /// a named import folded, of another entity.
+    priv fn _yields_to_named(self, w: OverlayTarget, named: OverlayTarget) -> bool {
+        return w.route == ImportRoute::Wildcard
+            && w.kind == OverlayTargetKind::Type
+            && named.route == ImportRoute::Named
+            && named.kind == OverlayTargetKind::Type
+            && w.decl != named.decl
+    }
+
+    /// Drops every target of `entry` that yields to `t` (_yields_to_named).
+    priv fn _drop_wildcard_rivals(self, entry: *OverlayEntry, t: OverlayTarget) {
+        // Look before copying: almost no entry holds a rival.
+        var any = false
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            if self._yields_to_named(entry->targets[i], t) {
+                any = true
+                break
+            }
+        }
+
+        if !any {
+            return
+        }
+
+        var keep: [OverlayTarget]
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            if !self._yields_to_named(entry->targets[i], t) {
+                keep.push(entry->targets[i])
+            }
+        }
+
+        keep.shrink_to_fit() // the entry keeps a block the size of what it keeps
+        entry->targets = std::move(keep)
     }
 
     /// A module handle bound by an injected prelude import, as opposed to one

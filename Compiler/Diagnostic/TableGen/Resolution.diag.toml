@@ -359,9 +359,15 @@ group = "import"
     function overloads, which union into one overload set, non-function targets cannot coexist under
     one name.
 
-    when a kairo import takes part, the error is reported at the import. when every symbol came from
-    a C or C++ header (`ffi import`), it is reported only where the name is used, as C++ does: a
-    header set routinely declares names nobody uses. the notes point at each candidate.
+    when two named imports bring the name (`import a::X` and `import b::X`), the error is reported at
+    the import. when every symbol came through a wildcard import (`import a::*`) or from a C or C++
+    header (`ffi import`), the imports alone are fine and the error is reported only where the name
+    is used: two wildcards often share a name nobody uses, and so do headers. a named import beats a
+    wildcard one, so `import a::X` beside `import b::*` means a's `X`, and a declaration in the file
+    beats both. the notes point at each candidate.
+
+    a macro follows the same rule: two wildcard imports that each bring a macro `m!` make a use of
+    `m!` ambiguous, and `import a::m!` picks one.
 
     a C/C++ tag and an ordinary name are not a collision: `struct timezone` beside
     `extern long timezone` is legal C, and the plain name means the variable, exactly as in C++.
@@ -369,9 +375,10 @@ group = "import"
 
     ## how to fix
 
-    alias one of the conflicting imports (`import Foo::{Bar as FooBar}`) or import them selectively so
-    each visible name binds a single target. for headers, import one of them under an alias
-    (`ffi "c++" import "a.h" as a`) and name the symbol through it.
+    import the one you mean by name (`import Foo::Bar`), alias one of the conflicting imports
+    (`import Foo::{Bar as FooBar}`), or name the symbol through its module (`Foo::Bar`). for
+    headers, import one of them under an alias (`ffi "c++" import "a.h" as a`) and name the symbol
+    through it.
     """
 
     [R016.N]

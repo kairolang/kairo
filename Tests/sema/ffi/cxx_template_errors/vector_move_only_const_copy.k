@@ -37,5 +37,5 @@ fn main() -> i32 {
 // RUN: %kairo %s --type-check-only
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="in instantiation of"
 //
-// CHECK-DAG: vector_move_only_const_copy.k:16:7: error [CL002E]: instantiating member function 'std::vector<{{.*}}string>::push_back' here does not compile in C++
-// CHECK-DAG: vector_move_only_const_copy.k:21:7: error [CL002E]: instantiating member function 'std::vector<{{.*}}Mv>::push_back' here does not compile in C++
+// CHECK-DAG: vector_move_only_const_copy.k:16:17: error [SC182E]: cannot copy a value of type 'string': it declares a move constructor and no copy constructor
+// CHECK-DAG: vector_move_only_const_copy.k:21:17: error [SC182E]: cannot copy a value of type 'Mv': it declares a move constructor and no copy constructor
