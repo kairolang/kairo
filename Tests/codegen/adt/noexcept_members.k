@@ -65,8 +65,8 @@ fn main() -> i32 {
 // NUL:       Null(const Null& o) noexcept requires
 // NUL:       Null() noexcept : __kairo_tag(
 // NUL:       Null(::builtin::null_t) noexcept : __kairo_tag(
-// NUL:       Null(const T& v) noexcept requires __kairo_copyable :
-// NUL:       Null(T&& v) noexcept requires __kairo_movable :
+// NUL:       Null(const T& v) noexcept requires{{ ?}}(__kairo_copyable{{ ?}}&&{{ ?}}!{{ ?}}__is_array(T)) :
+// NUL:       Null(T&& v) noexcept requires{{ ?}}(__kairo_movable{{ ?}}&&{{ ?}}!{{ ?}}__is_array(T)) :
 // NUL:       bool is_null() const noexcept {
 // NUL:       T& __value() noexcept {
 // NUL:       const T& __value() const noexcept {

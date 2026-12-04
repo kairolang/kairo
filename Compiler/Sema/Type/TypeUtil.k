@@ -2158,6 +2158,23 @@ pub class TypeUtil {
         return u
     }
 
+    /// `t` is a fixed array whose length is an eval call or expression over
+    /// no generic parameter (`[i32; grow(2)]`, `[i32; sz<i64>() * 2]`): Sema
+    /// has no number for it, but it is one length for every use, so its
+    /// slice view (array_view) carries it at run time. A loop over such an
+    /// array counts through that view.
+    fn extent_in_view(self, t: *Type?) -> bool {
+        var *u? = self.viewable_array(t)
+        if u == &null || u->extent_param == &null {
+            return false
+        }
+
+        var *x = unwrap!(u->extent_param)
+        return !isa<Types::GenericParamType>(x)
+            && !x->is_dependent()
+            && !x->is_instantiation_dependent()
+    }
+
     /// The slice an array is viewed as: `[T; N]` -> `[T;]`, and a const
     /// array -> `[const T;]` so the view keeps the qualifier. Null for
     /// anything that is not an array, or with no Slice lang item.

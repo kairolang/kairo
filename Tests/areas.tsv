@@ -960,6 +960,7 @@ codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,ge
 codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
 codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
+codegen/arrays/eval_extent_for_in_run.k	iter.for-loops	arrays,lib.slice,eval.constants
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
 codegen/arrays/fixed_array_eq_conformance_run.k	arrays	iface.conformance,iface.witnesses,lib.slice,lib.vector,ops.overloading
@@ -2026,6 +2027,7 @@ codegen/purity/infer_implicit_conv.k	purity	conv.user
 codegen/purity/infer_implicit_conv_reject.k	purity	conv.user
 codegen/purity/infer_purity.k	purity	-
 codegen/purity/infer_reads_memory.k	purity	params.passing,arrays
+codegen/purity/promise_volatile_member.k	purity	layout.records,arrays,ptr.kinds
 codegen/purity/promise_write_wording.k	purity	cxx.types
 codegen/purity/pure_cxx_ref_field.k	purity	cxx.types
 codegen/purity/speculatable.k	purity	intrinsics
@@ -3413,6 +3415,7 @@ sema/eval/undefined_function_use.k	eval.constants	class.out-of-line,generics.ins
 sema/eval/undefined_function_use_files.k	eval.constants	class.out-of-line,generics.instantiation,mod.import-forms
 sema/eval/value_generic_errors.k	eval.constants	generics.instantiation,arrays
 sema/eval/value_generic_loop.k	iter.for-loops	arrays,eval.constants,conv.primitive,sema.unsupported
+sema/eval/value_generic_loop_computed_extent.k	iter.for-loops	arrays,eval.constants,sema.unsupported
 sema/expr_typer/aggregate_holes.k	iter.for-loops	tuples,expr.literals,lib.slice
 sema/expr_typer/arrays_are_not_values.k	arrays	expr.calls,params.passing
 sema/expr_typer/bound_call_result.k	iface.conformance	expr.calls,resolve.members

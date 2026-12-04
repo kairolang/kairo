@@ -97,7 +97,6 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
-    ImplicitBoundaryCastExpr,
     OpRewrite,
     ParenExpr,
     REMAKE_DEAD,
@@ -454,22 +453,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         // `a[i..j]` on an array resolved to Slice's `op []` (MemberTyping):
         // the receiver is the array's view, not the array, and an array has
         // no members to call. EmitIR spells the cast as the Slice over it.
-        var *recv  = n->base
-        var tu     = TypeUtil(self.sc)
-        var *view? = tu.array_view(recv->type_)
-        if view != &null {
-            var *c = ImplicitBoundaryCastExpr::create(
-                self.ctx,
-                recv->range,
-                recv,
-                unwrap!(recv->type_),
-                view,
-            )
-
-            c->type_          = view
-            c->value_category = Expr::ValueCategory::RValue
-            recv              = c
-        }
+        var *recv = self.synth.array_view_of(n->base)
 
         return self._call_tokens(
             n,

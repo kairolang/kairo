@@ -56,8 +56,8 @@ fn main() -> i32 {
 // CXX:      template<class T> struct Null {
 // CXX:      Null() noexcept: __kairo_tag(__kairo_Tag::Null) {
 // CXX:      Null( ::builtin::null_t) noexcept: __kairo_tag(__kairo_Tag::Null) {
-// CXX:      Null(const T & v) noexcept requires __kairo_copyable: __kairo_tag(__kairo_Tag::Value), __kairo_Value {
-// CXX:      Null(T && v) noexcept requires __kairo_movable: __kairo_tag(__kairo_Tag::Value), __kairo_Value {
+// CXX:      Null(const T & v) noexcept requires{{ ?}}(__kairo_copyable{{ ?}}&&{{ ?}}!{{ ?}}__is_array(T)): __kairo_tag(__kairo_Tag::Value), __kairo_Value {
+// CXX:      Null(T && v) noexcept requires{{ ?}}(__kairo_movable{{ ?}}&&{{ ?}}!{{ ?}}__is_array(T)): __kairo_tag(__kairo_Tag::Value), __kairo_Value {
 // CXX:      bool is_null() const noexcept {
 // CXX:      T & __value() noexcept {
 // CXX:      const T & __value() const noexcept {

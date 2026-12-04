@@ -1,5 +1,5 @@
 // The builtins stage checks the archive it wrote against the required_symbols
-// of every quirk that matched the target (Compiler/Spec/SysRoot.md 4.5): a symbol the archive
+// of every quirk that matched the target (Compiler/Spec/SysRoot.md, Validation): a symbol the archive
 // defines passes, one it does not define fails the stage (P010E, exit 3) with
 // the symbol and the quirk that asked for it. The share tree here is the real
 // one with two quirks added for x86_64 musl: one requires __divti3, which every

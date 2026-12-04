@@ -855,6 +855,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             base = self._use(seq, at)
         }
 
+        // An eval-call extent has no number here: count by its view's length.
+        if self.tu.extent_in_view(arr) {
+            var *v = self.synth.array_view_of(unwrap!(base))
+            return self._slice_over(n, pre, v)
+        }
+
         var *cnt = self._local(
             pre,
             at,
@@ -915,9 +921,15 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     priv fn _slice(self, n: *RangedForStmt, pre: *ListBuilder<*Stmt>) -> *Stmt {
+        return self._slice_over(n, pre, unwrap!(n->iterable))
+    }
+
+    /// The loop `n` over the slice `src`: the iterable itself, or an
+    /// array's view (_array).
+    priv fn _slice_over(self, n: *RangedForStmt, pre: *ListBuilder<*Stmt>, src: *Expr) -> *Stmt {
         var at     = n->range
         var *elem? = n->iter_elem
-        var *st?   = canon_unqual(unwrap!(n->iterable)->type_)
+        var *st?   = canon_unqual(src->type_)
         // The cursor has the slice's own `data` type: iter_elem is
         // unqualified, and a `[const T;]` holds a `*const T` that no `*T`
         // local accepts.
@@ -925,9 +937,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var *pe? = if (sargs.size() == 1 && sargs[0] != &null) => (sargs[0]) else => elem
         var *ptr? = self.sc->types->pointer(pe)
 
-        var *s = self._local(pre, at, "seq", st, n->iterable)
-        self._header(s, n->iterable)
-        self.synth.mark_extended(n->iterable)
+        var *s = self._local(pre, at, "seq", st, src)
+        self._header(s, src)
+        self.synth.mark_extended(src)
 
         var *data = self._slice_member(
             st,

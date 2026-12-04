@@ -2,12 +2,14 @@
 // different shape and used from a nested function, compiles and runs
 // without an internal error.
 
+import std::ctypes
+
 ffi "c" {
     fn abs(x: i32) -> i32
 }
 
 ffi "c" {
-    fn labs(x: i64) -> i64
+    fn labs(x: ctypes::long) -> ctypes::long
     fn toupper(c: i32) -> i32
 }
 

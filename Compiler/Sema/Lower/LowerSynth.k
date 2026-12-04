@@ -718,6 +718,28 @@ pub class LowerSynth {
         return self.stmt_expr(n, &stmts, n->type_)
     }
 
+    /// `e`, a fixed array, as its slice view (TypeUtil::array_view); `e`
+    /// itself when there is no view. EmitIR spells the cast as the Slice
+    /// over the array, its length the array's extent.
+    fn array_view_of(self, e: *Expr) -> *Expr {
+        var *view? = TypeUtil(self.sc).array_view(e->type_)
+        if view == &null {
+            return e
+        }
+
+        var *c = ImplicitBoundaryCastExpr::create(
+            self.sc->ctx,
+            e->range,
+            e,
+            unwrap!(e->type_),
+            view,
+        )
+
+        c->type_          = view
+        c->value_category = Expr::ValueCategory::RValue
+        return c
+    }
+
     /// `&e`, typed `*T` for an `e` of T. A C++ `T&` (an `operator*` result)
     /// names its referee, as OperatorTyping's `&` reads it: `*T`, never a
     /// pointer to a reference.

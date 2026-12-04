@@ -317,15 +317,18 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         // IterLowering counts an array by its extent, which for `[T; N]` over
         // a generic value parameter is the parameter (Compiler/Spec/Eval.md#generic-value-parameters).
+        // An eval call or expression over no parameter is counted through
+        // the slice view (TypeUtil::extent_in_view).
         var *at? = canon_unqual(unwrap!(n->iterable)->type_)
         if at != &null
             && isa<FixedArrayType>(at)
-            && cast<FixedArrayType>(at)->extent_param != &null {
-            self._gate(
-                unwrap!(n->iterable)->range,
-                "iterating an array whose length is a generic value parameter",
-            )
-
+            && cast<FixedArrayType>(at)->extent_param != &null
+            && !TypeUtil(self.sc).extent_in_view(at) {
+            var what = if (isa_and_present<GenericParamType>(
+                           cast<FixedArrayType>(at)->extent_param,
+                       )) => ("iterating an array whose length is a generic value parameter")
+                       else => "iterating an array whose length depends on a generic parameter"
+            self._gate(unwrap!(n->iterable)->range, what)
             return true
         }
 

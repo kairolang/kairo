@@ -1404,7 +1404,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         self._reads(n->resolved_decl)
         if isa_and_present<VariableDecl>(n->resolved_decl) {
-            self._volatile(n->range, n->resolved_decl, "read")
+            self._volatile(n->range, n, "read")
             return true
         }
 
@@ -1462,6 +1462,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             self._reads(st->resolved_decl)
         }
 
+        self._volatile(n->range, n, "read")
         return true
     }
 
@@ -1481,6 +1482,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         if self._walk == PurityWalk::Prove {
             self._traps = true
         }
+
+        self._volatile(n->range, n, "read")
 
         if self._level != PurityLevel::Const {
             return true
@@ -1510,6 +1513,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 self._deref(n->range, "dereference a pointer")
             }
 
+            self._volatile(n->range, n, "read")
             self._follows(n->operand)
             return true
         }
@@ -2459,6 +2463,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 return
             }
 
+            if self._volatile(at, e, "write") {
+                return
+            }
+
             self._write(s->base, at)
             return
         }
@@ -2469,7 +2477,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 self._global(at, rd, "write")
             }
 
-            self._volatile(at, rd, "write")
+            self._volatile(at, e, "write")
             // A parameter passed by reference is the caller's memory.
             var *p? = dyn_cast_if_present<ParamDecl>(rd)
             if p != &null && (p->mode == ParamMode::Inout || p->mode == ParamMode::Move) {
@@ -2498,6 +2506,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                     self._deref(at, "assign through a C++ reference")
                     return
                 }
+            }
+
+            if self._volatile(at, e, "write") {
+                return
             }
 
             if ch->base != &null {
@@ -2610,18 +2622,84 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         self._report(at, verb.copy() + what + self._tu.decl_name(d) + "'")
     }
 
-    /// `d` is read or written: a volatile variable's every access is a side
-    /// effect, so neither promise allows one.
-    priv fn _volatile(self, at: SourceRange, d: *Decl?, const verb: string) {
-        var *v? = dyn_cast_if_present<VariableDecl>(d)
-        if v == &null || v->type_ == &null || !canon_has_volatile(unwrap!(v->type_)->canonical) {
-            return
+    /// `e` is read or written: every access to volatile memory is a side
+    /// effect, so neither promise allows one. True when it was one.
+    priv fn _volatile(self, at: SourceRange, e: *Expr?, const verb: string) -> bool {
+        var what = self._volatile_what(e)
+        if what.empty() {
+            return false
         }
 
-        self._report(
-            at,
-            verb.copy() + " the volatile '" + self._tu.decl_name(v) + "'",
-        )
+        self._report(at, verb.copy() + " " + what)
+        return true
+    }
+
+    /// The one place that decides an access is volatile; "" when it is not.
+    /// A variable or a field answers by its declared type, an element of an
+    /// array of volatile and a dereference by the access's own type. An
+    /// element of a `volatile [T; N]` is left to its base, which is the
+    /// volatile variable or field, so one access gets one error.
+    priv fn _volatile_what(self, e: *Expr?) -> string {
+        var *x? = self._tu.strip_parens(e)
+        if x == &null {
+            return ""
+        }
+
+        if isa<NamedIdentExpr>(x) {
+            var *v? = dyn_cast_if_present<VariableDecl>(
+                cast<NamedIdentExpr>(x)->resolved_decl,
+            )
+
+            if v != &null && self._is_volatile(v->type_) {
+                return "the volatile '" + self._tu.decl_name(v) + "'"
+            }
+
+            return ""
+        }
+
+        if isa<ChainExpr>(x) {
+            var *ch = cast<ChainExpr>(x)
+            if ch->steps.size() == 0 {
+                return ""
+            }
+
+            var *fd? = dyn_cast_if_present<FieldDecl>(
+                ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+            )
+
+            if fd != &null && self._is_volatile(fd->type_) {
+                return "the volatile field '" + self._tu.decl_name(fd) + "'"
+            }
+
+            return ""
+        }
+
+        if isa<Expressions::SubscriptExpr>(x) {
+            var *s = cast<Expressions::SubscriptExpr>(x)
+            if s->resolved_op == &null
+                && self._is_volatile(x->type_)
+                && !self._is_volatile(self._expr_type(s->base)) {
+                return "a volatile array element"
+            }
+
+            return ""
+        }
+
+        if isa<Expressions::UnaryOperatorExpr>(x) {
+            var *u = cast<Expressions::UnaryOperatorExpr>(x)
+            if u->resolved_op == &null
+                && u->op_token.kind == TokenKind::OpStar
+                && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
+                && self._is_volatile(x->type_) {
+                return "volatile memory through a pointer"
+            }
+        }
+
+        return ""
+    }
+
+    priv fn _is_volatile(self, t: *Type?) -> bool {
+        return t != &null && canon_has_volatile(unwrap!(t)->canonical)
     }
 
     priv fn _deref(self, at: SourceRange, const what: string) {

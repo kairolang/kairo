@@ -4,9 +4,11 @@
 // declared as if each
 // had been written with its own `ffi "c"`, and calls reach libc.
 
+import std::ctypes
+
 ffi "c" {
     fn abs(x: i32) -> i32
-    fn labs(x: i64) -> i64
+    fn labs(x: ctypes::long) -> ctypes::long
 }
 
 fn main() -> i32 {
