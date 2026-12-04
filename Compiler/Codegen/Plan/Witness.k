@@ -408,6 +408,12 @@ extend EmitPlan {
             return
         }
 
+        // Every head the TU writes passes here (_expand, _expand_member_sig,
+        // the friends' members), so this is where its concept is asked for.
+        if !self.needs_derives && Speller::names_derives(DeclFacts::decl_requires_clause(f)) {
+            self.needs_derives = true
+        }
+
         // Not in the escaping probe: its answer is what ordinary codegen puts
         // in an anonymous namespace, which no header concerns.
         var own_deferred = self._mode != PlanMode::Preamble

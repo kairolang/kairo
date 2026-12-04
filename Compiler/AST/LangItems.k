@@ -3088,12 +3088,17 @@ pub class LowerTargets {
     }
 
     /// `template <class T, class B> concept __kairo_derives =
-    /// __is_base_of(B, T)`: `T derives B` in a template head and as a value
+    /// __is_base_of(B, T)`: `T derives B` in a template head
     /// (Speller::derives_text). One concept for every head so clang's
     /// atomic constraints are identical across overloads, and `derives B &&
     /// X` subsumes `derives B` ([temp.constr.atomic]/2) as Sema orders it.
     pub static fn derives_concept() -> string {
         return "__kairo_derives"
+    }
+
+    /// The header guard around derives_concept.
+    pub static fn derives_concept_guard() -> string {
+        return "__KAIRO_DERIVES_CONCEPT"
     }
 
     /// `template <class T> decltype(auto) __kairo_xfer(T& v)`: `v` as an

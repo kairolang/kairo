@@ -122,7 +122,10 @@ pub class FileImportIndex {
     /// onto `id->resolved_fid` as the one writer of that fact. The caller
     /// (Preprocessor::_handle_import) turns a non-zero return into a TU import
     /// edge; a zero return contributes no edge.
-    fn record(self, id: *ImportDecl) -> u32 {
+    ///
+    /// `from` is the scope the import is written in: a `pub` import's
+    /// macros are re-exported under it (_reexport).
+    fn record(self, id: *ImportDecl, const from: ModulePath) -> u32 {
         /// ## base path segments -> strings
         var segs: [string]
         for var i: usize = 0; i < id->path_segments.size(); ++i {
@@ -137,6 +140,7 @@ pub class FileImportIndex {
         if id->is_wildcard {
             var rr = self._resolve(segs, id)
             if rr.found {
+                self._reexport(id, from, rr.source_scope, 0, true)
                 self.wildcards.push(rr.source_scope)
                 id->resolved_fid   = rr.target_fid
                 id->file_seg_count = (rr.seg_count as u32)
@@ -164,6 +168,7 @@ pub class FileImportIndex {
             for var i: usize = 0; i < id->items.size(); ++i {
                 var it = id->items[i]
                 if it.is_wildcard {
+                    self._reexport(id, from, rr.source_scope, 0, true)
                     self.wildcards.push(rr.source_scope.copy())
                     continue
                 }
@@ -190,6 +195,7 @@ pub class FileImportIndex {
 
                 var alias_sym = name_sym
 
+                self._reexport(id, from, item_scope, name_sym, false)
                 self._record_named(item_scope, name_sym, alias_sym, it.range)
             }
 
@@ -217,6 +223,7 @@ pub class FileImportIndex {
             }
 
             var alias_sym = name_sym
+            self._reexport(id, from, rr.source_scope, name_sym, false)
             self._record_named(rr.source_scope, name_sym, alias_sym, id->range)
             id->resolved_fid   = rr.target_fid
             id->file_seg_count = (rr.seg_count as u32)
@@ -251,6 +258,21 @@ pub class FileImportIndex {
         id->resolved_fid                      = rr.target_fid
         id->file_seg_count                    = (rr.seg_count as u32)
         return rr.target_fid
+    }
+
+    /// A `pub import` re-exports macros as it does declarations (macros.mdx:
+    /// macros follow the visibility rules of other declarations): `all` for
+    /// a wildcard, else the one macro `name`. A `prot` import stays local,
+    /// as MacroTable::find treats a `prot` macro as `priv`.
+    priv fn _reexport(self,
+                      id:           *ImportDecl,
+                      const from:   ModulePath,
+                      const target: ModulePath,
+                      name:         SymbolID,
+                      all:          bool) {
+        if id->is_public() {
+            self._tbl->register_reexport(from, target, name, all, self._fid)
+        }
     }
 
     /// `import Foo::mac! as m`: the language reference gives a macro import

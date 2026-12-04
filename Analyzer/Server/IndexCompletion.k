@@ -2232,7 +2232,8 @@ extend Server {
     }
 
     /// The macros a `name!` can be here: the file's own, the `pub` ones of
-    /// the files it imports and of the builtin library, and the compiler's.
+    /// the files it imports, of what those re-export through a `pub import`,
+    /// and of the builtin library, and the compiler's.
     fn macro_candidates_(self, req: *CompReq) {
         var *e            = &self.entries[req->ei]
         var *s            = &e->idx
@@ -2249,6 +2250,23 @@ extend Server {
             }
 
             l = s->next(l)
+        }
+
+        // What an import re-exports, transitively; `from` grows while it is
+        // walked, and a table already in it is not added twice, so a cycle
+        // of `pub import`s ends.
+        for var k: usize = 0; k < from.size(); ++k {
+            if from[k] == req->ti {
+                continue // the file's own re-exports are not in scope for it
+            }
+
+            var *rx = &e->tb.t[from[k]].reexp
+            for var j: usize = 0; j < rx->size(); ++j {
+                var tt = e->tb.find((*rx)[j])
+                if (tt != usize::MAX) && !(tt in from) {
+                    from.push(tt)
+                }
+            }
         }
 
         for var k: usize = 0; k < e->tb.t.size(); ++k {

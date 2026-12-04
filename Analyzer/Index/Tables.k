@@ -597,6 +597,22 @@ extend IndexWalker {
         }
 
         w.end_array()
+        // the preprocessor re-exports a macro through a `pub import` only
+        // (FileImportIndex::_reexport), so `prot` edges are left out here too
+        w.key(SK_REEXP)
+        w.begin_array()
+        for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
+            var *ed = unwrap!(tu)->import_edges.get(i)
+            if (ed == &null) || (ed->decl == &null) || (ed->target_fid == u32::MAX) {
+                continue
+            }
+
+            if unwrap!(ed->decl)->is_public() {
+                w.str(self.sm->get_filename(ed->target_fid))
+            }
+        }
+
+        w.end_array()
         w.key(SK_FILES)
         w.begin_array()
         for var i: usize = 0; i < self.t_fids_.size(); ++i {

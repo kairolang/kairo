@@ -470,6 +470,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// may pass as `::__kairo_param<T>`. Only then, so other TUs keep
     /// their text.
     pub var needs_value_param: bool = false
+    /// A declaration the plan expands tests `derives` in its requires
+    /// clause (Speller::names_derives), so its head may name LowerTargets::
+    /// derives_concept: the preamble must define it. Only then, so other
+    /// TUs keep their text.
+    pub var needs_derives: bool = false
     /// A body indexes a fixed array with a run-time bounds check
     /// (checked_array_index): the preamble must define LowerTargets::
     /// index_check. Only then, so other TUs keep their text.

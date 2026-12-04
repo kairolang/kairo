@@ -29,6 +29,7 @@ pub class DeclTable {
     pub var mod:     string   = ""    ///< the file's module directory, "" for none
     pub var builtin: bool     = false
     pub var files:   [string]         ///< what `tfile` and a base's file index
+    pub var reexp:   [string]         ///< the files its `pub import`s name (SK_REEXP)
 
     pub var name:   [string]
     pub var kind:   [i64]
@@ -93,6 +94,12 @@ pub class DeclTable {
         while f != JSON_NONE() {
             self.files.push(d->str(f))
             f = d->next(f)
+        }
+
+        var re = d->first(d->get(n, SK_REEXP))
+        while re != JSON_NONE() {
+            self.reexp.push(d->str(re))
+            re = d->next(re)
         }
 
         var r = d->first(d->get(n, SK_DECLS))

@@ -83,6 +83,21 @@ pub class MacroTable {
     priv var _global: {ModulePath: llvm::DenseMap<u64, *MacroEntry>}
     priv var _by_fid: llvm::DenseMap<u64, [*MacroEntry]> ///< owns; each vector in insertion order
 
+    /// A `pub import` written in scope `from`: the target's macros resolve
+    /// under `from` too, all of them (`all`, a wildcard) or the one `name`.
+    struct ReExport {
+        var target: ModulePath
+        var name:   SymbolID   = 0
+        var all:    bool       = false
+        var fid:    u32        = 0     ///< the file that wrote the import, for forget_fid
+    }
+
+    /// keyed by the re-exporting scope, probed like _global, never iterated
+    priv var _reexports: {ModulePath: [Self::ReExport]}
+
+    /// the scopes each fid re-exported into, so forget_fid finds its edges
+    priv var _reexport_scopes: llvm::DenseMap<u64, [ModulePath]>
+
     /// register at collection point. false = duplicate (scope, name).
     fn register_macro(self, entry: *MacroEntry) -> bool {
         var wlock = kairo::std::UniqueLock(self._mu)
@@ -112,22 +127,131 @@ pub class MacroTable {
     ///   prot -> treated as priv until a same-library query exists
     ///          (conservative: may loosen later, never tighten)
     ///   pub  -> always visible
+    ///
+    /// A miss at `scope` follows the `pub import`s registered for it
+    /// (register_reexport), transitively, so a macro reaches every file a
+    /// declaration re-exported the same way reaches.
     fn find(self, const scope: ModulePath, name: SymbolID, requesting_fid: u32) -> *MacroEntry? {
-        var rlock = kairo::std::SharedLock(self._mu)
-        var *e?   = self._entry(scope, name)
-        if e == &null {
+        var rlock              = kairo::std::SharedLock(self._mu)
+        var seen: [ModulePath]
+        return self._find_visible(scope, name, requesting_fid, &seen)
+    }
+
+    /// find's walk; caller holds _mu. `seen` holds the scopes whose
+    /// re-exports were followed, so a `pub import` cycle ends.
+    priv fn _find_visible(self,
+                          const scope:    ModulePath,
+                          name:           SymbolID,
+                          requesting_fid: u32,
+                          seen:           *[ModulePath]) -> *MacroEntry? {
+        var *e? = self._entry(scope, name)
+        if e != &null {
+            var e_ = unwrap!(e)
+
+            var gated = e_->visibility == VisibilityKind::Private
+                || e_->visibility == VisibilityKind::Protected
+            if gated && e_->source_fid != requesting_fid {
+                return &null // priv (and prot-as-priv) blocked cross-file
+            }
+
+            return e
+        }
+
+        var *lst? = self._reexports.get(scope)
+        if lst == &null {
             return &null
         }
 
-        var e_ = unwrap!(e)
-
-        var gated = e_->visibility == VisibilityKind::Private
-            || e_->visibility == VisibilityKind::Protected
-        if gated && e_->source_fid != requesting_fid {
-            return &null // priv (and prot-as-priv) blocked cross-file
+        for *s in *seen {
+            if *s == scope {
+                return &null
+            }
         }
 
-        return e
+        seen->push(scope.copy())
+        for const *r in *unwrap!(lst) {
+            if !r->all && r->name != name {
+                continue
+            }
+
+            var *hit? = self._find_visible(
+                r->target,
+                name,
+                requesting_fid,
+                seen,
+            )
+
+            if hit != &null {
+                return hit
+            }
+        }
+
+        return &null
+    }
+
+    /// records a `pub import` written in scope `from` of file `fid`: `all`
+    /// re-exports every macro `target` resolves (a wildcard), otherwise
+    /// only `name`. The importee is walked before its importers, so the
+    /// edge is in place before any importer looks through `from`.
+    fn register_reexport(self,
+                         const from:   ModulePath,
+                         const target: ModulePath,
+                         name:         SymbolID,
+                         all:          bool,
+                         fid:          u32) {
+        var wlock = kairo::std::UniqueLock(self._mu)
+
+        var r = Self::ReExport{}
+        r.target = target.copy()
+        r.name   = name
+        r.all    = all
+        r.fid    = fid
+
+        var *lst? = self._reexports.get_mut(from)
+        if lst != &null {
+            unwrap!(lst)->push(r)
+        } else {
+            var v: [Self::ReExport]
+            v.push(r)
+            self._reexports.insert(from.copy(), v)
+        }
+
+        var of_fid: *[ModulePath] = &self._reexport_scopes[fid as u64]
+        of_fid->push(from.copy())
+    }
+
+    /// drops the re-export edges `fid` registered; caller holds _mu.
+    priv fn _forget_reexports(self, fid: u32) {
+        var it = self._reexport_scopes.find(fid as u64)
+        if it == self._reexport_scopes.end() {
+            return
+        }
+
+        for *from in it->second {
+            var *lst? = self._reexports.get_mut(*from)
+            if lst == &null {
+                continue
+            }
+
+            var l                      = unwrap!(lst)
+            var keep: [Self::ReExport]
+            for *r in *l {
+                if r->fid == fid {
+                    continue
+                }
+
+                var k = Self::ReExport{}
+                k.target = r->target.copy()
+                k.name   = r->name
+                k.all    = r->all
+                k.fid    = r->fid
+                keep.push(k)
+            }
+
+            *l = keep
+        }
+
+        self._reexport_scopes.erase(it)
     }
 
     fn find_ignoring_visibility(self, const scope: ModulePath, name: SymbolID) -> *MacroEntry? {
@@ -223,6 +347,8 @@ pub class MacroTable {
     fn forget_fid(self, fid: u32) -> usize {
         var wlock = kairo::std::UniqueLock(self._mu)
 
+        self._forget_reexports(fid)
+
         var it = self._by_fid.find(fid as u64)
         if it == self._by_fid.end() {
             return 0
@@ -267,6 +393,8 @@ pub class MacroTable {
 
         self._by_fid.clear()
         self._global.clear()
+        self._reexports.clear()
+        self._reexport_scopes.clear()
     }
 
     fn op finally (self) {

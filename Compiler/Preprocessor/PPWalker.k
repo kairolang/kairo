@@ -1802,7 +1802,11 @@ pub class PPWalker {
         // Resolved is file_seg_count, not a non-zero fid: fid 0 is the first
         // input, which a module it imports may import back (an import cycle
         // through the entry file), and that edge must not be dropped with the rest.
-        var target_fid = self._imports->record(id)
+        var target_fid = self._imports->record(
+            id,
+            *self._tracker->current_scope(),
+        )
+
         if id->file_seg_count > 0 {
             var edge = ImportEdge{}
             edge.target_fid = target_fid

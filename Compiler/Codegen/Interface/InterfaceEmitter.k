@@ -191,6 +191,7 @@ pub enum HelperBlock derives u32 {
     GenEach      = 1 << 17, ///< `::__kairo_each` / `::__kairo_at` (a generator's push form).
     DmTrait      = 1 << 18, ///< _dm_trait_helper (`::__kairo_dm`).
     ValueParam   = 1 << 19, ///< _value_param_helpers (`::__kairo_param`).
+    Derives      = 1 << 20, ///< LowerTargets::derives_concept.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -415,14 +416,6 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
-            // `T derives B` (Speller::derives_text); a named concept, so the
-            // same bound in two heads is one atom to clang's ordering.
-            self._cg->out()->spell(
-                self._tu_at(),
-                "template <class T, class B> concept " + LowerTargets::derives_concept() + " = __is_base_of(B, T);",
-            )
-
-            self._cg->out()->brk()
             // An ADT's variant tags: `E(::__kairo_vt<I>{}, ...)` picks variant I's
             // constructor. The explicit default constructor keeps a bare `{}`
             // from converting into a tag.
@@ -466,6 +459,49 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
+        }
+
+        // `T derives B` in a head (Speller::derives_text): a named concept,
+        // so the same bound in two heads is one atom to clang's ordering.
+        // Only where a requires clause the plan expands tests `derives`
+        // (EmitPlan::needs_derives), so no other TU's text changes. A header
+        // is read at its host's language level and a concept needs C++20;
+        // any head that names it already carries a requires-clause.
+        if !self.written.has(HelperBlock::Derives) && self._plan->needs_derives {
+            self._cg->out()->unanchored(true)
+            if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::derives_concept_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::derives_concept_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#if __cplusplus >= 202002L",
+                )
+            }
+
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T, class B> concept " + LowerTargets::derives_concept() + " = " + Speller::is_base_of_text(
+                    "B",
+                    "T",
+                ) + ";",
+            )
+
+            self._cg->out()->brk()
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::Derives)
         }
 
         // A generator's push form (Compiler/Spec/Codegen.md#push-form), only

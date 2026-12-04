@@ -46,7 +46,7 @@ pub class ModulePath impl Hash { // 256-bit class (32 bytes - max)
     }
 
     /// Same segment names in the same order; token positions are not compared.
-    fn op == (const self, const other: ModulePath) -> bool {
+    pub fn op == (const self, const other: ModulePath) -> bool {
         if self.segments.size() != other.segments.size() {
             return false
         }

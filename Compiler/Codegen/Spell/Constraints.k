@@ -496,7 +496,7 @@ extend Speller {
                     }
                 }
 
-                var t = if (mine) => (self.derives_text(ds[i])) else => ""
+                var t = if (mine) => (self.derives_text(ds[i], true)) else => ""
                 if t.size() == 0 {
                     continue
                 }
@@ -882,7 +882,10 @@ extend Speller {
             for var k: usize = 0; k < bs.size(); ++k {
                 var bt = self._type(bs[k], &null)
                 out.push(
-                    "static_assert(__is_base_of(" + bt + ", " + arg + "), \"Kairo checked this class against the bound '" + bt + "' its argument derives; C++ disagrees\");",
+                    "static_assert(" + Speller::is_base_of_text(
+                        bt,
+                        arg,
+                    ) + ", \"Kairo checked this class against the bound '" + bt + "' its argument derives; C++ disagrees\");",
                 )
             }
         }
@@ -1229,11 +1232,13 @@ extend Speller {
         return self.qual_name(target) + "<" + s + ">()"
     }
 
-    /// `P derives B` as `::__kairo_derives<P, B>` (LowerTargets::
-    /// derives_concept), for a class bound on a template parameter; "" for
-    /// anything else (an `impl` test, a pack). `B` itself satisfies the
+    /// `P derives B` for a class bound on a template parameter; "" for
+    /// anything else (an `impl` test, a pack). In a head (`head`) it is
+    /// `::__kairo_derives<P, B>` (LowerTargets::derives_concept), the one
+    /// atom clang's overload ordering compares; elsewhere it is
+    /// is_base_of_text, which needs no concept. `B` itself satisfies the
     /// bound, as it does in Kairo.
-    fn derives_text(self, c: *ConstraintExpr?) -> string {
+    fn derives_text(self, c: *ConstraintExpr?, head: bool) -> string {
         if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
             return ""
         }
@@ -1248,10 +1253,19 @@ extend Speller {
             return ""
         }
 
-        return "::" + LowerTargets::derives_concept() + "<" + self.tparam_name(
-            gp,
-            Speller::rep(gp->owner),
-        ) + ", " + base + ">"
+        var p = self.tparam_name(gp, Speller::rep(gp->owner))
+        if !head {
+            return Speller::is_base_of_text(base, p)
+        }
+
+        return "::" + LowerTargets::derives_concept() + "<" + p + ", " + base + ">"
+    }
+
+    /// `derived` derives `base` (or is it) as a C++ value, valid at every
+    /// language level: the body of LowerTargets::derives_concept, a
+    /// predicate a head could not carry, and a mixin's bound check.
+    static fn is_base_of_text(const base: string, const derived: string) -> string {
+        return "__is_base_of(" + base + ", " + derived + ")"
     }
 
     /// `P impl I<A...>` as `::ns::I_c<P, A...>`, for an interface bound on a
@@ -1259,7 +1273,7 @@ extend Speller {
     /// anything else (a pack).
     priv fn _concept_text(self, c: *ConstraintExpr) -> string {
         if c->is_derives() {
-            return self.derives_text(c)
+            return self.derives_text(c, true)
         }
 
         if c->rhs == &null || c->rhs->canonical == &null {
@@ -1531,6 +1545,33 @@ extend Speller {
         if c != &null && !c->is_derives() {
             out->push(c)
         }
+    }
+
+    /// Whether requires clause `e` tests `derives` anywhere, under `!`, `||`
+    /// and parentheses too: a head written from it may name LowerTargets::
+    /// derives_concept (EmitPlan::needs_derives).
+    static fn names_derives(e: *Expr?) -> bool {
+        if e == &null {
+            return false
+        }
+
+        var *p? = dyn_cast<ParenExpr>(e)
+        if p != &null {
+            return Speller::names_derives(p->inner)
+        }
+
+        var *u? = dyn_cast<UnaryOperatorExpr>(e)
+        if u != &null {
+            return Speller::names_derives(u->operand)
+        }
+
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
+        if b != &null {
+            return Speller::names_derives(b->lhs) || Speller::names_derives(b->rhs)
+        }
+
+        var *c? = dyn_cast<ConstraintExpr>(e)
+        return c != &null && c->is_derives()
     }
 
     /// The `derives` conjuncts of requires clause `e`, in clause order.

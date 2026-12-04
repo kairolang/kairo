@@ -387,11 +387,12 @@ extend EmitIR {
     /// EvalUsageChecking admits only `impl` over a generic parameter in an
     /// `eval if`; `P derives B` reaches here as a requires-clause predicate
     /// the function's head could not carry (EmitIR::_body's static_asserts)
-    /// and is `(::__kairo_derives<P, B>)`, Speller::derives_text.
+    /// and is `(__is_base_of(B, P))`, Speller::derives_text: no concept, so
+    /// it holds in a header read before C++20.
     priv fn _constraint(self, c: *ConstraintExpr) {
         var *e = c
         if c->is_derives() {
-            var t = self._spell.derives_text(c)
+            var t = self._spell.derives_text(c, false)
             if t.size() == 0 {
                 self._ice(
                     e->range,
