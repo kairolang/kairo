@@ -515,9 +515,9 @@ extend IndexWalker {
             return
         }
 
-        // The path is a link to the file it resolved to.
-        if (im->import_kind == Declarations::ImportKind::Native)
-            && (im->path_segments.size() > 0)
+        // The path is a link to the file it resolved to, anchored or not
+        // (`self::` / `module::` are no segment: the link starts after it).
+        if (im->path_segments.size() > 0)
             && (im->resolved_fid != 0)
             && (im->resolved_fid != u32::MAX) {
             var first = im->path_segments[0].range.start

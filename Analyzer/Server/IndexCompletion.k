@@ -2246,48 +2246,42 @@ extend Server {
         }
     }
 
-    /// The macros a `name!` can be here: the file's own, the `pub` ones of
-    /// the files it imports, of what those re-export (SK_REEXP: all of a
-    /// file's, or the one a named re-export carries), and of the builtin
-    /// library, and the compiler's.
+    /// The macros a `name!` can be here: the file's own, the `pub` ones its
+    /// macro imports bring in and what those files re-export (SK_MIMP: all
+    /// of a file's, or the one a named import carries), those of the
+    /// builtin library, and the compiler's.
     fn macro_candidates_(self, req: *CompReq) {
         var *e             = &self.entries[req->ei]
-        var *s             = &e->idx
         var from: [usize]
         var only: [string] ///< beside each table: the one macro it is reached for, "" for all
+        // `from` grows while it is walked, and a (table, macro) already
+        // reached is not added twice, so a cycle of re-exports ends. The
+        // file's own table passes on every macro import it writes, any
+        // other only what it re-exports; a table reached for one macro
+        // passes on that one only.
         if req->ti != usize::MAX {
             from.push(req->ti)
             only.push("")
         }
 
-        var l = s->first(s->get(req->f, SK_LINKS))
-        while l != JSON_NONE() {
-            var tt = e->tb.find(s->str(self.nth(s, l, LINK_TARGET)))
-            if tt != usize::MAX {
-                from.push(tt)
-                only.push("")
-            }
-
-            l = s->next(l)
-        }
-
-        // What an import re-exports, transitively; `from` grows while it is
-        // walked, and a (table, macro) already reached is not added twice,
-        // so a cycle of re-exports ends. A table reached for one macro
-        // passes on that one only.
         for var k: usize = 0; k < from.size(); ++k {
-            if from[k] == req->ti {
-                continue // the file's own re-exports are not in scope for it
+            var own = (k == 0) && (from[k] == req->ti)
+            if !own && (from[k] == req->ti) {
+                continue // reached back through a cycle: walked at k == 0
             }
 
             var *t = &e->tb.t[from[k]]
-            for var j: usize = 0; j < t->reexp.size(); ++j {
-                var tt = e->tb.find(t->reexp[j])
+            for var j: usize = 0; j < t->mimp.size(); ++j {
+                if !own && !t->mimp_re[j] {
+                    continue
+                }
+
+                var tt = e->tb.find(t->mimp[j])
                 if tt == usize::MAX {
                     continue
                 }
 
-                var carried = t->reexp_m[j].copy()
+                var carried = t->mimp_m[j].copy()
                 if !only[k].is_empty() {
                     if !carried.is_empty() && (carried != only[k]) {
                         continue

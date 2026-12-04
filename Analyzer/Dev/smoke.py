@@ -1001,9 +1001,22 @@ pub macro mre_left!() { 2 }
 MRE_WILD = "pub import self::mre_base::*\n"
 MRE_NAMED = "pub import self::mre_base::mre_deep!\n"
 
+# (the import, what completion offers bare, what it must not, the check);
+# the compiler expands exactly the first set, bare
+MRE_CASES = (
+    ("import self::mre_wild::*", {"mre_deep!", "mre_left!"}, set(),
+     "macro: completion through `import self::mre_wild::*` offers what it re-exports"),
+    ("import self::mre_named::*", {"mre_deep!"}, {"mre_left!"},
+     "macro: completion through `import self::mre_named::*` offers what it re-exports, and not what it leaves out"),
+    ("import self::mre_base::mre_deep!", {"mre_deep!"}, {"mre_left!"},
+     "macro: completion through a named macro import offers that macro alone"),
+    ("import self::mre_base", set(), {"mre_deep!", "mre_left!"},
+     "macro: completion through a module import offers none of its macros bare (R013E)"),
+)
 
-def mre_use(lib):
-    return f"import self::{lib}::*\n\nfn main() -> i32 {{\n    return mre_deep!()\n}}\n"
+
+def mre_use(imp):
+    return f"{imp}\n\nfn main() -> i32 {{\n    return 0\n}}\n"
 
 
 def macros(exe, root):
@@ -1045,21 +1058,32 @@ def macros(exe, root):
         check("macro: the expanded text parses and checks", "var a = 5 + 5" in expanded and not [x for x in d or [] if x["severity"] == 1], d)
     c.notify("textDocument/didClose", {"textDocument": {"uri": c.uri(X)}})
     os.remove(os.path.join(root, X))
-    # completion offers a macro a `pub import` re-exports, and not one a
-    # named re-export leaves out (the compiler rejects that one, R013E)
+    # completion offers the macros an import brings in bare, through what
+    # it re-exports too, and none the compiler rejects (R013E)
     for name, text in (("mre_base.k", MRE_BASE), ("mre_wild.k", MRE_WILD), ("mre_named.k", MRE_NAMED)):
         open(os.path.join(root, "src", name), "w").write(text)
-    for lib, want, refused in (("mre_wild", {"mre_deep!", "mre_left!"}, set()), ("mre_named", {"mre_deep!"}, {"mre_left!"})):
-        U = f"src/use_{lib}.k"
-        text = mre_use(lib)
+    for i, (imp, want, refused, label) in enumerate(MRE_CASES):
+        U = f"src/use_mre{i}.k"
+        text = mre_use(imp)
         open(os.path.join(root, U), "w").write(text)
+        start = len(c.notes)
         c.open(U, text)
-        c.settle()
-        c.change(U, 2, text.replace("    return mre_deep!()\n", "    mre_\n    return mre_deep!()\n"))
+        # completion answers from the file's tables once its first check is
+        # in; before that a compiler run answers, which offers no macro of
+        # an import
+        check(label + " (the file is analysed)", wait_for(lambda: any(n["method"] == "$/kals/analysed" and n["params"]["entry"].endswith(U[4:])
+                                                                      for n in c.notes[start:]), 120, c), U)
+        if i == 0:
+            links = c.request("textDocument/documentLink", {"textDocument": {"uri": c.uri(U)}}) or []
+            check("import links: a `self::` import's path links to its file",
+                  any(x.get("target", "").endswith("/src/mre_wild.k") and x["range"]["start"] == {"line": 0, "character": len("import self::")} for x in links), links)
+        c.change(U, 2, text.replace("    return 0\n", "    mre_\n    return 0\n"))
+        start = len(c.notes)
         r = c.request("textDocument/completion", c.at(U, 3, len("    mre_")))
+        c.pump(0.2)
         got = {i["label"] for i in (r if isinstance(r, list) else (r or {}).get("items", []))}
-        check(f"macro: completion through `import self::{lib}::*` offers what it re-exports" + (", and not what it leaves out" if refused else ""),
-              want <= got and not (refused & got), sorted(x for x in got if x.startswith("mre_")))
+        how = [n["params"].get("how") for n in c.notes[start:] if n["method"] == "$/kals/completed"]
+        check(label, "index" in how and want <= got and not (refused & got), (sorted(x for x in got if x.startswith("mre_")), how))
         c.notify("textDocument/didClose", {"textDocument": {"uri": c.uri(U)}})
         os.remove(os.path.join(root, U))
     for name in ("mre_base.k", "mre_wild.k", "mre_named.k"):

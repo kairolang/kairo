@@ -2014,6 +2014,7 @@ codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
+codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
 codegen/sequence/no_transfer_borrow_run.k	lower.sequencing	move.copy,generics.unbounded
 codegen/sequence/no_transfer_borrow_run_reject.k	move.copy	lower.sequencing
 codegen/sequence/receiver_temp_lifetime.k	lower.sequencing	life.destruction

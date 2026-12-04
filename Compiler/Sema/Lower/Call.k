@@ -49,12 +49,16 @@
 ///     orders impure operands left to right as they sit in the rebuilt list,
 ///     so this pass binds explicit arguments to locals, in SOURCE order,
 ///     exactly when the rebuilt list would put an impure one after another
-///     impure one written later, or after a thunk call. Bound, they are names
-///     (pure), and what remains for SequenceLowering is the thunk calls, which
-///     are already in parameter order. A call whose result is an lvalue or a
-///     record is not wrapped (a statement expression is a prvalue and copies a
-///     record out): those keep C++'s order, the same documented hole
-///     SequenceLowering has.
+///     impure or state-reading one written later (or a state-reading one
+///     after an impure one written later: `f(b: setg(), a: g)` must read
+///     `g` after setg() wrote it), or either after a thunk call. Every impure
+///     or state-reading argument is bound then; bound, they are names (pure,
+///     state free), and what remains for SequenceLowering is the thunk calls,
+///     which are already in parameter order. "Reads state" is SeqPlan's
+///     test, the one SequenceLowering orders by. A call whose result is an
+///     lvalue or a record is not wrapped (a statement expression is a prvalue
+///     and copies a record out): those keep C++'s order, the same documented
+///     hole SequenceLowering has.
 ///
 ///   \par Packs
 ///     A pack is a `Slice<E>` by value. Its contiguous run of arguments
@@ -153,6 +157,7 @@ import AST::Visitor::ASTWriter::{
 import Location::FullSourceLocation::FullSourceLocation
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Lower::Sequence::SeqPlan
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -191,6 +196,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     pub var  sc:          *SemaContext
     priv var tu:          TypeUtil
     priv var synth:       LowerSynth
+    priv var seq:         SeqPlan                ///< reads_state: SequenceLowering's facts.
     priv var _slots:      [ThunkSlot]
     priv var _entered:    [*FunctionDecl]        ///< every function whose own walk has begun.
     priv var _slice_ctor: *Decl?          = null
@@ -206,6 +212,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
+        self.seq   = SeqPlan(sc)
     }
 
     fn run(self) {
@@ -246,7 +253,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         self._entered.push(n)
         // Params (their defaults), then the body: a call inside either is
         // lowered before this function's own thunks are minted from them.
-        var out = ASTWriter<CallLowering>::transform_function_decl(self, n)
+        var saved = self.seq.enter_fn(n)
+        var out   = ASTWriter<CallLowering>::transform_function_decl(self, n)
+        self.seq.leave_fn(saved)
         if n->is_poisoned() {
             return out
         }
@@ -745,8 +754,12 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         // (b) would the rebuilt order evaluate anything out of source order?
+        // An effect may not move ahead of an earlier effect or state read, a
+        // state read not ahead of an earlier effect, and neither may run
+        // after a thunk call (defaults run last, and a default may write).
         var need_bind     = false
-        var last:     i32 = -1
+        var last_fx:  i32 = -1
+        var last_st:  i32 = -1
         var saw_thunk     = false
         for var i: usize = 0; i < plan.size(); ++i {
             var *s = &plan[i]
@@ -761,16 +774,23 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
             var len = if (s->kind == PlanKind::Pack) => (s->len) else => (1)
             for var k: usize = 0; k < len; ++k {
-                var at = s->index + k
-                if LowerSynth::pure(vals[at]) {
+                var at = (s->index + k) as i32
+                var fx = !LowerSynth::pure(vals[s->index + k])
+                if !fx && !self.seq.reads_state(vals[s->index + k]) {
                     continue
                 }
 
-                if saw_thunk || (at as i32) < last {
+                if saw_thunk || at < last_fx || (fx && at < last_st) {
                     need_bind = true
                 }
 
-                last = (at as i32)
+                if fx && at > last_fx {
+                    last_fx = at
+                }
+
+                if at > last_st {
+                    last_st = at
+                }
             }
         }
 
@@ -790,7 +810,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             }
 
             for var k: usize = 0; k < vals.size(); ++k {
-                if LowerSynth::pure(vals[k]) || vals[k]->type_ == &null {
+                if vals[k]->type_ == &null
+                    || (LowerSynth::pure(vals[k]) && !self.seq.reads_state(vals[k])) {
                     continue
                 }
 

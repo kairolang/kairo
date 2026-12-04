@@ -29,8 +29,9 @@ pub class DeclTable {
     pub var mod:     string   = ""    ///< the file's module directory, "" for none
     pub var builtin: bool     = false
     pub var files:   [string]         ///< what `tfile` and a base's file index
-    pub var reexp:   [string]         ///< the files its imports re-export macros of (SK_REEXP)
-    pub var reexp_m: [string]         ///< beside each: the one macro carried, "" for all
+    pub var mimp:    [string]         ///< the files its imports bring macros of (SK_MIMP)
+    pub var mimp_m:  [string]         ///< beside each: the one macro brought, "" for all
+    pub var mimp_re: [bool]           ///< beside each: the import re-exports it too
 
     pub var name:   [string]
     pub var kind:   [i64]
@@ -97,12 +98,14 @@ pub class DeclTable {
             f = d->next(f)
         }
 
-        var re = d->first(d->get(n, SK_REEXP))
-        while re != JSON_NONE() {
-            var c = d->first(re)
-            self.reexp.push(d->str(c))
-            self.reexp_m.push(d->str(d->next(c)))
-            re = d->next(re)
+        var mi = d->first(d->get(n, SK_MIMP))
+        while mi != JSON_NONE() {
+            var c = d->first(mi)
+            var m = d->next(c)
+            self.mimp.push(d->str(c))
+            self.mimp_m.push(d->str(m))
+            self.mimp_re.push(d->boolean(d->next(m)))
+            mi = d->next(mi)
         }
 
         var r = d->first(d->get(n, SK_DECLS))

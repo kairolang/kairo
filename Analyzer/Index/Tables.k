@@ -538,9 +538,9 @@ extend IndexWalker {
         )
     }
 
-    /// An SK_REEXP row: the file a re-export names and the one macro it
-    /// carries, "" for all of them.
-    fn t_reexp_(self, w: *JsonWriter, const file: string, const name: string) {
+    /// An SK_MIMP row: the file a macro import names, the one macro it
+    /// brings, "" for all of them, and whether it is re-exported too.
+    fn t_mimp_(self, w: *JsonWriter, const file: string, const name: string, re: bool) {
         var nm = name.copy()
         if nm.ends_with("!") {
             nm = nm.subslice(0, nm.size() - 1)
@@ -549,6 +549,7 @@ extend IndexWalker {
         w->begin_array()
         w->str(file)
         w->str(nm)
+        w->boolean(re)
         w->end_array()
     }
 
@@ -612,10 +613,11 @@ extend IndexWalker {
         }
 
         w.end_array()
-        // the macros each import re-exports, as the compiler decides it
-        // (FileImportIndex::reexports_macros), so completion offers only
-        // what the compiler expands
-        w.key(SK_REEXP)
+        // the macros each import brings into this file and which of them
+        // it re-exports, as the compiler decides both
+        // (FileImportIndex::imports_macros / reexports_macros), so
+        // completion offers only what the compiler expands
+        w.key(SK_MIMP)
         w.begin_array()
         for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
             var *ed = unwrap!(tu)->import_edges.get(i)
@@ -625,7 +627,7 @@ extend IndexWalker {
 
             var *id  = unwrap!(ed->decl)
             var file = self.sm->get_filename(ed->target_fid)
-            if FileImportIndex::reexports_macros(id, -1) {
+            if FileImportIndex::imports_macros(id, -1) {
                 var nm = ""
                 if !id->is_wildcard && (id->path_segments.size() > 0) {
                     nm = self.ast_()->get_spelling(
@@ -633,11 +635,16 @@ extend IndexWalker {
                     )
                 }
 
-                self.t_reexp_(&w, file, nm)
+                self.t_mimp_(
+                    &w,
+                    file,
+                    nm,
+                    FileImportIndex::reexports_macros(id, -1),
+                )
             }
 
             for var k: usize = 0; id->has_items && (k < id->items.size()); ++k {
-                if !FileImportIndex::reexports_macros(id, k as i64) {
+                if !FileImportIndex::imports_macros(id, k as i64) {
                     continue
                 }
 
@@ -649,7 +656,12 @@ extend IndexWalker {
                     )
                 }
 
-                self.t_reexp_(&w, file, nm)
+                self.t_mimp_(
+                    &w,
+                    file,
+                    nm,
+                    FileImportIndex::reexports_macros(id, k as i64),
+                )
             }
         }
 

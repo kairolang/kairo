@@ -286,10 +286,14 @@ pub class FileImportIndex {
     /// The language server's tables call this too, to offer what the
     /// compiler expands and nothing else.
     pub static fn reexports_macros(id: *ImportDecl, item: i64) -> bool {
-        if !id->is_public() {
-            return false
-        }
+        return id->is_public() && Self::imports_macros(id, item)
+    }
 
+    /// Whether `id` brings macros into the importing file's bare scope,
+    /// whatever its visibility; `item` as reexports_macros reads it. Only
+    /// a wildcard or a named macro does: `import m` leaves `m`'s macros
+    /// reachable as `m::mac!` alone.
+    pub static fn imports_macros(id: *ImportDecl, item: i64) -> bool {
         if item < 0 {
             return id->is_wildcard || id->last_seg_is_macro
         }
