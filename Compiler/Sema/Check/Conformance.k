@@ -1317,6 +1317,19 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self._check_type(t, t->range, 0)
         }
 
+        // `Holder<i32>::Element`: the type is the member's, so nothing
+        // above names the instance a qualifier segment was read at, as for
+        // a `::` step in an expression (visit_expr).
+        if t != &null && t->kind == TypeKind::ChainType {
+            var *ct = cast<ChainType>(t)
+            for var i: usize = 0; i + 1 < ct->segments.size(); ++i {
+                var *seg = ct->segments.get(i)
+                if seg != &null && seg->resolved_type != &null {
+                    self._check_type(seg->resolved_type, seg->range, 0)
+                }
+            }
+        }
+
         if t != &null
             && t->canonical != &null
             && isa_and_present<AssocType>(canon_unqual(t->canonical)) {

@@ -111,7 +111,10 @@ import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
 import Memory::SmallList::push_small
 import Sema::Expand::DeclaredQuery::DeclaredQuery
-import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameLookup::{
+    NameLookup,
+    SemaLookupResult,
+}
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
@@ -737,8 +740,8 @@ pub class MemberLookup {
             self._append_from_extensions(*exts, name, spelling, out)
         }
 
-        var *pat? = decl_instantiated_from(d)
-        if pat != &null && pat != d {
+        var *pat? = MemberLookup::_extended_pattern(d)
+        if pat != &null {
             var unsafe *pexts = self.extensions_of_decl(pat)
             if pexts != &null {
                 self._append_from_extensions(*pexts, name, spelling, out)
@@ -852,6 +855,54 @@ pub class MemberLookup {
         }
 
         // UnionDecl / EnumDecl: no bases.
+    }
+
+    /// The primary whose extensions instance `d` also has (step 2 of
+    /// _walk_record: `extend <T> Vec<T>` reaches `Vec<i32>`), or null.
+    priv static fn _extended_pattern(d: *Decl?) -> *Decl? {
+        var *pat? = decl_instantiated_from(d)
+        return if (pat != d) => (pat) else => &null
+    }
+
+    /// The scope of the first `extend` block of record `d` that declares
+    /// `name` (`extend Seq { type A = i32 }` for `Seq::A`): one of `d`
+    /// itself, then one of the primary `d` is an instance of, as
+    /// _walk_record's step 2 finds them. For a type path, whose own table
+    /// and bases missed; not found for a decl that is not a record.
+    pub fn extension_cell(self,
+                          d:              *Decl?,
+                          name:           DeclName,
+                          const spelling: string) -> SemaLookupResult {
+        var out = SemaLookupResult::not_found()
+        if !isa_and_present<Declarations::ClassDecl>(d)
+            && !isa_and_present<Declarations::StructDecl>(d)
+            && !isa_and_present<Declarations::EnumDecl>(d) {
+            return out
+        }
+
+        for var k: usize = 0; k < 2; ++k {
+            var *key? = if (k == 0) => (d) else => MemberLookup::_extended_pattern(d)
+            if key == &null {
+                continue
+            }
+
+            var unsafe *exts = self.extensions_of_decl(key)
+            if exts == &null {
+                continue
+            }
+
+            for var i: usize = 0; i < exts->size(); ++i {
+                var *e     = (*exts)[i]
+                var *cell? = self.in_scope(e, name, spelling)
+                if cell != &null && unwrap!(cell)->size() > 0 {
+                    out.cell     = cell
+                    out.found_in = e
+                    return out
+                }
+            }
+        }
+
+        return out
     }
 
     /// An instance whose table is still empty. `instantiated` is the one

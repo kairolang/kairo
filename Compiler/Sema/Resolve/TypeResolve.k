@@ -2951,12 +2951,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             }
                         }
 
-                        // Not in the body chosen here, but the template has
-                        // specializations: one Kairo cannot select (a pack
-                        // pattern is never registered) may hold the member,
-                        // so the old deferral stands rather than a false
-                        // R025E.
-                        if !sr0.found() && self._has_specializations(prev) {
+                        // `extend Wrap<Seq> { type Alias = i32 }`: an
+                        // extension's member types are the instance's too.
+                        if !sr0.found() {
+                            sr0 = MemberLookup(self.sc).extension_cell(
+                                self._self_decl_of(kt),
+                                DeclName::ident(simm0),
+                                sspell0,
+                            )
+                        }
+
+                        // Not in the body chosen here, but a specialization
+                        // Kairo does not select may hold the member, so it
+                        // stays deferred rather than a false R025E.
+                        if !sr0.found() && self._unselected_specialization(prev, kt) {
                             seg->seg_kind  = ChainType::SegmentKind::Dependent
                             went_dependent = true
                             break
@@ -3013,6 +3021,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     ),
                 )
 
+                // `Node<i32>::next::next`: the alias is the pattern's, over
+                // Node's parameters, so it is read at the instance the walk
+                // came through before it is walked. That instance names the
+                // rest of the chain, and only it: kept beside it, the first
+                // binding of Node's T would win at the end.
+                var read = false
+                if ac != &null
+                    && through.size() > 0
+                    && (ac->is_dependent() || ac->is_instantiation_dependent()) {
+                    var *ra? = canon_unqual(
+                        self._read_through(through, cur, ac),
+                    )
+
+                    if ra != &null && !ra->is_dependent() && !ra->is_instantiation_dependent() {
+                        ac   = ra
+                        read = true
+                        through.clear()
+                    }
+                }
+
                 if ac != &null && isa<RecordType>(ac) {
                     var *ad? = cast<RecordType>(ac)->decl
                     // A Kairo primary only: an imported template's instance
@@ -3022,13 +3050,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         && decl_is_instance(ad)
                         && !MemberLookup::primary_is_imported(
                             NameLookup::representative(apat),
-                        )
-                        && MemberLookup::unfilled(ad) {
-                        var *abody? = self.sc->record_body(ac)
+                        ) {
+                        var abody: *Decl? = null
+                        if MemberLookup::unfilled(ad) {
+                            abody = self.sc->record_body(ac)
+                        }
+
                         if abody != &null && abody != ad {
                             through.push(ac)
                             prev->resolved_type = ac
                             cur                 = abody
+                        } else if read {
+                            // The alias itself would be walked unread.
+                            prev->resolved_type = ac
+                            cur                 = ad
                         }
                     }
                 }
@@ -3157,6 +3192,18 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
             }
 
+            // `Seq::A` with `extend Seq { type A = i32 }`; through an alias
+            // to an instance (`W::Alias`, `type W = Wrap<Seq>`), the
+            // instance's extensions, not only the pattern's.
+            if !sr.found() && mods.size() <= 1 {
+                var *xd? = self._self_decl_of(prev->resolved_type)
+                sr = MemberLookup(self.sc).extension_cell(
+                    if (xd != &null) => (xd) else => cur,
+                    DeclName::ident(simm),
+                    sspell,
+                )
+            }
+
             if !sr.found() {
                 self._no_member_type(ct, seg->name, prev->name)
                 return
@@ -3224,12 +3271,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // alias `type Key = K` becomes i32. Substitution's rule, no second
         // mechanism (Compiler/Spec/Generics.md#decisions).
         if through.size() > 0 && ct->canonical != &null && !ct->is_poisoned() {
-            var ded = Deduction(self.sc, &null)
-            for var i: usize = 0; i < through.size(); ++i {
-                ded.bind_own(through[i])
-            }
-
-            var *sub? = ded.substitute(ct->canonical)
+            var *sub? = self._read_through(through, cur, ct->canonical)
             if sub != &null {
                 ct->canonical = sub
             }
@@ -3240,12 +3282,52 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    /// The primary `seg` names is declared beside a specialization of
-    /// itself (`struct <T> Traits<Box<T>>` next to `struct <R> Traits`).
-    priv fn _has_specializations(self, seg: *ChainType::ChainSegment) -> bool {
+    /// `t`, the type of member `member` as its declaration spells it, read
+    /// through the instances a chain walked (`through`, outermost first);
+    /// null when substitution cannot say. A member an extension declares
+    /// (`extend <T> Wrap<T> { type G = T }`) is over the extension's
+    /// parameters, bound from the instance it was found in, the last one.
+    priv fn _read_through(self, const through: [*Type], member: *Decl?, t: *Type?) -> *Type? {
+        var ded = Deduction(self.sc, &null)
+        for var i: usize = 0; i < through.size(); ++i {
+            ded.bind_own(through[i])
+        }
+
+        if through.size() > 0 {
+            ded.bind_extension_of(
+                member,
+                dyn_cast_if_present<RecordType>(
+                    canon_unqual(through[through.size() - 1]),
+                ),
+            )
+        }
+
+        return ded.substitute(t)
+    }
+
+    /// The primary `seg` names, read at `kt`, may take its members from a
+    /// specialization the registry does not select for `kt`: one it refused
+    /// (SC116E at the partial, which stays poisoned and unregistered), or
+    /// any one while `kt`'s selection is not final (dependent arguments, a
+    /// selection that waits on a conformance, an ambiguous or undecided
+    /// one). Every other partial is registered, so a member missed in the
+    /// selected body is missing.
+    priv fn _unselected_specialization(self, seg: *ChainType::ChainSegment, kt: *Type?) -> bool {
         var *d? = seg->resolved_decl
         if d == &null || d->semantic_dc == &null || seg->name == &null {
             return false
+        }
+
+        var any = kt == &null || kt->is_dependent() || kt->is_instantiation_dependent()
+        if !any {
+            var *e? = self.sc->instances->entry_of(self._self_decl_of(kt))
+            any = true
+            if e != &null {
+                any = e->pending
+                    || e->provisional
+                    || e->ambiguous_a != &null
+                    || e->undecided != &null
+            }
         }
 
         var imm = self._name_imm(seg->name->name)
@@ -3264,7 +3346,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < unwrap!(r.cell)->size(); ++i {
-            if unwrap!(r.cell)->get(i) != &null && NameLookup::is_specialization(unwrap!(r.cell)->get(i)) {
+            var *s? = unwrap!(r.cell)->get(i)
+            if s != &null && NameLookup::is_specialization(s) && (any || unwrap!(s)->is_poisoned()) {
                 return true
             }
         }
@@ -3321,14 +3404,28 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
-        // The member read next may take an assumed conformance (a
-        // selection that waits, or one another mention already read that
-        // way): this segment is where the report goes if it does not hold.
-        if e->pending || e->provisional {
-            self.sc->note_early_partial(e, seg->range)
+        self._instance_named(unwrap!(e), seg->range, true)
+        return self.sc->types->record(e->decl, unsafe &args)
+    }
+
+    /// Registry instance `e` is written at `at`, as a type or (`member`) as
+    /// the qualifier of a member type (`Amb<*i32, *i8>::Left`). Its
+    /// selection's report (an ambiguity, an undecided clause) goes to the
+    /// first written mention, either kind. A selection that waits on a
+    /// conformance is recorded at the mention, for the report when the
+    /// real answer differs; a qualifier also records one another mention
+    /// already read on an assumed answer, since the member read next takes
+    /// that answer too.
+    priv fn _instance_named(self, e: *InstanceEntry, at: SourceRange, member: bool) {
+        // The null tests first: this runs at every generic mention, and
+        // only a rare entry has a selection to report.
+        if e->ambiguous_a != &null || e->undecided != &null {
+            self.report_selection(e, at)
         }
 
-        return self.sc->types->record(e->decl, unsafe &args)
+        if e->pending || (member && e->provisional) {
+            self.sc->note_early_partial(e, at)
+        }
     }
 
     /// # Associated types (interfaces.md, Associated Types)
@@ -4812,19 +4909,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             if e != &null {
                 inst = unwrap!(e->decl)
-            }
-
-            // The null tests first: this runs at every generic mention, and
-            // only a rare entry has a selection to report.
-            if e != &null && (e->ambiguous_a != &null || e->undecided != &null) {
-                self.report_selection(e, seg->range)
-            }
-
-            // One that waits on a conformance may be read below on an
-            // assumed answer: where it is named, for the report when the
-            // real answer differs.
-            if e != &null && e->pending {
-                self.sc->note_early_partial(e, seg->range)
+                self._instance_named(unwrap!(e), seg->range, false)
             }
         }
 

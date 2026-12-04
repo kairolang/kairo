@@ -4087,6 +4087,8 @@ sema/types/primitive_in_scope_reject.k	resolve.members	types.primitives
 sema/types/primitive_limit_chain.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limit_chain_errors.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limits_errors.k	types.primitives	sema.unsupported,diag.rendering
+sema/types/qualifier_instance_errors.k	resolve.members	iface.conformance,generics.specialization
+sema/types/qualifier_instance_members.k	resolve.members	extend,generics.instantiation,resolve.types
 sema/types/range_literal_argument.k	expr.overloads	expr.literals,iter.for-loops
 sema/types/spec_without_primary_once.k	generics.specialization	resolve.types
 sema/types/spec_without_primary_once_accept.k	generics.specialization	-
