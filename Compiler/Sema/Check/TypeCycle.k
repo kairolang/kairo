@@ -556,7 +556,9 @@ pub class TypeCycleCheck {
 
     /// `held`, only ever forward-declared, reached by value at `site` from
     /// the record on top of the stack. Reported once per edge: each record's
-    /// edges are walked once (black), so no dedup set is needed.
+    /// edges are walked once (black), so no dedup set is needed. The note
+    /// goes on the declaration `held` takes its body from: an instance's own
+    /// range is its primary's, wrong when a body-less partial serves it.
     priv fn _report_incomplete(self, held: *Decl, site: SourceRange, fix_at: SourceLocation) {
         if self._stack.size() == 0 {
             return
@@ -572,11 +574,12 @@ pub class TypeCycleCheck {
         )
 
         b.first(site)
+        var at = self.sc->body_range(held)
         b.note(
             DiagCode(DiagID::SC227N),
-            held->range.start,
+            at.start,
             f"'{hn}' is forward-declared here and never defined",
-        )->child_first(held->range)
+        )->child_first(at)
         if fix_at.is_valid() {
             b.insert(fix_at, "unsafe *", f"hold a pointer to '{hn}' instead")
         }

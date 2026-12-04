@@ -2743,6 +2743,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         self.n_errored += 1
         var b = self.sc->diag->report(DiagID::R025E, at.start, msg.copy())
         b.first(at)
+        // A type with no body has no members: the miss is that, not a typo.
+        var tyu   = TypeUtil(self.sc)
+        var *rec? = tyu.record_decl(ty)
+        self.sc->note_no_body(&b, rec, tyu.str(canon_unqual(ty)))
         self._note_primary_member(&b, ty, name, spelled)
         var e: *Declarations::ExtensionDecl? = null
         if ty != &null {

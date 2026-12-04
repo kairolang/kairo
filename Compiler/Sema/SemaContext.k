@@ -47,6 +47,7 @@ import AST::DeclFacts::{
     decl_instantiated,
     decl_instantiated_from,
     decl_is_instance,
+    decl_name,
     decl_name_tok,
     decl_only_forward,
     decl_spec_kind,
@@ -1276,6 +1277,39 @@ pub class SemaContext {
     /// `F<*T, V>`: `F<*i32, i8>` is complete, `F<i32, i8>` is not).
     fn only_forward(self, d: *Decl?) -> bool {
         return decl_only_forward(self.body_of(d))
+    }
+
+    /// Range of the declaration `d` takes its body from (body_of): the
+    /// selected partial, else the primary, for an instance; `d`'s own
+    /// otherwise; invalid for null. A range, not a decl, so a caller in a
+    /// `<T: type>` body reads no nullable pointer.
+    fn body_range(self, d: *Decl?) -> SourceRange {
+        var *body? = self.body_of(d)
+        if body == &null {
+            return SourceRange::invalid()
+        }
+
+        return body->range
+    }
+
+    /// Note at the declaration `d` takes its body from, when that one has
+    /// none; nothing when it has a body. An instance (`shown`, as the
+    /// diagnostic spells it) is written nowhere, so it points at its
+    /// selected partial, else its primary: the instance's own range is the
+    /// primary's, which is the wrong place when a body-less partial serves it.
+    pub fn note_no_body(self, b: *DiagBuilder, d: *Decl?, const shown: string) {
+        var *body? = self.body_of(d)
+        if body == &null || !decl_only_forward(body) {
+            return
+        }
+
+        var rn  = decl_name(body, self.ctx)
+        var msg = f"'{rn}' is forward-declared here and never defined"
+        if decl_is_instance(d) {
+            msg = f"'{shown}' takes its body from this declaration of '{rn}', which has none"
+        }
+
+        b->note(body->range.start, msg)->child_first(decl_name_tok(body).range)
     }
 
     /// The partial instance node `d`'s body comes from, or null

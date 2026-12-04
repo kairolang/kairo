@@ -4050,6 +4050,7 @@ sema/types/f8_not_a_type.k	resolve.types	types.primitives
 sema/types/f8_not_a_type_accept.k	types.primitives	resolve.types
 sema/types/f8_unsupported.k	sema.unsupported	types.primitives,conv.primitive
 sema/types/float_widening_table.k	conv.primitive	types.primitives
+sema/types/forward_body_notes.k	resolve.members	types.cycles,generics.specialization
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members
 sema/types/generic_arg_typeof.k	expr.type-queries	generics.instantiation
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization

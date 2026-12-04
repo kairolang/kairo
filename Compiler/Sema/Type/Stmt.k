@@ -956,11 +956,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.first(at)
+            // On the declaration the body comes from: a body-less partial for
+            // an instance it serves, not the instance's range (the primary's).
+            var fwd = self.dyn()->sc->body_range(d)
             b.note(
                 DiagCode(DiagID::SC227N),
-                d->range.start,
+                fwd.start,
                 f"'{dn}' is forward-declared here and never defined",
-            )->child_first(d->range)
+            )->child_first(fwd)
             b.emit()
             return
         }
