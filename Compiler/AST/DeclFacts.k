@@ -293,6 +293,13 @@ pub fn decl_pattern(d: *Decl?) -> *Decl? {
     return if (p != &null) => (p) else => d
 }
 
+/// `d`'s pattern has generic parameters. A record type naming it is an
+/// instance even with no arguments: the empty pack of an all-pack type
+/// (`Seq<>`) is the registry instance, never the pattern.
+pub fn decl_is_generic(d: *Decl?) -> bool {
+    return decl_generic_params(decl_pattern(d)).size() != 0
+}
+
 pub fn decl_is_instance(d: *Decl?) -> bool {
     return decl_spec_kind(d) == Declarations::SpecKind::Instantiated
 }

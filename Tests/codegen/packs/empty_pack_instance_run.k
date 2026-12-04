@@ -1,7 +1,9 @@
 // An all-pack type is named with an empty pack as `Seq<>`, in a type and in
 // an expression: a struct literal, a constructor call, a static call, a
 // nested argument and an alias. `Seq<>` is the same type as the `Seq`
-// a type position names. A generic alias over the pack applies to `<>` too.
+// a type position names. A generic alias over the pack applies to `<>` and
+// to no list at all, and a static call through a plain alias of the type
+// names the empty instance too.
 
 struct <...T> Seq { pub var n: i32 }
 
@@ -15,9 +17,11 @@ struct <T> Box { pub var v: T }
 
 type <...T> Alias = Seq<T...>
 type Empty = Seq<>
+type CE = Counter
 
 fn take(s: Seq<>) -> i32 { return s.n }
 fn plain(s: Seq) -> i32 { return s.n }
+fn conv(a: Alias) -> i32 { return a.n }
 
 fn main() -> i32 {
     var s: Seq<> = Seq<>{ n: 1 }
@@ -25,7 +29,8 @@ fn main() -> i32 {
     var b = Box<Seq<>>{ v: Seq<>{ n: 2 } }
     var e: Empty = s
     var a: Alias<> = Seq<>{ n: 3 }
-    return take(s) + plain(e) + c.n + b.v.n + a.n + Counter<>::make()   // 1 + 1 + 4 + 2 + 3 + 5 = 16
+    var w = Counter<>::make() + CE::make()   // 5 + 5
+    return take(s) + plain(e) + c.n + b.v.n + a.n + w + conv(s)   // 1 + 1 + 4 + 2 + 3 + 10 + 1 = 22
 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -35,4 +40,4 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
-// RUN: %t.exe; test $? -eq 16
+// RUN: %t.exe; test $? -eq 22

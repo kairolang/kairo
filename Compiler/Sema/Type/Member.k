@@ -41,7 +41,10 @@ import AST::Context::ASTContext::ASTContext
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
-import AST::DeclFacts::decl_is_imported
+import AST::DeclFacts::{
+    decl_is_generic,
+    decl_is_imported,
+}
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -286,7 +289,7 @@ pub class <T: type> MemberTyping {
         }
 
         var *r? = dyn_cast_if_present<RecordType>(canon_unqual(cur_type))
-        if r == &null || r->args.size() == 0 && r->outer == &null {
+        if r == &null || r->args.size() == 0 && r->outer == &null && !decl_is_generic(r->decl) {
             return &null
         }
 

@@ -2247,6 +2247,7 @@ formatter/closure_head_colon.k	tools.kfmt	closures
 formatter/comments.k	tools.kfmt	parse.comments
 formatter/const_addr.k	tools.kfmt	parse.expr
 formatter/crlf.k	tools.kfmt	source.locations
+formatter/empty_arg_list_chain.k	tools.kfmt	parse.expr,packs
 formatter/eval_macro_init.k	tools.kfmt	eval.if,pp.macros
 formatter/ffi_ref_return.k	tools.kfmt	cxx.ref-returns
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr

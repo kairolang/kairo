@@ -66,6 +66,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
     decl_is_cxx_handoff,
+    decl_is_generic,
     decl_is_imported,
     decl_requires_clause,
     is_global_storage,
@@ -2893,7 +2894,7 @@ pub class <T: type> CallTyping {
         }
 
         var *r? = dyn_cast_if_present<RecordType>(canon_unqual(recv))
-        if r == &null || r->args.size() == 0 {
+        if r == &null || r->args.size() == 0 && !decl_is_generic(r->decl) {
             return &null
         }
 

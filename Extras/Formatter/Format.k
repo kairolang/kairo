@@ -5271,7 +5271,8 @@ pub class Formatter {
 
     priv fn _chain(self, c: *ChainExpr) -> Doc {
         for var i: usize = 0; i < c->steps.size(); ++i {
-            if !c->steps.get(i)->generic_args.is_empty() {
+            // a written `<>` too: dropping it turns `m::Seq<>` back into the pattern
+            if c->steps.get(i)->has_arg_list() {
                 return self._ev(c)
             }
         }

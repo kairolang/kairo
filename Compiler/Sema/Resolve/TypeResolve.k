@@ -2463,7 +2463,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         /// enforced; everything after this line is name-domain.
         var bk = builtin_for_token(tok.kind)
         if bk != BuiltinKind::COUNT {
-            if n > 1 || !seg0->generic_args.is_empty() {
+            if n > 1 || ChainType::seg_has_arg_list(seg0) {
                 var sp = builtin_info(bk)->spelling.copy()
                 self.sc->diag->report(
                     DiagID::R024E,
@@ -2529,7 +2529,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var utk = self.sc->ctx->unwrap_token(tok).kind // `Self` from a macro argument is wrapped
         if utk == TokenKind::KwSelf || utk == TokenKind::BiSelf {
             var sp = self.sc->ctx->get_spelling(tok)
-            if !seg0->generic_args.is_empty() {
+            if ChainType::seg_has_arg_list(seg0) {
                 self.sc->diag->report(
                     DiagID::R032E,
                     seg0->range.start,
@@ -2721,7 +2721,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     // as one that is not eval-able.
                     if self._arg_depth > 0
                         && n == 1
-                        && seg0->generic_args.is_empty()
+                        && !ChainType::seg_has_arg_list(seg0)
                         && unwrap!(r.cell)->size() == 1
                         && (isa_and_present<Declarations::VariableDecl>(
                             unwrap!(r.cell)->get(0),
@@ -2864,7 +2864,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // `traits::size_type` with traits an imported class template:
             // C++ names no member of a template without its arguments.
-            if prev->generic_args.is_empty()
+            if !ChainType::seg_has_arg_list(prev)
                 && decl_is_imported(cur)
                 && !decl_is_instance(cur)
                 && decl_generic_params(cur).size() > 0
@@ -2877,7 +2877,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // let _scope_of fill it. A Kairo primary stays deferred to M2; so
             // does an instance clang could not fill (its table is empty and
             // the pattern's spellings are dependent; today's behaviour).
-            if !prev->generic_args.is_empty() {
+            if ChainType::seg_has_arg_list(prev) {
                 var *inst? = self._foreign_instance_of(ct, cur, prev)
                 if ct->is_poisoned() { // arity / arg errors, diagnosed inside.
                     return
@@ -3174,7 +3174,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // value, never "'Bool' does not name a type".
             if self._arg_depth > 0
                 && i + 1 == n
-                && seg->generic_args.is_empty()
+                && !ChainType::seg_has_arg_list(seg)
                 && unwrap!(sr.cell)->size() == 1
                 && isa_and_present<Declarations::EnumVariantDecl>(
                     unwrap!(sr.cell)->get(0),
@@ -4583,7 +4583,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         /// ### generic parameter
         if isa<Declarations::GenericParamDecl>(d) {
             var *gp = cast<Declarations::GenericParamDecl>(d)
-            if !seg->generic_args.is_empty() {
+            if ChainType::seg_has_arg_list(seg) {
                 var nm = self.sc->ctx->get_spelling(gp->name)
                 self.sc->diag->report(
                     DiagID::R032E,
@@ -4707,7 +4707,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return &null
             }
 
-            if !seg->generic_args.is_empty() {
+            if ChainType::seg_has_arg_list(seg) {
                 var nm = self.sc->ctx->get_spelling(td->name)
                 self.sc->diag->report(
                     DiagID::R032E,
@@ -4886,7 +4886,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             decl_name(d, self.sc->ctx),
             gps,
             seg->generic_args.size(),
-            seg->seg_kind == ChainType::SegmentKind::GenericApp,
+            ChainType::seg_has_arg_list(seg),
             seg->range,
         ) {
             return true

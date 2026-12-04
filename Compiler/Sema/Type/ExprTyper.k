@@ -1137,6 +1137,24 @@ pub class ExprTyper
                 // `eval N: T` value parameter is a constant of its declared
                 // type (Compiler/Spec/Eval.md#generic-value-parameters): a prvalue, the same in every instance.
                 var *gp = cast<GenericParamDecl>(unwrap!(d))
+
+                // `T<i32>` / `T<>`: a parameter takes no arguments, as in a
+                // type position (the parser keeps the list, T is generic to it)
+                if n->has_arg_list() {
+                    var ga = GenericArgs(self.sc)
+                    ga.check_arity(
+                        unwrap!(d),
+                        self.tu.decl_name(d),
+                        self.tu.generic_params_of(d), // none: a parameter's own list is empty
+                        n->generic_args.size(),
+                        true,
+                        n->range,
+                    )
+
+                    self.poison_only(n)
+                    return &null
+                }
+
                 if gp->is_const_param
                     && gp->value_type != &null
                     && unwrap!(gp->value_type)->canonical != &null {
@@ -1440,8 +1458,10 @@ pub class ExprTyper
                 return &null
             }
 
+            // with a list written, a non-generic alias (`A<>` too) is refused
+            // by check_arity below, as in a type position
             var *body? = unwrap!(td->aliased)->canonical
-            if td->generic_params.size() == 0 || !written {
+            if !written {
                 return body
             }
 

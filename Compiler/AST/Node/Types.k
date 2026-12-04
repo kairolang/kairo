@@ -1114,6 +1114,12 @@ pub class ChainType derives Type {
 
     pub var segments: FrozenList<Self::ChainSegment>
 
+    /// A list was written on `seg`, `<>` included: generic_args alone
+    /// misses the empty one, which a name taking no arguments refuses too.
+    pub static fn seg_has_arg_list(seg: *Self::ChainSegment) -> bool {
+        return seg->seg_kind == Self::SegmentKind::GenericApp || !seg->generic_args.is_empty()
+    }
+
     /// allocates a new ChainType from a temporary vector of segments.
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ChainType {
         var *node = unsafe (ctx->alloc<ChainType>() as *ChainType)

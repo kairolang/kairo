@@ -43,6 +43,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_implements,
     decl_is_ctor_requirement,
+    decl_is_generic,
     decl_type_owner,
 }
 import AST::Kind::TypeKind::TypeKind
@@ -849,7 +850,10 @@ pub class Substitution {
                     }
                 }
 
-                if dep || args.size() == 0 {
+                // An empty pack (`Alias<>` over `Seq<T...>`) is still the
+                // registry instance, as TypeResolve forms the written `Seq<>`;
+                // the pattern there would never convert to it.
+                if dep || args.size() == 0 && !decl_is_generic(primary) {
                     return self.sc->types->record(primary, unsafe &args)
                 }
 
