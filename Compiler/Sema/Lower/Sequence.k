@@ -900,10 +900,13 @@ pub class SeqPlan {
             // Consumed, the local is read once: a `fn` value or an ADT is
             // moved on, as a record is (_moved). A `fn` value holding a
             // closure with a MOVE capture traps when copied. A payload-free
-            // enum is an `enum class`, read as it is.
+            // enum is an `enum class`, read as it is. A value of a dependent
+            // type is moved on too: copied, a move-only instance has no copy.
             var *fp? = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
             if consumed
-                && (fp != &null && !fp->is_raw || self.synth.is_class_value(pc))
+                && (fp != &null && !fp->is_raw
+                    || self.synth.is_class_value(pc)
+                    || SequenceLowering::dependent_type(e->type_))
                 && !isa_and_present<CXXLValueRefType>(e->type_) {
                 return self.synth.rref(e->range, du, e->type_)
             }

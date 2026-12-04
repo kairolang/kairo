@@ -169,20 +169,16 @@ pub class GenericArgs {
         return true
     }
 
-    /// Positional + named `gargs` into parameter order, defaults filled,
-    /// pack tail gathered. Out: one canonical per NON-pack param slot, then
-    /// the pack's args flat (the store keys on the whole vector; a pack of
-    /// two is two entries). Named args that name nothing, or name a slot
-    /// twice, are errors.
-    ///
     /// Whether `cty` is the kind of argument `gp` takes: a value (a
     /// canonical value_arg, or a value parameter standing in) for an `eval`
-    /// parameter, a type for a type parameter. Reported when not.
-    priv fn _kind_fits(self,
-                       primary: *Decl?,
-                       gp:      *GenericParamDecl?,
-                       cty:     *Type,
-                       a:       *ChainType::GenericArg) -> bool {
+    /// parameter, a type for a type parameter. Reported at `at` when not.
+    /// A use's argument and a specialization's pattern argument both go
+    /// through here.
+    pub fn kind_fits(self,
+                     primary: *Decl?,
+                     gp:      *GenericParamDecl?,
+                     cty:     *Type,
+                     at:      SourceRange) -> bool {
         if gp == &null {
             return true
         }
@@ -206,7 +202,6 @@ pub class GenericArgs {
 
         if self.report {
             var nm = self.sc->ctx->get_spelling(gp->name)
-            var at = if (a->ty != &null) => (a->ty->range) else => a->name_range
             var msg = if (gp->is_const_param) => (f"'{nm}' is a generic value parameter; it takes a compile-time value, not a type")
                       else => f"'{nm}' is a type parameter; it takes a type, not a value"
             var b = self.sc->diag->report(DiagID::R060E, at.start, msg.copy())
@@ -223,6 +218,40 @@ pub class GenericArgs {
         return false
     }
 
+    /// Index of the first pack parameter in `gps`, usize::MAX when none.
+    static fn first_pack(gps: FrozenList<*GenericParamDecl>) -> usize {
+        for var i: usize = 0; i < gps.size(); ++i {
+            if gps[i] != &null && gps[i]->is_pack {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
+    /// The parameter slot the positional argument at `pos` fills: `pos`,
+    /// or the first pack for every positional argument from the pack's
+    /// index on. usize::MAX past the end of a list with no pack. A use's
+    /// argument list and a specialization's pattern both map through here.
+    static fn positional_slot(gps: FrozenList<*GenericParamDecl>, pos: usize) -> usize {
+        var pack_index = GenericArgs::first_pack(gps)
+        if pack_index != usize::MAX && pos >= pack_index {
+            return pack_index
+        }
+
+        if pos >= gps.size() {
+            return usize::MAX
+        }
+
+        return pos
+    }
+
+    /// Positional + named `gargs` into parameter order, defaults filled,
+    /// pack tail gathered. Out: one canonical per NON-pack param slot, then
+    /// the pack's args flat (the store keys on the whole vector; a pack of
+    /// two is two entries). Named args that name nothing, or name a slot
+    /// twice, are errors.
+    ///
     /// `stand_in`: a dependent argument with no canonical (a raw dependent
     /// composite) takes the parameter itself instead of failing. X and
     /// ChainBinding want that, since the result is a dependent pattern either
@@ -236,13 +265,10 @@ pub class GenericArgs {
         var total                = gps.size()
         var slots:      [*Type?]
         var filled:     [u8]
-        var pack_index: usize    = usize::MAX
+        var pack_index: usize    = GenericArgs::first_pack(gps)
         for var i: usize = 0; i < total; ++i {
             slots.push(&null)
             filled.push(0)
-            if gps[i] != &null && gps[i]->is_pack && pack_index == usize::MAX {
-                pack_index = i
-            }
         }
 
         var pack_args: [*Type?]
@@ -288,14 +314,11 @@ pub class GenericArgs {
 
                     return false
                 }
-            } else if pack_index != usize::MAX && pos >= pack_index {
-                target = pack_index
             } else {
-                if pos >= total { // arity bounded this; defensive.
+                target = GenericArgs::positional_slot(gps, pos)
+                if target == usize::MAX { // arity bounded this; defensive.
                     return false
                 }
-
-                target = pos
             }
 
             var cty: *Type? = null
@@ -318,8 +341,11 @@ pub class GenericArgs {
 
             // A value parameter takes a value (`Buf<4>`, `Buf<N>`), a type
             // parameter a type (Compiler/Spec/Eval.md#generic-value-parameters).
-            if cty != &null && !self._kind_fits(primary, gps[target], cty, a) {
-                return false
+            if cty != &null {
+                var at = if (a->ty != &null) => (a->ty->range) else => a->name_range
+                if !self.kind_fits(primary, gps[target], cty, at) {
+                    return false
+                }
             }
 
             if a->name != &null {

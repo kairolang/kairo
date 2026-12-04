@@ -805,8 +805,9 @@ extend EmitPlan {
     }
 
     /// What `who`'s definition needs complete before it, for every dep at once:
-    /// - direct: a value parameter of class type (`<eval C: Config>`, Compiler/Spec/Eval.md
-    ///   7e): C++ needs the class complete wherever the template is declared,
+    /// - direct: a value parameter of class or enum type (`<eval C: Config>`,
+    ///   Compiler/Spec/Eval.md 7e), a specialization's primary's included
+    ///   (value_param_records): C++ needs it complete wherever the template is declared,
     ///   and every class whose value-parameter template `who` names at all,
     ///   through a pointer too (its forward declaration follows the class),
     ///   or whose nested type it names.
@@ -824,25 +825,11 @@ extend EmitPlan {
             return hit->second as usize
         }
 
-        var row = NeedRow()
-        var gps = DeclFacts::decl_generic_params(who)
-        for var i: usize = 0; i < gps.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null
-                || !gp->is_const_param
-                || gp->value_type == &null
-                || unwrap!(gp->value_type)->canonical == &null {
-                continue
-            }
-
-            var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
-            if !isa_and_present<RecordType>(c) {
-                continue
-            }
-
-            var *key? = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
-
-            row.direct.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
+        var row            = NeedRow()
+        var vrecs: [*Decl]
+        self.value_param_records(who, &vrecs)
+        for var i: usize = 0; i < vrecs.size(); ++i {
+            row.direct.insert(vrecs[i] as usize as u64)
         }
 
         {

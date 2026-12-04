@@ -341,15 +341,45 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         self.sc = unwrap!(sc)
     }
 
-    /// > 0 while a generic ARGUMENT is resolved: there a generic value
-    /// parameter (`Buf<N>` inside `class <eval N: usize>`) is an argument,
-    /// not a misused type (Compiler/Spec/Eval.md#generic-value-parameters).
-    priv var _arg_depth: u32 = 0
+    /// The chain a generic ARGUMENT is written as while that argument is
+    /// resolved (`N` of `Buf<N>` or `Buf<N...>`): only that chain may read
+    /// as a value, a generic value parameter there is an argument, not a
+    /// misused type (Compiler/Spec/Eval.md#generic-value-parameters). Never
+    /// a chain nested in the argument: the `M` of `E<*M>` is a type operand
+    /// and stays R023E. Null outside an argument, or when the argument is
+    /// not a bare chain.
+    priv var _arg_top: *ChainType? = null
+
+    /// Set `_arg_top` for argument `t`; returns the outer one for
+    /// _leave_arg. Every argument walk goes through this pair.
+    priv fn _enter_arg(self, t: *Type?) -> *ChainType? {
+        var *saved? = self._arg_top
+        var *px?    = dyn_cast_if_present<PackExpansionType>(t)
+        if px != &null {
+            self._arg_top = dyn_cast_if_present<ChainType>(px->pattern)
+        } else {
+            self._arg_top = dyn_cast_if_present<ChainType>(t)
+        }
+
+        return saved
+    }
+
+    priv fn _leave_arg(self, saved: *ChainType?) {
+        self._arg_top = saved
+    }
 
     fn traverse_generic_arg(self, a: *ChainType::GenericArg) {
-        self._arg_depth += 1
+        var *saved? = self._enter_arg(a->ty)
         RecursiveASTVisitor<TypeResolution>::traverse_generic_arg(self, a)
-        self._arg_depth -= 1
+        self._leave_arg(saved)
+    }
+
+    /// A specialization's pattern argument fills one slot of the primary,
+    /// exactly as a use's argument does: `class <eval M: usize, P> E<M, *P>`.
+    fn traverse_spec_arg(self, t: *Type?) {
+        var *saved? = self._enter_arg(t)
+        RecursiveASTVisitor<TypeResolution>::traverse_spec_arg(self, t)
+        self._leave_arg(saved)
     }
 
     /// The `T` of `@create E::V { f: v }`'s storage call while that
@@ -443,9 +473,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     continue
                 }
 
-                self._arg_depth += 1
+                var *saved? = self._enter_arg(arg->ty)
                 self.dyn()->dispatch_type(arg->ty)
-                self._arg_depth -= 1
+                self._leave_arg(saved)
             }
         }
 
@@ -2783,7 +2813,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     // parses as a type: an `eval` variable here is its value
                     // (Compiler/Spec/Eval.md#generic-value-parameters), anything else that is a value is reported
                     // as one that is not eval-able.
-                    if self._arg_depth > 0
+                    if self._arg_top == ct
                         && n == 1
                         && !ChainType::seg_has_arg_list(seg0)
                         && unwrap!(r.cell)->size() == 1
@@ -3309,7 +3339,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // Bool>()`) parses as a type, as a bare `Ring<CAP>` does
             // (the head case above): a plain enum's variant last is that
             // value, never "'Bool' does not name a type".
-            if self._arg_depth > 0
+            if self._arg_top == ct
                 && i + 1 == n
                 && !ChainType::seg_has_arg_list(seg)
                 && unwrap!(sr.cell)->size() == 1
@@ -4826,7 +4856,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // A value parameter as a generic argument (`Buf<N>`): the
             // parameter itself stands in, as a type parameter does.
-            if gp->is_const_param && self._arg_depth > 0 {
+            if gp->is_const_param && self._arg_top == ct {
                 self._mark_dependent(ct)
                 return self.sc->types->generic_param(gowner, gp->index, false)
             }
@@ -6811,6 +6841,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         } // diagnosed inside.
 
         decl_set_instantiated_from(d, primary)
+        var *prim = unwrap!(primary)
 
         var saved = self._enter_decl_scope(d)
 
@@ -6826,7 +6857,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            self.dispatch_type(a) // memoized; the main walk's dispatch is then a no-op.
+            self.traverse_spec_arg(a) // memoized; the main walk's dispatch is then a no-op.
             if a->is_poisoned() || a->canonical == &null {
                 ok = false
                 continue
@@ -6838,6 +6869,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if !PackChecking(self.sc).pattern_arg(a, d) {
                 ok = false
                 continue
+            }
+
+            // A value slot takes a value or a value parameter, a type slot a
+            // type, as at a use; a mismatch would reach the backend as a
+            // template argument of the wrong kind.
+            if !isa<PackExpansionType>(a) {
+                var pgs = decl_generic_params(prim)
+                var slot = GenericArgs::positional_slot(pgs, i)
+                var gp: *Declarations::GenericParamDecl? = null
+                if slot != usize::MAX {
+                    gp = pgs[slot]
+                }
+
+                var ga = GenericArgs(self.sc)
+                if !ga.kind_fits(prim, gp, unwrap!(a->canonical), a->range) {
+                    ok = false
+                    continue
+                }
             }
 
             packs.dispatch_type(a)

@@ -410,9 +410,13 @@ pub class LowerSynth {
 
     /// SequenceLowering puts the fields of the initializer `n` in the order
     /// written: it has a type for `n` and for every field value to declare
-    /// a local with, and `n` is not left for its instances.
+    /// a local with. A dependent `n` (`BG<T> { .. }` in a generic body) is
+    /// ordered too, against the primary template's declaration order
+    /// (_field_order). An instance a partial specialization serves with
+    /// another field order is not covered: fields in order for the primary
+    /// stay as written even when the partial declares them otherwise.
     static fn orders_fields(n: *Expr, fields: FrozenList<InitField>) -> bool {
-        if n->is_poisoned() || n->is_instantiation_dependent() || n->type_ == &null {
+        if n->is_poisoned() || n->type_ == &null {
             return false
         }
 

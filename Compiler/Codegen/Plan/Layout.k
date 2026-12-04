@@ -349,34 +349,57 @@ extend EmitPlan {
         }
     }
 
-    /// `who` has a generic value parameter whose type is a record (Compiler/Spec/Eval.md
-    /// 7e): `dep` that record, or with `dep` null, any. C++ needs that class
-    /// complete at every declaration of the template, its forward one included.
-    fn value_param_record(self, who: *Decl?, dep: *Decl?) -> bool {
+    /// The records `who`'s generic value parameters have as types (Compiler/Spec/Eval.md
+    /// 7e, a plain enum included), each as its rep, into `out`. A record
+    /// specialization adds its primary's: it is declared after the primary,
+    /// and its pattern spells those parameters' values (`G<Mode::B, P*>`).
+    fn value_param_records(self, who: *Decl?, out: *[*Decl]) {
         if who == &null {
-            return false
+            return
         }
 
-        var gps = DeclFacts::decl_generic_params(who)
-        for var i: usize = 0; i < gps.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null
-                || !gp->is_const_param
-                || gp->value_type == &null
-                || unwrap!(gp->value_type)->canonical == &null {
-                continue
+        var heads: [*Decl]
+        heads.push(unwrap!(who))
+        if Speller::is_record_spec(who) {
+            var *prim? = Speller::rep(DeclFacts::decl_instantiated_from(who))
+            if prim != &null && prim != who {
+                heads.push(unwrap!(prim))
             }
+        }
 
-            var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
-            if !isa_and_present<RecordType>(c) {
-                continue
+        for var h: usize = 0; h < heads.size(); ++h {
+            var gps = DeclFacts::decl_generic_params(heads[h])
+            for var i: usize = 0; i < gps.size(); ++i {
+                var *gp = gps[i]
+                if gp == &null
+                    || !gp->is_const_param
+                    || gp->value_type == &null
+                    || unwrap!(gp->value_type)->canonical == &null {
+                    continue
+                }
+
+                var *c? = canon_unqual(unwrap!(gp->value_type)->canonical)
+                if !isa_and_present<RecordType>(c) {
+                    continue
+                }
+
+                var *r? = Speller::rep(cast<RecordType>(unwrap!(c))->decl)
+                if r != &null {
+                    out->push(unwrap!(r))
+                }
             }
+        }
+    }
 
-            if dep == &null {
-                return true
-            }
-
-            if Speller::rep(cast<RecordType>(unwrap!(c))->decl) == dep {
+    /// `who` has a generic value parameter whose type is a record
+    /// (value_param_records): `dep` that record, or with `dep` null, any.
+    /// C++ needs that class complete at every declaration of the template,
+    /// its forward one included.
+    fn value_param_record(self, who: *Decl?, dep: *Decl?) -> bool {
+        var recs: [*Decl]
+        self.value_param_records(who, &recs)
+        for var i: usize = 0; i < recs.size(); ++i {
+            if dep == &null || recs[i] == dep {
                 return true
             }
         }
@@ -496,30 +519,14 @@ extend EmitPlan {
                 if d != &null {
                     // value_param_record(rep(pattern), dep) for any dep: the
                     // record-typed value parameters of the named template.
-                    var *pat? = Speller::rep(DeclFacts::decl_pattern(d))
-                    if pat != &null {
-                        var gps = DeclFacts::decl_generic_params(pat)
-                        for var i: usize = 0; i < gps.size(); ++i {
-                            var *gp = gps[i]
-                            if gp == &null
-                                || !gp->is_const_param
-                                || gp->value_type == &null
-                                || unwrap!(gp->value_type)->canonical == &null {
-                                continue
-                            }
+                    var vrecs: [*Decl]
+                    self.value_param_records(
+                        Speller::rep(DeclFacts::decl_pattern(d)),
+                        &vrecs,
+                    )
 
-                            var *vc? = canon_unqual(
-                                unwrap!(gp->value_type)->canonical,
-                            )
-
-                            if !isa_and_present<RecordType>(vc) {
-                                continue
-                            }
-
-                            var *key? = Speller::rep(cast<RecordType>(unwrap!(vc))->decl)
-
-                            row->vp.insert(if (key != null) => (unwrap!(key) as usize as u64) else => 0)
-                        }
+                    for var i: usize = 0; i < vrecs.size(); ++i {
+                        row->vp.insert(vrecs[i] as usize as u64)
                     }
 
                     // A nested type's outermost owner (d != dep there, so only

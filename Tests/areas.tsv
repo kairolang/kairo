@@ -2045,6 +2045,7 @@ codegen/sequence/args.k	lower.sequencing	expr.calls
 codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
+codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,life.destruction,generics.instantiation,alloc.create
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
 codegen/sequence/init_field_no_transfer_reject.k	lower.sequencing	move.copy,life.init
 codegen/sequence/init_field_no_transfer_run.k	lower.sequencing	move.copy,life.init,enum.adt
@@ -4244,3 +4245,6 @@ sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,ge
 codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants
 cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
 codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
+codegen/generics/partial_spec_value_param_run.k	generics.specialization	eval.constants,generics.instantiation,cxx.templates
+sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation

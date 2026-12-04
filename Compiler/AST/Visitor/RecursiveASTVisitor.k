@@ -796,6 +796,17 @@ pub class <D: type> RecursiveASTVisitor {
         }
     }
 
+    // One argument of a specialization's pattern (`E<M, *P>` after the
+    // name). Its own hook so a visitor can treat it as a generic argument,
+    // as traverse_generic_arg is for a use. list element -> discard.
+    fn traverse_spec_arg(self, t: *Type?) {
+        if self.stop {
+            return
+        }
+
+        self.dyn()->dispatch_type(t) // discard
+    }
+
     // InheritEdge (derives_list / implements): base type is the only child.
     // visibility / is_virtual / range are leaf data. list element -> discard.
     fn traverse_inherit_edge(self, e: *Declarations::InheritEdge) {
@@ -3532,7 +3543,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            self.dyn()->dispatch_type(*n->spec_args.get(i)) // discard
+            self.dyn()->traverse_spec_arg(*n->spec_args.get(i))
         }
 
         if self.stop {
@@ -3725,7 +3736,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            self.dyn()->dispatch_type(*n->spec_args.get(i)) // discard
+            self.dyn()->traverse_spec_arg(*n->spec_args.get(i))
         }
 
         if self.stop {
@@ -3802,7 +3813,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            self.dyn()->dispatch_type(*n->spec_args.get(i)) // discard
+            self.dyn()->traverse_spec_arg(*n->spec_args.get(i))
         }
 
         if self.stop {
@@ -4013,7 +4024,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            self.dyn()->dispatch_type(*n->spec_args.get(i)) // discard
+            self.dyn()->traverse_spec_arg(*n->spec_args.get(i))
         }
 
         if self.stop {
