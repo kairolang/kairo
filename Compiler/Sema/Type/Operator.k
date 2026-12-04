@@ -1949,8 +1949,12 @@ pub class <T: type> OperatorTyping {
                     return self.dyn()->tu.builtin(BuiltinKind::Bool)
                 }
 
-                if self.unify_operands(lt, rt) != &null {
-                    return self.dyn()->tu.builtin(BuiltinKind::Bool)
+                // through _builtin_compare: two different nullables (`*D?`,
+                // `*B?`) land here, not on the builtin path, and need its
+                // cmp_type or the backend sees no equality for the pair
+                var *eq? = self._builtin_compare(n, k, lt, rt, false)
+                if eq != &null {
+                    return eq
                 }
             }
 

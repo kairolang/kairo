@@ -717,8 +717,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// header a Kairo file imports is parsed into ONE translation unit
     /// (HeaderSet), so two headers that each define `struct Base` are C++'s
     /// redefinition, though neither header includes the other and C++ users
-    /// would never see them together. Without this the user saw only clang's
-    /// error and, under it, every name of both headers unresolved.
+    /// would never see them together. Moving the two imports into different
+    /// Kairo files does not help: one program sees one definition of each
+    /// C/C++ entity, so that is still an error (R073E when the definitions
+    /// differ, this same redefinition in the build when they agree).
+    /// Without this the user saw only
+    /// clang's error and, under it, every name of both headers unresolved.
     priv fn _explain_redefinition(self, kloc: SourceRange, const info: clang::Diagnostic) {
         if self._redef_file.is_empty() || (!kloc.is_valid()) || self._in_kairo_source(kloc) {
             return
@@ -745,7 +749,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         self._redef_name = ""
         self._attach_child_note(
             SourceRange::invalid(),
-            f"'{a}' and '{b}' both define {name}: every C++ header a Kairo file imports is parsed into one translation unit, so two headers cannot both define a type of the same name; import them from different Kairo files, or put one of the definitions in a namespace",
+            f"'{a}' and '{b}' both define {name}: every C++ header a Kairo file imports is parsed into one translation unit, and one program sees one definition of each C/C++ entity, so two headers cannot both define the same name, whichever Kairo files import them; import only one of them, put one of the definitions in a namespace, or give it a different name",
         )
     }
 
