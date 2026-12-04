@@ -309,9 +309,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             // The table fills at index(), after the build. A build-time
             // diagnostic (a bad header) would otherwise render as bare
-            // text with no snippet: load the header by path instead. Same
-            // bytes, so clang's offset is the Kairo offset. load_file is
-            // _load_mu-guarded, so the pool thread may call it.
+            // text with no snippet: load the header by path instead.
+            // load_file is _load_mu-guarded, so the pool thread may call it.
             return self._load_by_path(cfid, csm)
         }
 
@@ -351,7 +350,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         // Indexed here: this runs on a pool worker (a header set's parse),
         // and with every worker waiting on a build queued behind it the
         // wait below only ends at its timeout.
-        var kf = self.ksm->load_file(p, false, true)
+        // clang's offset is a Kairo offset only for the bytes clang lexed
+        // (getFileIDSize: the FileID's offset span, no disk read): a file
+        // rewritten since then gets no fid and the diagnostic goes out
+        // loc-less; HeaderIndex reports the rewrite if the set gets there.
+        var kf = self.ksm->fid_of_size(
+            p,
+            csm.getFileIDSize(cfid) as usize,
+            true,
+            true,
+        ).fid
         // load_file builds the line index on the pool; a diagnostic rendered
         // before it is done reads line 0, column 0.
         if kf != none {

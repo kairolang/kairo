@@ -563,6 +563,18 @@ pub class Deduction derives Substitution {
                         return ImplicitRank::None
                     }
 
+                    // An imported default's stand-in (`_Allocator` in
+                    // `vector<T, _Allocator>`) is the primary's own
+                    // parameter, one for every mention of the primary, so
+                    // binding it binds one parameter to two allocators in
+                    // `vector<vector<T>>` and `(vector<T>, vector<U>)` and
+                    // conflicts. Not deduced from: substituting the
+                    // parameter fills the default over the deduced
+                    // arguments, and that is checked against the argument.
+                    if self.cxx_default_slot(pr, i) != &null {
+                        continue
+                    }
+
                     if self.unify(pr->args[i], ar->args[i], false) == ImplicitRank::None {
                         return ImplicitRank::None
                     }

@@ -166,6 +166,10 @@ pub struct HeaderFile {
     pub var cfid_hash: u32 ///< clang::FileID::getHashValue() in the phase-A SM.
     pub var kfid:      u32    = 0 ///< Kairo fid, minted at index(); 0 until then.
     pub var is_system: bool   = false ///< clang counts it a system header (ObjectCache: -g header order).
+    /// Bytes clang lexed: the file as it was when clang entered it. Every
+    /// clang offset into the file is below this, so the Kairo fid for the
+    /// path must hold exactly this many bytes (SourceManager::fid_of_size).
+    pub var csize: usize = 0
 }
 
 /// One `#include` edge, for the transitive closure `ffi import "c2.h"` folds.
@@ -268,9 +272,11 @@ pub class HeaderSet {
     pub var includes: [IncludeEdge]
     pub var pch:      cxx::std::shared_ptr<clang::PCHBuffer>
     /// The first build's verdict: clang parsed every header with no error.
-    /// Written once, by build() before its Building -> Built store; read
-    /// after that (the build group joined, or an acquire of the state). A
-    /// revive's re-parse never rewrites it.
+    /// Written by build() before its Building -> Built store; read after
+    /// that (the build group joined, or an acquire of the state). A revive's
+    /// re-parse never rewrites it. HeaderIndex::index clears it on the
+    /// driver thread, before any Sema or codegen reads it, when a header
+    /// changed on disk under the parse: the set failed like a bad header.
     pub var ok: bool = false
 
     // Filled by index() on the driver thread.
@@ -373,6 +379,19 @@ pub class HeaderSet {
         return s != HeaderSetState::Minted
             && s != HeaderSetState::Building
             && s != HeaderSetState::Final
+    }
+
+    /// Index into `headers` of the import that names the file at `path`
+    /// (the path is it, or ends in `/` and it), or headers.size() for a
+    /// file only reached through another header.
+    pub fn header_of(self, const path: string) -> usize {
+        for var i: usize = 0; i < self.headers.size(); ++i {
+            if path == self.headers[i] || path.ends_with("/" + self.headers[i]) {
+                return i
+            }
+        }
+
+        return self.headers.size()
     }
 
     /// release_unused has run at some point, so `_macros` / `_macros_kept`
@@ -1573,13 +1592,11 @@ override fn HeaderSetPPCallbacks::FileChanged(self,
     hf.path      = p.copy()
     hf.cfid_hash = fid.getHashValue()
     hf.is_system = clang::SrcMgr::isSystem(kind)
+    hf.csize     = self.csm->getFileIDSize(fid) as usize
     var hash = hf.cfid_hash
     self._set->files.push(hf)
-    for *h in self._set->headers {
-        if p == *h || p.ends_with("/" + *h) {
-            self._set->body_files.insert(hash as u64)
-            break
-        }
+    if self._set->header_of(p) < self._set->headers.size() {
+        self._set->body_files.insert(hash as u64)
     }
 }
 

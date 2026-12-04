@@ -37,6 +37,14 @@ import Threading::ThreadPool::ThreadPool
 
 pub type FileID = u32
 
+/// What fid_of_size found for a path: the fid, or u32(-1) when there is
+/// none or its bytes are not the size the caller's offsets came from.
+pub struct SizedFid {
+    pub var fid:     FileID = u32::MAX
+    pub var size:    usize  = 0        ///< Kairo's size for the path; 0 when it has no fid.
+    pub var changed: bool   = false    ///< a fid exists but holds another size.
+}
+
 /// FIXME: change the use of string paths in get_line_col to Path objects.
 
 /// central coordinator for file loading, buffer access, and location
@@ -770,6 +778,36 @@ pub class SourceManager {
     pub fn find_fid(self, const path: Path) -> FileID {
         var lock = kairo::std::LockGuard(self._load_mu)
         return self._vfile_mgr->fid_for_path(path)
+    }
+
+    /// fid for a file another reader (clang) read on its own, valid only
+    /// when Kairo holds exactly `expect` bytes for it: the other reader's
+    /// offsets are into ITS bytes, and a file rewritten between the two
+    /// reads puts them past the end of ours (get_loc ICE). Same size is
+    /// taken as same bytes: an offset can then be off, never out of range.
+    ///
+    /// `load` false never mints a fid (find_fid); true loads an unknown
+    /// path (load_file with `index_now`).
+    pub fn fid_of_size(self,
+                       const path: Path,
+                       expect:     usize,
+                       load:       bool,
+                       index_now:  bool = false) -> SizedFid {
+        var out = SizedFid{}
+        var fid = if (load) => (self.load_file(path, false, index_now))
+                  else => (self.find_fid(path))
+        if fid == (u32::MAX as FileID) {
+            return out
+        }
+
+        out.size = self.get_file_size(fid)
+        if out.size != expect {
+            out.changed = true
+            return out
+        }
+
+        out.fid = fid
+        return out
     }
 
     /// returns logical path for SourceLocation

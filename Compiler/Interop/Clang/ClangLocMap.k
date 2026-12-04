@@ -444,7 +444,11 @@ pub class ClangLocMap {
     /// locs map by FILE IDENTITY, the HeaderSet rule: the FileEntry's path
     /// names the fid HeaderIndex minted for it, and its offsets are that
     /// file's bytes. A scratch buffer or <built-in> has no FileEntry and no
-    /// Kairo fid.
+    /// Kairo fid. Phase B re-reads headers from disk (codegen PCH, textual
+    /// fallback), so a header rewritten after index() can have other bytes
+    /// here than in Kairo: no fid then, the loc goes out invalid. The size
+    /// is the FileID's offset span, which for a PCH-loaded file is the size
+    /// the PCH recorded, whatever the disk holds now (validation may be off).
     priv fn _by_path(self, cfid: clang::FileID) -> FileID {
         if self._csm == &null {
             return u32::MAX
@@ -456,14 +460,16 @@ pub class ClangLocMap {
         }
 
         var name = fe->getName()
-        return self._ksm->find_fid(
+        return self._ksm->fid_of_size(
             Path(
                 string(
                     unsafe ((name.data() as unsafe *const u8) as *const u8),
                     name.size(),
                 ),
             ),
-        )
+            self._csm->getFileIDSize(cfid) as usize,
+            false,
+        ).fid
     }
 
     /// kairo fid -> clang FileID. COLD PATH: this is a binary search over

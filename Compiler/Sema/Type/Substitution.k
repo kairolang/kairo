@@ -179,12 +179,16 @@ pub class Substitution {
         return &null
     }
 
-    /// Argument `i` of record `r` when it is the stand-in for a default
-    /// of an imported primary (the primary's own parameter) and `placed`,
-    /// the arguments before it already substituted, are all concrete: that
-    /// default over them (`allocator<i32>` for `vector<i32, _Allocator>`).
-    /// Null otherwise, and the argument is substituted as any other.
-    priv fn _cxx_default_arg(self, r: *RecordType, placed: *[*Type], i: usize) -> *Type? {
+    /// The imported primary of record `r` when argument `i` is the stand-in
+    /// GenericArgs puts for one of its C++ defaults: the primary's own
+    /// parameter `i`, and that parameter has a default (`_Allocator` in
+    /// `vector<T, _Allocator>`). Null for any other argument, a
+    /// non-defaulted own parameter (a Self-shaped record) included.
+    fn cxx_default_slot(self, r: *RecordType, i: usize) -> *Decl? {
+        if i >= r->args.size() {
+            return &null
+        }
+
         var *g? = dyn_cast_if_present<GenericParamType>(
             canon_unqual(r->args[i]),
         )
@@ -198,8 +202,7 @@ pub class Substitution {
         if primary == &null
             || NameLookup::representative(g->owner) != primary
             || !MemberLookup::primary_is_imported(primary)
-            || (g->param_index as usize) != i
-            || placed->size() != i {
+            || (g->param_index as usize) != i {
             return &null
         }
 
@@ -208,7 +211,22 @@ pub class Substitution {
             return &null
         }
 
-        var *dc? = unwrap!(gps[i]->default_type)->canonical
+        return primary
+    }
+
+    /// Argument `i` of record `r` when it is the stand-in for a default
+    /// of an imported primary (cxx_default_slot) and `placed`, the
+    /// arguments before it already substituted, are all concrete: that
+    /// default over them (`allocator<i32>` for `vector<i32, _Allocator>`).
+    /// Null otherwise, and the argument is substituted as any other.
+    priv fn _cxx_default_arg(self, r: *RecordType, placed: *[*Type], i: usize) -> *Type? {
+        var *primary? = self.cxx_default_slot(r, i)
+        if primary == &null || placed->size() != i {
+            return &null
+        }
+
+        var gps  = decl_generic_params(primary)
+        var *dc? = unwrap!(gps[i]->default_type)->canonical // cxx_default_slot: present
         if dc == &null {
             return &null
         }
@@ -814,7 +832,17 @@ pub class Substitution {
 
                     var *a? = self.substitute(r->args[i])
                     if a == &null {
-                        return &null
+                        // a default stand-in deduction left unbound (it is
+                        // never deduced from) while the args before it are
+                        // still dependent: it stays the stand-in, the
+                        // instance's default once those are concrete
+                        if self.cxx_default_slot(r, i) == &null {
+                            return &null
+                        }
+
+                        args.push(r->args[i])
+                        dep = true
+                        continue
                     }
 
                     if a->is_dependent() {

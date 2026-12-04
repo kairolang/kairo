@@ -3370,6 +3370,8 @@ sema/ffi/cxx_user_conversion_init.k	conv.user	cxx.calls
 sema/ffi/cxx_user_conversion_init_neg.k	conv.user	conv.primitive,cxx.calls
 sema/ffi/cxx_user_conversion_neg.k	conv.user	expr.overloads,expr.control
 sema/ffi/decl_name_range.k	cxx.headers	cxx.names,cxx.calls
+sema/ffi/deduce_default_arg.k	cxx.templates	expr.overloads,generics.instantiation,cxx.std-containers
+sema/ffi/deduce_default_arg_reject.k	cxx.templates	expr.overloads
 sema/ffi/deduce_from_base.k	cxx.templates	expr.overloads
 sema/ffi/deduce_from_base_reject.k	expr.overloads	cxx.templates
 sema/ffi/deduce_from_ref_arg.k	cxx.templates	expr.overloads
@@ -3431,6 +3433,8 @@ sema/ffi/header_diag/header_multi_error.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_nested_missing.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_pp_error.k	cxx.headers	pp.macros
 sema/ffi/header_diag/header_redef_note.k	cxx.headers	diag.clang,diag.registry
+sema/ffi/header_diag/header_rewritten_during_build_long.k	cxx.headers	source.locations,diag.clang
+sema/ffi/header_diag/header_rewritten_during_compile.k	cxx.headers	source.locations,diag.clang
 sema/ffi/header_diag/header_truncated.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_unknown_type.k	cxx.headers	diag.rendering,diag.clang,diag.registry
 sema/ffi/header_diag/missing_c_header.k	cxx.headers	diag.clang,diag.registry

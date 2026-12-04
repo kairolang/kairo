@@ -49,6 +49,7 @@ import AST::Node::Base::Decl
 import AST::Node::Declarations::ModuleDecl
 import Config::Invocation::CompilerInvocation
 import Diagnostic::Engine::DiagEngine
+import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
@@ -168,6 +169,42 @@ pub class HeaderIndex {
         )
     }
 
+    /// I102F for a header of `hs` whose size on disk differs from what clang
+    /// parsed, at the import that names it (the set's first import for a
+    /// header only reached through another one).
+    priv fn _report_changed(self,
+                            hs:         unsafe *HeaderSet,
+                            const path: string,
+                            csize:      usize,
+                            ksize:      usize) {
+        var j  = hs->header_of(path)
+        var at = SourceRange::invalid()
+        if j < hs->header_locs.size() {
+            at = hs->header_locs[j]
+        } else if hs->header_locs.size() > 0 {
+            at = hs->header_locs[0]
+        }
+
+        var b = self._diag->report(
+            DiagID::I102F,
+            at.start,
+            f"C or C++ header '{path}' changed on disk while it was being compiled; nothing is imported from this set of headers",
+        )
+
+        if at.is_valid() {
+            b.first(
+                at,
+                "the headers this import names were parsed from different bytes",
+            )
+        }
+
+        b.note(
+            f"'{path}' had {csize} bytes when clang parsed it and {ksize} bytes when it was read again; compile again once it stops changing",
+        )
+
+        b.emit()
+    }
+
     /// The one entry point. Idempotent per set.
     pub fn index(self, hs: unsafe *HeaderSet) -> bool {
         if hs->indexed {
@@ -228,11 +265,34 @@ pub class HeaderIndex {
 
         self._g->types()->init(pbits, i64_long, ldb, lda, wcb, aligns)
 
+        // 0. Kairo reads each header after clang did (or before, for a path
+        // another set loaded): a file rewritten between the two reads gives
+        // clang offsets past the end of Kairo's bytes, and every range built
+        // from them would ICE. Checked for all files before any is mapped.
+        var loaded: [u32]
+        var changed       = false
+        for var i: usize = 0; i < hs->files.size(); ++i {
+            var *f    = &hs->files[i]
+            var sized = self._sm->fid_of_size(Path(f->path), f->csize, true) // a known path answers with its existing fid (VFM cache hit).
+            loaded.push(sized.fid)
+            if sized.changed {
+                changed = true
+                self._report_changed(hs, f->path, f->csize, sized.size)
+            }
+        }
+
+        if changed {
+            // Failed like a bad header: the importers' unresolved names get
+            // the "headers did not compile" note, codegen replays nothing.
+            hs->ok = false
+            return false
+        }
+
         // 1. fids + contexts + TUs, in clang's touch order.
         var fresh: [*HeaderTarget]
         for var i: usize = 0; i < hs->files.size(); ++i {
             var *f  = &hs->files[i]
-            var fid = self._sm->load_file(Path(f->path)) // a known path answers with its existing fid (VFM cache hit).
+            var fid = loaded[i]
             if fid == u32::MAX {
                 continue
             }
