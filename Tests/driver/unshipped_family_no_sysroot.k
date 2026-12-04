@@ -1,7 +1,7 @@
 // Apple and MSVC SDKs are never bundled, so a --target of either family with
 // no sysroot found is a P008E that stops the compile before parsing, not a
 // warning followed by a cascade of missing-header errors from lib/builtin.
-// UNSUPPORTED: system-darwin, system-windows
+// UNSUPPORTED: host-darwin, host-windows
 // Triples with no bundled root even in a dev tree, which links every family's.
 
 fn main() -> i32 { return 0 }

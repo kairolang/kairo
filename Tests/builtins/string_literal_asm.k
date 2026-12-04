@@ -13,7 +13,7 @@ fn main() -> i32 {
 // --- lit wiring ---
 // REQUIRES: host-x86_64
 // RUN: rm -rf %t.dir && mkdir -p %t.dir && cd %t.dir
-// RUN: cd %t.dir && %kairo %s -O2 -S -o %t.dir/out.s
+// RUN: cd %t.dir && %kairo %s --target=x86_64-linux-gnu -O2 -S -o %t.dir/out.s
 // RUN: %FileCheck %s --input-file=%t.dir/out.s
 // CHECK-LABEL: 3litEv:
 // CHECK-NOT:   call

@@ -7,7 +7,7 @@ fn main() -> i32 { return 0 }
 // REQUIRES: kcc
 // RUN: %kcc -dumpversion | %FileCheck %s --check-prefix=VER
 // RUN: %kcc -print-resource-dir | %FileCheck %s --check-prefix=RES
-// RUN: %kcc --print-libgcc-file-name | %FileCheck %s --check-prefix=GCC
+// RUN: %kcc --print-libgcc-file-name | %FileCheck %s --check-prefix=GCC -DRTLIB=%if host-darwin %{libclang_rt%} %else %{libgcc%}
 // VER: {{^[0-9]+\.[0-9]+}}
 // RES: {{.*}}clang{{.*}}
-// GCC: {{.*}}libgcc{{.*}}
+// GCC: {{.*}}[[RTLIB]]{{.*}}

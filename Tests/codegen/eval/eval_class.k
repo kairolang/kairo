@@ -45,10 +45,10 @@ eval AREA = CFG.area()                          // 20
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR %datamodel
 // IR-LABEL: CODEGEN C++: {{.*}}eval_class.k
-// IR:     consteval Hasher(unsigned long start) noexcept;
-// IR:     consteval unsigned long mix(unsigned long b) const noexcept;
+// IR:     consteval Hasher([[CXX_U64]] start) noexcept;
+// IR:     consteval [[CXX_U64]] mix([[CXX_U64]] b) const noexcept;
 // IR:     constexpr signed int __kairo_init_scale();
 // The compile-time bodies come before the eval bindings that run them.
 // IR:     inline constexpr signed int Cfg::__kairo_init_scale() {

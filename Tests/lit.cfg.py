@@ -240,6 +240,12 @@ _llvm_tools = os.path.dirname(os.path.abspath(filecheck_bin))
 if os.path.isfile(os.path.join(_llvm_tools, "not.exe" if sys.platform == "win32" else "not")):
     config.environment["PATH"] = _llvm_tools + os.pathsep + config.environment.get(
         "PATH", os.environ.get("PATH", ""))
+    if sys.platform == "win32" and _bash:
+        # not.exe does not take exit 134 (the runtime's crash status) as a
+        # crash on Windows; the wrapper does and defers the rest to not.exe.
+        config.environment["KAIRO_REAL_NOT"] = os.path.join(_llvm_tools, "not.exe")
+        config.environment["PATH"] = os.path.join(
+            config.test_source_root, "lit-tools") + os.pathsep + config.environment["PATH"]
 
 # --- Substitutions -----------------------------------------------------------
 # Plain-text substitution. Order matters only when one pattern is a prefix of
@@ -579,6 +585,31 @@ import platform as _platform
 _host_arch = _dt_arch or _platform.machine()
 _host_arch = _ARCH_NAMES.get(_host_arch, _host_arch)
 config.available_features.add("host-" + _host_arch)
+
+# system-<os>: the OS lit and the RUN lines' shell run on, whatever the
+# compiler's default target is. Spelled as LLVM's lit config spells it; plain
+# lit adds none, and without it `UNSUPPORTED: system-windows` never matches.
+config.available_features.add("system-" + {"win32": "windows", "cygwin": "windows"}.get(
+    sys.platform, sys.platform.rstrip("0123456789")))
+
+# case-sensitive-fs: two files whose names differ only by case are two files
+# in the directory the tests write to. False on default macOS and Windows
+# volumes, where the second write replaces the first.
+def _case_sensitive_fs(d):
+    try:
+        os.makedirs(d, exist_ok=True)
+        probe = os.path.join(d, ".lit-Case-Probe")
+        with open(probe, "w"):
+            pass
+        try:
+            return not os.path.exists(os.path.join(d, ".lit-case-probe"))
+        finally:
+            os.remove(probe)
+    except OSError:
+        return False
+
+if _case_sensitive_fs(os.path.join(config.test_exec_root, "Output")):
+    config.available_features.add("case-sensitive-fs")
 
 # --- run-<triple>: this host can execute a Linux program built for <triple> ---
 # A sysroot-<triple> feature says a program for <triple> can be BUILT here; a

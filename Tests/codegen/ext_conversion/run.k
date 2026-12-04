@@ -74,10 +74,10 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s --check-prefix=OUT
 // OUT: 82
-// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s --print-ir-no-deps | %FileCheck %s --check-prefix=CXX %datamodel
 // A static member of the scope struct, named by its result:
 // CXX: static{{ ?}}::run::Meters __kairo_op_as___run__Meters(const{{ ?}}::run::Feet &)
-// CXX: static signed long __kairo_op_as_signed_long(const{{ ?}}::run::Feet &)
+// CXX: static [[CXX_I64]] __kairo_op_as_signed_long{{(_long)?}}(const{{ ?}}::run::Feet &)
 // and every implicit use is the call:
 // CXX: ::run::Meters m = ::run::__kairo_ext_Feet::__kairo_op_as___run__Meters(f);
 // CXX: ::run::take({{ ?}}::run::__kairo_ext_Feet::__kairo_op_as___run__Meters(f))

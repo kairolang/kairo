@@ -69,12 +69,12 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-DAG: __attribute{{(__)?}}((preserve_most)){{.*}}slow_most(
 // CXX-DAG: __attribute{{(__)?}}((preserve_all)){{.*}}slow_fp(
 // CXX-DAG: __attribute{{(__)?}}((preserve_none)){{.*}}dispatch(
-// CXX-DAG: through( ::__kairo_raw_fn<__attribute{{(__)?}}((preserve_most)) unsigned long(unsigned long){{[^>]*}}> f
-// CXX-DAG: static __attribute{{(__)?}}((preserve_most)) unsigned long grow(
+// CXX-DAG: through( ::__kairo_raw_fn<__attribute{{(__)?}}((preserve_most)) [[CXX_U64]]([[CXX_U64]]){{[^>]*}}> f
+// CXX-DAG: static __attribute{{(__)?}}((preserve_most)) [[CXX_U64]] grow(
 // CXX-DAG: gnu::section("__kairo_abi"){{.*}}__kairo_abi_note[] = {
 // CXX-DAG: 0x7f, 0x4b, 0x41, 0x42, 0x49, 1, 7, {{[1-9][0-9]*}}
 

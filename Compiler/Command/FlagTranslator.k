@@ -1786,13 +1786,20 @@ pub class FlagTranslator {
 
             var nval = a->getNumValues()
 
-            if opt.getKind() == llvm::opt::Option::InputClass {
-                FlagTranslator::_cl_end_tc(&kairo_out, &cl_reset, cl_lang)
-                kairo_out.push(
-                    string(
-                        unsafe ((a->getValue(0) as unsafe *const u8) as *const u8),
-                    ),
-                )
+            // `--` (the table's one remaining-args option) holds the words
+            // after it as its values, every one an input even if it reads as
+            // an option: under clang-cl a macOS home path is otherwise /U.
+            var kind = opt.getKind()
+            if kind == llvm::opt::Option::InputClass
+                || kind == llvm::opt::Option::RemainingArgsClass {
+                for var k: u32 = 0; k < nval; ++k {
+                    FlagTranslator::_cl_end_tc(&kairo_out, &cl_reset, cl_lang)
+                    kairo_out.push(
+                        string(
+                            unsafe ((a->getValue(k) as unsafe *const u8) as *const u8),
+                        ),
+                    )
+                }
 
                 ++it
                 continue

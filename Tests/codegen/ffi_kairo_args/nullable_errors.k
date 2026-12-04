@@ -46,8 +46,8 @@ fn main() -> i32 {
 // BEGIN-GENERATED-CHECKS(DIAG) mode=diag -- regenerate with Tests/gen_checks.py, do not hand-edit
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
 // DIAG: {{.*}}:20:5: error [SC063E]: no matching overload for call to 'push_back'
-// DIAG-NEXT: {{.*}}/vector.h:462:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type 'const *Node?&'
-// DIAG-NEXT: {{.*}}/vector.h:464:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type '*Node?&&'
+// DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type 'const *Node?&'
+// DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter '__x' of type '*Node?&&'
 // DIAG: {{.*}}:24:12: error [SC063E]: no matching overload for call to 'take'
 // DIAG-NEXT: {{.*}}:17:1: note [I900N]: candidate not viable: cannot convert argument of type '*Node?&' to parameter 'p' of type '*Node'
 // DIAG: {{.*}}:29:12: error [SC265E]: 'p' may be null here; check it with 'if p?' first

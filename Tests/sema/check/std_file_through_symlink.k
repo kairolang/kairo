@@ -15,6 +15,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
+// UNSUPPORTED: host-windows
 // REQUIRES: shell
 // RUN: rm -rf %t.d && mkdir -p %t.d/std %t.d/user
 // RUN: printf 'ffi "c" import "stdint.h"\n\npub class Box {\n    pub var v: i32 = 0\n\n    pub fn get(self) -> i32 {\n        return self.v\n    }\n}\n\npub fn probe() -> i32 {\n    unsafe { return 1 }\n}\n' > %t.d/std/probe.k

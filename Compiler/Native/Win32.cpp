@@ -15,6 +15,9 @@
 #endif
 #include <windows.h>
 
+#include <fcntl.h>
+#include <io.h>
+
 #include <string>
 
 namespace kairo::win32 {
@@ -103,6 +106,12 @@ bool move_path(const char *from, size_t flen, const char *to, size_t tlen) {
 void console_utf8() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+}
+
+void stdio_binary() {
+    (void)_setmode(0, _O_BINARY);
+    (void)_setmode(1, _O_BINARY);
+    (void)_setmode(2, _O_BINARY);
 }
 
 bool enable_vt_stderr(int *cols) {

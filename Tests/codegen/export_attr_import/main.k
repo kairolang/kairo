@@ -15,5 +15,5 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d/k
 // RUN: %t.exe; test $? -eq 8
 // RUN: %nm %t.exe | %FileCheck %s
-// CHECK-DAG: T lib_unused
-// CHECK-DAG: T lib_inl
+// CHECK-DAG: T {{_?}}lib_unused
+// CHECK-DAG: T {{_?}}lib_inl

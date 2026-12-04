@@ -1,6 +1,7 @@
 // main.cpp: C++ builds every variant of packet.k's ADT enums through the
 // factories, named exactly after the variants, and hands them to Kairo.
 #include "packet.k"
+#include <cstdint>
 #include <iostream>
 
 int main() {
@@ -10,7 +11,7 @@ int main() {
     std::cout << "burst " << packet::sum_burst(packet::Frame<int>::Burst(20, 4)) << "\n";
     std::cout << "code " << packet::sum_burst(packet::Frame<int>::Code(5)) << "\n";
     std::cout << "idle " << packet::sum_burst(packet::Frame<int>::Idle()) << "\n";
-    std::cout << "wide " << packet::sum_wide(packet::Frame<long>::Burst(3000000000L, 2)) << "\n";
+    std::cout << "wide " << packet::sum_wide(packet::Frame<int64_t>::Burst(INT64_C(3000000000), 2)) << "\n";
     // Assignment over an existing value, the README's shape.
     packet::Frame<int> f = packet::Frame<int>::Idle();
     f = packet::Frame<int>::Burst(1, 2);

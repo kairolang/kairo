@@ -23,7 +23,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --target=x86_64-linux-gnu --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-DAG: extern constinit thread_local signed int a __attribute((tls_model("local-exec")));
 // CXX-DAG: extern constinit thread_local {{.*}} b __attribute((tls_model("local-exec")));
 // CXX-DAG: extern constinit thread_local double c __attribute((tls_model("local-exec")));

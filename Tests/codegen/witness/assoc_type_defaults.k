@@ -43,10 +43,10 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-NOT: internal compiler error
 // CXX: template<> struct Indexed_witness< ::assoc_type_defaults::V> {
-// CXX-NEXT: using Index = signed long;
+// CXX-NEXT: using Index = [[CXX_I64]];
 // CXX: template<> struct Indexed_witness< ::assoc_type_defaults::W> {
 // CXX-NEXT: using Index = signed int;
 

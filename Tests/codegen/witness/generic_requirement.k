@@ -38,7 +38,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/generic_requirement.k
 // CXX: concept Sink_c = true;
 // CXX: template<class U> static signed int put(__kairo_Self * self, {{ ?}}::__kairo_param<U> u) noexcept requires requires {
@@ -48,8 +48,8 @@ fn main() -> i32 {
 // CXX-NEXT: return{{ ?}}::{{.*}}::__kairo_ext_Counter::put<U>(self, static_cast<decltype(u) &&>(u));
 // CXX-NOT: template<> struct Sink_witness<{{ ?}}::{{.*}}::Tally>
 // CXX: Sink_witness<T>::template put<V>((& c), v);
-// CXX: Sink_witness<T>::template put<signed long>((& c),
-// CXX-NOT: template {{.*}}put<signed long>
+// CXX: Sink_witness<T>::template put<[[CXX_I64]]>((& c),
+// CXX-NOT: template {{.*}}put<[[CXX_I64]]>
 // CXX-NOT: template {{.*}}Sink_witness
 
 // REQUIRES: clang

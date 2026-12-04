@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# `not` for Windows hosts. LLVM's not.exe counts only exit code 3 or a negative
+# status as a crash there, but the runtime ends a crash with _exit(134), so
+# `not --crash X` would fail on a correct panic. Plain `not` is LLVM's.
+# KAIRO_REAL_NOT names LLVM's not (set by lit.cfg.py).
+if [ "$1" != "--crash" ]; then
+    exec "${KAIRO_REAL_NOT:-not}" "$@"
+fi
+shift
+[ $# -gt 0 ] || exit 1
+"$@"
+rc=$?
+# 134: the runtime's crash status (also SIGABRT as bash reports it). 3: msvcrt
+# abort(). 132/136/139: SIGILL/SIGFPE/SIGSEGV, how bash reports an exception.
+# Nothing wider: a program that exits 200 has not crashed.
+case $rc in
+    3|132|134|136|139) exit 0 ;;
+esac
+exit 1

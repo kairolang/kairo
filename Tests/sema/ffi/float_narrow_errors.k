@@ -42,8 +42,8 @@ fn main() -> i32 {
 // DIAG-NEXT: {{.*}}/float_narrow.h:8:1: note [I900N]: candidate not viable: cannot convert argument of type 'f64' to parameter '__arg1' of type 'i64'
 // DIAG: {{.*}}:22:14: error [SC066E]: no operator '+' for operands 'Box' and 'f64'
 // DIAG: {{.*}}:23:5: error [SC063E]: no matching overload for call to 'push_back'
-// DIAG-NEXT: {{.*}}/vector.h:462:3: note [I900N]: candidate not viable: cannot convert argument of type 'f64' to parameter '__x' of type 'const i64&'
-// DIAG-NEXT: {{.*}}/vector.h:464:3: note [I900N]: candidate not viable: cannot convert argument of type 'f64' to parameter '__x' of type 'i64&&'
+// DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'f64' to parameter '__x' of type 'const i64&'
+// DIAG-NEXT: {{.*}}/vector.h:{{[0-9]+}}:3: note [I900N]: candidate not viable: cannot convert argument of type 'f64' to parameter '__x' of type 'i64&&'
 // DIAG: {{.*}}:24:18: error [SC028E]: cannot convert 'f64' to 'i64'; the conversion may lose value and needs an explicit 'as'
 // DIAG: {{.*}}:25:19: error [SC028E]: cannot convert 'f64' to 'bool'
 // END-GENERATED-CHECKS(DIAG)

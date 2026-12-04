@@ -17,14 +17,14 @@ fn main() -> i32 { return 0 }
 // RUN: %kcc %t.d/host.o %t.d/buf.o -o %t.d/main
 // RUN: %t.d/main; test $? -eq 135
 // RUN: %kcc -E %S/inputs/subscript_split/host.cc -o %t.d/host.ii
-// RUN: %FileCheck %s --input-file=%t.d/host.ii
+// RUN: %FileCheck %s --input-file=%t.d/host.ii %datamodel
 // CHECK: class Two {
 // CHECK-SAME: const signed int & __kairo_op_get ( decltype ( sizeof ( 0 ) ) i ) const noexcept ;
 // CHECK-SAME: signed int & __kairo_op_set ( decltype ( sizeof ( 0 ) ) i ) noexcept ;
 // CHECK-SAME: const signed int & operator [ ] ( decltype ( sizeof ( 0 ) ) i ) const noexcept ;
 // CHECK-SAME: signed int & operator [ ] ( decltype ( sizeof ( 0 ) ) i ) noexcept ;
 // CHECK: class Keyed {
-// CHECK-SAME: signed int __kairo_op_get ( signed long k ) noexcept ;
-// CHECK-SAME: signed int & __kairo_op_set ( signed long k ) noexcept ;
-// CHECK-SAME: signed int & operator [ ] ( signed long k ) noexcept ;
-// CHECK-NOT: operator [ ] ( signed long k ) noexcept ; signed int & operator [ ]
+// CHECK-SAME: signed int __kairo_op_get ( [[CXX_I64]] k ) noexcept ;
+// CHECK-SAME: signed int & __kairo_op_set ( [[CXX_I64]] k ) noexcept ;
+// CHECK-SAME: signed int & operator [ ] ( [[CXX_I64]] k ) noexcept ;
+// CHECK-NOT: operator [ ] ( [[CXX_I64]] k ) noexcept ; signed int & operator [ ]

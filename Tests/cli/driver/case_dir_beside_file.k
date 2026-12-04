@@ -5,6 +5,7 @@
 // two files, or two directories, differ-by-case into one entry; those stay
 // P002E.
 
+// UNSUPPORTED: host-darwin, host-windows
 // RUN: rm -rf %t.d && mkdir -p %t.d/Output %t.d/sub %t.d/two
 // RUN: echo 'pub fn out() -> i32 { return 1 }' > %t.d/output.k
 // RUN: echo 'pub fn h() -> i32 { return 3 }' > %t.d/sub/helper.k

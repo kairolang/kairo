@@ -76,26 +76,26 @@ fn main() -> i32 {
 // OUT-NEXT: counting: 2
 // OUT-NEXT: nested: 26
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX-LABEL: direct(signed long k, signed long n) noexcept {
-// CXX: auto __kairo_cl_scale =[k](signed long v) noexcept->signed long {
-// CXX: auto scale = ::__kairo_fn<signed long(signed long)>::small(__kairo_cl_scale);
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// CXX-LABEL: direct(signed long{{( long)?}} k, signed long{{( long)?}} n) noexcept {
+// CXX: auto __kairo_cl_scale =[k]([[CXX_I64]] v) noexcept->[[CXX_I64]] {
+// CXX: auto scale = ::__kairo_fn<[[CXX_I64]]([[CXX_I64]])>::small(__kairo_cl_scale);
 // CXX: __kairo_cl_scale(i)
 // CXX: apply(scale, 100)
-// CXX-LABEL: rebound(signed long k) noexcept {
+// CXX-LABEL: rebound(signed long{{( long)?}} k) noexcept {
 // CXX-NOT: __kairo_cl_
-// CXX: f = ::__kairo_fn<signed long(signed long)>::small([k](signed long v) noexcept->signed long {
+// CXX: f = ::__kairo_fn<[[CXX_I64]]([[CXX_I64]])>::small([k]([[CXX_I64]] v) noexcept->[[CXX_I64]] {
 // CXX: f(1)
 // CXX: f(5)
-// CXX-LABEL: through_pointer(signed long k) noexcept {
+// CXX-LABEL: through_pointer(signed long{{( long)?}} k) noexcept {
 // CXX-NOT: __kairo_cl_
 // CXX: f(10)
 // CXX-LABEL: counting() noexcept {
 // CXX-NOT: __kairo_cl_
-// CXX: own(new auto([n]() mutable noexcept->signed long {
-// CXX-LABEL: nested(signed long k) noexcept {
-// CXX: auto __kairo_cl_add =[k](signed long v) noexcept->signed long {
-// CXX: own(new auto([add](signed long v) mutable noexcept->signed long {
+// CXX: own(new auto([n]() mutable noexcept->[[CXX_I64]] {
+// CXX-LABEL: nested(signed long{{( long)?}} k) noexcept {
+// CXX: auto __kairo_cl_add =[k]([[CXX_I64]] v) noexcept->[[CXX_I64]] {
+// CXX: own(new auto([add]([[CXX_I64]] v) mutable noexcept->[[CXX_I64]] {
 // CXX: add(add(v))
 // CXX: twice(1)
 // CXX: __kairo_cl_add(10)

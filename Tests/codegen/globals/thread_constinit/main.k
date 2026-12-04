@@ -13,7 +13,7 @@ fn main() -> i32 {
 // tested on every access. `seeded` runs a function on first use, so it keeps
 // both -- the control that the grep sees the wrapper when there is one.
 //
-// RUN: { %kairo %s --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=DECL
+// RUN: { %kairo %s --target=x86_64-linux-gnu --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=DECL
 // DECL-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}main.k
 // DECL-DAG: {{^ *}}extern constinit thread_local signed int hits __attribute__((tls_model("local-exec")));
 // DECL-DAG: {{^ *}}extern constinit thread_local signed int const LIMIT __attribute__((tls_model("local-exec")));

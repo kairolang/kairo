@@ -12,6 +12,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c" import "kals_io.h"
+ffi "c++" import "Native/Win32.hh" // stdio_binary
 
 import std::io
 
@@ -34,8 +35,8 @@ pub class Transport {
     priv var head_: usize  = 0  ///< bytes of buf_ already consumed
 
     fn Transport(self) {
-        unsafe {
-            kals_stdio_binary()
+        eval if defined!(_WIN32) {
+            kairo::win32::stdio_binary()
         }
     }
 

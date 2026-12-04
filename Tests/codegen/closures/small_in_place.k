@@ -91,14 +91,14 @@ fn main() -> i32 {
 // OUT-NEXT: nested: 11
 // OUT-NEXT: wide: 17
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX: ::small([k](signed long v) noexcept->signed long {
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// CXX: ::small([k]([[CXX_I64]] v) noexcept->[[CXX_I64]] {
 // CXX: ::small([acc = & acc]() noexcept->void {
-// CXX: own(new auto([start]() mutable noexcept->signed long {
+// CXX: own(new auto([start]() mutable noexcept->[[CXX_I64]] {
 // CXX: own(new auto([name = static_cast<{{.*}}string &&>(name)]() mutable noexcept->decltype(sizeof(0)) {
-// CXX: own(new auto([seed]() mutable noexcept->signed long {
+// CXX: own(new auto([seed]() mutable noexcept->[[CXX_I64]] {
 // CXX: auto __kairo_cl_bump =[seed = & seed]() noexcept->void {
-// CXX: auto __kairo_cl_f =[a, b, c](signed long x) noexcept->signed long {
+// CXX: auto __kairo_cl_f =[a, b, c]([[CXX_I64]] x) noexcept->[[CXX_I64]] {
 
 // The in-place closure costs no allocation: `scale` and `tally` call neither
 // operator new nor the global allocator.

@@ -21,8 +21,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX: static constexpr T* pattern(unsigned long) noexcept {
+// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// CXX: static constexpr T* pattern([[CXX_U64]]) noexcept {
 // CXX: constexpr Null() noexcept : __kairo_Value {
 
 // REQUIRES: clang

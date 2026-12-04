@@ -53,7 +53,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/composed_dependent_leaf.k
 // CXX-NOT: internal compiler error
 // CXX: template<class __kairo_Self, class T> struct Fancy_witness {
@@ -63,8 +63,8 @@ fn main() -> i32 {
 // CXX-NEXT: static U get(const __kairo_Self * self, signed int i) noexcept requires requires {
 // CXX: template<class __kairo_Self, class V> struct Wrapped_witness {
 // CXX-NEXT: static::composed_dependent_leaf::Wrap<V> get(const __kairo_Self * self, signed int i) noexcept requires requires {
-// CXX: template<> struct Deep_witness< ::composed_dependent_leaf::Ext, signed long> {
-// CXX-NEXT: static signed long get(const::composed_dependent_leaf::Ext * self, signed int i) noexcept {
+// CXX: template<> struct Deep_witness< ::composed_dependent_leaf::Ext, [[CXX_I64]]> {
+// CXX-NEXT: static [[CXX_I64]] get(const::composed_dependent_leaf::Ext * self, signed int i) noexcept {
 // CXX: template<> struct Wrapped_witness< ::composed_dependent_leaf::WB, signed int> {
 // CXX-NEXT: static::composed_dependent_leaf::Wrap<signed int> get(const::composed_dependent_leaf::WB * self, signed int i) noexcept {
 

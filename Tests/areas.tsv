@@ -528,6 +528,7 @@ cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
 cli/driver/build_stale_llvm.k	build.infra	drv.target
 cli/driver/cache_dir.k	drv.caches	link.core
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
+cli/driver/case_pair_files.k	mod.paths	drv.target
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_output.k	drv.pipeline	drv.caches
 cli/driver/cwd_removed.k	drv.pipeline	drv.cli
@@ -675,6 +676,7 @@ cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
 cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
 cli/kcc/kcc_cxx_programs.k	tools.kcc	drv.link,cxx.native-inputs
+cli/kcc/kcc_dash_dash_inputs.k	tools.kcc	drv.cli,target.windows
 cli/kcc/kcc_derives_cxx_base.k	class.virtual	cxx.args,cxx.calls
 cli/kcc/kcc_derives_kairo_abstract.k	class.virtual	cxx.view,cxx.calls
 cli/kcc/kcc_driver.k	tools.kcc	drv.info,drv.pipeline,cg.options,diag.registry
@@ -1385,6 +1387,7 @@ codegen/float_methods/cross.k	lib.num	drv.target,cg.options,intrinsics
 codegen/float_methods/half_oracle.k	lib.num	types.primitives,cg.options
 codegen/float_methods/methods.k	lib.num	intrinsics,types.primitives,cg.options
 codegen/fmt_f80_guard.k	fmt.fstrings	lib.fmt,types.primitives
+codegen/fmt_f80_guard_msvc.k	fmt.fstrings	lib.fmt,types.primitives
 codegen/fn_attrs.k	attrs	purity,cg.options
 codegen/fn_field_layout.k	layout.records	expr.type-queries,eval.if
 codegen/for_in_const_self_cxx_field.k	iter.for-loops	cxx.std-containers,sema.const
@@ -2292,6 +2295,7 @@ driver/host_system_native.k	drv.target	cxx.headers
 driver/host_zlib_hermetic.k	drv.target	cxx.headers,diag.registry
 driver/import_lint_extend_kept.k	build.infra	mod.import-forms
 driver/no_empty_exe_log.k	drv.pipeline	-
+driver/stdio_lf_newlines.k	drv.pipeline	diag.rendering
 driver/null_checks_kept.k	cg.options	ptr.kinds
 driver/pkg_config_missing_program.k	drv.target	drv.cli
 driver/print_clang_args.k	drv.info	cg.options

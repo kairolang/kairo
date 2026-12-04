@@ -93,17 +93,17 @@ fn main() -> i32 {
 
 // The trait, a plain enum's answer to it after the enum, the tagged
 // primary's own answer, and the niche-filled partial specialization.
-// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}niche.k
 // CXX:       template<class T> struct __kairo_niche<T*> {
-// CXX-NEXT:  static constexpr unsigned long count = 1;
+// CXX-NEXT:  static constexpr [[CXX_U64]] count = 1;
 // CXX:       template<> struct __kairo_niche<::{{.*}}::Color> {
-// CXX-NEXT:  static constexpr unsigned long count = 253;
+// CXX-NEXT:  static constexpr [[CXX_U64]] count = 253;
 // CXX:       template<class T> struct Opt {
 // CXX-NEXT:  enum class __kairo_Tag : unsigned char {
 // CXX:       __kairo_Tag __kairo_which() const noexcept {
 // CXX-NEXT:  return __kairo_tag;
-// CXX:       static constexpr unsigned long __kairo_niche_count = 254;
+// CXX:       static constexpr [[CXX_U64]] __kairo_niche_count = 254;
 // CXX:       template<class T> requires(::__kairo_niche<T>::count >= 1&& __is_trivially_copyable(T)&& __is_trivially_destructible(T)) struct Opt<T> {
 // CXX-NOT:   __kairo_tag
 // CXX:       __kairo_Some_t __kairo_Some;
@@ -112,9 +112,9 @@ fn main() -> i32 {
 // CXX:       Opt(::__kairo_vt<1>) noexcept : __kairo_Some {
 // CXX-NEXT:  ::__kairo_niche<T>::pattern(0) }
 // CXX:       return::__kairo_niche<T>::test(__kairo_Some . v, 0) ? __kairo_Tag::None : __kairo_Tag::Some;
-// CXX:       static constexpr unsigned long __kairo_niche_count =::__kairo_niche<T>::count - 1;
+// CXX:       static constexpr [[CXX_U64]] __kairo_niche_count =::__kairo_niche<T>::count - 1;
 // CXX:       struct Inst {
-// CXX:       static constexpr unsigned long __kairo_niche_count = 252;
+// CXX:       static constexpr [[CXX_U64]] __kairo_niche_count = 252;
 // CXX:       struct MaybeFoo {
 // CXX-NOT:   __kairo_tag
 // CXX:       __kairo_Has_t __kairo_Has;

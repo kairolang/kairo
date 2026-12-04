@@ -5,7 +5,7 @@ struct Counter {
     int operator()(int x) { n += x; return n; }                // picked for a mutable object
     int operator()(int x) const { return 1000 + n + x; }       // picked for a const one
     int operator()(const char *) const { return -1; }          // overloaded on the parameter
-    long operator()(long a, long b) const { return a * b; }    // overloaded on the arity
+    long long operator()(long long a, long long b) const { return a * b; }  // overloaded on the arity
 };
 // Move-only: calling it must not move it.
 struct Ticker {

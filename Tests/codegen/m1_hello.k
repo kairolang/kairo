@@ -6,7 +6,8 @@ fn main() -> i32 {
 // encodes a byte offset into it, so anything inserted before `fn` shifts the
 // whole expected stream.
 
-// RUN: { %kairo --print-cg %s || true; } | %FileCheck %s
+// RUN: { %kairo --target=x86_64-linux-gnu --print-cg %s || true; } | %FileCheck %s
+// UNSUPPORTED: host-windows
 
 // The M2 exit criterion: the emitted token stream for the simplest complete
 // program, locked token-for-token.

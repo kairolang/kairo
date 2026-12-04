@@ -28,11 +28,11 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-LABEL: CODEGEN C++: {{.*}}const_self_beside_virtual.k
 // CXX: class KD: public{{ ?}}::{{.*}}::KB {
 // CXX-NOT: override
-// CXX: signed long val() const noexcept;
+// CXX: [[CXX_I64]] val() const noexcept;
 // CXX-NEXT: using{{ ?}}::{{.*}}::KB::val;
 
 // RUN: printf 'class KB {\n    fn KB(self) {}\n    virtual fn val(self) -> i32 { return 1 }\n}\nclass KD derives KB {\n    fn KD(self) {}\n    override fn val(const self) -> i32 { return 2 }\n}\nfn main() -> i32 { return 0 }\n' > %t.ov.k

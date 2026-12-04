@@ -30,12 +30,12 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-NOT: internal compiler error
 // CXX: concept Graph_c = requires {
 // CXX-NEXT: typename::associated_type::Graph_witness<__kairo_Self>::Node;
 // CXX: template<> struct Graph_witness< ::associated_type::Road> {
-// CXX-NEXT: using Node = signed long;
+// CXX-NEXT: using Node = [[CXX_I64]];
 // CXX-NEXT: static Node first(const::associated_type::Road * self) noexcept {
 // CXX: typename::associated_type::Graph_witness<G>::Node n = ::associated_type::Graph_witness<G>::first((& g));
 

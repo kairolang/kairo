@@ -49,7 +49,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
+// RUN: { %kairo %s --target=x86_64-linux-gnu --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=DEF
 // DEF-LABEL: CODEGEN C++: {{.*}}thread_local.k
 // DEF: {{^ *}}public: static thread_local signed int uses;
 // DEF: {{^ *}}inline constinit thread_local signed int Pool::uses = 0;

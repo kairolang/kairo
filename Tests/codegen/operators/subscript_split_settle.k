@@ -89,9 +89,9 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=TC --allow-empty
 // TC-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir-no-deps -o %t.ir.exe 2>&1 || true; } | %FileCheck %s --check-prefix=IR
+// RUN: { %kairo %s --print-ir-no-deps -o %t.ir.exe 2>&1 || true; } | %FileCheck %s --check-prefix=IR %datamodel
 // IR-DAG: Slice<const signed int> t = b.__kairo_op_get(
-// IR-DAG: b.__kairo_op_get(static_cast<signed long>(1)).get()
+// IR-DAG: b.__kairo_op_get(static_cast<[[CXX_I64]]>(1)).get()
 // IR-DAG: (b.__kairo_op_set(0) = 4)
 // IR-DAG: h.__kairo_op_get(0).cells[1].get()
 // IR-DAG: fs.__kairo_op_get(0).cb()

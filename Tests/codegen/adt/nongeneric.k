@@ -58,7 +58,7 @@ fn main() -> i32 {
 // them, the niche trait's and the variadic payload union's, are). Point
 // comes first: Note waits for the Txt record it holds, Owned for the
 // string.
-// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}nongeneric.k
 // CXX:       struct __kairo_niche<T> {
 // CXX:       struct Point {
@@ -71,7 +71,7 @@ fn main() -> i32 {
 // CXX-NEXT:  Point& operator=(const Point&) = default;
 // CXX-NEXT:  Point& operator=(Point&&) = default;
 // CXX-NEXT:  ~Point() = default;
-// CXX-NEXT:  static constexpr unsigned long __kairo_niche_count = 254;
+// CXX-NEXT:  static constexpr [[CXX_U64]] __kairo_niche_count = 254;
 // CXX-NOT:   requires
 // CXX:       {{^ *}}};{{$}}
 // CXX:       struct Note {

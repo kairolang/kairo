@@ -79,7 +79,7 @@ fn main() -> i32 {
 // SETS-DAG: ::{{.*}}::A = 0x[[AID:[0-9a-f]+]]
 // SETS-DAG: ::{{.*}}::B = 0x[[BID:[0-9a-f]+]]
 
-// RUN: { %kairo %s --test-panic-type --print-panic-sets --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --test-panic-type --print-panic-sets --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX: -- panic sets --
 // CXX: ::{{.*}}::A = 0x[[A:[0-9a-f]+]]
 // The preamble, once: the incomplete id trait, the void unit, the alignment.
@@ -98,7 +98,7 @@ fn main() -> i32 {
 // The site slot takes the id a `panic` writes (PANIC.md §1.4).
 // CXX: template<unsigned int K, class F> Panic( ::__kairo_vt<1>, ::__kairo_vt<K>, unsigned int s, F && f) noexcept: __kairo_tag(static_cast<__kairo_Tag>( ::__kairo_type_id<__type_pack_element<K, E ...>>)), __kairo_site(s)
 // CXX: (( ::__kairo_type_id<E> == static_cast<unsigned int>(__kairo_tag) ?(void)(i = k):(void) 0,++ k), ...);
-// CXX: static constexpr unsigned long __kairo_niche_count = 0;
+// CXX: static constexpr [[CXX_U64]] __kairo_niche_count = 0;
 // The user's TU: each element's id from Sema, before anything uses it.
 // CXX: template<> struct __kairo_tid< ::{{.*}}::A> {
 // CXX-NEXT: static constexpr unsigned int value = 0x[[A]]u;

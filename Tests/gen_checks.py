@@ -61,6 +61,9 @@ the diff a regeneration would make (exit 1 if any).
 Normalization, all mechanical, none of it guessing what is "stable":
   - The test file's absolute path becomes {{.*}}; a diagnostic in another
     file keeps that file's name ({{.*}}/foo.k).
+  - A diagnostic in a C or C++ header outside Tests/ (the sysroot's libc++)
+    keeps its column but not its line: each target's sysroot has its own
+    copy of the header ({{.*}}/vector.h:{{[0-9]+}}:3).
   - In cxx output the module namespace (the file's stem) becomes a glob, so
     renaming the test does not break it; --literal-namespace keeps it.
   - Literal {{ and [[ in compiler output are escaped the way FileCheck
@@ -362,6 +365,17 @@ class Norm:
             return "{{.*}}"
         return "{{.*}}/" + escape_filecheck(Path(path).name)
 
+    def diag_line(self, path, line_no):
+        """The line of a diagnostic in `path`, as checked. A toolchain
+        header's line differs per target sysroot; a .k file's and a fixture's
+        beside the tests do not."""
+        if path == self.real or path.endswith(".k"):
+            return line_no
+        tests = str(TESTS_DIR) + os.sep
+        if str(Path(path).resolve()).startswith(tests):
+            return line_no
+        return "{{[0-9]+}}"
+
 
 # --- Command lines --------------------------------------------------------------
 
@@ -504,7 +518,7 @@ def diag_checks(o, lines, norm, chain_attached=True):
         f = FIXIT_RE.match(raw)
         if m:
             path, line_no, col_no, kind, code, msg = m.groups()
-            pos = "{{[0-9]+}}:{{[0-9]+}}" if o.loose_position else f"{line_no}:{col_no}"
+            pos = "{{[0-9]+}}:{{[0-9]+}}" if o.loose_position else f"{norm.diag_line(path, line_no)}:{col_no}"
             text = f"{norm.diag_path(path)}:{pos}: {kind} [{code}]:"
             if not o.loose_message:
                 text += " " + norm.line(msg)

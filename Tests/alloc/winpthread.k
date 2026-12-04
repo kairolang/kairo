@@ -14,5 +14,5 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d %t.l
 // RUN: %kairo %s --target=x86_64-windows-gnu --print-ld-args --cache-dir %t.d | %FileCheck %s --check-prefix=GNU
 // GNU: -lwinpthread
-// RUN: %kairo %s --print-ld-args --cache-dir %t.l | %FileCheck %s --check-prefix=HOST
+// RUN: %kairo %s --target=x86_64-linux-gnu --print-ld-args --cache-dir %t.l | %FileCheck %s --check-prefix=HOST
 // HOST-NOT: -lwinpthread

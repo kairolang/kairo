@@ -32,7 +32,7 @@ fn main() -> i32 { return 0 }
 // RUN: od -An -tx1 -N2 %t.d/a.obj | %FileCheck %s --check-prefix=COFF
 // RUN: cd %t.d && %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /c /Tcb.txt /Fotc.obj 2>&1 | %FileCheck %s --allow-empty
 // RUN: od -An -tx1 -N2 %t.d/tc.obj | %FileCheck %s --check-prefix=COFF
-// RUN: %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /c %t.d/a.c /Fo%t.d/abs.obj 2>&1 | %FileCheck %s --allow-empty
+// RUN: %kcc --driver-mode=cl --target=x86_64-pc-windows-msvc -Xkairo --freestanding /c /Fo%t.d/abs.obj -- %t.d/a.c 2>&1 | %FileCheck %s --allow-empty
 // RUN: od -An -tx1 -N2 %t.d/abs.obj | %FileCheck %s --check-prefix=COFF
 
 // CHECK-NOT: warning

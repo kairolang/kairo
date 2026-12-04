@@ -99,7 +99,7 @@ fn ool() -> usize { var o = Ool(); var s: string = "abc"; return o.m(s) }
 // const reference, and a `fn` value of `read` needs no adapter.
 // RUN: rm -rf %t.cxx.d
 // RUN: %kairo %s --print-ir-no-deps -o %t.cxx.exe --cache-dir %t.cxx.d > %t.cxx.ir
-// RUN: %FileCheck %s --check-prefix=CXX --input-file=%t.cxx.ir
+// RUN: %FileCheck %s --check-prefix=CXX --input-file=%t.cxx.ir %datamodel
 // CXX-DAG: void put( ::builtin::string::string s) noexcept;
 // CXX-DAG: decltype(sizeof(0)) m( ::builtin::string::string s) noexcept;
 // CXX-DAG: decltype(sizeof(0)) Ool::m( ::builtin::string::string s) noexcept {
@@ -115,7 +115,7 @@ fn ool() -> usize { var o = Ool(); var s: string = "abc"; return o.m(s) }
 // CXX-DAG: decltype(sizeof(0)) in_closure( ::builtin::string::string s) noexcept;
 // CXX-DAG: decltype(sizeof(0)) mut_method( ::param_const_ref::Box && b) noexcept;
 // CXX-DAG: decltype(sizeof(0)) const_method( ::param_const_ref::Box && b) noexcept;
-// CXX-DAG: signed long scalar(signed long n) noexcept;
+// CXX-DAG: [[CXX_I64]] scalar([[CXX_I64]] n) noexcept;
 // CXX-DAG: signed int point( ::param_const_ref::Pt p) noexcept;
 // CXX-DAG: signed int handle( ::param_const_ref::Handle h) noexcept;
 // CXX-DAG: decltype(sizeof(0)) apply( ::__kairo_fn<decltype(sizeof(0))( ::builtin::string::string)> f, ::builtin::string::string s) noexcept;

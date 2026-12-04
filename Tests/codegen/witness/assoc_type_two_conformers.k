@@ -43,10 +43,10 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
 // CXX-NOT: internal compiler error
 // CXX-DAG: template<> struct Graph_witness< ::assoc_type_two_conformers::Road> {
-// CXX-DAG: using Node = signed long;
+// CXX-DAG: using Node = [[CXX_I64]];
 // CXX-DAG: template<> struct Graph_witness< ::assoc_type_two_conformers::Map> {
 // CXX-DAG: using Node = ::assoc_type_two_conformers::City;
 // CXX-DAG: typename::assoc_type_two_conformers::Graph_witness<G>::Node n = ::assoc_type_two_conformers::Graph_witness<G>::first((& g));

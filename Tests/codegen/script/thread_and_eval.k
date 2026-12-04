@@ -13,7 +13,7 @@ thread T: i32 = seed()
 println(f"{SQ} {T}")
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s --target=x86_64-linux-gnu --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      CODEGEN C++: {{.*}}thread_and_eval.k
 // CXX-NOT:  Null<signed int>
 // CXX:      constexpr signed int const SQ = {{ ?}}::thread_and_eval::square(3);

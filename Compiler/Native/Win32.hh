@@ -38,6 +38,12 @@ bool move_path(const char *from, size_t flen, const char *to, size_t tlen);
 /// Console input and output code pages to UTF-8 (Locale.hh's init).
 void console_utf8();
 
+/// stdin, stdout and stderr to binary mode. The CRT opens them in text mode,
+/// which writes every \n as \r\n and reads \r\n as \n: a dump then differs
+/// from the same dump on other hosts, and a byte-counted frame (kals's LSP
+/// Content-Length) no longer matches its body. Before the first byte moves.
+void stdio_binary();
+
 /// Starts a detached thread running fn(arg) with a \p stack_bytes stack
 /// reservation (Thread.hh's pool workers). false when the thread cannot be
 /// created; \p fn is then never called.

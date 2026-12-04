@@ -131,51 +131,51 @@ fn main() -> i32 {
 
 // The push form is declared and defined beside each generator that has
 // one, and a `yield` in it calls the loop body.
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
-// CXX: inline bool upto(signed long n, ::__kairo_each<signed long> __kairo_f) noexcept;
-// CXX: inline bool upto(signed long n, ::__kairo_each<signed long> __kairo_f) noexcept {
+// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// CXX: inline bool upto([[CXX_I64]] n, ::__kairo_each<[[CXX_I64]]> __kairo_f) noexcept;
+// CXX: inline bool upto([[CXX_I64]] n, ::__kairo_each<[[CXX_I64]]> __kairo_f) noexcept {
 // CXX: if(!__kairo_f(i)) {
 // CXX-NEXT: return false;
 // CXX: return true;
 // A loop inside a push form calls the inner form; its `yield` leaves
 // through the flag.
-// CXX: inline bool squares(signed long n, ::__kairo_each<signed long> __kairo_f) noexcept {
+// CXX: inline bool squares([[CXX_I64]] n, ::__kairo_each<[[CXX_I64]]> __kairo_f) noexcept {
 // CXX: bool __kairo_pfr = false;
 // CXX: auto __kairo_pb0 =[&](auto & __kairo_pc0) noexcept->bool {
-// CXX: ::push_form_ir::upto(n, ::__kairo_each<signed long> {
-// CXX-NEXT: & ::__kairo_each<signed long>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
+// CXX: ::push_form_ir::upto(n, ::__kairo_each<[[CXX_I64]]> {
+// CXX-NEXT: & ::__kairo_each<[[CXX_I64]]>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
 // CXX: if(__kairo_pfr) {
 // CXX-NEXT: return __kairo_pfv;
 // `kept` and `letters` have no push form.
 // CXX-NOT: inline bool kept(
 // CXX-NOT: inline bool letters(
-// CXX-LABEL: sum_direct(signed long n) noexcept {
+// CXX-LABEL: sum_direct(signed long{{( long)?}} n) noexcept {
 // CXX-NOT: Yield<
-// CXX: ::push_form_ir::upto(n, ::__kairo_each<signed long> {
-// CXX-NEXT: & ::__kairo_each<signed long>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
-// CXX-LABEL: sum_pipeline(signed long n) noexcept {
+// CXX: ::push_form_ir::upto(n, ::__kairo_each<[[CXX_I64]]> {
+// CXX-NEXT: & ::__kairo_each<[[CXX_I64]]>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
+// CXX-LABEL: sum_pipeline(signed long{{( long)?}} n) noexcept {
 // CXX-NOT: Yield<
 // CXX: return true;
 // CXX: return false;
-// CXX: ::push_form_ir::squares(n, ::__kairo_each<signed long> {
-// CXX-NEXT: & ::__kairo_each<signed long>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
-// CXX-LABEL: first_over(signed long n, signed long limit) noexcept {
+// CXX: ::push_form_ir::squares(n, ::__kairo_each<[[CXX_I64]]> {
+// CXX-NEXT: & ::__kairo_each<[[CXX_I64]]>::template th<decltype(__kairo_pb0)>, __builtin_addressof(__kairo_pb0)
+// CXX-LABEL: first_over(signed long{{( long)?}} n, signed long{{( long)?}} limit) noexcept {
 // CXX-NOT: Yield<
 // CXX: bool __kairo_pfr = false;
-// CXX: signed long __kairo_pfv;
+// CXX: [[CXX_I64]] __kairo_pfv;
 // CXX: ::push_form_ir::pairs(n, ::__kairo_each< ::push_form_ir::Pair> {
 // CXX: if(__kairo_pfr) {
 // CXX-NEXT: return __kairo_pfv;
 // CXX-LABEL: sum_bag(
 // CXX-NOT: Yield<
-// CXX: .__kairo_iter( ::__kairo_each<signed long> {
-// CXX-LABEL: sum_held(signed long n) noexcept {
+// CXX: .__kairo_iter( ::__kairo_each<[[CXX_I64]]> {
+// CXX-LABEL: sum_held(signed long{{( long)?}} n) noexcept {
 // CXX: while({{.*}}resume())
-// CXX-LABEL: sum_kept(signed long n) noexcept {
-// CXX: Yield<signed long> __kairo_it{{[0-9]+}} = ::push_form_ir::kept(n);
+// CXX-LABEL: sum_kept(signed long{{( long)?}} n) noexcept {
+// CXX: Yield<[[CXX_I64]]> __kairo_it{{[0-9]+}} = ::push_form_ir::kept(n);
 // CXX-LABEL: sum_letters() noexcept {
 // CXX: Yield<unsigned char> __kairo_it{{[0-9]+}} = ::push_form_ir::letters(
-// CXX-LABEL: find_pair(signed long n) noexcept {
+// CXX-LABEL: find_pair(signed long{{( long)?}} n) noexcept {
 // CXX: Yield<{{.*}}Pair> __kairo_it{{[0-9]+}} = ::push_form_ir::pairs(n);
 
 // Optimized, a push-form loop is the generator's loop: no coroutine frame,

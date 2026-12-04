@@ -40,6 +40,7 @@ asides report those modes, in order (`refresh`: checked; `refused`: left uncheck
 """
 
 import argparse
+import difflib
 import json
 import re
 import shutil
@@ -332,8 +333,14 @@ def main():
                 die(f"step {i} {name}: the clean run exited {cp.returncode}")
             # The live side's text was read with universal newlines; a Windows
             # compiler's stderr has CRLF breaks.
-            if cp.stderr.decode(errors="replace").replace("\r\n", "\n") != blocks.get(i, ""):
+            clean = cp.stderr.decode(errors="replace").replace("\r\n", "\n")
+            if clean != blocks.get(i, ""):
                 what.append("diagnostics")
+                # stderr reaches lit's log on a host whose scratch dir is gone
+                # by the time anyone reads it (CI)
+                diff = "".join(difflib.unified_diff(clean.splitlines(True), blocks.get(i, "").splitlines(True),
+                                                    f"step{i}.clean", f"step{i}.live", n=1))
+                sys.stderr.write(diff[:4000] + ("" if diff.endswith("\n") else "\n"))
                 (scratch / f"step{i}.clean.stderr").write_bytes(cp.stderr)
                 (scratch / f"step{i}.live.stderr").write_text(blocks.get(i, ""))
             live_dump = dumps / f"step{i}.interface.json"

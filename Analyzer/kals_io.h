@@ -1,7 +1,7 @@
 /* --- The Kairo Project ---------------------------- Analyzer/kals_io.h --- *
  *
  *   What kals needs from the OS that is not in Lib/std yet and differs per
- *   platform: binary stdio, "is there input within N ms", a raw read, and a
+ *   platform: "is there input within N ms", a raw read, and a
  *   child on pipes (the persistent syntax worker) whose answers wake the
  *   same wait. One header so the C preprocessor picks the platform (an ffi
  *   import cannot be chosen per target from Kairo).
@@ -21,7 +21,6 @@
 #include <stdio.h>
 
 #ifdef _WIN32
-#include <fcntl.h>
 #include <io.h>
 #include <windows.h>
 #else
@@ -36,15 +35,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
-
-/* LSP frames are byte-counted. Text mode on Windows rewrites \n as \r\n on
- * the way out and eats \r on the way in, which breaks every Content-Length. */
-static inline void kals_stdio_binary(void) {
-#ifdef _WIN32
-    (void)_setmode(0, _O_BINARY);
-    (void)_setmode(1, _O_BINARY);
-#endif
-}
 
 /* 1: stdin has bytes (or is at EOF, which a read then reports); 0: nothing
  * within `ms`; -1: error. */

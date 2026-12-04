@@ -16,13 +16,13 @@ fn main() -> i32 { return 0 }
 // REQUIRES: kcc, default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
 // RUN: %kcc %S/inputs/cxx_alloc_ops/main.cpp -o %t.d/app
-// RUN: %t.d/app | %FileCheck %s --match-full-lines
+// RUN: %t.d/app | %FileCheck %s --match-full-lines -DARR=%if host-darwin && host-aarch64 %{40%} %else %{32%}
 // CHECK:      start 0 0
 // CHECK-NEXT: sum 7
 // CHECK-NEXT: new-point allocs=1 frees=0 size=8 align=4
 // CHECK-NEXT: delete-point allocs=1 frees=1 size=8 align=4
-// CHECK-NEXT: new-array allocs=2 frees=1 size=32 align=16
-// CHECK-NEXT: delete-array allocs=2 frees=2 size=32 align=16
+// CHECK-NEXT: new-array allocs=2 frees=1 size=[[ARR]] align=16
+// CHECK-NEXT: delete-array allocs=2 frees=2 size=[[ARR]] align=16
 // CHECK-NEXT: wide-aligned 1
 // CHECK-NEXT: new-wide allocs=3 frees=2 size=64 align=64
 // CHECK-NEXT: delete-wide allocs=3 frees=3 size=64 align=64

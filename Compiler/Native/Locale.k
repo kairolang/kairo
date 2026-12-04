@@ -21,7 +21,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Shims.hh" // lc_all, lc_ctype, langinfo_codeset
-ffi "c++" import "Native/Win32.hh" // console_utf8
+ffi "c++" import "Native/Win32.hh" // console_utf8, stdio_binary
 ffi "c" import "locale.h"
 ffi "c" import "string.h"
 ffi "c" import "wchar.h"
@@ -41,12 +41,14 @@ import std::{
 /// the narrow-char num_put / num_get facets stringstream and to_string use.
 ///
 /// On Windows also sets the console's input and output code pages to UTF-8,
-/// so the UTF-8 bytes the print family writes verbatim render as text. A
-/// Kairo main has no hook that runs before it, so each driver's init calls
-/// this before anything is printed.
+/// so the UTF-8 bytes the print family writes verbatim render as text, and
+/// puts stdin, stdout and stderr in binary mode, so a line ends in LF there
+/// as on every other host. A Kairo main has no hook that runs before it, so
+/// each driver's init calls this before anything is printed.
 pub fn init_process_locale() {
     eval if defined!(_WIN32) {
         kairo::win32::console_utf8()
+        kairo::win32::stdio_binary()
     }
 
     const got = setlocale(kairo::lc_all, "".c_str())

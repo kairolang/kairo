@@ -21,6 +21,7 @@
 // a file broken while another file's importers are queued; a file broken,
 // another edited and kept, the first still broken, then fixed; the entry
 // (no importers, so no queue) with an undeclared name and with a broken body.
+// UNSUPPORTED: host-windows
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/aside %t.d/p/s
 // RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/aside.replay --scratch %t.d/scratch --expect-aside break_outside_a_body=refused --expect-aside break_then_edit_another_file=refresh,refresh --expect-aside try_the_entry=refresh,refresh | %FileCheck %s --implicit-check-not=DIFFERS --implicit-check-not=UNEXPECTED
 

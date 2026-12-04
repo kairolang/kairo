@@ -41,8 +41,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
-// IR-DAG: c.template m<signed long>()
+// RUN: { %kairo %s --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR %datamodel
+// IR-DAG: c.template m<[[CXX_I64]]>()
 // IR-DAG: p->template m<signed short>()
 // IR-DAG: this->template m<T>()
 // IR-DAG: b.template both<signed char>()

@@ -25,7 +25,7 @@ fn main() -> i32 {
 // RUN: %t.exe; test $? -eq 16
 // Both objects name the constrained instance, under one mangled name (the
 // constraint is part of it), whichever of them homes the definition.
-// RUN: find %t.d -name 'u[ab].o' | xargs nm | grep 'twice.*Scalable_c' | wc -l | %FileCheck %s --check-prefix=SYMS
+// RUN: find %t.d -name 'u[ab].o' | xargs %nm | grep 'twice.*Scalable_c' | wc -l | %FileCheck %s --check-prefix=SYMS
 // SYMS: {{^ *2$}}
-// RUN: find %t.d -name 'u[ab].o' | xargs nm | grep 'twice.*Scalable_c' | awk '{print $NF}' | sort -u | wc -l | %FileCheck %s --check-prefix=ONE
+// RUN: find %t.d -name 'u[ab].o' | xargs %nm | grep 'twice.*Scalable_c' | awk '{print $NF}' | sort -u | wc -l | %FileCheck %s --check-prefix=ONE
 // ONE: {{^ *1$}}

@@ -36,8 +36,8 @@
 // RUN: sed -e 's/return y \* 3/return 3 * y/' %t.d/s/util.k > %t.d/u && mv %t.d/u %t.d/s/util.k
 // RUN: cd %t.d && %kairo -I s s/main.k -o a --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=BODY
 // RUN: cd %t.d && %kairo -I s s/main.k -o a --cache-dir c --incremental-sema --print-incr-status | %FileCheck %s --check-prefix=HIT
-// RUN: cd %t.d && %kairo -I s s/main.k -o clean.bin --cache-dir clean1
-// RUN: cmp %t.d/a %t.d/clean.bin
+// RUN: cd %t.d && %kairo -I s s/main.k -o clean/a --cache-dir clean1
+// RUN: cmp %t.d/a %t.d/clean/a
 // BODY: incremental: miss: changed: {{.*}}s/util.k
 //
 // A signature edit.
