@@ -155,7 +155,10 @@ import AST::OperatorFacts::{
     op_decl_name,
 }
 import AST::ParamMode::param_mode_prefix
-import AST::VisibilityFacts::default_visibility_of
+import AST::VisibilityFacts::{
+    decl_in_library,
+    default_visibility_of,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -5594,6 +5597,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// arguments is undestroyable.
     priv fn _undestroyable_values(self, e: *InstanceEntry, out: *[LifecycleFailure]) {
         if e->is_explicit {
+            return
+        }
+
+        // A builtin or std pattern (`[Pin]`, `move<Pin>`) is only reached
+        // from user code that already names the type: that site is the
+        // error, the library's own body can't be fixed by the user.
+        if decl_in_library(e->primary) {
+            return
+        }
+
+        // A record instance that cannot be destroyed itself (`Box<Pin>`) is
+        // the error wherever it is held by value; its own members holding
+        // `Self` or `T` are only that, said again inside its body.
+        if !isa_and_present<Declarations::FunctionDecl>(e->primary)
+            && e->decl != &null
+            && lifecycle_of(self.sc)->facts_of(unwrap!(e->decl))->destructible == LifecycleTri::No {
             return
         }
 

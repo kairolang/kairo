@@ -217,6 +217,21 @@ pub fn tu_default_vis(tu: *TranslationUnit?) -> VisibilityKind {
     return VisibilityKind::Protected
 }
 
+/// `d` is declared in builtin or std (is_library_tu of the file its
+/// lexical scope, else its semantic one, is in).
+pub fn decl_in_library(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    var *dc? = d->lexical_dc
+    if dc == &null {
+        dc = d->semantic_dc
+    }
+
+    return is_library_tu(tu_of(dc))
+}
+
 /// The TranslationUnit scope `dc` is in, or null (DeclFacts::tu_of).
 pub fn tu_of_scope(dc: *DeclContext) -> *TranslationUnit? {
     return tu_of(dc)

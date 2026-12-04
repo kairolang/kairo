@@ -208,6 +208,10 @@ pub class <T: type> ControlTyping {
             }
         }
 
+        if self.dyn()->uncalled_fn(e, self.dyn()->tu.builtin(BuiltinKind::Bool)) {
+            return false
+        }
+
         // A C++ class with `operator bool`: C++ converts it in a condition,
         // Kairo does not (control-flow: the condition must be bool), but the
         // cast reaches it, explicit or not: say so, with the edit.

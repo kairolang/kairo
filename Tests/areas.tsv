@@ -3409,6 +3409,7 @@ sema/expr_typer/stmt_expr.k	expr.control	stmt.bindings
 sema/expr_typer/type_as_value.k	sema.core	resolve.types,types.primitives
 sema/expr_typer/typeof_type_operand.k	expr.type-queries	generics.instantiation
 sema/expr_typer/typeof_type_operand_reject.k	eval.if	expr.type-queries,generics.instantiation
+sema/expr_typer/uncalled_fn.k	expr.calls	requires,parse.decl,expr.control,ops.builtin,conv.primitive,eval.if,diag.rendering
 sema/expr_typer/variant_init.k	enum.adt	expr.control
 sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
 sema/expr_typer/init_field_given_twice.k	life.init	move.check,enum.adt

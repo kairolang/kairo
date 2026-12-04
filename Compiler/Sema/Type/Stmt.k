@@ -152,6 +152,7 @@ import Sema::Type::OverloadResolution::{
     OvlOutcome,
     OvlResult,
 }
+import Sema::Type::TypeUtil::conjuncts
 import Token::TokenKind::TokenKind
 import std
 
@@ -1135,10 +1136,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // member names J::Item through the first conjunct.
             var outer: [*ConstraintExpr] = self.dyn()->tu.enter_body(n)
 
-            self.dyn()->type_of(
-                n->requires_clause,
-                self.dyn()->tu.builtin(BuiltinKind::Bool),
-            )
+            var bool_t = self.dyn()->tu.builtin(BuiltinKind::Bool)
+            self.dyn()->type_of(n->requires_clause, bool_t)
+            // `requires small<T>`: a lone function operand. One inside `||`
+            // or `&&` was reported by its operator.
+            var leaves: [*Expr]
+            conjuncts(n->requires_clause, &leaves)
+            for var i: usize = 0; i < leaves.size(); ++i {
+                self.dyn()->uncalled_fn(leaves[i], bool_t)
+            }
 
             self.dyn()->tu.leave_body(outer)
         }

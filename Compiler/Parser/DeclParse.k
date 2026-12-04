@@ -584,6 +584,28 @@ pub class <T: type> DeclParse {
         var range:       SourceRange
     }
 
+    /// `requires <expr>` after a declaration head, or null when there is
+    /// none (the cursor left where it was) or it does not parse. The clause
+    /// ends before the body's `{`, as an `if` condition does: `requires
+    /// f<T> { ... }` is the clause `f<T>` and a body, never a brace
+    /// initializer of `f<T>`.
+    priv fn _parse_requires_clause(self) -> *Expr? {
+        if !self._peek_past_nl(TokenKind::KwRequires) {
+            return &null
+        }
+
+        self.dyn()->advance(T::SkipNL::After)
+        var req: *Expr? = self.dyn()->parse_expr(
+            self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
+        )
+
+        if req == &null || is_recovery(req) {
+            return &null
+        }
+
+        return req
+    }
+
     /// if the next non-newline token is `kind`, consume any newlines in
     /// front of it and return true; otherwise leave the cursor exactly
     /// where it was.
@@ -2312,12 +2334,9 @@ pub class <T: type> DeclParse {
         }
 
         // optional `requires <expr>` constraint
-        if self._peek_past_nl(TokenKind::KwRequires) {
-            self.dyn()->advance(T::SkipNL::After)
-            var req: *Expr? = self.dyn()->parse_expr()
-            if req != &null && !is_recovery(req) {
-                fd->requires_clause = req
-            }
+        var req: *Expr? = self._parse_requires_clause()
+        if req != &null {
+            fd->requires_clause = req
         }
 
         // optional `where <expr>` runtime-dispatch guard (functions only).
@@ -4974,15 +4993,9 @@ pub class <T: type> DeclParse {
 
         slots.implements->from_buf(ilist.data(), ilist.size(), self.dyn()->ctx)
 
-        if self._peek_past_nl(TokenKind::KwRequires) {
-            self.dyn()->advance(T::SkipNL::After)
-            var req: *Expr? = self.dyn()->parse_expr(
-                self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
-            )
-
-            if req != &null && !is_recovery(req) {
-                *slots.requires_clause = req
-            }
+        var req: *Expr? = self._parse_requires_clause()
+        if req != &null {
+            *slots.requires_clause = req
         }
 
         self._reject_where_on_type(self._record_word(kw))
@@ -5133,15 +5146,9 @@ pub class <T: type> DeclParse {
 
         id->derives_list.from_buf(dlist.data(), dlist.size(), self.dyn()->ctx)
 
-        if self._peek_past_nl(TokenKind::KwRequires) {
-            self.dyn()->advance(T::SkipNL::After)
-            var req: *Expr? = self.dyn()->parse_expr(
-                self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
-            )
-
-            if req != &null && !is_recovery(req) {
-                id->requires_clause = req
-            }
+        var req: *Expr? = self._parse_requires_clause()
+        if req != &null {
+            id->requires_clause = req
         }
 
         self._reject_where_on_type("interface")
@@ -5236,15 +5243,9 @@ pub class <T: type> DeclParse {
         //   extend <P> NS<P> requires is_ptr<P>() { ... }
         // Without this the clause parsed as a stray expression and took the
         // whole body down with it.
-        if self._peek_past_nl(TokenKind::KwRequires) {
-            self.dyn()->advance(T::SkipNL::After)
-            var req: *Expr? = self.dyn()->parse_expr(
-                self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
-            )
-
-            if req != &null && !is_recovery(req) {
-                ed->requires_clause = req
-            }
+        var req: *Expr? = self._parse_requires_clause()
+        if req != &null {
+            ed->requires_clause = req
         }
 
         self.dyn()->enter_generic_scope(
@@ -5346,15 +5347,9 @@ pub class <T: type> DeclParse {
         // `enum <T> Compact requires sizeof T <= 8 { ... }` (requires.mdx,
         // Requires on Types), on its own line too, as a class's. Without it
         // the clause parsed as a stray expression and took the body with it.
-        if self._peek_past_nl(TokenKind::KwRequires) {
-            self.dyn()->advance(T::SkipNL::After)
-            var req: *Expr? = self.dyn()->parse_expr(
-                self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
-            )
-
-            if req != &null && !is_recovery(req) {
-                en->requires_clause = req
-            }
+        var req: *Expr? = self._parse_requires_clause()
+        if req != &null {
+            en->requires_clause = req
         }
 
         self._reject_where_on_type("enum")

@@ -5,9 +5,9 @@
 // every path. A use on a path that has not assigned it is SC179E at the
 // use, once per binding, with a note at the declaration: a read, its
 // address, a write to a part of it, `finally()`. A local nothing assigns
-// is SC179E at its declaration, as is one that cannot be built later: a
-// local of a constructor, one assigned only in a `finally` body, one with a
-// `label!` in its scope.
+// is SC179E at its declaration, as is one that cannot be built later:
+// a local of a constructor, or one assigned only in a `finally`
+// body.
 
 enum Pay { A { x: i32 }, B }
 class Arg { pub var n: i32
@@ -165,13 +165,6 @@ fn in_finally_body() {
     finally { b = true }
 }
 
-fn with_label() {
-    var b: bool
-    label!(again)
-    b = true
-    use_bool(b)
-}
-
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
@@ -194,4 +187,3 @@ fn main() -> i32 { return 0 }
 // CHECK: delayed_init.k:151:5: error [SC179E]: 'b' is declared without an initializer, and 'bool' has no zero state: a default would have to guess true or false; Kairo has no uninitialized variables
 // CHECK: delayed_init.k:157:9: error [SC179E]: 'b' is declared without an initializer, and 'bool' has no zero state: a default would have to guess true or false; Kairo has no uninitialized variables
 // CHECK: delayed_init.k:164:5: error [SC179E]: 'b' is declared without an initializer, and 'bool' has no zero state: a default would have to guess true or false; Kairo has no uninitialized variables
-// CHECK: delayed_init.k:169:5: error [SC179E]: 'b' is declared without an initializer, and 'bool' has no zero state: a default would have to guess true or false; Kairo has no uninitialized variables

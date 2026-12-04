@@ -86,3 +86,7 @@ fn main() { }
 // A pointer to one is fine.
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=NOT
 // NOT-NOT: undestroyable_values.k:{{[0-9]+}}:{{[0-9]+}}: error {{.*}}'bp'
+// The field 'pv' is the one error for '[Pin]': the library's own bodies
+// instantiated for it are not reported again.
+// NOT-NOT: error [SC001E]: in '[Pin]'
+// NOT-NOT: error [SC001E]: in 'move<Pin>'

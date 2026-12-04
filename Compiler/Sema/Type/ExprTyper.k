@@ -88,6 +88,7 @@ import AST::DeclFacts::{
     decl_builtin_id,
     decl_extension_of,
     decl_is_imported,
+    decl_name_tok,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -162,6 +163,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::FullSourceLocation::FullSourceLocation
 import Location::SourceLocation::SourceLocation
@@ -2168,6 +2170,69 @@ pub class ExprTyper
         e->poison()
     }
 
+    /// `e` is a function where a value of `want` is expected, and calling
+    /// it with no arguments gives one: `if ready`, `requires A || f<T>`,
+    /// `var b: bool = f`. Every such site reports this one error, with the
+    /// `()` fix-it, in place of its own type mismatch. False, and nothing
+    /// reported, when `e` is no such function.
+    fn uncalled_fn(self, e: *Expr?, want: *Type?) -> bool {
+        if e == &null || want == &null || e->is_poisoned() || e->type_ == &null {
+            return false
+        }
+
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(e->type_),
+        )
+
+        if fp == &null || fp->params.size() > 0 || fp->return_type == &null {
+            return false
+        }
+
+        if self.conv.implicit(unwrap!(fp->return_type), want) == ImplicitRank::None {
+            return false
+        }
+
+        var *x = unwrap!(self.tu.strip_parens(e))
+        // An overload set names functions too; a variable, a field or any
+        // other value only holds one.
+        var d:   *Decl? = &null
+        var set         = false
+        var *id?        = dyn_cast<NamedIdentExpr>(x)
+        if id != &null {
+            d   = id->resolved_decl
+            set = id->candidate_cell != &null
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(x)
+        if ch != &null && ch->steps.size() > 0 {
+            var *st = ch->steps.get(ch->steps.size() - 1)
+            d = st->resolved_decl
+            set = st->name != &null && unwrap!(st->name)->candidate_cell != &null
+        }
+
+        var text = self.sc->ctx->get_spelling(x->range)
+        var what = if (set || isa_and_present<FunctionDecl>(d)) => ("is a function")
+                   else => "holds a function"
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            x->range.start,
+            f"'{text}' {what}; did you mean to call it?",
+        )
+
+        b.first(x->range)
+        b.insert(x->range.end, "()", "call it")
+        if d != &null {
+            b.note(
+                d->range.start,
+                named_declared_here(self.tu.decl_name(unwrap!(d))),
+            )->child_first(decl_name_tok(d).range)
+        }
+
+        b.emit()
+        e->poison()
+        return true
+    }
+
     /// Poison without a diagnostic: the child already reported.
     /// `T<i32>` / `T<>`: a generic param takes no arguments, in an expression
     /// as in a type position (the parser keeps the list, T is generic to it).
@@ -2556,6 +2621,10 @@ pub class ExprTyper
 
         if self._convert_tuple_literal(e, to) {
             return true
+        }
+
+        if self.uncalled_fn(e, to) {
+            return false
         }
 
         // A `T?` place where a `T` is wanted is a read of its value (§4):

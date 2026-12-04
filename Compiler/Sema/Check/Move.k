@@ -6429,6 +6429,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return true
         }
 
+        // A generic body's copy of a dependent Kairo record (`var y = w`,
+        // `w: Wrap<T>`) is the pattern's stand-in for whatever each instance
+        // does: one that cannot copy is reported per instance
+        // (InstanceEntry::copy_denied), never here.
+        if !decl_is_imported(rd)
+            && c != &null
+            && (unwrap!(c)->is_dependent() || unwrap!(c)->is_instantiation_dependent()) {
+            return false
+        }
+
         // A Kairo record that cannot be copied, reached through a C++ `T&`
         // (an imported container's element, `cv[0]`, or a `*it`): MoveCheck
         // moves only out of storage it tracks, never out of a reference, so
@@ -8533,7 +8543,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// constructor, an `eval`, constexpr or `async` body, whose locals keep
     /// plain storage (_fn_refusal, _bodies). So does one
     /// WholeAssignScan refuses: assigned in a `finally` body or through
-    /// parentheses, or with a `label!` in its scope.
+    /// parentheses.
     priv fn _delays_init(self, vd: *VariableDecl) -> bool {
         vd->starts_empty = false
         if vd->init != &null
@@ -9298,9 +9308,7 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
 /// those assignments stands in a `finally` body, which FinallyLowering
 /// moves into a record's destructor, where the local is reached through a
 /// pointer and cannot be built in place; nor when one writes the name in
-/// parentheses (`(x) = e`), which EmitIR does not build in place. And
-/// not when the statement holds a `label!`: a `jump!` to it can pass the
-/// assignment, and the move check follows no `jump!`.
+/// parentheses (`(x) = e`), which EmitIR does not build in place.
 pub class WholeAssignScan derives RecursiveASTVisitor<WholeAssignScan> {
     pub var  d:       *Decl? = null
     pub var  found:   bool   = false
@@ -9318,11 +9326,6 @@ pub class WholeAssignScan derives RecursiveASTVisitor<WholeAssignScan> {
 
         self._fin -= 1
         return out
-    }
-
-    fn visit_label_intrinsic_stmt(self, n: *Statements::LabelIntrinsicStmt) -> bool {
-        self.refused = true
-        return true
     }
 
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {

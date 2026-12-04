@@ -4044,8 +4044,8 @@ group = "initialization"
     A local that nothing in its scope assigns is the error at its declaration. So is a static,
     a global, a `const`, a fixed-size array, the variable of a C-style `for`, a local of a
     constructor, of an `eval`, `async` or `finally` body or of a script's top-level
-    statements, one assigned inside a `finally` body, and one whose block holds a `label!`:
-    none of these can be built by a later assignment.
+    statements, and one assigned inside a `finally` body: none of these can be built by a
+    later assignment.
 
     ## how to fix
 

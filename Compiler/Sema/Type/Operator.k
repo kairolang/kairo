@@ -165,6 +165,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    FunctionPointerType,
     NullableType,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -330,6 +331,25 @@ pub class <T: type> OperatorTyping {
         }
 
         return false
+    }
+
+    /// uncalled_fn for operand `e` of operator `k`: what fits is a `bool`
+    /// under `&&` / `||`, else the other operand's value type, `other`.
+    /// Never between two functions: `f == g` compares them.
+    priv fn _uncalled_operand(self, k: TokenKind, e: *Expr, other: *Type?) -> bool {
+        if self._is_logical(k) {
+            return self.dyn()->uncalled_fn(
+                e,
+                self.dyn()->tu.builtin(BuiltinKind::Bool),
+            )
+        }
+
+        var *ov? = self._ref_value(other)
+        if ov == &null || isa_and_present<FunctionPointerType>(canon_unqual(ov)) {
+            return false
+        }
+
+        return self.dyn()->uncalled_fn(e, ov)
     }
 
     priv fn _is_logical(self, k: TokenKind) -> bool {
@@ -1429,6 +1449,15 @@ pub class <T: type> OperatorTyping {
         var tl = self.dyn()->reject_type_value(n->lhs)
         var tr = self.dyn()->reject_type_value(n->rhs)
         if tl || tr {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // `ready || x`, `n + count`: an operand that is a function whose
+        // result the operator takes (ExprTyper::uncalled_fn).
+        var fl = self._uncalled_operand(k, n->lhs, rt)
+        var fr = self._uncalled_operand(k, n->rhs, lt)
+        if fl || fr {
             self.dyn()->poison_only(n)
             return &null
         }

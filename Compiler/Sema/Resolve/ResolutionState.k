@@ -56,12 +56,11 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::tu_of
 import AST::Node::Base::{
     Decl,
     Type,
 }
-import AST::VisibilityFacts::is_library_tu
+import AST::VisibilityFacts::decl_in_library
 import Location::SourceRange::SourceRange
 
 /// Where one node is in its own resolution.
@@ -138,12 +137,7 @@ pub class ResolutionState {
             return false
         }
 
-        var *dc? = d->lexical_dc
-        if dc == &null {
-            dc = d->semantic_dc
-        }
-
-        return is_library_tu(tu_of(dc))
+        return decl_in_library(d)
     }
 
     priv fn _refuses(self, lib: bool) -> bool {

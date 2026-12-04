@@ -112,7 +112,7 @@ class Checker {
     }
 
     /// The text must be refused, with a message, and the root must be
-    /// JSON_NONE.
+    /// json_none().
     fn rej(self, const name: string, const text: string) {
         ++self.cases
         var d = JsonDoc()
@@ -125,8 +125,8 @@ class Checker {
             self.fail(name, "rejected without a message")
         }
 
-        if d.root != JSON_NONE() {
-            self.fail(name, "root is not JSON_NONE after a failed parse")
+        if d.root != json_none() {
+            self.fail(name, "root is not json_none() after a failed parse")
         }
     }
 
@@ -218,10 +218,10 @@ class Checker {
         self.eq_s("first key", d.key(d.first(d.root)), "a")
         self.eq_i("get a", d.get_int(d.root, "a"), 1)
         self.eq_s("get c", d.get_str(d.root, "c"), "x")
-        self.ok("missing key is NONE", d.get(d.root, "zz") == JSON_NONE())
+        self.ok("missing key is NONE", d.get(d.root, "zz") == json_none())
         self.ok(
             "get on array is NONE",
-            d.get(d.get(d.root, "b"), "x") == JSON_NONE(),
+            d.get(d.get(d.root, "b"), "x") == json_none(),
         )
 
         // Section 4: names SHOULD be unique; a parser that gets a duplicate
@@ -240,18 +240,18 @@ class Checker {
         self.ok("reparse after success", d.parse("[true]"))
         self.eq_i("reparse count", d.count(d.root) as i64, 1)
         self.ok("failed parse reports false", !d.parse("[1,"))
-        self.ok("failed parse clears root", d.root == JSON_NONE())
+        self.ok("failed parse clears root", d.root == json_none())
         self.ok("parse works after a failure", d.parse("{}"))
         self.ok("error cleared", d.error.is_empty())
 
-        // The accessors accept JSON_NONE and a wrong kind and answer empty.
-        var none = JSON_NONE()
+        // The accessors accept json_none() and a wrong kind and answer empty.
+        var none = json_none()
         self.eq_i("none count", d.count(none) as i64, 0)
         self.eq_s("none str", d.str(none), "")
         self.eq_i("none int", d.as_int(none), 0)
         self.ok("none kind is Null", d.kind(none) == JsonKind::Null)
-        self.ok("none first", d.first(none) == JSON_NONE())
-        self.ok("none next", d.next(none) == JSON_NONE())
+        self.ok("none first", d.first(none) == json_none())
+        self.ok("none next", d.next(none) == json_none())
         self.ok("none bool", !d.boolean(none))
         self.ok("str of a number", d.parse("5") && d.str(d.root) == "")
         self.ok("int of a string", d.parse("\"5\"") && d.as_int(d.root) == 0)
@@ -330,7 +330,7 @@ class Checker {
 
         self.ok(
             "null",
-            d.parse("null") && d.kind(d.root) == JsonKind::Null && d.root != JSON_NONE(),
+            d.parse("null") && d.kind(d.root) == JsonKind::Null && d.root != json_none(),
         )
 
         self.rej("True", "True")
