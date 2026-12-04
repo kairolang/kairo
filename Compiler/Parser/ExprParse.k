@@ -2556,7 +2556,7 @@ pub class <T: type> ExprParse {
             if result.access_kind == ChainExpr::AccessKind::ColonColon {
                 if self._is_generic_name(id_tok) {
                     var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-                    self.dyn()->_parse_generic_args(&generic_args)
+                    var closed = self.dyn()->_parse_generic_args(&generic_args)
                     self.dyn()->forgive_close()
 
                     result.generic_args.from_buf(
@@ -2564,6 +2564,8 @@ pub class <T: type> ExprParse {
                         generic_args.size(),
                         self.dyn()->ctx,
                     )
+
+                    result.empty_arg_list = closed && generic_args.empty()
 
                     result.range = sep_range | self.dyn()->prev().range
                 } else {
@@ -3646,7 +3648,7 @@ pub class <T: type> ExprParse {
             var verdict = self._generic_verdict(*id_ptr)
             if verdict == Self::GenericVerdict::Generic {
                 var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-                self.dyn()->_parse_generic_args(&generic_args)
+                var closed = self.dyn()->_parse_generic_args(&generic_args)
                 self.dyn()->forgive_close()
 
                 nte->generic_args.from_buf(
@@ -3654,6 +3656,10 @@ pub class <T: type> ExprParse {
                     generic_args.size(),
                     self.dyn()->ctx,
                 )
+
+                // `Seq<>` only where the name is known generic: with no
+                // verdict an empty list is never kept (`<` compares)
+                nte->empty_arg_list = closed && generic_args.empty()
 
                 nte->range = id_range | self.dyn()->prev().range
             } else if verdict == Self::GenericVerdict::Unknown { // no evidence tentative parse
@@ -3794,7 +3800,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpLess) && self._can_take_generic_args(*id_ptr) {
             if self._is_generic_name(*id_ptr) {
                 var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-                self.dyn()->_parse_generic_args(&generic_args)
+                var closed = self.dyn()->_parse_generic_args(&generic_args)
                 self.dyn()->forgive_close()
 
                 first_step.generic_args.from_buf(
@@ -3802,6 +3808,8 @@ pub class <T: type> ExprParse {
                     generic_args.size(),
                     self.dyn()->ctx,
                 )
+
+                first_step.empty_arg_list = closed && generic_args.empty()
 
                 first_step.range = start_range | self.dyn()->prev().range
             }

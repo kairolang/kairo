@@ -367,7 +367,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return a
             }
 
-            if !id->generic_args.is_empty() {
+            if id->has_arg_list() {
                 return self._anchor_of_generic_head(id)
             }
 
@@ -442,7 +442,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var ga = GenericArgs(self.sc)
         ga.report = false
         var args: [*Type]
-        if !ga.check_arity(unwrap!(canon), "", gps, gargs->size(), range)
+        if !ga.check_arity(unwrap!(canon), "", gps, gargs->size(), true, range)
             || !ga.collect(canon, gps, *gargs, true, &args) {
             a.kind = AnchorKind::NeedsInference
             return a
@@ -486,7 +486,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         // `::Name<args>`: the instance, exactly as for a head.
         if st != &null
-            && !st->generic_args.is_empty()
+            && st->has_arg_list()
             && (isa<Declarations::ClassDecl>(d)
                 || isa<Declarations::StructDecl>(d)
                 || isa<Declarations::UnionDecl>(d)) {

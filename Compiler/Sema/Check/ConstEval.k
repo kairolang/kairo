@@ -1160,7 +1160,7 @@ pub class ConstEval {
 
         var t: *Type? = c->type_
         if t == &null && c->target != &null {
-            t = unwrap!(c->target->canonical)
+            t = c->target->canonical // null for an unresolved target: reported below
         }
 
         var *u? = self.tu.as_value(t)

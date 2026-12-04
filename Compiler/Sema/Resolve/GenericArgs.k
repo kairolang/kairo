@@ -86,12 +86,14 @@ pub class GenericArgs {
 
     /// `given` arguments against `gps`. A parameter with a default is not
     /// required, and a pack takes any surplus. `nm` names `d` in the
-    /// message; `site` is the argument list's range.
+    /// message; `site` is the argument list's range. `written`: a list was
+    /// written, `<>` included, so a type with no parameters refuses it too.
     fn check_arity(self,
                    d:        *Decl,
                    const nm: string,
                    gps:      FrozenList<*GenericParamDecl>,
                    given:    usize,
+                   written:  bool,
                    site:     SourceRange) -> bool {
         var total           = gps.size()
         var required: usize = 0
@@ -112,11 +114,11 @@ pub class GenericArgs {
             }
         }
 
-        if given == 0 && total == 0 {
+        if !written && given == 0 && total == 0 {
             return true
         }
 
-        if given > 0 && total == 0 {
+        if (written || given > 0) && total == 0 {
             if self.report {
                 self.sc->diag->report(
                     DiagID::R032E,
@@ -321,7 +323,7 @@ pub class GenericArgs {
             }
 
             if a->name != &null {
-                slots[target]  = unwrap!(cty)
+                slots[target]  = cty
                 filled[target] = 1
                 continue
             }
@@ -331,7 +333,7 @@ pub class GenericArgs {
                 continue
             }
 
-            slots[target]  = unwrap!(cty)
+            slots[target]  = cty
             filled[target] = 1
             pos += 1
         }

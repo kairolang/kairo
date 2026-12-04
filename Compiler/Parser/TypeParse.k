@@ -2137,7 +2137,7 @@ pub class <T: type> TypeParse {
 
         if !prim && self.dyn()->check(TokenKind::OpLess) {
             var generic_args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
-            self._parse_generic_args(&generic_args)
+            var closed = self._parse_generic_args(&generic_args)
 
             result.generic_args.from_buf(
                 generic_args.data(),
@@ -2147,7 +2147,9 @@ pub class <T: type> TypeParse {
 
             result.range = id_range | self.dyn()->prev().range
 
-            if !generic_args.empty() {
+            // `Seq<>` is an application too: the empty instance of an
+            // all-pack type
+            if closed || !generic_args.empty() {
                 result.seg_kind = Types::ChainType::SegmentKind::GenericApp
             }
         }
@@ -2181,17 +2183,9 @@ pub class <T: type> TypeParse {
             return true
         }
 
-        if self.dyn()->check(TokenKind::OpGreater) {
-            self.dyn()->diag->report(
-                DiagID::S049E,
-                start_range.start,
-                "expected at least one type argument in generic parameter list",
-            ).first(start_range)->emit()
-            self.dyn()->nl_pop()
-            self.dyn()->advance_raw() // consume `>`
-            return false
-        }
-
+        // `<>` closes on the first pass of the loop: an empty list is how the
+        // empty instance of an all-pack type is named (`Seq<>`). Sema checks
+        // the count against the parameters, so `Box<>` is an arity error there.
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::TkCodeComplete) {
                 self.dyn()->maybe_complete(CompletionContextKind::TypeRef)

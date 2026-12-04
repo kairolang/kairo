@@ -1124,7 +1124,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
     /// holds the declaration `field`, directly or through a nested record.
     priv fn nested_beside(self, elem: *Decl?, field: *Decl) -> bool {
         var around: {u64}
-        var *x            = field
+        var *x?           = field
         var guard         = 0
         while x != &null && guard < 16 {
             var *dc? = x->lexical_dc
@@ -1133,13 +1133,13 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             ++guard
-            x = unwrap!(dc->owner_decl())
+            x = dc->owner_decl()
             if x != &null {
                 around.insert(x as usize as u64)
             }
         }
 
-        x     = unwrap!(elem)
+        x     = elem
         guard = 0
         while x != &null && guard < 16 {
             var *dc? = x->lexical_dc
@@ -1148,7 +1148,7 @@ class FileWalk derives RecursiveASTVisitor<FileWalk> {
             }
 
             ++guard
-            x = unwrap!(dc->owner_decl())
+            x = dc->owner_decl()
             if x != &null
                 && (isa<ClassDecl>(x) || isa<StructDecl>(x))
                 && (x as usize as u64) in around {

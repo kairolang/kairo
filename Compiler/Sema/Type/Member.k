@@ -967,6 +967,7 @@ pub class <T: type> MemberTyping {
                         cur_type = self.dyn()->type_from_type_decl(
                             d,
                             st->generic_args,
+                            st->has_arg_list(),
                             n,
                         )
 

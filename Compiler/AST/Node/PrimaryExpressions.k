@@ -65,6 +65,11 @@ pub class NamedIdentExpr derives Expr {
     pub var generic_args: FrozenList<ChainType::GenericArg>
     pub var ctx:          *ASTContext                       ///< for TokenText::get_name()
 
+    /// `Seq<>`: an empty generic argument list was written, which names the
+    /// empty instance of an all-pack type. A bare `Seq` names the pattern.
+    /// Read through has_arg_list.
+    pub var empty_arg_list: bool = false
+
     /// Name-resolution result. Exactly three legal states after phase N:
     ///   unique binding:  resolved_decl set, candidate_cell null.
     ///   overload set:    candidate_cell set (points INTO the frozen
@@ -109,6 +114,11 @@ pub class NamedIdentExpr derives Expr {
         return self.resolved_decl != &null
     }
 
+    /// A generic argument list was written after the name, `<>` included.
+    pub fn has_arg_list(self) -> bool {
+        return self.empty_arg_list || !self.generic_args.is_empty()
+    }
+
     pub fn is_deferred(self) -> bool {
         return self.resolved_decl == &null && self.candidate_cell != &null
     }
@@ -127,11 +137,12 @@ pub class NamedIdentExpr derives Expr {
         // identifier stays wrapped: its imm indexes the table of the file
         // that wrote it (ASTContext::get_ident_imm re-keys it).
         var u = ctx->unwrap_token(name)
-        node->name          = if (u.kind != TokenKind::LitIdentifier) => (u) else => name
-        node->ctx           = ctx
-        node->variant_decl  = &null
-        node->narrowed_from = &null
-        node->capture_ptr   = false
+        node->name           = if (u.kind != TokenKind::LitIdentifier) => (u) else => name
+        node->ctx            = ctx
+        node->variant_decl   = &null
+        node->narrowed_from  = &null
+        node->capture_ptr    = false
+        node->empty_arg_list = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }
@@ -216,6 +227,10 @@ pub class ChainExpr derives Expr {
         /// empty if no generic args. reuses GenericArg from ChainType.
         pub var generic_args: FrozenList<ChainType::GenericArg>
 
+        /// `ns::Seq<>`: an empty list was written (NamedIdentExpr::
+        /// empty_arg_list). Read through has_arg_list.
+        pub var empty_arg_list: bool = false
+
         /// source range covering the separator and the identifier.
         pub var range: SourceRange
 
@@ -286,6 +301,11 @@ pub class ChainExpr derives Expr {
 
         pub fn is_tuple_index(self) -> bool {
             return self.target == StepTarget::TupleIndex
+        }
+
+        /// A generic argument list was written on this step, `<>` included.
+        pub fn has_arg_list(self) -> bool {
+            return self.empty_arg_list || !self.generic_args.is_empty()
         }
     }
 

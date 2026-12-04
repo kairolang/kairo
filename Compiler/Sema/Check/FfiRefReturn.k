@@ -429,7 +429,11 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         b.emit()
         // Judged here; visit_type must not report it a second time when the
         // method's own traversal reaches it (a poisoned method is skipped).
-        self._returns.push(unwrap!(m->return_type))
+        // no `->` (a void return over a non-void virtual): nothing to skip
+        if m->return_type != &null {
+            self._returns.push(unwrap!(m->return_type))
+        }
+
         m->poison()
     }
 

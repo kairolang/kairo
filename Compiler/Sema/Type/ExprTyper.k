@@ -1178,7 +1178,13 @@ pub class ExprTyper
                 return &null
             } case DeclKind::ExtensionDecl {
                 // `Self` inside an extend: denotes the target type.
-                var *t? = self.type_from_type_decl(d, n->generic_args, n)
+                var *t? = self.type_from_type_decl(
+                    d,
+                    n->generic_args,
+                    n->has_arg_list(),
+                    n,
+                )
+
                 if t != &null {
                     self.note_type_expr(n, t)
                 }
@@ -1186,7 +1192,12 @@ pub class ExprTyper
                 return &null
             } default {
                 if self.tu.is_type_decl(d) {
-                    var *t? = self.type_from_type_decl(d, n->generic_args, n)
+                    var *t? = self.type_from_type_decl(
+                        d,
+                        n->generic_args,
+                        n->has_arg_list(),
+                        n,
+                    )
 
                     if t == &null {
                         return &null
@@ -1404,11 +1415,14 @@ pub class ExprTyper
     /// The record a type decl denotes in expression position, applying
     /// explicit generic args or leaving the pattern. The args go through
     /// GenericArgs, the rule a type position uses: `std::vector<i32>()` is
-    /// legal because _Alloc has a default.
+    /// legal because _Alloc has a default. `written`: a list was written
+    /// (has_arg_list), so `Seq<>` is the empty instance and bare `Seq` the
+    /// pattern.
     fn type_from_type_decl(self,
-                           d:     *Decl?,
-                           gargs: FrozenList<ChainType::GenericArg>,
-                           at:    *Expr) -> *Type? {
+                           d:       *Decl?,
+                           gargs:   FrozenList<ChainType::GenericArg>,
+                           written: bool,
+                           at:      *Expr) -> *Type? {
         if isa_and_present<ExtensionDecl>(d) {
             var *e = cast<ExtensionDecl>(unwrap!(d))
             if e->target == &null || unwrap!(e->target)->canonical == &null {
@@ -1427,7 +1441,7 @@ pub class ExprTyper
             }
 
             var *body? = unwrap!(td->aliased)->canonical
-            if td->generic_params.size() == 0 || gargs.size() == 0 {
+            if td->generic_params.size() == 0 || !written {
                 return body
             }
 
@@ -1444,6 +1458,7 @@ pub class ExprTyper
                 self.tu.decl_name(d),
                 gps,
                 gargs.size(),
+                true,
                 at->range,
             ) {
                 self.poison_only(at)
@@ -1486,13 +1501,14 @@ pub class ExprTyper
         var gps           = self.tu.generic_params_of(rep)
         var args: [*Type]
         var dep           = false
-        if gargs.size() > 0 {
+        if written {
             var ga = GenericArgs(self.sc)
             if !ga.check_arity(
                 unwrap!(rep),
                 self.tu.decl_name(rep),
                 gps,
                 gargs.size(),
+                true,
                 at->range,
             ) {
                 self.poison_only(at)
@@ -1532,7 +1548,8 @@ pub class ExprTyper
             }
         }
 
-        if dep || args.size() == 0 {
+        // `Seq<>` has no args and is still an instance
+        if dep || gps.size() == 0 {
             return self.sc->types->record(rep, unsafe &args)
         }
 

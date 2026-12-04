@@ -1852,6 +1852,7 @@ codegen/packs/classes.k	packs	layout.records,class.virtual
 codegen/packs/ctor_from_pack.k	packs	expr.calls,generics.instantiation
 codegen/packs/ctor_from_pack_reject.k	packs	expr.calls,generics.instantiation,diag.registry
 codegen/packs/empty_pack_for.k	packs	iter.for-loops,expr.control
+codegen/packs/empty_pack_instance_run.k	packs	generics.instantiation,parse.types,parse.disambiguation
 codegen/packs/forwarding.k	packs	move.check,lower.sequencing
 codegen/packs/forwarding_consumed.k	packs	move.check,expr.calls
 codegen/packs/forwarding_mixed.k	packs	move.check,expr.calls
@@ -3159,6 +3160,7 @@ sema/conversions/xfail_byte_literal.k	expr.literals	types.primitives,conv.primit
 sema/conversions/xfail_char_literal_non_ascii.k	lex.literals	conv.primitive,types.primitives
 sema/conversions/xfail_float_int_saturate.k	conv.primitive	types.primitives
 sema/eval/array_length_errors.k	eval.constants	arrays
+sema/eval/cast_unresolved_target.k	eval.constants	arrays,conv.primitive
 sema/eval/class_value_param_errors.k	eval.constants	generics.instantiation
 sema/eval/class_value_string_bytes.k	eval.constants	strings.literals,conv.primitive
 sema/eval/class_value_string_identity.k	eval.constants	strings.literals,lib.string,conv.primitive
@@ -3490,6 +3492,7 @@ sema/ffi/ostream_shift_derived_reject.k	expr.overloads	cxx.calls,ops.overloading
 sema/ffi/out_of_line_foreign.k	cxx.types	resolve.redecl
 sema/ffi/overloads.k	expr.overloads	cxx.calls,conv.casts
 sema/ffi/override_hides_ref_param_base.k	class.virtual	cxx.calls
+sema/ffi/override_no_return_over_value_virtual.k	class.virtual	cxx.calls
 sema/ffi/override_param_mismatch.k	class.virtual	cxx.calls,callconv
 sema/ffi/override_return_mismatch_plain.k	class.virtual	cxx.calls,cxx.ref-returns
 sema/ffi/pair_move_only.k	move.copy	move.check,cxx.args
@@ -3523,6 +3526,7 @@ sema/ffi/size_t_overload_darwin.k	cxx.calls	cxx.types,target.freestanding
 sema/ffi/standin_base_mid_definition.k	cxx.args	cxx.templates,layout.records
 sema/ffi/standin_cross_set/main.k	cxx.std-containers	cxx.args,cxx.templates
 sema/ffi/standin_pointer_cycle.k	cxx.args	cxx.templates,class.virtual
+sema/ffi/standin_unresolved_field.k	cxx.templates	cxx.std-containers
 sema/ffi/std_wrappers_move_only.k	move.copy	cxx.std-containers,move.check,cxx.args
 sema/ffi/stdint_width_targets.k	cxx.types	target.windows
 sema/ffi/string_chain_suffix.k	strings.literals	lex.literals,diag.rendering
@@ -4027,6 +4031,7 @@ sema/types/const_addr_not_a_value.k	sema.const	sema.core,conv.casts
 sema/types/const_addr_typing.k	sema.const	conv.casts,params.modes
 sema/types/const_slice_view.k	sema.const	lib.slice,arrays
 sema/types/containers.k	lib.vector	lib.map-set,lib.slice
+sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema.unsupported
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows
@@ -4035,6 +4040,7 @@ sema/types/f8_not_a_type_accept.k	types.primitives	resolve.types
 sema/types/f8_unsupported.k	sema.unsupported	types.primitives,conv.primitive
 sema/types/float_widening_table.k	conv.primitive	types.primitives
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members
+sema/types/generic_arg_typeof.k	expr.type-queries	generics.instantiation
 sema/types/generic_default_dependent.k	resolve.types	generics.instantiation,generics.specialization
 sema/types/generic_instance_member_type_paths.k	resolve.members	resolve.types,mod.paths
 sema/types/inherited_member_params.k	expr.overloads	class.virtual,resolve.members

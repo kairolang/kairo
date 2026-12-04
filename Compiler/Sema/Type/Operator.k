@@ -383,6 +383,10 @@ pub class <T: type> OperatorTyping {
     /// base's operator is an ordinary member, bound and emitted as one; an
     /// interface's is a requirement, called through the witness.
     fn bound_scopes(self, t: *Type?) -> [*Type] {
+        if t == &null {
+            return []
+        }
+
         return Substitution(self.dyn()->sc).bound_scopes(unwrap!(t))
     }
 

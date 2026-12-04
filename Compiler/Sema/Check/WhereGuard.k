@@ -521,6 +521,12 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                     t = sub->substitute(t)
                 }
 
+                // an unresolved bound was reported where it is written; skipped
+                // before idx.push so idx and tys stay parallel
+                if t == &null {
+                    continue
+                }
+
                 idx.push(
                     if (gp != &null) => (gp->index + pass * 65536) else => u32::MAX,
                 )

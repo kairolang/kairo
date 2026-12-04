@@ -359,6 +359,7 @@ fn io_null_literal_expr(ar: *ASTArchive, n: *NullLiteralExpr) {
 fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
     ar->tok(&n->name)
     io_generic_args(ar, &n->generic_args)
+    ar->flag(&n->empty_arg_list)
     ar->en<TypeKind>(&n->container_head)
     if ar->reading() {
         n->ctx = ar->ctx
@@ -390,6 +391,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
         ar->en<ChainExpr::StepTarget>(&s->target)
         ar->tok_list(&s->op_tokens)
         io_generic_args(ar, &s->generic_args)
+        ar->flag(&s->empty_arg_list)
         ar->range(&s->range)
         ar->en<ChainExpr::AccessKind>(&s->access_kind)
         ar->num32(&s->index)
