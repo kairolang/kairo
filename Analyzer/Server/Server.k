@@ -263,6 +263,19 @@ pub class Server {
     pub var comp_wait:    string = ""
     pub var comp_wait_id: string = ""
 
+    /// The last answer of the compiler's path (a process's or the live
+    /// worker's), kept to answer the next request of the same marked buffer
+    /// (Completion.k, memo_answer_): its memo_key_, buffer, entry, whether
+    /// after a member operator, and the worker's JSON ("" for none).
+    /// memo_gen counts the changes no buffer's revision shows (a file on
+    /// disk, the project file), so a key made before one never matches.
+    pub var memo_key:    u64    = 0
+    pub var memo_path:   string = ""
+    pub var memo_entry:  u64    = 0
+    pub var memo_member: bool   = false
+    pub var memo_out:    string = ""
+    pub var memo_gen:    u64    = 0
+
     /// Worker launches refused in a row, and the time before which none is
     /// tried again (launch_job): a binary that cannot start is retried with
     /// a backoff, not on every loop turn.
@@ -951,7 +964,7 @@ pub class Server {
                 }
             }
 
-            if (!self.comp_wait.is_empty()) && (self.running(JobKind::Complete) == 0) {
+            if (!self.comp_wait.is_empty()) && (self.completions_in_flight_() == 0) {
                 var m = self.comp_wait.copy()
                 self.comp_wait    = ""
                 self.comp_wait_id = ""

@@ -242,6 +242,7 @@ extend Server {
             a->bang,
             a->prefix,
             a->marked,
+            a->key,
             a->t0_us,
         )
     }
@@ -265,6 +266,7 @@ extend Server {
                       const bang:  string,
                       const pre:   string,
                       const mpath: string,
+                      key:         u64,
                       t0_us:       i64) -> bool {
         if (!self.live_on) || self.entries[ei].adhoc {
             return false
@@ -291,6 +293,7 @@ extend Server {
         a.bang     = bang.copy()
         a.prefix   = pre.copy()
         a.member   = member
+        a.key      = key
         a.ms       = now_ms()
         a.t0_us    = t0_us
 
@@ -639,6 +642,7 @@ extend Server {
             cj.id       = mine.lsp_id.copy()
             cj.path     = mine.path.copy()
             cj.member   = mine.member
+            cj.key      = mine.key
             cj.edit     = mine.edit.copy()
             cj.bang     = mine.bang.copy()
             cj.prefix   = mine.prefix.copy()

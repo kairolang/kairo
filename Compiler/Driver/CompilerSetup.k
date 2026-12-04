@@ -763,9 +763,10 @@ extend CompilerInstance {
 
         // User header dirs and macros for C++ interop, ahead of the system
         // roots: -I / --ffi-include / --cxx-include (-I), --cxx-define (-D),
-        // --cxx-undefine (-U).
+        // --cxx-undefine (-U). Kairo's line only: the runtime (Lib/rt)
+        // compiles with its own roots, whatever the user's search path holds.
         for *a in FlagTranslator::preprocessor(&*self.invocation()) {
-            bcfg.extra_cc1.push(a->copy())
+            bcfg.user_cc1.push(a->copy())
         }
 
         // The triple's environment as a macro (`__kairo_env_musl__`):
@@ -785,7 +786,7 @@ extend CompilerInstance {
             env_nm = "unknown"
         }
 
-        bcfg.extra_cc1.push(
+        bcfg.late_cc1.push(
             f"-D{LowerTargets::reserved_prefix()}env_{env_nm}__=1",
         )
 
@@ -795,8 +796,8 @@ extend CompilerInstance {
         // arguments).
         var rt_root = self._runtime_root()
         if !rt_root.is_empty() {
-            bcfg.extra_cc1.push("-I")
-            bcfg.extra_cc1.push(rt_root)
+            bcfg.late_cc1.push("-I")
+            bcfg.late_cc1.push(rt_root)
         }
 
         // The env search paths, where clang's driver puts them (Kairo's line
@@ -810,18 +811,18 @@ extend CompilerInstance {
         bcfg.strip_env = tgt->host_mode.is_empty()
         if !tgt->host_mode.is_empty() {
             for *d in HostSystem::env_list(EnvNames::cpath()) {
-                bcfg.extra_cc1.push("-I")
-                bcfg.extra_cc1.push(d->copy())
+                bcfg.late_cc1.push("-I")
+                bcfg.late_cc1.push(d->copy())
             }
 
             for *d in HostSystem::env_list(EnvNames::c_include_path()) {
-                bcfg.extra_cc1.push("-c-isystem")
-                bcfg.extra_cc1.push(d->copy())
+                bcfg.late_cc1.push("-c-isystem")
+                bcfg.late_cc1.push(d->copy())
             }
 
             for *d in HostSystem::env_list(EnvNames::cplus_include_path()) {
-                bcfg.extra_cc1.push("-cxx-isystem")
-                bcfg.extra_cc1.push(d->copy())
+                bcfg.late_cc1.push("-cxx-isystem")
+                bcfg.late_cc1.push(d->copy())
             }
         }
 

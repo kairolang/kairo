@@ -24,6 +24,7 @@ import API::FS::LinkFS
 import DocumentStore::{
     DocumentStore,
     fnv1a,
+    fnv1a_mix,
     path_to_uri,
     uri_to_path,
 }
@@ -182,19 +183,6 @@ extend Server {
             return
         }
 
-        if self.running(JobKind::Complete) > 0 {
-            if !self.comp_wait_id.is_empty() {
-                self.respond(
-                    self.comp_wait_id,
-                    "{\"isIncomplete\":true,\"items\":[]}",
-                )
-            }
-
-            self.comp_wait    = d->dump(d->root)
-            self.comp_wait_id = id.copy()
-            return
-        }
-
         var path = self.docs.docs[i].path.copy()
         var ei   = self.ensure_entry(path)
         if ei == usize::MAX {
@@ -251,6 +239,37 @@ extend Server {
         marked += completion_marker()
         marked += text->subslice(end, text->size() - end)
 
+        var pre          = text->subslice(start, at - start)
+        var bang: string = ""
+        if !member {
+            bang = self.bang_edit_(i, start, end)
+        }
+
+        // The marker replaces the whole word under the cursor, so a word
+        // typed one more letter (a cut list is asked again at each) is the
+        // same marked buffer: its items are the last answer's.
+        var key = self.memo_key_(i, marked)
+        if self.memo_answer_(ei, id, path, member, ew.out, bang, pre, key, t0) {
+            return
+        }
+
+        // One at a time: the request waits for the one in flight (a
+        // process, or a live worker's ask), and then is likely answered
+        // from what that one found. One waits; an older waiting request
+        // is answered empty, the editor has moved past it.
+        if self.completions_in_flight_() > 0 {
+            if !self.comp_wait_id.is_empty() {
+                self.respond(
+                    self.comp_wait_id,
+                    "{\"isIncomplete\":true,\"items\":[]}",
+                )
+            }
+
+            self.comp_wait    = d->dump(d->root)
+            self.comp_wait_id = id.copy()
+            return
+        }
+
         var mpath = self.scratch(kairo_dot_ext())
         LinkFS::write(mpath, marked)
 
@@ -258,12 +277,6 @@ extend Server {
         // file's re-check in a copy of it, where a process is a whole
         // compile of the graph. A process only when there is no worker to
         // ask (LiveIndex.k).
-        var pre          = text->subslice(start, at - start)
-        var bang: string = ""
-        if !member {
-            bang = self.bang_edit_(i, start, end)
-        }
-
         if self.live_complete_(
             ei,
             id,
@@ -273,6 +286,7 @@ extend Server {
             bang,
             pre,
             mpath,
+            key,
             t0,
         ) {
             return
@@ -287,8 +301,107 @@ extend Server {
             bang,
             pre,
             mpath,
+            key,
             t0,
         )
+    }
+
+    /// Completions being computed: processes, and asks no live worker
+    /// has answered yet.
+    fn completions_in_flight_(const self) -> usize {
+        var n = self.running(JobKind::Complete)
+        for var k: usize = 0; k < self.lives.size(); ++k {
+            n += self.lives[k].asks.size()
+        }
+
+        return n
+    }
+
+    /// What the compiler's completion at marked buffer `marked` (of buffer
+    /// `di`) depends on, as one hash: that text, every other buffer's
+    /// revision, and the disk and project changes since (memo_gen). Two
+    /// requests with one key are answered with the same items.
+    fn memo_key_(const self, di: usize, const marked: string) -> u64 {
+        var h = fnv1a_mix(fnv1a(marked), self.memo_gen)
+        for var k: usize = 0; k < self.docs.docs.size(); ++k {
+            if k != di {
+                h = fnv1a_mix(h, self.docs.docs[k].slot)
+                h = fnv1a_mix(h, self.docs.docs[k].revision)
+            }
+        }
+
+        return h
+    }
+
+    /// Forgets the kept answer: something no buffer's revision shows has
+    /// changed, and every key made before this no longer matches.
+    fn memo_drop_(self) {
+        self.memo_gen += 1
+        self.memo_out = ""
+    }
+
+    /// Keeps `out`, job `j`'s answer as the worker wrote it, for the next
+    /// request of the same key (memo_answer_).
+    fn memo_keep_(self, j: *const Job, const out: string) {
+        if out.size() > COMPLETION_MEMO_MAX_BYTES {
+            self.memo_out = ""
+            return
+        }
+
+        self.memo_key    = j->key
+        self.memo_path   = j->path.copy()
+        self.memo_entry  = j->entry_id
+        self.memo_member = j->member
+        self.memo_out    = out.copy()
+    }
+
+    /// Answers the request from the kept answer when it was computed for
+    /// the same key, buffer, entry and kind of site: its items, cut and
+    /// ordered for `pre` and given this request's ranges. True when it was.
+    fn memo_answer_(self,
+                    ei:         usize,
+                    const id:   string,
+                    const path: string,
+                    member:     bool,
+                    const edit: string,
+                    const bang: string,
+                    const pre:  string,
+                    key:        u64,
+                    t0_us:      i64) -> bool {
+        if self.memo_out.is_empty()
+            || (self.memo_key != key)
+            || (self.memo_member != member)
+            || (self.memo_entry != self.entries[ei].id)
+            || (self.memo_path != path) {
+            return false
+        }
+
+        var j = Job()
+        j.kind     = JobKind::Complete
+        j.entry_id = self.entries[ei].id
+        j.id       = id.copy()
+        j.path     = path.copy()
+        j.member   = member
+        j.edit     = edit.copy()
+        j.bang     = bang.copy()
+        j.prefix   = pre.copy()
+        j.key      = key
+        j.how      = HOW_MEMO.copy()
+        j.t0_us    = t0_us
+
+        var doc    = JsonDoc()
+        var t_read = now_us()
+        var parsed = doc.parse(self.memo_out)
+        t_read = now_us() - t_read
+        self.answer_complete_(
+            &j,
+            const &doc,
+            parsed,
+            t_read,
+            self.memo_out.size(),
+        )
+
+        return true
     }
 
     /// `$/kals/completed` (Protocol.k).
@@ -314,6 +427,7 @@ extend Server {
                         const bang:  string,
                         const pre:   string,
                         const mpath: string,
+                        key:         u64,
                         t0_us:       i64) {
         var j = Job()
         j.kind     = JobKind::Complete
@@ -328,6 +442,7 @@ extend Server {
         j.bang     = bang.copy()
         j.prefix   = pre.copy()
         j.marked   = mpath.copy()
+        j.key      = key
         j.t0_us    = t0_us
 
         var argv = self.worker_argv(ei, j.out, path, j.marked)
@@ -621,12 +736,33 @@ extend Server {
     }
 
     fn finish_complete(self, j: *Job, rc: i32) {
+        var text:  string = ""
+        var doc           = JsonDoc()
+        var t_read        = now_us()
+        var parsed        = LinkFS::read(j->out, &text) && doc.parse(text)
+        t_read = now_us() - t_read
+        // Kept also when the request was cancelled: an editor cancels it
+        // because the word grew, and the next request is of the same
+        // marked buffer.
+        if parsed {
+            self.memo_keep_(j, text)
+        }
+
         if j->cancelled {
             return
         }
 
-        var text: string = ""
-        var doc          = JsonDoc()
+        self.answer_complete_(j, const &doc, parsed, t_read, text.size())
+    }
+
+    /// Answers completion `j` from `doc`, the worker's JSON (`parsed`:
+    /// whether it was read), `bytes` long and read in `t_read` us.
+    fn answer_complete_(self,
+                        j:      *Job,
+                        doc:    *const JsonDoc,
+                        parsed: bool,
+                        t_read: i64,
+                        bytes:  usize) {
         // The items, then the list around them: whether it is cut is known
         // only once they are read.
         var w = JsonWriter()
@@ -636,21 +772,18 @@ extend Server {
         var nitems:  usize = 0
         var capped         = false
         var got:     usize = 0
-        var t_read         = now_us()
         var t_order: i64   = 0
-        var parsed         = LinkFS::read(j->out, &text) && doc.parse(text)
         if parsed {
-            t_read = now_us() - t_read
-            var f = doc.first(doc.get(doc.root, SK_FILES))
+            var f = doc->first(doc->get(doc->root, SK_FILES))
             while f != json_none() {
-                if doc.get_str(f, SK_PATH) == j->path {
+                if doc->get_str(f, SK_PATH) == j->path {
                     var rows:   [u32]
                     var labels: [string]
-                    var it               = doc.first(doc.get(f, SK_ITEMS))
+                    var it               = doc->first(doc->get(f, SK_ITEMS))
                     while it != json_none() {
                         rows.push(it)
-                        labels.push(doc.get_str(it, K_LABEL))
-                        it = doc.next(it)
+                        labels.push(doc->get_str(it, K_LABEL))
+                        it = doc->next(it)
                     }
 
                     got     = labels.size()
@@ -674,7 +807,7 @@ extend Server {
                     self.item_docs.clear()
                     for var k: usize = 0; k < order.size(); ++k {
                         var r    = rows[order[k]]
-                        var idoc = doc.get_str(r, SK_DOC)
+                        var idoc = doc->get_str(r, SK_DOC)
                         if !idoc.is_empty() {
                             self.item_labels.push(labels[order[k]].copy())
                             self.item_docs.push(idoc.copy())
@@ -682,7 +815,7 @@ extend Server {
 
                         // A cut list's order is its rank: the editor sorts
                         // by sortText.
-                        var sort = doc.get_str(r, K_SORT_TEXT)
+                        var sort = doc->get_str(r, K_SORT_TEXT)
                         if capped {
                             sort = rank_sort_text(k)
                         }
@@ -690,8 +823,8 @@ extend Server {
                         self.item(
                             &w,
                             labels[order[k]],
-                            doc.get_int(r, K_KIND),
-                            doc.get_str(r, K_DETAIL),
+                            doc->get_int(r, K_KIND),
+                            doc->get_str(r, K_DETAIL),
                             sort,
                             j->edit,
                         )
@@ -701,7 +834,7 @@ extend Server {
                     }
                 }
 
-                f = doc.next(f)
+                f = doc->next(f)
             }
         }
 
@@ -741,7 +874,7 @@ extend Server {
             var run_tb = DeclTables()
             var e_has = (cei != usize::MAX) && (self.entries[cei].tb.find(j->path) != usize::MAX)
             if (!e_has) && parsed {
-                run_tb.merge(const &doc)
+                run_tb.merge(doc)
             }
 
             var use_e = e_has
@@ -797,7 +930,7 @@ extend Server {
         lw.field_raw(K_ITEMS, w.out)
         lw.end_object()
         self.trace(
-            f"complete items={got} sent={nitems} read_us={t_read} order_us={t_order} bytes={text.size()}",
+            f"complete items={got} sent={nitems} read_us={t_read} order_us={t_order} bytes={bytes}",
         )
 
         self.respond(j->id, lw.out)

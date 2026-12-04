@@ -3843,6 +3843,11 @@ def completion_marker(exe, root):
           how and how[-1] == ("live" if live_on else "run"), how)
     it = complete("    c.no", 8)
     check(label + "members with a prefix typed", "norm1" in {i["label"] for i in it}, it)
+    # `c.no` is `c.`'s marked buffer (the marker replaces the word): the
+    # last answer's items, no second re-check.
+    c.pump(0.3)
+    how = [n["params"]["how"] for n in c.notes if n["method"] == "$/kals/completed"]
+    check(label + "the word grown: from the last answer", how and how[-1] == "memo", how)
     it = complete("    io::", 8)
     check(label + "module contents", "println" in {i["label"] for i in it} and "write_line_" not in {i["label"] for i in it}, it)
     it = complete("    Color::", 11)
@@ -3863,7 +3868,9 @@ def completion_marker(exe, root):
     check(label + "inside an f-string", {i["label"] for i in it} == {"x", "y", "norm1"}, it)
     c.pump(0.3)
     how = [n["params"]["how"] for n in c.notes if n["method"] == "$/kals/completed"]
-    check(label + "every one of them the same way", len(how) >= 6 and set(how) == {"live" if live_on else "run"}, how)
+    # `c.no` and `desc` are the marked buffers of `c.` and `cl`
+    check(label + "every one of them the same way", len(how) >= 7 and set(how) == {"live" if live_on else "run", "memo"}
+          and how.count("memo") == 2, how)
     check(label + "clean shutdown", c.stop() == 0)
 
 

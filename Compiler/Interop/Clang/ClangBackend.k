@@ -160,6 +160,8 @@ pub struct ClangBackendConfig {
     var     c_std:          string   = "c17" ///< -std for C inputs (--c-std)
     var     includes:       [string] ///< -include names (predefines buffer)
     pub var extra_cc1:      [string] ///< platform extras (exception model, PIC, CPU, ...)
+    pub var user_cc1:       [string] ///< the user's -I / -D / -U: Kairo's line and its header sets only, never the runtime's
+    pub var late_cc1:       [string] ///< after user_cc1 on every line: the env macro, the runtime root, CPATH
     pub var wargs:          [string] ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
     pub var opt_level:      i32      = 0 ///< -O level, 0-3 (s and z are 2)
     pub var opt_size:       i32      = 0 ///< 0 none, 1 -Os, 2 -Oz
@@ -201,6 +203,8 @@ pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig 
     c.c_std            = src.c_std.copy()
     c.includes         = copy_strings(src.includes)
     c.extra_cc1        = copy_strings(src.extra_cc1)
+    c.user_cc1         = copy_strings(src.user_cc1)
+    c.late_cc1         = copy_strings(src.late_cc1)
     c.wargs            = copy_strings(src.wargs)
     c.opt_level        = src.opt_level
     c.opt_size         = src.opt_size
@@ -542,7 +546,8 @@ pub class ClangBackend {
     /// the user's C/C++ inputs go through clang's driver
     /// (ClangJobs). `extra` is appended after the shared
     /// arguments: the runtime's own header roots (the vendored
-    /// mimalloc's include/), which no other TU may see. Driver
+    /// mimalloc's include/), which no other TU may see. The user's
+    /// -I / -D / -U (user_cc1) are not on it. Driver
     /// thread only: the argv bytes come from this backend's arena
     /// and a bad argument reports through the shared arg-parse
     /// engine. Null on failure.
@@ -1397,6 +1402,20 @@ pub class ClangBackend {
         // (Uninitialized<T> in destroy) stopped inlining; Tests/alloc/perf.k
         // and the container perf pins went from no call to one.
         for *a in self._cfg.extra_cc1 {
+            self._arg(&*argv, (*a))
+        }
+
+        // The user's -I / -D / -U are for Kairo's code and the C++ headers it
+        // imports. The runtime compiles without them: a user header named
+        // like a system one (sys/mman.h, linux/kernel.h) would shadow it
+        // inside mimalloc, and a user -D would rewrite the runtime's code.
+        if kairo_v {
+            for *a in self._cfg.user_cc1 {
+                self._arg(&*argv, (*a))
+            }
+        }
+
+        for *a in self._cfg.late_cc1 {
             self._arg(&*argv, (*a))
         }
 

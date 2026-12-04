@@ -649,6 +649,7 @@ cli/init/init_name.k	drv.init	mod.paths
 cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
 cli/kals/bridge_atomic.k	kals.server	kals.features
+cli/kals/cxx_completion_memo.k	kals.features	kals.server,kals.protocol,cxx.std-containers
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
 cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
 cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibility
@@ -707,6 +708,7 @@ cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
+cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
@@ -724,6 +726,7 @@ cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
 cli/kcc/kcc_print_triple_probes.k	tools.kcc	drv.target
 cli/kcc/kcc_pure_cxx_no_runtime.k	tools.kcc	drv.link,link.elf
 cli/kcc/kcc_relative_host.k	mod.paths	interop.include-k,tools.kcc
+cli/kcc/kcc_runtime_own_flags.k	tools.kcc	alloc.heap,cxx.native-inputs,drv.link
 cli/kcc/kcc_separate.k	tools.kcc	drv.link,interop.include-k
 cli/kcc/kcc_spaceship_derived.k	ops.overloading	cxx.view,cxx.calls
 cli/kcc/kcc_spaceship_sort.k	ops.overloading	cxx.std-containers,cxx.calls
@@ -2048,6 +2051,7 @@ codegen/sanitizers/asan_default_heap_run.k	alloc.heap	cg.options,drv.link
 codegen/sanitizers/asan_delayed_init_run.k	life.init	cg.options,life.destruction,move.check
 codegen/sanitizers/asan_heap_oob_run.k	cg.options	alloc.heap
 codegen/sanitizers/asan_init_field_raw_order_run.k	lower.sequencing	cg.options,life.destruction,panic.lowering
+codegen/sanitizers/asan_large_block_run.k	alloc.heap	cg.options,drv.link
 codegen/sanitizers/asan_stack_oob_run.k	cg.options	ptr.kinds,alloc.heap
 codegen/sanitizers/compile_instrumented.k	cg.options	storage.globals
 codegen/sanitizers/heaplib_sanitizer_warning.k	drv.link	cg.options,alloc.heap

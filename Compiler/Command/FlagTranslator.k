@@ -386,6 +386,13 @@ priv fn _fx_reverse_rows() -> [RevRow] {
     _fx_row(&r, "-nostartfiles", "--no-crt", RevShape::Flag)
     _fx_row(&r, "-nodefaultlibs", "--no-default-libs", RevShape::Flag)
     _fx_row(&r, "-static", "--static", RevShape::Flag)
+    // kairo's pie feature is the link's choice alone, as clang's -pie is;
+    // clang's -fPIE / -fpie are codegen words and stay clang's.
+    _fx_row(&r, "-pie", "-fpie", RevShape::Flag)
+    _fx_row(&r, "-no-pie", "-fno-pie", RevShape::Flag)
+    _fx_row(&r, "-static-pie", "--static -fpie", RevShape::Flag)
+    _fx_row(&r, "-rtlib=", "--rtlib=", RevShape::Value)
+    _fx_row(&r, "-unwindlib=", "--unwindlib=", RevShape::Value)
     _fx_row(&r, "-Wl,", "--ld-flags=", RevShape::Commas)
     _fx_row(&r, "-Xlinker", "--ld-flags=", RevShape::Value)
     // Apple frameworks: clang hands them to ld64; as unknown words they would
@@ -394,6 +401,18 @@ priv fn _fx_reverse_rows() -> [RevRow] {
     _fx_row(&r, "-framework", "--ld-flags=", RevShape::LdPair)
     _fx_row(&r, "-weak_framework", "--ld-flags=", RevShape::LdPair)
     return r
+}
+
+/// clang link words kairo has no flag for whose request kcc's own link
+/// already meets: -fuse-ld=lld (it links with lld), -static-libgcc and
+/// -shared-libgcc (a sysroot's manifest names its unwinder, which ksys
+/// builds as an archive only, so either request links the same library).
+/// clang claims these on its link job, so a compile line of a run that
+/// links must not carry them or clang warns them unused. A link word kcc
+/// does not honour (-fuse-ld=bfd, --ld-path=) is not here and keeps that
+/// warning, which is then the truth.
+priv fn _fx_link_met(const w: string) -> bool {
+    return w == "-fuse-ld=lld" || w == "-static-libgcc" || w == "-shared-libgcc"
 }
 
 pub class FlagTranslator {
@@ -1448,14 +1467,14 @@ pub class FlagTranslator {
         }
 
         // clang claims a link word on its link job. kcc compiles each input
-        // with -c and links through its own lld, so on a run that links,
-        // -fuse-ld=lld is already honoured and the compile line must not see
-        // it: clang would warn it unused there. A run that stops before the
-        // link keeps it, warned about as `clang -c` does.
+        // with -c and links through its own lld, so on a run that links the
+        // words that link already meets (_fx_link_met) stay off the compile
+        // line: clang would warn them unused there. A run that stops before
+        // the link keeps them, warned about as `clang -c` does.
         var links           = inv.plans_link()
         var given: [string]
         for *a in cgo->cxx_flags {
-            if links && *a == "-fuse-ld=lld" {
+            if links && _fx_link_met(*a) {
                 continue
             }
 

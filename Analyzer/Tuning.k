@@ -24,6 +24,15 @@ pub const DEBOUNCE_MS: i64 = 150
 /// the word grows, and a longer prefix reaches every name.
 pub const MEMBER_ITEMS_CAP: usize = 200
 
+/// The largest compiler answer a completion keeps to answer the next
+/// request of the same marked buffer from (Completion.k, memo_keep_). A cut
+/// list is asked again at every keystroke of the word after it, and each ask
+/// is one re-check of the file without the memo (a whole compile without a
+/// live worker). One answer is kept, this big at most: a C++ namespace's
+/// list is a few hundred KB. Higher: larger lists answered from memory;
+/// lower: less held between requests.
+pub const COMPLETION_MEMO_MAX_BYTES: usize = 16777216
+
 /// The same, for an entry whose runs are slow (SLOW_RUN_MS): a run of a wide
 /// graph is seconds of every core, and one started in a 150 ms gap between
 /// two words is killed by the next keystroke (see Server::touch). Higher:

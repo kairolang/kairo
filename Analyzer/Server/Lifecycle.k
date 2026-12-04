@@ -103,6 +103,7 @@ extend Server {
     }
 
     fn load_project(self) {
+        self.memo_drop_()
         self.project.load(self.root)
         if !self.project.error.is_empty() {
             self.show(MSG_WARNING, self.project.error)

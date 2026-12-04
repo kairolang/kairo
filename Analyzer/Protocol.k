@@ -51,6 +51,10 @@ pub const HOW_TEXT:         string = "text"
 /// `index`: from the entry's declaration tables and the buffer's text,
 /// with no compile and no worker (LanguageServer.md section 8).
 pub const HOW_INDEX: string = "index"
+/// `memo`: the items of the last `live` or `run` answer, asked again of the
+/// same marked buffer with nothing else changed (the word under the cursor
+/// grew or shrank), cut and ordered for the new prefix, with no compile.
+pub const HOW_MEMO: string = "memo"
 /// M_KALS_COMPLETED: what was completed, a WHAT_* word, and how many items
 /// were sent.
 pub const K_WHAT:         string = "what"

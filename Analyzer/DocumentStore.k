@@ -778,6 +778,12 @@ pub fn fnv1a(const text: string) -> u64 {
     return h
 }
 
+/// FNV-1a's step over a whole word `v` instead of a byte: folds a counter
+/// into a hash fnv1a made.
+pub fn fnv1a_mix(h: u64, v: u64) -> u64 {
+    return (h ^ v) * 1099511628211
+}
+
 /// the open buffers, by URI.
 ///
 /// A linear list: an editor has a handful of buffers open, and a

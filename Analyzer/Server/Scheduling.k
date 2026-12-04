@@ -274,6 +274,7 @@ pub class LiveAsk {
     pub var bang:     string = ""    ///< as Job::bang
     pub var prefix:   string = ""    ///< as Job::prefix
     pub var member:   bool   = false
+    pub var key:      u64    = 0     ///< as Job::key
     pub var ms:       i64    = 0     ///< now_ms() when it was sent
     pub var t0_us:    i64    = 0     ///< now_us() when the request arrived
 
@@ -291,6 +292,7 @@ pub class LiveAsk {
         o.bang     = self.bang.copy()
         o.prefix   = self.prefix.copy()
         o.member   = self.member
+        o.key      = self.key
         o.ms       = self.ms
         o.t0_us    = self.t0_us
         return o
@@ -342,6 +344,7 @@ pub class Job {
     pub var bang:       string                 = "" ///< Complete: a macro item's range over the name and its `!` (bang_edit_), "" for none
     pub var prefix:     string                 = "" ///< Complete: the name typed up to the cursor
     pub var cancelled:  bool                   = false ///< Complete: already answered "cancelled"; drop the result
+    pub var key:        u64                    = 0 ///< Complete: memo_key_ of the marked buffer
     pub var how:        string                 = HOW_RUN.copy() ///< Complete: what computed it (M_KALS_COMPLETED)
     pub var t0_us:      i64                    = 0 ///< Complete: now_us() when the request arrived
     pub var started_ms: i64                    = 0
@@ -398,6 +401,7 @@ pub class Job {
         o.bang        = self.bang.copy()
         o.prefix      = self.prefix.copy()
         o.cancelled   = self.cancelled
+        o.key         = self.key
         o.how         = self.how.copy()
         o.t0_us       = self.t0_us
         o.started_ms  = self.started_ms
@@ -776,6 +780,9 @@ extend Server {
         if di != usize::MAX {
             self.docs.docs[di].changed_at = self.rev
             self.docs.docs[di].changed_ms = self.last_change_ms
+        } else {
+            // a buffer's change is in its revision; one on disk only here
+            self.memo_drop_()
         }
 
         for var i: usize = 0; i < self.entries.size(); ++i {
