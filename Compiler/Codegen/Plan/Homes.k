@@ -23,12 +23,12 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
     GraphPhase,
-    _FILE_RANK,
-    _G_EDGES,
-    _G_IS_MOD,
-    _G_PHASE,
-    _G_PRELUDE,
-    _HOMES,
+    _file_rank,
+    _g_edges,
+    _g_is_mod,
+    _g_phase,
+    _g_prelude,
+    _homes,
 }
 import Codegen::Spell::Spell::Speller
 import std::io
@@ -63,18 +63,18 @@ extend EmitPlan {
             },
         )
 
-        _FILE_RANK.clear()
+        _file_rank.clear()
         for var r: usize = 0; r < ix.size(); ++r {
             var f = fids[ix[r]]
             if f == u32::MAX {
                 continue
             }
 
-            while _FILE_RANK.size() <= (f as usize) {
-                _FILE_RANK.push(u32::MAX)
+            while _file_rank.size() <= (f as usize) {
+                _file_rank.push(u32::MAX)
             }
 
-            _FILE_RANK[f as usize] = (r as u32)
+            _file_rank[f as usize] = (r as u32)
         }
     }
 
@@ -84,20 +84,20 @@ extend EmitPlan {
     /// TU's own file order (_rank_of) and assign_homes walk.
     pub static fn set_graph(mods: [const u32;], const edges: [[u32]], prelude: u32) {
         EmitPlan::_graph_step(GraphPhase::Ranked, GraphPhase::Graphed)
-        _G_EDGES.clear()
-        _G_IS_MOD.clear()
+        _g_edges.clear()
+        _g_is_mod.clear()
         for var i: usize = 0; i < mods.size(); ++i {
             var f = (mods[i] as usize)
-            while _G_EDGES.size() <= f {
-                _G_EDGES.push(Vector<u32>())
-                _G_IS_MOD.push(0 as u8)
+            while _g_edges.size() <= f {
+                _g_edges.push(Vector<u32>())
+                _g_is_mod.push(0 as u8)
             }
 
-            _G_EDGES[f]  = edges[i].copy()
-            _G_IS_MOD[f] = (1 as u8)
+            _g_edges[f]  = edges[i].copy()
+            _g_is_mod[f] = (1 as u8)
         }
 
-        _G_PRELUDE = prelude
+        _g_prelude = prelude
     }
 
     /// Whether module `from` imports `to`, transitively (set_graph's
@@ -109,10 +109,10 @@ extend EmitPlan {
 
         if (*memo)[from as usize].is_empty() {
             var marks: [u8]
-            marks.resize(_G_EDGES.size() + 1, 0 as u8)
+            marks.resize(_g_edges.size() + 1, 0 as u8)
             var stack: [u32]
             if EmitPlan::_is_mod(from) {
-                for var t: u32 in _G_EDGES[from as usize] {
+                for var t: u32 in _g_edges[from as usize] {
                     stack.push(t)
                 }
             }
@@ -125,7 +125,7 @@ extend EmitPlan {
                 }
 
                 marks[f as usize] = (1 as u8)
-                for var t: u32 in _G_EDGES[f as usize] {
+                for var t: u32 in _g_edges[f as usize] {
                     stack.push(t)
                 }
             }
@@ -138,7 +138,7 @@ extend EmitPlan {
     }
 
     priv static fn _is_mod(f: u32) -> bool {
-        return (f as usize) < _G_IS_MOD.size() && _G_IS_MOD[f as usize] != (0 as u8)
+        return (f as usize) < _g_is_mod.size() && _g_is_mod[f as usize] != (0 as u8)
     }
 
     /// the sort key of `fid` in THIS TU: the order in which a
@@ -153,7 +153,7 @@ extend EmitPlan {
     /// graph that holds the TU (Compiler/Spec/Incremental.md#shared-across-graphs).
     fn _rank_of(self, fid: u32) -> u64 {
         eval if defined!(DEBUG) {
-            if _G_PHASE == GraphPhase::Ranked {
+            if _g_phase == GraphPhase::Ranked {
                 kairo::std::ice_fail(
                     r"EmitPlan: a plan ranked files between set_file_ranks and set_graph (driver schedule bug)",
                 )
@@ -168,8 +168,8 @@ extend EmitPlan {
             return self._rank[fid as usize] as u64
         }
 
-        if (fid as usize) < _FILE_RANK.size() && _FILE_RANK[fid as usize] != u32::MAX {
-            return ((1 as u64) << 32) + (_FILE_RANK[fid as usize] as u64)
+        if (fid as usize) < _file_rank.size() && _file_rank[fid as usize] != u32::MAX {
+            return ((1 as u64) << 32) + (_file_rank[fid as usize] as u64)
         }
 
         return ((2 as u64) << 32) + (fid as u64)
@@ -180,8 +180,8 @@ extend EmitPlan {
         var next: u32 = 0
         var roots     = llvm::SmallVector<u32, 2>()
         roots.push_back(self._home)
-        if _G_PRELUDE != 0 {
-            roots.push_back(_G_PRELUDE)
+        if _g_prelude != 0 {
+            roots.push_back(_g_prelude)
         }
 
         for var r: u32 in roots {
@@ -205,7 +205,7 @@ extend EmitPlan {
                 self._rank[f as usize] = next
                 next += 1
                 // Children in reverse, so the first import is walked first.
-                var *es = &_G_EDGES[f as usize]
+                var *es = &_g_edges[f as usize]
                 var k   = es->size()
                 while k > 0 {
                     k -= 1
@@ -222,8 +222,8 @@ extend EmitPlan {
 
     /// The codegen home of `ie`: assign_homes' choice, else its home_fid.
     pub static fn home_of(ie: *InstanceEntry) -> u32 {
-        var it = _HOMES.find(ie as usize as u64)
-        if it != _HOMES.end() {
+        var it = _homes.find(ie as usize as u64)
+        if it != _homes.end() {
             return it->second
         }
 
@@ -234,24 +234,24 @@ extend EmitPlan {
     /// fact set out of order is read by plans that assume the ones before it.
     priv static fn _graph_step(from: GraphPhase, to: GraphPhase) {
         eval if defined!(DEBUG) {
-            if _G_PHASE != from {
+            if _g_phase != from {
                 kairo::std::ice_fail(
                     r"EmitPlan: graph facts set out of order (set_file_ranks, set_graph, assign_homes, reset_graph_facts)",
                 )
             }
         }
 
-        _G_PHASE = to
+        _g_phase = to
     }
 
     /// Forgets set_file_ranks and assign_homes: the next codegen sets its own.
     pub static fn reset_graph_facts() {
-        _G_PHASE = GraphPhase::Unset
-        _FILE_RANK.clear()
-        _HOMES.clear()
-        _G_EDGES.clear()
-        _G_IS_MOD.clear()
-        _G_PRELUDE = 0
+        _g_phase = GraphPhase::Unset
+        _file_rank.clear()
+        _homes.clear()
+        _g_edges.clear()
+        _g_is_mod.clear()
+        _g_prelude = 0
     }
 
     /// each tier-3 instance's home, from the TUs that hold it and
@@ -283,7 +283,7 @@ extend EmitPlan {
     /// set_graph called.
     pub static fn assign_homes(plans: [const *EmitPlan;], keys: [const string;]) {
         EmitPlan::_graph_step(GraphPhase::Graphed, GraphPhase::Homed)
-        _HOMES.clear()
+        _homes.clear()
         // fid -> index into plans.
         var at = llvm::DenseMap<u64, usize>()
         for var i: usize = 0; i < plans.size(); ++i {
@@ -447,7 +447,7 @@ extend EmitPlan {
             }
 
             for var ie: *InstanceEntry in gmembers[g] {
-                _HOMES.try_emplace(ie as usize as u64, plans[pick]->_home)
+                _homes.try_emplace(ie as usize as u64, plans[pick]->_home)
             }
         }
     }
@@ -455,8 +455,8 @@ extend EmitPlan {
 
 fn _expect_rank(fid: u32, want: u32) -> i32 {
     var got = u32::MAX
-    if (fid as usize) < _FILE_RANK.size() {
-        got = _FILE_RANK[fid as usize]
+    if (fid as usize) < _file_rank.size() {
+        got = _file_rank[fid as usize]
     }
 
     if got == want {
@@ -483,8 +483,8 @@ pub fn Test() -> i32 {
     fids.push(5)
     EmitPlan::set_file_ranks(keys, fids)
     var failed: i32 = 0
-    if _FILE_RANK.size() != 8 {
-        io::println(f"set_file_ranks: {_FILE_RANK.size()} slots, expected 8")
+    if _file_rank.size() != 8 {
+        io::println(f"set_file_ranks: {_file_rank.size()} slots, expected 8")
         failed += 1
     }
 

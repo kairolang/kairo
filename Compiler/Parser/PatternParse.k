@@ -752,8 +752,8 @@ pub class <T: type> PatternParse {
     priv fn _sync_pattern_in_parens(self) {
         var   depth: i32 = 0
         var   iters: u32 = 0
-        const MAX:   u32 = 128
-        while !self.dyn()->is_eof() && iters < MAX {
+        const max:   u32 = 128
+        while !self.dyn()->is_eof() && iters < max {
             ++iters
             var k = self.dyn()->ig_kind()
             if k == TokenKind::OpLParen || k == TokenKind::OpLSquare {
@@ -779,8 +779,8 @@ pub class <T: type> PatternParse {
     priv fn _sync_pattern_in_square(self) {
         var   depth: i32 = 0
         var   iters: u32 = 0
-        const MAX:   u32 = 128
-        while !self.dyn()->is_eof() && iters < MAX {
+        const max:   u32 = 128
+        while !self.dyn()->is_eof() && iters < max {
             ++iters
             var k = self.dyn()->ig_kind()
             if k == TokenKind::OpLSquare || k == TokenKind::OpLParen {

@@ -44,26 +44,26 @@ pub class TermRenderer {
     priv var _color: bool
     priv var _width: u32
 
-    const RESET:     string = "\x1b[0m"
-    const BOLD:      string = "\x1b[1m"
-    const DIM:       string = "\x1b[2m"
-    const UNDERLINE: string = "\x1b[4m"
-    const RED:       string = "\x1b[31m"
-    const YELLOW:    string = "\x1b[33m"
-    const CYAN:      string = "\x1b[36m"
-    const GREEN:     string = "\x1b[32m"
-    const MAGENTA:   string = "\x1b[35m"
-    const WHITE:     string = "\x1b[37m"
-    const BG_GRAY:   string = "\x1b[48;5;236m"
+    const reset:     string = "\x1b[0m"
+    const bold:      string = "\x1b[1m"
+    const dim:       string = "\x1b[2m"
+    const underline: string = "\x1b[4m"
+    const red:       string = "\x1b[31m"
+    const yellow:    string = "\x1b[33m"
+    const cyan:      string = "\x1b[36m"
+    const green:     string = "\x1b[32m"
+    const magenta:   string = "\x1b[35m"
+    const white:     string = "\x1b[37m"
+    const bg_gray:   string = "\x1b[48;5;236m"
 
     // Syntax highlighting palette (truecolor)
-    const HL_KEYWORD:   string = "\x1b[38;2;250;121;112m" // #fa7970
-    const HL_TYPE:      string = "\x1b[38;2;250;163;86m"  // #faa356
-    const HL_STRING:    string = "\x1b[38;2;124;227;139m" // #7ce38b
-    const HL_NUMBER:    string = "\x1b[38;2;162;210;251m" // #a2d2fb
-    const HL_FUNC:      string = "\x1b[38;2;206;165;251m" // #cea5fb
-    const HL_COMMENT:   string = "\x1b[38;2;137;146;155m" // #89929b
-    const HL_ATTRIBUTE: string = "\x1b[38;2;124;227;139m" // #7ce38b
+    const hl_keyword:   string = "\x1b[38;2;250;121;112m" // #fa7970
+    const hl_type:      string = "\x1b[38;2;250;163;86m"  // #faa356
+    const hl_string:    string = "\x1b[38;2;124;227;139m" // #7ce38b
+    const hl_number:    string = "\x1b[38;2;162;210;251m" // #a2d2fb
+    const hl_func:      string = "\x1b[38;2;206;165;251m" // #cea5fb
+    const hl_comment:   string = "\x1b[38;2;137;146;155m" // #89929b
+    const hl_attribute: string = "\x1b[38;2;124;227;139m" // #7ce38b
 
     struct CodeBlockInfo {
         var lang: string
@@ -121,14 +121,14 @@ pub class TermRenderer {
             if trimmed.starts_with("```") {
                 if in_code_block {
                     // closing fence: draw bottom border
-                    out += self.style(self.DIM.copy())
+                    out += self.style(self.dim.copy())
                     out += "  └"
                     for _ in (0 as u32) .. self._width - 4 {
                         out += "-"
                     }
 
                     out += "┘"
-                    out += self.style(self.RESET.copy())
+                    out += self.style(self.reset.copy())
                     out += "\n"
                     in_code_block = false
                     i += 1
@@ -140,7 +140,7 @@ pub class TermRenderer {
                 code_block_info = self.parse_fence(trimmed)
 
                 // draw top border with lang/file
-                out += self.style(self.DIM.copy())
+                out += self.style(self.dim.copy())
                 out += "  ┌"
 
                 var header = string()
@@ -161,9 +161,9 @@ pub class TermRenderer {
 
                 if header.size() > 0 {
                     out += "-"
-                    out += self.style(self.RESET.copy() + self.BOLD)
+                    out += self.style(self.reset.copy() + self.bold)
                     out += header
-                    out += self.style(self.RESET.copy() + self.DIM)
+                    out += self.style(self.reset.copy() + self.dim)
                     var remaining = self._width - 3 - (header.size() as u32) - 2
                     for _ in (0 as u32) .. remaining {
                         out += "-"
@@ -175,7 +175,7 @@ pub class TermRenderer {
                 }
 
                 out += "┐"
-                out += self.style(self.RESET.copy())
+                out += self.style(self.reset.copy())
                 out += "\n"
                 i += 1
                 continue
@@ -187,9 +187,9 @@ pub class TermRenderer {
                 var inner   = self._width - 5
                 var clipped = self.clip_to_width(line, inner - 1)
 
-                out += self.style(self.DIM.copy())
+                out += self.style(self.dim.copy())
                 out += "  │ "
-                out += self.style(self.RESET.copy())
+                out += self.style(self.reset.copy())
                 out += self.highlight(clipped.copy(), code_block_info.lang)
 
                 var used = self.display_width(clipped)
@@ -197,9 +197,9 @@ pub class TermRenderer {
                     out += " "
                 }
 
-                out += self.style(self.DIM.copy())
+                out += self.style(self.dim.copy())
                 out += "│"
-                out += self.style(self.RESET.copy())
+                out += self.style(self.reset.copy())
                 out += "\n"
                 i += 1
                 continue
@@ -219,21 +219,21 @@ pub class TermRenderer {
 
                 match heading_level {
                     case 1 {
-                        out += self.style(self.BOLD.copy() + self.UNDERLINE)
+                        out += self.style(self.bold.copy() + self.underline)
                         out += heading_text
-                        out += self.style(self.RESET.copy())
+                        out += self.style(self.reset.copy())
                     } case 2 {
-                        out += self.style(self.BOLD.copy())
+                        out += self.style(self.bold.copy())
                         out += heading_text
-                        out += self.style(self.RESET.copy())
+                        out += self.style(self.reset.copy())
                     } case 3 {
-                        out += self.style(self.BOLD.copy() + self.DIM)
+                        out += self.style(self.bold.copy() + self.dim)
                         out += heading_text
-                        out += self.style(self.RESET.copy())
+                        out += self.style(self.reset.copy())
                     } default {
-                        out += self.style(self.DIM.copy())
+                        out += self.style(self.dim.copy())
                         out += heading_text
-                        out += self.style(self.RESET.copy())
+                        out += self.style(self.reset.copy())
                     }
                 }
 
@@ -451,8 +451,8 @@ pub class TermRenderer {
                 var close = find(text, "`", i + 1)
                 if close != usize::MAX {
                     var code_text = text.subslice(i + 1, close - i - 1)
-                    var styled = self.style(self.CYAN.copy()) + code_text + self.style(
-                        self.RESET.copy(),
+                    var styled = self.style(self.cyan.copy()) + code_text + self.style(
+                        self.reset.copy(),
                     )
 
                     if col + self.display_width(code_text) + 2 > self._width && col > indent {
@@ -603,8 +603,8 @@ pub class TermRenderer {
             // line comment
             if c == ('/' as u8) && i + 1 < n && line.data()[i + 1] == ('/' as u8) {
                 var rest = line.subslice(i, n - i)
-                out += self.style(self.HL_COMMENT.copy()) + rest + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_comment.copy()) + rest + self.style(
+                    self.reset.copy(),
                 )
 
                 i = n
@@ -621,8 +621,8 @@ pub class TermRenderer {
 
                 var end = if (j + 1 < n) => (j + 2) else => n
                 var seg = line.subslice(i, end - i)
-                out += self.style(self.HL_COMMENT.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_comment.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = end
@@ -643,8 +643,8 @@ pub class TermRenderer {
                 }
 
                 var seg = line.subslice(i, j - i)
-                out += self.style(self.HL_STRING.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_string.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = j
@@ -667,8 +667,8 @@ pub class TermRenderer {
                 }
 
                 var seg = line.subslice(i, j - i)
-                out += self.style(self.HL_STRING.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_string.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = j
@@ -691,8 +691,8 @@ pub class TermRenderer {
                 }
 
                 var seg = line.subslice(i, j - i)
-                out += self.style(self.HL_STRING.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_string.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = j
@@ -708,8 +708,8 @@ pub class TermRenderer {
                 }
 
                 var seg = line.subslice(i, j - i)
-                out += self.style(self.HL_NUMBER.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_number.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = j
@@ -724,8 +724,8 @@ pub class TermRenderer {
                 }
 
                 var seg = line.subslice(i, j - i)
-                out += self.style(self.HL_ATTRIBUTE.copy()) + seg + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_attribute.copy()) + seg + self.style(
+                    self.reset.copy(),
                 )
 
                 i = j
@@ -752,20 +752,20 @@ pub class TermRenderer {
                 var kind = self.word_kind(word)
 
                 if self.is_value_word(kind) {
-                    out += self.style(self.HL_NUMBER.copy()) + word + self.style(
-                        self.RESET.copy(),
+                    out += self.style(self.hl_number.copy()) + word + self.style(
+                        self.reset.copy(),
                     )
                 } else if self.is_keyword(word, kind) {
-                    out += self.style(self.HL_KEYWORD.copy()) + word + self.style(
-                        self.RESET.copy(),
+                    out += self.style(self.hl_keyword.copy()) + word + self.style(
+                        self.reset.copy(),
                     )
                 } else if is_call {
-                    out += self.style(self.HL_FUNC.copy()) + word + self.style(
-                        self.RESET.copy(),
+                    out += self.style(self.hl_func.copy()) + word + self.style(
+                        self.reset.copy(),
                     )
                 } else if self.is_upper(c) {
-                    out += self.style(self.HL_TYPE.copy()) + word + self.style(
-                        self.RESET.copy(),
+                    out += self.style(self.hl_type.copy()) + word + self.style(
+                        self.reset.copy(),
                     )
                 } else {
                     out += word
@@ -899,8 +899,8 @@ pub class TermRenderer {
                     if kind == clang::tok::raw_identifier {
                         var *ai = &ids.get(tok.getRawIdentifier())
                         if ai->getObjCKeywordID() != clang::tok::objc_not_keyword {
-                            out += self.style(self.HL_KEYWORD.copy()) + "@" + text + self.style(
-                                self.RESET.copy(),
+                            out += self.style(self.hl_keyword.copy()) + "@" + text + self.style(
+                                self.reset.copy(),
                             )
 
                             first = false
@@ -911,10 +911,10 @@ pub class TermRenderer {
                             continue
                         }
                     } else if clang::tok::isLiteral(kind) {
-                        var hl = if (kind == clang::tok::numeric_constant) => (self.HL_NUMBER.copy())
-                                 else => self.HL_STRING.copy()
+                        var hl = if (kind == clang::tok::numeric_constant) => (self.hl_number.copy())
+                                 else => self.hl_string.copy()
                         out += self.style(hl.copy()) + "@" + text + self.style(
-                            self.RESET.copy(),
+                            self.reset.copy(),
                         )
 
                         first = false
@@ -932,20 +932,20 @@ pub class TermRenderer {
             out += gap
 
             if kind == clang::tok::comment {
-                out += self.style(self.HL_COMMENT.copy()) + text + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_comment.copy()) + text + self.style(
+                    self.reset.copy(),
                 )
             } else if kind == clang::tok::numeric_constant {
-                out += self.style(self.HL_NUMBER.copy()) + text + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_number.copy()) + text + self.style(
+                    self.reset.copy(),
                 )
             } else if clang::tok::isLiteral(kind) {
-                out += self.style(self.HL_STRING.copy()) + text + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_string.copy()) + text + self.style(
+                    self.reset.copy(),
                 )
             } else if kind == clang::tok::hash && first {
-                out += self.style(self.HL_KEYWORD.copy()) + text + self.style(
-                    self.RESET.copy(),
+                out += self.style(self.hl_keyword.copy()) + text + self.style(
+                    self.reset.copy(),
                 )
 
                 directive = true
@@ -959,8 +959,8 @@ pub class TermRenderer {
                 held_at = true
             } else if kind == clang::tok::raw_identifier {
                 if directive {
-                    out += self.style(self.HL_KEYWORD.copy()) + text + self.style(
-                        self.RESET.copy(),
+                    out += self.style(self.hl_keyword.copy()) + text + self.style(
+                        self.reset.copy(),
                     )
 
                     // The raw lexer splits `<a/b.h>` into punctuation: the
@@ -977,10 +977,10 @@ pub class TermRenderer {
 
                         out += line.subslice(pos, at - pos)
                         if at < n {
-                            out += self.style(self.HL_STRING.copy()) + line.subslice(
+                            out += self.style(self.hl_string.copy()) + line.subslice(
                                 at,
                                 n - at,
-                            ) + self.style(self.RESET.copy())
+                            ) + self.style(self.reset.copy())
                         }
 
                         pos = n
@@ -1035,8 +1035,8 @@ pub class TermRenderer {
             || text == "NULL"
             || text == "nil"
             || text == "self" {
-            return self.style(self.HL_NUMBER.copy()) + text + self.style(
-                self.RESET.copy(),
+            return self.style(self.hl_number.copy()) + text + self.style(
+                self.reset.copy(),
             )
         }
 
@@ -1044,8 +1044,8 @@ pub class TermRenderer {
         // override/final are C++ keywords only in place, so not in clang's table.
         var contextual = lo.CPlusPlus != 0 && (text == "override" || text == "final")
         if ii->getTokenID() != clang::tok::identifier || contextual {
-            return self.style(self.HL_KEYWORD.copy()) + text + self.style(
-                self.RESET.copy(),
+            return self.style(self.hl_keyword.copy()) + text + self.style(
+                self.reset.copy(),
             )
         }
 
@@ -1055,14 +1055,14 @@ pub class TermRenderer {
         }
 
         if k < line.size() && line.data()[k] == ('(' as u8) {
-            return self.style(self.HL_FUNC.copy()) + text + self.style(
-                self.RESET.copy(),
+            return self.style(self.hl_func.copy()) + text + self.style(
+                self.reset.copy(),
             )
         }
 
         if self.is_upper(text.data()[0]) {
-            return self.style(self.HL_TYPE.copy()) + text + self.style(
-                self.RESET.copy(),
+            return self.style(self.hl_type.copy()) + text + self.style(
+                self.reset.copy(),
             )
         }
 

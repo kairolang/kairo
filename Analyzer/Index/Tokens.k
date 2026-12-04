@@ -136,27 +136,27 @@ pub fn lexical_kind(t: Token, text: *const string, off: u32, len: u32, mods: *u3
     *mods = 0
     if t.kind == TokenKind::AtComment {
         if t.imm == 1 {
-            *mods = TM_DOCUMENTATION()
+            *mods = tm_documentation()
         }
 
-        return TT_COMMENT()
+        return tt_comment()
     }
 
     if (t.kind == TokenKind::LitString) || (t.kind == TokenKind::LitChar) {
-        return TT_STRING()
+        return tt_string()
     }
 
     if (t.kind == TokenKind::LitInt) || (t.kind == TokenKind::LitFloat) {
-        return TT_NUMBER()
+        return tt_number()
     }
 
     if t.kind == TokenKind::KwSelf {
-        return TT_SELF()
+        return tt_self()
     }
 
     if t.kind == TokenKind::KwUnsafe {
-        *mods = TM_UNSAFE()
-        return TT_KEYWORD()
+        *mods = tm_unsafe()
+        return tt_keyword()
     }
 
     // The literal words take the keyword type as `null` does, and `in` as
@@ -166,11 +166,11 @@ pub fn lexical_kind(t: Token, text: *const string, off: u32, len: u32, mods: *u3
         || (t.kind == TokenKind::KwTrue)
         || (t.kind == TokenKind::KwFalse)
         || (t.kind == TokenKind::KwIn) {
-        return TT_KEYWORD()
+        return tt_keyword()
     }
 
     if t.kind == TokenKind::LitIdentifier {
-        return TT_NONE() // left to the walk, or to the editor's grammar
+        return tt_none() // left to the walk, or to the editor's grammar
     }
 
     if (len > 0) && ((off as usize) < text->size()) {
@@ -183,16 +183,16 @@ pub fn lexical_kind(t: Token, text: *const string, off: u32, len: u32, mods: *u3
         if ((c >= ('a' as u8)) && (c <= ('z' as u8)))
             || ((c >= ('A' as u8)) && (c <= ('Z' as u8)))
             || (c == ('_' as u8)) {
-            *mods = TM_DEFAULT_LIB()
+            *mods = tm_default_lib()
             if (len == 4) && (text->subslice(off as usize, 4) == "Self") {
-                return TT_BUILTIN()
+                return tt_builtin()
             }
 
-            return TT_KEYWORD()
+            return tt_keyword()
         }
     }
 
-    return TT_NONE()
+    return tt_none()
 }
 
 /// `word` names a builtin macro or a parser `name!` intrinsic (the
@@ -259,7 +259,7 @@ pub fn macro_token_len(t: Token, text: *const string, off: u32, len: u32) -> u32
 /// user macro).
 pub fn macro_token_mods(text: *const string, off: u32, len: u32, prev: TokenKind) -> u32 {
     if prev == TokenKind::KwMacro {
-        return TM_DECLARATION() | TM_DEFINITION()
+        return tm_declaration() | tm_definition()
     }
 
     if (off > 0) && (text->data()[(off as usize) - 1] == (':' as u8)) {
@@ -267,7 +267,7 @@ pub fn macro_token_mods(text: *const string, off: u32, len: u32, prev: TokenKind
     }
 
     if is_builtin_macro_name(text->subslice(off as usize, len as usize)) {
-        return TM_DEFAULT_LIB()
+        return tm_default_lib()
     }
 
     return 0
@@ -365,7 +365,7 @@ pub fn lexical_tokens(sm: *SourceManager, fid: u32, f: *const FileText, w: *Json
             var ml        = macro_token_len(t, const &f->text, off, len)
             if ml != 0 {
                 mods = macro_token_mods(const &f->text, off, len, prev)
-                kind = TT_MACRO()
+                kind = tt_macro()
                 len  = ml
             }
 
@@ -373,7 +373,7 @@ pub fn lexical_tokens(sm: *SourceManager, fid: u32, f: *const FileText, w: *Json
                 prev = t.kind
             }
 
-            if kind == TT_NONE() {
+            if kind == tt_none() {
                 continue
             }
 
@@ -511,7 +511,7 @@ extend IndexWalker {
                 var st = SemTok{}
                 st.off  = off
                 st.len  = ml
-                st.kind = TT_MACRO()
+                st.kind = tt_macro()
                 st.mods = macro_token_mods(
                     const &self.files[0].text,
                     off,
@@ -553,7 +553,7 @@ extend IndexWalker {
                 &mods,
             )
 
-            if kind == TT_NONE() {
+            if kind == tt_none() {
                 continue
             }
 
@@ -620,7 +620,7 @@ extend IndexWalker {
             }
 
             // string text up to and including the `{`
-            self.piece_(seg, p + 1, TT_STRING(), out)
+            self.piece_(seg, p + 1, tt_string(), out)
 
             // the expression: names the walk knew, numbers, and operators
             var c    = p + 1
@@ -651,7 +651,7 @@ extend IndexWalker {
                         ne += 1
                     }
 
-                    self.piece_(c, ne, TT_NUMBER(), out)
+                    self.piece_(c, ne, tt_number(), out)
                     c = ne
                     continue
                 }
@@ -685,7 +685,7 @@ extend IndexWalker {
                     || (ch == ('|' as u8))
                     || (ch == ('^' as u8))
                     || (ch == ('?' as u8)) {
-                    self.piece_(c, c + 1, TT_OPERATOR(), out)
+                    self.piece_(c, c + 1, tt_operator(), out)
                 }
 
                 c += 1
@@ -695,7 +695,7 @@ extend IndexWalker {
             p   = q
         }
 
-        self.piece_(seg, end, TT_STRING(), out)
+        self.piece_(seg, end, tt_string(), out)
         return true
     }
 
@@ -753,7 +753,7 @@ extend IndexWalker {
 
             var len = end - (at as u32)
             if !self.interpolated_(at as u32, len, by_off, out) {
-                self.piece_(at, end as usize, TT_STRING(), out)
+                self.piece_(at, end as usize, tt_string(), out)
             }
 
             at = end as usize

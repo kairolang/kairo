@@ -68,9 +68,9 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Plan::Visitors::generator_push_form
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_PRIV,
-    VIS_PROT,
-    VIS_PUB,
+    vis_priv,
+    vis_prot,
+    vis_pub,
 }
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
@@ -344,7 +344,7 @@ extend InterfaceEmitter {
         // public unless marked; in a class only the VARIABLES are private
         // unless marked, and methods, constructors and nested types are
         // public (classes.md, Default visibility).
-        var cur_access = if (is_class) => (VIS_PRIV()) else => VIS_PUB()
+        var cur_access = if (is_class) => (vis_priv()) else => vis_pub()
 
         // Nested types first: a field may name one.
         var *dc? = Speller::dc_of(d)
@@ -582,7 +582,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            cur_access = self._access(cur_access, VIS_PRIV(), false, at)
+            cur_access = self._access(cur_access, vis_priv(), false, at)
             self._split_ctor_decls(m, d)
         }
 
@@ -592,17 +592,17 @@ extend InterfaceEmitter {
         // `op =`, derived from the transfer constructor (_derived_assign).
         // Public, as C++'s implicit one is.
         if self._assign_form_of(d) != Declarations::AssignForm::Implicit {
-            cur_access = self._access(cur_access, VIS_PUB(), false, at)
+            cur_access = self._access(cur_access, vis_pub(), false, at)
             self._derived_assign(d)
         } else if self._implicit_transfer_of(d) != Declarations::ImplicitTransfer::None {
-            cur_access = self._access(cur_access, VIS_PUB(), false, at)
+            cur_access = self._access(cur_access, vis_pub(), false, at)
             self._implicit_transfers(d)
         }
 
         // `__builtin_dynamic_size` / `_align`'s hidden virtual: last, so the
         // `public:` it needs changes no other member's access.
         if is_class && Speller::has_virtual_dtor(d) {
-            cur_access = self._access(cur_access, VIS_PUB(), false, at)
+            cur_access = self._access(cur_access, vis_pub(), false, at)
             self._layout_virtual(d, at)
         }
 
@@ -706,7 +706,7 @@ extend InterfaceEmitter {
                 // `prot` edge (_edge_narrowing): a public using of a
                 // protected member would make it public through d.
                 var want = found
-                if (e->visibility == VIS_PRIV() || e->visibility == VIS_PROT())
+                if (e->visibility == vis_priv() || e->visibility == vis_prot())
                     && e->visibility < want {
                     want = e->visibility
                 }
@@ -760,7 +760,7 @@ extend InterfaceEmitter {
             }
 
             var ev = e->visibility
-            if ev != VIS_PRIV() && ev != VIS_PROT() {
+            if ev != vis_priv() && ev != vis_prot() {
                 continue
             }
 
@@ -856,7 +856,7 @@ extend InterfaceEmitter {
             }
 
             var a = self._spell->cxx_access(m)
-            if a == VIS_PRIV() && Speller::fid_of(m) != fid {
+            if a == vis_priv() && Speller::fid_of(m) != fid {
                 a = 255
             }
 
@@ -886,7 +886,7 @@ extend InterfaceEmitter {
 
         for var j: usize = 0; j < cd->derives_list.size(); ++j {
             var *e = cd->derives_list.get(j)
-            if e == &null || e->visibility == VIS_PRIV() || e->visibility == VIS_PROT() {
+            if e == &null || e->visibility == vis_priv() || e->visibility == vis_prot() {
                 continue
             }
 
@@ -966,7 +966,7 @@ extend InterfaceEmitter {
             }
 
             var a = self._spell->cxx_access(m)
-            if a == VIS_PRIV() && Speller::fid_of(m) != fid {
+            if a == vis_priv() && Speller::fid_of(m) != fid {
                 return 255
             }
 
@@ -1363,7 +1363,7 @@ extend InterfaceEmitter {
             return cur_access
         }
 
-        var acc = self._access(cur_access, VIS_PUB(), false, at)
+        var acc = self._access(cur_access, vis_pub(), false, at)
         self._cg->out()->spell(
             at,
             "static constexpr bool " + LowerTargets::dm_trait_member() + "() noexcept { return " + v + "; }",

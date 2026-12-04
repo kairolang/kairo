@@ -63,23 +63,23 @@ import Location::SourceRange::SourceRange
 /// Private, Protected, Public, Internal. Read through vis_of() and nowhere
 /// else. InheritEdge's comment gives 0 none / pub / prot / priv, which is
 /// not this enum's order.
-pub eval fn VIS_NONE() -> u8 {
+pub eval fn vis_none() -> u8 {
     return VisibilityKind::None as u8
 }
 
-pub eval fn VIS_PRIV() -> u8 {
+pub eval fn vis_priv() -> u8 {
     return VisibilityKind::Private as u8
 }
 
-pub eval fn VIS_PROT() -> u8 {
+pub eval fn vis_prot() -> u8 {
     return VisibilityKind::Protected as u8
 }
 
-pub eval fn VIS_PUB()  -> u8 {
+pub eval fn vis_pub()  -> u8 {
     return VisibilityKind::Public as u8
 }
 
-pub eval fn VIS_INTERNAL() -> u8 {
+pub eval fn vis_internal() -> u8 {
     return VisibilityKind::Internal as u8
 }
 
@@ -209,7 +209,7 @@ class NsTops {
 }
 
 /// The one instance (see NsTops).
-var _NS_TOPS: NsTops = NsTops()
+var _ns_tops: NsTops = NsTops()
 
 pub class Speller {
     prot var _cg: *CodegenContext

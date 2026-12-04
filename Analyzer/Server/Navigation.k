@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -90,9 +90,9 @@ extend Server {
 
     /// The function symbol of file node `f` whose body holds (line, ch).
     fn enclosing_fn(const self, s: *const JsonDoc, f: u32, line: i64, ch: i64) -> u32 {
-        var best = JSON_NONE()
+        var best = json_none()
         var c    = s->first(s->get(f, SK_SYMBOLS))
-        while c != JSON_NONE() {
+        while c != json_none() {
             var k = s->get_int(c, K_KIND)
             if (k == SYM_FUNCTION) || (k == SYM_METHOD) {
                 var r  = s->get(c, K_RANGE)
@@ -133,7 +133,7 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while of != JSON_NONE() {
+            while of != json_none() {
                 var fpath = o->get_str(of, SK_PATH)
                 if (!incoming) && (fpath != path) {
                     of = o->next(of)
@@ -141,10 +141,10 @@ extend Server {
                 }
 
                 // Outgoing: the body is the symbol whose name is the item.
-                var body = JSON_NONE()
+                var body = json_none()
                 if !incoming {
                     var c = o->first(o->get(of, SK_SYMBOLS))
-                    while c != JSON_NONE() {
+                    while c != json_none() {
                         var ss = o->get(o->get(c, K_SELECTION_RANGE), K_START)
                         if (o->get_int(ss, K_LINE) == line) && (o->get_int(ss, K_CHARACTER) == ch) {
                             body = c
@@ -153,14 +153,14 @@ extend Server {
                         c = o->next(c)
                     }
 
-                    if body == JSON_NONE() {
+                    if body == json_none() {
                         of = o->next(of)
                         continue
                     }
                 }
 
                 var r = o->first(o->get(of, SK_REFS))
-                while r != JSON_NONE() {
+                while r != json_none() {
                     var fi   = o->as_int(self.nth(o, r, REF_DEF_FILE))
                     var kind = o->as_int(self.nth(o, r, REF_KIND))
                     var rl   = o->as_int(self.nth(o, r, REF_LINE))
@@ -187,7 +187,7 @@ extend Server {
                         }
 
                         var from = self.enclosing_fn(o, of, rl, rc)
-                        if from == JSON_NONE() {
+                        if from == json_none() {
                             r = o->next(r)
                             continue
                         }
@@ -307,10 +307,10 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while of != JSON_NONE() {
+            while of != json_none() {
                 var fpath = o->get_str(of, SK_PATH)
                 var b     = o->first(o->get(of, SK_BASES))
-                while b != JSON_NONE() {
+                while b != json_none() {
                     var bpath = o->str(
                         self.nth(
                             o,
@@ -410,7 +410,7 @@ extend Server {
         var counts:    [usize]
         var sites:     [string]
         var c                   = s->first(s->get(f, SK_SYMBOLS))
-        while c != JSON_NONE() {
+        while c != json_none() {
             var ss = s->get(s->get(c, K_SELECTION_RANGE), K_START)
             decl_keys.push(s->dump(ss))
             counts.push(0)
@@ -425,10 +425,10 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while of != JSON_NONE() {
+            while of != json_none() {
                 var fpath = o->get_str(of, SK_PATH)
                 var r     = o->first(o->get(of, SK_REFS))
-                while r != JSON_NONE() {
+                while r != json_none() {
                     var fi = o->as_int(self.nth(o, r, REF_DEF_FILE))
                     if (fi >= 0)
                         && (o->as_int(self.nth(o, r, REF_IS_DECL)) == 0)
@@ -462,7 +462,7 @@ extend Server {
         w.begin_array()
         var k: usize = 0
         c = s->first(s->get(f, SK_SYMBOLS))
-        while c != JSON_NONE() {
+        while c != json_none() {
             var kind = s->get_int(c, K_KIND)
             var wanted = (kind == SYM_FUNCTION)
                 || (kind == SYM_METHOD)

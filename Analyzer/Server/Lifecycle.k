@@ -31,9 +31,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -144,7 +144,7 @@ extend Server {
     fn initialize(self, d: *const JsonDoc, params: u32, const id: string) {
         var root = d->get_str(params, "rootUri")
         var wf   = d->first(d->get(params, "workspaceFolders"))
-        if wf != JSON_NONE() {
+        if wf != json_none() {
             root = d->get_str(wf, K_URI)
         }
 
@@ -189,7 +189,7 @@ extend Server {
         // LanguageServer.md section 10). The environment
         // decides for a whole session whatever the editor sends:
         // KALS_LIVE_CHECK=0 is off, =1 is on (a test suite run in one mode).
-        self.live_on = (d->get(opts, OPT_LIVE_CHECK) == JSON_NONE())
+        self.live_on = (d->get(opts, OPT_LIVE_CHECK) == json_none())
             || d->get_bool(opts, OPT_LIVE_CHECK)
         var unsafe *lenv = getenv(r"KALS_LIVE_CHECK")
         if (lenv != &null) && ((lenv[0] as u8) == ('1' as u8)) {
@@ -202,7 +202,7 @@ extend Server {
 
         // Completion from the index, unless the client or the environment
         // says no (a comparison of the two ways, Dev/completion_oracle.py).
-        self.index_completion = (d->get(opts, OPT_INDEX_COMPLETION) == JSON_NONE())
+        self.index_completion = (d->get(opts, OPT_INDEX_COMPLETION) == json_none())
             || d->get_bool(opts, OPT_INDEX_COMPLETION)
         var unsafe *ienv = getenv(r"KALS_INDEX_COMPLETION")
         if (ienv != &null) && ((ienv[0] as u8) == ('0' as u8)) {
@@ -223,7 +223,7 @@ extend Server {
             d->get(d->get(ccap, "completionList"), K_ITEM_DEFAULTS),
         )
 
-        while idf != JSON_NONE() {
+        while idf != json_none() {
             if d->str(idf) == K_EDIT_RANGE {
                 self.edit_default_ok = true
             }

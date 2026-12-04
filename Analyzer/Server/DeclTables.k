@@ -18,8 +18,8 @@ ffi "c++" import "Native/Types.hh"
 import DocumentStore::fnv1a
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
+    json_none,
 }
 
 /// one file's declarations (Index/Tables.k writes them, Snapshot.k
@@ -93,13 +93,13 @@ pub class DeclTable {
         self.mod     = d->get_str(n, SK_MOD)
         self.builtin = d->get_bool(n, SK_BUILTIN)
         var f = d->first(d->get(n, SK_FILES))
-        while f != JSON_NONE() {
+        while f != json_none() {
             self.files.push(d->str(f))
             f = d->next(f)
         }
 
         var mi = d->first(d->get(n, SK_MIMP))
-        while mi != JSON_NONE() {
+        while mi != json_none() {
             var c = d->first(mi)
             var m = d->next(c)
             self.mimp.push(d->str(c))
@@ -109,7 +109,7 @@ pub class DeclTable {
         }
 
         var r = d->first(d->get(n, SK_DECLS))
-        while r != JSON_NONE() {
+        while r != json_none() {
             // the DC_* columns, in order
             var c = d->first(r)
             self.name.push(d->str(c))
@@ -136,15 +136,15 @@ pub class DeclTable {
             self.toff.push(d->as_int(c))
             c = d->next(c)
             self.efile.push(
-                if (c == JSON_NONE()) => (-1 as i64) else => (d->as_int(c)),
+                if (c == json_none()) => (-1 as i64) else => (d->as_int(c)),
             )
 
-            if c != JSON_NONE() {
+            if c != json_none() {
                 c = d->next(c)
             }
 
             self.eoff.push(
-                if (c == JSON_NONE()) => (-1 as i64) else => (d->as_int(c)),
+                if (c == json_none()) => (-1 as i64) else => (d->as_int(c)),
             )
 
             if off >= 0 {
@@ -155,9 +155,9 @@ pub class DeclTable {
         }
 
         var b = d->first(d->get(n, SK_TBASES))
-        while b != JSON_NONE() {
+        while b != json_none() {
             var c = d->first(b)
-            while c != JSON_NONE() {
+            while c != json_none() {
                 self.bases.push(d->as_int(c))
                 c = d->next(c)
             }
@@ -166,9 +166,9 @@ pub class DeclTable {
         }
 
         var x = d->first(d->get(n, SK_XB))
-        while x != JSON_NONE() {
+        while x != json_none() {
             var c = d->first(x)
-            while c != JSON_NONE() {
+            while c != json_none() {
                 self.xb.push(d->as_int(c))
                 c = d->next(c)
             }
@@ -252,11 +252,11 @@ pub class DeclTables {
     /// when the snapshot says it has every file's. Returns how many came.
     pub fn merge(self, d: *const JsonDoc) -> usize {
         var arr = d->get(d->root, SK_TABLES)
-        if arr == JSON_NONE() {
+        if arr == json_none() {
             return 0
         }
 
-        if d->get_bool(d->root, SK_TABLES_ALL) && (d->first(arr) != JSON_NONE()) {
+        if d->get_bool(d->root, SK_TABLES_ALL) && (d->first(arr) != json_none()) {
             // Every table the check made is in the snapshot. A file of the
             // graph it made none for keeps the one of its last check: a
             // file left unchecked (a syntax error in it or in an import),
@@ -266,7 +266,7 @@ pub class DeclTables {
             // again. A file that LEFT the graph loses its table.
             var deps: {u64: u32}
             var dn               = d->first(d->get(d->root, SK_DEPS))
-            while dn != JSON_NONE() {
+            while dn != json_none() {
                 deps[fnv1a(d->str(dn))] = 1
                 dn                      = d->next(dn)
             }
@@ -300,7 +300,7 @@ pub class DeclTables {
 
         var n: usize = 0
         var x        = d->first(arr)
-        while x != JSON_NONE() {
+        while x != json_none() {
             var nt = DeclTable()
             nt.read(d, x)
             var at = self.find(nt.path)

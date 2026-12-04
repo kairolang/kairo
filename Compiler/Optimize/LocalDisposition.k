@@ -16,6 +16,9 @@
 ///                after a site that ended the object.
 ///       Flagged  union storage, a `live` flag and a hook that tests it:
 ///                some exits are reached with the object alive, some not.
+///                Always the mode of a local declared with no object in
+///                it (VariableDecl::starts_empty), whose flag starts
+///                false and is set by the assignment that builds it.
 ///
 ///     A site that ends a local is a `x.finally()` call (CallExpr::finalize)
 ///     or a disarmed move (a move site recorded by disarm_local_at). Every
@@ -966,6 +969,10 @@ pub class LocalEnds {
             var m = LocalDtor::Scope
             if r->refusal.size() > 0 {
                 m = LocalDtor::Scope
+            } else if unwrap!(r->d)->starts_empty {
+                // No object until its first assignment: only the flag
+                // says whether an exit has one to destroy.
+                m = LocalDtor::Flagged
             } else if partial {
                 m = LocalDtor::Cleanup
                 unwrap!(r->d)->moved_parts = _moved_parts(sc, *r)

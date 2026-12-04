@@ -1147,8 +1147,8 @@ pub fn make_builtin_table() -> [BuiltinInfo] {
 ///         into it, and every reader must see that write. The vec is never
 ///         resized after it is built, so row pointers stay valid.
 pub fn builtin_info(b: BuiltinKind) -> *BuiltinInfo {
-    static BuiltinTable: [BuiltinInfo] = make_builtin_table()
-    return &BuiltinTable[(b as u8) as usize]
+    static builtin_table: [BuiltinInfo] = make_builtin_table()
+    return &builtin_table[(b as u8) as usize]
 }
 
 /// The builtin whose C++ spelling is `cxx` (builtin_info's `cxx`, as clang

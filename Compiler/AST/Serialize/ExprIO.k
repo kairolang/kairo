@@ -545,6 +545,7 @@ fn io_named_initializer_expr(ar: *ASTArchive, n: *Expressions::NamedInitializerE
         )
 
         ar->sema_is(n->variant_pack == -1, "NamedInitializerExpr::variant_pack")
+        ar->sema_false(n->raw_order, "NamedInitializerExpr::raw_order")
     }
 }
 
@@ -552,6 +553,10 @@ fn io_anon_initializer_expr(ar: *ASTArchive, n: *Expressions::AnonInitializerExp
     io_init_fields(ar, &n->fields)
     if ar->reading() {
         n->ctx = ar->ctx
+    }
+
+    eval if defined!(DEBUG) {
+        ar->sema_false(n->raw_order, "AnonInitializerExpr::raw_order")
     }
 }
 

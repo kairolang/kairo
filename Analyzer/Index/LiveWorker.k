@@ -106,9 +106,9 @@ import Index::Worker::{
 }
 import Index::WorkerKeys::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Support::FileIO::Path::Path
@@ -437,7 +437,7 @@ fn live_take(t: *Transport, r: *LiveReq, asks: *[LiveReq]) {
             a.only      = true
             a.aside_out = d.get_str(d.root, RQ_ASIDE_OUT)
             var x = d.first(d.get(d.root, RQ_ASIDE))
-            while x != JSON_NONE() {
+            while x != json_none() {
                 a.aside_paths.push(d.get_str(x, RQ_PATH))
                 a.aside_files.push(d.get_str(x, RQ_FILE))
                 x = d.next(x)
@@ -463,14 +463,14 @@ fn live_take(t: *Transport, r: *LiveReq, asks: *[LiveReq]) {
         r->open_paths.clear()
         r->open_files.clear()
         var o = d.first(d.get(d.root, RQ_OPEN))
-        while o != JSON_NONE() {
+        while o != json_none() {
             r->open_paths.push(d.get_str(o, RQ_PATH))
             r->open_files.push(d.get_str(o, RQ_FILE))
             o = d.next(o)
         }
 
         var c = d.first(d.get(d.root, RQ_CHANGED))
-        while c != JSON_NONE() {
+        while c != json_none() {
             var p = d.str(c)
             if !live_has(const &r->changed, p) {
                 r->changed.push(p.copy())
@@ -483,7 +483,7 @@ fn live_take(t: *Transport, r: *LiveReq, asks: *[LiveReq]) {
         r->aside_files.clear()
         r->aside_out = d.get_str(d.root, RQ_ASIDE_OUT)
         var s = d.first(d.get(d.root, RQ_ASIDE))
-        while s != JSON_NONE() {
+        while s != json_none() {
             r->aside_paths.push(d.get_str(s, RQ_PATH))
             r->aside_files.push(d.get_str(s, RQ_FILE))
             s = d.next(s)

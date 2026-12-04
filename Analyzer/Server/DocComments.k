@@ -17,13 +17,19 @@
 ffi "c++" import "Native/Types.hh"
 
 import DocComment::{
-    DeclHead, decl_head, doc_comment_text, doc_stub, headings_for, inline_labels, markdown_to_plain,
+    DeclHead,
+    decl_head,
+    doc_comment_text,
+    doc_stub,
+    headings_for,
+    inline_labels,
+    markdown_to_plain,
 }
 import DocumentStore::DocumentStore
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import Protocol::*
 import Server::Output::*
@@ -35,16 +41,16 @@ import TextScan::classify
 /// answer) is there and leaves Markdown out: a client that sends no list
 /// gets Markdown.
 pub fn markdown_ok(d: *const JsonDoc, formats: u32) -> bool {
-    if formats == JSON_NONE() {
+    if formats == json_none() {
         return true
     }
 
     var x = d->first(formats)
-    if x == JSON_NONE() {
+    if x == json_none() {
         return true
     }
 
-    while x != JSON_NONE() {
+    while x != json_none() {
         if d->str(x) == MARKUP_MARKDOWN {
             return true
         }

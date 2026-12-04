@@ -20,8 +20,12 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
-import AST::ASTSupport::FrozenList
+import AST::ASTSupport::{
+    FrozenList,
+    create_empty_frozen_list,
+}
 import AST::DeclFacts::{
+    decl_bases,
     decl_fields,
     decl_methods,
 }
@@ -50,13 +54,18 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     AdtCtorForm,
     EnumDecl,
+    FieldDecl,
+    FieldFold,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     InitField,
     InitListExpr,
+    NamedInitializerExpr,
     ParenExpr,
     UnaryOperatorExpr,
     VariantInitExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
     FloatingLiteralExpr,
@@ -860,6 +869,15 @@ extend EmitIR {
             )
         }
 
+        // A prvalue runs its fields in declaration order, which is not the
+        // order this one's were written in: silently wrong, so never spelled.
+        if raw_ordered(e) {
+            self._ice(
+                e->range,
+                "EmitIR: an initializer built in the order written reached a prvalue position; only the declaration of the local it initializes builds one (_union_local_decl)",
+            )
+        }
+
         var *c? = canon_unqual(e->type_)
         // `T::Node { }`: ControlTyping admits it with no fields only, through
         // a constructor bound; C++ value-initializes the witness's member type.
@@ -925,6 +943,374 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(e->range, "}")
+    }
+
+    /// The value `e` built at `obj`, storage with no object in it, part
+    /// by part and each part in place (Expressions::raw_ordered): a
+    /// record's initializer field by field in the order of its `fields`,
+    /// an array's literal element by element. A prvalue cannot do this:
+    /// C++ runs a designated initializer in declaration order.
+    ///
+    ///   { bool __k_dN = false;
+    ///     ::new (<&obj.b>, ::__kairo_ulp{}) (__typeof__(obj.b))(f());
+    ///     <guard of obj.b>
+    ///     ::new (<&obj.a>, ::__kairo_ulp{}) (__typeof__(obj.a))(g());
+    ///     __k_dN = true; }
+    ///
+    /// A part's guard (`__kairo_urg`, declared once the part is built)
+    /// destroys it when the block is left before `__k_dN` is set: a later
+    /// part's value left the function (a panic it hands on, a jump out of
+    /// a statement expression), and exactly the parts built so far are
+    /// destroyed, last built first, as C++ runs cleanups. Once the block
+    /// ends the whole value is its owner's: the enclosing build's guard,
+    /// or the local's hook (_union_local_decl). The flag is the one piece
+    /// of state: which parts exist is the place the block was left at.
+    prot fn _raw_fill(self, e: *Expr, const obj: string, depth: u32) {
+        var done = LowerTargets::raw_done_var(depth)
+        self._cg->out()->spell(e->range, "{ bool " + done + " = false;")
+        var *il? = dyn_cast<InitListExpr>(e)
+        if il != &null {
+            self._raw_elements(il, obj, depth)
+        } else {
+            self._raw_fields(e, obj, depth)
+        }
+
+        self._cg->out()->spell(e->range, done + " = true; }")
+    }
+
+    /// _raw_fill for a record's initializer. Written in declaration order
+    /// (one built this way only because a field value is), every field
+    /// runs where C++ would run it, a field the initializer leaves out
+    /// from its default. Written in another order, the written fields run
+    /// as written and the ones left out after them, in declaration order:
+    /// a default may read the fields declared before it, all built by
+    /// then.
+    priv fn _raw_fields(self, e: *Expr, const obj: string, depth: u32) {
+        var *ni? = dyn_cast<NamedInitializerExpr>(e)
+        var *ai? = dyn_cast<AnonInitializerExpr>(e)
+        if ni == &null && ai == &null {
+            self._ice(
+                e->range,
+                "EmitIR: a value built in the order written that is no initializer; SequenceLowering marks only one",
+            )
+        }
+
+        var fields = create_empty_frozen_list<InitField>()
+        if ni != &null {
+            fields = ni->fields
+        } else {
+            fields = unwrap!(ai)->fields
+        }
+
+        var *c? = canon_unqual(e->type_)
+        if c == &null || c->kind != TypeKind::RecordType {
+            self._ice(
+                e->range,
+                "EmitIR: an initializer built in the order written of a non-record type",
+            )
+        }
+
+        var *layout? = Speller::layout_of(
+            cast<RecordType>(unwrap!(c))->decl,
+            self._cg->instances,
+        )
+
+        if self._has_user_ctor(layout) || decl_bases(layout).size() > 0 {
+            self._ice(
+                e->range,
+                "EmitIR: an initializer built in the order written on a record with a constructor or a base; SequenceLowering::_raw_chain marks neither",
+            )
+        }
+
+        // Each written field's declaration, by name as _init finds it.
+        var lfields         = decl_fields(layout)
+        var pos:    [usize]
+        var ordered         = true
+        for var i: usize = 0; i < fields.size(); ++i {
+            var nm = self._spell.tok_name(
+                fields.get(i)->name,
+                self._owning_fid(),
+            )
+
+            var at = usize::MAX
+            for var fi: usize = 0; fi < lfields.size(); ++fi {
+                if lfields[fi] != &null && self._spell.leaf(lfields[fi]) == nm {
+                    at = fi
+                    break
+                }
+            }
+
+            if at == usize::MAX {
+                self._ice(
+                    fields.get(i)->range,
+                    "EmitIR: an initializer names a field its record does not declare; ControlTyping checks every one",
+                )
+            }
+
+            if i > 0 && at < pos[i - 1] {
+                ordered = false
+            }
+
+            pos.push(at)
+        }
+
+        // The parts in the order they are built: the declaration each is,
+        // and the written field that gives its value (usize::MAX: its
+        // default).
+        var decl_at: [usize]
+        var from:    [usize]
+        if !ordered {
+            for var i: usize = 0; i < fields.size(); ++i {
+                decl_at.push(pos[i])
+                from.push(i)
+            }
+        }
+
+        for var fi: usize = 0; fi < lfields.size(); ++fi {
+            var *fd = lfields[fi]
+            if fd == &null || fd->is_static() || fd->is_eval() || fd->is_anonymous_union {
+                continue
+            }
+
+            var w = usize::MAX
+            for var i: usize = 0; i < pos.size(); ++i {
+                if pos[i] == fi {
+                    w = i
+                    break
+                }
+            }
+
+            if w != usize::MAX && !ordered {
+                continue
+            }
+
+            decl_at.push(fi)
+            from.push(w)
+        }
+
+        for var k: usize = 0; k < decl_at.size(); ++k {
+            var *fd = lfields[decl_at[k]]
+            var p   = obj.copy() + "." + self._spell.leaf(fd)
+            if from[k] == usize::MAX {
+                self._raw_default(fd, obj, p, e->range)
+            } else {
+                var *f = fields.get(from[k])
+                self._raw_place(f->value, p, fd->type_, f->range, depth)
+            }
+
+            if k + 1 < decl_at.size() {
+                self._raw_guard(e->range, p, fd->type_, depth, k)
+            }
+        }
+    }
+
+    /// _raw_fill for an array's literal: each element at its index, in
+    /// order, which is the order a braced list runs them in.
+    priv fn _raw_elements(self, il: *InitListExpr, const obj: string, depth: u32) {
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(il->type_))
+        if a == &null {
+            self._ice(
+                il->range,
+                "EmitIR: an array literal built element by element whose type is no array; ListLiteralLowering types every one",
+            )
+        }
+
+        var *arr  = unwrap!(a)
+        var *elem = arr->element
+        for var i: usize = 0; i < il->elements.size(); ++i {
+            var p = obj.copy() + "[" + f"{i}" + "]"
+            self._raw_place(il->elements[i], p, elem, il->range, depth)
+            if i + 1 < il->elements.size() {
+                self._raw_guard(il->range, p, elem, depth, i)
+            }
+        }
+
+        // A literal shorter than its array leaves the rest to their
+        // default, as a braced list does.
+        if arr->extent_param == &null && (il->elements.size() as u64) < (arr->size_bits as u64) {
+            self._cg->out()->spell(
+                il->range,
+                "for (decltype(sizeof(0)) __k_i = " + f"{il->elements.size()}" + "; __k_i < " + f"{arr->size_bits}" + "; ++__k_i) { ::" + LowerTargets::raw_part_zero() + "(" + obj + "[__k_i]); }",
+            )
+        }
+    }
+
+    /// The part at `p` built from `v`, in place: an initializer built in
+    /// the order written and an array's literal part by part (_raw_fill),
+    /// anything else by the constructor a prvalue of it would run, which
+    /// builds a value that can be neither copied nor moved where it is
+    /// kept. No value: the part's own default.
+    priv fn _raw_place(self,
+                       v:       *Expr?,
+                       const p: string,
+                       want:    *Type?,
+                       at:      SourceRange,
+                       depth:   u32) {
+        if v == &null {
+            self._cg->out()->spell(
+                at,
+                "::" + LowerTargets::raw_part_zero() + "(" + p + ");",
+            )
+
+            return
+        }
+
+        // An array is never built whole: a placement of one may ask for
+        // more room than the array has.
+        if isa<InitListExpr>(v)
+            || isa<NamedInitializerExpr>(v) && raw_ordered(v)
+            || isa<AnonInitializerExpr>(v) && raw_ordered(v) {
+            self._raw_fill(v, p, depth + 1)
+            return
+        }
+
+        self._cg->out()->spell(v->range, self._raw_new(p) + "(")
+        self._value(v, want)
+        self._cg->out()->spell(v->range, ");")
+    }
+
+    /// `::new (<p's address>, ::__kairo_ulp{}) (<p's type>)`: the head of
+    /// a construction at the part `p`, which a parenthesized initializer
+    /// follows. The type is read off the place, so a `const` part is built
+    /// as one.
+    priv fn _raw_new(self, const p: string) -> string {
+        return "::new (" + self._raw_addr(
+            p,
+        ) + ", ::" + LowerTargets::union_local_place() + "{}) (__typeof__(" + p + "))"
+    }
+
+    /// The address of the part `p` as a `void*`; the cast pair drops the
+    /// `const` of a part that has one, which a placement's operand may
+    /// not carry.
+    priv fn _raw_addr(self, const p: string) -> string {
+        return "const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(" + p + ")))"
+    }
+
+    /// The field `fd` of the record at `obj`, at `p`, built from its
+    /// default: the constant FieldInitLowering folded it to, the thunk
+    /// that holds its expression (called on `obj`: it reads the fields
+    /// declared before this one, which are built), an array's element
+    /// thunks one element each, and with no default the value `{}` gives.
+    priv fn _raw_default(self,
+                         fd:        *FieldDecl,
+                         const obj: string,
+                         const p:   string,
+                         at:        SourceRange) {
+        var folded = self._spell.field_const_default(fd)
+        if folded.size() > 0 {
+            self._cg->out()->spell(at, self._raw_new(p) + "(" + folded + ");")
+            return
+        }
+
+        if fd->init_fold == FieldFold::Thunk {
+            self._cg->out()->spell(
+                at,
+                self._raw_new(p) + "(" + self._raw_thunk(obj, fd->init_thunk) + ");",
+            )
+
+            return
+        }
+
+        if fd->init_fold == FieldFold::Elems {
+            var next: usize = 0
+            var *t? = if (fd->type_ != &null) => (canon_unqual(unwrap!(fd->type_)->canonical))
+                              else => &null
+            self._raw_default_elems(fd, t, obj, p, &next, at)
+            if next != fd->init_elems.size() {
+                self._ice(
+                    at,
+                    "EmitIR: an array field's element thunks do not fill its type",
+                )
+            }
+
+            return
+        }
+
+        self._cg->out()->spell(
+            at,
+            "::" + LowerTargets::raw_part_zero() + "(" + p + ");",
+        )
+    }
+
+    /// The call of `th`, a field-default thunk of the record at `obj`. It
+    /// takes a plain `self`; a `const` local's storage is const, which
+    /// the object in it is not while it is built.
+    priv fn _raw_thunk(self, const obj: string, th: *Decl?) -> string {
+        return "::" + LowerTargets::raw_part_mut() + "(" + obj + ")." + self._spell.leaf(
+            th,
+        ) + "()"
+    }
+
+    /// _raw_default for an array field built element by element
+    /// (FieldFold::Elems): the leaves of `t` row-major, each from the next
+    /// of `fd`'s element thunks.
+    priv fn _raw_default_elems(self,
+                               fd:        *FieldDecl,
+                               t:         *Type?,
+                               const obj: string,
+                               const p:   string,
+                               next:      *usize,
+                               at:        SourceRange) {
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        if a == &null {
+            if *next >= fd->init_elems.size() {
+                self._ice(
+                    at,
+                    "EmitIR: an array field has fewer element thunks than its type has elements",
+                )
+            }
+
+            self._cg->out()->spell(
+                at,
+                self._raw_new(p) + "(" + self._raw_thunk(
+                    obj,
+                    fd->init_elems[*next],
+                ) + ");",
+            )
+
+            *next += 1
+            return
+        }
+
+        var *arr = unwrap!(a)
+        for var i: u64 = 0; i < (arr->size_bits as u64); ++i {
+            self._raw_default_elems(
+                fd,
+                canon_unqual(arr->element),
+                obj,
+                p.copy() + "[" + f"{i}" + "]",
+                next,
+                at,
+            )
+        }
+    }
+
+    /// The guard of the part at `p`, the `k`th of the build `depth` deep
+    /// (_raw_fill); none for a number or a pointer, which has nothing to
+    /// destroy.
+    priv fn _raw_guard(self, at: SourceRange, const p: string, t: *Type?, depth: u32, k: usize) {
+        var c: *Type? = null
+        if t != &null {
+            c = canon_unqual(
+                if (t->canonical != &null) => (t->canonical) else => t,
+            )
+        }
+
+        if c != &null && (c->kind == TypeKind::BuiltinType || c->kind == TypeKind::PointerType) {
+            return
+        }
+
+        self._cg->out()->spell(
+            at,
+            "__attribute__((cleanup(" + LowerTargets::raw_part_run() + "))) ::" + LowerTargets::raw_part_guard() + " " + LowerTargets::raw_guard_var(
+                depth,
+                k,
+            ) + "{" + self._raw_addr(
+                p,
+            ) + ", &::" + LowerTargets::raw_part_drop() + "<__typeof__(" + p + ")>, &" + LowerTargets::raw_done_var(
+                depth,
+            ) + "};",
+        )
     }
 
     /// An ADT variant built in place: the enum's tagged constructor,

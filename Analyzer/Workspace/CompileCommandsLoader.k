@@ -39,8 +39,8 @@
 
 import API::FS::LinkFS
 import Json::{
-    JSON_NONE,
     JsonDoc,
+    json_none,
 }
 import Support::FileIO::Path::Path
 
@@ -112,13 +112,13 @@ pub class Project {
 
         var d = doc.get(doc.root, "default_args")
         var a = doc.first(d)
-        while a != JSON_NONE() {
+        while a != json_none() {
             self.default_args.push(doc.str(a))
             a = doc.next(a)
         }
 
         var e = doc.first(doc.get(doc.root, "entries"))
-        while e != JSON_NONE() {
+        while e != json_none() {
             var pe      = ProjectEntry()
             var rel_dir = doc.get_str(e, "directory")
             pe.dir = self.dir.copy()
@@ -135,7 +135,7 @@ pub class Project {
 
             pe.entry = Path::absolute_if_exists(entry.copy(), pe.dir)
             var arg = doc.first(doc.get(e, "args"))
-            while arg != JSON_NONE() {
+            while arg != json_none() {
                 pe.args.push(doc.str(arg))
                 arg = doc.next(arg)
             }

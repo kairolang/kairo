@@ -69,7 +69,7 @@ pub class Path {
     ///
     /// Warning:
     /// this constructor performs a system call to check existence.
-    pub fn Path(self, const input: string, mustExist: bool = false) {
+    pub fn Path(self, const input: string, must_exist: bool = false) {
         self.path_data = Path::_normalize(input)
 
         if self.path_data.is_empty() {
@@ -83,7 +83,7 @@ pub class Path {
             true,
         )
 
-        if mustExist && !self._entry_exists() {
+        if must_exist && !self._entry_exists() {
             kairo::std::ice_fail(f"Path: path does not exist: {self.path_data}")
         }
     }

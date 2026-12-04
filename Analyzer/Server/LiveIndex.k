@@ -53,9 +53,9 @@ import Index::Snapshot::{
 }
 import Index::WorkerKeys::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -904,7 +904,7 @@ extend Server {
         }
 
         var st = doc.first(doc.get(doc.root, AS_STATES))
-        while st != JSON_NONE() {
+        while st != json_none() {
             if !all.is_empty() {
                 all += ","
             }
@@ -938,7 +938,7 @@ extend Server {
 
             var state: string = ""
             var st            = doc.first(doc.get(doc.root, AS_STATES))
-            while st != JSON_NONE() {
+            while st != json_none() {
                 if doc.get_str(st, SK_PATH) == (*tried)[q] {
                     state = doc.get_str(st, AS_STATE)
                 }
@@ -967,7 +967,7 @@ extend Server {
             var diags: string = ""
             var n:     usize  = 0
             var x             = doc.first(doc.get(doc.root, SK_DIAGNOSTICS))
-            while x != JSON_NONE() {
+            while x != json_none() {
                 if doc.get_str(x, SK_PATH) == (*tried)[q] {
                     if n > 0 {
                         diags += ","

@@ -427,17 +427,17 @@ pub class ThreadPool {
             }
 
             var   found         = false
-            const BATCH:  usize = 4
-            const STRIDE: usize = 3
+            const batch:  usize = 4
+            const stride: usize = 3
 
-            for var k: usize = 0; k < self._count; k += STRIDE {
+            for var k: usize = 0; k < self._count; k += stride {
                 var target = (id + next_rand(&rng_state) + k) % self._count
 
                 if target == id {
                     continue
                 }
 
-                for var n: usize = 0; n < BATCH; ++n {
+                for var n: usize = 0; n < batch; ++n {
                     if self._queues[target]->steal(&task) {
                         self._queued.fetch_sub(
                             1,

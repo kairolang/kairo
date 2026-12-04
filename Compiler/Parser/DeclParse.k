@@ -6724,10 +6724,10 @@ pub class <T: type> DeclParse {
         var   bb:       i32 = 0   // brace
         var   ba:       i32 = 0   // angle (generics)
         var   consumed: u32 = 0
-        const MAX_SYNC: u32 = 128
+        const max_sync: u32 = 128
 
         while !self.dyn()->is_eof() {
-            if consumed >= MAX_SYNC {
+            if consumed >= max_sync {
                 return
             }
 

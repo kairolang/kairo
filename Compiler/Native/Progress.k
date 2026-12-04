@@ -47,13 +47,13 @@ pub class ProgressMeter {
     /// stages, counted once per TU as clang finishes it (stage()) and timed
     /// in the CPU time the TUs spent there; Link is the one link, timed on
     /// the wall clock. The pinned line shows the stages in place of Codegen.
-    pub eval Parse:      i32 = 0
-    pub eval Sema:       i32 = 1
-    pub eval Codegen:    i32 = 2
-    pub eval IRGen:      i32 = 3
-    pub eval Opt:        i32 = 4
-    pub eval Emit:       i32 = 5
-    pub eval Link:       i32 = 6
+    pub eval PARSE:      i32 = 0
+    pub eval SEMA:       i32 = 1
+    pub eval CODEGEN:    i32 = 2
+    pub eval IR_GEN:     i32 = 3
+    pub eval OPT:        i32 = 4
+    pub eval EMIT:       i32 = 5
+    pub eval LINK:       i32 = 6
     pub eval PhaseCount: i32 = 7
 
     /// Resolves `flag` (auto|always|never|lines; "" is auto). False for any
@@ -63,7 +63,7 @@ pub class ProgressMeter {
     pub static fn configure(flag: unsafe *const c_char, quiet_auto: bool) -> bool {
         var *s = Self::st()
         s->start = cxx::std::chrono::steady_clock::now()
-        s->mode  = Self::Off
+        s->mode  = Self::OFF
         // Writers that cannot import this module (the Logger's live echo)
         // reach hold() / release() through the guard. Both are no-ops unless
         // the line is pinned.
@@ -85,7 +85,7 @@ pub class ProgressMeter {
             }
 
             if Self::vt_ok(unsafe &s->cols) {
-                s->mode = Self::Pinned
+                s->mode = Self::PINNED
             }
 
             return true
@@ -97,14 +97,14 @@ pub class ProgressMeter {
 
         if f == "always" {
             if Self::vt_ok(unsafe &s->cols) {
-                s->mode = Self::Pinned
+                s->mode = Self::PINNED
             }
 
             return true
         }
 
         if f == "lines" {
-            s->mode = Self::Lines
+            s->mode = Self::LINES
             return true
         }
 
@@ -115,7 +115,7 @@ pub class ProgressMeter {
     /// several inputs begins each phase once per input.
     pub static fn begin(p: i32, total: usize) {
         var *s = Self::st()
-        if s->mode == Self::Off {
+        if s->mode == Self::OFF {
             return
         }
 
@@ -127,7 +127,7 @@ pub class ProgressMeter {
         s->total[p].store(total)
         s->active[p] = true
         s->file.clear()
-        if s->mode == Self::Lines {
+        if s->mode == Self::LINES {
             Self::emit_line(s, p, 0, &null)
         } else if s->thread_ == &null {
             s->stop = false
@@ -143,7 +143,7 @@ pub class ProgressMeter {
     /// null). Called from any thread.
     pub static fn tick(p: i32, file: unsafe *const c_char, n: usize = 1) {
         var *s = Self::st()
-        if s->mode == Self::Off {
+        if s->mode == Self::OFF {
             return
         }
 
@@ -153,7 +153,7 @@ pub class ProgressMeter {
             s->file = Self::display(s, file)
         }
 
-        if s->mode == Self::Lines {
+        if s->mode == Self::LINES {
             Self::emit_line(
                 s,
                 p,
@@ -167,7 +167,7 @@ pub class ProgressMeter {
     /// A TU clang runs twice (a retry) counts once. Called from any thread.
     pub static fn stage(p: i32, ns: u64) {
         var *s = Self::st()
-        if s->mode == Self::Off {
+        if s->mode == Self::OFF {
             return
         }
 
@@ -179,28 +179,28 @@ pub class ProgressMeter {
             s->done[p].store(d)
         }
 
-        if s->mode == Self::Lines {
+        if s->mode == Self::LINES {
             Self::emit_line(s, p, d, &null)
         }
     }
 
     /// Whether the stage phases are being fed (the caller arms its timer).
     pub static fn wants_stages() -> bool {
-        return Self::st()->mode != Self::Off
+        return Self::st()->mode != Self::OFF
     }
 
     /// `n` units of phase `p` were not done at all: the incremental cache
     /// already held their object. They count as done.
     pub static fn reuse(p: i32, n: usize) {
         var *s = Self::st()
-        if s->mode == Self::Off || n == 0 {
+        if s->mode == Self::OFF || n == 0 {
             return
         }
 
         var g = kairo::std::LockGuard<kairo::std::Mutex>(&s->mu)
         s->reused[p].fetch_add(n)
         const d: usize = s->done[p].fetch_add(n) + n
-        if s->mode == Self::Lines {
+        if s->mode == Self::LINES {
             Self::emit_line(s, p, d, &null)
         }
     }
@@ -209,14 +209,14 @@ pub class ProgressMeter {
     /// one unit done.
     pub static fn end(p: i32) {
         var *s = Self::st()
-        if s->mode == Self::Off {
+        if s->mode == Self::OFF {
             return
         }
 
         var g = kairo::std::LockGuard<kairo::std::Mutex>(&s->mu)
-        if p == Self::Link && s->active[p] {
+        if p == Self::LINK && s->active[p] {
             s->done[p].store(s->total[p].load())
-            if s->mode == Self::Lines {
+            if s->mode == Self::LINES {
                 Self::emit_line(s, p, s->done[p].load(), &null)
             }
         }
@@ -228,7 +228,7 @@ pub class ProgressMeter {
     /// stderr that can happen while a phase runs sits between the two. Nests.
     pub static fn hold() {
         var *s = Self::st()
-        if s->mode != Self::Pinned {
+        if s->mode != Self::PINNED {
             return
         }
 
@@ -239,7 +239,7 @@ pub class ProgressMeter {
 
     pub static fn release() {
         var *s = Self::st()
-        if s->mode != Self::Pinned {
+        if s->mode != Self::PINNED {
             return
         }
 
@@ -252,7 +252,7 @@ pub class ProgressMeter {
     /// The run is over (or is about to abort): erase the line, stop the thread.
     pub static fn finish() {
         var *s = Self::st()
-        if s->mode != Self::Pinned {
+        if s->mode != Self::PINNED {
             return
         }
 
@@ -281,16 +281,16 @@ pub class ProgressMeter {
         return Self::st()->mode
     }
 
-    eval Off:    i32 = 0
-    eval Pinned: i32 = 1
-    eval Lines:  i32 = 2
+    eval OFF:    i32 = 0
+    eval PINNED: i32 = 1
+    eval LINES:  i32 = 2
 
     eval REDRAW_MS:       i32   = 100 ///< the pinned line's redraw period
     eval DEFAULT_COLS:    i32   = 80  ///< when the terminal does not say
     eval PATH_COMPONENTS: usize = 3   ///< of the current file, from its end
 
     class State {
-        pub var mode: i32 = ProgressMeter::Off
+        pub var mode: i32 = ProgressMeter::OFF
         pub var cols: i32 = ProgressMeter::DEFAULT_COLS
         pub var start:  cxx::std::chrono::steady_clock::time_point
         pub var mu:     kairo::std::Mutex
@@ -317,17 +317,17 @@ pub class ProgressMeter {
     }
 
     static fn name(p: i32) -> string {
-        if p == Self::Parse {
+        if p == Self::PARSE {
             return "parse"
-        } else if p == Self::Sema {
+        } else if p == Self::SEMA {
             return "sema"
-        } else if p == Self::IRGen {
+        } else if p == Self::IR_GEN {
             return "irgen"
-        } else if p == Self::Opt {
+        } else if p == Self::OPT {
             return "opt"
-        } else if p == Self::Emit {
+        } else if p == Self::EMIT {
             return "emit"
-        } else if p == Self::Link {
+        } else if p == Self::LINK {
             return "link"
         }
 
@@ -376,12 +376,12 @@ pub class ProgressMeter {
         l.append(d)
         l += " total="
         l.append(s->total[p].load())
-        if p == Self::Codegen {
+        if p == Self::CODEGEN {
             l += " reused="
             l.append(s->reused[p].load())
         }
 
-        if p >= Self::IRGen {
+        if p >= Self::IR_GEN {
             l += " ms="
             l.append(Self::phase_ns(s, p) / 1000000)
         }
@@ -405,7 +405,7 @@ pub class ProgressMeter {
     /// The time shown for phase `p`: CPU time for a stage, wall time since
     /// the phase began for Link.
     static fn phase_ns(s: *Self::State, p: i32) -> u64 {
-        if p == Self::Link {
+        if p == Self::LINK {
             return cxx::std::chrono::duration_cast<cxx::std::chrono::nanoseconds>(
                 cxx::std::chrono::steady_clock::now() - s->t0[p],
             ).count() as u64
@@ -439,7 +439,7 @@ pub class ProgressMeter {
             }
 
             // The stages stand for Codegen while they run.
-            if p == Self::Codegen && s->active[Self::IRGen] {
+            if p == Self::CODEGEN && s->active[Self::IR_GEN] {
                 continue
             }
 
@@ -461,7 +461,7 @@ pub class ProgressMeter {
                 out += " reused"
             }
 
-            if p >= Self::IRGen {
+            if p >= Self::IR_GEN {
                 const t: u64          = Self::phase_ns(s, p) / 1000000000
                 var   b: [c_char; 32]
                 snprintf(

@@ -38,7 +38,7 @@ pub enum JsonKind derives u8 {
 /// "No node": what every lookup returns for a missing key or a wrong kind.
 /// Every accessor accepts it and answers with the empty value, so a chain of
 /// lookups (`d.get(d.get(root, "a"), "b")`) needs no check until the end.
-pub fn JSON_NONE() -> u32 {
+pub fn json_none() -> u32 {
     return u32::MAX
 }
 
@@ -107,7 +107,7 @@ pub class JsonDoc {
         }
 
         if !self.error.is_empty() {
-            self.root = JSON_NONE()
+            self.root = json_none()
             return false
         }
 
@@ -117,7 +117,7 @@ pub class JsonDoc {
     // --- reading ---------------------------------------------------------
 
     fn kind(const self, n: u32) -> JsonKind {
-        if n == JSON_NONE() {
+        if n == json_none() {
             return JsonKind::Null
         }
 
@@ -135,11 +135,11 @@ pub class JsonDoc {
     /// Member `key` of object `n`, or JSON_NONE.
     fn get(const self, n: u32, const key: string) -> u32 {
         if self.kind(n) != JsonKind::Object {
-            return JSON_NONE()
+            return json_none()
         }
 
         var c = self.nodes[n as usize].first
-        while c != JSON_NONE() {
+        while c != json_none() {
             if self.nodes[c as usize].key == key {
                 return c
             }
@@ -147,28 +147,28 @@ pub class JsonDoc {
             c = self.nodes[c as usize].next
         }
 
-        return JSON_NONE()
+        return json_none()
     }
 
     /// First child of an array or object; walk on with next().
     fn first(const self, n: u32) -> u32 {
-        if n == JSON_NONE() {
-            return JSON_NONE()
+        if n == json_none() {
+            return json_none()
         }
 
         return self.nodes[n as usize].first
     }
 
     fn next(const self, n: u32) -> u32 {
-        if n == JSON_NONE() {
-            return JSON_NONE()
+        if n == json_none() {
+            return json_none()
         }
 
         return self.nodes[n as usize].next
     }
 
     fn count(const self, n: u32) -> usize {
-        if n == JSON_NONE() {
+        if n == json_none() {
             return 0
         }
 
@@ -177,7 +177,7 @@ pub class JsonDoc {
 
     /// The key of an object member (empty for anything else).
     fn key(const self, n: u32) -> string {
-        if n == JSON_NONE() {
+        if n == json_none() {
             return ""
         }
 
@@ -266,7 +266,7 @@ pub class JsonDoc {
         if k == JsonKind::Array {
             w->begin_array()
             var c = self.nodes[n as usize].first
-            while c != JSON_NONE() {
+            while c != json_none() {
                 self.dump_(c, w)
                 c = self.nodes[c as usize].next
             }
@@ -277,7 +277,7 @@ pub class JsonDoc {
 
         w->begin_object()
         var c = self.nodes[n as usize].first
-        while c != JSON_NONE() {
+        while c != json_none() {
             w->key(self.nodes[c as usize].key)
             self.dump_(c, w)
             c = self.nodes[c as usize].next
@@ -337,13 +337,13 @@ pub class JsonDoc {
         // broken `[[[[...` cannot run the server out of stack.
         if depth > 256 {
             self.fail_("nesting too deep")
-            return JSON_NONE()
+            return json_none()
         }
 
         self.ws_()
         if self.pos_ >= self.src_.size() {
             self.fail_("unexpected end of input")
-            return JSON_NONE()
+            return json_none()
         }
 
         var c = self.src_.data()[self.pos_]
@@ -365,7 +365,7 @@ pub class JsonDoc {
         if c == ('t' as u8) {
             if !self.literal_("true") {
                 self.fail_("invalid literal")
-                return JSON_NONE()
+                return json_none()
             }
 
             var n = self.new_(JsonKind::Bool)
@@ -376,7 +376,7 @@ pub class JsonDoc {
         if c == ('f' as u8) {
             if !self.literal_("false") {
                 self.fail_("invalid literal")
-                return JSON_NONE()
+                return json_none()
             }
 
             return self.new_(JsonKind::Bool)
@@ -385,7 +385,7 @@ pub class JsonDoc {
         if c == ('n' as u8) {
             if !self.literal_("null") {
                 self.fail_("invalid literal")
-                return JSON_NONE()
+                return json_none()
             }
 
             return self.new_(JsonKind::Null)
@@ -396,13 +396,13 @@ pub class JsonDoc {
         }
 
         self.fail_("unexpected character")
-        return JSON_NONE()
+        return json_none()
     }
 
     priv fn object_(self, depth: u32) -> u32 {
         var obj = self.new_(JsonKind::Object)
         self.pos_ += 1
-        var last = JSON_NONE()
+        var last = json_none()
 
         self.ws_()
         if (self.pos_ < self.src_.size()) && (self.src_.data()[self.pos_] == ('}' as u8)) {
@@ -426,12 +426,12 @@ pub class JsonDoc {
 
             self.pos_ += 1
             var v = self.value_(depth + 1)
-            if v == JSON_NONE() {
+            if v == json_none() {
                 break
             }
 
             self.nodes[v as usize].key = k.copy()
-            if last == JSON_NONE() {
+            if last == json_none() {
                 self.nodes[obj as usize].first = v
             } else {
                 self.nodes[last as usize].next = v
@@ -464,7 +464,7 @@ pub class JsonDoc {
     priv fn array_(self, depth: u32) -> u32 {
         var arr = self.new_(JsonKind::Array)
         self.pos_ += 1
-        var last = JSON_NONE()
+        var last = json_none()
 
         self.ws_()
         if (self.pos_ < self.src_.size()) && (self.src_.data()[self.pos_] == (']' as u8)) {
@@ -474,11 +474,11 @@ pub class JsonDoc {
 
         while self.error.is_empty() {
             var v = self.value_(depth + 1)
-            if v == JSON_NONE() {
+            if v == json_none() {
                 break
             }
 
-            if last == JSON_NONE() {
+            if last == json_none() {
                 self.nodes[arr as usize].first = v
             } else {
                 self.nodes[last as usize].next = v

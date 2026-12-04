@@ -31,9 +31,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -87,7 +87,7 @@ extend Server {
         var w = JsonWriter()
         w.begin_array()
         var x = s->first(s->get(s->root, SK_DIAGNOSTICS))
-        while x != JSON_NONE() {
+        while x != json_none() {
             var diag = s->get(x, SK_DIAG)
             var dr   = s->get(diag, K_RANGE)
             var ds   = s->get_int(s->get(dr, K_START), K_LINE)
@@ -95,7 +95,7 @@ extend Server {
             if (s->get_str(x, SK_PATH) == path) && (ds <= re) && (de >= rs) {
                 var fix   = s->first(s->get(x, SK_FIXES))
                 var first = true
-                while fix != JSON_NONE() {
+                while fix != json_none() {
                     w.begin_object()
                     w.field(K_TITLE, s->get_str(fix, K_TITLE))
                     w.field(K_KIND, KIND_QUICKFIX)
@@ -108,7 +108,7 @@ extend Server {
                     w.key(K_CHANGES)
                     w.begin_object()
                     var e = s->first(s->get(fix, SK_EDITS))
-                    while e != JSON_NONE() {
+                    while e != json_none() {
                         w.key(self.uri_of(s->get_str(e, SK_PATH)))
                         w.begin_array()
                         write_lsp_text_edit_raw(
@@ -134,13 +134,13 @@ extend Server {
         // On a macro invocation: show what it expands to beside the editor
         // (a command the kairo-lsp clients implement), or replace it with
         // that text (an edit: works in any client).
-        if (mf != JSON_NONE()) && (ei < self.entries.size()) && self.entries[ei].has_idx {
+        if (mf != json_none()) && (ei < self.entries.size()) && self.entries[ei].has_idx {
             var *xs = &self.entries[ei].idx
             var cs  = d->get_int(d->get(rr, K_START), K_CHARACTER)
             var ce  = d->get_int(d->get(rr, K_END), K_CHARACTER)
             var uri = self.uri_of(path)
             var m   = xs->first(xs->get(mf, SK_MACROS))
-            while m != JSON_NONE() {
+            while m != json_none() {
                 var ml = xs->as_int(self.nth(xs, m, MACRO_LINE))
                 var mc = xs->as_int(self.nth(xs, m, MACRO_CHAR))
                 var el = xs->as_int(self.nth(xs, m, MACRO_END_LINE))
@@ -205,9 +205,9 @@ extend Server {
     /// True when a file of snapshot `s` declares something called `name`.
     fn snapshot_declares_(const self, s: *const JsonDoc, const name: string) -> bool {
         var f = s->first(s->get(s->root, SK_FILES))
-        while f != JSON_NONE() {
+        while f != json_none() {
             var y = s->first(s->get(f, SK_SYMBOLS))
-            while y != JSON_NONE() {
+            while y != json_none() {
                 if s->get_str(y, K_NAME) == name {
                     return true
                 }
@@ -312,7 +312,7 @@ extend Server {
     /// (line, ch), or JSON_NONE.
     fn macro_at(const self, s: *const JsonDoc, f: u32, line: i64, ch: i64) -> u32 {
         var m = s->first(s->get(f, SK_MACROS))
-        while m != JSON_NONE() {
+        while m != json_none() {
             var ml          = s->as_int(self.nth(s, m, MACRO_LINE))
             var mc          = s->as_int(self.nth(s, m, MACRO_CHAR))
             var el          = s->as_int(self.nth(s, m, MACRO_END_LINE))
@@ -326,7 +326,7 @@ extend Server {
             m = s->next(m)
         }
 
-        return JSON_NONE()
+        return json_none()
     }
 
     // --- hierarchies ------------------------------------------------------

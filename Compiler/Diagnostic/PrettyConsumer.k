@@ -120,18 +120,18 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     /// # ANSI escape codes
 
-    priv var RESET:    string = "\x1b[0m"
-    priv var BOLD:     string = "\x1b[1m"
-    priv var DIM:      string = "\x1b[2;37m"
-    priv var BOLD_RED: string = "\x1b[1;31m"
-    priv var RED:      string = "\x1b[31m"
-    priv var YELLOW:   string = "\x1b[33m"
-    priv var CYAN:     string = "\x1b[36m"
-    priv var BLUE:     string = "\x1b[34m"
-    priv var MAGENTA:  string = "\x1b[35m"
-    priv var WHITE:    string = "\x1b[37m"
-    priv var GREEN:    string = "\x1b[32m"
-    priv var STRIKE:   string = "\x1b[9m"    ///< strikethrough (SGR 9) for removed text
+    priv var reset:    string = "\x1b[0m"
+    priv var bold:     string = "\x1b[1m"
+    priv var dim:      string = "\x1b[2;37m"
+    priv var bold_red: string = "\x1b[1;31m"
+    priv var red:      string = "\x1b[31m"
+    priv var yellow:   string = "\x1b[33m"
+    priv var cyan:     string = "\x1b[36m"
+    priv var blue:     string = "\x1b[34m"
+    priv var magenta:  string = "\x1b[35m"
+    priv var white:    string = "\x1b[37m"
+    priv var green:    string = "\x1b[32m"
+    priv var strike:   string = "\x1b[9m"    ///< strikethrough (SGR 9) for removed text
 
     /// # Constructors
 
@@ -271,18 +271,18 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
     pub fn set_color(self, enable: bool) {
         if !enable {
-            self.RESET    = ""
-            self.BOLD     = ""
-            self.DIM      = ""
-            self.BOLD_RED = ""
-            self.RED      = ""
-            self.YELLOW   = ""
-            self.CYAN     = ""
-            self.BLUE     = ""
-            self.MAGENTA  = ""
-            self.WHITE    = ""
-            self.GREEN    = ""
-            self.STRIKE   = ""
+            self.reset    = ""
+            self.bold     = ""
+            self.dim      = ""
+            self.bold_red = ""
+            self.red      = ""
+            self.yellow   = ""
+            self.cyan     = ""
+            self.blue     = ""
+            self.magenta  = ""
+            self.white    = ""
+            self.green    = ""
+            self.strike   = ""
         }
     }
 
@@ -392,7 +392,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         }
 
         if color {
-            return f"{self.severity_color(sev)}[{(code) as string}]{self.RESET} "
+            return f"{self.severity_color(sev)}[{(code) as string}]{self.reset} "
         }
 
         return f"[{(code) as string}] "
@@ -401,7 +401,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// Fix-it message lines and deduped child notes of a group; shared by the
     /// snippet and the snippet-less (--diag-show-context=false) renderings.
     priv fn render_group_tail(self, const group: DiagGroup, color: bool) -> string {
-        const NL          = "\n"
+        const nl          = "\n"
         var   out: string
         // --- Fix-its: the edit is already shown inline on the primary line;
         // here we only print the trailing "> fix: <message>" line.
@@ -462,7 +462,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     }
 
     priv fn render_group(self, const group: DiagGroup, sm: *SourceManager, color: bool) -> string {
-        const NL              = "\n"
+        const nl              = "\n"
         var   out:     string
         var   renderer        = TermRenderer(color, 80)
 
@@ -485,7 +485,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
         var sev_name = diag_severity_name(highest_sev)
         var sev_col  = self.severity_color(highest_sev)
-        var sev_str = if color => (f"{sev_col}{self.BOLD}{sev_name}{self.RESET}")
+        var sev_str = if color => (f"{sev_col}{self.bold}{sev_name}{self.reset}")
                       else => sev_name.copy()
 
         // Context window properties
@@ -509,7 +509,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var header_pad = string(' ' as u8, pad_len)
 
         // Header format: "severity @ filename:line:col"
-        out += f"{sev_str}{header_pad} @ {group.filename}:{group.line_num}:{group.col_num}" + NL
+        out += f"{sev_str}{header_pad} @ {group.filename}:{group.line_num}:{group.col_num}" + nl
 
         // A diagnostic whose every label on this line has its own text has no
         // row left to carry "[CODE] message" (the caret rows below use the
@@ -529,7 +529,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                         nd->code.severity(),
                         color,
                         false,
-                    ) + nd->message + NL
+                    ) + nd->message + nl
                 }
             }
         }
@@ -544,11 +544,11 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     nd->code.severity(),
                     color,
                     false,
-                ) + nd->message + NL
+                ) + nd->message + nl
             }
 
             out += self.render_group_tail(group, color)
-            return out + NL
+            return out + nl
         }
 
         /// ## Build caret spans
@@ -563,7 +563,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             var *diag = group.diags[i]
             var dsev  = diag->code.severity()
 
-            var default_text = if color => (f"{self.severity_color(dsev)}[{(diag->code) as string}]{self.RESET} ")
+            var default_text = if color => (f"{self.severity_color(dsev)}[{(diag->code) as string}]{self.reset} ")
                                else => f"[{(diag->code) as string}] "
             default_text += diag->message
 
@@ -719,9 +719,9 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             }
         }
 
-        var pipe         = if (color) => (f"{self.BOLD}{self.WHITE}|{self.RESET}") else => "|"
-        var line_col_esc = if (color) => (f"{self.BOLD}{self.WHITE}") else => ""
-        var reset_esc    = if (color) => (self.RESET.copy()) else => ""
+        var pipe         = if (color) => (f"{self.bold}{self.white}|{self.reset}") else => "|"
+        var line_col_esc = if (color) => (f"{self.bold}{self.white}") else => ""
+        var reset_esc    = if (color) => (self.reset.copy()) else => ""
 
         // Gutter aligned precisely to left_pad
         var conn_gutter = f"{string((' ' as u8), left_pad)} {pipe} "
@@ -741,9 +741,9 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     unwrap!(primary_fix)->replacement.copy(),
                     color,
                     lang.copy(),
-                ) + NL
+                ) + nl
             } else {
-                out += prefix + renderer.highlight_snippet(text, lang) + NL
+                out += prefix + renderer.highlight_snippet(text, lang) + nl
             }
 
             if ln != group.line_num {
@@ -780,13 +780,13 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 var mc: usize = fix_start_cell
                 for var c: usize = 0; c < fix_mid_cells; ++c {
                     row_glyph[mc] = ('-' as u8)
-                    row_color[mc] = self.RED.copy()
+                    row_color[mc] = self.red.copy()
                     mc += 1
                 }
 
                 for var c: usize = 0; c < fix_ins_cells; ++c {
                     row_glyph[mc] = ('+' as u8)
-                    row_color[mc] = self.GREEN.copy()
+                    row_color[mc] = self.green.copy()
                     mc += 1
                 }
             }
@@ -805,13 +805,13 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 mark.push(row_glyph[c]) // glyphs are ASCII
                 if color {
                     var mcol = row_color[c].copy()
-                    caret_row += f"{mcol}{mark}{self.RESET}"
+                    caret_row += f"{mcol}{mark}{self.reset}"
                 } else {
                     caret_row += mark
                 }
             }
 
-            out += conn_gutter.copy() + caret_row + NL
+            out += conn_gutter.copy() + caret_row + nl
 
             /// ### Stacked label rows
             var active_spans: [CaretSpan]
@@ -845,7 +845,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                     row += self._blank(shown_text, col, anchor)
                     if color {
                         var ce = self.severity_color(active_spans[s].sev)
-                        row += f"{ce}|{self.RESET}"
+                        row += f"{ce}|{self.reset}"
                     } else {
                         row += "|"
                     }
@@ -859,15 +859,15 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 }
 
                 var msg = active_spans[ri].text.copy()
-                row += if color => (f"{self.RESET}{msg}") else => msg
+                row += if color => (f"{self.reset}{msg}") else => msg
 
-                out += conn_gutter.copy() + row + NL
+                out += conn_gutter.copy() + row + nl
             }
         }
 
         out += self.render_group_tail(group, color)
 
-        return out + NL
+        return out + nl
     }
 
     priv fn render_single(self,
@@ -875,23 +875,23 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                           color:    bool,
                           indent:   string,
                           is_child: bool = false) -> string {
-        const NL          = "\n"
+        const nl          = "\n"
         var   out: string
 
         var sev      = diag->code.severity()
         var sev_name = diag_severity_name(sev)
         var sev_col  = self.severity_color(sev)
-        var sev_str = if (color) => (f"{sev_col}{self.BOLD}{sev_name}{self.RESET}")
+        var sev_str = if (color) => (f"{sev_col}{self.bold}{sev_name}{self.reset}")
                       else => sev_name.copy()
 
         if !diag->has_loc || self._sm == null {
             if is_child {
-                out += indent.copy() + f"{sev_str}: {diag->message}" + NL
+                out += indent.copy() + f"{sev_str}: {diag->message}" + nl
             } else {
                 var the_code = diag->code.copy()
-                var code_str = if (color) => (sev_col + (the_code as string) + self.RESET)
+                var code_str = if (color) => (sev_col + (the_code as string) + self.reset)
                                else => (the_code as string)
-                out += indent.copy() + f"{sev_str} [{code_str}]: {diag->message}" + NL
+                out += indent.copy() + f"{sev_str} [{code_str}]: {diag->message}" + nl
             }
 
             out += self._fix_messages(diag, indent.copy() + "  ", color)
@@ -964,7 +964,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var pad_len    = left_pad - sev_len
         var header_pad = string(' ' as u8, pad_len)
 
-        out += indent.copy() + f"{sev_str}{header_pad} @ {filename}:{loc_info.line}:{loc_info.column}" + NL
+        out += indent.copy() + f"{sev_str}{header_pad} @ {filename}:{loc_info.line}:{loc_info.column}" + nl
         // Every label carries its own text, so none carries the message: give
         // it its own line, as render_group does.
         if self._show_context && has_own_text {
@@ -973,7 +973,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 sev,
                 color,
                 is_child,
-            ) + diag->message + NL
+            ) + diag->message + nl
         }
 
         // Render the source context snippet and label lines. With the snippet
@@ -993,7 +993,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 sev,
                 color,
                 is_child,
-            ) + diag->message + NL
+            ) + diag->message + nl
         }
 
         out += self._fix_messages(diag, indent.copy() + "  ", color)
@@ -1017,10 +1017,10 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                           sev_col:      string,
                           color:        bool,
                           left_pad:     usize) -> string {
-        const NL          = "\n"
+        const nl          = "\n"
         var   out: string
 
-        var pipe     = if (color) => (f"{self.BOLD}{self.WHITE}|{self.RESET}") else => "|"
+        var pipe     = if (color) => (f"{self.bold}{self.white}|{self.reset}") else => "|"
         var renderer = TermRenderer(color, 80)
 
         // Labels by start line; labels on one line keep their order.
@@ -1048,14 +1048,14 @@ pub class PrettyDiagConsumer derives DiagConsumer {
             var line_text = sm->get_full_line(label->range.start)
 
             var glyph_col = if color => (if (label->style == DiagLabel::Style::Primary) => (sev_col.copy())
-                                         else => self.DIM.copy())
+                                         else => self.dim.copy())
                             else => ""
 
             var line_num_str = f"{start_lc.line}"
             var pad_count    = left_pad - line_num_str.size()
             var num_pad      = string(' ' as u8, pad_count)
-            var line_col     = if (color) => (f"{self.BOLD}{self.WHITE}") else => ""
-            var reset_col    = if (color) => (self.RESET.copy()) else => ""
+            var line_col     = if (color) => (f"{self.bold}{self.white}") else => ""
+            var reset_col    = if (color) => (self.reset.copy()) else => ""
 
             var prefix_vis = f"{indent}{num_pad}{line_col}{line_num_str} {pipe} {reset_col}"
 
@@ -1075,10 +1075,10 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 out += f"{indent}{npad}{line_col}{num_str} {pipe} {reset_col}" + renderer.highlight_snippet(
                     t,
                     lang,
-                ) + NL
+                ) + nl
             }
 
-            out += prefix_vis + renderer.highlight_snippet(line_text, lang) + NL
+            out += prefix_vis + renderer.highlight_snippet(line_text, lang) + nl
 
             // The caret row keeps the gutter rail, exactly like render_group's
             // conn_gutter. Padding with a plain blank run the width of the
@@ -1095,13 +1095,13 @@ pub class PrettyDiagConsumer derives DiagConsumer {
                 cells.end_col - cells.start_col,
             )
 
-            out += pad + (if color => f"{glyph_col}{underline}{self.RESET}" else => underline)
+            out += pad + (if color => f"{glyph_col}{underline}{self.reset}" else => underline)
 
             if label->text.size() > 0 {
                 out += " " + label->text
             }
 
-            out += NL
+            out += nl
         }
 
         return out
@@ -1112,7 +1112,7 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     /// One `> fix: <message>` line, after `lead`, per fix-it of `diag`
     /// that has a message (the edit itself is drawn on the source line).
     priv fn _fix_messages(self, diag: *Diagnostic, const lead: string, color: bool) -> string {
-        var fix_pfx = if (color) => (f"{self.BOLD}{self.CYAN}fix{self.RESET}") else => "fix"
+        var fix_pfx = if (color) => (f"{self.bold}{self.cyan}fix{self.reset}") else => "fix"
         var out     = ""
         for var i: usize = 0; i < diag->fixits.size(); ++i {
             if diag->fixits[i].message.size() > 0 {
@@ -1347,8 +1347,8 @@ pub class PrettyDiagConsumer derives DiagConsumer {
 
         var head_hl = renderer.highlight_snippet(head, lang)
         var tail_hl = renderer.highlight_snippet(tail, lang)
-        var del_vis = if (color) => (f"{self.RED}{self.STRIKE}{mid}{self.RESET}") else => mid.copy()
-        var ins_vis = if (color) => (f"{self.GREEN}{ins}{self.RESET}") else => ins.copy()
+        var del_vis = if (color) => (f"{self.red}{self.strike}{mid}{self.reset}") else => mid.copy()
+        var ins_vis = if (color) => (f"{self.green}{ins}{self.reset}") else => ins.copy()
 
         if mid.size() == 0 {
             del_vis = ""
@@ -1364,21 +1364,21 @@ pub class PrettyDiagConsumer derives DiagConsumer {
     priv fn severity_color(self, sev: DiagSeverity) -> string {
         match sev {
             case DiagSeverity::Fatal {
-                return self.BOLD_RED.copy()
+                return self.bold_red.copy()
             } case DiagSeverity::Error {
-                return self.RED.copy()
+                return self.red.copy()
             } case DiagSeverity::Warning {
-                return self.YELLOW.copy()
+                return self.yellow.copy()
             } case DiagSeverity::Note {
-                return self.CYAN.copy()
+                return self.cyan.copy()
             } case DiagSeverity::Remark {
-                return self.BLUE.copy()
+                return self.blue.copy()
             } case DiagSeverity::Debug {
-                return self.MAGENTA.copy()
+                return self.magenta.copy()
             } case DiagSeverity::Verbose {
-                return self.DIM.copy()
+                return self.dim.copy()
             } case DiagSeverity::Ignored {
-                return self.DIM.copy()
+                return self.dim.copy()
             } default {
                 return ""
             }

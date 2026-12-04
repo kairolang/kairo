@@ -226,10 +226,10 @@ pub class <T: type> ExprParse {
         var   balance_square:  i32 = square_depth
         var   balance_brace:   i32 = brace_depth
         var   tokens_consumed: u32 = 0
-        const MAX_SYNC:        u32 = 64
+        const max_sync:        u32 = 64
 
         while !self.dyn()->is_eof() {
-            if tokens_consumed >= MAX_SYNC {
+            if tokens_consumed >= max_sync {
                 return
             }
 
@@ -5030,9 +5030,9 @@ pub class <T: type> ExprParse {
         var   depth_square: i32 = 0
         var   depth_brace:  i32 = 0
         var   iters:        u32 = 0
-        const MAX:          u32 = 128
+        const max:          u32 = 128
 
-        while !self.dyn()->is_eof() && iters < MAX {
+        while !self.dyn()->is_eof() && iters < max {
             ++iters
             var k = self.dyn()->ig_kind()
 
@@ -6336,9 +6336,9 @@ pub class <T: type> ExprParse {
     priv fn _sync_to_brace_or_catch(self) {
         var   depth: i32 = 0
         var   iters: u32 = 0
-        const MAX:   u32 = 128
+        const max:   u32 = 128
 
-        while !self.dyn()->is_eof() && iters < MAX {
+        while !self.dyn()->is_eof() && iters < max {
             ++iters
             var k = self.dyn()->ig_kind()
 

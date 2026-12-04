@@ -231,11 +231,11 @@ import AST::Visitor::ASTWriter::{
 }
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_INTERNAL,
-    VIS_NONE,
-    VIS_PRIV,
-    VIS_PROT,
-    VIS_PUB,
+    vis_internal,
+    vis_none,
+    vis_priv,
+    vis_prot,
+    vis_pub,
 }
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
@@ -1935,19 +1935,19 @@ pub class EnumLayoutQuery {
 
         var v = (unwrap!(visibility_decl(fdl))->visibility as u8)
 
-        if v == VIS_PUB() || v == VIS_INTERNAL() {
+        if v == vis_pub() || v == vis_internal() {
             return 1
         }
 
-        if v == VIS_PRIV() {
+        if v == vis_priv() {
             return 0
         }
 
-        if v == VIS_PROT() {
+        if v == vis_prot() {
             return if (tu_module_dir(Speller::tu_of(fdl)).is_empty()) => (0) else => 1
         }
 
-        if v == VIS_NONE() {
+        if v == vis_none() {
             return if (default_visibility_of(fdl) == VisibilityKind::Protected) => (1) else => 0
         }
 

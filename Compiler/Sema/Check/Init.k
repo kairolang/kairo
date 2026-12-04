@@ -35,7 +35,11 @@
 ///     zero state to assume. A record without such a constructor (none
 ///     at all, or one deleted) is never built, and an enum with
 ///     payloads has no variant to pick.
-///     Kairo has no uninitialized variable. Imported C++ types and
+///     Kairo has no uninitialized variable: a local of such a type that
+///     its scope assigns (`x = e`) starts with no object, is built by that
+///     assignment, and cannot be used on a path that has not assigned it
+///     (MoveCheck, VariableDecl::starts_empty); one nothing assigns is the
+///     error here, at its declaration. Imported C++ types and
 ///     dependent ones are left to clang and to instantiation. A default
 ///     reached only through defaulted arguments is legal but not compiled
 ///     yet (SC116E, fix-it `= T()`): the defaults are CallLowering's.
@@ -390,7 +394,9 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     }
 
     priv fn _check_default_init(self, v: *VariableDecl) {
-        if v->init != &null || v->is_poisoned() || v->type_ == &null {
+        // A local that starts empty is built by its first assignment, and a
+        // use before that is MoveCheck's error at the use.
+        if v->init != &null || v->is_poisoned() || v->type_ == &null || v->starts_empty {
             return
         }
 

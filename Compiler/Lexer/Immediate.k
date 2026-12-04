@@ -1383,7 +1383,7 @@ fn <E> imm_slot(l: unsafe *ArenaList<E>, idx: u32) -> unsafe *E {
 }
 
 pub class ImmediateTable {
-    const MAX_IMMEDIATES: u32 = u32::MAX
+    const max_immediates: u32 = u32::MAX
 
     var int_literals:     unsafe *ArenaList<Immediate::IntData>
     var float_literals:   unsafe *ArenaList<Immediate::FloatData>
@@ -1520,45 +1520,45 @@ pub class ImmediateTable {
 
     pub fn <T> create(self) -> u32 {
         eval if typeof T == Immediate::IntData {
-            if self.int_literals->size() > (self.MAX_IMMEDIATES as usize) {
+            if self.int_literals->size() > (self.max_immediates as usize) {
                 kairo::std::ice_fail(
-                    f"ImmediateTable::create<IntData>: overflow at {self.MAX_IMMEDIATES}",
+                    f"ImmediateTable::create<IntData>: overflow at {self.max_immediates}",
                 )
             }
 
             self.int_literals->push(Immediate::IntData())
             return (self.int_literals->size() - 1) as u32
         } else if typeof T == Immediate::FloatData {
-            if self.float_literals->size() > (self.MAX_IMMEDIATES as usize) {
+            if self.float_literals->size() > (self.max_immediates as usize) {
                 kairo::std::ice_fail(
-                    f"ImmediateTable::create<FloatData>: overflow at {self.MAX_IMMEDIATES}",
+                    f"ImmediateTable::create<FloatData>: overflow at {self.max_immediates}",
                 )
             }
 
             self.float_literals->push(Immediate::FloatData())
             return (self.float_literals->size() - 1) as u32
         } else if typeof T == Immediate::CharData {
-            if self.char_literals->size() > (self.MAX_IMMEDIATES as usize) {
+            if self.char_literals->size() > (self.max_immediates as usize) {
                 kairo::std::ice_fail(
-                    f"ImmediateTable::create<CharData>: overflow at {self.MAX_IMMEDIATES}",
+                    f"ImmediateTable::create<CharData>: overflow at {self.max_immediates}",
                 )
             }
 
             self.char_literals->push(Immediate::CharData())
             return (self.char_literals->size() - 1) as u32
         } else if typeof T == Immediate::StringData {
-            if self.string_literals->size() > (self.MAX_IMMEDIATES as usize) {
+            if self.string_literals->size() > (self.max_immediates as usize) {
                 kairo::std::ice_fail(
-                    f"ImmediateTable::create<StringData>: overflow at {self.MAX_IMMEDIATES}",
+                    f"ImmediateTable::create<StringData>: overflow at {self.max_immediates}",
                 )
             }
 
             self.string_literals->push(Immediate::StringData())
             return (self.string_literals->size() - 1) as u32
         } else if typeof T == Immediate::MacroExpansionInfo {
-            if self.macro_expansions->size() > (self.MAX_IMMEDIATES as usize) {
+            if self.macro_expansions->size() > (self.max_immediates as usize) {
                 kairo::std::ice_fail(
-                    f"ImmediateTable::create<MacroExpansionInfo>: overflow at {self.MAX_IMMEDIATES}",
+                    f"ImmediateTable::create<MacroExpansionInfo>: overflow at {self.max_immediates}",
                 )
             }
 
@@ -1688,9 +1688,9 @@ pub class ImmediateTable {
         }
 
         var idx = (self.ident_descs->size() as u32)
-        if idx >= self.MAX_IMMEDIATES {
+        if idx >= self.max_immediates {
             kairo::std::ice_fail(
-                f"ImmediateTable::intern_ident: overflow at {self.MAX_IMMEDIATES}",
+                f"ImmediateTable::intern_ident: overflow at {self.max_immediates}",
             )
         }
 

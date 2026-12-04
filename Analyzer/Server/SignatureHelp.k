@@ -34,9 +34,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -132,9 +132,9 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while of != JSON_NONE() {
+            while of != json_none() {
                 var h = o->first(o->get(of, SK_HOVERS))
-                while h != JSON_NONE() {
+                while h != json_none() {
                     var md = o->str(h)
                     // The signature is the code block's one line, after its
                     // head (attributes, visibility, modifiers): from `fn`.

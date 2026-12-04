@@ -157,11 +157,11 @@ extend EmitIR {
             )
         }
 
-        var K = LowerTargets::eval_for_pack(self._ef_depth)
+        var k = LowerTargets::eval_for_pack(self._ef_depth)
         var I = LowerTargets::eval_for_index(self._ef_depth)
         self._cg->out()->spell(
             at,
-            "[&]<" + sz + "... " + K + ">(::" + LowerTargets::eval_iseq() + "<" + sz + ", " + K + "...>) { (... && [&]<" + sz + " " + I + ">() -> bool {",
+            "[&]<" + sz + "... " + k + ">(::" + LowerTargets::eval_iseq() + "<" + sz + ", " + k + "...>) { (... && [&]<" + sz + " " + I + ">() -> bool {",
         )
 
         // The binding: a constant in each copy.
@@ -204,7 +204,7 @@ extend EmitIR {
 
         self._cg->out()->spell(
             at,
-            "return true; }.template operator()<" + K + ">()); }(" + LowerTargets::make_index_seq() + "<::" + LowerTargets::eval_iseq() + ", " + sz + ", ",
+            "return true; }.template operator()<" + k + ">()); }(" + LowerTargets::make_index_seq() + "<::" + LowerTargets::eval_iseq() + ", " + sz + ", ",
         )
 
         if is_range {

@@ -3954,6 +3954,59 @@ pub class LowerTargets {
         return "__k_h_" + nm
     }
 
+    /// Union storage that starts with no object in it, for a local whose
+    /// initializer is built field by field in the order written
+    /// (Expressions::raw_ordered): `__kairo_ur<T>` is `__kairo_ul<T>` with a
+    /// constructor that builds nothing, `__kairo_urf<T>` the same beside
+    /// its `live` flag. Their members are union_local's, so every use of
+    /// the local is spelled the same way.
+    pub static fn union_local_raw() -> string {
+        return "__kairo_ur"
+    }
+
+    pub static fn union_local_raw_flagged() -> string {
+        return "__kairo_urf"
+    }
+
+    /// What guards one built part of such a local while the rest is still
+    /// being built: `__kairo_urg`, the hook that destroys the part unless
+    /// the flag it points at says the build finished, `__kairo_ur_run` the
+    /// function its cleanup attribute names, `__kairo_ur_drop<T>` the
+    /// destroy it carries, and `__kairo_ur_zero`, which value-initializes a
+    /// part no field of the initializer names.
+    pub static fn raw_part_guard() -> string {
+        return "__kairo_urg"
+    }
+
+    pub static fn raw_part_run() -> string {
+        return "__kairo_ur_run"
+    }
+
+    pub static fn raw_part_drop() -> string {
+        return "__kairo_ur_drop"
+    }
+
+    pub static fn raw_part_zero() -> string {
+        return "__kairo_ur_zero"
+    }
+
+    /// A part as a place its record's field-default thunk can be called
+    /// on: the thunk takes a plain `self`, and a `const` local's part is
+    /// const until it is built.
+    pub static fn raw_part_mut() -> string {
+        return "__kairo_ur_mut"
+    }
+
+    /// The flag of the build `depth` initializers deep, and its `k`th
+    /// guard: each build is a block of its own, so the names nest.
+    pub static fn raw_done_var(depth: u32) -> string {
+        return f"__k_d{depth}"
+    }
+
+    pub static fn raw_guard_var(depth: u32, k: usize) -> string {
+        return f"__k_g{depth}_{k}"
+    }
+
     pub static fn raw_box() -> string {
         return "__kairo_rbox"
     }

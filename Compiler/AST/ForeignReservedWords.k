@@ -103,7 +103,7 @@ class CxxKeywordSpellings {
 }
 
 /// The one instance (see CxxKeywordSpellings).
-var _KEYWORD_SPELLINGS: CxxKeywordSpellings = CxxKeywordSpellings()
+var _keyword_spellings: CxxKeywordSpellings = CxxKeywordSpellings()
 
 pub class CxxKeywordSet {
     priv var _idx:   llvm::DenseSet<u32> ///< table-local ident indices; never the u32(-1) miss (see build).
@@ -135,7 +135,7 @@ pub class CxxKeywordSet {
         // `int out;` is valid C++.
         // The spelling list is clang's, filtered once for the process
         // (CxxKeywordSpellings, which says how).
-        var *kws = &_KEYWORD_SPELLINGS.gnucxx
+        var *kws = &_keyword_spellings.gnucxx
         for var k: usize = 0; k < kws->size(); ++k {
             var sp = (*kws)[k]
             // narrow bytes straight through: getKeywordSpelling is already
@@ -224,7 +224,7 @@ pub fn is_cxx_keyword(const s: string) -> bool {
 
     // One hash probe: cxx_segment runs once per qualified name's path
     // segment.
-    if _KEYWORD_SPELLINGS.any_lang.contains(kairo::sref(s)) {
+    if _keyword_spellings.any_lang.contains(kairo::sref(s)) {
         return true
     }
 

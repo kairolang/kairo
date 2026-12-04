@@ -68,9 +68,9 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanNeed,
     PlanTier,
-    _BORROWED,
-    _HDR_CYCLE_PATH,
-    _HDR_CYCLE_SCC,
+    _borrowed,
+    _hdr_cycle_path,
+    _hdr_cycle_scc,
 }
 import Codegen::Plan::Layout
 import Codegen::Plan::Order
@@ -81,10 +81,10 @@ import Codegen::Plan::Visitors::{
 import Codegen::Plan::Witness
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_NONE,
-    VIS_PRIV,
-    VIS_PROT,
-    VIS_PUB,
+    vis_none,
+    vis_priv,
+    vis_prot,
+    vis_pub,
 }
 import Support::Ascii::{
     is_ident_char,
@@ -95,9 +95,9 @@ extend EmitPlan {
     /// # Hidden decls another header names (_BORROWED)
 
     pub static fn clear_borrowed() {
-        _BORROWED.clear()
-        _HDR_CYCLE_PATH.clear()
-        _HDR_CYCLE_SCC.clear()
+        _borrowed.clear()
+        _hdr_cycle_path.clear()
+        _hdr_cycle_scc.clear()
     }
 
     /// # Header includes and include cycles
@@ -172,9 +172,9 @@ extend EmitPlan {
     /// `p`'s cycle group (from 1), or 0 when no include cycle runs through
     /// it (note_header_cycles).
     pub static fn header_cycle(const p: string) -> u32 {
-        for var i: usize = 0; i < _HDR_CYCLE_PATH.size(); ++i {
-            if _HDR_CYCLE_PATH[i] == p {
-                return _HDR_CYCLE_SCC[i]
+        for var i: usize = 0; i < _hdr_cycle_path.size(); ++i {
+            if _hdr_cycle_path[i] == p {
+                return _hdr_cycle_scc[i]
             }
         }
 
@@ -209,17 +209,17 @@ extend EmitPlan {
     /// every header of the group, whichever run wrote it.
     pub static fn cycle_members(g: u32) -> [string] {
         var out: [string]
-        for var i: usize = 0; i < _HDR_CYCLE_PATH.size(); ++i {
-            if _HDR_CYCLE_SCC[i] != g {
+        for var i: usize = 0; i < _hdr_cycle_path.size(); ++i {
+            if _hdr_cycle_scc[i] != g {
                 continue
             }
 
             var at = out.size()
-            while at > 0 && string_less(_HDR_CYCLE_PATH[i], out[at - 1]) {
+            while at > 0 && string_less(_hdr_cycle_path[i], out[at - 1]) {
                 at -= 1
             }
 
-            out.insert(at as usize, _HDR_CYCLE_PATH[i].copy())
+            out.insert(at as usize, _hdr_cycle_path[i].copy())
         }
 
         return out
@@ -273,8 +273,8 @@ extend EmitPlan {
     pub static fn note_header_cycles(paths: [const string;],
                                      from:  [const usize;],
                                      to:    [const string;]) {
-        _HDR_CYCLE_PATH.clear()
-        _HDR_CYCLE_SCC.clear()
+        _hdr_cycle_path.clear()
+        _hdr_cycle_scc.clear()
         var n = paths.size()
         // reach[i * n + j]: header i includes header j, directly or not.
         var reach: [u8]
@@ -321,8 +321,8 @@ extend EmitPlan {
 
         for var i: usize = 0; i < n; ++i {
             if group[i] != 0 {
-                _HDR_CYCLE_PATH.push(paths[i].copy())
-                _HDR_CYCLE_SCC.push(group[i])
+                _hdr_cycle_path.push(paths[i].copy())
+                _hdr_cycle_scc.push(group[i])
             }
         }
     }
@@ -358,7 +358,7 @@ extend EmitPlan {
                 continue
             }
 
-            _BORROWED.push(unwrap!(e->decl))
+            _borrowed.push(unwrap!(e->decl))
             added = true
         }
 
@@ -367,8 +367,8 @@ extend EmitPlan {
 
     static fn _is_borrowed(d: *Decl?) -> bool {
         var *r? = Speller::rep(d)
-        for var i: usize = 0; i < _BORROWED.size(); ++i {
-            if _BORROWED[i] == d || _BORROWED[i] == r {
+        for var i: usize = 0; i < _borrowed.size(); ++i {
+            if _borrowed[i] == d || _borrowed[i] == r {
                 return true
             }
         }
@@ -453,7 +453,7 @@ extend EmitPlan {
             var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var *e = cd->derives_list.get(i)
-                if e != &null && (e->visibility == VIS_PRIV() || e->visibility == VIS_PROT()) {
+                if e != &null && (e->visibility == vis_priv() || e->visibility == vis_prot()) {
                     return true
                 }
             }
@@ -468,7 +468,7 @@ extend EmitPlan {
                 continue
             }
 
-            if self._spell.cxx_access(f) != VIS_PUB() {
+            if self._spell.cxx_access(f) != vis_pub() {
                 return true
             }
         }
@@ -479,7 +479,7 @@ extend EmitPlan {
                 continue
             }
 
-            if self._spell.cxx_access(m) != VIS_PUB() || self._included_private(m) {
+            if self._spell.cxx_access(m) != vis_pub() || self._included_private(m) {
                 return true
             }
         }
@@ -499,7 +499,7 @@ extend EmitPlan {
                 continue
             }
 
-            if self._spell.cxx_access(nd) != VIS_PUB() || self._included_private(nd) {
+            if self._spell.cxx_access(nd) != vis_pub() || self._included_private(nd) {
                 return true
             }
         }
@@ -518,7 +518,7 @@ extend EmitPlan {
             return false
         }
 
-        if self._spell.cxx_vis(d) != VIS_NONE() {
+        if self._spell.cxx_vis(d) != vis_none() {
             return false
         }
 

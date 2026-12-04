@@ -49,9 +49,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -367,13 +367,13 @@ pub class Server {
 
         var method = d.get_str(d.root, K_METHOD)
         var idn    = d.get(d.root, K_ID)
-        var has_id = idn != JSON_NONE()
+        var has_id = idn != json_none()
         var id     = d.dump(idn)
         var params = d.get(d.root, K_PARAMS)
 
         if method.is_empty() {
             self.trace("<- reply " + id)
-            self.progress_answered(id, d.get(d.root, K_ERROR) == JSON_NONE())
+            self.progress_answered(id, d.get(d.root, K_ERROR) == json_none())
             return // a reply to one of our own requests
         }
 
@@ -439,7 +439,7 @@ pub class Server {
             var td = d.get(d.get(params, K_CAPABILITIES), K_TEXT_DOCUMENT)
             var have: string = "client textDocument capabilities:"
             var c            = d.first(td)
-            while c != JSON_NONE() {
+            while c != json_none() {
                 have += " "
                 have += d.key(c)
                 c = d.next(c)
@@ -578,7 +578,7 @@ pub class Server {
         if method == M_DID_CHANGE_WATCHED {
             var c      = d.first(d.get(params, K_CHANGES))
             var reload = false
-            while c != JSON_NONE() {
+            while c != json_none() {
                 var path = self.path_of(d.get_str(c, K_URI))
                 if Path::filename_of(path) == project_file_name() {
                     reload = true
@@ -672,7 +672,7 @@ pub class Server {
             for var q: usize = 0; q < self.item_labels.size(); ++q {
                 if (self.item_labels[q] == label)
                     && (out.size() > 1)
-                    && (d.get(params, K_DOCUMENTATION) == JSON_NONE()) {
+                    && (d.get(params, K_DOCUMENTATION) == json_none()) {
                     var dw = JsonWriter()
                     self.write_markup_(&dw, self.item_doc_md, self.item_docs[q])
                     out = out.subslice(0, out.size() - 1) + ",\"documentation\":" + dw.out + "}"
@@ -681,8 +681,8 @@ pub class Server {
             }
 
             // An item answered from the index says where it is declared.
-            if (d.get(params, K_DOCUMENTATION) == JSON_NONE())
-                && (d.get(params, K_DATA) != JSON_NONE())
+            if (d.get(params, K_DOCUMENTATION) == json_none())
+                && (d.get(params, K_DATA) != json_none())
                 && (out.size() > 1) {
                 var doc = self.resolve_doc_(const &d, params)
                 if !doc.is_empty() {

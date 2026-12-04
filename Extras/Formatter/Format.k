@@ -68,30 +68,30 @@ pub struct RawTok {
 }
 
 /// Section 11 row kinds: rows join a run only with rows of their kind.
-pub fn ROW_NONE()   -> u8 {
+pub fn row_none()   -> u8 {
     return 0
 }
 
-pub fn ROW_ASSIGN() -> u8 { ///< `lhs = rhs`
+pub fn row_assign() -> u8 { ///< `lhs = rhs`
     return 1
 }
 
-pub fn ROW_DECL()   -> u8 { ///< `kw name: Type = init`
+pub fn row_decl()   -> u8 { ///< `kw name: Type = init`
     return 2
 }
 
-pub fn ROW_ENUM()   -> u8 { ///< `Name = value,`
+pub fn row_enum()   -> u8 { ///< `Name = value,`
     return 3
 }
 
-pub fn ROW_UNTYPED() -> u8 { ///< `kw name = init`; joins ROW_DECL under Rules.decl_eq_column
+pub fn row_untyped() -> u8 { ///< `kw name = init`; joins ROW_DECL under Rules.decl_eq_column
     return 4
 }
 
 /// Row columns: keyword, name, type, value. A row of any kind fills them
 /// (an assignment uses keyword and value only), so one Table layout serves
 /// every run.
-pub fn ROW_COLS() -> usize {
+pub fn row_cols() -> usize {
     return 4
 }
 
@@ -1636,7 +1636,7 @@ pub class Formatter {
 
         return Doc::concat2(
             Doc::text(head.copy() + "::"),
-            Doc::list("{", "}", keys, vals, Doc::nothing(), LIST_FORCE()),
+            Doc::list("{", "}", keys, vals, Doc::nothing(), list_force()),
         )
     }
 
@@ -2189,8 +2189,8 @@ pub class Formatter {
     // ----------------------------------------------------------------------
 
     priv fn _row_kind(self, e: *Entry) -> u8 {
-        if e->row == ROW_UNTYPED() && rules().decl_eq_column {
-            return ROW_DECL()
+        if e->row == row_untyped() && rules().decl_eq_column {
+            return row_decl()
         }
 
         return e->row
@@ -2200,7 +2200,7 @@ pub class Formatter {
     priv fn _row_width(self, e: *Entry) -> i32 {
         var w:   i32 = 0
         var seps     = Formatter::_row_seps()
-        for var k: usize = 0; k < ROW_COLS(); ++k {
+        for var k: usize = 0; k < row_cols(); ++k {
             var *c = &e->cells[k]
             if c->is_empty() {
                 continue
@@ -2242,7 +2242,7 @@ pub class Formatter {
 
         var n    = es->size()
         var kind = self._row_kind(&(*es)[i])
-        if kind == ROW_NONE() {
+        if kind == row_none() {
             return i
         }
 
@@ -2306,12 +2306,12 @@ pub class Formatter {
 
     priv fn _col_widths(self, es: *[Entry], i: usize, j: usize) -> [i32] {
         var w: [i32]
-        for var k: usize = 0; k < ROW_COLS(); ++k {
+        for var k: usize = 0; k < row_cols(); ++k {
             w.push(0)
         }
 
         for var r = i; r < j; ++r {
-            for var k: usize = 0; k < ROW_COLS(); ++k {
+            for var k: usize = 0; k < row_cols(); ++k {
                 var cw = Renderer::flat_width(&(*es)[r].cells[k])
                 if cw > w[k] {
                     w[k] = cw
@@ -2326,7 +2326,7 @@ pub class Formatter {
     priv fn _padded_width(self, e: *Entry, w: *[i32]) -> i32 {
         var seps        = Formatter::_row_seps()
         var last: usize = 0
-        for var k: usize = 0; k < ROW_COLS(); ++k {
+        for var k: usize = 0; k < row_cols(); ++k {
             if !e->cells[k].is_empty() {
                 last = k
             }
@@ -2355,13 +2355,13 @@ pub class Formatter {
             var *e          = &(*es)[r]
             var semi        = self._semi_of(e)
             var last: usize = 0
-            for var k: usize = 0; k < ROW_COLS(); ++k {
+            for var k: usize = 0; k < row_cols(); ++k {
                 if !e->cells[k].is_empty() {
                     last = k
                 }
             }
 
-            for var k: usize = 0; k < ROW_COLS(); ++k {
+            for var k: usize = 0; k < row_cols(); ++k {
                 var c = e->cells[k].copy()
                 if k == last {
                     c = Doc::concat2(c, Doc::text(semi))
@@ -2385,7 +2385,7 @@ pub class Formatter {
 
         return Doc::table(
             cells,
-            (ROW_COLS() + 1) as i32,
+            (row_cols() + 1) as i32,
             Formatter::_row_seps(),
         )
     }
@@ -2530,7 +2530,7 @@ pub class Formatter {
         if el.decl != &null {
             e->doc = self._decl(el.decl, st, core, e)
             e->member = (isa<FieldDecl>(el.decl) || isa<VariableDecl>(el.decl))
-                && (e->row == ROW_DECL() || e->row == ROW_UNTYPED())
+                && (e->row == row_decl() || e->row == row_untyped())
             return
         }
 
@@ -2832,7 +2832,7 @@ pub class Formatter {
 
                     self._fill_row(
                         e,
-                        ROW_ASSIGN(),
+                        row_assign(),
                         lhs.copy(),
                         Doc::nothing(),
                         Doc::nothing(),
@@ -3203,7 +3203,7 @@ pub class Formatter {
                 keys,
                 vals,
                 Doc::nothing(),
-                LIST_CASEGRID() | LIST_FORCE(),
+                list_casegrid() | list_force(),
             ),
         )
 
@@ -3502,7 +3502,7 @@ pub class Formatter {
                 // no `=` column: the initializer rides in the type cell
                 self._fill_row(
                     e,
-                    ROW_DECL(),
+                    row_decl(),
                     kw.copy(),
                     Doc::text(name.copy() + ":"),
                     Doc::concat3(tyd.copy(), Doc::text(" = "), ini.copy()),
@@ -3511,7 +3511,7 @@ pub class Formatter {
             } else {
                 self._fill_row(
                     e,
-                    ROW_DECL(),
+                    row_decl(),
                     kw.copy(),
                     Doc::text(name.copy() + ":"),
                     tyd.copy(),
@@ -3535,7 +3535,7 @@ pub class Formatter {
         var v = self.fx(init, true)
         self._fill_row(
             e,
-            ROW_UNTYPED(),
+            row_untyped(),
             kw.copy(),
             Doc::text(name),
             Doc::nothing(),
@@ -3659,9 +3659,9 @@ pub class Formatter {
         }
 
         // a written trailing comma is not an item: the list's form decides it (4.2)
-        var flags = LIST_ALIGNED() | LIST_KEYS()
+        var flags = list_aligned() | list_keys()
         if rules().param_block_fallback {
-            flags |= LIST_FALLBACK()
+            flags |= list_fallback()
         }
 
         var fd = Doc::concat3(Doc::text("("), Doc::concat(flat), Doc::text(")"))
@@ -3914,7 +3914,7 @@ pub class Formatter {
                 if !key.hard && !val.hard {
                     self._fill_row(
                         e,
-                        ROW_ENUM(),
+                        row_enum(),
                         key.copy(),
                         Doc::nothing(),
                         Doc::nothing(),
@@ -4573,7 +4573,7 @@ pub class Formatter {
                 TokenKind::OpLSquare,
                 TokenKind::OpRSquare,
                 xs,
-                LIST_GRID(),
+                list_grid(),
             )
         }
 
@@ -4590,7 +4590,7 @@ pub class Formatter {
                 TokenKind::OpLParen,
                 TokenKind::OpRParen,
                 xs,
-                LIST_GRID(),
+                list_grid(),
             )
         }
 
@@ -4667,7 +4667,7 @@ pub class Formatter {
                     PCtx { kind: 3, prec: 0, right: false },
                 ),
                 Doc::text(" "),
-                Doc::list("{", "}", keys, vals, Doc::concat(flat), LIST_KEYS()),
+                Doc::list("{", "}", keys, vals, Doc::concat(flat), list_keys()),
             )
         }
 
@@ -5436,7 +5436,7 @@ pub class Formatter {
             keys,
             vals,
             Doc::concat(flat),
-            LIST_KEYS(),
+            list_keys(),
         )
 
         lst.num = self.set.call_width

@@ -45,34 +45,34 @@ pub enum DocKind derives u8 {
 }
 
 /// List layout bits (Doc::flags).
-pub fn LIST_ALIGNED()  -> u32 { ///< broken: aligned form (parameters)
+pub fn list_aligned()  -> u32 { ///< broken: aligned form (parameters)
     return 1
 }
 
-pub fn LIST_GRID()     -> u32 { ///< broken: grid form when it applies
+pub fn list_grid()     -> u32 { ///< broken: grid form when it applies
     return 2
 }
 
-pub fn LIST_FORCE()    -> u32 { ///< never flat (imports, 5.2)
+pub fn list_force()    -> u32 { ///< never flat (imports, 5.2)
     return 4
 }
 
-pub fn LIST_KEYS()     -> u32 { ///< broken: pad the keys to one column (11.3)
+pub fn list_keys()     -> u32 { ///< broken: pad the keys to one column (11.3)
     return 8
 }
 
-pub fn LIST_FALLBACK() -> u32 { ///< aligned form falls back to block when too wide
+pub fn list_fallback() -> u32 { ///< aligned form falls back to block when too wide
     return 32
 }
 
-pub fn LIST_NOTRAIL()  -> u32 { ///< broken: never add a trailing `,`
+pub fn list_notrail()  -> u32 { ///< broken: never add a trailing `,`
     return 64
 }
 
 /// A `case`'s alternatives (8.4): always the grid, no opener
 /// or closer, the first row on the current line, the others aligned under
 /// it, no trailing `,`, no per-item width cap.
-pub fn LIST_CASEGRID() -> u32 {
+pub fn list_casegrid() -> u32 {
     return 128
 }
 
@@ -278,7 +278,7 @@ pub class Doc {
         d.flags = flags
         d.seps.push(open.copy())
         d.seps.push(close.copy())
-        d.hard = (flags & LIST_FORCE()) != 0 || flat.hard
+        d.hard = (flags & list_force()) != 0 || flat.hard
         d.children.push(flat)
         for var i: usize = 0; i < vals.size(); ++i {
             var *k = &keys[i]

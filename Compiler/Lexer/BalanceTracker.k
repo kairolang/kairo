@@ -44,10 +44,10 @@ pub class BalanceTracker {
     var     stack:          [Self::Entry; 512] // a static const initialized in the class is not supported here
     pub var errors:         llvm::SmallVector<Self::BalanceError, 4>
     var     stack_size:     usize                                    = 0
-    const   MAX_STACK_SIZE: usize                                    = 512
+    const   max_stack_size: usize                                    = 512
 
     inline fn push(self, kind: TokenKind, loc: SourceLocation, is_macro: bool = false) {
-        if self.stack_size < self.MAX_STACK_SIZE {
+        if self.stack_size < self.max_stack_size {
             self.stack[self.stack_size] = Self::Entry { kind: kind, loc: loc, is_macro: is_macro }
             ++self.stack_size
         } else {

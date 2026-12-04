@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -642,12 +642,12 @@ extend Server {
         if parsed {
             t_read = now_us() - t_read
             var f = doc.first(doc.get(doc.root, SK_FILES))
-            while f != JSON_NONE() {
+            while f != json_none() {
                 if doc.get_str(f, SK_PATH) == j->path {
                     var rows:   [u32]
                     var labels: [string]
                     var it               = doc.first(doc.get(f, SK_ITEMS))
-                    while it != JSON_NONE() {
+                    while it != json_none() {
                         rows.push(it)
                         labels.push(doc.get_str(it, K_LABEL))
                         it = doc.next(it)
@@ -713,10 +713,10 @@ extend Server {
             // parse yet). The last good outline of the file is better than
             // nothing for a bare name.
             var fn_ = self.file_node(cei, j->path)
-            if fn_ != JSON_NONE() {
+            if fn_ != json_none() {
                 var *s = &self.entries[cei].idx
                 var c  = s->first(s->get(fn_, SK_SYMBOLS))
-                while c != JSON_NONE() {
+                while c != json_none() {
                     self.item(
                         &w,
                         s->get_str(c, K_NAME),

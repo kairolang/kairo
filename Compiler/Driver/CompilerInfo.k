@@ -275,9 +275,9 @@ extend CompilerInstance {
     /// the info queries; &null after reporting P004F.
     priv fn _info_target(self, const triple: string, tt: *llvm::Triple) -> unsafe *llvm::Target {
         var err: cxx::std::string
-        var T: unsafe *llvm::Target = unsafe (llvm::TargetRegistry::lookupTarget(*tt, &err) as unsafe *llvm::Target)
-        if T != &null {
-            return T
+        var t: unsafe *llvm::Target = unsafe (llvm::TargetRegistry::lookupTarget(*tt, &err) as unsafe *llvm::Target)
+        if t != &null {
+            return t
         }
 
         // _apply_invocation already reported this triple (and cleared ok)
@@ -301,12 +301,12 @@ extend CompilerInstance {
     /// `cpu` names the CPU, with no features; the caller deletes the
     /// result. &null after reporting P005F.
     priv fn _info_target_machine(self,
-                                 T:            unsafe *llvm::Target,
+                                 t:            unsafe *llvm::Target,
                                  tt:           *llvm::Triple,
                                  const triple: string,
                                  const cpu:    string) -> unsafe *llvm::TargetMachine {
         var opts: llvm::TargetOptions
-        var TM: unsafe *llvm::TargetMachine = T->createTargetMachine(
+        var tm: unsafe *llvm::TargetMachine = t->createTargetMachine(
             *tt,
             kairo::sref(cpu),
             /*Features=*/kairo::sref(r""),
@@ -314,7 +314,7 @@ extend CompilerInstance {
             cxx::std::optional<llvm::Reloc::Model>(cxx::std::nullopt)
         )
 
-        if TM == &null {
+        if tm == &null {
             self._diag->report(
                 DiagID::P005F,
                 f"failed to create TargetMachine for '{triple}'",
@@ -322,7 +322,7 @@ extend CompilerInstance {
             self.flush_errors() // as _info_target: nothing else drains the engine
         }
 
-        return TM
+        return tm
     }
 
     /// The CPU a compile with this invocation targets.
@@ -370,31 +370,31 @@ extend CompilerInstance {
             llvm::Triple::normalize(kairo::sref(triple)),
         )
 
-        var unsafe *T = self._info_target(triple, &llvm_triple)
-        if T == &null {
+        var unsafe *t = self._info_target(triple, &llvm_triple)
+        if t == &null {
             return EXIT_FAILURE
         }
 
-        var unsafe *TM = self._info_target_machine(
-            T,
+        var unsafe *tm = self._info_target_machine(
+            t,
             &llvm_triple,
             triple,
             "generic",
         )
 
-        if TM == &null {
+        if tm == &null {
             return EXIT_FAILURE
         }
 
         finally {
-            @cxx::delete TM
+            @cxx::delete tm
         }
 
-        var STI: unsafe *const llvm::MCSubtargetInfo = kairo::llvm_compat::subtarget_info(
-            TM,
+        var sti: unsafe *const llvm::MCSubtargetInfo = kairo::llvm_compat::subtarget_info(
+            tm,
         )
 
-        if STI == &null {
+        if sti == &null {
             self._diag->report(
                 DiagID::P005F,
                 f"no subtarget info for '{string(triple.data())}'",
@@ -408,7 +408,7 @@ extend CompilerInstance {
         var max_cpu:  usize    = 0
 
         // By address: from LLVM 23 the rows are not copyable.
-        var cpus = STI->getAllProcessorDescriptions()
+        var cpus = sti->getAllProcessorDescriptions()
         for ci in 0..cpus.size() {
             var unsafe *key = kairo::llvm_compat::cpu_key(unsafe &cpus[ci])
             cpu_rows.push(
@@ -433,7 +433,7 @@ extend CompilerInstance {
         var feat_rows: [(string, string)]
         var max_feat:  usize              = 0
 
-        var feats = STI->getAllProcessorFeatures()
+        var feats = sti->getAllProcessorFeatures()
         for fi in 0..feats.size() {
             var unsafe *d  = kairo::llvm_compat::feature_desc(unsafe &feats[fi])
             var unsafe *fk = kairo::llvm_compat::feature_key(unsafe &feats[fi])
@@ -488,8 +488,8 @@ extend CompilerInstance {
             llvm::Triple::normalize(kairo::sref(triple)),
         )
 
-        var unsafe *T = self._info_target(triple, &llvm_triple)
-        if T == &null {
+        var unsafe *t = self._info_target(triple, &llvm_triple)
+        if t == &null {
             return EXIT_FAILURE
         }
 
@@ -565,27 +565,27 @@ extend CompilerInstance {
         // or clang's default for the triple), else the target machine's
         // own name for LLVM's generic CPU.
         var cpu = self._compile_cpu()
-        var unsafe *TM = self._info_target_machine(
-            T,
+        var unsafe *tm = self._info_target_machine(
+            t,
             &llvm_triple,
             triple,
             if cpu.is_empty() => "generic" else => cpu.copy(),
         )
 
-        if TM == &null {
+        if tm == &null {
             return EXIT_FAILURE
         }
 
         finally {
-            @cxx::delete TM
+            @cxx::delete tm
         }
 
         var data_layout: string = kairo::std::from_std_string<string>(
-            TM->createDataLayout().getStringRepresentation(),
+            tm->createDataLayout().getStringRepresentation(),
         )
 
         if cpu.is_empty() {
-            var tm_cpu: llvm::StringRef = TM->getTargetCPU()
+            var tm_cpu: llvm::StringRef = tm->getTargetCPU()
             cpu = string(
                 unsafe ((tm_cpu.data() as unsafe *const u8) as *const u8),
                 tm_cpu.size(),

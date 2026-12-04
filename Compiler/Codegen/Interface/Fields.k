@@ -46,20 +46,13 @@ extend InterfaceEmitter {
     /// declaration included). Either way the text names nothing outside the
     /// record, so the class stays a pure function of the decl.
     prot fn _field_default(self, f: *Declarations::FieldDecl) -> string {
+        var folded = self._spell->field_const_default(f)
+        if folded.size() > 0 {
+            return " = " + folded
+        }
+
         match f->init_fold {
-            case Declarations::FieldFold::Int {
-                var c = Declarations::IntConst{}
-                c.ok  = true
-                c.neg = f->init_neg
-                c.mag = f->init_mag
-                return " = " + self._enum_value(c)
-            } case Declarations::FieldFold::True {
-                return " = true"
-            } case Declarations::FieldFold::False {
-                return " = false"
-            } case Declarations::FieldFold::Null {
-                return " = nullptr"
-            } case Declarations::FieldFold::Thunk {
+            case Declarations::FieldFold::Thunk {
                 return " = " + self._spell->leaf(f->init_thunk) + "()"
             }
 
@@ -69,7 +62,7 @@ extend InterfaceEmitter {
                 var *at? = canon_unqual(unwrap!(f->type_)->canonical)
                 // A length that is a value parameter is not known here: the
                 // flat list, which C++ brace elision reads row-major.
-                if self._param_extent(at) {
+                if Speller::param_extent(at) {
                     var flat = " = {"
                     for var i: usize = 0; i < f->init_elems.size(); ++i {
                         if i > 0 {
@@ -109,20 +102,6 @@ extend InterfaceEmitter {
         }
 
         return ""
-    }
-
-    /// Some dimension of array type `t` has a value parameter's length.
-    priv fn _param_extent(self, t: *Type?) -> bool {
-        var *a? = dyn_cast_if_present<FixedArrayType>(t)
-        if a == &null {
-            return false
-        }
-
-        if a->extent_param != &null {
-            return true
-        }
-
-        return self._param_extent(canon_unqual(a->element))
     }
 
     /// `{t0(), t1()}` for array type `at`, each leaf the next of `f`'s
@@ -786,19 +765,6 @@ extend InterfaceEmitter {
     /// magnitude past the long long range takes `u`, which keeps clang from
     /// warning that the literal is too large for a signed type.
     prot fn _enum_value(self, c: Declarations::IntConst) -> string {
-        var min_mag = (1 as u64) << (63 as u64)
-        if c.neg {
-            if c.mag == min_mag {
-                return "(-9223372036854775807 - 1)"
-            }
-
-            return f"-{c.mag}"
-        }
-
-        if c.mag >= min_mag {
-            return f"{c.mag}u"
-        }
-
-        return f"{c.mag}"
+        return Speller::int_const(c)
     }
 }

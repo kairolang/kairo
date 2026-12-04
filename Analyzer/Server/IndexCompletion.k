@@ -44,9 +44,9 @@ import Index::Primitives::{
 }
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -591,7 +591,7 @@ extend Server {
         }
 
         req.f = self.file_node(ei0, req.path)
-        if req.f == JSON_NONE() {
+        if req.f == json_none() {
             return false
         }
 
@@ -599,20 +599,20 @@ extend Server {
         req.sh     = self.line_shift(ei0, di)
         req.blocks = blocks_before(*text, req.cls, req.site.start)
         var s = e->idx.first(e->idx.get(req.f, SK_SEES))
-        while s != JSON_NONE() {
+        while s != json_none() {
             req.sees.push(e->idx.str(s))
             s = e->idx.next(s)
         }
 
         var g = e->idx.first(e->idx.get(req.f, SK_GATES))
-        while g != JSON_NONE() {
+        while g != json_none() {
             req.gate_paths.push(e->idx.str(self.nth(&e->idx, g, GATE_PATH)))
             req.gate_offs.push(e->idx.as_int(self.nth(&e->idx, g, GATE_OFF)))
             g = e->idx.next(g)
         }
 
         var lx = e->idx.first(e->idx.get(req.f, SK_LXB))
-        while lx != JSON_NONE() {
+        while lx != json_none() {
             req.lxb_line.push(e->idx.as_int(self.nth(&e->idx, lx, LXB_LINE)))
             req.lxb_ch.push(e->idx.as_int(self.nth(&e->idx, lx, LXB_CHAR)))
             req.lxb_path.push(e->idx.str(self.nth(&e->idx, lx, LXB_PATH)))
@@ -829,14 +829,14 @@ extend Server {
     fn resolve_doc_(self, d: *const JsonDoc, params: u32) -> string {
         var data = d->get(params, K_DATA)
         var a    = d->first(data)
-        if a == JSON_NONE() {
+        if a == json_none() {
             return ""
         }
 
         var pi   = d->as_int(a) as usize
         var line = d->as_int(d->next(a))
         var off  = d->next(d->next(a))
-        if (pi >= self.comp_paths.size()) || ((line < 0) && (off == JSON_NONE())) {
+        if (pi >= self.comp_paths.size()) || ((line < 0) && (off == json_none())) {
             return ""
         }
 
@@ -1867,11 +1867,11 @@ extend Server {
                     while (q < e->cf_hi[slot]) && (e->cr_line[q] == old) {
                         var row = e->cr_row[q]
                         var kd  = s->as_int(self.nth(s, row, REF_KIND)) as u32
-                        var local = (kd == TT_VARIABLE())
-                            || (kd == TT_PARAMETER())
-                            || (kd == TT_SELF())
-                            || (kd == TT_TYPE_PARAM())
-                        if (pass == 0) && (kd != TT_TYPE_PARAM()) {
+                        var local = (kd == tt_variable())
+                            || (kd == tt_parameter())
+                            || (kd == tt_self())
+                            || (kd == tt_type_param())
+                        if (pass == 0) && (kd != tt_type_param()) {
                             local = false
                         }
 
@@ -1896,7 +1896,7 @@ extend Server {
                                 c.sort  = SORT_LOCAL
                                 c.local = true
                                 c.kind  = CIK_VARIABLE
-                                if kd == TT_TYPE_PARAM() {
+                                if kd == tt_type_param() {
                                     c.kind = CIK_TYPE_PARAMETER
                                 }
 
@@ -2216,14 +2216,14 @@ extend Server {
         var tabs:  [usize]
         var paths: [string]
         var sf              = s->first(s->get(req->f, SK_SFILES))
-        while sf != JSON_NONE() {
+        while sf != json_none() {
             tabs.push(e->tb.find(s->str(sf)))
             paths.push(s->str(sf))
             sf = s->next(sf)
         }
 
         var row = s->first(s->get(req->f, SK_SCOPE))
-        while row != JSON_NONE() {
+        while row != json_none() {
             // the SCOPE_* columns, in order
             var a = s->first(row)
             var c = Cand{}
@@ -2237,7 +2237,7 @@ extend Server {
             a = s->next(a)
             var off = s->as_int(a)
             a = s->next(a)
-            if a != JSON_NONE() {
+            if a != json_none() {
                 c.detail = s->str(a)
             }
 
@@ -2797,7 +2797,7 @@ extend Server {
             ),
         )
 
-        while a != JSON_NONE() {
+        while a != json_none() {
             var w           = s->str(a)
             var dir: string = ""
             if (w == "-I")
@@ -2808,7 +2808,7 @@ extend Server {
                 || (w == "-idirafter")
                 || (w == "-iquote") {
                 a = s->next(a)
-                if a == JSON_NONE() {
+                if a == json_none() {
                     break
                 }
 

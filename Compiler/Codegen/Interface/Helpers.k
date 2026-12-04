@@ -502,6 +502,40 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        // Storage built field by field (Expressions::raw_ordered). The
+        // constructors build nothing: `{.__none = 0}` would have the
+        // backend clear the whole object first, and `live` is written
+        // once the build is over, before anything reads it. A part's
+        // guard destroys it only while its build's flag is unset, so a
+        // build that finishes leaves the object to the local's own hook.
+        var ur = LowerTargets::union_local_raw()
+        var rf = LowerTargets::union_local_raw_flagged()
+        var rg = LowerTargets::raw_part_guard()
+        var rz = LowerTargets::raw_part_zero()
+        self._cg->out()->spell(
+            at,
+            "template <class T> union " + ur + " { T " + ob + "; char " + LowerTargets::union_local_none() + "; " + ur + "() noexcept {} ~" + ur + "() {} void " + en + "() noexcept { " + ds + "(" + ob + "); } static void " + dr + "(void* p) noexcept { " + ds + "(static_cast<" + ur + "*>(p)->" + ob + "); } };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + rf + " { " + ur + "<T> s; bool live; " + rf + "() noexcept {} void " + en + "() noexcept { live = false; " + ds + "(s." + ob + "); } void " + kl + "() noexcept { if (live) { live = false; " + ds + "(s." + ob + "); } } static void " + dr + "(void* p) noexcept { static_cast<" + rf + "*>(p)->" + kl + "(); } };",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "struct " + rg + " { void* p; void (*d)(void*) noexcept; const bool* done; }; inline void " + LowerTargets::raw_part_run() + "(" + rg + "* g) noexcept { if (!*g->done) { g->d(g->p); } } template <class T> inline void " + LowerTargets::raw_part_drop() + "(void* p) noexcept { " + ds + "(*static_cast<T*>(p)); }",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline void " + rz + "(T& x) noexcept { ::new (const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(x))), " + pt + "{}) T(); } template <class T, decltype(sizeof(0)) N> inline void " + rz + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = 0; i < N; ++i) { " + rz + "(a[i]); } } template <class T> inline T& " + LowerTargets::raw_part_mut() + "(const T& x) noexcept { return const_cast<T&>(x); }",
+        )
+
+        self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
         }

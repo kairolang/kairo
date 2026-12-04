@@ -31,9 +31,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -755,7 +755,7 @@ extend Server {
             return usize::MAX
         }
 
-        if self.file_node(ei, path) == JSON_NONE() {
+        if self.file_node(ei, path) == json_none() {
             return usize::MAX
         }
 

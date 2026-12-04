@@ -31,9 +31,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -609,7 +609,7 @@ extend Server {
         // of the rows below, since a table is of a file that was checked.
         var tt0  = now_us()
         var ntab = self.entries[ei].tb.merge(const &doc)
-        if doc.get(doc.root, SK_TABLES_SEQ) != JSON_NONE() {
+        if doc.get(doc.root, SK_TABLES_SEQ) != json_none() {
             self.entries[ei].tb_have = doc.get_int(doc.root, SK_TABLES_SEQ) as u64
         }
 
@@ -630,7 +630,7 @@ extend Server {
             // loaded keeps whatever another entry recorded.
             for var q: usize = 0; q < j->texts.size(); ++q {
                 var tdi = self.docs.index_of_path(j->text_paths[q])
-                if (tdi != usize::MAX) && (self.file_node(ei, j->text_paths[q]) != JSON_NONE()) {
+                if (tdi != usize::MAX) && (self.file_node(ei, j->text_paths[q]) != json_none()) {
                     self.docs.docs[tdi].set_indexed(
                         j->texts[q],
                         j->rev,
@@ -648,7 +648,7 @@ extend Server {
             self.entries[ei].snap.get(self.entries[ei].snap.root, SK_DEPS),
         )
 
-        while d != JSON_NONE() {
+        while d != json_none() {
             self.entries[ei].files.push(self.entries[ei].snap.str(d))
             d = self.entries[ei].snap.next(d)
         }
@@ -705,7 +705,7 @@ extend Server {
                     && (self.docs.docs[k].idx_entry != self.entries[ei].entry)
                     && self.entries[ei].has_idx
                     && (self.entries[ei].idx_rev == j->rev)
-                    && (self.file_node(ei, kp) != JSON_NONE()) {
+                    && (self.file_node(ei, kp) != json_none()) {
                     var disk: string = ""
                     if LinkFS::read(kp, &disk) {
                         self.docs.docs[k].set_indexed(

@@ -81,6 +81,7 @@ import AST::Node::Expressions::{
     REMAKE_LIVE,
     REMAKE_MAYBE,
     TypeCastExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -173,9 +174,13 @@ extend EmitIR {
     /// `{}` for `var x: T` value-initializes as `T x{}`
     /// does (`T()` where `{}` cannot, _var_init). False when this
     /// declaration cannot take the storage: only a Cleanup local, which is
-    /// then the plain `T x` it is equivalent to.
+    /// then the plain `T x` it is equivalent to. An initializer built in
+    /// the order written (Expressions::raw_ordered) fills storage that
+    /// starts empty, `::__kairo_ur<T> __k_s_x; { .. }` (_raw_fill), in
+    /// place of `{init}`.
     priv fn _union_local_decl(self, n: *VariableDecl, in_for_init: bool) -> bool {
         var m   = n->dtor_mode
+        var raw = raw_ordered(n->init)
         var why = ""
         if in_for_init {
             why = "a C-style for's variable"
@@ -191,6 +196,13 @@ extend EmitIR {
         }
 
         if why.size() > 0 {
+            if raw {
+                self._ice(
+                    n->range,
+                    "EmitIR: an initializer built in the order written for " + why + ", which takes no union storage; SequenceLowering::_raw_local refuses one",
+                )
+            }
+
             if m == LocalDtor::Cleanup {
                 return false
             }
@@ -210,11 +222,36 @@ extend EmitIR {
         // has storage and a hook of its own beside the binding it hides.
         var nm    = self._local_name(n)
         var store = LowerTargets::union_local_store(nm)
-        var ul    = "::" + LowerTargets::union_local() + "<" + ty + ">"
-        var st = if (m == LocalDtor::Flagged) => ("::" + LowerTargets::union_local_flagged() + "<" + ty + ">")
-                 else => ul
+        // Built field by field, the storage starts with no object in it
+        // (union_local_raw): the same members, so nothing else changes.
+        var ul = "::" + (if (raw) => (LowerTargets::union_local_raw())
+                         else => LowerTargets::union_local()) + "<" + ty + ">"
+        var fl = if (raw) => (LowerTargets::union_local_raw_flagged())
+                 else => LowerTargets::union_local_flagged()
+        var st = if (m == LocalDtor::Flagged) => ("::" + fl + "<" + ty + ">") else => ul
         var at = n->name.range
-        if n->starts_empty {
+        var obj = if (m == LocalDtor::Flagged) => (store.copy() + ".s." + LowerTargets::union_local_obj())
+                  else => store.copy() + "." + LowerTargets::union_local_obj()
+        if raw {
+            if n->starts_empty {
+                self._ice(
+                    n->range,
+                    "EmitIR: storage that starts empty with an initializer built in the order written; a lowering's local never has one",
+                )
+            }
+
+            // `T x = { b: .., a: .. }` built as written:
+            //   ::__kairo_ur<T> __k_s_x; { <each field, in place> }
+            // then, flagged, `live = true`, and the hook as for any union
+            // local: it is declared after the build, so a path that leaves
+            // mid-build destroys only the parts their guards hold
+            // (_raw_fill), never the object.
+            self._cg->out()->spell(at, st.copy() + " " + store + ";")
+            self._raw_fill(unwrap!(n->init), obj, 0)
+            if m == LocalDtor::Flagged {
+                self._cg->out()->spell(at, store.copy() + ".live = true")
+            }
+        } else if n->starts_empty {
             if m != LocalDtor::Flagged || n->init != &null {
                 self._ice(
                     n->range,
@@ -272,8 +309,6 @@ extend EmitIR {
             )
         }
 
-        var obj = if (m == LocalDtor::Flagged) => (store.copy() + ".s." + LowerTargets::union_local_obj())
-                  else => store.copy() + "." + LowerTargets::union_local_obj()
         self._ul_row[n as usize as u64] = self._ul_decl.size() as u64
         self._ul_decl.push(n)
         self._ul_store.push(store)

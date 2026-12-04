@@ -108,7 +108,7 @@ import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_PUB,
+    vis_pub,
 }
 import Token::TokenKind::TokenKind
 
@@ -492,7 +492,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
             return
         }
 
-        if unwrap!(self.spell)->cxx_access(d) != VIS_PUB() {
+        if unwrap!(self.spell)->cxx_access(d) != vis_pub() {
             self.hit  = true
             self.stop = true
         }

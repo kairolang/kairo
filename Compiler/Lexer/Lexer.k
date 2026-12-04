@@ -192,15 +192,15 @@ pub class Lexer {
     priv var _t_lex:      unsafe *KTimeRecord = &null
     priv var _lex_sample: u32                 = 0
 
-    const PFX_FORMAT: u8 = 1 << 0
-    const PFX_RAW:    u8 = 1 << 1
-    const PFX_BYTES:  u8 = 1 << 2
+    const pfx_format: u8 = 1 << 0
+    const pfx_raw:    u8 = 1 << 1
+    const pfx_bytes:  u8 = 1 << 2
 
     /// HashState values of the two-character runs lex_symbol turns into
     /// comments; no TokenKind is numbered with them.
-    const HASH_LINE_COMMENT: u64 = 2645673611 ///< `//`
-    const HASH_BLOCK_OPEN:   u64 = 2645686962 ///< `/` `*`
-    const HASH_BLOCK_CLOSE:  u64 = 2644915348 ///< `*` `/`
+    const hash_line_comment: u64 = 2645673611 ///< `//`
+    const hash_block_open:   u64 = 2645686962 ///< `/` `*`
+    const hash_block_close:  u64 = 2644915348 ///< `*` `/`
 
     /// lex_text is lexing a segment after the first of a chain of adjacent
     /// string literals: the head's loop links the next one, not the segment.
@@ -791,11 +791,11 @@ pub class Lexer {
         }
 
         eval if defined!(__AVX512BW__) && defined!(__AVX512VL__) {
-            const STRIDE: usize = 64
+            const stride: usize = 64
 
             while out_i < N {
                 var rem = remain - consumed
-                if rem < STRIDE { // <-- HARD BOUNDARY
+                if rem < stride { // <-- HARD BOUNDARY
                     break
                 }
 
@@ -812,8 +812,8 @@ pub class Lexer {
                 var mask: __mmask64 = _mm512_movepi8_mask(chunk)
 
                 if mask == 0 { // fully ASCII
-                    var limit = STRIDE
-                    if out_i + STRIDE > N {
+                    var limit = stride
+                    if out_i + stride > N {
                         limit = N - out_i
                     }
 
@@ -1122,7 +1122,7 @@ pub class Lexer {
         /// the moment we hit a utf-8 multibyte char or a non-keyword-safe char,
         /// the whole lexeme becomes an identifier.
 
-        const MAX_KEYWORD_LENGTH: usize = 32
+        const max_keyword_length: usize = 32
 
         var token:   Token     = Token()
         var hash:    HashState = HashState()
@@ -1222,7 +1222,7 @@ pub class Lexer {
         // get_source_location, lex_text) reads _cursor.
         self.commit_cursor(base, p)
 
-        if length > MAX_KEYWORD_LENGTH {
+        if length > max_keyword_length {
             keyword = false
         }
 
@@ -1250,7 +1250,7 @@ pub class Lexer {
             var dec = self.peek_char32()
             if dec.chr == '"' || dec.chr == '\'' {
                 var ptype = self.text_prefix_bits(s_p, length)
-                if ptype != 0 && ((ptype & self.PFX_BYTES) == 0 || dec.chr == '"') {
+                if ptype != 0 && ((ptype & self.pfx_bytes) == 0 || dec.chr == '"') {
                     token.imm = ptype
                     return self.lex_text(self.get_source_location(), token)
                 }
@@ -1620,13 +1620,13 @@ pub class Lexer {
         var CHARS: [DecodeResult; 4] = [NO_CHAR, NO_CHAR, NO_CHAR, NO_CHAR]
         self.peek_char32<4>(&CHARS, 1)
 
-        const C1: DecodeResult = CHARS[0]
-        const C2: DecodeResult = CHARS[1]
+        const c1: DecodeResult = CHARS[0]
+        const c2: DecodeResult = CHARS[1]
         const C3: DecodeResult = CHARS[2]
-        const C4: DecodeResult = CHARS[3]
+        const c4: DecodeResult = CHARS[3]
 
-        if !self.is_valid_symbol(C1) {
-            self.advance_cursor((C1.len as usize))
+        if !self.is_valid_symbol(c1) {
+            self.advance_cursor((c1.len as usize))
             return self.create_unrecognized_token(start)
         }
 
@@ -1634,14 +1634,14 @@ pub class Lexer {
         // After an identifier, a number, `)`, `]`, or `self`, it is member access:
         // `t.0`, `(a, b).1`, `arr[i].0`. Falling through lets the normal symbol
         // path emit OpDot and the digits lex as their own LitInt.
-        if C1.chr == '.' && C2.len == 1 && C2.chr >= '0' && C2.chr <= '9' {
+        if c1.chr == '.' && c2.len == 1 && c2.chr >= '0' && c2.chr <= '9' {
             if !self._prev_can_end_postfix() {
                 return self.lex_number(start, true)
             }
         }
 
         var hash1 = HashState()
-        hash1.mix(C1.chr as u8)
+        hash1.mix(c1.chr as u8)
 
         var best_hash: u64   = 0
         var best_len:  usize = 0
@@ -1652,22 +1652,22 @@ pub class Lexer {
             best_len  = 1
         }
 
-        if self.is_valid_symbol(C2) {
+        if self.is_valid_symbol(c2) {
             var hash2 = hash1.copy()
-            hash2.mix(C2.chr as u8)
+            hash2.mix(c2.chr as u8)
             var h2 = hash2.finalize()
 
-            if h2 == self.HASH_LINE_COMMENT {
+            if h2 == self.hash_line_comment {
                 self.advance_cursor(2)
                 return self.lex_line_comment(start)
             }
 
-            if h2 == self.HASH_BLOCK_OPEN {
+            if h2 == self.hash_block_open {
                 self.advance_cursor(2)
                 return self.lex_block_comment(start)
             }
 
-            if h2 == self.HASH_BLOCK_CLOSE {
+            if h2 == self.hash_block_close {
                 self.advance_cursor(2)
                 return self.create_error_token(start, TokenKind::AtComment)
             }
@@ -1687,9 +1687,9 @@ pub class Lexer {
                     best_len  = 3
                 }
 
-                if self.is_valid_symbol(C4) {
+                if self.is_valid_symbol(c4) {
                     var hash4 = hash3.copy()
-                    hash4.mix(C4.chr as u8)
+                    hash4.mix(c4.chr as u8)
                     var h4 = hash4.finalize()
 
                     if is_valid_token_kind((h4 as u32)) {
@@ -1710,8 +1710,8 @@ pub class Lexer {
             best_hash = (TokenKind::OpGreater as u32 as u64)
             best_len  = 1
         } else if best_hash == (TokenKind::OpGreaterGreaterEqual as u32 as u64)
-            && C4.len == 1
-            && C4.chr == '>' {
+            && c4.len == 1
+            && c4.chr == '>' {
             best_hash = (TokenKind::OpGreaterGreater as u32 as u64)
             best_len  = 2
         }
@@ -1729,8 +1729,8 @@ pub class Lexer {
             at_line_start = before == 0x0A || before == 0x0D
         }
 
-        if at_line_start && (C1.chr == '<' || C1.chr == '>' || C1.chr == '=') {
-            var conflict_char       = C1.chr
+        if at_line_start && (c1.chr == '<' || c1.chr == '>' || c1.chr == '=') {
+            var conflict_char       = c1.chr
             var run_len:      usize = 0
 
             // count how many in a row (need 7)
@@ -2043,11 +2043,11 @@ pub class Lexer {
             var lower    = p[i] | 0x20 // 'F' -> 'f', 'R' -> 'r', 'B' -> 'b'; no other byte lands on one
             var bit:  u8 = 0
             if lower == ('f' as u8) {
-                bit = self.PFX_FORMAT
+                bit = self.pfx_format
             } else if lower == ('r' as u8) {
-                bit = self.PFX_RAW
+                bit = self.pfx_raw
             } else if lower == ('b' as u8) {
-                bit = self.PFX_BYTES
+                bit = self.pfx_bytes
             }
 
             if bit == 0 || (bits & bit) != 0 {
@@ -2125,9 +2125,9 @@ pub class Lexer {
         ctx.is_bytes = false
 
         if prefix == TokenKind::LitIdentifier {
-            ctx.is_format = (prefix.imm & self.PFX_FORMAT) != 0
-            ctx.is_raw    = (prefix.imm & self.PFX_RAW) != 0
-            ctx.is_bytes  = (prefix.imm & self.PFX_BYTES) != 0
+            ctx.is_format = (prefix.imm & self.pfx_format) != 0
+            ctx.is_raw    = (prefix.imm & self.pfx_raw) != 0
+            ctx.is_bytes  = (prefix.imm & self.pfx_bytes) != 0
             ctx.prefix    = prefix
         }
 
@@ -7251,7 +7251,7 @@ pub fn Test(bench: bool = false) -> i32 {
     // machines.
     io::println("\n=== Hot-Loop Benchmark ===\n")
 
-    const HOT_TARGET: usize = 1024 * 1024 * 1024 // 1 GiB of source
+    const hot_target: usize = 1024 * 1024 * 1024 // 1 GiB of source
 
     // Two corpora, because one number was hiding the other.
     //
@@ -7292,8 +7292,8 @@ pub fn Test(bench: bool = false) -> i32 {
         // the target and force a realloc-copy of the whole buffer on the last
         // append.
         var hot_code: string
-        hot_code.reserve(HOT_TARGET + seed.size())
-        while hot_code.size() < HOT_TARGET {
+        hot_code.reserve(hot_target + seed.size())
+        while hot_code.size() < hot_target {
             hot_code += seed
         }
 

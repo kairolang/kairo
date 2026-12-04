@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -83,7 +83,7 @@ extend Server {
 
         var paths: [string]
         var d               = s->first(diags)
-        while d != JSON_NONE() {
+        while d != json_none() {
             var p = s->get_str(d, SK_PATH)
             if p.is_empty() {
                 p = self.entries[ei].entry.copy()
@@ -242,7 +242,7 @@ extend Server {
 
         var diags: string = ""
         var x             = doc->first(doc->get(doc->root, SK_DIAGNOSTICS))
-        while x != JSON_NONE() {
+        while x != json_none() {
             if !diags.is_empty() {
                 diags += ","
             }
@@ -253,7 +253,7 @@ extend Server {
 
         var tokens: [i64]
         var t             = doc->first(doc->get(doc->root, SK_TOKENS))
-        while t != JSON_NONE() {
+        while t != json_none() {
             tokens.push(doc->as_int(t))
             t = doc->next(t)
         }
@@ -305,7 +305,7 @@ extend Server {
         if have_snap {
             var *s = &self.entries[ei].snap
             var d  = s->first(s->get(s->root, SK_DIAGNOSTICS))
-            while d != JSON_NONE() {
+            while d != json_none() {
                 var p = s->get_str(d, SK_PATH)
                 if p.is_empty() {
                     p = self.entries[ei].entry.copy()

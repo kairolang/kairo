@@ -2854,10 +2854,10 @@ pub class <T: type> StmtParse {
         var   balance_square:  i32 = 0
         var   balance_brace:   i32 = 0
         var   tokens_consumed: u32 = 0
-        const MAX_SYNC:        u32 = 128
+        const max_sync:        u32 = 128
 
         while !self.dyn()->is_eof() {
-            if tokens_consumed >= MAX_SYNC {
+            if tokens_consumed >= max_sync {
                 return
             }
 

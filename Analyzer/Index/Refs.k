@@ -282,7 +282,7 @@ extend IndexWalker {
         }
 
         var kind = self.kind_of_(d)
-        if kind == TT_NONE() {
+        if kind == tt_none() {
             return
         }
 
@@ -297,12 +297,12 @@ extend IndexWalker {
             return
         }
 
-        var mods    = self.mods_of_(d) | TM_DECLARATION() | TM_DEFINITION()
+        var mods    = self.mods_of_(d) | tm_declaration() | tm_definition()
         var is_ctor = self.ctor_owner_(d) != &null
         if is_ctor {
             // Reads as the type it names, marked as a constructor.
             kind = self.kind_of_(self.ctor_owner_(d))
-            mods = (self.mods_of_(d) | TM_CONSTRUCTOR() | TM_DECLARATION()) & (~TM_STATIC())
+            mods = (self.mods_of_(d) | tm_constructor() | tm_declaration()) & (~tm_static())
         }
 
         self.tok_(off, len, kind, mods)
@@ -318,7 +318,7 @@ extend IndexWalker {
 
         // The outline lists what a reader navigates to: not parameters, not
         // locals, not type parameters.
-        if (kind == TT_PARAMETER()) || (kind == TT_SELF()) || (kind == TT_TYPE_PARAM()) {
+        if (kind == tt_parameter()) || (kind == tt_self()) || (kind == tt_type_param()) {
             self.locals_.push(d)
             self.locals_at_.push(off)
             self.local_bounds_(d, off)
@@ -447,7 +447,7 @@ extend IndexWalker {
             self.tok_(
                 self.own_off_(t.range.start),
                 t.range.size() as u32,
-                TT_NAMESPACE(),
+                tt_namespace(),
                 0,
             )
         }
@@ -467,7 +467,7 @@ extend IndexWalker {
                 self.tok_(
                     self.own_off_(t.range.start),
                     t.range.size() as u32,
-                    TT_NAMESPACE(),
+                    tt_namespace(),
                     0,
                 )
             }
@@ -480,7 +480,7 @@ extend IndexWalker {
                 self.tok_(
                     self.own_off_(last.range.start),
                     last.range.size() as u32,
-                    TT_NAMESPACE(),
+                    tt_namespace(),
                     0,
                 )
             }
@@ -572,31 +572,31 @@ extend IndexWalker {
         var *f     = cast<Declarations::FunctionDecl>(d)
         var m: u32 = 0
         if f->where_lead != &null {
-            m = m | TM_DISPATCHED()
+            m = m | tm_dispatched()
         }
 
         // A `requires` clause makes the callee one of a constrained family:
         // which body runs was decided by the clause, as with an overload.
         if self.is_overloaded_(f) || (decl_requires_clause(d) != &null) {
-            m = m | TM_OVERLOADED()
+            m = m | tm_overloaded()
         }
 
         if decl_extension_of(d) != &null {
-            m = m | TM_EXTENSION()
+            m = m | tm_extension()
         }
 
         // Style rule 2: an extension or C/C++ call is italic, never also
         // underlined; overloading says little there.
-        if ((m & TM_EXTENSION()) != 0) || decl_is_ffi(d) {
-            m = m & (~TM_OVERLOADED())
+        if ((m & tm_extension()) != 0) || decl_is_ffi(d) {
+            m = m & (~tm_overloaded())
         }
 
         if f->is_unsafe() {
-            m = m | TM_UNSAFE()
+            m = m | tm_unsafe()
         }
 
         if f->is_panic() {
-            m = m | TM_PANICS()
+            m = m | tm_panics()
         }
 
         if m == 0 {
@@ -633,7 +633,7 @@ extend IndexWalker {
         }
 
         self.extra_mods_[off] = m
-        self.tok_(off, tok.range.size() as u32, TT_OPERATOR(), 0)
+        self.tok_(off, tok.range.size() as u32, tt_operator(), 0)
     }
 
     /// The `&` written for argument `e_in`: the address-of or `@inout`
@@ -701,7 +701,7 @@ extend IndexWalker {
                 return 0
             }
 
-            return TM_INOUT() | TM_MUTATES()
+            return tm_inout() | tm_mutates()
         }
 
         if !isa<Types::PointerType>(t) {
@@ -709,13 +709,13 @@ extend IndexWalker {
         }
 
         var *pt     = cast<Types::PointerType>(t)
-        var m:  u32 = TM_POINTER()
+        var m:  u32 = tm_pointer()
         if pt->is_unsafe {
-            m = m | TM_UNSAFE()
+            m = m | tm_unsafe()
         }
 
         if self.is_const_type_(pt->pointee) {
-            m = m | TM_READONLY()
+            m = m | tm_readonly()
         }
 
         return m
@@ -747,7 +747,7 @@ extend IndexWalker {
             var *v? = cast<NamedIdentExpr>(e)->resolved_decl
             if (v == &null)
                 || (isa<Declarations::VariableDecl>(v)
-                    && ((self.mods_of_(v) & TM_MUTABLE()) == 0)) {
+                    && ((self.mods_of_(v) & tm_mutable()) == 0)) {
                 return false
             }
         }
@@ -812,11 +812,11 @@ extend IndexWalker {
 
             var m: u32 = 0
             if u->is_mode_marker || p->is_inout() {
-                m = TM_INOUT() | TM_MUTATES()
+                m = tm_inout() | tm_mutates()
             } else {
                 m = self.amp_kind_(p->type_)
-                if (m == TM_POINTER()) && self.writable_place_(u) {
-                    m = m | TM_MUTATES()
+                if (m == tm_pointer()) && self.writable_place_(u) {
+                    m = m | tm_mutates()
                 }
             }
 
@@ -828,16 +828,16 @@ extend IndexWalker {
 
     /// The modifiers of a use of the user operator `d`.
     fn op_mods_(self, d: *Decl?) -> u32 {
-        var m = TM_OVERLOADED()
+        var m = tm_overloaded()
         if decl_extension_of(d) != &null {
             // An operator an `extend` block supplies reads as an extension
             // call (italic in the clients), not as the type's own overload.
-            m = TM_EXTENSION()
+            m = tm_extension()
         }
 
         if isa_and_present<Declarations::FunctionDecl>(d)
             && (cast<Declarations::FunctionDecl>(unwrap!(d))->where_lead != &null) {
-            m = m | TM_DISPATCHED()
+            m = m | tm_dispatched()
         }
 
         return m
@@ -851,11 +851,11 @@ extend IndexWalker {
     fn subscript_use_(self, lb: u32, rb: u32, d: *Decl?, mutates: bool) {
         var m = self.op_mods_(d)
         if mutates {
-            m = m | TM_MUTATES()
+            m = m | tm_mutates()
         }
 
-        self.tok_(lb, 1, TT_OPERATOR(), m)
-        self.tok_(rb, 1, TT_OPERATOR(), m)
+        self.tok_(lb, 1, tt_operator(), m)
+        self.tok_(rb, 1, tt_operator(), m)
 
         var r = RefRow{}
         r.off  = lb
@@ -878,7 +878,7 @@ extend IndexWalker {
         }
 
         var len = tok.range.size() as u32
-        self.tok_(off, len, TT_OPERATOR(), self.op_mods_(d))
+        self.tok_(off, len, tt_operator(), self.op_mods_(d))
 
         var r = RefRow{}
         r.off = off

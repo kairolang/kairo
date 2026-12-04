@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -90,7 +90,7 @@ extend Server {
         w->key(K_CHILDREN)
         w->begin_array()
         var n = s->next(c)
-        while n != JSON_NONE() {
+        while n != json_none() {
             var st = s->get(s->get(n, K_RANGE), K_START)
             var sl = s->get_int(st, K_LINE)
             var sc = s->get_int(st, K_CHARACTER)
@@ -179,7 +179,7 @@ extend Server {
         var w     = JsonWriter()
         w.begin_array()
         var p = d->first(d->get(params, K_POSITIONS))
-        while p != JSON_NONE() {
+        while p != json_none() {
             var at = self.docs.docs[i].lines.offset(
                 *text,
                 d->get_int(p, K_LINE) as usize,
@@ -277,10 +277,10 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while (of != JSON_NONE()) && (total < WORKSPACE_SYMBOL_CAP) {
+            while (of != json_none()) && (total < WORKSPACE_SYMBOL_CAP) {
                 var path = o->get_str(of, SK_PATH)
                 var sy   = o->first(o->get(of, SK_SYMBOLS))
-                while (sy != JSON_NONE()) && (total < WORKSPACE_SYMBOL_CAP) {
+                while (sy != json_none()) && (total < WORKSPACE_SYMBOL_CAP) {
                     var name = o->get_str(sy, K_NAME)
                     if needle.is_empty() || (find_from(lower(name), needle, 0) != usize::MAX) {
                         var range = o->dump(o->get(sy, K_SELECTION_RANGE))

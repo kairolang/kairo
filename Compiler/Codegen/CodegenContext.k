@@ -139,7 +139,7 @@ pub class CodegenContext {
         }
 
         if ctx->ci != &null {
-            self.opts.warn_unproven_shift = ctx->ci->diag.Wshift_count_unproven
+            self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple = ctx->ci->target.effective_triple.copy()
             self.opts.exe_link      = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
             self.opts.elf           = ctx->ci->target.object_format_kind == ObjectFormat::Elf

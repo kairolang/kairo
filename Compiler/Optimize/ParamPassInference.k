@@ -322,7 +322,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         self._library = self.sc->in_library()
         var *ci = self.sc->ctx->ci
-        self._lint = ci != &null && ci->diag.Wconst_self && !self._library
+        self._lint = ci != &null && ci->diag.wconst_self && !self._library
 
         self.run(tu)
 

@@ -584,10 +584,10 @@ pub class SourceLineTable {
 
         /// # simd scanning AVX512
         eval if defined!(__AVX512BW__) && defined!(__AVX512VL__) {
-            const STRIDE: usize   = 64
+            const stride: usize   = 64
             const nl:     __m512i = _mm512_set1_epi8(('\n' as u8) as c_char)
 
-            for ; i + STRIDE <= size; i += STRIDE * 2 {
+            for ; i + stride <= size; i += stride * 2 {
                 kairo::prefetch_t0(
                     unsafe ((data + i + 512) as unsafe *const u8),
                 )
@@ -597,7 +597,7 @@ pub class SourceLineTable {
                 )
 
                 var c1: __m512i = _mm512_loadu_si512(
-                    unsafe ((data + i + STRIDE) as unsafe *const __m512i),
+                    unsafe ((data + i + stride) as unsafe *const __m512i),
                 )
 
                 // _mm512_cmpeq_epi8_mask is a function-like macro, which FFI cannot
@@ -617,7 +617,7 @@ pub class SourceLineTable {
 
                 while m1 != 0 {
                     var offset = __builtin_ctz(m1) as usize
-                    lines->push((i + STRIDE + offset + 1) as u32)
+                    lines->push((i + stride + offset + 1) as u32)
                     ++count
                     m1 &= m1 - 1
                 }
@@ -779,13 +779,13 @@ pub class SourceLineTable {
         }
 
         var   count:    u32 = 0
-        const MAX_WAIT: u32 = 100000 // ~5 seconds max
+        const max_wait: u32 = 100000 // ~5 seconds max
 
         // The clock bounds the wait, not the count alone: a sleep rounds up
         // to the host's timer tick (15.6 ms by default on Windows), which
         // stretches the count's ~5 s to over 20 minutes.
         const start = cxx::std::chrono::steady_clock::now()
-        while count < MAX_WAIT {
+        while count < max_wait {
             if self.is_ready(fid) {
                 return
             }

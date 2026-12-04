@@ -1575,6 +1575,7 @@ codegen/iter/yield_moves_local_run.k	generators	move.check,iter.for-loops,life.d
 codegen/kairo_op_subscript_dependent_index.k	ops.subscript	generics.instantiation
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
+codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/destructive_moves_async.k	life.destruction	generators,move.check
 codegen/lifecycle/destructive_moves_closure_uses.k	closures	life.destruction,move.check
 codegen/lifecycle/destructive_moves_closures.k	life.destruction	closures,move.check
@@ -2031,7 +2032,9 @@ codegen/requires/overload_none_viable.k	expr.overloads	requires,iface.conformanc
 codegen/requires/overload_select_run.k	requires	expr.overloads,cxx.templates
 codegen/runtime_notices.k	link.core	cg.options
 codegen/sanitizers/asan_default_heap_run.k	alloc.heap	cg.options,drv.link
+codegen/sanitizers/asan_delayed_init_run.k	life.init	cg.options,life.destruction,move.check
 codegen/sanitizers/asan_heap_oob_run.k	cg.options	alloc.heap
+codegen/sanitizers/asan_init_field_raw_order_run.k	lower.sequencing	cg.options,life.destruction,panic.lowering
 codegen/sanitizers/asan_stack_oob_run.k	cg.options	ptr.kinds,alloc.heap
 codegen/sanitizers/compile_instrumented.k	cg.options	storage.globals
 codegen/sanitizers/heaplib_sanitizer_warning.k	drv.link	cg.options,alloc.heap
@@ -2094,6 +2097,9 @@ codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,li
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
 codegen/sequence/init_field_no_transfer_reject.k	lower.sequencing	move.copy,life.init
 codegen/sequence/init_field_no_transfer_run.k	lower.sequencing	move.copy,life.init,enum.adt
+codegen/sequence/init_field_raw_order_leave_run.k	lower.sequencing	move.copy,life.init,life.destruction,panic.lowering
+codegen/sequence/init_field_raw_order_reject.k	lower.sequencing	move.copy,life.init
+codegen/sequence/init_field_raw_order_run.k	lower.sequencing	move.copy,life.init,life.destruction
 codegen/sequence/init_field_read_before_move_run.k	lower.sequencing	move.check,life.init,enum.adt
 codegen/sequence/named_arg_borrow_read_run.k	lower.sequencing	expr.calls,expr.default-args,move.copy,generics.instantiation
 codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
@@ -3009,6 +3015,8 @@ sema/check/cxx_reserved_public.k	cxx.names	-
 sema/check/default_init.k	life.init	life.special-members,arrays
 sema/check/defaulted_move_releases_address.k	life.special-members	life.destruction,ptr.kinds
 sema/check/defaulted_transfer.k	life.special-members	move.copy,life.destruction
+sema/check/delayed_init.k	life.init	move.check,finally,stmt.bindings
+sema/check/delayed_init_script.k	life.init	move.check,stmt.bindings
 sema/check/deleted_transfer.k	move.copy	life.special-members
 sema/check/dependent_nullable_unproven.k	null.narrowing	iface.assoc-types,generics.unbounded
 sema/check/derived_assign_rules.k	ops.overloading	life.special-members,move.check
@@ -4380,3 +4388,4 @@ codegen/eval/generic_ctor_in_eval_fn_run.k	eval.constants	generics.instantiation
 sema/check/undestroyable_values.k	life.special-members	life.destruction,cxx.types,generics.instantiation
 sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.types
 sema/check/cxx_field_private_copy.k	move.copy	life.special-members,cxx.types
+sema/ffi/macro_const/views_undef.k	cxx.macro-const	cxx.headers,drv.caches

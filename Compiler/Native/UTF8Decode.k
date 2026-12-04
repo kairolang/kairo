@@ -54,7 +54,7 @@ pub eval NO_CHAR: DecodeResult = DecodeResult { chr: '\x00', len: 0, ok: false }
 /// how many bytes a character beginning with that leading byte occupies. 0
 /// marks a byte that can never lead a well-formed sequence (C0, C1,
 /// F5..FF). Aligned to 64 bytes for cache friendliness.
-@align(64) pub eval Utf8LengthTable: [u8; 256] = [
+@align(64) pub eval UTF8_LENGTH_TABLE: [u8; 256] = [
     // 0x00-0x7F: ASCII (1-byte)
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -153,7 +153,7 @@ pub inline fn decode_utf8_lut(s: unsafe *const u8, remaining: usize) -> DecodeRe
         return DecodeResult { chr: 0xFFFD as char, len: 1, ok: false }
     }
 
-    const len: u8 = Utf8LengthTable[b0]
+    const len: u8 = UTF8_LENGTH_TABLE[b0]
 
     if remaining < (len as usize) {
         return DecodeResult { chr: 0xFFFD as char, len: 1, ok: false }

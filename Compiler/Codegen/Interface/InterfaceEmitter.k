@@ -150,10 +150,10 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_NONE,
-    VIS_PRIV,
-    VIS_PROT,
-    VIS_PUB,
+    vis_none,
+    vis_priv,
+    vis_prot,
+    vis_pub,
 }
 import Location::SourceRange::SourceRange
 import Support::Ascii::copy_strings
@@ -1649,23 +1649,23 @@ pub class InterfaceEmitter {
     /// variables, and nothing else).
     prot fn _access(self, cur: u8, want_in: u8, default_priv: bool, at: SourceRange) -> u8 {
         var want = want_in
-        if want == VIS_NONE() {
-            want = if (default_priv) => (VIS_PRIV()) else => VIS_PUB()
+        if want == vis_none() {
+            want = if (default_priv) => (vis_priv()) else => vis_pub()
         }
 
         if want == cur {
             return cur
         }
 
-        if want == VIS_PUB() {
+        if want == vis_pub() {
             self._cg->out()->spell(at, "public:")
         }
 
-        if want == VIS_PROT() {
+        if want == vis_prot() {
             self._cg->out()->spell(at, "protected:")
         }
 
-        if want == VIS_PRIV() {
+        if want == vis_priv() {
             self._cg->out()->spell(at, "private:")
         }
 
@@ -1694,7 +1694,7 @@ pub class InterfaceEmitter {
     ///     Not an operator: C++ probes those (VisibilityFacts::is_operator_fn).
     prot fn _cxx_vis(self, d: *Decl?) -> u8 {
         var v = self._spell->written_vis(d)
-        if d == &null || d->is_implicit || v != VIS_NONE() {
+        if d == &null || d->is_implicit || v != vis_none() {
             return v
         }
 
@@ -1702,7 +1702,7 @@ pub class InterfaceEmitter {
             return v
         }
 
-        return if (self._plan->mode() != PlanMode::Preamble) => (VIS_PRIV()) else => v
+        return if (self._plan->mode() != PlanMode::Preamble) => (vis_priv()) else => v
     }
 
     prot fn _is_ctor(self, m: *Declarations::FunctionDecl, owner: *Decl) -> bool {

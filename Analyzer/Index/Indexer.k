@@ -392,79 +392,79 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     fn kind_of_(self, d: *Decl?) -> u32 {
         if d == &null {
-            return TT_NONE()
+            return tt_none()
         }
 
         if isa<Declarations::FunctionDecl>(d) {
             var *f = cast<Declarations::FunctionDecl>(d)
             if f->is_method() {
-                return TT_METHOD()
+                return tt_method()
             }
 
             if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() {
-                return TT_METHOD()
+                return tt_method()
             }
 
-            return TT_FUNCTION()
+            return tt_function()
         }
 
         if isa<Declarations::VariableDecl>(d) {
-            return TT_VARIABLE()
+            return tt_variable()
         }
 
         if isa<Declarations::ParamDecl>(d) {
             if cast<Declarations::ParamDecl>(d)->is_self {
-                return TT_SELF()
+                return tt_self()
             }
 
-            return TT_PARAMETER()
+            return tt_parameter()
         }
 
         if isa<Declarations::FieldDecl>(d) {
-            return TT_PROPERTY()
+            return tt_property()
         }
 
         if isa<Declarations::GenericParamDecl>(d) {
-            return TT_TYPE_PARAM()
+            return tt_type_param()
         }
 
         if isa<Declarations::ClassDecl>(d) {
-            return TT_CLASS()
+            return tt_class()
         }
 
         if isa<Declarations::StructDecl>(d) {
-            return TT_STRUCT()
+            return tt_struct()
         }
 
         if isa<Declarations::UnionDecl>(d) {
-            return TT_UNION()
+            return tt_union()
         }
 
         if isa<Declarations::InterfaceDecl>(d) {
-            return TT_INTERFACE()
+            return tt_interface()
         }
 
         if isa<Declarations::EnumDecl>(d) {
-            return TT_ENUM()
+            return tt_enum()
         }
 
         if isa<Declarations::EnumVariantDecl>(d) {
-            return TT_ENUM_MEMBER()
+            return tt_enum_member()
         }
 
         if isa<Declarations::TypeAliasDecl>(d) {
-            return TT_TYPE_ALIAS()
+            return tt_type_alias()
         }
 
         if isa<Declarations::ModuleDecl>(d) {
-            return TT_NAMESPACE()
+            return tt_namespace()
         }
 
         if isa<Declarations::MacroDecl>(d) || isa<Declarations::ProcedureMacroDecl>(d) {
-            return TT_MACRO()
+            return tt_macro()
         }
 
-        return TT_NONE()
+        return tt_none()
     }
 
     fn mods_of_(self, d: *Decl?) -> u32 {
@@ -477,51 +477,51 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             var *v = cast<Declarations::VariableDecl>(d)
             if (v->storage == Declarations::StorageClass::Const)
                 || (v->storage == Declarations::StorageClass::Eval) {
-                m = m | TM_READONLY() | TM_CONSTANT()
+                m = m | tm_readonly() | tm_constant()
             } else if v->const_binding {
-                m = m | TM_READONLY()
+                m = m | tm_readonly()
             } else {
-                m = m | TM_MUTABLE()
+                m = m | tm_mutable()
             }
 
             if v->storage == Declarations::StorageClass::Static {
-                m = m | TM_STATIC()
+                m = m | tm_static()
             }
         } else if isa<Declarations::FieldDecl>(d) {
             var *f = cast<Declarations::FieldDecl>(d)
             if (f->storage == Declarations::StorageClass::Const)
                 || (f->storage == Declarations::StorageClass::Eval) {
-                m = m | TM_READONLY() | TM_CONSTANT()
+                m = m | tm_readonly() | tm_constant()
             }
 
             if f->is_static() {
-                m = m | TM_STATIC()
+                m = m | tm_static()
             }
         } else if isa<Declarations::ParamDecl>(d) {
             if cast<Declarations::ParamDecl>(d)->is_const {
-                m = m | TM_READONLY()
+                m = m | tm_readonly()
             }
         } else if isa<Declarations::FunctionDecl>(d) {
             var *f = cast<Declarations::FunctionDecl>(d)
             if f->where_lead != &null {
-                m = m | TM_DISPATCHED()
+                m = m | tm_dispatched()
             }
 
             if (d->semantic_dc != &null) && unwrap!(d->semantic_dc)->is_type_scope() && (!f->is_method()) {
-                m = m | TM_STATIC()
+                m = m | tm_static()
             }
         } else if isa<Declarations::ClassDecl>(d) {
             if cast<Declarations::ClassDecl>(d)->is_abstract {
-                m = m | TM_ABSTRACT()
+                m = m | tm_abstract()
             }
         }
 
         if decl_is_ffi(d) {
-            m = m | TM_FFI()
+            m = m | tm_ffi()
         }
 
         if self.deprecated_(d) {
-            m = m | TM_DEPRECATED()
+            m = m | tm_deprecated()
         }
 
         return m
@@ -543,55 +543,55 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// LSP SymbolKind for the outline.
     fn symbol_kind_(self, d: *Decl) -> u32 {
         var k = self.kind_of_(d)
-        if k == TT_FUNCTION() {
+        if k == tt_function() {
             return SYM_FUNCTION as u32
         }
 
-        if k == TT_METHOD() {
+        if k == tt_method() {
             return SYM_METHOD as u32
         }
 
-        if k == TT_VARIABLE() {
-            if (self.mods_of_(d) & TM_CONSTANT()) != 0 {
+        if k == tt_variable() {
+            if (self.mods_of_(d) & tm_constant()) != 0 {
                 return SYM_CONSTANT as u32
             }
 
             return SYM_VARIABLE as u32
         }
 
-        if k == TT_PROPERTY() {
+        if k == tt_property() {
             return SYM_FIELD as u32
         }
 
-        if k == TT_CLASS() {
+        if k == tt_class() {
             return SYM_CLASS as u32
         }
 
-        if (k == TT_STRUCT()) || (k == TT_UNION()) {
+        if (k == tt_struct()) || (k == tt_union()) {
             return SYM_STRUCT as u32
         }
 
-        if k == TT_INTERFACE() {
+        if k == tt_interface() {
             return SYM_INTERFACE as u32
         }
 
-        if k == TT_ENUM() {
+        if k == tt_enum() {
             return SYM_ENUM as u32
         }
 
-        if k == TT_ENUM_MEMBER() {
+        if k == tt_enum_member() {
             return SYM_ENUM_MEMBER as u32
         }
 
-        if k == TT_NAMESPACE() {
+        if k == tt_namespace() {
             return SYM_NAMESPACE as u32
         }
 
-        if k == TT_TYPE_ALIAS() {
+        if k == tt_type_alias() {
             return SYM_CLASS as u32
         }
 
-        if k == TT_TYPE_PARAM() {
+        if k == tt_type_param() {
             return SYM_TYPE_PARAMETER as u32
         }
 
@@ -601,55 +601,55 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// LSP CompletionItemKind.
     fn item_kind_(self, d: *Decl) -> u32 {
         var k = self.kind_of_(d)
-        if k == TT_FUNCTION() {
+        if k == tt_function() {
             return CIK_FUNCTION as u32
         }
 
-        if k == TT_METHOD() {
+        if k == tt_method() {
             return CIK_METHOD as u32
         }
 
-        if (k == TT_VARIABLE()) || (k == TT_PARAMETER()) || (k == TT_SELF()) {
-            if (self.mods_of_(d) & TM_CONSTANT()) != 0 {
+        if (k == tt_variable()) || (k == tt_parameter()) || (k == tt_self()) {
+            if (self.mods_of_(d) & tm_constant()) != 0 {
                 return CIK_CONSTANT as u32
             }
 
             return CIK_VARIABLE as u32
         }
 
-        if k == TT_PROPERTY() {
+        if k == tt_property() {
             return CIK_FIELD as u32
         }
 
-        if k == TT_CLASS() {
+        if k == tt_class() {
             return CIK_CLASS as u32
         }
 
-        if (k == TT_STRUCT()) || (k == TT_UNION()) {
+        if (k == tt_struct()) || (k == tt_union()) {
             return CIK_STRUCT as u32
         }
 
-        if k == TT_INTERFACE() {
+        if k == tt_interface() {
             return CIK_INTERFACE as u32
         }
 
-        if k == TT_ENUM() {
+        if k == tt_enum() {
             return CIK_ENUM as u32
         }
 
-        if k == TT_ENUM_MEMBER() {
+        if k == tt_enum_member() {
             return CIK_ENUM_MEMBER as u32
         }
 
-        if k == TT_NAMESPACE() {
+        if k == tt_namespace() {
             return CIK_MODULE as u32
         }
 
-        if k == TT_TYPE_PARAM() {
+        if k == tt_type_param() {
             return CIK_TYPE_PARAMETER as u32
         }
 
-        if k == TT_MACRO() {
+        if k == tt_macro() {
             return CIK_SNIPPET as u32
         }
 
@@ -659,7 +659,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     // --- hover -----------------------------------------------------------
 
     fn tok_(self, off: u32, len: u32, kind: u32, mods: u32) {
-        if (off == u32::MAX) || (len == 0) || (kind == TT_NONE()) {
+        if (off == u32::MAX) || (len == 0) || (kind == tt_none()) {
             return
         }
 
@@ -673,13 +673,13 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     /// Is `d` (of token kind `kd`) a type declared in the builtin library?
     fn builtin_type_(self, d: *Decl?, kd: u32) -> bool {
-        if !((kd == TT_CLASS())
-            || (kd == TT_STRUCT())
-            || (kd == TT_ENUM())
-            || (kd == TT_INTERFACE())
-            || (kd == TT_UNION())
-            || (kd == TT_TYPE_ALIAS())
-            || (kd == TT_TYPE())) {
+        if !((kd == tt_class())
+            || (kd == tt_struct())
+            || (kd == tt_enum())
+            || (kd == tt_interface())
+            || (kd == tt_union())
+            || (kd == tt_type_alias())
+            || (kd == tt_type())) {
             return false
         }
 
@@ -715,8 +715,8 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         // defaultLibrary. Only the token: the reference row below keeps the
         // declaration's real kind (symbols, hierarchies).
         if self.builtin_type_(d, kd) {
-            kd = TT_KEYWORD()
-            md = md | TM_DEFAULT_LIB()
+            kd = tt_keyword()
+            md = md | tm_default_lib()
         }
 
         self.tok_(off, len, kd, md)
@@ -1032,7 +1032,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         if (e != &null) && isa<Expressions::UnaryOperatorExpr>(e) {
             self.op_mod_(
                 cast<Expressions::UnaryOperatorExpr>(e)->op_token,
-                TM_UNSAFE(),
+                tm_unsafe(),
             )
         }
 

@@ -75,6 +75,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
     PointerType,
 }
 import AST::VisibilityFacts::{
@@ -85,11 +86,11 @@ import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_INTERNAL,
-    VIS_NONE,
-    VIS_PRIV,
-    VIS_PROT,
-    VIS_PUB,
+    vis_internal,
+    vis_none,
+    vis_priv,
+    vis_prot,
+    vis_pub,
 }
 import Codegen::Spell::Types
 import Location::SourceRange::SourceRange
@@ -106,7 +107,7 @@ extend Speller {
     /// THE visibility read. One line to fix if the mixin spells it otherwise.
     static fn vis_of(d: *Decl?) -> u8 {
         if d == &null {
-            return VIS_NONE()
+            return vis_none()
         }
 
         return d->visibility as u8
@@ -137,7 +138,7 @@ extend Speller {
     /// A member the compiler made keeps the access it was made with.
     fn cxx_vis(self, d: *Decl?) -> u8 {
         if d == &null {
-            return VIS_NONE()
+            return vis_none()
         }
 
         var v = Speller::vis_of(d)
@@ -146,12 +147,12 @@ extend Speller {
         }
 
         var *r? = Speller::rep(d)
-        if v == VIS_NONE() && r != &null && r != d {
+        if v == vis_none() && r != &null && r != d {
             v = Speller::vis_of(r)
         }
 
-        if v == VIS_INTERNAL() {
-            return VIS_PUB()
+        if v == vis_internal() {
+            return vis_pub()
         }
 
         var *dc?    = d->semantic_dc
@@ -162,12 +163,12 @@ extend Speller {
 
         var *f? = dyn_cast<Declarations::FunctionDecl>(d)
         if f != &null && self.is_special_member(f, owner) {
-            return VIS_PUB()
+            return vis_pub()
         }
 
         var *fd? = dyn_cast<Declarations::FieldDecl>(d)
         if fd != &null && !fd->is_static() && self.is_aggregate_record(owner) {
-            return VIS_PUB()
+            return vis_pub()
         }
 
         return v
@@ -223,7 +224,7 @@ extend Speller {
                 }
 
                 var v = Speller::vis_of(cd)
-                if (v == VIS_PRIV() || v == VIS_PROT())
+                if (v == vis_priv() || v == vis_prot())
                     && self._record_owner(Speller::rep(cd)) != &null {
                     return true
                 }
@@ -358,12 +359,12 @@ extend Speller {
             return v
         }
 
-        if v == VIS_NONE() && default_visibility_of(d) == VisibilityKind::Protected {
-            return VIS_PUB()
+        if v == vis_none() && default_visibility_of(d) == VisibilityKind::Protected {
+            return vis_pub()
         }
 
-        if v == VIS_PROT() && !tu_module_dir(Speller::tu_of(d)).is_empty() {
-            return VIS_PUB()
+        if v == vis_prot() && !tu_module_dir(Speller::tu_of(d)).is_empty() {
+            return vis_pub()
         }
 
         return v
@@ -372,7 +373,7 @@ extend Speller {
     /// cxx_vis with the default applied: what C++ will see.
     fn cxx_access(self, d: *Decl) -> u8 {
         var v = self.cxx_vis(d)
-        if v != VIS_NONE() {
+        if v != vis_none() {
             return v
         }
 
@@ -380,10 +381,10 @@ extend Speller {
         var *owner? = if (dc != &null) => (dc->owner_decl()) else => &null
         var is_var = isa<Declarations::FieldDecl>(d) || isa<Declarations::VariableDecl>(d)
         if is_var && owner != &null && isa<Declarations::ClassDecl>(owner) {
-            return VIS_PRIV()
+            return vis_priv()
         }
 
-        return VIS_PUB()
+        return vis_pub()
     }
 
     /// A transfer constructor or the destructor of `owner`.
@@ -983,6 +984,68 @@ extend Speller {
         return ""
     }
 
+    /// The C++ literal of the integer constant `c`. The 64-bit minimum has
+    /// no literal (its magnitude is no long long), so it is spelled as an
+    /// expression; a magnitude past the long long range takes `u`, which
+    /// keeps clang from warning that the literal is too large for a signed
+    /// type.
+    static fn int_const(c: Declarations::IntConst) -> string {
+        var min_mag = (1 as u64) << (63 as u64)
+        if c.neg {
+            if c.mag == min_mag {
+                return "(-9223372036854775807 - 1)"
+            }
+
+            return f"-{c.mag}"
+        }
+
+        if c.mag >= min_mag {
+            return f"{c.mag}u"
+        }
+
+        return f"{c.mag}"
+    }
+
+    /// The field `f`'s default when FieldInitLowering folded it to a
+    /// constant (FieldDecl::init_fold), as C++ text; "" for a default that
+    /// calls a thunk and for a field with none. The class's default member
+    /// initializer and a construction that builds the field on its own
+    /// (EmitIR::_raw_default) spell the one value.
+    fn field_const_default(self, f: *Declarations::FieldDecl) -> string {
+        match f->init_fold {
+            case Declarations::FieldFold::Int {
+                var c = Declarations::IntConst{}
+                c.ok  = true
+                c.neg = f->init_neg
+                c.mag = f->init_mag
+                return Speller::int_const(c)
+            } case Declarations::FieldFold::True {
+                return "true"
+            } case Declarations::FieldFold::False {
+                return "false"
+            } case Declarations::FieldFold::Null {
+                return "nullptr"
+            } default {
+                return ""
+            }
+        }
+    }
+
+    /// Some dimension of array type `t` has a value parameter's length:
+    /// how many elements it has is known per instance only.
+    pub static fn param_extent(t: *Type?) -> bool {
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        if a == &null {
+            return false
+        }
+
+        if a->extent_param != &null {
+            return true
+        }
+
+        return Speller::param_extent(canon_unqual(a->element))
+    }
+
     /// `[thread_local] T const name` for a namespace-scope variable: the one
     /// spelling the interface's `extern` declaration and EmitIR's definition
     /// both use, because C++ rejects a redeclaration whose type differs.
@@ -1182,7 +1245,7 @@ extend Speller {
             return ""
         }
 
-        if !Speller::read_only(v) || Speller::vis_of(v) == VIS_PUB() {
+        if !Speller::read_only(v) || Speller::vis_of(v) == vis_pub() {
             return ""
         }
 

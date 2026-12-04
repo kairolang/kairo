@@ -30,9 +30,9 @@ import DocumentStore::DocumentStore
 import Index::Snapshot::SK_OK
 import Index::WorkerKeys::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*

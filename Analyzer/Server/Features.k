@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -114,7 +114,7 @@ extend Server {
 
         var method = d.get_str(d.root, K_METHOD)
         var idn    = d.get(d.root, K_ID)
-        if idn == JSON_NONE() {
+        if idn == json_none() {
             return true
         }
 
@@ -142,17 +142,17 @@ extend Server {
                 var idx_fresh = (lei != usize::MAX)
                     && self.entries[lei].has_idx
                     && (self.entries[lei].idx_rev >= self.docs.docs[ldi].changed_at)
-                    && (self.file_node(lei, path) != JSON_NONE())
+                    && (self.file_node(lei, path) != json_none())
                 if !idx_fresh {
                     // With the last good index's colours on every line the
                     // edits left alone, when the text it read is known:
                     // only the broken lines fall back to the lexical ones.
-                    var lf = JSON_NONE()
+                    var lf = json_none()
                     if (lei != usize::MAX) && self.entries[lei].has_idx {
                         lf = self.file_node(lei, path)
                     }
 
-                    if lf != JSON_NONE() {
+                    if lf != json_none() {
                         var lsh = self.line_shift(lei, ldi)
                         var lk  = self.cache_slot(lei, lf)
                         if lsh.active && (lk != usize::MAX) {
@@ -225,16 +225,16 @@ extend Server {
             self.entries[ei].owe_refresh = true
         }
 
-        var f = JSON_NONE()
+        var f = json_none()
         if ei != usize::MAX {
             f = self.file_node(ei, path)
         }
 
         if (method == M_CODE_ACTION) && (ei != usize::MAX) && self.entries[ei].has_snap {
             // Macro actions carry positions: only from an index of this text.
-            var mf  = JSON_NONE()
+            var mf  = json_none()
             var mdi = self.docs.index_of_path(path)
-            if (f != JSON_NONE())
+            if (f != json_none())
                 && ((mdi == usize::MAX)
                     || (self.entries[ei].idx_rev >= self.docs.docs[mdi].changed_at)) {
                 mf = f
@@ -253,7 +253,7 @@ extend Server {
             return true
         }
 
-        if f == JSON_NONE() {
+        if f == json_none() {
             // No index for this file: it did not parse, or never has. An
             // empty answer, of the shape each method expects.
             if (method == M_SEMANTIC_TOKENS_FULL) || (method == M_SEMANTIC_TOKENS_DELTA) {
@@ -362,7 +362,7 @@ extend Server {
                     const &self.entries[ei].snap,
                     path,
                     ei,
-                    JSON_NONE(),
+                    json_none(),
                 )
             } else {
                 self.respond_error(id, ERR_CONTENT_MODIFIED, "content modified")
@@ -406,7 +406,7 @@ extend Server {
             var w = JsonWriter()
             w.begin_array()
             var c = s->first(s->get(f, SK_SYMBOLS))
-            while c != JSON_NONE() {
+            while c != json_none() {
                 c = self.symbol(s, c, &w)
             }
 
@@ -420,7 +420,7 @@ extend Server {
             var iw = JsonWriter()
             iw.begin_array()
             var h = s->first(s->get(f, SK_INLAYS))
-            while h != JSON_NONE() {
+            while h != json_none() {
                 var hp = s->get(h, K_POSITION)
                 var hl = s->get_int(hp, K_LINE)
                 if sh.active {
@@ -435,7 +435,7 @@ extend Server {
                     var kind  = s->get_int(h, K_KIND)
                     var shown = label.copy()
                     var cut   = false
-                    if s->get(h, K_KIND) != JSON_NONE() {
+                    if s->get(h, K_KIND) != json_none() {
                         shown = truncate_chars(label, self.inlay_max, &cut)
                     }
 
@@ -443,7 +443,7 @@ extend Server {
                     iw.key(K_POSITION)
                     write_lsp_position(&iw, hl, s->get_int(hp, K_CHARACTER))
                     iw.field(K_LABEL, shown)
-                    if s->get(h, K_KIND) != JSON_NONE() {
+                    if s->get(h, K_KIND) != json_none() {
                         iw.field_int(K_KIND, kind)
                     }
 
@@ -504,14 +504,14 @@ extend Server {
             var me0  = s->as_int(self.nth(s, mrow, MACRO_END_LINE))
             var ml   = sh.to_new(ml0)
             var me   = sh.to_new(me0)
-            if (mrow != JSON_NONE()) && (!sh.kept(ml0, me0)) {
+            if (mrow != json_none()) && (!sh.kept(ml0, me0)) {
                 // An invocation the edits cut through: what it expands to now
                 // is not known.
                 self.respond(id, "null")
                 return true
             }
 
-            if mrow != JSON_NONE() {
+            if mrow != json_none() {
                 var mw = JsonWriter()
                 mw.begin_object()
                 mw.key(K_CONTENTS)
@@ -537,7 +537,7 @@ extend Server {
             }
 
             var h = s->as_int(self.nth(s, row, REF_HOVER))
-            if (row == JSON_NONE()) || (h < 0) {
+            if (row == json_none()) || (h < 0) {
                 self.respond(id, "null")
                 return true
             }
@@ -572,14 +572,14 @@ extend Server {
         if (method == M_PREPARE_CALL_HIERARCHY) || (method == M_PREPARE_TYPE_HIERARCHY) {
             var fi = s->as_int(self.nth(s, row, REF_DEF_FILE))
             var k  = s->as_int(self.nth(s, row, REF_KIND))
-            var is_fn = (k == (TT_FUNCTION() as i64)) || (k == (TT_METHOD() as i64))
-            var is_ty = (k == (TT_CLASS() as i64))
-                || (k == (TT_ENUM() as i64))
-                || (k == (TT_INTERFACE() as i64))
-                || (k == (TT_STRUCT() as i64))
-                || (k == (TT_UNION() as i64))
+            var is_fn = (k == (tt_function() as i64)) || (k == (tt_method() as i64))
+            var is_ty = (k == (tt_class() as i64))
+                || (k == (tt_enum() as i64))
+                || (k == (tt_interface() as i64))
+                || (k == (tt_struct() as i64))
+                || (k == (tt_union() as i64))
             var call = method == M_PREPARE_CALL_HIERARCHY
-            if (row == JSON_NONE()) || (fi < 0) || (call && (!is_fn)) || ((!call) && (!is_ty)) {
+            if (row == json_none()) || (fi < 0) || (call && (!is_fn)) || ((!call) && (!is_ty)) {
                 self.respond(id, "null")
                 return true
             }
@@ -612,7 +612,7 @@ extend Server {
         if method == M_IMPLEMENTATION {
             // The types that derive or implement the one under the cursor.
             var fi = s->as_int(self.nth(s, row, REF_DEF_FILE))
-            if (row == JSON_NONE()) || (fi < 0) {
+            if (row == json_none()) || (fi < 0) {
                 self.respond(id, "null")
                 return true
             }
@@ -638,7 +638,7 @@ extend Server {
             var w = JsonWriter()
             w.begin_array()
             var l = s->first(s->get(f, SK_LINKS))
-            while l != JSON_NONE() {
+            while l != json_none() {
                 w.begin_object()
                 w.key(K_RANGE)
                 self.write_range(
@@ -668,7 +668,7 @@ extend Server {
             // Nor while an index holds a file a syntax error left without
             // rows (section 9): the uses there are unknown, and a rename
             // would miss them without saying so.
-            if (row == JSON_NONE())
+            if (row == json_none())
                 || (s->as_int(self.nth(s, row, REF_DEF_FILE)) < 0)
                 || self.any_incomplete_index() {
                 self.respond(id, "null")
@@ -689,9 +689,9 @@ extend Server {
 
         if method == M_TYPE_DEFINITION {
             var ti = s->as_int(self.nth(s, row, REF_TYPE_FILE))
-            if (row == JSON_NONE())
+            if (row == json_none())
                 || (ti < 0)
-                || (self.nth(s, row, REF_TYPE_FILE) == JSON_NONE()) {
+                || (self.nth(s, row, REF_TYPE_FILE) == json_none()) {
                 self.respond(id, "null")
                 return true
             }
@@ -727,12 +727,12 @@ extend Server {
 
         if (method == M_DEFINITION) || (method == M_DECLARATION) {
             var fi = s->as_int(self.nth(s, row, REF_DEF_FILE))
-            if (row == JSON_NONE()) || (fi < 0) {
+            if (row == json_none()) || (fi < 0) {
                 // No name here, but perhaps a link: an import's module path
                 // or an ffi header string. Its definition is the file it
                 // names, at its start, as clangd answers on an `#include`.
                 var l = s->first(s->get(f, SK_LINKS))
-                while l != JSON_NONE() {
+                while l != json_none() {
                     var lc = s->as_int(self.nth(s, l, LINK_CHAR))
                     if (s->as_int(self.nth(s, l, LINK_LINE)) == line)
                         && (lc <= ch)
@@ -790,7 +790,7 @@ extend Server {
         if method == M_DOCUMENT_HIGHLIGHT {
             var w = JsonWriter()
             w.begin_array()
-            if row != JSON_NONE() {
+            if row != json_none() {
                 self.uses(s, f, row, &w, 1, path, "", true, const &sh)
             }
 
@@ -807,7 +807,7 @@ extend Server {
 
             var w = JsonWriter()
             w.begin_array()
-            if row != JSON_NONE() {
+            if row != json_none() {
                 self.uses(s, f, row, &w, 0, "", "", with_decl, const &sh)
             }
 
@@ -817,7 +817,7 @@ extend Server {
         }
 
         if method == M_RENAME {
-            if (row == JSON_NONE()) || self.any_incomplete_index() {
+            if (row == json_none()) || self.any_incomplete_index() {
                 self.respond(id, "null")
                 return true
             }

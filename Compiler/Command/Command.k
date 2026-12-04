@@ -105,7 +105,7 @@ pub class Command {
         return t
     }
 
-    var IS_LONG_FLAG: [bool] = _build_long_flag_table()
+    var is_long_flag: [bool] = _build_long_flag_table()
 
 
     enum GlobalState derives u8 {
@@ -1003,9 +1003,9 @@ pub class Command {
         var pending: *FlagDef?         = null
 
         eval if defined!(_WIN32) || defined!(_WIN64) {
-            const _IS_WINDOWS: bool = true
+            const _is_windows: bool = true
         } else {
-            const _IS_WINDOWS: bool = false
+            const _is_windows: bool = false
         }
 
         // seed result map with flag defaults
@@ -1055,7 +1055,7 @@ pub class Command {
 
             // On Windows `/flag` is `-flag`, every form of it, and a message
             // names it with its own `/`. `/` alone and `/-...` are no flag there.
-            var slash = _IS_WINDOWS && elem.data()[0] == ('/' as u8)
+            var slash = _is_windows && elem.data()[0] == ('/' as u8)
             if slash && elen == 1 {
                 i += 1
                 continue
@@ -1132,7 +1132,7 @@ pub class Command {
                         pending = def
                         gstate  = Self::GlobalState::AwaitValue
                     }
-                } else if self.IS_LONG_FLAG[elem.data()[1] as usize] { // '-Wall' / '-O2' / '-funsafe' / '-fno-unsafe'
+                } else if self.is_long_flag[elem.data()[1] as usize] { // '-Wall' / '-O2' / '-funsafe' / '-fno-unsafe'
                     var j: usize = 1
                     while j < elen && elem.data()[j] != ('=' as u8) {
                         j += 1
@@ -1383,7 +1383,7 @@ pub class Command {
     /// --help-hidden (`hidden_only`): the internal ones (mark_hidden) and the
     /// not-implemented-yet ones (mark_unimplemented), each tagged with which.
     pub fn print_help(self, hidden_only: bool = false) {
-        var COL: usize = 36 // column where descriptions start
+        var col: usize = 36 // column where descriptions start
 
         var prog = (if (self._args.size() > 0) => (self._args[0].copy()) else => "prog")
 
@@ -1507,15 +1507,15 @@ pub class Command {
                 rhs += " [internal]"
             }
 
-            if lhs.size() < COL {
-                while lhs.size() < COL {
+            if lhs.size() < col {
+                while lhs.size() < col {
                     lhs.push(' ')
                 }
 
                 io::println(f"{lhs}{rhs}")
             } else {
                 var pad: string = ""
-                while pad.size() < COL {
+                while pad.size() < col {
                     pad.push(' ')
                 }
 
@@ -1532,7 +1532,7 @@ pub class Command {
 
             io::println("")
             var lhs: string = "  <files...>"
-            while lhs.size() < COL {
+            while lhs.size() < col {
                 lhs.push(' ')
             }
 

@@ -84,6 +84,12 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContextKind
+import AST::DeclFacts::{
+    decl_bases,
+    decl_fields,
+    decl_is_ctor,
+    decl_is_imported,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
@@ -106,12 +112,14 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
     LocalDtor,
     ParamDecl,
+    StructDecl,
     VariableDecl,
 }
 import AST::Node::Expressions
@@ -123,6 +131,7 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     ExpressionStmt,
+    IndexedForStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -142,6 +151,7 @@ import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Optimize::LocalDisposition::disarm_storage_refusal
 import Sema::Check::ClassLifecycle::{
     cannot_copy,
     cannot_move,
@@ -1144,11 +1154,37 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// _lift_header is inside: a temporary there is built only when its
     /// arm runs, so it is bound to storage that starts empty (_bind_arm).
     priv var _hdr_arm: u32 = 0
+    /// The function whose body is being written; null outside one.
+    priv var _fn: *FunctionDecl? = null
+    /// The statement that declares a C-style `for`'s variable, which
+    /// cannot take union storage.
+    priv var _for_init: *Stmt? = null
+    /// The initializers that may be built in the order written
+    /// (Expressions::raw_ordered): the initializer of a local being
+    /// declared and, through it, each field value and array element that
+    /// is an initializer too (_raw_chain). Every other initializer is a
+    /// prvalue, which the backend builds in declaration order.
+    priv var _raw_ok: [*Expr]
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
-        var saved = self.plan.enter_fn(n)
+        var saved      = self.plan.enter_fn(n)
+        var *saved_fn? = self._fn
+        self._fn = n
         var out = ASTWriter<SequenceLowering>::transform_function_decl(self, n)
+        self._fn = saved_fn
         self.plan.leave_fn(saved)
+        return out
+    }
+
+    fn transform_indexed_for_stmt(self, n: *IndexedForStmt) -> [*Stmt] {
+        var *saved? = self._for_init
+        self._for_init = n->init
+        var out = ASTWriter<SequenceLowering>::transform_indexed_for_stmt(
+            self,
+            n,
+        )
+
+        self._for_init = saved
         return out
     }
 
@@ -1172,7 +1208,24 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// inside a block of its own, which would end at that block's `}`. A
     /// generator handed any of them by reference reads it on every step.
     fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
-        var out  = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
+        var *rv? = dyn_cast_if_present<VariableDecl>(n->decl)
+        var mark = self._raw_ok.size()
+        if rv != &null && self._raw_local(n, rv) {
+            self._raw_chain(rv->init, rv->type_)
+        }
+
+        var out = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
+        while self._raw_ok.size() > mark {
+            self._raw_ok.pop()
+        }
+
+        // Built in the order written, the local's storage starts with no
+        // object in it: union storage, which the declaration's own hook
+        // ends once every field is built.
+        if rv != &null && Expressions::raw_ordered(rv->init) && rv->dtor_mode == LocalDtor::Scope {
+            rv->dtor_mode = LocalDtor::Cleanup
+        }
+
         var *vd? = dyn_cast<VariableDecl>(n->decl)
         if out.size() != 1 || vd == &null || !vd->header_scope || vd->init == &null {
             return out
@@ -1186,6 +1239,162 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         lifted.push(n)
         return lifted
+    }
+
+    /// The function being lowered can build a value field by field in a
+    /// local's storage: a constant evaluation cannot (it has no placement),
+    /// and a constructor's local may be carried in a slot instead.
+    priv fn _raw_body(self) -> bool {
+        var *f? = self._fn
+        if f == &null {
+            return false
+        }
+
+        return !f->is_eval() && !f->is_constexpr() && !decl_is_ctor(f, self.ctx)
+    }
+
+    /// The local `v`, declared by `n`, can start as storage with no object
+    /// in it, for its initializer to be built into field by field: it
+    /// takes union storage, in a body that can build in place.
+    priv fn _raw_local(self, n: *DeclStmt, v: *VariableDecl) -> bool {
+        if !self._raw_body() || v->init == &null || self._for_init == (n as *Stmt) {
+            return false
+        }
+
+        return disarm_storage_refusal(v).size() == 0
+    }
+
+    /// The record the initializer `e` builds, when it can be built field
+    /// by field: a struct or class declared in Kairo, of a known type,
+    /// with no base and every array field of a known length. A base has
+    /// no field to build it by, a variant's payload is its enum's to
+    /// place, and an imported record's field defaults are C++'s own, which
+    /// only its own initialization runs.
+    priv fn _raw_record(self, e: *Expr) -> *Decl? {
+        if e->type_ == &null
+            || unwrap!(e->type_)->is_dependent()
+            || unwrap!(e->type_)->is_instantiation_dependent()
+            || Expressions::variant_decl_of(e) != &null {
+            return &null
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(e->type_))
+        if rt == &null || rt->decl == &null {
+            return &null
+        }
+
+        var *layout? = Speller::layout_of(rt->decl, self.sc->instances)
+        if !isa_and_present<ClassDecl>(layout) && !isa_and_present<StructDecl>(layout) {
+            return &null
+        }
+
+        if decl_bases(layout).size() > 0 || decl_is_imported(layout) {
+            return &null
+        }
+
+        // An array field sized by a value parameter has no element count
+        // to build its default by.
+        var declared = decl_fields(layout)
+        for var i: usize = 0; i < declared.size(); ++i {
+            var fd: *FieldDecl? = declared[i]
+            if fd != &null && fd->type_ != &null && Speller::param_extent(
+                canon_unqual(unwrap!(fd->type_)->canonical),
+            ) {
+                return &null
+            }
+        }
+
+        return layout
+    }
+
+    /// `e`, the value kept in a slot of declared type `slot` (the local,
+    /// a field, an array's element), onto _raw_ok when it is a record's
+    /// initializer of that very type, and through it every field value
+    /// and array element that is one. A value of another type converts on
+    /// its way into the slot (to a nullable, say), so it is a value of its
+    /// own, built whole.
+    priv fn _raw_chain(self, e: *Expr?, slot: *Type?) {
+        if e == &null || e->is_poisoned() || !self._slot_type(slot, e->type_) {
+            return
+        }
+
+        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
+            return
+        }
+
+        if isa<Expressions::ListLiteralExpr>(e) {
+            var *a? = dyn_cast_if_present<FixedArrayType>(
+                canon_unqual(e->type_),
+            )
+
+            if a == &null {
+                return
+            }
+
+            var *l = cast<Expressions::ListLiteralExpr>(e)
+            for var i: usize = 0; i < l->elements.size(); ++i {
+                self._raw_chain(l->elements[i], a->element)
+            }
+
+            return
+        }
+
+        var named = isa<Expressions::NamedInitializerExpr>(e)
+        if !named && !isa<Expressions::AnonInitializerExpr>(e) {
+            return
+        }
+
+        var *layout? = self._raw_record(e)
+        if layout == &null {
+            return
+        }
+
+        self._raw_ok.push(e)
+        var fields = if (named) => (cast<Expressions::NamedInitializerExpr>(e)->fields)
+                     else => cast<Expressions::AnonInitializerExpr>(e)->fields
+        var at: [usize]
+        if !self.plan.synth.declared_positions(e, fields, &at) {
+            return
+        }
+
+        var declared = decl_fields(layout)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var fd: *FieldDecl? = declared[at[i]]
+            if fd != &null {
+                self._raw_chain(fields.get(i)->value, fd->type_)
+            }
+        }
+    }
+
+    /// A slot declared with type `slot` keeps a value of type `t` as it
+    /// is: they are one type, qualifiers aside.
+    priv fn _slot_type(self, slot: *Type?, t: *Type?) -> bool {
+        if slot == &null || t == &null {
+            return false
+        }
+
+        var a: *Type? = slot->canonical
+        if a == &null {
+            a = slot
+        }
+
+        var b: *Type? = t->canonical
+        if b == &null {
+            b = t
+        }
+
+        return canon_unqual(a) == canon_unqual(b)
+    }
+
+    /// The initializer `n` is one _raw_chain found.
+    priv fn _raw_capable(self, n: *Expr) -> bool {
+        for var i: usize = 0; i < self._raw_ok.size(); ++i {
+            if self._raw_ok[i] == n {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `e`, an operand of a `for` header, bound to a local that `out`
@@ -1893,6 +2102,24 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                           n:             *Expr,
                           @inout fields: FrozenList<Expressions::InitField>,
                           out:           *Expr) -> *Expr {
+        // A field value built in the order written has no prvalue to
+        // hand on: it is built where this initializer's field is, so this
+        // one is built field by field too, around it.
+        for var i: usize = 0; i < fields.size(); ++i {
+            if Expressions::raw_ordered(fields.get(i)->value) {
+                if !self._raw_capable(n) {
+                    codegen_ice(
+                        self.sc->ctx,
+                        n->range,
+                        "SequenceLowering: a field value built in the order written inside an initializer that is not; _raw_chain marks a field only through its initializer",
+                    )
+                }
+
+                Expressions::set_raw_order(n)
+                return out
+            }
+        }
+
         if !LowerSynth::orders_fields(n, fields) || !self.plan.synth.out_of_order(n, fields) {
             return out
         }
@@ -1927,7 +2154,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             var fx   = true
             if v != &null {
                 bind = self._move_ordered(&moves, i, v) || impure && self.plan.observes(v)
-                pin = cannot_move(self.sc, v->type_)
+                pin = self._built_in_place(v->type_)
                 fx  = self.plan.fixed(v)
             }
 
@@ -1938,9 +2165,18 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var kept = self._keep_in_place(pinned, free, at, &binds)
         if kept.size() > 0 && kept[0] != usize::MAX {
+            // No prvalue runs these fields as written. A local's own
+            // storage can: each field is built in it, in place, in the
+            // order written, and nothing is bound.
+            if self._raw_capable(n) {
+                Expressions::set_raw_order(n)
+                return out
+            }
+
             self._report_pinned(
                 fields.get(kept[0])->range,
                 fields.get(kept[1])->range,
+                self._raw_body() && self._raw_record(n) != &null,
             )
 
             // still out of order: SequenceCheck would take it for a missed
@@ -2081,9 +2317,25 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return out
     }
 
+    /// A value of type `t` is built where it is kept, so no local can
+    /// hand it on: `t` cannot be moved, or is an array of such a type,
+    /// whose literal builds each element in its place (binding the
+    /// elements, as SeqPlan::array_literal has an array bound, would move
+    /// each one).
+    priv fn _built_in_place(self, t: *Type?) -> bool {
+        var c: *Type? = canon_unqual(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return cannot_move(self.sc, c)
+    }
+
     /// Initializer operand `later` is declared ahead of `before`, written
-    /// before it, and both run in place (_keep_in_place).
-    priv fn _report_pinned(self, later: SourceRange, before: SourceRange) {
+    /// before it, and both run in place (_keep_in_place). `local_helps`:
+    /// a local initialized with this value would be built in the order
+    /// written (_raw_body, _raw_record).
+    priv fn _report_pinned(self, later: SourceRange, before: SourceRange, local_helps: bool) {
         var b = self.sc->diag->report(
             DiagID::SC001E,
             later.start,
@@ -2094,7 +2346,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         b.note(
             DiagCode(DiagID::SC001N),
             before.start,
-            "written before it, but declared after it; write the fields in declaration order",
+            if (local_helps) => ("written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written")
+            else => "written before it, but declared after it; write the fields in declaration order",
         )->child_first(before)
         b.emit()
     }
@@ -2605,7 +2858,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             any = any || mo
             binds.push(if (impure || mo) => (1 as u8) else => (0 as u8))
             pinned.push(
-                if (cannot_move(self.sc, v->type_)) => (1 as u8) else => (0 as u8),
+                if (self._built_in_place(v->type_)) => (1 as u8) else => (0 as u8),
             )
 
             free.push(if (self.plan.fixed(v)) => (1 as u8) else => (0 as u8))
@@ -2620,6 +2873,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._report_pinned(
                 n->fields[order[kept[0]]]->range,
                 n->fields[order[kept[1]]]->range,
+                false,
             )
 
             // still out of order: SequenceCheck would take it for a missed
@@ -2875,7 +3129,8 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
     }
 
     priv fn _check_fields(self, n: *Expr, fields: FrozenList<Expressions::InitField>) {
-        if !self.synth.out_of_order(n, fields) {
+        // Built field by field, each field is a statement of its own.
+        if Expressions::raw_ordered(n) || !self.synth.out_of_order(n, fields) {
             return
         }
 

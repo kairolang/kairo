@@ -1994,17 +1994,17 @@ extend CompilerInstance {
         self._apply_host_cpu(tt)
 
         if !self._inv.target.mcpu.is_empty() {
-            var unsafe *STI = T->createMCSubtargetInfo(
+            var unsafe *sti = T->createMCSubtargetInfo(
                 tt,
                 kairo::sref(r""),
                 kairo::sref(r""),
             )
 
             finally {
-                @cxx::delete STI
+                @cxx::delete sti
             }
 
-            if !STI->isCPUStringValid(kairo::sref(self._inv.target.mcpu)) {
+            if !sti->isCPUStringValid(kairo::sref(self._inv.target.mcpu)) {
                 self._diag->report(
                     DiagID::P006E,
                     f"unknown target CPU '{self._inv.target.mcpu}' for target '{t->effective_triple}'",
@@ -2025,17 +2025,17 @@ extend CompilerInstance {
         // read, so it is left to them.
         var march = self._inv.target.march.copy()
         if (!march.is_empty()) && march != "native" && t->is_x86 {
-            var unsafe *XSTI = T->createMCSubtargetInfo(
+            var unsafe *xsti = T->createMCSubtargetInfo(
                 tt,
                 kairo::sref(r""),
                 kairo::sref(r""),
             )
 
             finally {
-                @cxx::delete XSTI
+                @cxx::delete xsti
             }
 
-            if !XSTI->isCPUStringValid(kairo::sref(march)) {
+            if !xsti->isCPUStringValid(kairo::sref(march)) {
                 self._diag->report(
                     DiagID::P006E,
                     f"unknown target CPU '{march}' given to --march for target '{t->effective_triple}'",

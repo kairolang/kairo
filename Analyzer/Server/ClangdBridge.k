@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -202,7 +202,7 @@ extend Server {
             }
 
             var x = doc.first(doc.root)
-            while x != JSON_NONE() {
+            while x != json_none() {
                 var f = doc.get_str(x, "file")
                 if (!f.is_empty()) && (f.data()[0] != ('/' as u8)) {
                     f = Path::join_str(doc.get_str(x, "directory"), f.copy())
@@ -944,7 +944,7 @@ extend Server {
 
         var deps: string = ""
         var x            = doc.first(doc.get(doc.root, SK_DEPS))
-        while x != JSON_NONE() {
+        while x != json_none() {
             deps += doc.str(x)
             deps += "\n"
             x = doc.next(x)
@@ -964,14 +964,14 @@ extend Server {
         // file: per file, since entries' flags differ.
         var cxx: string = ""
         var a           = doc.first(doc.get(doc.root, SK_CXX_FLAGS))
-        while a != JSON_NONE() {
+        while a != json_none() {
             cxx += doc.str(a) + "\n"
             a = doc.next(a)
         }
 
         var cw: string = ""
         a = doc.first(doc.get(doc.root, SK_C_FLAGS))
-        while a != JSON_NONE() {
+        while a != json_none() {
             cw += doc.str(a) + "\n"
             a = doc.next(a)
         }

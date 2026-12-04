@@ -283,18 +283,6 @@ import Optimize::LocalDisposition::{
     record_real_transfer,
     union_storage_refusal,
 }
-import Optimize::LocalDisposition::{
-    LocalEnds,
-    destructive_type,
-    disarm_refusal,
-    disarm_storage_refusal,
-    local_has_dtor,
-    names_cxx_member_type,
-    part_moved_refusal,
-    part_record_refusal,
-    record_real_transfer,
-    union_storage_refusal,
-}
 import Sema::Check::ClassLifecycle::{
     ClassLifecycle,
     LifecycleCategory,
@@ -332,6 +320,7 @@ import Sema::Type::BinderBorrow::{
     note_borrowed_binder,
 }
 import Sema::Type::Conversion::Conversion
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Ascii::rfind_byte
 import Token::Token::Token
@@ -351,6 +340,12 @@ pub enum MoveKind derives u8 {
     /// SC303E, a second `finally()` SC304E, and an assignment does not
     /// revive it (MoveState::clear keeps it; the object is destroyed).
     Finalize,
+    /// The whole local was declared with no initializer and a type with no
+    /// default (VariableDecl::starts_empty): its storage holds no object
+    /// until a whole assignment builds one. A use before that is SC179E.
+    /// Like Finalize in every other way: MoveState::clear keeps it, and
+    /// the assignment that builds the object takes it out (_remake).
+    Unbuilt,
     /// Not real: a C++ `T&&` parameter or a forwarding pack. The callee
     /// gets a reference and may never take the value.
     RefParam,
@@ -388,6 +383,13 @@ pub enum MoveKind derives u8 {
     /// copy at every other. A read of it is judged per instance
     /// (_reuse_site), never here.
     Instance,
+}
+
+/// `k` says the whole local's storage holds no object: ended by
+/// `finally()`, or not built yet. A whole assignment there is a
+/// construction, and anything else done to the local is an error.
+pub fn move_kind_empty(k: MoveKind) -> bool {
+    return k == MoveKind::Finalize || k == MoveKind::Unbuilt
 }
 
 /// One moved part: a binding, and the path under it that was moved out
@@ -659,10 +661,12 @@ pub class MoveState {
     pub var pend: [PendingMove]
     /// Locals whose value says which of a call's marks hold (CondLink).
     pub var links: [CondLink]
-    /// Locals ended (`finally()`) on EVERY path reaching here: a join keeps
+    /// Locals whose storage holds no object on EVERY path reaching here,
+    /// ended by `finally()` or declared and not built yet: a join keeps
     /// only what both sides hold. The may-side is the MoveKind::Finalize
-    /// parts of `moved`. Independent of `links`: a link says which of a
-    /// call's marks hold, an ended local has no value to test.
+    /// and MoveKind::Unbuilt parts of `moved` (move_kind_empty).
+    /// Independent of `links`: a link says which of a call's marks hold,
+    /// an ended local has no value to test.
     pub var ended: [*Decl]
     /// Locals moved by a real transfer a provider may disarm
     /// (LocalEnds::moved_at) on EVERY path reaching here; joined like
@@ -764,10 +768,11 @@ pub class MoveState {
         return false
     }
 
-    /// The MoveKind::Finalize part of `d`, or usize(-1).
-    fn finalized_at(self, d: *Decl?) -> usize {
+    /// The part of `d` that says its storage may hold no object
+    /// (move_kind_empty), or usize(-1).
+    fn empty_at(self, d: *Decl?) -> usize {
         for var i: usize = 0; i < self.moved.size(); ++i {
-            if self.moved[i].d == d && self.moved[i].kind == MoveKind::Finalize {
+            if self.moved[i].d == d && move_kind_empty(self.moved[i].kind) {
                 return i
             }
         }
@@ -776,7 +781,8 @@ pub class MoveState {
     }
 
     /// A declaration of `d`: a new binding, nothing of the last one left
-    /// (a `finally()` of it, and a link, included: clear drops the link).
+    /// (a `finally()` of it, an unbuilt state and a link included: clear
+    /// drops the link).
     fn forget(self, d: *Decl) {
         self.clear(d, "")
         var i: usize = 0
@@ -864,10 +870,23 @@ pub class MoveState {
     /// First move wins: the note points at where it happened first. A
     /// second move of a part a link holds, from anywhere but the link's
     /// call, is one a test of the local cannot take back: the link goes.
+    ///
+    /// A local declared with no object in it (MoveKind::Unbuilt) keeps
+    /// that mark over a move of the whole of it met on another path: at a
+    /// join the storage may still be empty, which is what a whole
+    /// assignment after it has to know (_remake builds there, after
+    /// destroying what the `live` flag says is in it). A move's mark alone
+    /// would make that assignment an `op =` on storage with no object.
     fn mark(self, const p: MovedPart) {
-        if self.index_of(p.d, p.path) == usize::MAX {
+        var at = self.index_of(p.d, p.path)
+        if at == usize::MAX {
             self.moved.push(p.copy())
             return
+        }
+
+        if p.kind == MoveKind::Unbuilt && !move_kind_empty(self.moved[at].kind) {
+            self.moved.remove(at)
+            self.moved.push(p.copy())
         }
 
         var i: usize = 0
@@ -923,12 +942,13 @@ pub class MoveState {
             }
         }
 
-        // A finalized local stays so: the store runs on a destroyed object,
-        // and the read the caller reports after it names that.
+        // A finalized or unbuilt local stays so: the store runs on storage
+        // with no object, and the read the caller reports after it names
+        // that.
         var i: usize = 0
         while i < self.moved.size() {
             if self.moved[i].d == d
-                && self.moved[i].kind != MoveKind::Finalize
+                && !move_kind_empty(self.moved[i].kind)
                 && path_within(self.moved[i].path, path) {
                 self.moved.remove(i)
                 continue
@@ -1184,6 +1204,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     priv var _ends: LocalEnds
     /// The DeclStmt being dispatched is a C-style `for`'s init.
     priv var _for_init: bool = false
+    /// The blocks being walked, innermost last, across bodies: the one a
+    /// DeclStmt stands in is the scope of the local it declares
+    /// (_delays_init).
+    priv var _open: [*Statements::CompoundStmt]
+    /// Function and closure bodies being walked (_enter_body). 0 at file
+    /// scope, whose statements have no body to settle their locals'
+    /// storage (_settle_locals).
+    priv var _bodies: usize = 0
     /// Finally bodies being walked: a panic met inside one does not walk
     /// the pending bodies again, its own among them.
     priv var _fin_depth: usize = 0
@@ -3078,6 +3106,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._loops        = []
         self._blocks       = []
         self._tries        = []
+        self._bodies += 1
         return saved
     }
 
@@ -3095,6 +3124,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._ends         = move(saved.ends)
         self._leaves       = saved.leaves
         self._list_mark    = saved.list_mark
+        self._bodies -= 1
     }
 
     /// The modes of the locals of the body whose walk ends here: a C++
@@ -3190,6 +3220,20 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         self._st.forget(n)
+        // Declared with no object in it (_delays_init): unbuilt on every
+        // path from here, until a whole assignment builds it (_remake).
+        if n->starts_empty && self._ends.has(n) {
+            var mp = MovedPart()
+            mp.d     = n
+            mp.path  = ""
+            mp.shown = self.sc->ctx->get_spelling(n->name)
+            mp.at    = n->name.range
+            mp.how   = "declared without an initializer"
+            mp.kind  = MoveKind::Unbuilt
+            self._st.moved.push(mp)
+            self._st.ended.push(n)
+        }
+
         self._hold_move_fn(n, n->init)
         if target != &null && self._link_got == target {
             self._link_got = &null
@@ -3731,14 +3775,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                             return e
                         }
 
-                        // A store into a finalized local runs on a destroyed object.
-                        var fi = self._st.finalized_at(pl.d)
+                        // A store into a part of a finalized or unbuilt
+                        // local runs on storage with no object.
+                        var fi = self._st.empty_at(pl.d)
                         if fi != usize::MAX
                             && !self._st.dead
                             && !self._st.was_reported(pl.d)
                             && !unwrap!(pl.name)->is_poisoned() {
                             self._st.reported.push(pl.d)
-                            self._finalized_use(unwrap!(pl.name), self._st.moved[fi])
+                            self._empty_use(unwrap!(pl.name), self._st.moved[fi])
                         }
 
                         return e
@@ -4288,6 +4333,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var *n = cast<Statements::CompoundStmt>(s)
                 self._blocks.push([])
                 self._block_locals.push([])
+                self._open.push(n)
 
                 for var i: usize = 0; i < n->body.size(); ++i {
                     if self.stop {
@@ -4305,6 +4351,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 self._blocks.pop()
                 self._block_locals.pop()
+                self._open.pop()
                 return s
             } case StmtKind::DeclStmt {
                 // A local of the innermost open block: its scope is the
@@ -4313,6 +4360,9 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var *vd? = dyn_cast<VariableDecl>(ds->decl)
                 if vd != &null && !vd->is_static() && !self._block_locals.is_empty() {
                     self._block_locals[self._block_locals.size() - 1].push(vd)
+                    // Before the row: a local that starts empty never
+                    // disarms (disarm_storage_refusal reads the mark).
+                    self._delays_init(vd)
 
                     self._ends.declare(
                         vd,
@@ -8230,8 +8280,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The state a whole assignment to `pl` meets, from a move of it
     /// (LocalEnds::move_remade_at): REMAKE_DEAD when a real transfer moved
     /// the whole local on every path, REMAKE_MAYBE when something moved it
-    /// on some path, 0 when nothing did (or `finally()` decides it,
-    /// _remake). Read before the assignment clears the marks.
+    /// on some path, 0 when nothing did (or the storage may hold no object,
+    /// which _remake decides). Read before the assignment clears the marks.
     priv fn _move_remake_state(self, const pl: MovePlace) -> u8 {
         if pl.path.size() != 0 || pl.has_ptr || self._st.dead || !self._ends.is_cand(pl.d) {
             return 0
@@ -8246,7 +8296,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return 0
         }
 
-        if self._st.moved[w].kind == MoveKind::Finalize {
+        if move_kind_empty(self._st.moved[w].kind) {
             return 0
         }
 
@@ -8465,6 +8515,65 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return d != &null && decl_is_imported(d)
     }
 
+    /// # delayed initialization
+
+    /// Whether the local `vd`, declared by a statement of the innermost
+    /// open block, starts with no object in it
+    /// (VariableDecl::starts_empty, written here on every check): `var x:
+    /// T` with no initializer whose type has no default
+    /// (Substitution::why_no_default), which a whole assignment somewhere
+    /// in its scope builds (`x = e`). Its storage is then flagged union
+    /// storage that starts empty, the assignment a construction (_remake),
+    /// and a use on a path that has not assigned it an error at the use
+    /// (_unbuilt_use). A local no statement of its scope assigns stays
+    /// InitCheck's error at the declaration, as does one whose storage
+    /// cannot be the union: a `const`, a fixed-size array, a C-style
+    /// `for`'s variable, a type that is only forward-declared, a local of a
+    /// `finally` body, of a script's top-level statements, or of a
+    /// constructor, an `eval`, constexpr or `async` body, whose locals keep
+    /// plain storage (_fn_refusal, _bodies). So does one
+    /// WholeAssignScan refuses: assigned in a `finally` body or through
+    /// parentheses, or with a `label!` in its scope.
+    priv fn _delays_init(self, vd: *VariableDecl) -> bool {
+        vd->starts_empty = false
+        if vd->init != &null
+            || vd->is_poisoned()
+            || vd->is_const()
+            || vd->type_ == &null
+            || unwrap!(vd->type_)->canonical == &null {
+            return false
+        }
+
+        if self._for_init
+            || self._fin_depth > 0
+            || self._bodies == 0
+            || self._body_refusal.size() > 0
+            || self._open.is_empty() {
+            return false
+        }
+
+        var *t? = unwrap!(vd->type_)->canonical
+        if Substitution(self.sc).why_no_default(t).is_empty()
+            || disarm_storage_refusal(vd).size() > 0 {
+            return false
+        }
+
+        var *rd? = self._tu.record_decl(canon_unqual(t))
+        if rd != &null && self.sc->only_forward(rd) {
+            return false
+        }
+
+        var scan = WholeAssignScan()
+        scan.d = vd
+        scan.dyn()->dispatch_stmt(self._open[self._open.size() - 1])
+        if !scan.found || scan.refused {
+            return false
+        }
+
+        vd->starts_empty = true
+        return true
+    }
+
     /// # `x.finally()`
 
     /// `x.finally()` (Compiler/Spec/Lowering.md#union-storage-locals): the
@@ -8503,7 +8612,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return
         }
 
-        var fi = self._st.finalized_at(d)
+        var fi = self._st.empty_at(d)
+        // Not built yet on a path that reaches the call: no object is
+        // there to end, as for any use of it.
+        if fi != usize::MAX && self._st.moved[fi].kind == MoveKind::Unbuilt {
+            self._read_part(ni, d, "", "")
+            return
+        }
+
         if fi != usize::MAX {
             var at = self._st.moved[fi].at
             var b = self.sc->diag->report(
@@ -8674,13 +8790,15 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// `x = e` with `pl` the whole local `x` of this body: an assignment
     /// revives a finalized local as it revives a moved-from one, but the
     /// storage holds no object, so it is a construction (the old value's
-    /// destructor and `op =` do not run). The states it is reached in are
+    /// destructor and `op =` do not run). The first assignment of a local
+    /// declared with no object (MoveKind::Unbuilt) is the same
+    /// construction. The states it is reached in are
     /// recorded on the node (AssignOperatorExpr::remake); maybe dead is
     /// legal, decided at run time by the `live` flag (LocalEnds::settle).
     /// After a move instead (`moved`, _move_remake_state) the states are
     /// kept on the local's row, for settle to write once it knows whether
     /// the moves are disarmed. False for anything else: a write to a part
-    /// of a finalized local stays SC303E.
+    /// of a finalized or unbuilt local stays an error.
     priv fn _remake(self,
                     asn:      *Expressions::AssignOperatorExpr,
                     const pl: MovePlace,
@@ -8689,7 +8807,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             return false
         }
 
-        var fi = self._st.finalized_at(pl.d)
+        var fi = self._st.empty_at(pl.d)
         if fi == usize::MAX && !self._st.dead && moved != 0 {
             self._ends.move_remade_at(pl.d, asn, moved)
             return true
@@ -8717,8 +8835,53 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return true
     }
 
+    /// A read of, or a store into a part of, `n` while its storage may
+    /// hold no object (`mp`, move_kind_empty): after a `finally()`, or
+    /// before its first assignment. The caller keeps it to one per binding
+    /// (MoveState::reported).
+    priv fn _empty_use(self, n: *NamedIdentExpr, const mp: MovedPart) {
+        if mp.kind == MoveKind::Unbuilt {
+            self._unbuilt_use(n, mp)
+            return
+        }
+
+        self._finalized_use(n, mp)
+    }
+
+    /// A use of `n` before the local `mp` names is built on every path to
+    /// it: SC179E at the use, the declaration and why its type has no
+    /// default in the note. Said without "on every path" when no path
+    /// builds it (MoveState::ended).
+    priv fn _unbuilt_use(self, n: *NamedIdentExpr, const mp: MovedPart) {
+        var *v? = dyn_cast<VariableDecl>(mp.d)
+        var why = ""
+        if v != &null && v->type_ != &null {
+            why = Substitution(self.sc).why_no_default(unwrap!(v->type_)->canonical)
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC179E,
+            n->range.start,
+            if (self._st.is_ended(mp.d)) => (f"'{mp.shown}' is used before it is initialized")
+            else => f"'{mp.shown}' is used before it is initialized on every path",
+        )
+
+        b.first(n->range)
+        b.note(
+            DiagCode(DiagID::SC179N),
+            mp.at.start,
+            f"'{mp.shown}' is declared here without an initializer, and {why}; assign it on every path before this use, or initialize it here",
+        )->child_first(mp.at)
+        if v != &null {
+            b.insert(v->range.end, " = ...", "initialize it")
+        }
+
+        b.emit()
+        n->poison()
+        self.n_errored += 1
+    }
+
     /// A read of, or a store into, `n` after the `finally()` `mp`: SC303E.
-    /// The caller keeps it to one per binding (MoveState::reported).
     priv fn _finalized_use(self, n: *NamedIdentExpr, const mp: MovedPart) {
         var b = self.sc->diag->report(
             DiagID::SC303E,
@@ -8970,8 +9133,8 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._st.reported.push(d)
 
         var mp = self._st.moved[i].copy()
-        if mp.kind == MoveKind::Finalize {
-            self._finalized_use(n, mp)
+        if move_kind_empty(mp.kind) {
+            self._empty_use(n, mp)
             return
         }
 
@@ -9123,6 +9286,62 @@ pub class BinderWriteScan derives RecursiveASTVisitor<BinderWriteScan> {
 
         if f != &null && f->mutates_receiver() {
             self._note(n, c->base)
+        }
+
+        return true
+    }
+}
+
+/// Whether a statement assigns the whole of one binding anywhere inside
+/// it (`x = e`, a closure's body included), and whether the binding can
+/// then start with no object (MoveCheck::_delays_init). Not when one of
+/// those assignments stands in a `finally` body, which FinallyLowering
+/// moves into a record's destructor, where the local is reached through a
+/// pointer and cannot be built in place; nor when one writes the name in
+/// parentheses (`(x) = e`), which EmitIR does not build in place. And
+/// not when the statement holds a `label!`: a `jump!` to it can pass the
+/// assignment, and the move check follows no `jump!`.
+pub class WholeAssignScan derives RecursiveASTVisitor<WholeAssignScan> {
+    pub var  d:       *Decl? = null
+    pub var  found:   bool   = false
+    pub var  refused: bool   = false
+    priv var _fin:    usize  = 0
+
+    fn WholeAssignScan(self) { }
+
+    fn traverse_finally_stmt(self, n: *Statements::FinallyStmt) -> *Statements::FinallyStmt {
+        self._fin += 1
+        var out = RecursiveASTVisitor<WholeAssignScan>::traverse_finally_stmt(
+            self,
+            n,
+        )
+
+        self._fin -= 1
+        return out
+    }
+
+    fn visit_label_intrinsic_stmt(self, n: *Statements::LabelIntrinsicStmt) -> bool {
+        self.refused = true
+        return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
+        if n->op_token.kind != TokenKind::OpEqual {
+            return true
+        }
+
+        var *x? = n->lhs
+        while x != &null && isa<Expressions::ParenExpr>(x) {
+            x = cast<Expressions::ParenExpr>(x)->inner
+        }
+
+        if x != &null
+            && isa<NamedIdentExpr>(x)
+            && cast<NamedIdentExpr>(x)->resolved_decl == self.d {
+            self.found = true
+            if self._fin > 0 || x != n->lhs {
+                self.refused = true
+            }
         }
 
         return true

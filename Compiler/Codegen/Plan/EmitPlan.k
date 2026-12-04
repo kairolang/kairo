@@ -161,10 +161,10 @@ pub import Codegen::Plan::Witness
 import Codegen::Sink::EmitSink::EmitSink
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_INTERNAL,
-    VIS_NONE,
-    VIS_PRIV,
-    VIS_PUB,
+    vis_internal,
+    vis_none,
+    vis_priv,
+    vis_pub,
 }
 import Location::SourceRange::SourceRange
 import std::io
@@ -173,7 +173,7 @@ import std::io
 /// definition, and so is `internal`: it is visible within its own module and
 /// nowhere else, which is exactly what a header crosses.
 priv fn _hidden_in_header(v: u8) -> bool {
-    return v == VIS_PRIV() || v == VIS_INTERNAL()
+    return v == vis_priv() || v == vis_internal()
 }
 
 pub enum PlanNeed derives u8 {
@@ -339,16 +339,16 @@ pub struct VpNames {
 /// fid -> its rank in the build's files sorted by module path (set_file_ranks);
 /// u32::MAX, or past the end, for a file that has none (it sorts after every
 /// ranked file, by fid).
-var _FILE_RANK: [u32] = Vector<u32>()
+var _file_rank: [u32] = Vector<u32>()
 /// The import graph (set_graph): per Kairo module fid, its import edge
 /// targets in declaration order (empty for any other file), and the
 /// prelude's fid (0: none).
-var _G_EDGES:   [[u32]] = Vector<[u32]>()
-var _G_IS_MOD:  [u8]    = Vector<u8>()
-var _G_PRELUDE: u32     = 0
+var _g_edges:   [[u32]] = Vector<[u32]>()
+var _g_is_mod:  [u8]    = Vector<u8>()
+var _g_prelude: u32     = 0
 /// InstanceEntry (by address) -> the fid of its codegen home (assign_homes).
 /// An instance not in it keeps InstanceEntry::home_fid.
-var _HOMES: llvm::DenseMap<u64, u32> = llvm::DenseMap<u64, u32>()
+var _homes: llvm::DenseMap<u64, u32> = llvm::DenseMap<u64, u32>()
 
 /// Where a codegen is in setting the facts above: set_file_ranks, then
 /// set_graph, then assign_homes (whose homing plans run on Graphed), then
@@ -364,7 +364,7 @@ pub enum GraphPhase derives u8 {
     Homed,
 }
 
-var _G_PHASE: GraphPhase = GraphPhase::Unset
+var _g_phase: GraphPhase = GraphPhase::Unset
 
 /// Functions and globals a header leaves out by its root rule (_hidden) that
 /// a visible body in ANOTHER file's header names (`prot inline fn
@@ -375,15 +375,15 @@ var _G_PHASE: GraphPhase = GraphPhase::Unset
 /// once`, with the linkage the module's own object gives them. Filled by
 /// note_borrowed on the driver thread before any header is made, read-only
 /// after; cleared by clear_borrowed.
-var _BORROWED: [*Decl] = Vector<*Decl>()
+var _borrowed: [*Decl] = Vector<*Decl>()
 
 /// The headers of this `--emit-headers` run that sit in an include cycle
 /// (modules that import each other, the builtin library's among them), by header
 /// path, each with the index of its cycle group (strongly connected
 /// component, from 1). Filled by note_header_cycles on the driver thread
 /// before any header is made, read-only after; cleared by clear_borrowed.
-var _HDR_CYCLE_PATH: [string] = Vector<string>()
-var _HDR_CYCLE_SCC:  [u32]    = Vector<u32>()
+var _hdr_cycle_path: [string] = Vector<string>()
+var _hdr_cycle_scc:  [u32]    = Vector<u32>()
 
 pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _cg:    *CodegenContext
@@ -830,11 +830,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return true
         }
 
-        if v == VIS_PUB() {
+        if v == vis_pub() {
             return false
         }
 
-        if v == VIS_NONE() {
+        if v == vis_none() {
             var dv = default_visibility_of(d)
             if dv == VisibilityKind::Public {
                 return false

@@ -161,7 +161,7 @@ import AST::Node::Types::{
 import Codegen::CodegenContext::CodegenContext
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_PUB,
+    vis_pub,
 }
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
@@ -1403,7 +1403,7 @@ pub class TypeExport {
         var sp = Speller(&cg)
         for var i: usize = 0; i < decls->size(); ++i {
             var *fd? = (*decls)[i]
-            if fd != &null && sp.written_vis(fd) == VIS_PUB() {
+            if fd != &null && sp.written_vis(fd) == vis_pub() {
                 names[i] = sp.leaf(fd)
             }
         }

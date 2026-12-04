@@ -30,9 +30,9 @@ import DocumentStore::{
 import Index::Legend::*
 import Index::Snapshot::*
 import Json::{
-    JSON_NONE,
     JsonDoc,
     JsonWriter,
+    json_none,
 }
 import JsonRpc::Transport
 import Protocol::*
@@ -74,10 +74,10 @@ import std::io
 /// ends at the position and the wide row spans it (the `[` right after the
 /// name it indexes), so the index's own symbols keep their hover.
 class RefPick {
-    var row:         u32  = JSON_NONE()
+    var row:         u32  = json_none()
     var touch_only:  bool = false
-    var wide:        u32  = JSON_NONE()
-    var wide_strict: u32  = JSON_NONE()
+    var wide:        u32  = json_none()
+    var wide_strict: u32  = json_none()
 
     fn RefPick(self) = default
 
@@ -87,7 +87,7 @@ class RefPick {
         }
 
         if !wide {
-            if self.row == JSON_NONE() {
+            if self.row == json_none() {
                 self.row        = row
                 self.touch_only = !strict
             }
@@ -95,25 +95,25 @@ class RefPick {
             return
         }
 
-        if strict && (self.wide_strict == JSON_NONE()) {
+        if strict && (self.wide_strict == json_none()) {
             self.wide_strict = row
         }
 
-        if self.wide == JSON_NONE() {
+        if self.wide == json_none() {
             self.wide = row
         }
     }
 
     fn result(const self) -> u32 {
-        if self.row != JSON_NONE() {
-            if self.touch_only && (self.wide_strict != JSON_NONE()) {
+        if self.row != json_none() {
+            if self.touch_only && (self.wide_strict != json_none()) {
                 return self.wide_strict
             }
 
             return self.row
         }
 
-        if self.wide_strict != JSON_NONE() {
+        if self.wide_strict != json_none() {
             return self.wide_strict
         }
 
@@ -229,9 +229,9 @@ extend Server {
                        old:       *const JsonDoc,
                        const key: string) -> bool {
         var u = doc->first(doc->get(doc->root, key))
-        while u != JSON_NONE() {
+        while u != json_none() {
             var path = doc->str(u)
-            if (self.file_node(ei, path) != JSON_NONE())
+            if (self.file_node(ei, path) != json_none())
                 && (!self.in_list_(old, "unchecked", path))
                 && (!self.in_list_(old, "partial", path)) {
                 return false
@@ -279,7 +279,7 @@ extend Server {
 
     priv fn in_list_(self, s: *const JsonDoc, const key: string, const path: string) -> bool {
         var u = s->first(s->get(s->root, key))
-        while u != JSON_NONE() {
+        while u != json_none() {
             if s->str(u) == path {
                 return true
             }
@@ -293,12 +293,12 @@ extend Server {
     /// Node of `path`'s object in entry `ei`'s snapshot, or JSON_NONE.
     fn file_node(self, ei: usize, const path: string) -> u32 {
         if (ei >= self.entries.size()) || (!self.entries[ei].has_idx) {
-            return JSON_NONE()
+            return json_none()
         }
 
         var *s = &self.entries[ei].idx
         var f  = s->first(s->get(s->root, SK_FILES))
-        while f != JSON_NONE() {
+        while f != json_none() {
             if s->get_str(f, SK_PATH) == path {
                 return f
             }
@@ -306,14 +306,14 @@ extend Server {
             f = s->next(f)
         }
 
-        return JSON_NONE()
+        return json_none()
     }
 
     /// The `n-th` element of array node `arr`.
     fn nth(const self, s: *const JsonDoc, arr: u32, n: i64) -> u32 {
         var c      = s->first(arr)
         var k: i64 = 0
-        while (c != JSON_NONE()) && (k < n) {
+        while (c != json_none()) && (k < n) {
             c = s->next(c)
             k += 1
         }
@@ -338,11 +338,11 @@ extend Server {
         e->ct_data.clear()
         var *s = &e->idx
         var f  = s->first(s->get(s->root, SK_FILES))
-        while f != JSON_NONE() {
+        while f != json_none() {
             e->cf_node.push(f)
             e->cf_lo.push(e->cr_row.size())
             var r = s->first(s->get(f, SK_REFS))
-            while r != JSON_NONE() {
+            while r != json_none() {
                 var a = s->first(r)
                 var b = s->next(a)
                 var c = s->next(b)
@@ -360,10 +360,10 @@ extend Server {
             // that asked (initializationOptions.highlightPanics).
             var t         = s->first(s->get(f, SK_TOKENS))
             var at: usize = 0
-            while t != JSON_NONE() {
+            while t != json_none() {
                 var v = s->as_int(t)
                 if (!self.highlight_panics) && ((at % SEMTOK_STRIDE) == SEMTOK_MODS) {
-                    v = v & (~(TM_PANICS() as i64))
+                    v = v & (~(tm_panics() as i64))
                 }
 
                 e->ct_data.push(v)
@@ -425,7 +425,7 @@ extend Server {
         var s: *const JsonDoc = const &self.entries[ei].idx
         var r                 = s->first(s->get(f, SK_REFS))
         var pk                = RefPick()
-        while r != JSON_NONE() {
+        while r != json_none() {
             var a = s->first(r)
             var b = s->next(a)
             var c = s->next(b)
@@ -590,7 +590,7 @@ extend Server {
 
             var *o = &self.entries[ei].idx
             var of = o->first(o->get(o->root, SK_FILES))
-            while of != JSON_NONE() {
+            while of != json_none() {
                 var path = o->get_str(of, SK_PATH)
                 if (!only.is_empty()) && (path != only) {
                     of = o->next(of)
@@ -600,7 +600,7 @@ extend Server {
                 var uri    = self.uri_of(path)
                 var opened = false
                 var r      = o->first(o->get(of, SK_REFS))
-                while r != JSON_NONE() {
+                while r != json_none() {
                     var fi = o->as_int(self.nth(o, r, REF_DEF_FILE))
                     var same = (fi >= 0)
                         && (o->as_int(self.nth(o, r, REF_DEF_LINE)) == dl)

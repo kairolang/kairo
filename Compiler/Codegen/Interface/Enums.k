@@ -55,7 +55,7 @@ import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_PUB,
+    vis_pub,
 }
 
 extend InterfaceEmitter {
@@ -236,7 +236,7 @@ extend InterfaceEmitter {
         // members call are private. The tag must stay public: `==` on an ADT
         // is a compare of two values' tags, written by OperatorLowering in
         // the user's code, outside the record.
-        var cur_access = VIS_PUB()
+        var cur_access = vis_pub()
         var *dc        = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
@@ -356,7 +356,7 @@ extend InterfaceEmitter {
         // The niche the tag leaves (EnumNiche: the tag values past the
         // variants), for `__kairo_niche<E>`: a niche-filled ADT holding
         // this one stores its dataless variants as those tags.
-        cur_access = self._access(cur_access, VIS_PUB(), false, at)
+        cur_access = self._access(cur_access, vis_pub(), false, at)
         self._adt_factories(en, lay, nm, generic)
         self._cxx_alloc_ops(d, nm, at)
         var tt = LowerTargets::adt_tag_type()

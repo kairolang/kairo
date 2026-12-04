@@ -1549,15 +1549,15 @@ pub class FlagTranslator {
             out.push("-w")
         }
 
-        if d.Wall {
+        if d.wall {
             out.push("-Wall")
         }
 
-        if d.Wextra {
+        if d.wextra {
             out.push("-Wextra")
         }
 
-        if d.Wpedantic {
+        if d.wpedantic {
             out.push("-Wpedantic")
         }
 

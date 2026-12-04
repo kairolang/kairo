@@ -1180,11 +1180,15 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     /// by the user.
     pub var gen_iter: bool = false
     /// Flagged union storage (`dtor_mode` Flagged) that starts with no
-    /// object in it: a temporary of a `for` header that only one arm of an
-    /// `if`, `&&` or `||` builds (SequenceLowering). The arm builds it in
-    /// place (AssignOperatorExpr::remake, REMAKE_DEAD), and the end of the
-    /// loop's block destroys it only if one was built. Never written by the
-    /// user.
+    /// object in it. A local declared with no initializer whose type has
+    /// no default, which a whole assignment in its scope builds (`var x:
+    /// T` ... `x = e`): written by MoveCheck on every check, which also
+    /// marks each assignment with the states it is reached in
+    /// (AssignOperatorExpr::remake) and refuses a use before the first.
+    /// And a temporary of a `for` header that only one arm of an `if`,
+    /// `&&` or `||` builds (SequenceLowering): the arm builds it in place
+    /// (REMAKE_DEAD). Either way the end of its block destroys it only if
+    /// one was built.
     pub var starts_empty: bool = false
     /// `static const x` / `const static x` (or `thread const`): the binding
     /// of a Static-storage variable is const. `storage` stays the storage

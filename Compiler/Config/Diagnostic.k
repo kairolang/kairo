@@ -107,17 +107,17 @@ pub class DiagnosticOptions {
 
     pub var warnings_as_errors: bool = false ///< --Werror
     pub var suppress_warnings:  bool = false ///< -w
-    pub var Wall:               bool = false
-    pub var Wextra:             bool = false
-    pub var Wpedantic:          bool = false
+    pub var wall:               bool = false
+    pub var wextra:             bool = false
+    pub var wpedantic:          bool = false
     /// -Wshift-count-unproven: a shift on ARM32 whose count mask costs an
     /// instruction (EmitIR::_warn_unproven_shift). Off by default.
-    pub var Wshift_count_unproven: bool = false
+    pub var wshift_count_unproven: bool = false
     /// -Wconst-self: a method that never mutates `self` (SC273W) and an
     /// `@inout` parameter never mutated (SC274W), with fix-its
     /// (ParamPassInference). Off by default: the user turns it on for a
     /// pass over a tree, then decides whether it becomes the default.
-    pub var Wconst_self: bool = false
+    pub var wconst_self: bool = false
 
 
     static fn from_args(@inout args: ParsedArgs) -> DiagnosticOptions {
@@ -140,11 +140,11 @@ pub class DiagnosticOptions {
         o.tab_width             = args.get_cfg_i32("tab-width")
         o.warnings_as_errors    = args.get_bool("Werror")
         o.suppress_warnings     = args.get_bool("nowarn")
-        o.Wall                  = args.get_bool("Wall")
-        o.Wshift_count_unproven = args.get_bool("Wshift-count-unproven")
-        o.Wconst_self           = args.get_bool("Wconst-self")
-        o.Wextra                = args.get_bool("Wextra")
-        o.Wpedantic             = args.get_bool("Wpedantic")
+        o.wall                  = args.get_bool("Wall")
+        o.wshift_count_unproven = args.get_bool("Wshift-count-unproven")
+        o.wconst_self           = args.get_bool("Wconst-self")
+        o.wextra                = args.get_bool("Wextra")
+        o.wpedantic             = args.get_bool("Wpedantic")
         for s in *args.get_list("warn") {
             o.warn_list.push(s.copy())
         }

@@ -576,11 +576,11 @@ pub fn ktime_clang_end(const c: KClangTimeCapture) {
             last = f.ts + f.dur
         }
 
-        ProgressMeter::stage(ProgressMeter::IRGen, irgen_us * 1000)
+        ProgressMeter::stage(ProgressMeter::IR_GEN, irgen_us * 1000)
 
-        ProgressMeter::stage(ProgressMeter::Opt, tot_opt * 1000)
+        ProgressMeter::stage(ProgressMeter::OPT, tot_opt * 1000)
 
-        ProgressMeter::stage(ProgressMeter::Emit, tot_mc * 1000)
+        ProgressMeter::stage(ProgressMeter::EMIT, tot_mc * 1000)
     }
 
     if !TimeReport::enabled() {

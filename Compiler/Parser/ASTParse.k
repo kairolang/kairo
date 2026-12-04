@@ -4522,7 +4522,7 @@ pub class ASTParse
     /// is taken as owned, the reading that never runs a construct on
     /// past its brace.
     pub fn closer_is_owned(self) -> bool {
-        const CLOSER_SCAN_LIMIT: usize = 1 << 16
+        const closer_scan_limit: usize = 1 << 16
 
         if self.off_end() {
             return false
@@ -4549,7 +4549,7 @@ pub class ASTParse
         while i > 0 {
             i -= 1
             ++seen
-            if seen > CLOSER_SCAN_LIMIT {
+            if seen > closer_scan_limit {
                 return true
             }
 

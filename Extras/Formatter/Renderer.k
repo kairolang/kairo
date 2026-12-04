@@ -483,12 +483,12 @@ pub class Renderer {
             return
         }
 
-        if (d->flags & LIST_CASEGRID()) != 0 {
+        if (d->flags & list_casegrid()) != 0 {
             Renderer::_case_grid(stack, d, c, pen, width, n)
             return
         }
 
-        var force = (d->flags & LIST_FORCE()) != 0
+        var force = (d->flags & list_force()) != 0
         if !force {
             var fc = Cmd { ind: c.ind, pad: c.pad, brk: false, doc: flat, lit: "" }
             var ok = !c.brk
@@ -524,9 +524,9 @@ pub class Renderer {
             }
         }
 
-        var keys = set.align && (d->flags & LIST_KEYS()) != 0 && kw > 0
+        var keys = set.align && (d->flags & list_keys()) != 0 && kw > 0
 
-        var grid_ok = (d->flags & LIST_GRID()) != 0 && n > grid_min_items() && short_cells
+        var grid_ok = (d->flags & list_grid()) != 0 && n > grid_min_items() && short_cells
         if !set.align && rules().grid_off_without_align {
             grid_ok = false
         }
@@ -536,8 +536,8 @@ pub class Renderer {
             return
         }
 
-        var aligned = set.align && (d->flags & LIST_ALIGNED()) != 0
-        if aligned && (d->flags & LIST_FALLBACK()) != 0 {
+        var aligned = set.align && (d->flags & list_aligned()) != 0
+        if aligned && (d->flags & list_fallback()) != 0 {
             // the widest row at the opener's column, plus its `,` or `)`
             var row = vw + 1
             if keys {
@@ -569,7 +569,7 @@ pub class Renderer {
             return
         }
 
-        var trail = (d->flags & LIST_NOTRAIL()) == 0
+        var trail = (d->flags & list_notrail()) == 0
         for var i: usize = 0; i < n; ++i {
             seq.push(Renderer::_nl(c.ind + 1, c.pad))
             Renderer::_item(&seq, d, i, c.ind + 1, c.pad, keys, kw)

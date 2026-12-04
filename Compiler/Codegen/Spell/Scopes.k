@@ -55,10 +55,10 @@ import Codegen::Spell::Operators
 import Codegen::Spell::Records
 import Codegen::Spell::Spell::{
     Speller,
-    VIS_INTERNAL,
-    VIS_PRIV,
-    _NS_TOPS,
+    _ns_tops,
     is_entry_point_name,
+    vis_internal,
+    vis_priv,
 }
 import Codegen::Spell::Types
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
@@ -258,7 +258,7 @@ extend Speller {
 
     /// The Kairo top segment a C++ one was renamed from (identity if none).
     static fn kairo_top_of(const c: string) -> string {
-        return _NS_TOPS.kairo_of(c)
+        return _ns_tops.kairo_of(c)
     }
 
     /// Decides the C++ spelling of every top segment in `tops` (one
@@ -294,7 +294,7 @@ extend Speller {
                 continue
             }
 
-            if _NS_TOPS.decided(t) {
+            if _ns_tops.decided(t) {
                 continue
             }
 
@@ -309,7 +309,7 @@ extend Speller {
                         }
                     }
 
-                    if !taken && _NS_TOPS.is_target(c) {
+                    if !taken && _ns_tops.is_target(c) {
                         taken = true
                     }
                 }
@@ -321,7 +321,7 @@ extend Speller {
                 c += "_"
             }
 
-            _NS_TOPS.record(t, c)
+            _ns_tops.record(t, c)
         }
     }
 
@@ -393,7 +393,7 @@ extend Speller {
         }
 
         var v = Speller::vis_of(d)
-        if v != VIS_PRIV() && v != VIS_INTERNAL() {
+        if v != vis_priv() && v != vis_internal() {
             return false
         }
 
@@ -560,7 +560,7 @@ extend Speller {
         // Only the first segment is at global scope, so only it can meet a
         // header's `::malloc` or the program's `int main`.
         if !self.kairo_top {
-            out[0] = _NS_TOPS.spelling(out[0])
+            out[0] = _ns_tops.spelling(out[0])
         }
 
         for var i: usize = 0; i < mods.size(); ++i {

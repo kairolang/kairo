@@ -4019,12 +4019,41 @@ group = "initialization"
     explain = """
     # variable declared without an initializer
 
-    Kairo has no uninitialized variables; the message says why no default exists for this type.
+    Kairo has no uninitialized variables. A variable declared without an initializer starts from
+    its type's default, and the message says why this type has none: `bool` has no zero state,
+    an enum with payloads has no variant to pick, and a record with no usable default constructor
+    is never built from nothing.
+
+    A local of such a type may still be declared first and assigned later. It holds no object
+    until a whole assignment (`x = e`) builds it, and it cannot be read, passed, captured,
+    written in part or finalized on a path that has not assigned it. The error is then at that
+    use, and a note points at the declaration.
+
+    ```kairo
+    var ok: bool
+    if n > 0 { ok = true } else { ok = false }
+    use(ok)                        // fine: assigned on every path
+
+    var late: bool
+    if n > 0 { late = true }
+    use(late)                      // error: 'late' is used before it is initialized on every path
+
+    var never: bool                // error: nothing assigns it
+    ```
+
+    A local that nothing in its scope assigns is the error at its declaration. So is a static,
+    a global, a `const`, a fixed-size array, the variable of a C-style `for`, a local of a
+    constructor, of an `eval`, `async` or `finally` body or of a script's top-level
+    statements, one assigned inside a `finally` body, and one whose block holds a `label!`:
+    none of these can be built by a later assignment.
 
     ## how to fix
 
-    give the variable an initializer.
+    give the variable an initializer, or assign it on every path before it is used.
     """
+
+    [SC179.N]
+    explain = "Points at the declaration that has no initializer."
 
 [SC180]
 brief = "base initializer rule"

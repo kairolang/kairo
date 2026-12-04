@@ -750,6 +750,10 @@ pub class NamedInitializerExpr derives Expr {
     /// variant_decl is pack-expanded: the element its payload's type picked
     /// (ControlTyping::_check_variant); -1 otherwise.
     pub var variant_pack: i32 = -1
+    /// Built field by field in the storage it fills, each field in place,
+    /// in the order of `fields` (raw_ordered). One writer: SequenceLowering,
+    /// only on the initializer of a local or a part of one.
+    pub var raw_order: bool = false
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -825,6 +829,8 @@ pub fn variant_decl_of(e: *Expr?) -> *Decl? {
 pub class AnonInitializerExpr derives Expr {
     pub var fields: FrozenList<InitField>
     pub var ctx:    *ASTContext
+    /// As NamedInitializerExpr::raw_order.
+    pub var raw_order: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *AnonInitializerExpr {
         var *node = unsafe (ctx->alloc<AnonInitializerExpr>() as *AnonInitializerExpr)
@@ -851,6 +857,49 @@ pub class AnonInitializerExpr derives Expr {
 
     static fn expr_kind() -> ExprKind {
         return ExprKind::AnonInitializerExpr
+    }
+}
+
+/// `e` is an initializer built field by field in the storage it fills
+/// (raw_order), or an array literal with an element that is one: no prvalue
+/// stands for it, since its fields run in the order written and a prvalue's
+/// run in declaration order. Only the declaration of the local it
+/// initializes can build it.
+pub fn raw_ordered(e: *Expr?) -> bool {
+    if e == &null {
+        return false
+    }
+
+    if isa<NamedInitializerExpr>(e) {
+        return cast<NamedInitializerExpr>(e)->raw_order
+    }
+
+    if isa<AnonInitializerExpr>(e) {
+        return cast<AnonInitializerExpr>(e)->raw_order
+    }
+
+    var elements = create_empty_frozen_list<*Expr>()
+    if isa<ListLiteralExpr>(e) {
+        elements = cast<ListLiteralExpr>(e)->elements
+    } else if isa<InitListExpr>(e) {
+        elements = cast<InitListExpr>(e)->elements
+    }
+
+    for var i: usize = 0; i < elements.size(); ++i {
+        if raw_ordered(elements[i]) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// Marks the initializer `e` as built in the order written (raw_order).
+pub fn set_raw_order(e: *Expr) {
+    if isa<NamedInitializerExpr>(e) {
+        cast<NamedInitializerExpr>(e)->raw_order = true
+    } else if isa<AnonInitializerExpr>(e) {
+        cast<AnonInitializerExpr>(e)->raw_order = true
     }
 }
 

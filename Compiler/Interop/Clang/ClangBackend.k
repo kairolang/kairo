@@ -1030,12 +1030,12 @@ pub class ClangBackend {
         )
 
         var err: cxx::std::string
-        var unsafe *T = llvm::TargetRegistry::lookupTarget(tt, &err)
-        if T == &null {
+        var unsafe *t = llvm::TargetRegistry::lookupTarget(tt, &err)
+        if t == &null {
             return "off"
         }
 
-        var unsafe *sti = T->createMCSubtargetInfo(
+        var unsafe *sti = t->createMCSubtargetInfo(
             tt,
             kairo::sref(cpu),
             kairo::sref(feats),

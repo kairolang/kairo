@@ -867,7 +867,7 @@ pub class DocumentStore {
     fn change(self, i: usize, version: i64, msg: *const JsonDoc, changes: u32) {
         self.docs[i].version = version
         var c = msg->first(changes)
-        while c != JSON_NONE() {
+        while c != json_none() {
             var range = msg->get(c, K_RANGE)
             var text  = msg->get_str(c, K_TEXT)
             if msg->is_object(range) {
