@@ -34,6 +34,7 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::Casting::cast_class
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types
 import AST::ParamMode::ParamMode
@@ -364,97 +365,46 @@ pub fn type_io(ar: *ASTArchive, t: *Type) {
 
     match cls {
         case TypeKind::ChainType {
-            io_chain_type(
-                ar,
-                unsafe (t as unsafe *Types::ChainType as *Types::ChainType),
-            )
+            io_chain_type(ar, cast_class<Types::ChainType>(t))
         } case TypeKind::GenericParamType {
-            io_generic_param_type(
-                ar,
-                unsafe (t as unsafe *Types::GenericParamType as *Types::GenericParamType),
-            )
+            io_generic_param_type(ar, cast_class<Types::GenericParamType>(t))
         } case TypeKind::TypeOfType {
-            io_type_of_type(
-                ar,
-                unsafe (t as unsafe *Types::TypeOfType as *Types::TypeOfType),
-            )
+            io_type_of_type(ar, cast_class<Types::TypeOfType>(t))
         } case TypeKind::VariadicPackType {
-            io_variadic_pack_type(
-                ar,
-                unsafe (t as unsafe *Types::VariadicPackType as *Types::VariadicPackType),
-            )
+            io_variadic_pack_type(ar, cast_class<Types::VariadicPackType>(t))
         } case TypeKind::PackExpansionType {
-            io_pack_expansion_type(
-                ar,
-                unsafe (t as unsafe *Types::PackExpansionType as *Types::PackExpansionType),
-            )
+            io_pack_expansion_type(ar, cast_class<Types::PackExpansionType>(t))
         } case TypeKind::PointerType {
-            io_pointer_type(
-                ar,
-                unsafe (t as unsafe *Types::PointerType as *Types::PointerType),
-            )
+            io_pointer_type(ar, cast_class<Types::PointerType>(t))
         } case TypeKind::NullableType {
-            io_nullable_type(
-                ar,
-                unsafe (t as unsafe *Types::NullableType as *Types::NullableType),
-            )
+            io_nullable_type(ar, cast_class<Types::NullableType>(t))
         } case TypeKind::TupleType {
-            io_tuple_type(
-                ar,
-                unsafe (t as unsafe *Types::TupleType as *Types::TupleType),
-            )
+            io_tuple_type(ar, cast_class<Types::TupleType>(t))
         } case TypeKind::FixedArrayType {
-            io_fixed_array_type(
-                ar,
-                unsafe (t as unsafe *Types::FixedArrayType as *Types::FixedArrayType),
-            )
+            io_fixed_array_type(ar, cast_class<Types::FixedArrayType>(t))
         } case TypeKind::VectorType {
-            io_vector_type(
-                ar,
-                unsafe (t as unsafe *Types::VectorType as *Types::VectorType),
-            )
+            io_vector_type(ar, cast_class<Types::VectorType>(t))
         } case TypeKind::MapType {
-            io_map_type(
-                ar,
-                unsafe (t as unsafe *Types::MapType as *Types::MapType),
-            )
+            io_map_type(ar, cast_class<Types::MapType>(t))
         } case TypeKind::SetType {
-            io_set_type(
-                ar,
-                unsafe (t as unsafe *Types::SetType as *Types::SetType),
-            )
+            io_set_type(ar, cast_class<Types::SetType>(t))
         } case TypeKind::SelfType {
             // no fields of its own
         } case TypeKind::FunctionPointerType {
             io_function_pointer_type(
                 ar,
-                unsafe (t as unsafe *Types::FunctionPointerType as *Types::FunctionPointerType),
+                cast_class<Types::FunctionPointerType>(t),
             )
         } case TypeKind::InferredType {
-            io_inferred_type(
-                ar,
-                unsafe (t as unsafe *Types::InferredType as *Types::InferredType),
-            )
+            io_inferred_type(ar, cast_class<Types::InferredType>(t))
         } case TypeKind::CXXLValueRefType {
-            io_cxx_lvalue_ref_type(
-                ar,
-                unsafe (t as unsafe *Types::CXXLValueRefType as *Types::CXXLValueRefType),
-            )
+            io_cxx_lvalue_ref_type(ar, cast_class<Types::CXXLValueRefType>(t))
         } case TypeKind::CXXRValueRefType {
-            io_cxx_rvalue_ref_type(
-                ar,
-                unsafe (t as unsafe *Types::CXXRValueRefType as *Types::CXXRValueRefType),
-            )
+            io_cxx_rvalue_ref_type(ar, cast_class<Types::CXXRValueRefType>(t))
         } case TypeKind::OpaqueFFIType {
-            io_opaque_ffi_type(
-                ar,
-                unsafe (t as unsafe *Types::OpaqueFFIType as *Types::OpaqueFFIType),
-            )
+            io_opaque_ffi_type(ar, cast_class<Types::OpaqueFFIType>(t))
         } case TypeKind::TypeExpr {
-            io_type_expr(
-                ar,
-                unsafe (t as unsafe *Types::TypeExpr as *Types::TypeExpr),
-            )
+            io_type_expr(ar, cast_class<Types::TypeExpr>(t))
         } default {
             ar->fail("a canonical type is reachable from a parsed tree")
         }

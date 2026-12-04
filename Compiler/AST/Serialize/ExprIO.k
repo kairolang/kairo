@@ -35,6 +35,7 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
+import AST::Node::Casting::cast_class
 import AST::Node::Declarations::{
     FnBodyKind,
     FnModifier,
@@ -588,7 +589,7 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
             break
         }
 
-        cur = unsafe (l as unsafe *Expressions::BinaryOperatorExpr as *Expressions::BinaryOperatorExpr)
+        cur = cast_class<Expressions::BinaryOperatorExpr>(l)
     }
 
     while spine.size() > 0 {
@@ -899,242 +900,128 @@ fn io_expr_fields(ar: *ASTArchive, e: *Expr) {
 
     match cls {
         case ExprKind::IntegerLiteralExpr {
-            io_integer_literal_expr(
-                ar,
-                unsafe (e as unsafe *IntegerLiteralExpr as *IntegerLiteralExpr),
-            )
+            io_integer_literal_expr(ar, cast_class<IntegerLiteralExpr>(e))
         } case ExprKind::FloatingLiteralExpr {
-            io_floating_literal_expr(
-                ar,
-                unsafe (e as unsafe *FloatingLiteralExpr as *FloatingLiteralExpr),
-            )
+            io_floating_literal_expr(ar, cast_class<FloatingLiteralExpr>(e))
         } case ExprKind::StringLiteralExpr {
-            io_string_literal_expr(
-                ar,
-                unsafe (e as unsafe *StringLiteralExpr as *StringLiteralExpr),
-            )
+            io_string_literal_expr(ar, cast_class<StringLiteralExpr>(e))
         } case ExprKind::CharacterLiteralExpr {
-            io_character_literal_expr(
-                ar,
-                unsafe (e as unsafe *CharacterLiteralExpr as *CharacterLiteralExpr),
-            )
+            io_character_literal_expr(ar, cast_class<CharacterLiteralExpr>(e))
         } case ExprKind::BooleanLiteralExpr {
-            io_boolean_literal_expr(
-                ar,
-                unsafe (e as unsafe *BooleanLiteralExpr as *BooleanLiteralExpr),
-            )
+            io_boolean_literal_expr(ar, cast_class<BooleanLiteralExpr>(e))
         } case ExprKind::NullLiteralExpr {
-            io_null_literal_expr(
-                ar,
-                unsafe (e as unsafe *NullLiteralExpr as *NullLiteralExpr),
-            )
+            io_null_literal_expr(ar, cast_class<NullLiteralExpr>(e))
         } case ExprKind::ListLiteralExpr {
             io_list_literal_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::ListLiteralExpr as *Expressions::ListLiteralExpr),
+                cast_class<Expressions::ListLiteralExpr>(e),
             )
         } case ExprKind::TupleLiteralExpr {
             io_tuple_literal_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::TupleLiteralExpr as *Expressions::TupleLiteralExpr),
+                cast_class<Expressions::TupleLiteralExpr>(e),
             )
         } case ExprKind::SetLiteralExpr {
-            io_set_literal_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::SetLiteralExpr as *Expressions::SetLiteralExpr),
-            )
+            io_set_literal_expr(ar, cast_class<Expressions::SetLiteralExpr>(e))
         } case ExprKind::MapLiteralExpr {
-            io_map_literal_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::MapLiteralExpr as *Expressions::MapLiteralExpr),
-            )
+            io_map_literal_expr(ar, cast_class<Expressions::MapLiteralExpr>(e))
         } case ExprKind::NamedInitializerExpr {
             io_named_initializer_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::NamedInitializerExpr as *Expressions::NamedInitializerExpr),
+                cast_class<Expressions::NamedInitializerExpr>(e),
             )
         } case ExprKind::AnonInitializerExpr {
             io_anon_initializer_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::AnonInitializerExpr as *Expressions::AnonInitializerExpr),
+                cast_class<Expressions::AnonInitializerExpr>(e),
             )
         } case ExprKind::ChainExpr {
-            io_chain_expr(ar, unsafe (e as unsafe *ChainExpr as *ChainExpr))
+            io_chain_expr(ar, cast_class<ChainExpr>(e))
         } case ExprKind::CallExpr {
-            io_call_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::CallExpr as *Expressions::CallExpr),
-            )
+            io_call_expr(ar, cast_class<Expressions::CallExpr>(e))
         } case ExprKind::SubscriptExpr {
-            io_subscript_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::SubscriptExpr as *Expressions::SubscriptExpr),
-            )
+            io_subscript_expr(ar, cast_class<Expressions::SubscriptExpr>(e))
         } case ExprKind::NamedIdentExpr {
-            io_named_ident_expr(
-                ar,
-                unsafe (e as unsafe *NamedIdentExpr as *NamedIdentExpr),
-            )
+            io_named_ident_expr(ar, cast_class<NamedIdentExpr>(e))
         } case ExprKind::UnaryOperatorExpr {
             io_unary_operator_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::UnaryOperatorExpr as *Expressions::UnaryOperatorExpr),
+                cast_class<Expressions::UnaryOperatorExpr>(e),
             )
         } case ExprKind::BinaryOperatorExpr {
             io_binary_operator_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::BinaryOperatorExpr as *Expressions::BinaryOperatorExpr),
+                cast_class<Expressions::BinaryOperatorExpr>(e),
             )
         } case ExprKind::AssignOperatorExpr {
             io_assign_operator_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::AssignOperatorExpr as *Expressions::AssignOperatorExpr),
+                cast_class<Expressions::AssignOperatorExpr>(e),
             )
         } case ExprKind::IfExpr {
-            io_if_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::IfExpr as *Expressions::IfExpr),
-            )
+            io_if_expr(ar, cast_class<Expressions::IfExpr>(e))
         } case ExprKind::TryCatchExpr {
-            io_try_catch_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::TryCatchExpr as *Expressions::TryCatchExpr),
-            )
+            io_try_catch_expr(ar, cast_class<Expressions::TryCatchExpr>(e))
         } case ExprKind::MatchExpr {
-            io_match_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::MatchExpr as *Expressions::MatchExpr),
-            )
+            io_match_expr(ar, cast_class<Expressions::MatchExpr>(e))
         } case ExprKind::RangeExpr {
-            io_range_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::RangeExpr as *Expressions::RangeExpr),
-            )
+            io_range_expr(ar, cast_class<Expressions::RangeExpr>(e))
         } case ExprKind::ClosureExpr {
-            io_closure_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::ClosureExpr as *Expressions::ClosureExpr),
-            )
+            io_closure_expr(ar, cast_class<Expressions::ClosureExpr>(e))
         } case ExprKind::AwaitExpr {
-            io_await_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::AwaitExpr as *Expressions::AwaitExpr),
-            )
+            io_await_expr(ar, cast_class<Expressions::AwaitExpr>(e))
         } case ExprKind::SpawnExpr {
-            io_spawn_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::SpawnExpr as *Expressions::SpawnExpr),
-            )
+            io_spawn_expr(ar, cast_class<Expressions::SpawnExpr>(e))
         } case ExprKind::ThreadExpr {
-            io_thread_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::ThreadExpr as *Expressions::ThreadExpr),
-            )
+            io_thread_expr(ar, cast_class<Expressions::ThreadExpr>(e))
         } case ExprKind::ConstraintExpr {
-            io_constraint_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::ConstraintExpr as *Expressions::ConstraintExpr),
-            )
+            io_constraint_expr(ar, cast_class<Expressions::ConstraintExpr>(e))
         } case ExprKind::SizeOfExpr {
-            io_size_of_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::SizeOfExpr as *Expressions::SizeOfExpr),
-            )
+            io_size_of_expr(ar, cast_class<Expressions::SizeOfExpr>(e))
         } case ExprKind::AlignOfExpr {
-            io_align_of_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::AlignOfExpr as *Expressions::AlignOfExpr),
-            )
+            io_align_of_expr(ar, cast_class<Expressions::AlignOfExpr>(e))
         } case ExprKind::TypeOfExpr {
-            io_type_of_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::TypeOfExpr as *Expressions::TypeOfExpr),
-            )
+            io_type_of_expr(ar, cast_class<Expressions::TypeOfExpr>(e))
         } case ExprKind::EvalExpr {
-            io_eval_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::EvalExpr as *Expressions::EvalExpr),
-            )
+            io_eval_expr(ar, cast_class<Expressions::EvalExpr>(e))
         } case ExprKind::UnsafeExpr {
-            io_unsafe_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::UnsafeExpr as *Expressions::UnsafeExpr),
-            )
+            io_unsafe_expr(ar, cast_class<Expressions::UnsafeExpr>(e))
         } case ExprKind::DeleteExpr {
-            io_delete_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::DeleteExpr as *Expressions::DeleteExpr),
-            )
+            io_delete_expr(ar, cast_class<Expressions::DeleteExpr>(e))
         } case ExprKind::PackExpansionExpr {
             io_pack_expansion_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::PackExpansionExpr as *Expressions::PackExpansionExpr),
+                cast_class<Expressions::PackExpansionExpr>(e),
             )
         } case ExprKind::TypeCastExpr {
-            io_type_cast_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::TypeCastExpr as *Expressions::TypeCastExpr),
-            )
+            io_type_cast_expr(ar, cast_class<Expressions::TypeCastExpr>(e))
         } case ExprKind::ImplicitBoundaryCastExpr {
             io_implicit_boundary_cast_expr(
                 ar,
-                unsafe (e as unsafe *Expressions::ImplicitBoundaryCastExpr as *Expressions::ImplicitBoundaryCastExpr),
+                cast_class<Expressions::ImplicitBoundaryCastExpr>(e),
             )
         } case ExprKind::ParenExpr {
-            io_paren_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::ParenExpr as *Expressions::ParenExpr),
-            )
+            io_paren_expr(ar, cast_class<Expressions::ParenExpr>(e))
         } case ExprKind::VerbatimExpr {
-            io_verbatim_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::VerbatimExpr as *Expressions::VerbatimExpr),
-            )
+            io_verbatim_expr(ar, cast_class<Expressions::VerbatimExpr>(e))
         } case ExprKind::NamedArgExpr {
-            io_named_arg_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::NamedArgExpr as *Expressions::NamedArgExpr),
-            )
+            io_named_arg_expr(ar, cast_class<Expressions::NamedArgExpr>(e))
         } case ExprKind::InitListExpr {
-            io_init_list_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::InitListExpr as *Expressions::InitListExpr),
-            )
+            io_init_list_expr(ar, cast_class<Expressions::InitListExpr>(e))
         } case ExprKind::StmtExpr {
-            io_stmt_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::StmtExpr as *Expressions::StmtExpr),
-            )
+            io_stmt_expr(ar, cast_class<Expressions::StmtExpr>(e))
         } case ExprKind::UnwrapExpr {
-            io_unwrap_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::UnwrapExpr as *Expressions::UnwrapExpr),
-            )
+            io_unwrap_expr(ar, cast_class<Expressions::UnwrapExpr>(e))
         } case ExprKind::DefinedExpr {
-            io_defined_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::DefinedExpr as *Expressions::DefinedExpr),
-            )
+            io_defined_expr(ar, cast_class<Expressions::DefinedExpr>(e))
         } case ExprKind::AttributedExpr {
-            io_attributed_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::AttributedExpr as *Expressions::AttributedExpr),
-            )
+            io_attributed_expr(ar, cast_class<Expressions::AttributedExpr>(e))
         } case ExprKind::PanicOpExpr {
-            io_panic_op_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::PanicOpExpr as *Expressions::PanicOpExpr),
-            )
+            io_panic_op_expr(ar, cast_class<Expressions::PanicOpExpr>(e))
         } case ExprKind::TypeTraitExpr {
-            io_type_trait_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::TypeTraitExpr as *Expressions::TypeTraitExpr),
-            )
+            io_type_trait_expr(ar, cast_class<Expressions::TypeTraitExpr>(e))
         } case ExprKind::CxxNewExpr {
-            io_cxx_new_expr(
-                ar,
-                unsafe (e as unsafe *Expressions::CxxNewExpr as *Expressions::CxxNewExpr),
-            )
+            io_cxx_new_expr(ar, cast_class<Expressions::CxxNewExpr>(e))
         } default {
             ar->fail(
                 "an expression a lowering minted (VariantInitExpr) is reachable from a parsed tree",
