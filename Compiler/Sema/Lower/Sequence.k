@@ -1599,8 +1599,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return du
         }
 
+        // never moved when materialized: `*__kairo_tmp(e)` is a non-const
+        // extension operator's receiver, its parameter `X&`, and an xvalue
+        // binds no `X&`: `mk() + mk()` would be CL001E at `__kairo_self`
         var *use = self._bind(e, &*stmts)
-        if consumed {
+        if consumed && !self._materialized(e) {
             return self._moved(use)
         }
 

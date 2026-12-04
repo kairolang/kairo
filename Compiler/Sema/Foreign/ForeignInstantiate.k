@@ -927,9 +927,11 @@ pub class ForeignInstantiate {
             spec_set = unsafe (alt as unsafe *void)
         }
 
+        // aret is null whenever the retry gives no return type (no answer,
+        // a rejection, or !want_ret); callers test ret before reading it
         if r == CxxDeduce::NoAnswer {
             *why = awhy.copy()
-            ret  = unwrap!(aret)
+            ret  = aret
             return r2 as i8
         }
 

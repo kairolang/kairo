@@ -46,11 +46,14 @@
 ///         that is not `const`, an element store or compound assignment
 ///         through an operator that is not `const`, or the value given to
 ///         an `@inout` parameter or, by pointer, to a parameter that
-///         points at a value that is not `const`. An empty container takes
-///         its first block from the scope in effect, and would point into
-///         freed memory after the scope. `v = w` needs no rule of its own:
-///         the store rule above reports an owning value stored to an outer
-///         local.
+///         points at a value that is not `const`. In a method of an arena
+///         record, a field of `self` changed inside a scope opened in the
+///         method is one of these: the scope, not the object's arena,
+///         serves the growth, whatever allocator it names. An empty
+///         container takes its first block from the scope in effect, and
+///         would point into freed memory after the scope. `v = w` needs no
+///         rule of its own: the store rule above reports an owning value
+///         stored to an outer local.
 ///
 ///     A pointer local stands for what its initializer points at
 ///     (`var p = &l.items`, `var p = out`); one assigned after it is
@@ -721,15 +724,26 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         var *p?      = dyn_cast_if_present<ParamDecl>(root)
         var through  = r.via_pointer && holds_pointer(&self._tu, root)
         var by_param = through && p != &null && !p->is_self
-        if (through && !by_param)
-            || self._copied_in_closure(root)
-            || self._is_arena_record(
-                self._tu.record_decl(self._value_type(root)),
-            ) {
+        if (through && !by_param) || self._copied_in_closure(root) {
             return false
         }
 
         if p != &null && !self._own_param(p) {
+            return false
+        }
+
+        // an arena record's fields are the field rule's, except under `self`
+        // of its own method: the field rule sees the arena open there, but a
+        // scope opened inside the method serves the growth, not the arena.
+        // only while no arena opened after that scope, the innermost serves it
+        var own_self = p != &null && p->is_self
+        for var i = si + 1; own_self && i < self._scopes.size(); ++i {
+            if self._scopes[i].record != &null {
+                own_self = false
+            }
+        }
+
+        if !own_self && self._is_arena_record(self._tu.record_decl(self._value_type(root))) {
             return false
         }
 

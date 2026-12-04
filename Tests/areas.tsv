@@ -1273,6 +1273,7 @@ codegen/extensions/module_scopes.k	extend	resolve.visibility,mod.import-forms
 codegen/extensions/nested.k	extend	resolve.members,resolve.visibility
 codegen/extensions/nullable_operators_run.k	extend	null.operators,ops.overloading
 codegen/extensions/operators.k	ops.overloading	extend
+codegen/extensions/operator_temporary_run.k	extend	lower.sequencing,ops.overloading
 codegen/extensions/qualified.k	extend	resolve.members,expr.calls
 codegen/extensions/receivers.k	extend	resolve.members,lower.sequencing
 codegen/extensions/self_value.k	extend	sema.const,enum.plain
@@ -2187,6 +2188,7 @@ debugger/kairo_names.k	dbg.info	cg.options
 debugger/kairo_names_gdb.k	dbg.info	cg.options
 debugger/kairo_names_lldb.k	dbg.info	cg.options
 debugger/kairo_names_local_records.k	dbg.info	cg.options
+debugger/launcher_bad_override.k	tools.debugger	
 debugger/lldb_formatters.k	tools.debugger	cg.options
 debugger/same_name_records/app.k	dbg.info	cg.options
 debugger/same_name_records/values_gdb.k	dbg.info	cg.options
@@ -2248,6 +2250,7 @@ formatter/eval_macro_init.k	tools.kfmt	eval.if,pp.macros
 formatter/ffi_ref_return.k	tools.kfmt	cxx.ref-returns
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr
 formatter/if_expr.k	tools.kfmt	parse.expr.control
+formatter/import_header_comment.k	tools.kfmt	mod.import-forms
 formatter/import_many_names.k	tools.kfmt	mod.import-forms
 formatter/imports.k	tools.kfmt	mod.import-forms
 formatter/imports_module.k	tools.kfmt	mod.paths
@@ -2751,6 +2754,7 @@ sema/check/adt_unknown_facts.k	enum.adt	generics.instantiation,life.special-memb
 sema/check/alloc_attr_args.k	alloc.create	attrs
 sema/check/alloc_attr_operand.k	alloc.create	attrs
 sema/check/alloc_attr_type_errors.k	alloc.create	expr.overloads,iface.conformance
+sema/check/alloc_scope_arena_self.k	alloc.scoped	attrs
 sema/check/alloc_scope_outer_errors.k	alloc.scoped	-
 sema/check/alloc_scope_outer_ok.k	alloc.scoped	-
 sema/check/alloc_scope_pointer_arg.k	alloc.scoped	ptr.kinds,expr.calls

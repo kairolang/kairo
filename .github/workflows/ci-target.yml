@@ -215,6 +215,12 @@ jobs:
             head -2 "/proc/sys/fs/binfmt_misc/qemu-$a"
           done
 
+      # cli/stage_tree/debug_links.k links a host program against the host's
+      # own C runtime (crtbeginS.o, libgcc); the arm64 image ships without it.
+      - name: Install the host C runtime for host-linked tests
+        if: runner.os == 'Linux' && runner.arch != 'X64'
+        run: sudo apt-get install -y --no-install-recommends gcc libc6-dev
+
       # Some tests read what a local checkout has beside the sources: the LLVM
       # fork's headers in Lib/llvm-runtimes (a submodule the lit jobs do not
       # clone) and build/llvm, the host LLVM build (its generated headers, its

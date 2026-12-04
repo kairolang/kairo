@@ -492,10 +492,13 @@ if not os.path.isfile(_bundled_clang):
 _musl_sysroot = os.path.join(_tree, "sysroot", "x86_64-linux-musl")
 if not os.path.isdir(_musl_sysroot):
     _musl_sysroot = os.path.join(_tree, "..", "release", "sysroot", "x86_64-linux-musl")
+# %bundled_clang stands on its own (parity.k uses it with REQUIRES: clang);
+# only the corpus needs the fork's clang/test, which CI does not clone.
+if os.path.isfile(_bundled_clang):
+    config.substitutions.append(("%bundled_clang", _sh(_bundled_clang)))
 if os.path.isdir(_clang_tests) and os.path.isfile(_bundled_clang):
     config.available_features.add("clang-corpus")
     config.substitutions.append(("%clang_tests", _sh(_clang_tests)))
-    config.substitutions.append(("%bundled_clang", _sh(_bundled_clang)))
     config.substitutions.append(("%musl_sysroot", _sh(_musl_sysroot)))
 # A kcc link builds and caches the Kairo library (builtin, std, the runtime)
 # on first use. One cache for the suite, under the build tree, never the

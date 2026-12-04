@@ -419,6 +419,9 @@ byte by byte (so uppercase sorts before lowercase, as in `Sema.k` today).
 > - Imports inside `eval if` branches, `module` bodies and other blocks are
 >   sorted within that block, never moved out of it.
 > - A trailing comment travels with its import line.
+> - Comment lines that open the file (or a block) stay on top even when
+>   the first import sits directly under them: they are the header, not
+>   that import's lead comment.
 > - Exact duplicate imports are left alone (removing one is a lint, not
 >   formatting).
 

@@ -111,11 +111,15 @@ def main(argv):
     if exe is None:
         die("no working %s found on PATH; set %s to its path" % (name, DEBUGGERS[name][0]))
     cmd = command_line(name, exe, mdir / module, args)
-    if os.name == "nt":
-        # no exec on Windows: wait, and leave Ctrl-C to the debugger
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        sys.exit(subprocess.call(cmd))
-    os.execvp(exe, cmd)
+    # $LLDB / $GDB is taken as given, so a wrong path only shows up here
+    try:
+        if os.name == "nt":
+            # no exec on Windows: wait, and leave Ctrl-C to the debugger
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            sys.exit(subprocess.call(cmd))
+        os.execvp(exe, cmd)
+    except OSError as e:
+        die("cannot run %s '%s': %s" % (name, exe, e.strerror or e))
 
 
 if __name__ == "__main__":

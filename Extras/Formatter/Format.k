@@ -2033,6 +2033,12 @@ pub class Formatter {
     /// so a comment the run would carry off is never orphaned: it ends the
     /// run instead.
     priv fn _import_run(self, es: *[Entry], i: usize) -> usize {
+        // comments that open the list are the file's (or block's) header:
+        // they stay on top, never carried off by the import sorted under them
+        if i == 0 && !es->is_empty() && (*es)[0].is_comment {
+            return i
+        }
+
         var n   = es->size()
         var j   = i
         var end = i
