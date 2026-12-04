@@ -477,6 +477,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         )
 
         ar->sema_none<Type>(n->panic_result, "FunctionDecl::panic_result")
+        ar->sema_false(n->raw_temps, "FunctionDecl::raw_temps")
         ar->sema_zero(n->panic_deps.size() as u64, "FunctionDecl::panic_deps")
         ar->sema_zero(n->panic_arms.size() as u64, "FunctionDecl::panic_arms")
         ar->sema_zero(

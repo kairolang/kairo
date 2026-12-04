@@ -23,6 +23,7 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::{
     decl_fold_pin,
@@ -45,6 +46,8 @@ import AST::LangItems::{
 }
 import AST::Node::Base::{
     Decl,
+    Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -73,13 +76,19 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     AssignOperatorExpr,
     CallExpr,
+    ClosureExpr,
     FinalizeKind,
+    InitField,
     InitListExpr,
+    ListLiteralExpr,
+    NamedInitializerExpr,
     REMAKE_DEAD,
     REMAKE_LIVE,
     REMAKE_MAYBE,
+    StmtExpr,
     TypeCastExpr,
     raw_ordered,
 }
@@ -87,11 +96,15 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::DeclStmt
+import AST::Node::Statements::{
+    CompoundStmt,
+    DeclStmt,
+}
 import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
@@ -108,7 +121,137 @@ import Location::SourceRange::SourceRange
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
+/// The borrowed temporaries built in the order written
+/// (Expressions::raw_ordered) among the expressions of one statement, in
+/// the order met: each such initializer that is neither a part of another
+/// one (a field value or an array element, built where its part is) nor a
+/// local's initializer. A block, a statement expression and a closure hold
+/// statements of their own, which EmitIR::emit scans as it writes them, so
+/// the walk stays out of them.
+pub class RawTempScan derives RecursiveASTVisitor<RawTempScan> {
+    pub var  roots:  [*Expr]
+    priv var _parts: [*Expr]
+
+    fn RawTempScan(self) { }
+
+    priv fn _is_part(self, e: *Expr) -> bool {
+        for var i: usize = 0; i < self._parts.size(); ++i {
+            if self._parts[i] == e {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `v` is built where its owner puts it: no root of its own, and
+    /// neither is an initializer among its elements.
+    priv fn _own(self, v: *Expr?) {
+        if v == &null {
+            return
+        }
+
+        if isa<NamedInitializerExpr>(v) || isa<AnonInitializerExpr>(v) {
+            self._parts.push(unwrap!(v))
+            return
+        }
+
+        if isa<ListLiteralExpr>(v) {
+            var *l = cast<ListLiteralExpr>(v)
+            for var i: usize = 0; i < l->elements.size(); ++i {
+                self._own(l->elements[i])
+            }
+        } else if isa<InitListExpr>(v) {
+            var *il = cast<InitListExpr>(v)
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                self._own(il->elements[i])
+            }
+        }
+    }
+
+    priv fn _take(self, n: *Expr, fields: FrozenList<InitField>) {
+        if !raw_ordered(n) {
+            return
+        }
+
+        if !self._is_part(n) {
+            self.roots.push(n)
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            self._own(fields.get(i)->value)
+        }
+    }
+
+    fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
+        self._take(n, n->fields)
+        return true
+    }
+
+    fn visit_anon_initializer_expr(self, n: *AnonInitializerExpr) -> bool {
+        self._take(n, n->fields)
+        return true
+    }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        if raw_ordered(n->init) {
+            self._own(n->init)
+        }
+
+        return true
+    }
+
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
+        return n
+    }
+
+    fn traverse_stmt_expr(self, n: *StmtExpr) -> *StmtExpr {
+        return n
+    }
+
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
+        return n
+    }
+}
+
 extend EmitIR {
+    /// The storage of each borrowed temporary built in the order written
+    /// among the expressions of the statement `s` (RawTempScan), declared
+    /// ahead of it: `::__kairo_ur<T> __k_rtK; bool __k_rtK_b[N];`. The
+    /// storage has no hook: the hold ends the object (_raw_temp). The flags
+    /// need no initializer: each is set before the guard that reads it is
+    /// made (_raw_guard). A
+    /// temporary under a nested statement that is no block (an `else if`,
+    /// a labeled loop) is declared ahead of the outermost one, where a
+    /// declaration can stand; the nested one finds it declared. Returns
+    /// the rows declared, which EmitIR::emit drops once `s` is written.
+    prot fn _raw_temps(self, s: *Stmt) -> [u64] {
+        var rows: [u64]
+        var scan        = RawTempScan()
+        scan.dispatch_stmt(s)
+        for var i: usize = 0; i < scan.roots.size(); ++i {
+            var *e = scan.roots[i]
+            if self._rt_row.find(e as usize as u64) != self._rt_row.end() {
+                continue
+            }
+
+            rows.push(e as usize as u64)
+
+            var store = LowerTargets::raw_temp_store(self._rt_store.size())
+            var k     = self._raw_flag_count(e) + 1
+            self._rt_row[e as usize as u64] = self._rt_store.size() as u64
+            self._rt_store.push(store.copy())
+            self._cg->out()->spell(
+                e->range,
+                "::" + LowerTargets::union_local_raw() + "<" + self._spell._type(
+                    e->type_,
+                ) + "> " + store + "; bool " + store + "_b[" + f"{k}" + "];",
+            )
+        }
+
+        return rows
+    }
+
     /// The body that declared the union-stored locals from row `mark` on
     /// is written. An Elided or Flagged local no written site ended would
     /// never be destroyed: its mode and its sites came from one provider
@@ -176,8 +319,8 @@ extend EmitIR {
     /// declaration cannot take the storage: only a Cleanup local, which is
     /// then the plain `T x` it is equivalent to. An initializer built in
     /// the order written (Expressions::raw_ordered) fills storage that
-    /// starts empty, `::__kairo_ur<T> __k_s_x; { .. }` (_raw_fill), in
-    /// place of `{init}`.
+    /// starts empty, `::__kairo_ur<T> __k_s_x; { .. }` (_raw_build_stmt),
+    /// in place of `{init}`.
     priv fn _union_local_decl(self, n: *VariableDecl, in_for_init: bool) -> bool {
         var m   = n->dtor_mode
         var raw = raw_ordered(n->init)
@@ -199,7 +342,7 @@ extend EmitIR {
             if raw {
                 self._ice(
                     n->range,
-                    "EmitIR: an initializer built in the order written for " + why + ", which takes no union storage; SequenceLowering::_raw_local refuses one",
+                    "EmitIR: an initializer built in the order written for " + why + ", which takes no union storage; _for declares a C-style for's variable ahead of its loop, and SequenceLowering refuses the rest",
                 )
             }
 
@@ -241,13 +384,13 @@ extend EmitIR {
             }
 
             // `T x = { b: .., a: .. }` built as written:
-            //   ::__kairo_ur<T> __k_s_x; { <each field, in place> }
+            //   ::__kairo_ur<T> __k_s_x; { <flags>; (<each field, in place>); }
             // then, flagged, `live = true`, and the hook as for any union
             // local: it is declared after the build, so a path that leaves
             // mid-build destroys only the parts their guards hold
-            // (_raw_fill), never the object.
+            // (_raw_build_stmt), never the object.
             self._cg->out()->spell(at, st.copy() + " " + store + ";")
-            self._raw_fill(unwrap!(n->init), obj, 0)
+            self._raw_build_stmt(unwrap!(n->init), obj)
             if m == LocalDtor::Flagged {
                 self._cg->out()->spell(at, store.copy() + ".live = true")
             }

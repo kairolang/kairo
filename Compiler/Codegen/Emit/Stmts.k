@@ -146,6 +146,12 @@ extend EmitIR {
             )
         }
 
+        // A block's statements are each scanned as they are written.
+        var rows: [u64]
+        if s->kind != StmtKind::CompoundStmt && self._cur_fn != &null && self._cur_fn->raw_temps {
+            rows = self._raw_temps(s)
+        }
+
         match s->kind {
             case StmtKind::CompoundStmt {
                 self.emit_block(cast<CompoundStmt>(s))
@@ -306,6 +312,12 @@ extend EmitIR {
                     f"EmitIR: statement kind {to_string(s->kind)} is not in the core",
                 )
             }
+        }
+
+        // The storage is out of scope past the statement: a body written
+        // again (another instance) declares its own.
+        for var i: usize = 0; i < rows.size(); ++i {
+            self._rt_row.erase(rows[i])
         }
     }
 

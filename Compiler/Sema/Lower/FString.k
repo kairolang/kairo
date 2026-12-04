@@ -38,7 +38,10 @@
 ///     every hole up to it is put, so `f"{S}{set_s()}{S}"` prints the old S
 ///     first. A deferred hold that the rule binds is put the same way, as a
 ///     string instance's hold is a borrow too. A string bound after that
-///     point is not in the bound; the buffer grows for it.
+///     point is not in the bound; the buffer grows for it. A record
+///     temporary a string hole reads through a pointer
+///     (`*make().text_ptr()`) is bound into the block ahead of the hole, so
+///     it lives until `finish()` like any temporary of a full expression.
 ///
 ///   \par Deferred holes
 ///     A hole whose value's type is a generic body's (FormatHole::deferred:
@@ -90,6 +93,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
 }
+import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations::{
     FunctionDecl,
     VariableDecl,
@@ -99,8 +103,10 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     ParenExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
+    ChainExpr,
     FormatHole,
     NamedIdentExpr,
     NullLiteralExpr,
@@ -267,6 +273,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 var *place = e
                 if !e->is_lvalue() {
                     place = self._bound(at, &null, e, true, &stmts)
+                } else {
+                    self._keep_temp(e, &stmts)
                 }
 
                 arg = self._bound(
@@ -295,6 +303,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 lens.push(vd)
                 arg = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else if h->kind == FormatKind::String {
+                if e->is_lvalue() {
+                    self._keep_temp(e, &stmts)
+                }
+
                 // Read twice (its len, then its bytes): one local.
                 var *vd = self.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
@@ -562,6 +574,35 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         vd->place_ref = place_ref
         stmts->push(DeclStmt::create(self.ctx, at, vd))
         return self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
+    }
+
+    /// Lvalue hole `e` read through a pointer a record temporary's method
+    /// returned (`*make().text_ptr()`, `make().ptr()->name`): `auto&&` keeps
+    /// a prvalue alive, not the object a pointer points into, so the
+    /// temporary would end at the hole's own `;` while the puts still read
+    /// through it. The temporary is bound into the f-string's block first
+    /// (SeqPlan::extend_receiver_temp) and lives until `finish()`, the end
+    /// of the f-string's full expression.
+    priv fn _keep_temp(self, e: *Expr, stmts: *ListBuilder<*Stmt>) {
+        var *x? = self.tu.strip_parens(e)
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u != &null
+            && u->is_prefix()
+            && u->resolved_op == &null
+            && u->op_token.kind == TokenKind::OpStar {
+            self.plan.extend_receiver_temp(u->operand, stmts, "arg")
+            return
+        }
+
+        // `make().text` is a field of the prvalue itself: `auto&&` extends
+        // that one, only a pointer step in between loses it.
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch != &null
+            && ch->base != &null
+            && unwrap!(ch->base)->type_ != &null
+            && self.plan.pointer_typed(ch->base) {
+            self.plan.extend_receiver_temp(e, stmts, "arg")
+        }
     }
 
     /// `::__kairo_fmt_put(e, static_cast<S*>(nullptr))`, lvalue `e` of a

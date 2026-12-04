@@ -356,6 +356,13 @@ pub class EmitIR {
     prot var _ul_obj:   [string]
     prot var _ul_ends:  [usize]
     prot var _ul_row:   llvm::DenseMap<u64, u64>
+    /// The borrowed temporaries built in the order written whose storage
+    /// is declared ahead of their statement (_raw_temps): `_rt_row` finds
+    /// the row by initializer, `_rt_store` names the storage (`__k_rtK`,
+    /// K the row, so a name never repeats in the TU). A row lasts while
+    /// its statement is written (EmitIR::emit).
+    prot var _rt_row:   llvm::DenseMap<u64, u64>
+    prot var _rt_store: [string]
     /// The value of the `return` being written when it is a union-stored
     /// local's name: spelled as a move, since C++ moves only a returned
     /// NAME on its own and the object is a member here.

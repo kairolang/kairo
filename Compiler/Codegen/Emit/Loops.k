@@ -43,6 +43,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     ParenExpr,
     RangeExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements::{
@@ -601,13 +602,8 @@ extend EmitIR {
             )
         }
 
-        self._cg->out()->spell(
-            SourceRange::from_bounds(n->range.start, 3 as u32),
-            "for (",
-        )
-
+        var *ds? = dyn_cast_if_present<DeclStmt>(n->init)
         if n->init != &null {
-            var *ds? = dyn_cast_if_present<DeclStmt>(n->init)
             if ds == &null {
                 self._ice(n->range, "EmitIR: for-init is not a DeclStmt")
             }
@@ -615,7 +611,24 @@ extend EmitIR {
             if !isa<VariableDecl>(unwrap!(ds)->decl) {
                 self._ice(n->range, "EmitIR: for-init is not a variable")
             }
+        }
 
+        // A variable built in the order written takes union storage, which
+        // the one declaration a for-init holds cannot: it is declared ahead,
+        // in a block that ends with the loop, which is where the variable's
+        // scope ends.
+        var ahead = ds != &null && raw_ordered(cast<VariableDecl>(unwrap!(ds)->decl)->init)
+        if ahead {
+            self._cg->out()->spell(n->range, "{")
+            self.emit(unwrap!(ds))
+        }
+
+        self._cg->out()->spell(
+            SourceRange::from_bounds(n->range.start, 3 as u32),
+            "for (",
+        )
+
+        if n->init != &null && !ahead {
             self._in_for_init = true
             self._var_decl(cast<VariableDecl>(unwrap!(ds)->decl))
             self._in_for_init = false
@@ -636,5 +649,8 @@ extend EmitIR {
 
         self._cg->out()->spell(n->range, ")")
         self.emit_block(n->body)
+        if ahead {
+            self._cg->out()->spell(n->range, "}")
+        }
     }
 }

@@ -2121,9 +2121,15 @@ codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,li
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
 codegen/sequence/init_field_no_transfer_reject.k	lower.sequencing	move.copy,life.init
 codegen/sequence/init_field_no_transfer_run.k	lower.sequencing	move.copy,life.init,enum.adt
+codegen/sequence/init_field_per_instance_order_run.k	lower.sequencing	generics.unbounded,life.init
 codegen/sequence/init_field_raw_order_leave_run.k	lower.sequencing	move.copy,life.init,life.destruction,panic.lowering
 codegen/sequence/init_field_raw_order_reject.k	lower.sequencing	move.copy,life.init
 codegen/sequence/init_field_raw_order_run.k	lower.sequencing	move.copy,life.init,life.destruction
+codegen/sequence/init_field_raw_order_array_for_run.k	lower.sequencing	arrays,move.copy,life.init,life.destruction,panic.lowering
+codegen/sequence/init_field_raw_order_left_reject.k	lower.sequencing	move.copy,life.init,iter.for-loops,generics.unbounded
+codegen/sequence/init_field_raw_order_temp_life_run.k	lower.sequencing	move.copy,life.init,life.destruction,panic.lowering
+codegen/sequence/init_field_raw_order_temp_run.k	lower.sequencing	move.copy,life.init,life.destruction,panic.lowering
+codegen/sequence/init_field_raw_order_zero_cost.k	lower.sequencing	cg.core,life.destruction,panic.lowering
 codegen/sequence/init_field_read_before_move_run.k	lower.sequencing	move.check,life.init,enum.adt
 codegen/sequence/named_arg_borrow_read_run.k	lower.sequencing	expr.calls,expr.default-args,move.copy,generics.instantiation
 codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
@@ -2163,6 +2169,7 @@ codegen/strings/fstring_generic_conv_order.k	fmt.fstrings	lower.sequencing,gener
 codegen/strings/fstring_generic_repr_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
+codegen/strings/fstring_hole_temp_lifetime.k	fmt.fstrings	lower.sequencing,life.destruction
 codegen/strings/fstring_hole_read_order.k	fmt.fstrings	lower.sequencing
 codegen/strings/fstring_string_hole_turn.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_string_hole_turn_ref.k	fmt.fstrings	lower.sequencing

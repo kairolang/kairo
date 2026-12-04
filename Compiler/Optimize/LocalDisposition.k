@@ -216,8 +216,11 @@ pub fn destructive_type(sc: *SemaContext, t: *Type?) -> LifecycleTri {
 /// Why `v`, a block-scope local with a non-trivial destructor, cannot be
 /// stored in a union (""  when it can). Each reason is a local whose C++
 /// declaration has no single `T` to wrap or whose storage is not
-/// automatic.
-pub fn union_storage_refusal(v: *VariableDecl) -> string {
+/// automatic. `arrays_ok`: an array has one, for a local whose storage
+/// only an initializer built element by element fills
+/// (SequenceLowering::_raw_local); a move out of an array local keeps
+/// its own storage.
+pub fn union_storage_refusal(v: *VariableDecl, arrays_ok: bool = false) -> string {
     if v->storage == StorageClass::Static || v->is_thread {
         return "it has static storage"
     }
@@ -231,7 +234,7 @@ pub fn union_storage_refusal(v: *VariableDecl) -> string {
     }
 
     var *c? = canon_unqual(unwrap!(v->type_)->canonical)
-    if c == &null || c->kind == TypeKind::FixedArrayType {
+    if c == &null || c->kind == TypeKind::FixedArrayType && !arrays_ok {
         return "it is a fixed-size array"
     }
 
@@ -316,9 +319,9 @@ pub fn disarm_refusal(sc: *SemaContext, v: *VariableDecl) -> string {
 /// disarm_refusal without the question about the local's own type: why a
 /// move out of `v`, whole or a part of it, cannot change how the rest of
 /// it is destroyed ("" when it can). A part's type is asked on its own
-/// (part_moved_refusal).
-pub fn disarm_storage_refusal(v: *VariableDecl) -> string {
-    var u = union_storage_refusal(v)
+/// (part_moved_refusal). `arrays_ok` as union_storage_refusal's.
+pub fn disarm_storage_refusal(v: *VariableDecl, arrays_ok: bool = false) -> string {
+    var u = union_storage_refusal(v, arrays_ok)
     if u.size() > 0 {
         return u
     }

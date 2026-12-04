@@ -71,6 +71,7 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
+    LocalDtor,
     SpecKind,
     StorageClass,
     VariableDecl,
@@ -90,6 +91,7 @@ import AST::Node::Expressions::{
     UnaryOperatorExpr,
     UnsafeExpr,
     VariantInitExpr,
+    raw_ordered,
     variant_decl_of,
 }
 import AST::Node::PrimaryExpressions::{
@@ -247,6 +249,12 @@ pub class LowerSynth {
 
         vd->type_ = ty
         vd->init  = init
+        // Built in the order written, the value has no prvalue to hand on:
+        // it is built in the local's union storage (EmitIR::_union_local_decl).
+        if raw_ordered(init) {
+            vd->dtor_mode = LocalDtor::Cleanup
+        }
+
         return vd
     }
 
@@ -415,10 +423,19 @@ pub class LowerSynth {
     /// written: it has a type for `n` and for every field value to declare
     /// a local with. A dependent `n` (`BG<T> { .. }` in a generic body) is
     /// ordered too, against the primary's declaration order and every
-    /// specialization's (_spec_reorders).
-    static fn orders_fields(n: *Expr, fields: FrozenList<InitField>) -> bool {
+    /// specialization's (_spec_reorders). `untyped_ok`: a value with no
+    /// type (a call a duck-typed body resolves per instance) is no bar,
+    /// since the pass leaves such a value where it stands and orders the
+    /// rest around it.
+    static fn orders_fields(n:          *Expr,
+                            fields:     FrozenList<InitField>,
+                            untyped_ok: bool = false) -> bool {
         if n->is_poisoned() || n->type_ == &null {
             return false
+        }
+
+        if untyped_ok {
+            return true
         }
 
         for var i: usize = 0; i < fields.size(); ++i {

@@ -717,6 +717,12 @@ pub class FunctionDecl
     /// value is T. Null for a function that does not panic. Codegen spells
     /// the signature from this when it is set (Speller::return_spelling).
     pub var panic_result: *Type? = null
+    /// The body holds a borrowed temporary built in the order written
+    /// (Expressions::raw_ordered on an initializer that is no local's): a
+    /// closure's body counts as its enclosing function's. One writer:
+    /// SequenceLowering. EmitIR scans the statements of such a body for
+    /// the storage to declare ahead of each (EmitIR::_raw_temps).
+    pub var raw_temps: bool = false
     /// The panic result types PanicLowering formed for this function's body
     /// that are still DEPENDENT (a generic body, Compiler/Spec/Panic.md#generic-bodies): its result,
     /// each `try`'s slot, each held call's result, each bare binder. Each

@@ -3976,18 +3976,15 @@ pub class LowerTargets {
         return "__kairo_urf"
     }
 
-    /// What guards one built part of such a local while the rest is still
-    /// being built: `__kairo_urg`, the hook that destroys the part unless
-    /// the flag it points at says the build finished, `__kairo_ur_run` the
-    /// function its cleanup attribute names, `__kairo_ur_drop<T>` the
-    /// destroy it carries, and `__kairo_ur_zero`, which value-initializes a
-    /// part no field of the initializer names.
+    /// What guards one built part of such a value while the rest is still
+    /// being built: `__kairo_urg`, a temporary of the build's
+    /// full-expression that destroys the part when it ends with the
+    /// part's flag set, `__kairo_ur_drop<T>` the destroy it carries,
+    /// `__kairo_ur_zero`, which value-initializes a part no field of the
+    /// initializer names, and `__kairo_ur_zero_from`, the same for the
+    /// elements an array literal leaves out.
     pub static fn raw_part_guard() -> string {
         return "__kairo_urg"
-    }
-
-    pub static fn raw_part_run() -> string {
-        return "__kairo_ur_run"
     }
 
     pub static fn raw_part_drop() -> string {
@@ -3998,6 +3995,10 @@ pub class LowerTargets {
         return "__kairo_ur_zero"
     }
 
+    pub static fn raw_part_zero_from() -> string {
+        return "__kairo_ur_zero_from"
+    }
+
     /// A part as a place its record's field-default thunk can be called
     /// on: the thunk takes a plain `self`, and a `const` local's part is
     /// const until it is built.
@@ -4005,14 +4006,23 @@ pub class LowerTargets {
         return "__kairo_ur_mut"
     }
 
-    /// The flag of the build `depth` initializers deep, and its `k`th
-    /// guard: each build is a block of its own, so the names nest.
-    pub static fn raw_done_var(depth: u32) -> string {
-        return f"__k_d{depth}"
+    /// The flags of one build, one per part: a block of its own holds
+    /// them for a local's build, so the name nests.
+    pub static fn raw_flags_var() -> string {
+        return "__k_b"
     }
 
-    pub static fn raw_guard_var(depth: u32, k: usize) -> string {
-        return f"__k_g{depth}_{k}"
+    /// A borrowed temporary built in the order written: `__kairo_urh<T>`,
+    /// the temporary that holds the built value to the end of the
+    /// full-expression and then destroys it, and `__k_rtK` / `__k_rtK_b`,
+    /// the storage and the flags declared ahead of the statement (one
+    /// counter per TU, so a name never shadows another).
+    pub static fn raw_hold() -> string {
+        return "__kairo_urh"
+    }
+
+    pub static fn raw_temp_store(k: usize) -> string {
+        return f"__k_rt{k}"
     }
 
     pub static fn raw_box() -> string {

@@ -871,11 +871,18 @@ extend EmitIR {
 
         // A prvalue runs its fields in declaration order, which is not the
         // order this one's were written in: silently wrong, so never spelled.
+        // A borrowed temporary is built in storage of its own instead.
         if raw_ordered(e) {
-            self._ice(
-                e->range,
-                "EmitIR: an initializer built in the order written reached a prvalue position; only the declaration of the local it initializes builds one (_union_local_decl)",
-            )
+            var it = self._rt_row.find(e as usize as u64)
+            if it == self._rt_row.end() {
+                self._ice(
+                    e->range,
+                    "EmitIR: an initializer built in the order written reached a prvalue position; only a local's declaration and a borrowed temporary build one (_union_local_decl, _raw_temps)",
+                )
+            }
+
+            self._raw_temp(e, it->second as usize)
+            return
         }
 
         var *c? = canon_unqual(e->type_)
@@ -945,47 +952,207 @@ extend EmitIR {
         self._cg->out()->spell(e->range, "}")
     }
 
-    /// The value `e` built at `obj`, storage with no object in it, part
-    /// by part and each part in place (Expressions::raw_ordered): a
-    /// record's initializer field by field in the order of its `fields`,
-    /// an array's literal element by element. A prvalue cannot do this:
-    /// C++ runs a designated initializer in declaration order.
+    /// The statement that builds `init`, the initializer of a local, at
+    /// `obj`, storage with no object in it, part by part and each part in
+    /// place (Expressions::raw_ordered): its flags (_raw_parts), then the
+    /// build, one expression, so every temporary its fields make lives to
+    /// the end of the declaration, as in any other initializer. A prvalue
+    /// cannot do this: C++ runs a designated initializer in declaration
+    /// order.
     ///
-    ///   { bool __k_dN = false;
-    ///     ::new (<&obj.b>, ::__kairo_ulp{}) (__typeof__(obj.b))(f());
-    ///     <guard of obj.b>
-    ///     ::new (<&obj.a>, ::__kairo_ulp{}) (__typeof__(obj.a))(g());
-    ///     __k_dN = true; }
-    ///
-    /// A part's guard (`__kairo_urg`, declared once the part is built)
-    /// destroys it when the block is left before `__k_dN` is set: a later
-    /// part's value left the function (a panic it hands on, a jump out of
-    /// a statement expression), and exactly the parts built so far are
-    /// destroyed, last built first, as C++ runs cleanups. Once the block
-    /// ends the whole value is its owner's: the enclosing build's guard,
-    /// or the local's hook (_union_local_decl). The flag is the one piece
-    /// of state: which parts exist is the place the block was left at.
-    prot fn _raw_fill(self, e: *Expr, const obj: string, depth: u32) {
-        var done = LowerTargets::raw_done_var(depth)
-        self._cg->out()->spell(e->range, "{ bool " + done + " = false;")
-        var *il? = dyn_cast<InitListExpr>(e)
-        if il != &null {
-            self._raw_elements(il, obj, depth)
-        } else {
-            self._raw_fields(e, obj, depth)
-        }
+    ///   { bool __k_b[3];
+    ///     (::new (<&obj.b>, ::__kairo_ulp{}) (__typeof__(obj.b))(f()),
+    ///      __k_b[0] = true, (void)::__kairo_urg{<&obj.b>, &::__kairo_ur_drop<__typeof__(obj.b)>, &__k_b[0]},
+    ///      ::new (<&obj.a>, ::__kairo_ulp{}) (__typeof__(obj.a))(g()),
+    ///      __k_b[0] = false, void()); }
+    prot fn _raw_build_stmt(self, init: *Expr, const obj: string) {
+        var flags = LowerTargets::raw_flags_var()
+        var k     = self._raw_flag_count(init) + 1
+        self._cg->out()->spell(
+            init->range,
+            "{ bool " + flags + "[" + f"{k}" + "]; (",
+        )
 
-        self._cg->out()->spell(e->range, done + " = true; }")
+        self._raw_build(init, obj, flags)
+        self._cg->out()->spell(init->range, "void()); }")
     }
 
-    /// _raw_fill for a record's initializer. Written in declaration order
+    /// The flags one build of `e` may set: one per part, a part built part
+    /// by part counting its own parts too (_raw_parts). An upper bound: a
+    /// part with nothing to destroy and the last one take none, and a flag
+    /// never set folds away.
+    prot fn _raw_flag_count(self, e: *Expr) -> u32 {
+        var n:   u32 = 0
+        var *il?     = dyn_cast<InitListExpr>(e)
+        if il != &null {
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                n += 1 + self._raw_nested_count(il->elements[i])
+            }
+
+            return n
+        }
+
+        var fields           = create_empty_frozen_list<InitField>()
+        var decl_at: [usize]
+        var from:    [usize]
+        self._raw_order(e, &fields, &decl_at, &from)
+        for var k: usize = 0; k < decl_at.size(); ++k {
+            n += 1
+            if from[k] != usize::MAX {
+                n += self._raw_nested_count(fields.get(from[k])->value)
+            }
+        }
+
+        return n
+    }
+
+    priv fn _raw_nested_count(self, v: *Expr?) -> u32 {
+        if v == &null || !self._raw_nested(unwrap!(v)) {
+            return 0
+        }
+
+        return self._raw_flag_count(unwrap!(v))
+    }
+
+    /// The part value `v` is built part by part where the part is: an
+    /// initializer built in the order written, and an array's literal,
+    /// which is never built whole (a placement of one may ask for more
+    /// room than the array has).
+    priv fn _raw_nested(self, v: *Expr) -> bool {
+        return isa<InitListExpr>(v)
+            || isa<NamedInitializerExpr>(v) && raw_ordered(v)
+            || isa<AnonInitializerExpr>(v) && raw_ordered(v)
+    }
+
+    /// The parts of `e` built at `obj` (_raw_parts), each followed by a
+    /// comma, then every flag the build set cleared: the value is whole,
+    /// so its guards end with the full-expression and destroy nothing.
+    prot fn _raw_build(self, e: *Expr, const obj: string, const flags: string) {
+        var next: u32 = 0
+        self._raw_parts(e, obj, flags, &next, true)
+        for var i: u32 = 0; i < next; ++i {
+            self._cg->out()->spell(
+                e->range,
+                flags.copy() + "[" + f"{i}" + "] = false, ",
+            )
+        }
+    }
+
+    /// _raw_build's parts of `e` at `obj`: a record's initializer field by
+    /// field (_raw_order), an array's literal element by element, each in
+    /// place. A built part is guarded (_raw_guard) unless nothing follows
+    /// it in the build (`tail`): its flag is set and a guard made, a
+    /// temporary that destroys the part when the full-expression ends with
+    /// the flag still set. A later part's value that leaves the function
+    /// (a panic it hands on, a jump out of a statement expression) ends
+    /// the full-expression there, so exactly the parts built by then are
+    /// destroyed, the last built first, as C++ runs the destructors of
+    /// temporaries. Returns the flags set for the parts of `e` itself:
+    /// clearing them hands `e` to one guard of its own once it is whole.
+    priv fn _raw_parts(self,
+                       e:           *Expr,
+                       const obj:   string,
+                       const flags: string,
+                       next:        *u32,
+                       tail:        bool) -> [u32] {
+        var set: [u32]
+        var *il?       = dyn_cast<InitListExpr>(e)
+        if il != &null {
+            var *a? = dyn_cast_if_present<FixedArrayType>(
+                canon_unqual(il->type_),
+            )
+
+            if a == &null {
+                self._ice(
+                    il->range,
+                    "EmitIR: an array literal built element by element whose type is no array; ListLiteralLowering types every one",
+                )
+            }
+
+            var *arr  = unwrap!(a)
+            var *elem = arr->element
+            // A literal shorter than its array leaves the rest to their
+            // default, as a braced list does, after the written ones.
+            var gap = arr->extent_param == &null
+                && (il->elements.size() as u64) < (arr->size_bits as u64)
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                self._raw_part(
+                    il->elements[i],
+                    obj.copy() + "[" + f"{i}" + "]",
+                    elem,
+                    il->range,
+                    flags,
+                    next,
+                    tail && !gap && i + 1 == il->elements.size(),
+                    &set,
+                )
+            }
+
+            if gap {
+                self._cg->out()->spell(
+                    il->range,
+                    "::" + LowerTargets::raw_part_zero_from() + "(" + obj + ", " + f"{il->elements.size()}" + "), ",
+                )
+            }
+
+            return set
+        }
+
+        var fields           = create_empty_frozen_list<InitField>()
+        var decl_at: [usize]
+        var from:    [usize]
+        var *layout?         = self._raw_order(e, &fields, &decl_at, &from)
+        var lfields          = decl_fields(layout)
+        for var k: usize = 0; k < decl_at.size(); ++k {
+            var *fd  = lfields[decl_at[k]]
+            var p    = obj.copy() + "." + self._spell.leaf(fd)
+            var last = tail && k + 1 == decl_at.size()
+            if from[k] == usize::MAX {
+                self._raw_default(fd, obj, p, e->range)
+                var none: [u32]
+                self._raw_guard(
+                    e->range,
+                    p,
+                    fd->type_,
+                    flags,
+                    next,
+                    last,
+                    none,
+                    &set,
+                )
+            } else {
+                var *f = fields.get(from[k])
+                self._raw_part(
+                    f->value,
+                    p,
+                    fd->type_,
+                    f->range,
+                    flags,
+                    next,
+                    last,
+                    &set,
+                )
+            }
+        }
+
+        return set
+    }
+
+    /// The order the parts of `e`, a record's initializer, are built in:
+    /// per part, the declaration it is (`decl_at`, into the record's
+    /// fields) and the written field that gives its value (`from`, into
+    /// `fields`; usize::MAX: its default). Written in declaration order
     /// (one built this way only because a field value is), every field
     /// runs where C++ would run it, a field the initializer leaves out
     /// from its default. Written in another order, the written fields run
     /// as written and the ones left out after them, in declaration order:
     /// a default may read the fields declared before it, all built by
-    /// then.
-    priv fn _raw_fields(self, e: *Expr, const obj: string, depth: u32) {
+    /// then. Returns the record.
+    priv fn _raw_order(self,
+                       e:       *Expr,
+                       fields:  *FrozenList<InitField>,
+                       decl_at: *[usize],
+                       from:    *[usize]) -> *Decl? {
         var *ni? = dyn_cast<NamedInitializerExpr>(e)
         var *ai? = dyn_cast<AnonInitializerExpr>(e)
         if ni == &null && ai == &null {
@@ -995,11 +1162,10 @@ extend EmitIR {
             )
         }
 
-        var fields = create_empty_frozen_list<InitField>()
         if ni != &null {
-            fields = ni->fields
+            *fields = ni->fields
         } else {
-            fields = unwrap!(ai)->fields
+            *fields = unwrap!(ai)->fields
         }
 
         var *c? = canon_unqual(e->type_)
@@ -1026,9 +1192,9 @@ extend EmitIR {
         var lfields         = decl_fields(layout)
         var pos:    [usize]
         var ordered         = true
-        for var i: usize = 0; i < fields.size(); ++i {
+        for var i: usize = 0; i < fields->size(); ++i {
             var nm = self._spell.tok_name(
-                fields.get(i)->name,
+                fields->get(i)->name,
                 self._owning_fid(),
             )
 
@@ -1042,7 +1208,7 @@ extend EmitIR {
 
             if at == usize::MAX {
                 self._ice(
-                    fields.get(i)->range,
+                    fields->get(i)->range,
                     "EmitIR: an initializer names a field its record does not declare; ControlTyping checks every one",
                 )
             }
@@ -1054,15 +1220,10 @@ extend EmitIR {
             pos.push(at)
         }
 
-        // The parts in the order they are built: the declaration each is,
-        // and the written field that gives its value (usize::MAX: its
-        // default).
-        var decl_at: [usize]
-        var from:    [usize]
         if !ordered {
-            for var i: usize = 0; i < fields.size(); ++i {
-                decl_at.push(pos[i])
-                from.push(i)
+            for var i: usize = 0; i < fields->size(); ++i {
+                decl_at->push(pos[i])
+                from->push(i)
             }
         }
 
@@ -1084,89 +1245,42 @@ extend EmitIR {
                 continue
             }
 
-            decl_at.push(fi)
-            from.push(w)
+            decl_at->push(fi)
+            from->push(w)
         }
 
-        for var k: usize = 0; k < decl_at.size(); ++k {
-            var *fd = lfields[decl_at[k]]
-            var p   = obj.copy() + "." + self._spell.leaf(fd)
-            if from[k] == usize::MAX {
-                self._raw_default(fd, obj, p, e->range)
-            } else {
-                var *f = fields.get(from[k])
-                self._raw_place(f->value, p, fd->type_, f->range, depth)
-            }
-
-            if k + 1 < decl_at.size() {
-                self._raw_guard(e->range, p, fd->type_, depth, k)
-            }
-        }
+        return layout
     }
 
-    /// _raw_fill for an array's literal: each element at its index, in
-    /// order, which is the order a braced list runs them in.
-    priv fn _raw_elements(self, il: *InitListExpr, const obj: string, depth: u32) {
-        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(il->type_))
-        if a == &null {
-            self._ice(
-                il->range,
-                "EmitIR: an array literal built element by element whose type is no array; ListLiteralLowering types every one",
-            )
-        }
-
-        var *arr  = unwrap!(a)
-        var *elem = arr->element
-        for var i: usize = 0; i < il->elements.size(); ++i {
-            var p = obj.copy() + "[" + f"{i}" + "]"
-            self._raw_place(il->elements[i], p, elem, il->range, depth)
-            if i + 1 < il->elements.size() {
-                self._raw_guard(il->range, p, elem, depth, i)
-            }
-        }
-
-        // A literal shorter than its array leaves the rest to their
-        // default, as a braced list does.
-        if arr->extent_param == &null && (il->elements.size() as u64) < (arr->size_bits as u64) {
-            self._cg->out()->spell(
-                il->range,
-                "for (decltype(sizeof(0)) __k_i = " + f"{il->elements.size()}" + "; __k_i < " + f"{arr->size_bits}" + "; ++__k_i) { ::" + LowerTargets::raw_part_zero() + "(" + obj + "[__k_i]); }",
-            )
-        }
-    }
-
-    /// The part at `p` built from `v`, in place: an initializer built in
-    /// the order written and an array's literal part by part (_raw_fill),
-    /// anything else by the constructor a prvalue of it would run, which
-    /// builds a value that can be neither copied nor moved where it is
-    /// kept. No value: the part's own default.
-    priv fn _raw_place(self,
-                       v:       *Expr?,
-                       const p: string,
-                       want:    *Type?,
-                       at:      SourceRange,
-                       depth:   u32) {
+    /// The part at `p` built from `v`, in place, then guarded: a value
+    /// built part by part (_raw_nested) through _raw_parts, anything else
+    /// by the constructor a prvalue of it would run, which builds a value
+    /// that can be neither copied nor moved where it is kept. No value:
+    /// the part's own default.
+    priv fn _raw_part(self,
+                      v:           *Expr?,
+                      const p:     string,
+                      want:        *Type?,
+                      at:          SourceRange,
+                      const flags: string,
+                      next:        *u32,
+                      last:        bool,
+                      set:         *[u32]) {
+        var inner: [u32]
         if v == &null {
             self._cg->out()->spell(
                 at,
-                "::" + LowerTargets::raw_part_zero() + "(" + p + ");",
+                "::" + LowerTargets::raw_part_zero() + "(" + p + "), ",
             )
-
-            return
+        } else if self._raw_nested(unwrap!(v)) {
+            inner = self._raw_parts(unwrap!(v), p, flags, next, last)
+        } else {
+            self._cg->out()->spell(unwrap!(v)->range, self._raw_new(p) + "(")
+            self._value(v, want)
+            self._cg->out()->spell(unwrap!(v)->range, "), ")
         }
 
-        // An array is never built whole: a placement of one may ask for
-        // more room than the array has.
-        if isa<InitListExpr>(v)
-            || isa<NamedInitializerExpr>(v) && raw_ordered(v)
-            || isa<AnonInitializerExpr>(v) && raw_ordered(v) {
-            self._raw_fill(v, p, depth + 1)
-            return
-        }
-
-        self._cg->out()->spell(v->range, self._raw_new(p) + "(")
-        self._value(v, want)
-        self._cg->out()->spell(v->range, ");")
+        self._raw_guard(at, p, want, flags, next, last, inner, set)
     }
 
     /// `::new (<p's address>, ::__kairo_ulp{}) (<p's type>)`: the head of
@@ -1191,6 +1305,7 @@ extend EmitIR {
     /// that holds its expression (called on `obj`: it reads the fields
     /// declared before this one, which are built), an array's element
     /// thunks one element each, and with no default the value `{}` gives.
+    /// Each construction ends with a comma (_raw_build).
     priv fn _raw_default(self,
                          fd:        *FieldDecl,
                          const obj: string,
@@ -1198,14 +1313,14 @@ extend EmitIR {
                          at:        SourceRange) {
         var folded = self._spell.field_const_default(fd)
         if folded.size() > 0 {
-            self._cg->out()->spell(at, self._raw_new(p) + "(" + folded + ");")
+            self._cg->out()->spell(at, self._raw_new(p) + "(" + folded + "), ")
             return
         }
 
         if fd->init_fold == FieldFold::Thunk {
             self._cg->out()->spell(
                 at,
-                self._raw_new(p) + "(" + self._raw_thunk(obj, fd->init_thunk) + ");",
+                self._raw_new(p) + "(" + self._raw_thunk(obj, fd->init_thunk) + "), ",
             )
 
             return
@@ -1228,7 +1343,7 @@ extend EmitIR {
 
         self._cg->out()->spell(
             at,
-            "::" + LowerTargets::raw_part_zero() + "(" + p + ");",
+            "::" + LowerTargets::raw_part_zero() + "(" + p + "), ",
         )
     }
 
@@ -1265,7 +1380,7 @@ extend EmitIR {
                 self._raw_new(p) + "(" + self._raw_thunk(
                     obj,
                     fd->init_elems[*next],
-                ) + ");",
+                ) + "), ",
             )
 
             *next += 1
@@ -1285,10 +1400,25 @@ extend EmitIR {
         }
     }
 
-    /// The guard of the part at `p`, the `k`th of the build `depth` deep
-    /// (_raw_fill); none for a number or a pointer, which has nothing to
-    /// destroy.
-    priv fn _raw_guard(self, at: SourceRange, const p: string, t: *Type?, depth: u32, k: usize) {
+    /// The guard of the part at `p`, once built (_raw_parts): the flags of
+    /// its own parts (`inner`) cleared, then its own flag set and a guard
+    /// made, a temporary that destroys it whole. None for the build's last
+    /// part, after which nothing can leave (its parts keep their flags
+    /// until _raw_build clears them all), nor for a value with nothing to
+    /// destroy: a number, a pointer.
+    priv fn _raw_guard(self,
+                       at:          SourceRange,
+                       const p:     string,
+                       t:           *Type?,
+                       const flags: string,
+                       next:        *u32,
+                       last:        bool,
+                       const inner: [u32],
+                       set:         *[u32]) {
+        if last {
+            return
+        }
+
         var c: *Type? = null
         if t != &null {
             c = canon_unqual(
@@ -1300,18 +1430,48 @@ extend EmitIR {
             return
         }
 
+        for var i: usize = 0; i < inner.size(); ++i {
+            self._cg->out()->spell(
+                at,
+                flags.copy() + "[" + f"{inner[i]}" + "] = false, ",
+            )
+        }
+
+        var k = *next
+        *next += 1
+        set->push(k)
+        var f = flags.copy() + "[" + f"{k}" + "]"
         self._cg->out()->spell(
             at,
-            "__attribute__((cleanup(" + LowerTargets::raw_part_run() + "))) ::" + LowerTargets::raw_part_guard() + " " + LowerTargets::raw_guard_var(
-                depth,
-                k,
-            ) + "{" + self._raw_addr(
+            f.copy() + " = true, (void)::" + LowerTargets::raw_part_guard() + "{" + self._raw_addr(
                 p,
-            ) + ", &::" + LowerTargets::raw_part_drop() + "<__typeof__(" + p + ")>, &" + LowerTargets::raw_done_var(
-                depth,
-            ) + "};",
+            ) + ", &::" + LowerTargets::raw_part_drop() + "<__typeof__(" + p + ")>, &" + f + "}, ",
         )
     }
+
+    /// The borrowed temporary `e`, an initializer built in the order
+    /// written whose storage _raw_temps declared ahead of the statement,
+    /// as the lvalue the hold yields: built part by part in that storage,
+    /// then held to the end of the full-expression, as a temporary of any
+    /// other value is, and destroyed there.
+    ///
+    ///   (<the parts of e at __k_rt0.v, __k_rt0_b>, void(),
+    ///    ::__kairo_urh<T>{&__k_rt0.v}).get()
+    ///
+    /// The `void()` keeps a comma a user's `op,` could match out of it.
+    priv fn _raw_temp(self, e: *Expr, row: usize) {
+        var store = self._rt_store[row].copy()
+        var obj   = store.copy() + "." + LowerTargets::union_local_obj()
+        self._cg->out()->spell(e->range, "(")
+        self._raw_build(e, obj, store.copy() + "_b")
+        self._cg->out()->spell(
+            e->range,
+            "void(), ::" + LowerTargets::raw_hold() + "<" + self._spell._type(
+                e->type_,
+            ) + ">{" + LowerTargets::clang_addressof() + "(" + obj + ")}).get()",
+        )
+    }
+
 
     /// An ADT variant built in place: the enum's tagged constructor,
     /// `T(::__kairo_vt<I>{})` for a variant without a payload, the field

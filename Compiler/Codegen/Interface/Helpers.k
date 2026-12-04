@@ -506,8 +506,12 @@ extend InterfaceEmitter {
         // constructors build nothing: `{.__none = 0}` would have the
         // backend clear the whole object first, and `live` is written
         // once the build is over, before anything reads it. A part's
-        // guard destroys it only while its build's flag is unset, so a
-        // build that finishes leaves the object to the local's own hook.
+        // guard is a temporary of the build's full-expression that
+        // destroys the part only while the part's flag is set; the build
+        // clears every flag once the value is whole, so the guards end
+        // with nothing to do and the value is its owner's: a local's own
+        // hook, or the hold (`__kairo_urh`) of a borrowed temporary, which
+        // ends it with the full-expression it is made in.
         var ur = LowerTargets::union_local_raw()
         var rf = LowerTargets::union_local_raw_flagged()
         var rg = LowerTargets::raw_part_guard()
@@ -526,13 +530,13 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,
-            "struct " + rg + " { void* p; void (*d)(void*) noexcept; const bool* done; }; inline void " + LowerTargets::raw_part_run() + "(" + rg + "* g) noexcept { if (!*g->done) { g->d(g->p); } } template <class T> inline void " + LowerTargets::raw_part_drop() + "(void* p) noexcept { " + ds + "(*static_cast<T*>(p)); }",
+            "struct " + rg + " { void* p; void (*d)(void*) noexcept; const bool* live; ~" + rg + "() { if (*live) { d(p); } } }; template <class T> inline void " + LowerTargets::raw_part_drop() + "(void* p) noexcept { " + ds + "(*static_cast<T*>(p)); } template <class T> struct " + LowerTargets::raw_hold() + " { T* p; ~" + LowerTargets::raw_hold() + "() { " + ds + "(*p); } T& get() const noexcept { return *p; } };",
         )
 
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,
-            "template <class T> inline void " + rz + "(T& x) noexcept { ::new (const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(x))), " + pt + "{}) T(); } template <class T, decltype(sizeof(0)) N> inline void " + rz + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = 0; i < N; ++i) { " + rz + "(a[i]); } } template <class T> inline T& " + LowerTargets::raw_part_mut() + "(const T& x) noexcept { return const_cast<T&>(x); }",
+            "template <class T> inline void " + rz + "(T& x) noexcept { ::new (const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(x))), " + pt + "{}) T(); } template <class T, decltype(sizeof(0)) N> inline void " + rz + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = 0; i < N; ++i) { " + rz + "(a[i]); } } template <class T, decltype(sizeof(0)) N> inline void " + LowerTargets::raw_part_zero_from() + "(T (&a)[N], decltype(sizeof(0)) from) noexcept { for (decltype(sizeof(0)) i = from; i < N; ++i) { " + rz + "(a[i]); } } template <class T> inline T& " + LowerTargets::raw_part_mut() + "(const T& x) noexcept { return const_cast<T&>(x); }",
         )
 
         self._cg->out()->brk()

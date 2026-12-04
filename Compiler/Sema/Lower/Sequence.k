@@ -134,7 +134,6 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     ExpressionStmt,
-    IndexedForStmt,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -1226,6 +1225,67 @@ pub class SeqPlan {
 
         return self.synth.rref(use->range, use, t)
     }
+
+    /// `e` is a typed, non-dependent record (no enum) prvalue: a temporary.
+    pub fn record_prvalue(self, e: *Expr?) -> bool {
+        if e == &null || e->is_lvalue() || self.materialized(e) || e->type_ == &null {
+            return false
+        }
+
+        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
+            return false
+        }
+
+        var *c? = canon_unqual(e->type_)
+        if c == &null || c->kind != TypeKind::RecordType {
+            return false
+        }
+
+        return !isa_and_present<EnumDecl>(cast<RecordType>(c)->decl)
+    }
+
+    /// `e` is `R().m(..)` (or `R().m(..).n(..)`, any depth) whose innermost
+    /// receiver is a record prvalue: that prvalue is bound into its own local
+    /// `__kairo_<hint>K` in `stmts` and the chain's base rewritten to read
+    /// it, so it lives to the end of the block `stmts` opens. Returns whether
+    /// one was bound.
+    pub fn extend_receiver_temp(self,
+                                e:          *Expr?,
+                                stmts:      *ListBuilder<*Stmt>,
+                                const hint: string) -> bool {
+        var *x?                = self.tu.strip_parens(e)
+        var *call?             = dyn_cast_if_present<Expressions::CallExpr>(x)
+        var ch:    *ChainExpr? = null
+        if call != &null {
+            ch = dyn_cast_if_present<ChainExpr>(
+                self.tu.strip_parens(call->callee),
+            )
+        } else {
+            ch = dyn_cast_if_present<ChainExpr>(x)
+        }
+
+        if ch == &null || ch->base == &null {
+            return false
+        }
+
+        var *b? = ch->base
+        // A deeper chain first (`make().a().first(1)`): its own base is the temporary.
+        if self.pointer_typed(b) && unwrap!(b)->type_ != &null {
+            return self.extend_receiver_temp(b, stmts, hint)
+        }
+
+        if !self.record_prvalue(b) {
+            return false
+        }
+
+        var *vd = self.synth.local(unwrap!(b)->range, hint, unwrap!(b)->type_, b)
+        stmts->push(
+            DeclStmt::create(self.synth.sc->ctx, unwrap!(b)->range, vd),
+        )
+
+        ch->base = self.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
+        return true
+    }
 }
 
 pub class SequenceLowering derives ASTWriter<SequenceLowering> {
@@ -1263,7 +1323,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// no address of its result.
     priv var _stmt_top: *Expr? = null
     /// Set when a hoist bound a receiver's record prvalue
-    /// (_extend_receiver_temp), so the call's block is noted in _temp_blocks.
+    /// (SeqPlan::extend_receiver_temp), so the call's block is noted in _temp_blocks.
     priv var _bound_temp: bool = false
     /// Call blocks holding such a prvalue: their result points into it, so a
     /// call made on that result is moved INTO the block (_sink_into_temp_block)
@@ -1275,15 +1335,18 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     priv var _hdr_arm: u32 = 0
     /// The function whose body is being written; null outside one.
     priv var _fn: *FunctionDecl? = null
-    /// The statement that declares a C-style `for`'s variable, which
-    /// cannot take union storage.
-    priv var _for_init: *Stmt? = null
     /// The initializers that may be built in the order written
     /// (Expressions::raw_ordered): the initializer of a local being
-    /// declared and, through it, each field value and array element that
-    /// is an initializer too (_raw_chain). Every other initializer is a
-    /// prvalue, which the backend builds in declaration order.
+    /// declared, a borrowed temporary (_raw_borrowed) and, through either,
+    /// each field value and array element that is an initializer too
+    /// (_raw_chain). Every other initializer is a prvalue, which the
+    /// backend builds in declaration order.
     priv var _raw_ok: [*Expr]
+    /// Inside a `for` header's hidden local (VariableDecl::header_scope),
+    /// whose temporaries live until the loop ends: one under an arm has a
+    /// slot that only a prvalue can fill (_bind_arm), so no borrowed
+    /// temporary there is built in the order written.
+    priv var _in_header: bool = false
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved      = self.plan.enter_fn(n)
@@ -1292,18 +1355,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var out = ASTWriter<SequenceLowering>::transform_function_decl(self, n)
         self._fn = saved_fn
         self.plan.leave_fn(saved)
-        return out
-    }
-
-    fn transform_indexed_for_stmt(self, n: *IndexedForStmt) -> [*Stmt] {
-        var *saved? = self._for_init
-        self._for_init = n->init
-        var out = ASTWriter<SequenceLowering>::transform_indexed_for_stmt(
-            self,
-            n,
-        )
-
-        self._for_init = saved
         return out
     }
 
@@ -1329,11 +1380,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
         var *rv? = dyn_cast_if_present<VariableDecl>(n->decl)
         var mark = self._raw_ok.size()
-        if rv != &null && self._raw_local(n, rv) {
+        if rv != &null && self._raw_local(rv) {
             self._raw_chain(rv->init, rv->type_)
         }
 
+        var in_header = self._in_header
+        self._in_header = in_header || rv != &null && rv->header_scope
         var out = ASTWriter<SequenceLowering>::transform_decl_stmt(self, n)
+        self._in_header = in_header
         while self._raw_ok.size() > mark {
             self._raw_ok.pop()
         }
@@ -1372,15 +1426,65 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return !f->is_eval() && !f->is_constexpr() && !decl_is_ctor(f, self.ctx)
     }
 
-    /// The local `v`, declared by `n`, can start as storage with no object
-    /// in it, for its initializer to be built into field by field: it
-    /// takes union storage, in a body that can build in place.
-    priv fn _raw_local(self, n: *DeclStmt, v: *VariableDecl) -> bool {
-        if !self._raw_body() || v->init == &null || self._for_init == (n as *Stmt) {
+    /// The local `v` can start as storage with no object in it, for its
+    /// initializer to be built into field by field: it takes union
+    /// storage, in a body that can build in place. An array takes it too
+    /// (its elements are built one by one), and so does a C-style `for`'s
+    /// variable, which EmitIR::_for declares ahead of its loop.
+    priv fn _raw_local(self, v: *VariableDecl) -> bool {
+        if !self._raw_body() || v->init == &null {
             return false
         }
 
-        return disarm_storage_refusal(v).size() == 0
+        return disarm_storage_refusal(v, true).size() == 0
+    }
+
+    /// The arguments of `n` that are borrowed temporaries: an initializer
+    /// passed to a `const` or reference parameter, or the receiver an
+    /// extension call takes by address (`__kairo_tmp(T { .. })`). Each is
+    /// on _raw_ok while `n` is written (_raw_borrowed).
+    priv fn _raw_borrowed_args(self, n: *Expressions::CallExpr) {
+        if !self._raw_body() || n->is_poisoned() {
+            return
+        }
+
+        var lrefs = self._lref_params(n, self._member_recv(n) != &null, true)
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *x? = self.tu.strip_parens(n->args[i])
+            var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
+            if u != &null && u->materialize {
+                self._raw_borrowed(u->operand)
+            } else if i < lrefs.size() && lrefs[i] != 0 {
+                self._raw_borrowed(x)
+            }
+        }
+    }
+
+    /// `e`, a temporary only borrowed where it is used (a `const`
+    /// argument, a receiver, the record a field is read from), onto
+    /// _raw_ok when it is a record's initializer: it may be built in the
+    /// order written, in storage declared ahead of its statement, and held
+    /// to the end of the full-expression as any temporary is
+    /// (EmitIR::_raw_temps).
+    priv fn _raw_borrowed(self, e: *Expr?) {
+        var *x? = self.tu.strip_parens(e)
+        if x == &null || !self._raw_body() || self._in_header {
+            return
+        }
+
+        if isa<Expressions::NamedInitializerExpr>(x) || isa<Expressions::AnonInitializerExpr>(x) {
+            self._raw_chain(x, x->type_)
+        }
+    }
+
+    /// Marks `n` as built in the order written, and its function as
+    /// holding one (FunctionDecl::raw_temps, which EmitIR reads to look
+    /// for borrowed temporaries).
+    priv fn _set_raw(self, n: *Expr) {
+        Expressions::set_raw_order(n)
+        if self._fn != &null {
+            unwrap!(self._fn)->raw_temps = true
+        }
     }
 
     /// The record the initializer `e` builds, when it can be built field
@@ -1556,7 +1660,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return e
         }
 
-        var record = self._record_prvalue(e)
+        var record = self.plan.record_prvalue(e)
         if !record && !self._scalar_prvalue(e) {
             return e
         }
@@ -1646,7 +1750,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var *c = cast<ChainExpr>(e)
                 if c->base != &null {
                     c->base = self._lift_header(c->base, out)
-                    if self._record_prvalue(c->base) {
+                    if self.plan.record_prvalue(c->base) {
                         c->base = self._bind_header(c->base, false, out)
                     }
                 }
@@ -1699,7 +1803,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var recv  = ch != &null
                 if recv {
                     unwrap!(ch)->base = self._lift_header(unwrap!(ch)->base, out)
-                    if self._record_prvalue(unwrap!(ch)->base) {
+                    if self.plan.record_prvalue(unwrap!(ch)->base) {
                         unwrap!(ch)->base = self._bind_header(unwrap!(ch)->base, false, out)
                     }
 
@@ -1796,7 +1900,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     fn transform_call_expr(self, n: *Expressions::CallExpr) -> *Expr {
         // Children first: an inner call `f(g(h(), k()))` is sequenced on its
         // own, and this call then sees it as one impure argument.
+        var mark = self._raw_ok.size()
+        self._raw_borrowed_args(n)
         var *out = ASTWriter<SequenceLowering>::transform_call_expr(self, n)
+        while self._raw_ok.size() > mark {
+            self._raw_ok.pop()
+        }
 
         // `({ B t = make(); B* p = t.first(1); p->note(..) })->emit()`
         // would run emit after `t` ended. A call on such a block's result is
@@ -1899,7 +2008,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 // A record prvalue receiver (`make().first(1, <default>)`) is
                 // bound by value in this block, and the call's result may point
                 // into it: noted, so a call on the result is sunk in.
-                var prv = self._record_prvalue(recv->base)
+                var prv = self.plan.record_prvalue(recv->base)
                 recv->base = self._hoist(
                     unwrap!(recv->base),
                     &stmts,
@@ -1945,6 +2054,23 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         self._bound_temp = saved_bound
         return se
+    }
+
+    /// `T { .. }.v` and `T { .. }.m(..)`: the record is only read through,
+    /// a borrowed temporary (_raw_borrowed).
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var mark = self._raw_ok.size()
+        if n->steps.size() > 0
+            && n->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon {
+            self._raw_borrowed(n->base)
+        }
+
+        var *out = ASTWriter<SequenceLowering>::transform_chain_expr(self, n)
+        while self._raw_ok.size() > mark {
+            self._raw_ok.pop()
+        }
+
+        return out
     }
 
     /// `x in xs` through a user `op in`: the call is `xs.op_in(x)` (or
@@ -2217,8 +2343,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// moves a local has no effect of that kind and stays where it is,
     /// but the fields it has an order against are bound (_move_ordered).
     /// A field whose value cannot be moved stays where it is too
-    /// (_keep_in_place); the fields left are then put in declaration
-    /// order, the order they run in.
+    /// (_keep_in_place), and so does one whose value has no type to bind
+    /// it with; the fields left are then put in declaration order, the
+    /// order they run in.
     priv fn _order_fields(self,
                           n:             *Expr,
                           @inout fields: FrozenList<Expressions::InitField>,
@@ -2236,12 +2363,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     )
                 }
 
-                Expressions::set_raw_order(n)
+                self._set_raw(n)
                 return out
             }
         }
 
-        if !LowerSynth::orders_fields(n, fields) || !self.plan.synth.out_of_order(n, fields) {
+        if !LowerSynth::orders_fields(n, fields, true) || !self.plan.synth.out_of_order(n, fields) {
             return out
         }
 
@@ -2285,7 +2412,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             var fx   = true
             if v != &null {
                 bind = self._move_ordered(&moves, i, v) || impure && self.plan.observes(v)
-                pin = self._built_in_place(v->type_)
+                // A value with no type (a duck-typed body's call, typed per
+                // instance) has no local to be bound to: it stays where it
+                // stands, as one built in place does.
+                pin = self._untyped_value(v) || self._built_in_place(v->type_)
                 fx  = self.plan.fixed(v)
             }
 
@@ -2329,7 +2459,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             // specialization declares otherwise: a field left out is built
             // from the primary's default.
             if spec == &null && self._raw_capable(n) {
-                Expressions::set_raw_order(n)
+                self._set_raw(n)
                 return out
             }
 
@@ -2338,6 +2468,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 fields.get(kept[1])->range,
                 spec == &null && self._raw_body() && self._raw_record(n) != &null,
                 spec,
+                self._untyped_value(fields.get(kept[0])->value)
+                    || self._untyped_value(fields.get(kept[1])->value),
             )
 
             // still out of order: SequenceCheck would take it for a missed
@@ -2492,21 +2624,32 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return cannot_move(self.sc, c)
     }
 
+    /// `v` is a value with no type: a call a duck-typed generic body
+    /// resolves per instance.
+    priv fn _untyped_value(self, v: *Expr?) -> bool {
+        return v != &null && v->type_ == &null
+    }
+
     /// Initializer operand `later` is declared ahead of `before`, written
     /// before it, and both run in place (_keep_in_place). `local_helps`:
     /// a local initialized with this value would be built in the order
     /// written (_raw_body, _raw_record).
     /// `spec`: the specialization that declares them in that order, when
     /// the record's own declaration does not.
+    /// `untyped`: one of them runs in place because its type is known only
+    /// per instance, not because it cannot be moved.
     priv fn _report_pinned(self,
                            later:       SourceRange,
                            before:      SourceRange,
                            local_helps: bool,
-                           spec:        *Decl?) {
+                           spec:        *Decl?,
+                           untyped:     bool = false) {
+        var why = if (untyped) => ("a field whose type is known only per instance of the generic body is left where it is written")
+                  else => "a field whose type cannot be moved is built in place"
         var b = self.sc->diag->report(
             DiagID::SC001E,
             later.start,
-            "this field cannot run in the order written: a field whose type cannot be moved is built in place, so it and the fields after it run in declaration order",
+            "this field cannot run in the order written: " + why + ", so it and the fields after it run in declaration order",
         )
 
         b.first(later)
@@ -2660,8 +2803,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // the rest of the statement runs through the pointer. The prvalue is
         // bound first, by value (elided), so it lives to the end of the block
         // the bindings open; the chain then reads off that local.
-        if e->type_ != &null && self.plan.pointer_typed(e) {
-            self._extend_receiver_temp(e, stmts)
+        if e->type_ != &null
+            && self.plan.pointer_typed(e)
+            && self.plan.extend_receiver_temp(e, stmts, "ord") {
+            self._bound_temp = true
         }
 
         // A temporary `e` hands to a reference parameter (`Twine(sref(f".."))`:
@@ -2754,7 +2899,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
             if forced[k + i] != 0 {
                 self._pin_borrowed(a, stmts)
-                if i < held.size() && held[i] != 0 && self._record_prvalue(a) {
+                if i < held.size() && held[i] != 0 && self.plan.record_prvalue(a) {
                     a = self.plan.moved(self.plan.bind(a, stmts, "ord"))
                     self._bound_temp = true
                 }
@@ -2779,7 +2924,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return false
         }
 
-        if by_ref && self._record_prvalue(a) {
+        if by_ref && self.plan.record_prvalue(a) {
             return true
         }
 
@@ -2853,46 +2998,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return ch
     }
 
-    /// `e` is `R().m(..)` (or `R().m(..).n(..)`, any depth) whose innermost
-    /// receiver is a record prvalue: that prvalue is bound into its own local
-    /// in `stmts` and the chain's base rewritten to read it.
-    priv fn _extend_receiver_temp(self, e: *Expr?, stmts: *ListBuilder<*Stmt>) {
-        var *x?                = self.tu.strip_parens(e)
-        var *call?             = dyn_cast_if_present<Expressions::CallExpr>(x)
-        var ch:    *ChainExpr? = null
-        if call != &null {
-            ch = dyn_cast_if_present<ChainExpr>(
-                self.tu.strip_parens(call->callee),
-            )
-        } else {
-            ch = dyn_cast_if_present<ChainExpr>(x)
-        }
-
-        if ch == &null || ch->base == &null {
-            return
-        }
-
-        var *b? = ch->base
-        // A deeper chain first (`make().a().first(1)`): its own base is the temporary.
-        if self.plan.pointer_typed(b) && unwrap!(b)->type_ != &null {
-            self._extend_receiver_temp(b, stmts)
-            return
-        }
-
-        if !self._record_prvalue(b) {
-            return
-        }
-
-        var *vd = self.plan.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
-        stmts->push(
-            DeclStmt::create(self.ctx, unwrap!(b)->range, vd),
-        )
-
-        ch->base = self.plan.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
-        self._bound_temp = true
-    }
-
-    /// `e` is a typed, non-dependent record (no enum) prvalue: a temporary.
     /// `e` is a prvalue of a builtin type with no lang item (one that is no
     /// class, such as `string`) or of a pointer type.
     priv fn _scalar_prvalue(self, e: *Expr?) -> bool {
@@ -2907,23 +3012,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var *b? = dyn_cast<BuiltinType>(c)
         return (b != &null && b->lang_decl == &null) || isa<PointerType>(c)
-    }
-
-    priv fn _record_prvalue(self, e: *Expr?) -> bool {
-        if e == &null || e->is_lvalue() || self.plan.materialized(e) || e->type_ == &null {
-            return false
-        }
-
-        if unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent() {
-            return false
-        }
-
-        var *c? = canon_unqual(e->type_)
-        if c == &null || c->kind != TypeKind::RecordType {
-            return false
-        }
-
-        return !isa_and_present<EnumDecl>(cast<RecordType>(c)->decl)
     }
 
     /// `n`, an lvalue, after the bindings in `stmts`: as a statement the
