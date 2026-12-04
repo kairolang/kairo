@@ -161,7 +161,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// Which builtin `usize` and `isize` are one C++ type with, from the
     /// target: size_t / ptrdiff_t are the fixed-width integer of the pointer
     /// width wherever the target says so (target.usize_is_fixed, as
-    /// RedeclMerge::_cxx_lowered reads it), and a type of their own on
+    /// TypeUtil::cxx_lowered reads it), and a type of their own on
     /// Darwin. `pw` 0 is a hand-built invocation: the 64-bit host.
     pub fn size_types(self, pw: usize, usize_fixed: bool, isize_fixed: bool) {
         var w = if (pw != (0 as usize)) => (pw) else => (64)

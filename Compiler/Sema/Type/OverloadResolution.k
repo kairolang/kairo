@@ -909,17 +909,6 @@ pub class OverloadResolution {
         return cs
     }
 
-    /// target.usize_is_fixed / isize_is_fixed; true for a hand-built
-    /// invocation, which never filled them.
-    priv fn _size_is_fixed(self, sgn: bool) -> bool {
-        var *ci = self.sc->ctx->ci
-        if ci == &null {
-            return true
-        }
-
-        return if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
-    }
-
     /// `receiver` is a dependent instance of an imported class template
     /// and `members` are its (imported) members.
     priv fn _dependent_foreign_receiver(self, receiver: *Type?, members: unsafe *[*Decl]) -> bool {
@@ -3806,7 +3795,7 @@ pub class OverloadResolution {
                     // its width (target.usize_is_fixed: Darwin's `unsigned
                     // long` beside a `long long` uint64_t, wasm32's `long`
                     // beside an `int` one) it is the other one, the alias.
-                    var size_is_alias = !self._size_is_fixed(
+                    var size_is_alias = !self.tu.size_is_fixed(
                         ak == BuiltinKind::ISize,
                     )
 

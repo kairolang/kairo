@@ -57,7 +57,6 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     canon_has_const,
-    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -94,37 +93,13 @@ pub class ParamNearMiss {
         self._tu = TypeUtil(sc)
     }
 
-    /// `a` and `b` are one C++ parameter type: equal canonicals, or
-    /// pointers that differ only in safety (`*T` and `unsafe *T` are both
-    /// `T*`), level by level with the pointees' qualifiers. A parameter's
-    /// own top-level `const` is no part of a C++ signature. `*T?` is a Null
-    /// in C++, never a `T*`: it stays apart (RedeclMerge::_cxx_same, the
-    /// same rule).
-    pub fn cxx_same(self, a_in: *Type?, b_in: *Type?) -> bool {
-        var *a? = canon_unqual(a_in)
-        var *b? = canon_unqual(b_in)
-        var n   = 0u32
-        while a != &null && b != &null && n < 16 {
-            n = n + 1
-            if a == b {
-                return true
-            }
-
-            var *pa? = dyn_cast<PointerType>(a)
-            var *pb? = dyn_cast<PointerType>(b)
-            if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
-                return false
-            }
-
-            if canon_quals(pa->pointee) != canon_quals(pb->pointee) {
-                return false
-            }
-
-            a = canon_unqual(pa->pointee)
-            b = canon_unqual(pb->pointee)
-        }
-
-        return false
+    /// `a` and `b` are one C++ parameter type (TypeUtil::cxx_same): `*T`
+    /// and `unsafe *T` are one, `*T?` is another, and `usize` is not `u64`
+    /// (a near miss differs only in pointer safety, nullability or
+    /// `const`). A parameter's own top-level `const` is no part of a C++
+    /// signature.
+    pub fn cxx_same(self, a: *Type?, b: *Type?) -> bool {
+        return self._tu.cxx_same(canon_unqual(a), canon_unqual(b), false)
     }
 
     /// The parameters from `first` on agree in C++ type and mode.

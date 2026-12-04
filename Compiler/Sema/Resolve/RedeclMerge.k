@@ -217,7 +217,6 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     builtin_info,
     canon_has_const,
-    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -233,7 +232,6 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
-    PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -2594,7 +2592,7 @@ pub class RedeclMerge {
             }
         }
 
-        var pw = self._pointer_width()
+        var tu = TypeUtil(self.sc)
         for var i: usize = 0; i < a->params.size(); ++i {
             var *ca? = self._param_canonical(a->params[i])
             var *cb? = self._param_canonical(b->params[i])
@@ -2602,14 +2600,14 @@ pub class RedeclMerge {
                 return
             }
 
-            if !self._cxx_same(ca, cb, pw) {
+            if !tu.cxx_same(ca, cb, true) {
                 return
             }
         }
 
         var ka = self._kairo_sig(name, a)
         var kb = self._kairo_sig(name, b)
-        var cx = self._cxx_sig(name, a, pw)
+        var cx = self._cxx_sig(name, a)
         self.sc->diag->report(
             DiagID::R052E,
             b->range.start,
@@ -2629,105 +2627,6 @@ pub class RedeclMerge {
 
         var *c? = unwrap!(p->type_)->canonical
         return if (p->is_self) => (c) else => canon_unqual(c)
-    }
-
-    /// The canonical `t` is identical to once lowered: `usize` / `isize`
-    /// become the fixed-width integer of the pointer width, anything else
-    /// is itself. Only where the target says size_t / ptrdiff_t IS that
-    /// integer (target.usize_is_fixed): `usize` emits as `decltype(sizeof(0))`,
-    /// and on Darwin that is `unsigned long` beside a `long long` u64: two
-    /// C++ types, two overloads, no collision.
-    priv fn _cxx_lowered(self, t: *Type?, pw: usize) -> *Type? {
-        if !isa_and_present<BuiltinType>(t) {
-            return t
-        }
-
-        var k = cast<BuiltinType>(unwrap!(t))->builtin
-        if k != BuiltinKind::USize && k != BuiltinKind::ISize {
-            return t
-        }
-
-        var sgn = k == BuiltinKind::ISize
-        if !self._size_is_fixed(sgn) {
-            return t
-        }
-
-        var fixed = BuiltinKind::COUNT
-        if pw == 16 {
-            fixed = if (sgn) => (BuiltinKind::I16) else => BuiltinKind::U16
-        }
-
-        if pw == 32 {
-            fixed = if (sgn) => (BuiltinKind::I32) else => BuiltinKind::U32
-        }
-
-        if pw == 64 {
-            fixed = if (sgn) => (BuiltinKind::I64) else => BuiltinKind::U64
-        }
-
-        if fixed == BuiltinKind::COUNT {
-            return t
-        }
-
-        var *ft? = self.sc->builtin(fixed)
-        return if (ft != &null) => (ft) else => t
-    }
-
-    /// `a` and `b` are one C++ type once lowered: _cxx_lowered's
-    /// integers, and pointers that differ only in safety. C++ spells `*T`
-    /// and `unsafe *T` alike as `T*` (safety is a Kairo-only fact), so
-    /// `f(p: *B)` beside `f(p: unsafe *B)` is one C++ function twice.
-    /// The pointee is compared the same way, level by level, with
-    /// its qualifiers: `*const B` is `const B*`, a different type. A `*T?`
-    /// is a Null in C++, never a `T*`, so it stays apart.
-    priv fn _cxx_same(self, a: *Type?, b: *Type?, pw: usize) -> bool {
-        if a == &null || b == &null {
-            return false
-        }
-
-        if self._cxx_lowered(a, pw) == self._cxx_lowered(b, pw) {
-            return true
-        }
-
-        if canon_quals(a) != canon_quals(b) {
-            return false
-        }
-
-        var *pa? = dyn_cast_if_present<PointerType>(canon_unqual(a))
-        var *pb? = dyn_cast_if_present<PointerType>(canon_unqual(b))
-        if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
-            return false
-        }
-
-        var *ea? = if (pa->pointee->canonical != &null) => (pa->pointee->canonical)
-                   else => pa->pointee
-        var *eb? = if (pb->pointee->canonical != &null) => (pb->pointee->canonical)
-                   else => pb->pointee
-        return self._cxx_same(ea, eb, pw)
-    }
-
-    /// target.usize_is_fixed / isize_is_fixed. A hand-built invocation never
-    /// filled them and keeps the default (true), matching _pointer_width's
-    /// "treat unfilled as the 64-bit host".
-    priv fn _size_is_fixed(self, sgn: bool) -> bool {
-        var *ci = self.sc->ctx->ci
-        if ci == &null {
-            return true
-        }
-
-        return if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
-    }
-
-    /// target.pointer_width, never a literal. 0 (a hand-built invocation)
-    /// reads as 64: the fallback SemaContext gives the store, so the two
-    /// cannot disagree about what `usize` is.
-    priv fn _pointer_width(self) -> usize {
-        var *ci = self.sc->ctx->ci
-        if ci == &null || ci->target.pointer_width == 0 {
-            return 64
-        }
-
-        return ci->target.pointer_width
     }
 
     /// `f(u64, i32)`: value parameters only, the receiver is implied.
@@ -2753,10 +2652,7 @@ pub class RedeclMerge {
     }
 
     /// The same, as the lowering spells it: EmitIR's builtin spellings.
-    priv fn _cxx_sig(self,
-                     const name: string,
-                     f:          *Declarations::FunctionDecl,
-                     pw:         usize) -> string {
+    priv fn _cxx_sig(self, const name: string, f: *Declarations::FunctionDecl) -> string {
         var tu    = TypeUtil(self.sc)
         var s     = name.copy() + "("
         var first = true
@@ -2771,7 +2667,7 @@ pub class RedeclMerge {
             }
 
             first = false
-            var *c? = self._cxx_lowered(self._param_canonical(p), pw)
+            var *c? = tu.cxx_lowered(self._param_canonical(p))
             if isa_and_present<BuiltinType>(c) {
                 s += builtin_info(cast<BuiltinType>(unwrap!(c))->builtin)->cxx
             } else {

@@ -322,6 +322,118 @@ pub class TypeUtil {
         return cast<Types::PointerType>(u)->is_unsafe
     }
 
+    /// # C++ type identity
+
+    /// target.pointer_width, never a literal. 0 (a hand-built invocation)
+    /// reads as 64: the fallback SemaContext gives the store, so the two
+    /// cannot disagree about what `usize` is.
+    pub fn pointer_width(self) -> usize {
+        var *ci = self.sc->ctx->ci
+        if ci == &null || ci->target.pointer_width == 0 {
+            return 64
+        }
+
+        return ci->target.pointer_width
+    }
+
+    /// target.usize_is_fixed (`sgn` false) / isize_is_fixed (`sgn` true). A
+    /// hand-built invocation never filled them and keeps the default (true),
+    /// matching pointer_width's "treat unfilled as the 64-bit host".
+    pub fn size_is_fixed(self, sgn: bool) -> bool {
+        var *ci = self.sc->ctx->ci
+        if ci == &null {
+            return true
+        }
+
+        return if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
+    }
+
+    /// The canonical `t` as the backend types it: `usize` / `isize` become
+    /// the fixed-width integer of the pointer width, anything else is
+    /// itself. Only where the target says size_t / ptrdiff_t IS that
+    /// integer (size_is_fixed): `usize` is spelled `decltype(sizeof(0))`,
+    /// and on Darwin that is `unsigned long` beside a `long long` u64, two
+    /// C++ types.
+    pub fn cxx_lowered(self, t: *Type?) -> *Type? {
+        if !isa_and_present<BuiltinType>(t) {
+            return t
+        }
+
+        var k = cast<BuiltinType>(unwrap!(t))->builtin
+        if k != BuiltinKind::USize && k != BuiltinKind::ISize {
+            return t
+        }
+
+        var sgn = k == BuiltinKind::ISize
+        if !self.size_is_fixed(sgn) {
+            return t
+        }
+
+        var pw    = self.pointer_width()
+        var fixed = BuiltinKind::COUNT
+        if pw == 16 {
+            fixed = if (sgn) => (BuiltinKind::I16) else => BuiltinKind::U16
+        }
+
+        if pw == 32 {
+            fixed = if (sgn) => (BuiltinKind::I32) else => BuiltinKind::U32
+        }
+
+        if pw == 64 {
+            fixed = if (sgn) => (BuiltinKind::I64) else => BuiltinKind::U64
+        }
+
+        if fixed == BuiltinKind::COUNT {
+            return t
+        }
+
+        var *ft? = self.builtin(fixed)
+        return if (ft != &null) => (ft) else => t
+    }
+
+    /// The canonicals `a` and `b` are one C++ type: equal, or pointers that
+    /// differ only in safety (`*T` and `unsafe *T` are both `T*`, safety is
+    /// a Kairo-only fact), compared level by level with the pointees'
+    /// qualifiers: `*const B` is `const B*`, another type. `*T?` is a Null
+    /// in C++, never a `T*`, so it stays apart. Top-level qualifiers count;
+    /// a caller comparing parameters strips them first (a parameter's own
+    /// `const` is no part of a C++ signature, `self`'s is).
+    ///
+    /// `fold_sizes` also counts `usize` / `isize` as their cxx_lowered
+    /// integer, at every level: the question "one C++ function on this
+    /// target" (R052E). Without it `usize` and `u64` stay two types: the
+    /// question "the same Kairo parameter but for pointer safety" the
+    /// near-miss checks ask (SC278W, SC001W), where `usize` for `u64` is a
+    /// real difference and no fix-it of theirs rewrites it.
+    pub fn cxx_same(self, a_in: *Type?, b_in: *Type?, fold_sizes: bool) -> bool {
+        var *a? = a_in
+        var *b? = b_in
+        while a != &null && b != &null {
+            if a == b {
+                return true
+            }
+
+            if fold_sizes && self.cxx_lowered(a) == self.cxx_lowered(b) {
+                return true
+            }
+
+            if canon_quals(a) != canon_quals(b) {
+                return false
+            }
+
+            var *pa? = dyn_cast_if_present<Types::PointerType>(canon_unqual(a))
+            var *pb? = dyn_cast_if_present<Types::PointerType>(canon_unqual(b))
+            if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
+                return false
+            }
+
+            a = if (pa->pointee->canonical != &null) => (pa->pointee->canonical) else => pa->pointee
+            b = if (pb->pointee->canonical != &null) => (pb->pointee->canonical) else => pb->pointee
+        }
+
+        return false
+    }
+
     /// The binder rule of what a generator yields (`y`, the `T` of
     /// `Yield<T>`): Pointer for `*T`, UnsafePointer for `unsafe *T`, Value
     /// for anything else (a nullable pointer `*T?` included).

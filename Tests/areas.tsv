@@ -4120,3 +4120,5 @@ unit/doc_comment.k	kals.features	tooling.api,parse.comments
 unit/host_cpu.k	cg.target-cpu	tooling.api
 unit/unit_tests.k	tooling.api	build.infra
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
+sema/check/cxx_same_size_fold_r052.k	resolve.redecl	ptr.kinds,cxx.types
+sema/check/cxx_same_size_fold_near_miss.k	resolve.redecl	expr.overloads,ptr.kinds
