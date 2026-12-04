@@ -238,7 +238,7 @@ fn import_comments(f: *Formatter, const im: ImportInfo, used: *[u8]) -> string {
         }
 
         var c = f->toks[j - 1]
-        if f->_line(c.end - 1) + 1 != line {
+        if f->_line(c.end - 1) + 1 != line || f->in_header(f->_line(c.end - 1)) {
             break
         }
 

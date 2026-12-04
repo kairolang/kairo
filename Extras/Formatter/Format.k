@@ -334,6 +334,7 @@ pub class Formatter {
     var      cb_lo:         [u32] ///< closure block bodies `{`..`}`, ascending by start; may nest
     var      cb_hi:         [u32]
     var      lstart:        [u32] ///< line start offsets, line 1 first
+    var      code_line:     usize        = 0 ///< line of the file's first code token (in_header)
     var      src:           string       = "" ///< the file's bytes
     priv var _depth:        i32          = 0 ///< block nesting, for alignment fits
     priv var _calls:        usize        = 0 ///< calls built so far (Entry::capped)
@@ -436,7 +437,24 @@ pub class Formatter {
 
         self._scan_closures()
         self._scan_imports()
+
+        self.code_line = self.lstart.size() + 1
+        for var i: usize = 0; i < n; ++i {
+            if !Formatter::trivia(self.toks[i].kind) {
+                self.code_line = self._line(self.toks[i].start)
+                break
+            }
+        }
+
         return true
+    }
+
+    /// A comment ending on `line` is part of the file's header: every comment
+    /// above the first code token. The header stays on top: no import takes it
+    /// as a lead comment, neither the import sort nor the check that compares
+    /// imports before and after, which must agree on this.
+    pub fn in_header(self, line: usize) -> bool {
+        return line < self.code_line
     }
 
     /// Every closure's block body, from the tokens: `fn` then `(` (or a
@@ -2033,9 +2051,8 @@ pub class Formatter {
     /// so a comment the run would carry off is never orphaned: it ends the
     /// run instead.
     priv fn _import_run(self, es: *[Entry], i: usize) -> usize {
-        // comments that open the list are the file's (or block's) header:
-        // they stay on top, never carried off by the import sorted under them
-        if i == 0 && !es->is_empty() && (*es)[0].is_comment {
+        // the file's header is never carried off by the import sorted under it
+        if (*es)[i].is_comment && self.in_header((*es)[i].last) {
             return i
         }
 
