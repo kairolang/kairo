@@ -351,7 +351,7 @@ pub const SK_BUILTIN: string = "builtin" ///< a file of the builtin library: its
 pub const SK_DECLS:   string = "decls" ///< DC_* rows
 pub const SK_TBASES:  string = "bases" ///< TB_* rows
 pub const SK_XB:      string = "xb" ///< XB_* rows: which bounded `extend` blocks hold for a row's type
-pub const SK_REEXP:   string = "reexp" ///< the files this one's `pub import`s name: their `pub` macros reach its importers
+pub const SK_REEXP:   string = "reexp" ///< [file, macro] rows: what this file's imports re-export of macros, "" for all of a file's
 
 // a diagnostic row: the file, the LSP diagnostic, the fixes; a fix is a
 // title and its edits, each edit a path, a range and the new text

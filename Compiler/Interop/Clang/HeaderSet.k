@@ -253,7 +253,11 @@ pub class HeaderSet {
     /// so a C header is included inside `extern "C" { }`; one that guards
     /// itself with `#ifdef __cplusplus` is unaffected, one that does not
     /// would otherwise get C++ linkage and never link against its C object.
-    pub var c_linkage:  [u8]
+    pub var c_linkage: [u8]
+    /// Parallel to `headers`: the `#if` expression the header's `#include`
+    /// sits under, "" for none. An ffi import inside an `eval if` branch
+    /// decided by clang's macros is read only where the branch is taken.
+    pub var guards:     [string]
     pub var import_dir: string ///< directory of the first importing file: `-I` for quoted includes.
     /// Parallel to `headers`: the first importer's header-string span.
     pub var header_locs: [SourceRange]
@@ -790,6 +794,46 @@ pub class HeaderSet {
         return false
     }
 
+    /// Whether some header is included under a guard.
+    pub fn has_guard(self) -> bool {
+        for *g in self.guards {
+            if !g->is_empty() {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Whether header `i` is included under a guard.
+    pub fn is_guarded(self, i: usize) -> bool {
+        return i < self.guards.size() && !self.guards[i].is_empty()
+    }
+
+    /// The order the headers are `#include`d in: every unguarded header,
+    /// then every guarded one, source order within each group. Sema's
+    /// `defined!` reads the macros after the whole set, and a .k file's
+    /// declarations have no order, so a guard must see every unguarded
+    /// header's macros wherever that import sits in the file. A guard on
+    /// a macro that another guarded header defines sees it only when that
+    /// header comes first in source order.
+    pub fn include_order(self) -> [usize] {
+        var order: [usize]
+        for var i: usize = 0; i < self.headers.size(); ++i {
+            if !self.is_guarded(i) {
+                order.push(i)
+            }
+        }
+
+        for var i: usize = 0; i < self.headers.size(); ++i {
+            if self.is_guarded(i) {
+                order.push(i)
+            }
+        }
+
+        return order
+    }
+
     /// Whether `spelled` (as written in the .k, unquoted) was imported `ffi "c"`.
     fn is_c_header(self, const spelled: string) -> bool {
         for var i: usize = 0; i < self.headers.size(); ++i {
@@ -1016,11 +1060,25 @@ pub class HeaderSet {
             self._main_locs.push(SourceRange::invalid())
         }
 
-        for var i: usize = 0; i < self.headers.size(); ++i {
+        // A header that ends mid-declaration runs on into the closing
+        // lines, and clang's error then lands there: the last include is
+        // what ran out.
+        var last_at = SourceRange::invalid()
+        var order   = self.include_order()
+        for var i: usize in order {
             var c  = i < self.c_linkage.size() && self.c_linkage[i] != 0
             var at = SourceRange::invalid()
             if i < self.header_locs.size() {
                 at = self.header_locs[i]
+            }
+
+            last_at = at
+            var guarded = self.is_guarded(i)
+            if guarded {
+                self._main.push_str("#if ")
+                self._main.push_str(self.guards[i])
+                self._main.push_str("\n")
+                self._main_locs.push(at)
             }
 
             if c {
@@ -1036,13 +1094,11 @@ pub class HeaderSet {
                 self._main.push_str("}\n")
                 self._main_locs.push(SourceRange::invalid())
             }
-        }
 
-        // A header that ends mid-declaration runs on into these lines, and
-        // clang's error then lands here: the last import is what ran out.
-        var last_at = SourceRange::invalid()
-        if self.header_locs.size() > 0 {
-            last_at = self.header_locs[self.header_locs.size() - 1]
+            if guarded {
+                self._main.push_str("#endif\n")
+                self._main_locs.push(SourceRange::invalid())
+            }
         }
 
         for *l in fp_close {

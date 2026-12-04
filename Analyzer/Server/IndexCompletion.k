@@ -474,6 +474,21 @@ fn hover_head(const md: string) -> string {
     return md.subslice(p, e - p)
 }
 
+/// Table `t` is in `from` for macro `name` already: for all its macros,
+/// or for that one (Server::macro_candidates_).
+fn macro_reached(const from: *[usize],
+                 const only: *[string],
+                 t:          usize,
+                 const name: string) -> bool {
+    for var k: usize = 0; k < from->size(); ++k {
+        if ((*from)[k] == t) && ((*only)[k].is_empty() || ((*only)[k] == name)) {
+            return true
+        }
+    }
+
+    return false
+}
+
 extend Server {
     // --- the request ------------------------------------------------------
 
@@ -2232,14 +2247,17 @@ extend Server {
     }
 
     /// The macros a `name!` can be here: the file's own, the `pub` ones of
-    /// the files it imports, of what those re-export through a `pub import`,
-    /// and of the builtin library, and the compiler's.
+    /// the files it imports, of what those re-export (SK_REEXP: all of a
+    /// file's, or the one a named re-export carries), and of the builtin
+    /// library, and the compiler's.
     fn macro_candidates_(self, req: *CompReq) {
-        var *e            = &self.entries[req->ei]
-        var *s            = &e->idx
+        var *e             = &self.entries[req->ei]
+        var *s             = &e->idx
         var from: [usize]
+        var only: [string] ///< beside each table: the one macro it is reached for, "" for all
         if req->ti != usize::MAX {
             from.push(req->ti)
+            only.push("")
         }
 
         var l = s->first(s->get(req->f, SK_LINKS))
@@ -2247,24 +2265,40 @@ extend Server {
             var tt = e->tb.find(s->str(self.nth(s, l, LINK_TARGET)))
             if tt != usize::MAX {
                 from.push(tt)
+                only.push("")
             }
 
             l = s->next(l)
         }
 
         // What an import re-exports, transitively; `from` grows while it is
-        // walked, and a table already in it is not added twice, so a cycle
-        // of `pub import`s ends.
+        // walked, and a (table, macro) already reached is not added twice,
+        // so a cycle of re-exports ends. A table reached for one macro
+        // passes on that one only.
         for var k: usize = 0; k < from.size(); ++k {
             if from[k] == req->ti {
                 continue // the file's own re-exports are not in scope for it
             }
 
-            var *rx = &e->tb.t[from[k]].reexp
-            for var j: usize = 0; j < rx->size(); ++j {
-                var tt = e->tb.find((*rx)[j])
-                if (tt != usize::MAX) && !(tt in from) {
+            var *t = &e->tb.t[from[k]]
+            for var j: usize = 0; j < t->reexp.size(); ++j {
+                var tt = e->tb.find(t->reexp[j])
+                if tt == usize::MAX {
+                    continue
+                }
+
+                var carried = t->reexp_m[j].copy()
+                if !only[k].is_empty() {
+                    if !carried.is_empty() && (carried != only[k]) {
+                        continue
+                    }
+
+                    carried = only[k].copy()
+                }
+
+                if !macro_reached(&from, &only, tt, carried) {
                     from.push(tt)
+                    only.push(carried)
                 }
             }
         }
@@ -2272,6 +2306,7 @@ extend Server {
         for var k: usize = 0; k < e->tb.t.size(); ++k {
             if e->tb.t[k].builtin {
                 from.push(k)
+                only.push("")
             }
         }
 
@@ -2283,6 +2318,10 @@ extend Server {
                 }
 
                 if (from[k] != req->ti) && (t->vis[r] != VIS_PUB) {
+                    continue
+                }
+
+                if !only[k].is_empty() && (t->name[r] != only[k]) {
                     continue
                 }
 

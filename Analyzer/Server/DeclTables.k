@@ -29,7 +29,8 @@ pub class DeclTable {
     pub var mod:     string   = ""    ///< the file's module directory, "" for none
     pub var builtin: bool     = false
     pub var files:   [string]         ///< what `tfile` and a base's file index
-    pub var reexp:   [string]         ///< the files its `pub import`s name (SK_REEXP)
+    pub var reexp:   [string]         ///< the files its imports re-export macros of (SK_REEXP)
+    pub var reexp_m: [string]         ///< beside each: the one macro carried, "" for all
 
     pub var name:   [string]
     pub var kind:   [i64]
@@ -98,7 +99,9 @@ pub class DeclTable {
 
         var re = d->first(d->get(n, SK_REEXP))
         while re != JSON_NONE() {
-            self.reexp.push(d->str(re))
+            var c = d->first(re)
+            self.reexp.push(d->str(c))
+            self.reexp_m.push(d->str(d->next(c)))
             re = d->next(re)
         }
 

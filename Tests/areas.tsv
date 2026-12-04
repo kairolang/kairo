@@ -2715,6 +2715,11 @@ preprocessor/eval_if_untaken_compile_error.k	eval.if	pp.macros,layout.records
 preprocessor/expand.k	pp.macros	expr.literals,parse.expr
 preprocessor/ffi_import_angle_header.k	ffi.declarations	cxx.headers
 preprocessor/ffi_import_angle_header_quoted.k	cxx.headers	ffi.declarations
+preprocessor/ffi_import_eval_if/emitted_header.k	cxx.view	eval.if,cxx.headers
+preprocessor/ffi_import_eval_if/late_import.k	cxx.headers	eval.if,pp.macros
+preprocessor/ffi_import_eval_if/malformed_cond.k	eval.if	cxx.headers
+preprocessor/ffi_import_eval_if/target_header.k	cxx.headers	eval.if,pp.macros
+preprocessor/ffi_import_eval_if/use.k	cxx.headers	eval.if,pp.macros
 preprocessor/ffi_import_forms.k	ffi.declarations	parse.decl
 preprocessor/ffi_import_single_header.k	ffi.declarations	cxx.headers,cxx.std-containers
 preprocessor/ffi_lang_string_newline.k	ffi.declarations	parse.decl

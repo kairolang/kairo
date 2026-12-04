@@ -230,6 +230,46 @@ priv fn branch_of_chain(chain: u8) -> u8 {
     return BRANCH_LIVE
 }
 
+/// A branch guard is the `#if` expression under which the branch is taken,
+/// as clang's preprocessor reads it: "1" always, "0" never, "" when the
+/// condition has no `#if` form (a condition that is not only `defined!`,
+/// `true`, `false`, `!`, `&&`, `||` and parentheses), else the expression.
+priv fn guard_and(const a: string, const b: string) -> string {
+    if a.is_empty() || b.is_empty() {
+        return ""
+    }
+
+    if a == "0" || b == "0" {
+        return "0"
+    }
+
+    if a == "1" {
+        return b.copy()
+    }
+
+    if b == "1" {
+        return a.copy()
+    }
+
+    return "(" + a + ") && (" + b + ")"
+}
+
+priv fn guard_not(const a: string) -> string {
+    if a.is_empty() {
+        return ""
+    }
+
+    if a == "1" {
+        return "0"
+    }
+
+    if a == "0" {
+        return "1"
+    }
+
+    return "!(" + a + ")"
+}
+
 pub class PPWalker {
     priv var _splices:          [*TokenBuffer<512>] ///< frame backing; freed in finalize
     priv var _opts:             PreprocessorOptions
@@ -285,7 +325,15 @@ pub class PPWalker {
     priv var _next_chain:  u8 = 0
     /// One entry per BRACE_BRANCH in _braces, innermost last: the branch's
     /// BRANCH_* in the low two bits, its chain's CHAIN_* bits above them.
-    priv var _branches:    [u8]
+    priv var _branches: [u8]
+    /// The next branch's guard and its chain's guard after it, read with
+    /// _next_branch (guard_and says what a guard is).
+    priv var _next_guard: string = "1"
+    priv var _next_prior: string = "0"
+    /// Parallel to _branches: each branch's guard, and its chain's guard for
+    /// the branch after it (no earlier condition held).
+    priv var _guards:      [string]
+    priv var _priors:      [string]
     priv var _open_depth:  i32           = 0 ///< BRANCH_OPEN branches the walk is inside.
     priv var _sema_depth:  i32           = 0 ///< BRANCH_SEMA branches the walk is inside.
     priv var _skip_dead:   bool          = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
@@ -302,6 +350,12 @@ pub class PPWalker {
     /// Parallel to _ffi_headers: the header string's span. A clang error at
     /// the set's synthesized `#include` line reports here, not at <injected>.
     priv var _ffi_locs: [SourceRange]
+    /// Parallel to _ffi_headers: the `#if` expression the header is included
+    /// under, "" for always. An import inside an `eval if` branch that only
+    /// clang's macros decide gets the branch's guard, so the set's own
+    /// preprocessor skips it where the branch is not taken: a header for
+    /// another target (<emmintrin.h> on aarch64) is never read.
+    priv var _ffi_guards: [string]
     /// Null in tooling runs with no clang: ffi imports then resolve to nothing.
     priv var _headers: *HeaderSetCache? = null
 
@@ -534,7 +588,9 @@ pub class PPWalker {
     /// only on what a definition needs: `macro` (and its visibility),
     /// and the `module` blocks and braces that give it its scope.
     /// Imports are stepped over, silently, so their braces are not
-    /// read as scopes; nothing is emitted or expanded. A macro
+    /// read as scopes; a `pub import` registers its macro re-export
+    /// edges (FileImportIndex::record_reexports) and nothing else.
+    /// Nothing is emitted or expanded. A macro
     /// body is raw tokens, so no definition needs another file's
     /// macros to be read.
     fn collect_macros(self) {
@@ -578,9 +634,17 @@ pub class PPWalker {
                 var nk = self._src->peek(1).kind
                 if nk == TokenKind::KwImport {
                     self._src->next()
-                    {
-                        var cur = self._silent_cursor()
-                        cur.parse_import_spec()
+                    // A re-export on the cycle is needed before the walk:
+                    // a file walked ahead of the one that re-exports
+                    // looks up through its edge (MacroTable::find).
+                    var cur  = self._silent_cursor()
+                    var spec = cur.parse_import_spec()
+                    if spec.ok {
+                        var *id = self._build_import_decl(&spec, vis)
+                        self._imports->record_reexports(
+                            id,
+                            *self._tracker->current_scope(),
+                        )
                     }
 
                     continue
@@ -963,6 +1027,8 @@ pub class PPWalker {
             } else if self._branch_next {
                 kind = BRACE_BRANCH
                 self._branches.push(self._next_branch | (self._next_chain << 2))
+                self._guards.push(self._next_guard.copy())
+                self._priors.push(self._next_prior.copy())
 
                 if self._next_branch == BRANCH_OPEN {
                     self._open_depth += 1
@@ -980,6 +1046,8 @@ pub class PPWalker {
             self._group_next  = false
             self._next_branch = BRANCH_LIVE
             self._next_chain  = 0
+            self._next_guard  = "1"
+            self._next_prior  = "0"
             self._braces.push(kind)
         }
 
@@ -1000,6 +1068,13 @@ pub class PPWalker {
                     self._branches.pop()
                 }
 
+                var prior: string = "0"
+                if !self._priors.is_empty() {
+                    prior = self._priors[self._priors.size() - 1].copy()
+                    self._priors.pop()
+                    self._guards.pop()
+                }
+
                 if (info & 3) == BRANCH_OPEN {
                     self._open_depth -= 1
                 } else if (info & 3) == BRANCH_SEMA {
@@ -1012,7 +1087,7 @@ pub class PPWalker {
                 }
 
                 if self._src->peek(at).kind == TokenKind::KwElse {
-                    self._else_branch(at, info >> 2)
+                    self._else_branch(at, info >> 2, prior)
                 }
             }
 
@@ -1028,8 +1103,9 @@ pub class PPWalker {
     /// The `else` at peek(`at`), after a branch whose chain is `chain`.
     /// Once a condition of the chain is known true the rest of it is dead
     /// text, conditions included, and is dropped here; Sema then sees the
-    /// chain end at the branch before.
-    priv fn _else_branch(self, at: usize, chain: u8) {
+    /// chain end at the branch before. `prior` is the chain's guard for the
+    /// branch after the one that closed.
+    priv fn _else_branch(self, at: usize, chain: u8, const prior: string) {
         if (chain & CHAIN_TAKEN) != 0 && self._phase == WalkPhase::Walking {
             self._drop_else_chain()
             return
@@ -1037,18 +1113,24 @@ pub class PPWalker {
 
         self._branch_next = true
         if self._src->peek(at + 1).kind == TokenKind::KwIf {
-            self._note_cond(at + 2, chain)
+            self._note_cond(at + 2, chain, prior)
             return
         }
 
         self._next_chain  = chain
         self._next_branch = branch_of_chain(chain)
+        self._next_guard  = prior.copy()
+        self._next_prior  = "0"
     }
 
-    /// The condition at peek(`at`) of a chain that is `chain` so far:
-    /// what its branch is, into _next_branch and _next_chain.
-    priv fn _note_cond(self, at: usize, chain: u8) {
-        var v = self._cond_value(at)
+    /// The condition at peek(`at`) of a chain that is `chain` so far, and
+    /// whose guard is `prior` there: what its branch is, into _next_branch
+    /// and _next_chain, and its guards into _next_guard and _next_prior.
+    priv fn _note_cond(self, at: usize, chain: u8, const prior: string) {
+        var text: string = ""
+        var v            = self._cond_value(at, &text)
+        self._next_guard = guard_and(prior, text)
+        self._next_prior = guard_and(prior, guard_not(text))
         self._next_chain = chain
         if v == COND_SEMA {
             self._next_chain  = chain | CHAIN_SEMA
@@ -1075,7 +1157,10 @@ pub class PPWalker {
     /// tokens up to the `{` that opens its branch, read where they stand
     /// and not consumed. They are expanded and emitted as any other text
     /// afterwards, so Sema folds the same condition to the same value.
-    priv fn _cond_value(self, at: usize) -> u8 {
+    /// `text` gets the condition's `#if` form (guard_and says what that
+    /// is), "" when it has none.
+    priv fn _cond_value(self, at: usize, @inout text: string) -> u8 {
+        text = ""
         var toks: [Token]
         var paren         = 0
         var n             = at
@@ -1118,21 +1203,23 @@ pub class PPWalker {
         }
 
         var pos: usize = 0
-        var v          = self._cond_or(&toks, &pos)
+        var v          = self._cond_or(&toks, &pos, &text)
         if pos != toks.size() {
+            text = ""
             return COND_OPEN
         }
 
         return v
     }
 
-    priv fn _cond_or(self, toks: *[Token], @inout pos: usize) -> u8 {
-        var v = self._cond_and(toks, &pos)
+    priv fn _cond_or(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
+        var v = self._cond_and(toks, &pos, &text)
         while pos < toks->size()
             && ((*toks)[pos].kind == TokenKind::OpPipePipe
                 || (*toks)[pos].kind == TokenKind::KwOr) {
             pos += 1
-            var r = self._cond_and(toks, &pos)
+            text.push_str(" || ")
+            var r = self._cond_and(toks, &pos, &text)
             if v == COND_TRUE || r == COND_TRUE {
                 v = COND_TRUE
             } else if v == COND_OPEN || r == COND_OPEN {
@@ -1143,12 +1230,13 @@ pub class PPWalker {
         return v
     }
 
-    priv fn _cond_and(self, toks: *[Token], @inout pos: usize) -> u8 {
-        var v = self._cond_unary(toks, &pos)
+    priv fn _cond_and(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
+        var v = self._cond_unary(toks, &pos, &text)
         while pos < toks->size()
             && ((*toks)[pos].kind == TokenKind::OpAmpAmp || (*toks)[pos].kind == TokenKind::KwAnd) {
             pos += 1
-            var r = self._cond_unary(toks, &pos)
+            text.push_str(" && ")
+            var r = self._cond_unary(toks, &pos, &text)
             if v == COND_FALSE || r == COND_FALSE {
                 v = COND_FALSE
             } else if v == COND_OPEN || r == COND_OPEN {
@@ -1159,17 +1247,21 @@ pub class PPWalker {
         return v
     }
 
-    /// A token outside the grammar leaves `pos` where it is, so the
-    /// caller's "all tokens read" test fails and the condition is open.
-    priv fn _cond_unary(self, toks: *[Token], @inout pos: usize) -> u8 {
+    /// A token outside the grammar, or no token at all, moves `pos` past
+    /// the end, so the caller's "all tokens read" test fails, the condition
+    /// is open and has no `#if` form. A Kairo macro is `1` in `text`:
+    /// clang's preprocessor never sees it.
+    priv fn _cond_unary(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
         if pos >= toks->size() {
+            pos = toks->size() + 1
             return COND_OPEN
         }
 
         var t = (*toks)[pos]
         if t.kind == TokenKind::OpExclaim || t.kind == TokenKind::KwNot {
             pos += 1
-            var v = self._cond_unary(toks, &pos)
+            text.push_str("!")
+            var v = self._cond_unary(toks, &pos, &text)
             if v == COND_OPEN {
                 return COND_OPEN
             }
@@ -1179,23 +1271,27 @@ pub class PPWalker {
 
         if t.kind == TokenKind::KwTrue {
             pos += 1
+            text.push_str("1")
             return COND_TRUE
         }
 
         if t.kind == TokenKind::KwFalse {
             pos += 1
+            text.push_str("0")
             return COND_FALSE
         }
 
         if t.kind == TokenKind::OpLParen {
             pos += 1
-            var v = self._cond_or(toks, &pos)
+            text.push_str("(")
+            var v = self._cond_or(toks, &pos, &text)
             if pos >= toks->size() || (*toks)[pos].kind != TokenKind::OpRParen {
                 pos = toks->size() + 1
                 return COND_OPEN
             }
 
             pos += 1
+            text.push_str(")")
             return v
         }
 
@@ -1217,7 +1313,15 @@ pub class PPWalker {
             probe.range = name.range
             probe.found = true
             pos += 5
-            return if (self._resolve(probe) != &null) => (COND_TRUE) else => COND_OPEN
+            if self._resolve(probe) != &null {
+                text.push_str("1")
+                return COND_TRUE
+            }
+
+            text.push_str("defined(")
+            text.push_str(TokenText::spelling(name, self._tcm))
+            text.push_str(")")
+            return COND_OPEN
         }
 
         pos = toks->size() + 1
@@ -1353,7 +1457,7 @@ pub class PPWalker {
     priv fn _note_eval_if(self, k: TokenKind) {
         if k == TokenKind::KwEval && self._src->peek(1).kind == TokenKind::KwIf {
             self._branch_next = true
-            self._note_cond(2, 0)
+            self._note_cond(2, 0, "1")
             return
         }
 
@@ -1375,6 +1479,23 @@ pub class PPWalker {
     }
 
     //  FFI
+
+    /// The `#if` expression an ffi import at this point is included under,
+    /// "" for always: the guards of the `eval if` branches around it. A
+    /// branch whose condition has no `#if` form leaves the import
+    /// unconditional, as Sema has not decided that branch when the set is
+    /// parsed.
+    priv fn _import_guard(self) -> string {
+        var g: string = "1"
+        for *b in self._guards {
+            g = guard_and(g, *b)
+            if g.is_empty() {
+                return ""
+            }
+        }
+
+        return if (g == "1") => ("") else => g
+    }
 
     priv fn _handle_ffi(self) {
         // Decide form by lookahead BEFORE emitting anything.
@@ -1620,9 +1741,17 @@ pub class PPWalker {
 
             if saw_header {
                 var h = HeaderSet::unquote(self._ctx->get_spelling(header_tok))
-                var dup = false
+                var guard = self._import_guard()
+                var dup   = false
                 for var i: usize = 0; i < self._ffi_headers.size(); ++i {
                     if self._ffi_headers[i] == h {
+                        // Imported where either import's guard holds.
+                        if guard.is_empty() || self._ffi_guards[i].is_empty() {
+                            self._ffi_guards[i] = ""
+                        } else {
+                            self._ffi_guards[i] = "(" + self._ffi_guards[i] + ") || (" + guard + ")"
+                        }
+
                         dup = true
                         break
                     }
@@ -1635,6 +1764,7 @@ pub class PPWalker {
                     )
 
                     self._ffi_locs.push(header_tok.range)
+                    self._ffi_guards.push(guard)
                 }
             }
 
@@ -4408,6 +4538,7 @@ pub class PPWalker {
             var unsafe *hs = self._headers->request(
                 self._ffi_headers,
                 self._ffi_c.copy(),
+                self._ffi_guards,
                 self._ffi_locs.copy(),
                 self._sm->get_file_dir(self._fid).full_path(),
             )

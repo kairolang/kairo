@@ -87,6 +87,9 @@ pub class FileImportIndex {
     priv var _diag: *DiagEngine
     priv var _fid:  u32
 
+    /// record_reexports: only the re-export edges, nothing reported
+    priv var _reexports_only: bool = false
+
     /// This file's own directory: where `import self::x` looks, and the
     /// plain form's migration fallback (see _resolve).
     priv var _dir:     Path
@@ -140,7 +143,7 @@ pub class FileImportIndex {
         if id->is_wildcard {
             var rr = self._resolve(segs, id)
             if rr.found {
-                self._reexport(id, from, rr.source_scope, 0, true)
+                self._reexport(id, -1, from, rr.source_scope, 0, true)
                 self.wildcards.push(rr.source_scope)
                 id->resolved_fid   = rr.target_fid
                 id->file_seg_count = (rr.seg_count as u32)
@@ -168,7 +171,7 @@ pub class FileImportIndex {
             for var i: usize = 0; i < id->items.size(); ++i {
                 var it = id->items[i]
                 if it.is_wildcard {
-                    self._reexport(id, from, rr.source_scope, 0, true)
+                    self._reexport(id, i as i64, from, rr.source_scope, 0, true)
                     self.wildcards.push(rr.source_scope.copy())
                     continue
                 }
@@ -195,7 +198,7 @@ pub class FileImportIndex {
 
                 var alias_sym = name_sym
 
-                self._reexport(id, from, item_scope, name_sym, false)
+                self._reexport(id, i as i64, from, item_scope, name_sym, false)
                 self._record_named(item_scope, name_sym, alias_sym, it.range)
             }
 
@@ -223,7 +226,7 @@ pub class FileImportIndex {
             }
 
             var alias_sym = name_sym
-            self._reexport(id, from, rr.source_scope, name_sym, false)
+            self._reexport(id, -1, from, rr.source_scope, name_sym, false)
             self._record_named(rr.source_scope, name_sym, alias_sym, id->range)
             id->resolved_fid   = rr.target_fid
             id->file_seg_count = (rr.seg_count as u32)
@@ -260,17 +263,51 @@ pub class FileImportIndex {
         return rr.target_fid
     }
 
-    /// A `pub import` re-exports macros as it does declarations (macros.mdx:
-    /// macros follow the visibility rules of other declarations): `all` for
-    /// a wildcard, else the one macro `name`. A `prot` import stays local,
-    /// as MacroTable::find treats a `prot` macro as `priv`.
+    /// The import `id` read in collect_macros (an import cycle's first
+    /// read): its re-export edges only, so every file on the cycle sees a
+    /// macro re-exported on it whatever the walk order. Nothing is
+    /// reported, the walk records the import again in full.
+    fn record_reexports(self, id: *ImportDecl, const from: ModulePath) {
+        self._reexports_only = true
+        finally {
+            self._reexports_only = false
+        }
+
+        self.record(id, from)
+    }
+
+    /// Whether `id` re-exports macros: `item` -1 asks for the import as a
+    /// whole (`import m::*`, `import m::mac!`), else for its `items[item]`
+    /// (`{*}`, `{mac!}`). A `pub import` re-exports macros as it does
+    /// declarations (macros.mdx: macros follow the visibility rules of
+    /// other declarations); a plain module import or a non-macro item
+    /// carries none. A `prot` import does not here: MacroTable::find has no
+    /// same-library query and reads a `prot` macro as `priv` too.
+    /// The language server's tables call this too, to offer what the
+    /// compiler expands and nothing else.
+    pub static fn reexports_macros(id: *ImportDecl, item: i64) -> bool {
+        if !id->is_public() {
+            return false
+        }
+
+        if item < 0 {
+            return id->is_wildcard || id->last_seg_is_macro
+        }
+
+        var it = id->items[item as usize]
+        return it.is_wildcard || it.is_macro
+    }
+
+    /// The edge of a re-exporting import: `all` for a wildcard, else the
+    /// one macro `name`; `item` as reexports_macros reads it.
     priv fn _reexport(self,
                       id:           *ImportDecl,
+                      item:         i64,
                       const from:   ModulePath,
                       const target: ModulePath,
                       name:         SymbolID,
                       all:          bool) {
-        if id->is_public() {
+        if Self::reexports_macros(id, item) {
             self._tbl->register_reexport(from, target, name, all, self._fid)
         }
     }
@@ -280,6 +317,10 @@ pub class FileImportIndex {
     /// it is an error naming the form that works, and the macro is bound
     /// under its own name.
     priv fn _macro_alias(self, name: SymbolID, alias: Token) {
+        if self._reexports_only {
+            return
+        }
+
         var nm = self._sym_name(name)
         self._diag->report(
             DiagCode(DiagID::R072E),
@@ -335,6 +376,10 @@ pub class FileImportIndex {
                           name:        SymbolID,
                           alias:       SymbolID,
                           loc:         SourceRange) {
+        if self._reexports_only {
+            return
+        }
+
         var *entry? = self._tbl->find(scope, name, self._fid)
         if entry == &null {
             // could be unresolved OR a visibility violation find() returns
@@ -392,6 +437,11 @@ pub class FileImportIndex {
             return out
         }
 
+        var diag: *DiagEngine? = null
+        if !self._reexports_only {
+            diag = self._diag
+        }
+
         var place = resolve_import_place(
             self._res,
             self._sm,
@@ -399,7 +449,7 @@ pub class FileImportIndex {
             segs,
             self._dir,
             self._has_dir,
-            self._diag,
+            diag,
             id->range,
         )
 
@@ -445,6 +495,10 @@ pub class FileImportIndex {
 
     /// A plain import only the importing file's directory answered.
     priv fn _legacy_sibling(self, id: *ImportDecl, const segs: [string], seg_count: usize) {
+        if self._reexports_only {
+            return
+        }
+
         var file: [string]
         for var i: usize = 0; i < seg_count && i < segs.size(); ++i {
             file.push(segs[i].copy())
@@ -472,6 +526,10 @@ pub class FileImportIndex {
 
     /// `import module::x` in a file with no module.k at or above it.
     priv fn _no_module_root(self, id: *ImportDecl, const segs: [string]) {
+        if self._reexports_only {
+            return
+        }
+
         var b = self._diag->report(
             DiagCode(DiagID::R069E),
             id->range.start,
@@ -494,6 +552,11 @@ pub class FileImportIndex {
     /// resolver sweeps each directory once, so each collision is reported once
     /// no matter how many imports walk through it.
     priv fn _drain_collisions(self) {
+        // the walk's to take and report, not a silent read's
+        if self._reexports_only {
+            return
+        }
+
         Self::report_collisions(self._res, self._diag)
     }
 
@@ -542,6 +605,10 @@ pub class FileImportIndex {
     }
 
     priv fn _unresolved(self, id: *ImportDecl, segs: [string]) {
+        if self._reexports_only {
+            return
+        }
+
         // `import module::x` with no module root already said why.
         if id->import_kind == ImportKind::ModuleRelative && !self._has_module_root() {
             return

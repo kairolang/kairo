@@ -993,6 +993,18 @@ fn main() -> i32 {
 }
 """
 
+# a re-export chain for completion: mre_wild.k re-exports every macro of
+# mre_base.k, mre_named.k the one it names
+MRE_BASE = """pub macro mre_deep!() { 1 }
+pub macro mre_left!() { 2 }
+"""
+MRE_WILD = "pub import self::mre_base::*\n"
+MRE_NAMED = "pub import self::mre_base::mre_deep!\n"
+
+
+def mre_use(lib):
+    return f"import self::{lib}::*\n\nfn main() -> i32 {{\n    return mre_deep!()\n}}\n"
+
 
 def macros(exe, root):
     c = Client(exe, root)
@@ -1033,6 +1045,25 @@ def macros(exe, root):
         check("macro: the expanded text parses and checks", "var a = 5 + 5" in expanded and not [x for x in d or [] if x["severity"] == 1], d)
     c.notify("textDocument/didClose", {"textDocument": {"uri": c.uri(X)}})
     os.remove(os.path.join(root, X))
+    # completion offers a macro a `pub import` re-exports, and not one a
+    # named re-export leaves out (the compiler rejects that one, R013E)
+    for name, text in (("mre_base.k", MRE_BASE), ("mre_wild.k", MRE_WILD), ("mre_named.k", MRE_NAMED)):
+        open(os.path.join(root, "src", name), "w").write(text)
+    for lib, want, refused in (("mre_wild", {"mre_deep!", "mre_left!"}, set()), ("mre_named", {"mre_deep!"}, {"mre_left!"})):
+        U = f"src/use_{lib}.k"
+        text = mre_use(lib)
+        open(os.path.join(root, U), "w").write(text)
+        c.open(U, text)
+        c.settle()
+        c.change(U, 2, text.replace("    return mre_deep!()\n", "    mre_\n    return mre_deep!()\n"))
+        r = c.request("textDocument/completion", c.at(U, 3, len("    mre_")))
+        got = {i["label"] for i in (r if isinstance(r, list) else (r or {}).get("items", []))}
+        check(f"macro: completion through `import self::{lib}::*` offers what it re-exports" + (", and not what it leaves out" if refused else ""),
+              want <= got and not (refused & got), sorted(x for x in got if x.startswith("mre_")))
+        c.notify("textDocument/didClose", {"textDocument": {"uri": c.uri(U)}})
+        os.remove(os.path.join(root, U))
+    for name in ("mre_base.k", "mre_wild.k", "mre_named.k"):
+        os.remove(os.path.join(root, "src", name))
     os.remove(os.path.join(root, "src", "mlib.k"))
     check("macro: clean shutdown", c.stop() == 0)
 

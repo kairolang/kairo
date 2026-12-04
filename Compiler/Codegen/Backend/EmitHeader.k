@@ -257,21 +257,29 @@ pub class EmitCXXHeader {
     }
 
     /// `#include "h"` per ffi header the module imports, as spelled, in
-    /// source order; an `ffi "c"` one inside extern "C" as the module's own
-    /// TU parsed it. Quoted, so a consumer finds them through the same -I
-    /// roots the Kairo build used.
+    /// the order the module's own TU parsed them (HeaderSet::include_order);
+    /// an `ffi "c"` one inside extern "C". Quoted, so a consumer finds them
+    /// through the same -I roots the Kairo build used. A guarded import
+    /// keeps its `#if`, so the consumer reads it only where the module's
+    /// own parse did.
     priv fn _ffi_lines(self, tu: *TranslationUnit) -> [string] {
         var out: [string]
         if tu->header_set == &null {
             return out
         }
 
-        var unsafe *hs = unsafe (tu->header_set as unsafe *HeaderSet)
-        for var i: usize = 0; i < hs->headers.size(); ++i {
-            var c    = i < hs->c_linkage.size() && hs->c_linkage[i] != 0
-            var line = "#include \""
+        var unsafe *hs   = unsafe (tu->header_set as unsafe *HeaderSet)
+        var        order = hs->include_order()
+        for var i: usize in order {
+            var c       = i < hs->c_linkage.size() && hs->c_linkage[i] != 0
+            var guarded = hs->is_guarded(i)
+            var line    = "#include \""
             line += hs->headers[i]
             line += "\""
+            if guarded {
+                out.push("#if " + hs->guards[i])
+            }
+
             if c {
                 out.push("extern \"C\" {")
             }
@@ -279,6 +287,10 @@ pub class EmitCXXHeader {
             out.push(line)
             if c {
                 out.push("}")
+            }
+
+            if guarded {
+                out.push("#endif")
             }
         }
 

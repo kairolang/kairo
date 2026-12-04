@@ -134,18 +134,25 @@ pub class MacroTable {
     fn find(self, const scope: ModulePath, name: SymbolID, requesting_fid: u32) -> *MacroEntry? {
         var rlock              = kairo::std::SharedLock(self._mu)
         var seen: [ModulePath]
-        return self._find_visible(scope, name, requesting_fid, &seen)
+        return self._find_visible(scope, name, requesting_fid, false, &seen)
     }
 
     /// find's walk; caller holds _mu. `seen` holds the scopes whose
     /// re-exports were followed, so a `pub import` cycle ends.
+    /// `ignore_visibility`: the entry as registered, priv or not, reached
+    /// through the same re-exports (find_ignoring_visibility).
     priv fn _find_visible(self,
-                          const scope:    ModulePath,
-                          name:           SymbolID,
-                          requesting_fid: u32,
-                          seen:           *[ModulePath]) -> *MacroEntry? {
+                          const scope:       ModulePath,
+                          name:              SymbolID,
+                          requesting_fid:    u32,
+                          ignore_visibility: bool,
+                          seen:              *[ModulePath]) -> *MacroEntry? {
         var *e? = self._entry(scope, name)
         if e != &null {
+            if ignore_visibility {
+                return e
+            }
+
             var e_ = unwrap!(e)
 
             var gated = e_->visibility == VisibilityKind::Private
@@ -178,6 +185,7 @@ pub class MacroTable {
                 r->target,
                 name,
                 requesting_fid,
+                ignore_visibility,
                 seen,
             )
 
@@ -191,8 +199,12 @@ pub class MacroTable {
 
     /// records a `pub import` written in scope `from` of file `fid`: `all`
     /// re-exports every macro `target` resolves (a wildcard), otherwise
-    /// only `name`. The importee is walked before its importers, so the
-    /// edge is in place before any importer looks through `from`.
+    /// only `name`. Off a cycle the importee is walked before its
+    /// importers, so the edge is in place before any importer looks
+    /// through `from`; on a cycle there is no such order, and
+    /// PPWalker::collect_macros registers the cycle's edges before any of
+    /// its files is walked. The walk registers them again: an edge already
+    /// held is not added twice.
     fn register_reexport(self,
                          const from:   ModulePath,
                          const target: ModulePath,
@@ -209,6 +221,12 @@ pub class MacroTable {
 
         var *lst? = self._reexports.get_mut(from)
         if lst != &null {
+            for const *h in *unwrap!(lst) {
+                if h->fid == fid && h->name == name && h->all == all && h->target == target {
+                    return
+                }
+            }
+
             unwrap!(lst)->push(r)
         } else {
             var v: [Self::ReExport]
@@ -254,9 +272,12 @@ pub class MacroTable {
         self._reexport_scopes.erase(it)
     }
 
+    /// find() with no visibility gate: what tells "not visible" (R047E)
+    /// from "no such macro" (R011E), through re-exports as find() goes.
     fn find_ignoring_visibility(self, const scope: ModulePath, name: SymbolID) -> *MacroEntry? {
-        var rlock = kairo::std::SharedLock(self._mu)
-        return self._entry(scope, name)
+        var rlock              = kairo::std::SharedLock(self._mu)
+        var seen: [ModulePath]
+        return self._find_visible(scope, name, 0, true, &seen)
     }
 
     /// same-fid lookup with no visibility gate (a file always sees its own).

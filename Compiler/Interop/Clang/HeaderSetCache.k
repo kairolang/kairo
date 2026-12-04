@@ -82,10 +82,19 @@ pub class HeaderSetCache {
     }
 
     /// The language is part of the key: one header imported as C and as C++
-    /// is two parses with two linkages, never one shared set.
-    static fn key_of(const headers: [string], c_linkage: [const u8;]) -> string {
+    /// is two parses with two linkages, never one shared set. So is a
+    /// header's guard: it decides whether the header is read at all.
+    static fn key_of(const headers: [string],
+                     c_linkage:     [const u8;],
+                     const guards:  [string]) -> string {
         var k: string = ""
         for var i: usize = 0; i < headers.size(); ++i {
+            if i < guards.size() && !guards[i].is_empty() {
+                k += "#if "
+                k += guards[i]
+                k += "\n"
+            }
+
             if i < c_linkage.size() && c_linkage[i] != 0 {
                 k += "c:"
             }
@@ -103,9 +112,10 @@ pub class HeaderSetCache {
     pub fn request(self,
                    const headers:    [string],
                    c_linkage:        [u8],
+                   const guards:     [string],
                    locs:             [SourceRange],
                    const import_dir: string) -> unsafe *HeaderSet {
-        var key  = HeaderSetCache::key_of(headers, c_linkage)
+        var key  = HeaderSetCache::key_of(headers, c_linkage, guards)
         var lock = kairo::std::LockGuard(self._mu)
         var it   = self._sets.find(kairo::sref(key))
         if it != self._sets.end() {
@@ -116,6 +126,7 @@ pub class HeaderSetCache {
         hs->key         = key.copy()
         hs->headers     = copy_strings(headers)
         hs->c_linkage   = c_linkage
+        hs->guards      = copy_strings(guards)
         hs->header_locs = locs
         hs->import_dir  = import_dir.copy()
         hs->id          = (self._sets.size())
@@ -188,6 +199,28 @@ pub class HeaderSetCache {
             self._pending.clear()
         }
 
+        // A guarded header is decided by the macros of the headers before
+        // it in its own list; in the union other lists' headers come first,
+        // so a list with a guard keeps its own parse.
+        var guarded = false
+        for var i: usize = 0; i < views.size(); ++i {
+            if views[i]->has_guard() {
+                self._enqueue_build(views[i])
+                guarded = true
+            }
+        }
+
+        if guarded {
+            var rest: [unsafe *HeaderSet]
+            for var v: unsafe *HeaderSet in views {
+                if !v->has_guard() {
+                    rest.push(v)
+                }
+            }
+
+            views = rest
+        }
+
         if views.size() == 0 {
             return
         }
@@ -245,12 +278,18 @@ pub class HeaderSetCache {
             return
         }
 
-        var unsafe *u = unsafe (@create HeaderSet() as unsafe *HeaderSet)
-        u->key         = "<shared>\n" + HeaderSetCache::key_of(u_headers, u_c)
+        var unsafe *u                  = unsafe (@create HeaderSet() as unsafe *HeaderSet)
+        var        no_guards: [string]
+        u->key = "<shared>\n" + HeaderSetCache::key_of(
+            u_headers,
+            u_c,
+            no_guards,
+        )
+
         u->headers     = u_headers
         u->c_linkage   = u_c
         u->header_locs = u_locs
-        u->import_dir  = "" // every quoted header is resolved above.
+        u->import_dir  = ""        // every quoted header is resolved above.
         {
             var lock = kairo::std::LockGuard(self._mu)
             u->id = (self._sets.size())
@@ -410,9 +449,10 @@ pub class HeaderSetCache {
 fn _request_one(cache: *HeaderSetCache, const h: string) -> unsafe *HeaderSet {
     var headers: [string]
     headers.push(h.copy())
-    var c:    [u8]
-    var locs: [SourceRange]
-    return cache->request(headers, c, locs, "")
+    var c:      [u8]
+    var guards: [string]
+    var locs:   [SourceRange]
+    return cache->request(headers, c, guards, locs, "")
 }
 
 /// all() appends the sets sorted by key, whatever order they were minted

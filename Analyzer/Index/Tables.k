@@ -89,6 +89,7 @@ import Lexer::Lexer::Lexer
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
+import Preprocessor::FileImportIndex::FileImportIndex
 import Protocol::*
 import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::MemberLookup::{
@@ -537,6 +538,20 @@ extend IndexWalker {
         )
     }
 
+    /// An SK_REEXP row: the file a re-export names and the one macro it
+    /// carries, "" for all of them.
+    fn t_reexp_(self, w: *JsonWriter, const file: string, const name: string) {
+        var nm = name.copy()
+        if nm.ends_with("!") {
+            nm = nm.subslice(0, nm.size() - 1)
+        }
+
+        w->begin_array()
+        w->str(file)
+        w->str(nm)
+        w->end_array()
+    }
+
     /// Builds `table`: this file's declarations (Snapshot.k, DC_* / TB_*).
     fn build_table_(self) {
         var *tu? = unwrap!(self.sc)->tu
@@ -597,8 +612,9 @@ extend IndexWalker {
         }
 
         w.end_array()
-        // the preprocessor re-exports a macro through a `pub import` only
-        // (FileImportIndex::_reexport), so `prot` edges are left out here too
+        // the macros each import re-exports, as the compiler decides it
+        // (FileImportIndex::reexports_macros), so completion offers only
+        // what the compiler expands
         w.key(SK_REEXP)
         w.begin_array()
         for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
@@ -607,8 +623,33 @@ extend IndexWalker {
                 continue
             }
 
-            if unwrap!(ed->decl)->is_public() {
-                w.str(self.sm->get_filename(ed->target_fid))
+            var *id  = unwrap!(ed->decl)
+            var file = self.sm->get_filename(ed->target_fid)
+            if FileImportIndex::reexports_macros(id, -1) {
+                var nm = ""
+                if !id->is_wildcard && (id->path_segments.size() > 0) {
+                    nm = self.ast_()->get_spelling(
+                        id->path_segments[id->path_segments.size() - 1],
+                    )
+                }
+
+                self.t_reexp_(&w, file, nm)
+            }
+
+            for var k: usize = 0; id->has_items && (k < id->items.size()); ++k {
+                if !FileImportIndex::reexports_macros(id, k as i64) {
+                    continue
+                }
+
+                var it = id->items[k]
+                var nm = ""
+                if !it.is_wildcard && (it.sub_path.size() > 0) {
+                    nm = self.ast_()->get_spelling(
+                        it.sub_path[it.sub_path.size() - 1],
+                    )
+                }
+
+                self.t_reexp_(&w, file, nm)
             }
         }
 
