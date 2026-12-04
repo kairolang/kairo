@@ -202,9 +202,9 @@ pub class SemaOptions {
     pub var log_import_uses:  bool = false ///< --dump-import-uses: I gives each overlay an ImportUseLog.
     pub var log_deps:         bool = false ///< --dump-deps / --dump-interface: the TU gets a DepLog.
     /// -fduck-generics: `<T: type>` is the C++-checked regime rather than an
-    /// error (FlagGates; Compiler/Spec/Generics.md#duck-regime). OFF by default:
-    /// internal, build.py turns it on for the compiler's
-    /// own source. A hand-built SemaOptions agrees with the driver.
+    /// error (FlagGates): its body is typed as written and clang checks each
+    /// instance. OFF by default: internal, build.py turns it on for the
+    /// compiler's own source. A hand-built SemaOptions agrees with the driver.
     pub var duck_generics:       bool = false
     pub var no_fp:               bool = false ///< --no-fp.
     pub var no_ffi:              bool = false ///< --no-ffi.

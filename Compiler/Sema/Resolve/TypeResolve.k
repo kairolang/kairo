@@ -3899,7 +3899,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `T::Node` (segment `i` names Node) on generic parameter `gp` of
     /// `owner`: resolved through T's interface bounds, or diagnosed. False
     /// for the cases that keep the old deferral: a `: type` parameter (C++
-    /// checks it, Compiler/Spec/Generics.md#duck-regime) and one with a `derives` bound (a C++ base
+    /// checks each instance) and one with a `derives` bound (a C++ base
     /// class's nested type is C++'s to find).
     priv fn _assoc_through_param(self,
                                  ct:    *ChainType,

@@ -739,4 +739,59 @@ pub class NameLookup {
 
         return self.in_context(dc, name, spelling)
     }
+
+    /// # Primitive 5: a qualifier path
+
+    /// `a::b::c` from `from`: the head unqualified, looked up as if used at
+    /// `use_at`, each further segment a qualified_step. Every step goes
+    /// through the representative the previous segment bound: a cell's
+    /// first link may be a forward declaration (`class Foo;`), a scope with
+    /// no members, and members live on the definition. Returns the
+    /// representative of each segment that bound, in order, stopping at the
+    /// first miss, so a result shorter than `imms` names the segment that
+    /// missed. An imm of u32::MAX (a name this TU never interned) misses.
+    /// `spellings[i]` is segment i as written (qualified_step needs it for
+    /// another TU's scope). Diagnostics are the caller's.
+    fn walk_qualifier(self,
+                      from:            *DeclContext?,
+                      const imms:      [u32],
+                      const spellings: [string],
+                      use_at:          u32) -> [*Decl?] {
+        var out: [*Decl?]
+        if imms.size() == 0 || imms[0] == u32::MAX {
+            return out
+        }
+
+        var saved_at = self.use_at
+        self.use_at = use_at
+        var r = self.unqualified(from, DeclName::ident(imms[0]))
+
+        self.use_at = saved_at
+        if !r.found() {
+            return out
+        }
+
+        var *cur? = NameLookup::representative(r.first())
+        out.push(cur)
+        for var i: usize = 1; i < imms.size(); ++i {
+            if imms[i] == u32::MAX {
+                return out
+            }
+
+            var sr = self.qualified_step(
+                cur,
+                DeclName::ident(imms[i]),
+                spellings[i],
+            )
+
+            if !sr.found() {
+                return out
+            }
+
+            cur = NameLookup::representative(sr.first())
+            out.push(cur)
+        }
+
+        return out
+    }
 }

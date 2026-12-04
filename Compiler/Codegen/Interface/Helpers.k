@@ -873,8 +873,8 @@ extend InterfaceEmitter {
             }
         }
 
-        // A Panic instance is what a duck call must not return (Compiler/Spec/Generics.md#duck-regime,
-        // EmitIR::_call): the trait's one true case, after its primary.
+        // A Panic instance is what a `: type` call must not return (EmitIR::_call):
+        // the trait's one true case, after its primary.
         self._nopanic_helpers()
         self._cg->out()->spell(
             at,
@@ -890,7 +890,7 @@ extend InterfaceEmitter {
     /// `(::__kairo_nopanic(), t.f())` (LowerTargets::nopanic_call): a member
     /// call through a `<T: type>` parameter, whose callee only the instance
     /// knows. A panicking one would hand the duck body a panic result it
-    /// cannot handle (its sites are SC116E, Compiler/Spec/Generics.md#duck-regime), and a discarded
+    /// cannot handle (its sites are SC116E), and a discarded
     /// one would drop the error. Operators on a `: type` operand and an
     /// unbound free call go the same way. The tag's `operator,`
     /// stops it at the instance and yields the value as it came: an lvalue

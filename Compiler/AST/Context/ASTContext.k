@@ -77,7 +77,7 @@ pub class ASTContext {
     pub var sema_errored: bool = false
     /// --check-past-syntax-errors: this file has syntax errors, or imports
     /// (transitively) one that has, so Sema leaves it unchecked and a tool
-    /// gets nothing for it (Driver/SyntaxRecovery.k). Never set otherwise.
+    /// gets nothing for it (Driver/CompilerRecovery.k). Never set otherwise.
     pub var syntax_skipped: bool = false
     /// --print-stats: the re-export fixpoint rounds an import cycle ran on
     /// this TU (ImportResolution::refold_reexports). One per round of the

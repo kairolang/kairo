@@ -316,8 +316,7 @@ is typed as written and clang checks each instance) is OFF by default:
 without -fduck-generics every `: type` is SC198E (Sema/Check/FlagGates.k).
 The flag is internal and hidden from --help; build.py passes it for the
 compiler's own targets and the registry object, whose source still has
-`<T: type>` sites (TODO(DUCK-GENERIC);
-Compiler/Spec/BuildSystem.md#internal-generics-regime). Removing the regime
+`<T: type>` sites (TODO(DUCK-GENERIC)). Removing the regime
 deletes FlagGates' `: type` gate, ChainBinding's `b.duck`, EmitIR's duck
 paths (`plan_under_duck`) and the flag, once those sites have real bounds.
 Lowering stays ABI-stable with C++ throughout; Kairo stays the richer

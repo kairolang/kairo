@@ -5998,12 +5998,20 @@ group = "ffi"
     `ffi::ref<T>?`, `fn() -> ffi::ref<T>`), a closure, an interface, and any
     function Kairo itself declares.
 
+    A name a C++ header declares as a reference (`using IntRef = int&;`, a
+    container's `reference`) is the same thing spelled through C++: it may stand
+    only where `ffi::ref<i32>` may. A parameter takes the mode that binds the
+    same argument instead: `@inout r: i32` for `int&`, `r: i32` for
+    `const int&`, `@move r: i32` for `int&&`. An override of a C++ virtual
+    whose parameter is written with such an alias is spelled the same way.
+
     ```kairo
     ffi "c++" import "widget.h"     // struct Widget { int& at(size_t); ... };
 
     fn Widget::at(self, i: usize) -> ffi::ref<i32> { return self.items[i] }  // ok
     fn first(@inout v: [i32]) -> ffi::ref<i32> { return v[0] }  // error: a Kairo function
     var r: ffi::ref<i32> = x                                   // error: a variable
+    fn f(r: IntRef) -> i32 { return r }                        // error: a parameter
     ```
 
     ## how to fix
@@ -6015,7 +6023,7 @@ group = "ffi"
     """
 
     [SC293.N]
-    explain = "Points at the C++ declaration, or says why the function is not one C++ declares."
+    explain = "Points at the C++ declaration, says why the function is not one C++ declares, or shows where a C++ alias is declared as a reference."
 
 [SC294]
 brief = "the return type does not match the C++ declaration's reference return"

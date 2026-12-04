@@ -2801,7 +2801,7 @@ pub class <T: type> CallTyping {
     }
 
     /// The arguments of a call only the instance resolves (a member call
-    /// through a `: type` parameter, Compiler/Spec/Generics.md#duck-regime): typed as written, with no
+    /// through a `: type` parameter): typed as written, with no
     /// parameter to read a type from. A bare `&null` among them is the
     /// instance's too: it goes out as `nullptr`, which converts to whatever
     /// pointer the parameter clang picks takes, so it is left untyped

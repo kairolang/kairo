@@ -903,6 +903,7 @@ codegen/adt/noexcept_members.k	enum.adt	panic.sets,cxx.exceptions
 codegen/adt/nongeneric.k	enum.adt	life.special-members,move.copy,layout.records
 codegen/adt/packed_record_member_layout.k	layout.records	enum.adt,attrs
 codegen/adt/packed_record_member_layout_reject.k	layout.records	enum.adt
+codegen/adt/payload_field_jump_run.k	enum.adt	panic.lowering,flow.control,expr.control,life.destruction,alloc.create,generators,null.operators
 codegen/adt/payload_underlying_type.k	enum.adt	enum.plain,layout.records
 codegen/adt/self_container_payload_run.k	enum.adt	null.layout,types.cycles,lib.vector,generics.instantiation
 codegen/adt/self_container_payload_tree_run.k	enum.adt	types.cycles,lib.vector,lib.map-set,life.destruction,generics.instantiation,match.patterns
@@ -3389,6 +3390,9 @@ sema/ffi/cxx_int_literal_overload_ambig.k	expr.overloads	cxx.calls,expr.literals
 sema/ffi/cxx_lref_inout.k	cxx.calls	params.modes,cxx.ref-returns
 sema/ffi/cxx_lref_inout_unmarked.k	params.modes	cxx.calls
 sema/ffi/cxx_new_count_not_integer.k	alloc.create	cxx.calls
+sema/ffi/cxx_ns_file_twin.k	resolve.redecl	cxx.headers,class.out-of-line
+sema/ffi/cxx_ns_file_twin_symbols.k	resolve.redecl	cxx.headers,class.out-of-line
+sema/ffi/cxx_ref_alias_positions.k	cxx.ref-returns	cxx.types,params.modes
 sema/ffi/cxx_ref_return_impl.k	cxx.ref-returns	cxx.calls,class.virtual
 sema/ffi/cxx_template_errors/define_member_template.k	cxx.templates	sema.unsupported,ffi.declarations,resolve.names
 sema/ffi/cxx_template_errors/define_template_member.k	cxx.templates	sema.unsupported,resolve.redecl,ffi.declarations

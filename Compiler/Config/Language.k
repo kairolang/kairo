@@ -84,9 +84,9 @@ pub class LangOptions {
     pub var strict_cxx_moves: i32 = -1
     /// -fduck-generics: `<T: type>` is accepted, its body typed as written
     /// and emitted as an unconstrained template that clang checks per
-    /// instance (Compiler/Spec/Generics.md#duck-regime). OFF unless 1: an internal flag that build.py passes for the compiler's
+    /// instance. OFF unless 1: an internal flag that build.py passes for the compiler's
     /// own targets only; everyone else gets real bounds. Transitional: removal
-    /// is Compiler/Spec/Generics.md#duck-regime (delete the regime and the flag).
+    /// deletes the regime and the flag once those sites have real bounds.
     pub var duck_generics: i32 = -1
     /// -fdefault-visibility=spec|pub (hidden): `pub` keeps the older rule
     /// for unmarked declarations (public, a class's variables private); `spec`, the default, makes them `priv`, or `prot`

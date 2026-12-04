@@ -1160,7 +1160,7 @@ pub class ChainType derives Type {
         return self.segments.size()
     }
 
-    fn last(self) -> *Self::ChainSegment? {
+    pub fn last(self) -> *Self::ChainSegment? {
         if self.segments.is_empty() {
             return null
         }

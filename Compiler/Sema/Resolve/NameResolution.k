@@ -1988,8 +1988,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Walk `Class::` / `Outer::Inner::` and return the context the
     /// definition belongs to, or null (diagnosed) if any segment misses or
     /// its generic args are not the type's own (_check_owner_args).
-    /// Uses the shared primitives only: unqualified for the head, then
-    /// qualified_step per segment.
+    /// The path is NameLookup::walk_qualifier's; the diagnostics and each
+    /// segment's resolved_decl are this function's.
     priv fn _resolve_qualifier(self, f: *Declarations::FunctionDecl) -> *DeclContext? {
         var *q? = f->qualifier
         if q == &null {
@@ -2013,65 +2013,71 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return &null
         }
 
-        var saved_at = self.sc->lookup.use_at
-        self.sc->lookup.use_at = head->range.start.id
-        var file_dc: *DeclContext? = self.sc->tu
-        var r = self.sc->lookup.unqualified(file_dc, DeclName::ident(im))
+        // The segments up to the first that has no name this TU interned:
+        // the path ends there undiagnosed.
+        var imms:      [u32]
+        var spellings: [string]
+        var whole               = true
+        imms.push(im)
+        spellings.push(self.sc->ctx->get_spelling(head->name))
+        if chain != &null {
+            for var i: usize = 0; i < chain->steps.size(); ++i {
+                var *st = chain->steps.get(i)
+                if st->name == &null {
+                    whole = false
+                    break
+                }
 
-        self.sc->lookup.use_at = saved_at
-        if !r.found() {
-            var nm = self.sc->ctx->get_spelling(head->name)
+                var sim = self._name_imm(unwrap!(st->name)->name)
+                if sim == u32::MAX {
+                    whole = false
+                    break
+                }
+
+                imms.push(sim)
+                spellings.push(self.sc->ctx->get_spelling(unwrap!(st->name)->name))
+            }
+        }
+
+        var file_dc: *DeclContext? = self.sc->tu
+        var path = self.sc->lookup.walk_qualifier(
+            file_dc,
+            imms,
+            spellings,
+            head->range.start.id,
+        )
+
+        if path.size() == 0 {
             self.sc->diag->report(
                 DiagID::R020E,
                 head->range.start,
-                f"use of undeclared identifier '{nm}' in out-of-line definition",
+                f"use of undeclared identifier '{spellings[0]}' in out-of-line definition",
             ).first(head->range)->emit()
             head->poison() // marks it diagnosed; N(b) will not re-report it.
             return &null
         }
 
-        // A cell answers with its FIRST link, which for `class Foo; class
-        // Foo { ... }` is the forward declaration, a scope with no members
-        // in it. Members live on the DEFINITION, so every segment steps
-        // through the chain's canonical, which _validate_decls (running
-        // before this) already retargeted at the definition.
-        var *cur? = NameLookup::representative(r.first())
-        head->resolved_decl = cur
-
-        if chain != &null {
-            for var i: usize = 0; i < chain->steps.size(); ++i {
-                var *st = chain->steps.get(i)
-                if st->name == &null {
-                    return &null
-                }
-
-                var sim = self._name_imm(unwrap!(st->name)->name)
-                if sim == u32::MAX {
-                    return &null
-                }
-
-                var snm = self.sc->ctx->get_spelling(unwrap!(st->name)->name)
-                var sr = self.sc->lookup.qualified_step(
-                    cur,
-                    DeclName::ident(sim),
-                    snm,
-                )
-
-                if !sr.found() {
-                    self.sc->diag->report(
-                        DiagID::R025E,
-                        unwrap!(st->name)->range.start,
-                        f"no member named '{snm}' in the qualified scope of this out-of-line definition",
-                    ).first(unwrap!(st->name)->range)->emit()
-                    unwrap!(st->name)->poison()
-                    return &null
-                }
-
-                cur = NameLookup::representative(sr.first())
-                unwrap!(st->name)->resolved_decl = cur
-            }
+        head->resolved_decl = path[0]
+        for var i: usize = 1; i < path.size(); ++i {
+            unwrap!(unwrap!(chain)->steps.get(i - 1)->name)->resolved_decl = path[i]
         }
 
+        if path.size() < imms.size() {
+            var *miss = unwrap!(unwrap!(chain)->steps.get(path.size() - 1)->name)
+            self.sc->diag->report(
+                DiagID::R025E,
+                miss->range.start,
+                f"no member named '{spellings[path.size()]}' in the qualified scope of this out-of-line definition",
+            ).first(miss->range)->emit()
+            miss->poison()
+            return &null
+        }
+
+        if !whole {
+            return &null
+        }
+
+        var *cur? = path[path.size() - 1]
         if !self._check_owner_args(f) {
             self._settle_owner_args(f)
             return &null

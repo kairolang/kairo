@@ -277,9 +277,9 @@ extend EmitIR {
         if callee == &null {
             // A member call on a dependent receiver (`t.value()` under
             // `<T: type>`): Sema typed it as written and bound nothing, by
-            // decision (Compiler/Spec/Generics.md#duck-regime). It goes out as written, receiver chain
-            // and arguments untouched, and clang resolves and checks it in
-            // each instance. No parameter to convert to, no arity to check.
+            // design, `: type` bodies are checked per instance. It goes out
+            // as written, receiver chain and arguments untouched, and clang
+            // resolves and checks it in each instance. No parameter to convert to, no arity to check.
             // Nor a panic set: only the instance can tell the callee returns
             // a panic result, which the body cannot handle (its panics are
             // SC116E) and a discarded call would drop. The wrapper stops

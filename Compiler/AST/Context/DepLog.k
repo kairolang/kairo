@@ -7,7 +7,7 @@
 ///
 ///   Rows are raw: a symbol table's address and the key probed in it, an
 ///   overlay's address and the key, a declaration's address. Nothing is
-///   spelled on the lookup path; Sema/Incremental/DepDump.k turns the rows
+///   spelled on the lookup path; the dependency dump turns the rows
 ///   into (module, scope DeclId, name) at the end of the frontend, while
 ///   every tree is still alive. The addresses never reach the output.
 ///

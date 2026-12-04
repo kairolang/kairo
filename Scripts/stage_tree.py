@@ -56,8 +56,7 @@
 # Only Linux is exercised; the macOS and Windows paths are written
 # against the tools' documented output and are untested.
 #
-# Runs as kbld's post-build hook for kairo and kcc (build.k), on every host;
-# by hand:
+# build.py runs it after a build, on every host; by hand:
 #   python3 Scripts/stage_tree.py            # the KBLD_MODE tree (release)
 #   python3 Scripts/stage_tree.py --all      # debug and release
 #   python3 Scripts/stage_tree.py <tree>...  # explicit tree directories
@@ -108,7 +107,7 @@ def host_arch() -> str:
     die(f"unsupported host architecture '{a}'")
 
 
-# Same defaults as build_llvm.py, so the hook stages the tree kbld built.
+# Same defaults as build_llvm.py, so the hook stages the tree build.py built.
 ROOT      = Path(getenv("KBLD_ROOT", str(Path(__file__).resolve().parent.parent)))
 BUILD_DIR = Path(getenv("KBLD_BUILD_DIR", str(ROOT / "build")))
 MODE      = getenv("KBLD_MODE", "release")

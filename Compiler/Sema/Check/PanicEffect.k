@@ -59,7 +59,7 @@
 ///     instance's use with its chain (_check_instances).
 ///
 ///     Gates (SC116E): a `panic` function, or a panicking site, under a
-///     `<T: type>` parameter (Compiler/Spec/Generics.md#duck-regime: the C++-checked regime has no set
+///     `<T: type>` parameter (the C++-checked regime has no set
 ///     to close), a generic closure, a generator or `async` (§2.7: the
 ///     coroutine frame does not exist yet); a panicking site in any of
 ///     those bodies.

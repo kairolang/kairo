@@ -32,6 +32,14 @@
 ///     overrides. The legacy `-> *T` for a `T&` virtual
 ///     is left alone: CallConvCheck marks it `cxx_ref_return`.
 ///
+///     A name that stands for a C++ reference (`IntRef` of a header's
+///     `using IntRef = int&;`, `vector<i32>::reference`) is the same thing
+///     spelled through C++, judged the same way: legal only where an
+///     `ffi::ref` would be. A parameter gets the mode it takes instead
+///     (`@inout`, none, `@move`). A use of a Kairo alias is not judged
+///     again when the alias itself was; a generic one over a dependent C++
+///     alias is a reference only at its uses, which are judged.
+///
 ///     A misplaced node is rewritten to its referee's canonical once
 ///     reported, so the passes after this one see `T` and do not cascade.
 ///     What the body returns is StmtTyping's (SC295E): it needs the typed
@@ -65,6 +73,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    canon_has_const,
     canon_quals,
     canon_unqual,
 }
@@ -79,6 +88,7 @@ import AST::Node::Declarations::{
     ClassDecl,
     FunctionDecl,
     ParamDecl,
+    TypeAliasDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
@@ -93,10 +103,14 @@ import AST::Node::Statements::ReturnStmt
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    ChainType,
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
-import AST::ParamMode::ParamMode
+import AST::ParamMode::{
+    ParamMode,
+    param_mode_prefix,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -134,6 +148,91 @@ pub fn is_cxx_ref_canonical(t: *Type?) -> bool {
     return c != &null && (isa<CXXLValueRefType>(c) || isa<CXXRValueRefType>(c))
 }
 
+/// `t` is a name for a C++ reference reached through a C++ alias or
+/// typedef, or through a Kairo alias whose own definition is not judged.
+fn is_cxx_ref_alias_spelled(t: *Type?) -> bool {
+    if t == &null || !isa<ChainType>(t) || !is_cxx_ref_canonical(t->canonical) {
+        return false
+    }
+
+    var *d? = cxx_ref_alias_decl(t)
+    if d == &null || decl_is_imported(d) {
+        return true
+    }
+
+    var *ka? = dyn_cast_if_present<TypeAliasDecl>(d)
+    return ka != &null && !kairo_alias_judged(unwrap!(ka))
+}
+
+/// The definition of `ka` is where its reference is reported: it is written
+/// `ffi::ref` / `ffi::mref`, or it names a C++ reference for every argument.
+/// A generic alias over a dependent one (`type <T> KR = Ref<T>`) is a
+/// reference only once instantiated, so each use is judged instead. Read
+/// off the written type: the canonical of a reported one is degraded.
+fn kairo_alias_judged(ka: *TypeAliasDecl) -> bool {
+    var *a? = ka->aliased
+    if a == &null || is_ffi_ref_spelled(a) {
+        return true
+    }
+
+    return !(type_dependent(a) || type_dependent(unwrap!(a)->canonical))
+}
+
+fn type_dependent(t: *Type?) -> bool {
+    return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
+}
+
+/// The declaration the last segment of a written name resolved to, or null.
+fn cxx_ref_alias_decl(t: *Type?) -> *Decl? {
+    var *ct? = dyn_cast_if_present<ChainType>(t)
+    if ct == &null {
+        return null
+    }
+
+    var *seg? = ct->last()
+    if seg == &null {
+        return null
+    }
+
+    return seg->resolved_decl
+}
+
+/// `c` (a canonical) with every C++ reference stripped: `int&` and
+/// `const int&&` read as `i32` and `const i32`.
+fn ref_referee_canonical(c: *Type?) -> *Type? {
+    var *r? = c
+    while is_cxx_ref_canonical(r) {
+        var *u? = canon_unqual(r)
+        r = if (isa_and_present<CXXLValueRefType>(u)) => (cast<CXXLValueRefType>(unwrap!(u))->referee)
+            else => cast<CXXRValueRefType>(unwrap!(u))->referee
+    }
+
+    return r
+}
+
+/// The mode a parameter takes for the C++ reference `c` (a canonical):
+/// `@inout` for `T&`, none for `const T&` (`x: T` binds one), `@move` for
+/// `T&&`.
+fn ref_param_mode(c: *Type?) -> ParamMode {
+    var *u? = canon_unqual(c)
+    if isa_and_present<CXXRValueRefType>(u) {
+        return ParamMode::Move
+    }
+
+    if isa_and_present<CXXLValueRefType>(u)
+        && !canon_has_const(cast<CXXLValueRefType>(unwrap!(u))->referee) {
+        return ParamMode::Inout
+    }
+
+    return ParamMode::Value
+}
+
+/// `t` stands for a C++ reference as written: `ffi::ref` / `ffi::mref`, or
+/// a C++ alias of a reference.
+fn is_ref_written(t: *Type?) -> bool {
+    return is_ffi_ref_spelled(t) || is_cxx_ref_alias_spelled(t)
+}
+
 /// The written referee of an `ffi::ref` / `ffi::mref` node.
 fn ffi_ref_referee(t: *Type) -> *Type {
     if isa<CXXLValueRefType>(t) {
@@ -168,7 +267,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// # positions
 
     fn visit_type(self, t: *Type) -> bool {
-        if !is_ffi_ref_spelled(t) {
+        if !is_ref_written(t) {
             return true
         }
 
@@ -176,6 +275,12 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             if self._returns[i] == t {
                 return true
             }
+        }
+
+        if !is_ffi_ref_spelled(t) {
+            self._report_alias(t, null)
+            self._degrade(t)
+            return true
         }
 
         var b = self.sc->diag->report(
@@ -194,13 +299,84 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         return true
     }
 
+    /// A parameter written with a C++ alias of a reference: reported here,
+    /// where the advice and the fix-it can name the mode it takes. Degraded,
+    /// so visit_type no longer sees a reference when the walk reaches it.
+    fn visit_param_decl(self, p: *ParamDecl) -> bool {
+        if p == &null || p->is_self || !is_cxx_ref_alias_spelled(p->type_) {
+            return true
+        }
+
+        var *t = unwrap!(p->type_)
+        self._report_alias(t, p)
+        self._degrade(t)
+        return true
+    }
+
+    /// SC293E for a C++ alias of a reference in a place no reference may
+    /// stand, with a note at the alias when its declaration is known. `p`,
+    /// when `t` is its type, gets the mode it takes in place of the alias.
+    priv fn _report_alias(self, t: *Type, p: *ParamDecl?) {
+        var nm = self.sc->ctx->get_spelling(t->range)
+        var b = self.sc->diag->report(
+            DiagID::SC293E,
+            t->range.start,
+            f"'{nm}' names a C++ reference, and nothing in Kairo can hold a reference",
+        )
+
+        if p == &null {
+            b.first(
+                t->range,
+                "nothing can hold a reference; a pointer ('*T') is the Kairo spelling of an alias",
+            )
+        } else {
+            self._param_mode_fixit(&b, t, unwrap!(p))
+        }
+
+        var *d? = cxx_ref_alias_decl(t)
+        if d != &null && d->range.is_valid() {
+            b.note(
+                DiagCode(DiagID::SC293N),
+                d->range.start,
+                f"'{nm}' is declared as a reference here",
+            )
+
+            b.child_first(d->range)
+        }
+
+        b.emit()
+    }
+
+    /// The label and fix-it for parameter `p` written `t`, a C++ reference:
+    /// `r: IntRef` becomes `@inout r: i32` (`r: i32` for `const int&`,
+    /// `@move r: i32` for `int&&`). No edit when `p` already has another
+    /// mode: which one the author meant is not known.
+    priv fn _param_mode_fixit(self, b: *DiagBuilder, t: *Type, p: *ParamDecl) {
+        var m = ref_param_mode(t->canonical)
+        var ty = self._tu.str(canon_unqual(ref_referee_canonical(t->canonical)))
+        var pname = self.sc->ctx->get_spelling(p->name.range)
+        var want  = f"{param_mode_prefix(m)}{pname}: {ty}"
+        var bare  = p->mode == ParamMode::Value && !p->is_const
+        var msg   = f"take the caller's value as '{want}'"
+        b->first(t->range, f"a parameter takes a mode instead: '{want}'")
+        if !(bare || p->mode == m) {
+            return
+        }
+
+        if p->mode != m && p->name.range.is_valid() {
+            b->insert(p->name.range.start, param_mode_prefix(m), msg)
+        }
+
+        b->fix(t->range, ty, msg)
+    }
+
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         if n == &null || decl_is_imported(n) {
             return true
         }
 
         var *rt? = n->return_type
-        if !is_ffi_ref_spelled(rt) {
+        if !is_ref_written(rt) {
             return true
         }
 
@@ -218,11 +394,16 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return true
         }
 
-        var nm = self._tu.decl_name(n)
+        var nm   = self._tu.decl_name(n)
+        var what = "'ffi::ref' / 'ffi::mref'"
+        if !is_ffi_ref_spelled(rt_) {
+            what = f"'{self.sc->ctx->get_spelling(rt_->range)}' (a C++ reference)"
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC293E,
             rt_->range.start,
-            f"'{nm}' cannot return 'ffi::ref' / 'ffi::mref': {why}",
+            f"'{nm}' cannot return {what}: {why}",
         )
 
         b.first(
@@ -283,21 +464,24 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     }
 
     /// Reported: the node reads as its referee from here on.
-    /// Through every reference: `ffi::ref<ffi::ref<T>>` reads as `T`.
+    /// Through every reference: `ffi::ref<ffi::ref<T>>` reads as `T`, and a
+    /// C++ alias of `int&` as `i32`.
     priv fn _degrade(self, t: *Type) {
-        var *r = ffi_ref_referee(t)
-        if r == &null || r->canonical == &null {
+        var *c? = t->canonical
+        if is_ffi_ref_spelled(t) {
+            var *r = ffi_ref_referee(t)
+            if r == &null || r->canonical == &null {
+                return
+            }
+
+            c = r->canonical
+        }
+
+        if c == &null {
             return
         }
 
-        var *c? = r->canonical
-        while is_cxx_ref_canonical(c) {
-            var *u? = canon_unqual(c)
-            c = if (isa_and_present<CXXLValueRefType>(u)) => (cast<CXXLValueRefType>(unwrap!(u))->referee)
-                else => cast<CXXRValueRefType>(unwrap!(u))->referee
-        }
-
-        t->canonical = c
+        t->canonical = ref_referee_canonical(c)
     }
 
     /// # overrides

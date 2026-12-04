@@ -2752,7 +2752,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     // The language server's index run: syntax errors do not stop the graph
     // before Sema; the files they cannot spoil are checked anyway, and the
-    // action fails as it would have (Driver/SyntaxRecovery.k).
+    // action fails as it would have (Driver/CompilerRecovery.k).
     cmd->define<FlagKind::Bool>(
         "check-past-syntax-errors",
         "",

@@ -1,5 +1,12 @@
 ### AST
-Contains the implementation files for the Abstract Syntax Tree (AST) component.  
-These files handle representing, traversing, and manipulating the AST for further analysis and code generation.
+The syntax tree and what hangs off it. Compiler/README.txt has the full map.
 
----
+- Node/       the node classes (declarations, expressions, statements, patterns, types)
+- Kind/       the kind enums each node class is tagged with
+- Mixin/      shared node parts (redeclaration chains, template params, attributes, linkage)
+- Context/    ASTContext (arena owner), symbol tables, the disambiguation tables, the TU record
+- Visitor/    recursive visitor and the structural rewriter
+- Matcher/    AST matching and position queries
+- Printer/    tree dump
+- Serialize/  one file's parsed tree as bytes and back
+- *Facts.k, LangItems.k, ...  per-node queries and the builtin names Sema binds

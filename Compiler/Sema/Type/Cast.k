@@ -1425,7 +1425,7 @@ pub class <T: type> CastTyping {
     /// a class derived from record pointee `sp`: one of X's `derives`
     /// bounds is `sp` or reaches it (`X derives Stmts<X>` with `Stmts<T>
     /// derives Rav<T>` casts a `*Rav<X>` down too). A `: type` X is C++'s to
-    /// check (Compiler/Spec/Generics.md#duck-regime): the static_cast is written as is and clang
+    /// check (`: type` bodies are checked per instance): the static_cast is written as is and clang
     /// rejects an instance whose X is not derived from the base, at that
     /// instance, never as a reinterpret. Nothing else relates a parameter
     /// to a record, so every other pointee stays SC091E.

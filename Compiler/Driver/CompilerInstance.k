@@ -278,7 +278,7 @@ pub class CompilerInstance {
     priv var _finst:    *ForeignInstantiate? = null ///< fills instances of imported templates from clang; owned
     priv var _ptids:    unsafe *PanicTypeIds = &null ///< the Panic set order every type formation applies (Compiler/Spec/Panic.md#canonical-sets); owned.
     priv var _builtins: *BuiltinImport?      = null ///< clang builtins as foreign decls, build-wide; owned
-    /// P001W message/note pairs from _discover_roots and _check_sysroot,
+    /// P008W message/note pairs from _discover_roots and _check_sysroot,
     /// reported by initialize() (_report_root_warnings).
     prot var _root_warnings: [string]
     prot var _link_out:      string   = "" ///< executable/library path; "" = this run does not link

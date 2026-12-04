@@ -26,6 +26,14 @@
 ///       R(c) inline bodies: once every chain is linked, an `inline`
 ///            function with no definition on its chain is an error.
 ///
+///       R(d) header twins: a Kairo free function whose C++ namespace (its
+///            module path) holds an imported C++ function of the same
+///            signature would be a second C++ declaration of that function,
+///            with Kairo's exception spec, not the header's. It is not
+///            linked to it (only the qualified `fn ns::f` defines a header's
+///            function, language/c-cpp-calling): an error, with the
+///            qualified name as the fix-it.
+///
 ///   \par What a SIGNATURE is
 ///     Arity, canonical parameter types in order, and generic-parameter
 ///     arity. Two decls agreeing on all of it are ONE ENTITY; anything else
@@ -192,6 +200,7 @@ import AST::Context::SymbolTable::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
+    decl_cxx_spelling,
     decl_extension_of,
     decl_generic_params,
     decl_in_cxx_template,
@@ -235,6 +244,9 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import Codegen::CodegenContext::CodegenContext
+import Codegen::Spell::Spell::Speller
+import Codegen::Spell::Types::ParamPass
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
     declared_here,
@@ -242,6 +254,7 @@ import Diagnostic::NoteText::{
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
@@ -269,6 +282,9 @@ import Token::TokenKind::TokenKind
 pub class SigShape {
     pub var mode: ParamMode = ParamMode::Value
     pub var ty:   *Type?    = null
+    /// The exact form only (_same_signature): the C++ reference around
+    /// `ty`, read off a header's type or Speller::decl_param_pass.
+    pub var pass: ParamPass = ParamPass::Value
     fn SigShape(self) { }
 }
 
@@ -314,6 +330,7 @@ pub class RedeclMerge {
         self._merge_in(tu)
         self._merge_extensions(tu)
         self._merge_out_of_line(tu)
+        self._check_header_twins(tu)
         // After both merges: a primary's representative is final, and the
         // pairing records it.
         self._pairing = true
@@ -1809,28 +1826,11 @@ pub class RedeclMerge {
                 continue
             }
 
-            var *home? = f->semantic_dc
-            // Same lazy-fill hazard as N(a): a partly filled imported table
-            // hands back a cell missing the overload this def defines.
+            var *home?  = f->semantic_dc
             var *owner? = unwrap!(home)->owner_decl()
-            if owner != &null {
-                MemberLookup::ensure_filled(self.sc, owner)
-            }
-
-            // Cross-TU safe (see NameResolution::_attach_out_of_line): a raw
-            // lookup_symbol with this TU's imm probes an imported record's
-            // table with the wrong key and returns ANOTHER member's cell.
-            // An operator's name is its op_token (NameResolution::
-            // _attach_out_of_line): its empty name token is never spelled.
-            var ml = MemberLookup(self.sc)
             var nm = if (f->is_operator) => ("op " + OperatorFacts::symbol(f))
                      else => self.sc->ctx->get_spelling(f->name)
-            var *cell? = ml.in_scope(
-                home,
-                NameLookup::member_key(self.sc->ctx, f, unwrap!(home)),
-                if (f->is_operator) => ("") else => nm.copy(),
-            )
-
+            var *cell? = self._name_cell(unwrap!(home), f)
             if cell == &null { // N(a) diagnosed the missing name.
                 continue
             }
@@ -1984,6 +1984,177 @@ pub class RedeclMerge {
         }
     }
 
+    /// The cell of `f`'s name in `home`, where an out-of-line `f` is
+    /// defined (R(b)) or a header twin of `f` would be declared (R(d)).
+    priv fn _name_cell(self, home: *DeclContext, f: *Declarations::FunctionDecl) -> *OverloadCell? {
+        // Same lazy-fill hazard as N(a): a partly filled imported table
+        // hands back a cell missing the overload this def defines.
+        var *owner? = home->owner_decl()
+        if owner != &null {
+            MemberLookup::ensure_filled(self.sc, owner)
+        }
+
+        // Cross-TU safe (see NameResolution::_attach_out_of_line): a raw
+        // lookup_symbol with this TU's imm probes an imported record's
+        // table with the wrong key and returns ANOTHER member's cell.
+        // An operator's name is its op_token (NameResolution::
+        // _attach_out_of_line): its empty name token is never spelled.
+        var ml = MemberLookup(self.sc)
+        var nm = if (f->is_operator) => ("") else => self.sc->ctx->get_spelling(f->name)
+        return ml.in_scope(
+            home,
+            NameLookup::member_key(self.sc->ctx, f, home),
+            nm,
+        )
+    }
+
+    /// # R(d): header twins
+
+    /// A TU with no header behind it (no ForeignInstantiate) has nothing to
+    /// collide with. One Speller for the TU: it caches the module segments.
+    priv fn _check_header_twins(self, tu: *TranslationUnit) {
+        if self.sc->foreign == &null {
+            return
+        }
+
+        var psym: *PreprocessorSymbolTable? = unwrap!(self.sc->foreign)->psym
+        if psym == null {
+            return
+        }
+
+        var cg = CodegenContext(self.sc->ctx, &null, psym, &null)
+        var sp = Speller(&cg)
+        self._check_header_twins_in(tu, &sp)
+    }
+
+    /// Every free function of `dc` and of the `module` blocks under it.
+    priv fn _check_header_twins_in(self, dc: *DeclContext?, sp: *Speller) {
+        if dc == &null {
+            return
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *d = *dc->dc_decls.get(i)
+            if d == &null {
+                continue
+            }
+
+            for_each_unwrapped_decl(
+                d,
+                fn (x: *Decl) {
+                    if isa<Declarations::ModuleDecl>(x) {
+                        self._check_header_twins_in(
+                            NameLookup::context_of(x),
+                            sp,
+                        )
+
+                        return
+                    }
+
+                    var *f? = dyn_cast<Declarations::FunctionDecl>(x)
+                    if f != &null {
+                        self._check_header_twin(unwrap!(f), sp)
+                    }
+                },
+            )
+        }
+    }
+
+    /// `f` against the functions a header declares in the C++ namespace
+    /// `f` is spelled in (Speller::ns_segments, the backend's own answer),
+    /// reached from the file as the qualifier of `fn lib::detail::f` is
+    /// (NameLookup::walk_qualifier). A twin has the C++ signature the
+    /// backend writes for `f` (the exact form of _same_signature): a
+    /// Kairo `const x: T` of a record is the header's `const T&`, a plain
+    /// `x: T` its `T`.
+    priv fn _check_header_twin(self, f: *Declarations::FunctionDecl, sp: *Speller) {
+        if f->is_poisoned()
+            || f->is_out_of_line()
+            || f->has_ffi_linkage()
+            || f->clang_decl != &null
+            || f->is_operator
+            || f->generic_params.size() > 0
+            || NameLookup::is_specialization(f)
+            || Speller::member_owner(f, true) != &null {
+            return
+        }
+
+        var segs = sp->ns_segments(f)
+        if segs.size() == 0 {
+            return
+        }
+
+        var imms: [u32]
+        for var i: usize = 0; i < segs.size(); ++i {
+            imms.push(self.sc->imm_table()->find_ident(segs[i]))
+        }
+
+        var nt                     = decl_name_tok(f).range
+        var file_dc: *DeclContext? = self.sc->tu
+        var path = self.sc->lookup.walk_qualifier(
+            file_dc,
+            imms,
+            segs,
+            nt.start.id,
+        )
+
+        if path.size() < segs.size() {
+            return
+        }
+
+        var *ns? = path[path.size() - 1]
+        if !isa_and_present<Declarations::ModuleDecl>(ns) {
+            return
+        }
+
+        var *home? = NameLookup::context_of(ns)
+        if home == &null {
+            return
+        }
+
+        var *cell? = self._name_cell(unwrap!(home), f)
+        if cell == &null {
+            return
+        }
+
+        var nm    = self.sc->ctx->get_spelling(f->name)
+        var group = self._fn_group(cell)
+        for var j: usize = 0; j < group.size(); ++j {
+            var *cxx = group[j]
+            if cxx == f || !self._cxx_owned(cxx) || !self._same_signature(cxx, f, true) {
+                continue
+            }
+
+            // `::lib::detail::twice` -> `lib::detail::`, the qualifier the
+            // header's own name carries.
+            var q = decl_cxx_spelling(cxx)
+            if q.starts_with("::") {
+                q = q[2..q.size()].copy()
+            }
+
+            if !q.ends_with(nm) {
+                continue
+            }
+
+            var qual = q[0..q.size() - nm.size()].copy()
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                nt.start,
+                f"'{nm}' has the signature of the C++ function '{q}' a header declares; a plain function cannot redeclare it, define it with its qualified name",
+            )
+
+            b.first(nt, f"a second declaration of '{q}'")
+            b.note(DiagCode(DiagID::R001N), cxx->range.start, declared_here())->child_first(
+                cxx->range,
+            )
+
+            b.insert(nt.start, qual, f"define '{q}' with its qualified name")
+            b.emit()
+            f->poison()
+            return
+        }
+    }
+
     /// True when `d`'s names live outside this TU: another TU's decl, or
     /// (post-extraction) a decl clang owns. Mirrors
     /// TypeResolution::_foreign: same question, same answer.
@@ -2048,8 +2219,9 @@ pub class RedeclMerge {
     /// See the header for what is in and what is out, and why each
     /// exclusion is load-bearing.
     priv fn _same_signature(self,
-                            a: *Declarations::FunctionDecl,
-                            b: *Declarations::FunctionDecl) -> bool {
+                            a:     *Declarations::FunctionDecl,
+                            b:     *Declarations::FunctionDecl,
+                            exact: bool = false) -> bool {
         // Generic arity first: `fn <T> f(x: T)` and `fn f(x: i32)` are not
         // one entity however their parameters canonicalize. Cheap, and it
         // short-circuits the dependent cases below.
@@ -2209,9 +2381,9 @@ pub class RedeclMerge {
                 continue
             }
 
-            var sa = self._param_shape(pa, ca, oa, mixed)
-            var sb = self._param_shape(pb, cb, ob, mixed)
-            if sa.mode != sb.mode {
+            var sa = self._param_shape(pa, ca, oa, mixed, exact, a)
+            var sb = self._param_shape(pb, cb, ob, mixed, exact, b)
+            if sa.mode != sb.mode || sa.pass != sb.pass {
                 return false
             }
 
@@ -2413,31 +2585,51 @@ pub class RedeclMerge {
     /// mode it spells, so `void f(int&)` in a header and `fn S::f(self,
     /// @inout x: i32)` are one entity. Foreign-vs-foreign keeps the
     /// reference in the type: `b(int&)` / `b(const int&)` stay two.
+    ///
+    /// `exact` compares C++ signatures instead: a foreign decl's reference
+    /// and a Kairo decl's are both a ParamPass (`of`'s parameter as the
+    /// backend writes it), so a header `f(const T&)` is a Kairo `const x: T`
+    /// of a record and never a by-value `x: T`, which is `f(T)` to C++.
     priv fn _param_shape(self,
                          p:       *Declarations::ParamDecl,
                          c:       *Type,
                          foreign: bool,
-                         mixed:   bool) -> SigShape {
+                         mixed:   bool,
+                         exact:   bool = false,
+                         of:      *Declarations::FunctionDecl? = null) -> SigShape {
         var out = SigShape()
         out.mode = p->mode
         out.ty   = canon_unqual(c)
-        if !(foreign && mixed) {
+        if exact && !foreign {
+            out.mode = ParamMode::Value
+            out.pass = Speller::decl_param_pass(p, of)
+            return out
+        }
+
+        if !(foreign && (mixed || exact)) {
             return out
         }
 
         if isa<CXXLValueRefType>(c) {
             var *r = cast<CXXLValueRefType>(c)->referee
             out.ty = canon_unqual(r)
-            out.mode = if (canon_has_const(r)) => (ParamMode::Value) else => ParamMode::Inout
-            return out
-        }
-
-        if isa<CXXRValueRefType>(c) {
+            out.pass = if (canon_has_const(r)) => (ParamPass::ConstRef) else => ParamPass::Ref
+        } else if isa<CXXRValueRefType>(c) {
             out.ty   = canon_unqual(cast<CXXRValueRefType>(c)->referee)
-            out.mode = ParamMode::Move
+            out.pass = ParamPass::RRef
+        }
+
+        if exact {
             return out
         }
 
+        if out.pass == ParamPass::Ref {
+            out.mode = ParamMode::Inout
+        } else if out.pass == ParamPass::RRef {
+            out.mode = ParamMode::Move
+        }
+
+        out.pass = ParamPass::Value
         return out
     }
 

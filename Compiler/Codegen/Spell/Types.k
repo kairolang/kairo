@@ -75,6 +75,19 @@ import Codegen::Spell::Spell::Speller
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
 
+/// The reference the backend writes around a parameter's type
+/// (Speller::param_pass). Top-level `const` is no part of a C++ function
+/// type ([dcl.fct]/5), so `T` and `const T` are both Value.
+pub enum ParamPass derives u8 {
+    Value = 0,    ///< `T` or `const T`.
+    Ref,          ///< `T&`.
+    ConstRef,     ///< `const T&`, or an array's `const T (&)[N]`.
+    RRef,         ///< `T&&`.
+    Wrapped,      ///< `::__kairo_param<T>`.
+    TypeParamRef, ///< `T const&` or `T&` of a type parameter, per instance.
+    Pack,         ///< A parameter pack, its own spelling.
+}
+
 extend Speller {
     /// # Types
 
@@ -1072,7 +1085,7 @@ extend Speller {
                 )
             }
 
-            if p->is_const {
+            if Speller::decl_param_pass(p, of) == ParamPass::ConstRef {
                 return self._const_array_ref(
                     canon_unqual(c),
                     name,
@@ -1137,15 +1150,113 @@ extend Speller {
         )
     }
 
+    /// How the backend passes a parameter `t` in mode `mode`: the one
+    /// decision _param_type spells, and the C++ parameter type a header's
+    /// declaration is compared with (RedeclMerge R(d)). `is_const` is the
+    /// `const x: T` marker; with `fn_param` it stays on the parameter (a
+    /// closure's, whose type is its `fn` type's), and without it a record
+    /// or a type parameter is passed by `const` reference. `rref`: which of
+    /// value_param_form's spellings a plain by-value parameter takes
+    /// (DeclFacts::value_param_rule: 0 none, 1 both, 2 the `T&&` of a type
+    /// that names no parameter only); a `fn` type's and a closure's take
+    /// both.
+    pub static fn param_pass(t:        *Type?,
+                             mode:     ParamMode,
+                             is_const: bool,
+                             fn_param: bool = false,
+                             rref:     u8 = 0) -> ParamPass {
+        // `[T; N]` is never passed by value: a Value-mode array is a
+        // `const` parameter's reference, in a `fn` type as in param_decl.
+        if mode == ParamMode::Value && t != &null && t->canonical != &null {
+            var *ac? = canon_unqual(t->canonical)
+            if ac != &null && ac->kind == TypeKind::FixedArrayType {
+                return ParamPass::ConstRef
+            }
+        }
+
+        // `const T&` only from a stamped `@copy fn X(self, const other: Self)`
+        // (ClassLifecycle); nothing else sets Inout together with `const`.
+        if mode == ParamMode::Inout {
+            return if (is_const) => (ParamPass::ConstRef) else => ParamPass::Ref
+        }
+
+        if mode == ParamMode::Move {
+            return ParamPass::RRef
+        }
+
+        // A closure's `const x: T` of a type its `fn` type passes as a
+        // reference (value_param_form) is that reference: the lambda's
+        // function type must be the `fn` type's, and a `const T&&` is
+        // another type. The `const` is Kairo's check either way.
+        var form = Speller::value_param_form(t)
+        if is_const && fn_param && rref == 1 && form != 0 {
+            is_const = false
+        }
+
+        if is_const && (fn_param || Speller::is_pointer(t)) {
+            return ParamPass::Value
+        }
+
+        if is_const {
+            // A bare type parameter (it may be a record: a `const k: K`
+            // lookup in a `{K: V}` must not copy a string key per call) is
+            // a reference whose `const` an instance may already carry; a
+            // record is `const T&`; anything else `const T`, by value.
+            var *c? = unwrap!(t)->canonical
+            if c != &null
+                && c->kind == TypeKind::GenericParamType
+                && !cast<GenericParamType>(c)->is_pack {
+                return ParamPass::TypeParamRef
+            }
+
+            // A generic record's own instance type (`const other: Q<T>`) is a
+            // record in every instance, so it is `const Q<T>&` as well: by
+            // value, a move-only Q (an ArenaList field) could not be passed
+            // at all.
+            if c != &null && c->kind == TypeKind::RecordType {
+                return ParamPass::ConstRef
+            }
+
+            return ParamPass::Value
+        }
+
+        if rref != 0 {
+            if form == 1 {
+                return ParamPass::RRef
+            }
+
+            if form == 2 && rref == 1 {
+                return ParamPass::Wrapped
+            }
+        }
+
+        return ParamPass::Value
+    }
+
+    /// The pass of `f`'s parameter `p` as param_decl spells it.
+    pub static fn decl_param_pass(p:  *Declarations::ParamDecl,
+                                  of: *Declarations::FunctionDecl? = null) -> ParamPass {
+        if p->is_pack {
+            return ParamPass::Pack
+        }
+
+        var *c? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        if c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
+            return if (p->is_const) => (ParamPass::ConstRef) else => ParamPass::Ref
+        }
+
+        return Speller::param_pass(
+            p->type_,
+            p->mode,
+            Speller::const_param(p),
+            false,
+            DeclFacts::value_param_rule(of, p),
+        )
+    }
+
     /// `t` in mode `mode`, declared as `name`: the one spelling of a
-    /// parameter, for a declaration, a `fn` type and a closure alike.
-    /// `is_const` is the `const x: T` marker; with `fn_param` it stays
-    /// on the parameter (a closure's, whose type is its `fn` type's), and
-    /// without it a record or a type parameter is passed as `const T&`.
-    /// `rref`: which of value_param_form's spellings a plain by-value
-    /// parameter takes (DeclFacts::value_param_rule: 0 none, 1 both, 2
-    /// the `T&&` of a type that names no parameter only); a `fn` type's and
-    /// a closure's take both.
+    /// parameter, for a declaration, a `fn` type and a closure alike, as
+    /// param_pass decides it.
     priv fn _param_type(self,
                         t:          *Type?,
                         mode:       ParamMode,
@@ -1155,36 +1266,54 @@ extend Speller {
                         scope:      *Decl?,
                         fn_param:   bool = false,
                         rref:       u8 = 0) -> string {
-        // `[T; N]` is never passed by value: a Value-mode array is a
-        // `const` parameter's reference, in a `fn` type as in param_decl.
-        if mode == ParamMode::Value && t != &null && t->canonical != &null {
-            var *ac? = canon_unqual(t->canonical)
-            if ac != &null && ac->kind == TypeKind::FixedArrayType {
-                return self._const_array_ref(ac, name, subst, scope)
-            }
+        var pass = Speller::param_pass(t, mode, is_const, fn_param, rref)
+        if pass == ParamPass::Ref {
+            return self.decl(t, self._ref_declarator("&", name), subst, scope)
         }
 
-        // `const T&` only from a stamped `@copy fn X(self, const other: Self)`
-        // (ClassLifecycle); nothing else sets Inout together with `const`.
-        if mode == ParamMode::Inout {
-            var s = self.decl(t, self._ref_declarator("&", name), subst, scope)
-            return if (is_const) => ("const " + s) else => s
-        }
-
-        if mode == ParamMode::Move {
+        if pass == ParamPass::RRef {
             return self.decl(t, self._ref_declarator("&&", name), subst, scope)
         }
 
-        // A closure's `const x: T` of a type its `fn` type passes as a
-        // reference (value_param_form) is that reference: the lambda's
-        // function type must be the `fn` type's, and a `const T&&` is
-        // another type. The `const` is Kairo's check either way.
-        if is_const
-            && fn_param
-            && rref == 1
-            && mode == ParamMode::Value
-            && Speller::value_param_form(t) != 0 {
-            is_const = false
+        if pass == ParamPass::ConstRef {
+            if mode == ParamMode::Value {
+                var *ac? = canon_unqual(unwrap!(t)->canonical)
+                if ac != &null && ac->kind == TypeKind::FixedArrayType {
+                    return self._const_array_ref(ac, name, subst, scope)
+                }
+            }
+
+            return "const " + self.decl(
+                t,
+                self._ref_declarator("&", name),
+                subst,
+                scope,
+            )
+        }
+
+        // East const for the parameter: an instance's explicit
+        // instantiation spells T as text (`int *`), and `const int *&`
+        // would be a reference to a pointer to const, not `T const&`.
+        if pass == ParamPass::TypeParamRef {
+            return self.decl(
+                t,
+                self._ref_declarator(
+                    if (self._subst_is_const(t, subst)) => ("&") else => "const&",
+                    name,
+                ),
+                subst,
+                scope,
+            )
+        }
+
+        if pass == ParamPass::Wrapped {
+            var s = "::" + LowerTargets::value_param() + "<" + self.decl(
+                t,
+                "",
+                subst,
+                scope,
+            ) + ">"
+            return if (name.size() > 0) => (s + " " + name) else => s
         }
 
         if is_const && (fn_param || Speller::is_pointer(t)) {
@@ -1192,63 +1321,7 @@ extend Speller {
         }
 
         if is_const {
-            // `T const&` for a bare type parameter (it may be a record: a
-            // `const k: K` lookup in a `{K: V}` must not copy a string key
-            // per call), `const T&` for a record, `const T` otherwise.
-            var *c? = unwrap!(t)->canonical
-            // East const for the parameter: an instance's explicit
-            // instantiation spells T as text (`int *`), and `const int *&`
-            // would be a reference to a pointer to const, not `T const&`.
-            if c != &null
-                && c->kind == TypeKind::GenericParamType
-                && !cast<GenericParamType>(c)->is_pack {
-                return self.decl(
-                    t,
-                    self._ref_declarator(
-                        if (self._subst_is_const(t, subst)) => ("&") else => "const&",
-                        name,
-                    ),
-                    subst,
-                    scope,
-                )
-            }
-
-            // A generic record's own instance type (`const other: Q<T>`) is a
-            // record in every instance, so it is `const Q<T>&` as well: by
-            // value, a move-only Q (an ArenaList field) could not be passed
-            // at all.
-            if c != &null && c->kind == TypeKind::RecordType {
-                return "const " + self.decl(
-                    t,
-                    self._ref_declarator("&", name),
-                    subst,
-                    scope,
-                )
-            }
-
             return "const " + self.decl(t, name, subst, scope)
-        }
-
-        if rref != 0 && mode == ParamMode::Value {
-            var form = Speller::value_param_form(t)
-            if form == 1 {
-                return self.decl(
-                    t,
-                    self._ref_declarator("&&", name),
-                    subst,
-                    scope,
-                )
-            }
-
-            if form == 2 && rref == 1 {
-                var s = "::" + LowerTargets::value_param() + "<" + self.decl(
-                    t,
-                    "",
-                    subst,
-                    scope,
-                ) + ">"
-                return if (name.size() > 0) => (s + " " + name) else => s
-            }
         }
 
         return self.decl(t, name, subst, scope)

@@ -247,7 +247,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
         return true
     }
 
-    /// # `: type` (Compiler/Spec/Generics.md#duck-regime)
+    /// # `: type`
 
     /// `<T: type>` is the transitional C++-checked regime: its body is typed
     /// as written and clang checks each instance, which is the opposite of

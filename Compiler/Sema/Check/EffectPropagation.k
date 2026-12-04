@@ -311,7 +311,7 @@ pub fn panic_in_generic(d_in: *Decl) -> bool {
 }
 
 /// A function some enclosing declaration of which has a `<T: type>`
-/// parameter: the C++-checked regime (Compiler/Spec/Generics.md#duck-regime), whose body is typed as
+/// parameter: the C++-checked regime, whose body is typed as
 /// written and checked by clang per instance. A set there cannot be closed
 /// at the definition: a call through `T` is unresolved, so it would add
 /// nothing whatever it panics with, so a panic in one stays SC116E.

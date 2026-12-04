@@ -25,9 +25,9 @@ pub enum TUStage derives u8 {
     Loading,       ///< SourceManager::load_file in progress.
     Lexing,        ///< TokenCacheManager::lex_file in progress.
     Preprocessing, ///< PreProcessor::preprocess in progress.
-    Parsing,       ///< Parser not yet implemented.
-    Sema,          ///< Semantic analysis not yet implemented.
-    Codegen,       ///< Code generation not yet implemented.
+    Parsing,       ///< Parser::parse in progress.
+    Sema,          ///< Semantic analysis in progress.
+    Codegen,       ///< Code generation in progress.
     Done,          ///< All requested stages completed successfully.
     Failed,        ///< Halted due to a diagnostic error or fatal.
 }

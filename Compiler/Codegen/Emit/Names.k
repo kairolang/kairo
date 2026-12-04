@@ -889,7 +889,7 @@ extend EmitIR {
     }
 
     /// A dependent member step spelled as written, for clang to look up in
-    /// each instance (Compiler/Spec/Generics.md#duck-regime): `.f` / `->f`, and `.template f<A...>` when
+    /// each instance: `.f` / `->f`, and `.template f<A...>` when
     /// it carries generic arguments, since the object's type is dependent.
     /// The separator is the receiver's when its type is known to be a
     /// pointer, else the one the user wrote; past the first unbound step the

@@ -237,7 +237,7 @@ pub class FrontendOptions {
     /// --check-past-syntax-errors (kals only, Compiler/Spec/LanguageServer.md
     /// section 9): a graph whose files have syntax errors still goes on to
     /// Sema, over whatever part of it that is sound to check
-    /// (Driver/SyntaxRecovery.k), so a tool can index it. The action fails
+    /// (Driver/CompilerRecovery.k), so a tool can index it. The action fails
     /// as it would have, with the same diagnostics: nothing after Sema runs.
     pub var check_past_syntax: bool = false
     /// --incr-replay=<script> / --incr-replay-dump=<dir>: check the entry,

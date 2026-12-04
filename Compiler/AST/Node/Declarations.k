@@ -426,7 +426,7 @@ pub enum GenericParamKindBound derives u8 {
     Struct,
     Enum,
     Union,
-    Duck, ///< `: type`: C++ duck typing, every member access left to clang per instance (-fduck-generics; Compiler/Spec/Generics.md#duck-regime).
+    Duck, ///< `: type`: C++ duck typing, every member access left to clang per instance (-fduck-generics, internal).
 }
 
 pub class GenericParamDecl derives Decl {

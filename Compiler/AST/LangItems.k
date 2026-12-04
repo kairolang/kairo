@@ -3958,7 +3958,7 @@ pub class LowerTargets {
 
     /// A member call through a `<T: type>` parameter (EmitIR::_call): only
     /// the instance knows the callee, so only C++ can tell it returns a
-    /// panic result, which a duck body cannot handle (Compiler/Spec/Generics.md#duck-regime).
+    /// panic result, which a duck body cannot handle.
     /// `(::__kairo_nopanic(), t.f())`: the tag's `operator,` static_asserts
     /// that the value is no Panic instance (`__kairo_is_panic`) and yields
     /// it; a `void` call takes the builtin comma.

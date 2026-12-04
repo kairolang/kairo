@@ -1043,7 +1043,7 @@ extend CompilerInstance {
     /// taken too (_sibling_library_dir), so a checkout is used as a whole.
     /// A flag for either library still wins for that library.
     ///
-    /// A root that is still missing is a P001W (queued; initialize()
+    /// A root that is still missing is a P008W (queued; initialize()
     /// reports it): without the builtin tree every lang item is unbound and
     /// `string` does not resolve, which otherwise reads as a sema bug rather
     /// than a missing directory. No std warning under --no-stdlib, and no
@@ -1245,7 +1245,7 @@ extend CompilerInstance {
         return found
     }
 
-    /// No usable sysroot is a P001W unless --freestanding asked for none:
+    /// No usable sysroot is a P008W unless --freestanding asked for none:
     /// without one there are no C headers and no C library, and the failure
     /// otherwise surfaces far later as a missing <stddef.h> or an unresolved
     /// libc symbol. Runs after _use_bundled_sysroot, which has already put a

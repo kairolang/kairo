@@ -180,6 +180,7 @@ import AST::Visitor::ASTWriter::{
 }
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
 import Sema::Check::EffectPropagation::{
     PanicKnown,
     PanicWalk,
@@ -381,7 +382,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
-        if panic_in_duck(f) { // gated (Compiler/Spec/Generics.md#duck-regime).
+        if panic_in_duck(f) { // gated, a `: type` body has no panic set to close
             return &null
         }
 
@@ -954,7 +955,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// An ADT construction whose payload can leave the function: its fields
     /// are computed first, in the order written, into locals the payload
     /// then moves from. Codegen builds a payload in a lambda, where a
-    /// held call's `return` would leave the lambda instead.
+    /// held call's `return`, or a field's own `return`, `break`, `continue`
+    /// or `yield`, would leave the lambda instead. Every field is bound,
+    /// pure ones too: variant_over gives the payload declaration order, so
+    /// a field left in place would no longer run in the order written. A
+    /// move is bound by value (_ahead), so a field that leaves after it
+    /// finds the moved value in a local that ends with the scope.
     fn transform_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> *Expr {
         var leaves = false
         for var i: usize = 0; i < n->fields.size(); ++i {
@@ -982,7 +988,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var order = self.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
             var i = order[k]
-            bound[i] = self._bound(n->fields[i]->range, n->fields[i], &stmts)
+            bound[i] = self._ahead(n->fields[i], k, &null, &stmts)
         }
 
         var lb = self.list_builder<*Stmt>()
@@ -1076,7 +1082,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// that reads a binding another operand moves, and a move whose
     /// binding a later operand names (it may assign it again). Those are
     /// bound in their place too, a move by value (SeqPlan::hoist_value).
-    priv fn _ahead(self, a: *Expr, i: usize, moves: *SeqMoves, out: *[*Stmt]) -> *Expr {
+    /// With no `moves` every pure operand is bound that way: a move bound
+    /// as a `T&&` would be copied from by the payload, and would end the
+    /// moved local's destructor before a later operand can leave.
+    priv fn _ahead(self, a: *Expr, i: usize, moves: *SeqMoves?, out: *[*Stmt]) -> *Expr {
         var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(a)
         if mk != &null && mk->is_mode_marker {
             return a
@@ -1086,8 +1095,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return self._bound(a->range, a, out)
         }
 
-        if !moves->reader(i) && !moves->named_later(i) {
-            return a
+        if moves != &null {
+            if !moves->reader(i) && !moves->named_later(i) {
+                return a
+            }
         }
 
         var lb    = self.list_builder<*Stmt>()
@@ -1131,10 +1142,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// `e` can leave the function or jump: it holds a call that may panic,
-    /// or a `try`. Or, in the body of a `try` with a C++ arm, it can throw
-    /// (anything not pure): codegen builds a payload in a noexcept lambda
-    /// and a noexcept constructor, which would stop the exception short of
-    /// the C++ `try` and terminate.
+    /// a `try`, or a jump of its own (a `return`, `break` or `continue` in a
+    /// statement expression), or it suspends (a `yield`, an `await`). Or, in
+    /// the body of a `try` with a C++ arm, it
+    /// can throw (anything not pure): codegen builds a payload in a noexcept
+    /// lambda and a noexcept constructor, which would stop the exception
+    /// short of the C++ `try` and terminate.
     priv fn _leaves(self, e: *Expr?) -> bool {
         if e == &null {
             return false
@@ -1147,7 +1160,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var w = PanicWalk(self.sc)
         w.keep_sites = true
         w.walk_expr(e)
-        return w.sites.size() > 0 || w.tries.size() > 0
+        return w.sites.size() > 0 || w.tries.size() > 0 || leaves_or_suspends(self.sc, e)
     }
 
     /// `var __kairo_vK = e;` onto `out`, and its value moved out (a class
