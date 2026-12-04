@@ -3864,6 +3864,17 @@ pub fn moves_on_pass(sc: *SemaContext, t: *Type?) -> bool {
 /// A plain `for` or `case` binder of such a type borrows its element
 /// read-only rather than copying it (control-flow.mdx, Loop binders).
 pub fn cannot_copy(sc: *SemaContext, t: *Type?) -> bool {
+    return _cannot_transfer(sc, t, false)
+}
+
+/// `t` (through a C++ reference) definitely cannot be moved, so not handed
+/// on at all (a NON_TRANSFER record): a value of it is built where it is
+/// kept. Dependent: the instance decides, as for cannot_copy.
+pub fn cannot_move(sc: *SemaContext, t: *Type?) -> bool {
+    return _cannot_transfer(sc, t, true)
+}
+
+priv fn _cannot_transfer(sc: *SemaContext, t: *Type?, by_move: bool) -> bool {
     if t == &null {
         return false
     }
@@ -3880,10 +3891,14 @@ pub fn cannot_copy(sc: *SemaContext, t: *Type?) -> bool {
     }
 
     if tu.is_tuple(c) {
-        return lifecycle_of(sc)->facts_of_type(c).copyable == LifecycleTri::No
+        var tf = lifecycle_of(sc)->facts_of_type(c)
+        return if (by_move) => (tf.movable == LifecycleTri::No)
+               else => (tf.copyable == LifecycleTri::No)
     }
 
-    return lifecycle_of(sc)->facts_of(r)->copyable == LifecycleTri::No
+    var *f = lifecycle_of(sc)->facts_of(r)
+    return if (by_move) => (f->movable == LifecycleTri::No)
+           else => (f->copyable == LifecycleTri::No)
 }
 
 /// `t` hangs on a generic parameter, so whether a plain binder of it copies

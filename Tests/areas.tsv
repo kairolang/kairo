@@ -488,6 +488,7 @@ cli/codegen/unwind_tables.k	cg.options	drv.cli
 cli/diag/allow_code_includes_category.k	diag.rendering	drv.cli,cxx.names
 cli/diag/allow_diag.k	diag.rendering	cxx.names
 cli/diag/allow_never_silences_errors.k	diag.rendering	resolve.names
+cli/diag/clang_diag_float_literal_type.k	diag.clang	expr.literals,types.primitives
 cli/diag/clang_diag_tables_regenerate.k	build.infra	diag.clang
 cli/diag/cmax_diag_context_lines.k	diag.rendering	resolve.names
 cli/diag/cmax_errors.k	diag.rendering	resolve.names
@@ -1635,6 +1636,8 @@ codegen/literals/char_scalar_values.k	lex.literals	expr.literals,strings.literal
 codegen/literals/float_suffix.k	expr.literals	lex.literals,cxx.types
 codegen/literals/float_suffix_precision.k	expr.literals	lex.literals,lib.num
 codegen/literals/float_suffix_wide.k	expr.literals	lib.num,lex.literals,types.primitives
+codegen/literals/int_literal_at_float.k	expr.literals	types.primitives,conv.primitive
+codegen/literals/int_literal_at_float_wide.k	expr.literals	types.primitives,conv.primitive
 codegen/literals/int_suffix.k	expr.literals	lex.literals,types.primitives
 codegen/literals/int_suffix_bounds.k	expr.literals	types.primitives,lex.literals
 codegen/literals/int_suffix_typed.k	expr.literals	expr.overloads,cxx.calls
@@ -2043,6 +2046,8 @@ codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
+codegen/sequence/init_field_no_transfer_reject.k	lower.sequencing	move.copy,life.init
+codegen/sequence/init_field_no_transfer_run.k	lower.sequencing	move.copy,life.init,enum.adt
 codegen/sequence/init_field_read_before_move_run.k	lower.sequencing	move.check,life.init,enum.adt
 codegen/sequence/named_arg_borrow_read_run.k	lower.sequencing	expr.calls,expr.default-args,move.copy,generics.instantiation
 codegen/sequence/named_arg_state_read_run.k	lower.sequencing	expr.calls,expr.default-args
@@ -2885,6 +2890,7 @@ sema/check/const_field_record_assign.k	sema.const	life.init
 sema/check/const_fn_errors.k	purity	sema.const
 sema/check/const_fn_reads_array_static.k	purity	params.passing,arrays
 sema/check/const_fn_reads_ref_param.k	purity	params.passing
+sema/check/const_fn_writes_global.k	purity	storage.globals,ptr.kinds
 sema/check/const_match_binding.k	sema.const	match.patterns
 sema/check/const_object_field_write.k	sema.const	expr.overloads
 sema/check/const_pointee_write_rejected.k	sema.const	ptr.kinds
@@ -3324,6 +3330,8 @@ sema/extend/virtual_in_extension.k	extend	class.virtual,diag.registry,diag.rende
 sema/ffi/abi_widen.k	cxx.types	conv.primitive,types.primitives
 sema/ffi/abi_widen_errors.k	cxx.types	conv.primitive,cxx.calls,diag.rendering,expr.overloads
 sema/ffi/alias_template_ctor.k	cxx.templates	generics.specialization,expr.calls
+sema/ffi/anonymous_namespace.k	cxx.headers	resolve.members,resolve.names,cxx.calls
+sema/ffi/anonymous_namespace_errors.k	cxx.headers	resolve.names,resolve.members
 sema/ffi/arrow_operator.k	ops.overloading	ops.semantics
 sema/ffi/builtins/calls.k	intrinsics	cxx.calls
 sema/ffi/builtins/resolve_errors.k	intrinsics	cxx.calls

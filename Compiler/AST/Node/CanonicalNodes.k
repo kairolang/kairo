@@ -1151,6 +1151,35 @@ pub fn builtin_info(b: BuiltinKind) -> *BuiltinInfo {
     return &BuiltinTable[(b as u8) as usize]
 }
 
+/// The builtin whose C++ spelling is `cxx` (builtin_info's `cxx`, as clang
+/// prints the type), or COUNT. The pointer-width pair is skipped: where it
+/// is a C++ type of its own nothing folds it, and where it is not, the
+/// fixed-width kind of the same spelling is the one name every unit can
+/// agree on.
+pub fn builtin_for_cxx(const cxx: string) -> BuiltinKind {
+    var n = (BuiltinKind::COUNT as u8 as usize)
+    for var i: usize = 0; i < n; ++i {
+        var k = ((i as u8) as BuiltinKind)
+        if k == BuiltinKind::USize || k == BuiltinKind::ISize || k == BuiltinKind::Never {
+            continue
+        }
+
+        // The table says `signed int` where a mangled name, the debug info
+        // and clang's diagnostics say `int`; `signed char` is a type of its
+        // own.
+        var c = builtin_info(k)->cxx.copy()
+        if c.starts_with("signed ") && c != "signed char" {
+            c = c[7..c.size()].copy()
+        }
+
+        if c == cxx {
+            return k
+        }
+    }
+
+    return BuiltinKind::COUNT
+}
+
 /// Map a type-position token kind to its builtin, or COUNT when the
 /// token does not name one.
 ///

@@ -301,6 +301,13 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     pub var n_lost_call: usize = 0
     /// _settled's answer per callee file: 1 settled, 2 not.
     priv var _settled_fid: llvm::DenseMap<u64, u8>
+    /// Errors the Check walk has reported. _target_reported: the
+    /// assignment or step just visited had its target's write reported, so
+    /// _dispatch_target walks that target with _quiet set: a write is not
+    /// also a read, a dereference or an index of the same place.
+    priv var _n_reported:      usize = 0
+    priv var _target_reported: bool  = false
+    priv var _quiet:           bool  = false
 
     pub fn FnPurityCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -1438,8 +1445,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             if st->access_kind == ChainExpr::AccessKind::Arrow
                 || st->access_kind == ChainExpr::AccessKind::QuestionArrow {
                 // `p->x` reads through the pointer; as the target of an
-                // assignment it is a write, which visit_assign_operator_expr
-                // reports instead (a write is not also a read).
+                // assignment it is a write, which _write reports instead
+                // (_dispatch_target keeps this read quiet).
                 if self._level == PurityLevel::Const {
                     self._deref(st->range, "read through a pointer")
                 }
@@ -1516,9 +1523,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
             self._rebinds(n->operand)
-            if self._level == PurityLevel::Pure {
-                self._write(n->operand, n->range)
-            }
+            self._write_target(n->operand, n->range)
         }
 
         return true
@@ -1560,11 +1565,34 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             }
         }
 
-        if self._level == PurityLevel::Pure {
-            self._write(n->lhs, n->range)
+        self._write_target(n->lhs, n->range)
+        return true
+    }
+
+    /// The target is walked after its node's visit (pre-order), so the
+    /// visit's verdict on the write is still fresh in _target_reported.
+    fn traverse_assign_operator_expr(self,
+                                     n: *Expressions::AssignOperatorExpr) -> *Expressions::AssignOperatorExpr {
+        if self.dyn()->walkup_assign_operator_expr(n) == false {
+            return n
         }
 
-        return true
+        self._dispatch_target(n->lhs)
+        if n->rhs != &null {
+            self.dyn()->dispatch_expr(n->rhs)
+        }
+
+        return n
+    }
+
+    fn traverse_unary_operator_expr(self,
+                                    n: *Expressions::UnaryOperatorExpr) -> *Expressions::UnaryOperatorExpr {
+        if self.dyn()->walkup_unary_operator_expr(n) == false {
+            return n
+        }
+
+        self._dispatch_target(n->operand)
+        return n
     }
 
     fn visit_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> bool {
@@ -2385,10 +2413,36 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         return false
     }
 
-    /// # writes (@pure)
+    /// # writes (const fn and @pure)
+
+    /// `target` is assigned or stepped. Its write is judged once, here; a
+    /// const fn's read rules would otherwise report the same place as a
+    /// read (`g = x` as "read the global 'g'").
+    priv fn _write_target(self, target: *Expr?, at: SourceRange) {
+        var before = self._n_reported
+        self._write(target, at)
+        self._target_reported = self._n_reported != before
+    }
+
+    /// Walks an assignment's target or a step's operand, quiet when its
+    /// write was reported. The whole target is quiet, an index inside it
+    /// included (`p[g] = x`): its statement already has an error.
+    priv fn _dispatch_target(self, e: *Expr?) {
+        var saved = self._quiet
+        if self._target_reported {
+            self._quiet = true
+        }
+
+        self._target_reported = false
+        if e != &null {
+            self.dyn()->dispatch_expr(e)
+        }
+
+        self._quiet = saved
+    }
 
     /// `target` is assigned (or incremented): a write to a global or
-    /// through a pointer breaks `@pure`; a write to a local does not.
+    /// through a pointer breaks both promises; a write to a local does not.
     priv fn _write(self, target: *Expr?, at: SourceRange) {
         var *e? = self._tu.strip_parens(target)
         if e == &null {
@@ -2494,6 +2548,11 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return
         }
 
+        if self._quiet {
+            return
+        }
+
+        ++self._n_reported
         var *f?  = self._f
         var head = self._head_range(unwrap!(f))
         var b = self.sc->diag->report(

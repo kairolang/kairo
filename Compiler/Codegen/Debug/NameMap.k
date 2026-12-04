@@ -67,6 +67,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    builtin_for_cxx,
     builtin_info,
 }
 import AST::Node::Casting::{
@@ -327,33 +328,6 @@ class DebugNamer {
 
     /// # Types
 
-    /// The builtin whose C++ spelling is `cxx`, or COUNT. The pointer-width
-    /// pair is skipped: where it is a C++ type of its own nothing folds it,
-    /// and where it is not, the fixed-width kind of the same spelling is
-    /// the one name every unit can agree on.
-    priv fn _builtin(self, const cxx: string) -> BuiltinKind {
-        var n = (BuiltinKind::COUNT as u8 as usize)
-        for var i: usize = 0; i < n; ++i {
-            var k = ((i as u8) as BuiltinKind)
-            if k == BuiltinKind::USize || k == BuiltinKind::ISize || k == BuiltinKind::Never {
-                continue
-            }
-
-            // The table says `signed int` where a mangled name and the
-            // debug info say `int`; `signed char` is a type of its own.
-            var c = builtin_info(k)->cxx.copy()
-            if c.starts_with("signed ") && c != "signed char" {
-                c = c.subslice(7, c.size() - 7)
-            }
-
-            if c == cxx {
-                return k
-            }
-        }
-
-        return BuiltinKind::COUNT
-    }
-
     /// The C++ name of segment `i` and the scopes around it: `::a::b::C`.
     /// "" when a scope is not a plain name (a function, a closure).
     priv fn _key(self, t: *kairo::dbg::NameTree, i: i32) -> string {
@@ -506,7 +480,7 @@ class DebugNamer {
 
         var text = kairo::std::from_std_string<string>(t->text(i))
         if t->parent(i) < 0 && !t->has_args(i) {
-            var b = self._builtin(text)
+            var b = builtin_for_cxx(text)
             if b != BuiltinKind::COUNT {
                 return self._sc->types->builtin(b)
             }
@@ -603,7 +577,7 @@ class DebugNamer {
         }
 
         if kairo::dbg::Edit::is_basic(ty) {
-            var b = self._builtin(
+            var b = builtin_for_cxx(
                 kairo::std::from_std_string<string>(
                     kairo::dbg::Edit::name_of(ty),
                 ),
@@ -1216,7 +1190,7 @@ class DebugNamer {
         // Base types: each gets a Kairo-spelled twin the Kairo declarations use.
         for var i: usize = 0; i < ed->basic_count(); ++i {
             var unsafe *b = ed->basic(i)
-            var k = self._builtin(
+            var k = builtin_for_cxx(
                 kairo::std::from_std_string<string>(
                     kairo::dbg::Edit::name_of(b),
                 ),

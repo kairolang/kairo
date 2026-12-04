@@ -430,13 +430,7 @@ pub class DeclImport {
             return t->tu
         }
 
-        // Transparent contexts: linkage specs, inline namespaces, anonymous
-        // structs/unions, export blocks: their members belong to the parent.
-        // NOT an unscoped enum, which clang also calls transparent: its
-        // enumerators belong in the enum's own table (`Color::Green`), and
-        // _bind_named adds them to the enclosing scope separately.
-        if dc->isTransparentContext() && !llvm::isa<clang::EnumDecl>(dc)
-            || dc->isInlineNamespace() {
+        if DeclImport::_looks_through(dc) {
             return self.scope_for(t, dc->getParent())
         }
 
@@ -602,6 +596,26 @@ pub class DeclImport {
         }
 
         return self._display_name(nd)
+    }
+
+    /// `dc` has no table of its own: its members go in the parent's. Linkage
+    /// specs, export blocks, anonymous structs/unions, inline namespaces, and
+    /// an unnamed namespace (C++ makes its members names of the enclosing
+    /// namespace, so `namespace { struct A; }` is `A`, `lib::A` inside `lib`).
+    /// NOT an unscoped enum, which clang also calls transparent: its
+    /// enumerators belong in the enum's own table (`Color::Green`), and
+    /// _bind_named adds them to the enclosing scope separately.
+    priv static fn _looks_through(dc: unsafe *const clang::DeclContext) -> bool {
+        if llvm::isa<clang::EnumDecl>(dc) {
+            return false
+        }
+
+        if dc->isTransparentContext() || dc->isInlineNamespace() {
+            return true
+        }
+
+        var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(dc)
+        return ns != &null && ns->isAnonymousNamespace()
     }
 
     /// One ModuleDecl per (header, qualified namespace). Reopenings within
@@ -1351,11 +1365,7 @@ pub class DeclImport {
         // in each inline namespace it sits in as well; the entity is one.
         if self._redirect == NameRedirect::None {
             var unsafe *cur = nd->getDeclContext()
-            while cur != &null && (cur->isTransparentContext() || cur->isInlineNamespace()) {
-                if llvm::isa<clang::EnumDecl>(cur) {
-                    break
-                }
-
+            while cur != &null && DeclImport::_looks_through(cur) {
                 var unsafe *ins = llvm::dyn_cast<clang::NamespaceDecl>(cur)
                 if ins != &null && ins->isInline() {
                     var *idc = self.namespace_for(t, ins)

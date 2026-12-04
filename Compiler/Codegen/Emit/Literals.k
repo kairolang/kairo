@@ -194,8 +194,31 @@ extend EmitIR {
     /// A value of 2^64 or more is never borrowed either: C++ has no integer
     /// literal wider than unsigned long long, so clang rejects the bytes
     /// whatever the target type. _int_text builds it from its halves.
+    ///
+    /// A literal Sema typed at a float (`var h: f16 = 65519`, `5f32`, a
+    /// 200-bit literal at f256) is spelled as a float literal of that type
+    /// from its exact hex text, so it is rounded once, silently, as a float
+    /// literal is: an int clang converts warns when the value changes (65519
+    /// is 65504 at f16), and has no carrier past 128 bits.
+    /// `-0` at a float is -0.0: the literal is typed before the minus.
     prot fn _int_lit(self, n: *IntegerLiteralExpr) {
-        var t = n->token
+        var t  = n->token
+        var fk = self._int_lit_float_kind(n)
+        if fk != BuiltinKind::COUNT {
+            // `0x<limbs>p0` with its leading zero digits dropped: `0xffefp0`.
+            var hex       = n->imm->float_text()
+            var z:  usize = 2
+            while z + 1 < hex.size()
+                && hex.data()[z] == ('0' as u8)
+                && hex.data()[z + 1] != ('p' as u8) {
+                z += 1
+            }
+
+            var digits = "0x" + hex[z..hex.size()].copy()
+            self._float_text_at(t.range, n->type_, fk, &digits)
+            return
+        }
+
         if n->is_big() {
             self._ice(
                 t.range,
@@ -290,6 +313,28 @@ extend EmitIR {
         }
 
         self._cg->out()->synth(t, clang::tok::numeric_constant)
+    }
+
+    /// The float an integer literal is typed at when the literal carries its
+    /// payload, else COUNT. Every float kind: _float_text_at reads the hex
+    /// text for the f8 / f256 / f512 classes too, and an int handed to their
+    /// constructors is capped at 128 bits.
+    priv fn _int_lit_float_kind(self, n: *IntegerLiteralExpr) -> BuiltinKind {
+        if n->imm == &null || n->type_ == &null {
+            return BuiltinKind::COUNT
+        }
+
+        var *c? = canon_unqual(n->type_)
+        if c == &null || !isa<BuiltinType>(c) {
+            return BuiltinKind::COUNT
+        }
+
+        var k = cast<BuiltinType>(unwrap!(c))->builtin
+        if builtin_info(k)->is_float() {
+            return k
+        }
+
+        return BuiltinKind::COUNT
     }
 
     /// Whether a literal's own bytes are a C++ integer literal: no `_`
@@ -492,34 +537,43 @@ extend EmitIR {
             return
         }
 
+        self._float_text_at(t.range, n->type_, k, &digits)
+    }
+
+    /// Number text `digits` (FloatData::number_text, or IntData::float_text
+    /// for an integer literal typed at a float) spelled as a literal of the
+    /// float `k`, so it is rounded once, at that type: with the C++ suffix
+    /// of `k`, or through the bf16 / wide / f8 forms below. COUNT and f64
+    /// take no suffix.
+    priv fn _float_text_at(self, at: SourceRange, ty: *Type?, k: BuiltinKind, digits: *string) {
         match k {
             case BuiltinKind::F16 {
-                digits += "f16"
+                *digits += "f16"
             } case BuiltinKind::F32 {
-                digits += "f"
+                *digits += "f"
             } case BuiltinKind::F80 {
-                digits += "L"
+                *digits += "L"
             } case BuiltinKind::F128 {
-                digits += "Q"
+                *digits += "Q"
             } case BuiltinKind::BF16 {
-                self._bf16_lit(t.range, n->type_, &digits)
+                self._bf16_lit(at, ty, digits)
                 return
             } case BuiltinKind::F256 {
-                self._wide_float_lit(t.range, n->type_, &digits)
+                self._wide_float_lit(at, ty, digits)
                 return
             } case BuiltinKind::F512 {
-                self._wide_float_lit(t.range, n->type_, &digits)
+                self._wide_float_lit(at, ty, digits)
                 return
             } case BuiltinKind::F8E4M3 {
-                self._f8_lit(t.range, n->type_, &digits, false)
+                self._f8_lit(at, ty, digits, false)
                 return
             } case BuiltinKind::F8E5M2 {
-                self._f8_lit(t.range, n->type_, &digits, true)
+                self._f8_lit(at, ty, digits, true)
                 return
             } default { }
         }
 
-        self._cg->out()->create_int(t.range, &digits)
+        self._cg->out()->create_int(at, &*digits)
     }
 
     /// An f256 / f512 literal: no C++ literal has the precision, so the

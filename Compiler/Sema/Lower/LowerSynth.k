@@ -451,39 +451,58 @@ pub class LowerSynth {
     /// the fields its values have (Speller::layout_of), as EmitIR writes
     /// them.
     priv fn _field_order(self, n: *Expr, fields: FrozenList<InitField>) -> u8 {
+        var at: [usize]
+        if !self.declared_positions(n, fields, &at) {
+            return FIELDS_UNKNOWN
+        }
+
+        // Written order is declaration order when the positions rise.
+        for var i: usize = 1; i < at.size(); ++i {
+            if at[i] < at[i - 1] {
+                return FIELDS_REORDERED
+            }
+        }
+
+        return FIELDS_DECLARED
+    }
+
+    /// `at` gets each of `fields`' position in the declaration of what the
+    /// initializer `n` builds, in written order. False when one cannot be
+    /// told (_field_order's Unknown).
+    fn declared_positions(self,
+                          n:         *Expr,
+                          fields:    FrozenList<InitField>,
+                          @inout at: [usize]) -> bool {
         var *vd? = dyn_cast_if_present<EnumVariantDecl>(variant_decl_of(n))
         if vd != &null {
-            return self._order_in(fields, vd->payload, true)
+            return self._positions_in(fields, vd->payload, true, &at)
         }
 
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
         if rt == &null || rt->decl == &null {
-            return FIELDS_UNKNOWN
+            return false
         }
 
-        return self._order_in(
+        return self._positions_in(
             fields,
             decl_fields(Speller::layout_of(rt->decl, self.sc->instances)),
             false,
+            &at,
         )
     }
 
     /// `fields` against `declared`, the fields in declaration order; a
     /// written field is found by the declaration it was bound to
     /// (`by_decl`) or by its name.
-    priv fn _order_in(self,
-                      fields:   FrozenList<InitField>,
-                      declared: FrozenList<*FieldDecl>,
-                      by_decl:  bool) -> u8 {
-        // Each written field's declaration position; written order is
-        // declaration order when those rise.
-        var in_order       = true
-        var prev:    usize = 0
-        var any            = false
+    priv fn _positions_in(self,
+                          fields:    FrozenList<InitField>,
+                          declared:  FrozenList<*FieldDecl>,
+                          by_decl:   bool,
+                          @inout at: [usize]) -> bool {
         for var i: usize = 0; i < fields.size(); ++i {
-            var *f = fields.get(i)
-            var nm = self.sc->ctx->get_spelling(f->name)
-            var at = usize::MAX
+            var *f  = fields.get(i)
+            var nm  = self.sc->ctx->get_spelling(f->name)
+            var pos = usize::MAX
             for var j: usize = 0; j < declared.size(); ++j {
                 var *fd = declared[j]
                 if fd == &null {
@@ -494,24 +513,19 @@ pub class LowerSynth {
                 var same = if (by_decl) => (f->field_decl == want)
                            else => self.sc->ctx->get_spelling(fd->name) == nm
                 if same {
-                    at = j
+                    pos = j
                     break
                 }
             }
 
-            if at == usize::MAX {
-                return FIELDS_UNKNOWN
+            if pos == usize::MAX {
+                return false
             }
 
-            if any && at < prev {
-                in_order = false
-            }
-
-            prev = at
-            any  = true
+            at.push(pos)
         }
 
-        return if (in_order) => (FIELDS_DECLARED) else => FIELDS_REORDERED
+        return true
     }
 
     /// `n`'s field indices in the order the fields were written.

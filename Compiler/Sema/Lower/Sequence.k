@@ -139,8 +139,12 @@ import AST::Visitor::ASTWriter::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
+import Diagnostic::Code::DiagCode
+import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     cannot_copy,
+    cannot_move,
     moves_on_pass,
 }
 import Sema::Lower::LowerStep::LowerStep
@@ -1859,7 +1863,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             n,
         )
 
-        return self._order_fields(n, n->fields, out)
+        return self._order_fields(n, &n->fields, out)
     }
 
     /// `{ .b: f(), .a: g() }`: the same initializer with its type taken
@@ -1870,7 +1874,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             n,
         )
 
-        return self._order_fields(n, n->fields, out)
+        return self._order_fields(n, &n->fields, out)
     }
 
     /// The initializer `n` with its `fields` bound in the order written,
@@ -1879,11 +1883,19 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// once one has an effect, a field that reads state. A field that
     /// moves a local has no effect of that kind and stays where it is,
     /// but the fields it has an order against are bound (_move_ordered).
+    /// A field whose value cannot be moved stays where it is too
+    /// (_keep_in_place); the fields left are then put in declaration
+    /// order, the order they run in.
     priv fn _order_fields(self,
-                          n:      *Expr,
-                          fields: FrozenList<Expressions::InitField>,
-                          out:    *Expr) -> *Expr {
+                          n:             *Expr,
+                          @inout fields: FrozenList<Expressions::InitField>,
+                          out:           *Expr) -> *Expr {
         if !LowerSynth::orders_fields(n, fields) || !self.plan.synth.out_of_order(n, fields) {
+            return out
+        }
+
+        var at: [usize]
+        if !self.plan.synth.declared_positions(n, fields, &at) {
             return out
         }
 
@@ -1902,25 +1914,45 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._scan_operand(&moves, i, v)
         }
 
-        var binds: [u8]
-        var any         = false
+        var binds:  [u8]
+        var pinned: [u8]
+        var free:   [u8]
         for var i: usize = 0; i < fields.size(); ++i {
             var *v?  = fields.get(i)->value
             var bind = false
+            var pin  = false
+            var fx   = true
             if v != &null {
                 bind = self._move_ordered(&moves, i, v) || impure && self.plan.observes(v)
+                pin = cannot_move(self.sc, v->type_)
+                fx  = self.plan.fixed(v)
             }
 
-            var flag: u8 = 0
-            if bind {
-                flag = 1
-                any  = true
-            }
-
-            binds.push(flag)
+            binds.push(if (bind) => (1 as u8) else => (0 as u8))
+            pinned.push(if (pin) => (1 as u8) else => (0 as u8))
+            free.push(if (fx) => (1 as u8) else => (0 as u8))
         }
 
-        if !any {
+        var kept = self._keep_in_place(pinned, free, at, &binds)
+        if kept.size() > 0 && kept[0] != usize::MAX {
+            self._report_pinned(
+                fields.get(kept[0])->range,
+                fields.get(kept[1])->range,
+            )
+
+            // still out of order: SequenceCheck would take it for a missed
+            // binding and ICE, so it skips the node
+            n->poison()
+            out->poison()
+            return out
+        }
+
+        var any = false
+        for var i: usize = 0; i < binds.size(); ++i {
+            any = any || binds[i] != 0
+        }
+
+        if !any && kept.size() == 0 {
             return out
         }
 
@@ -1934,9 +1966,134 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             f->value = self._hoist(unwrap!(f->value), &stmts, true, false)
         }
 
+        // A field left where it stands runs in declaration order: the
+        // fields are written in it from here on, so nothing after this
+        // pass reads them as out of order.
+        if kept.size() > 0 {
+            var ordered = self.list_builder<Expressions::InitField>()
+            for var pos: usize = 0; ordered.size() < fields.size(); ++pos {
+                for var i: usize = 0; i < fields.size(); ++i {
+                    if at[i] == pos {
+                        ordered.push(*fields.get(i))
+                    }
+                }
+            }
+
+            ordered.freeze_into(&fields)
+        }
+
+        if !any {
+            return out
+        }
+
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
         return self.plan.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// Per operand in written order: `binds`, the ones bound ahead of
+    /// their node (they run first, in written order); `pinned`, the ones
+    /// whose value cannot be moved, so no local can hand it on: it is
+    /// built where it stands, in the node, which runs its operands in
+    /// declaration order (`at`, each operand's declaration position); and
+    /// `free`, the ones with no order to keep (SeqPlan::fixed). A pinned
+    /// operand is never bound, and neither is a bound operand written
+    /// after it, which would run before it: both are kept in place.
+    ///
+    /// Returns empty when no operand is kept. Else every pair of operands
+    /// left in place, not free and one of them kept, must be declared in
+    /// the order written: the result is { usize::MAX } when they are, or
+    /// { j, i } for operand j written after kept or pinned operand i and
+    /// declared before it, which no form runs as written.
+    priv fn _keep_in_place(self,
+                           const pinned: [u8],
+                           const free:   [u8],
+                           const at:     [usize],
+                           @inout binds: [u8]) -> [usize] {
+        var out:  [usize]
+        var first         = usize::MAX
+        for var i: usize = 0; i < binds.size(); ++i {
+            if binds[i] != 0 && pinned[i] != 0 {
+                first = i
+                break
+            }
+        }
+
+        if first == usize::MAX {
+            return out
+        }
+
+        var kept: [u8]
+        for var j: usize = 0; j < binds.size(); ++j {
+            var k = j >= first && binds[j] != 0
+            if k {
+                binds[j] = 0
+            }
+
+            kept.push(if (k) => (1 as u8) else => (0 as u8))
+        }
+
+        // In written order: the latest declaration among the in-place
+        // operands seen, and among the kept ones, each with the operand
+        // that has it.
+        var any_hi          = false
+        var all_high: usize = 0
+        var all_at:   usize = 0
+        var kept_hi         = false
+        var k_high:   usize = 0
+        var k_at:     usize = 0
+        for var j: usize = 0; j < binds.size(); ++j {
+            // a free operand is the same value wherever it runs, kept or
+            // not: it has no order against anything
+            if binds[j] != 0 || free[j] != 0 {
+                continue
+            }
+
+            if kept[j] != 0 && any_hi && at[j] < all_high {
+                out.push(j)
+                out.push(all_at)
+                return out
+            }
+
+            if kept[j] == 0 && kept_hi && at[j] < k_high {
+                out.push(j)
+                out.push(k_at)
+                return out
+            }
+
+            if !any_hi || at[j] > all_high {
+                any_hi   = true
+                all_high = at[j]
+                all_at   = j
+            }
+
+            if kept[j] != 0 && (!kept_hi || at[j] > k_high) {
+                kept_hi = true
+                k_high  = at[j]
+                k_at    = j
+            }
+        }
+
+        out.push(usize::MAX)
+        return out
+    }
+
+    /// Initializer operand `later` is declared ahead of `before`, written
+    /// before it, and both run in place (_keep_in_place).
+    priv fn _report_pinned(self, later: SourceRange, before: SourceRange) {
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            later.start,
+            "this field cannot run in the order written: a field whose type cannot be moved is built in place, so it and the fields after it run in declaration order",
+        )
+
+        b.first(later)
+        b.note(
+            DiagCode(DiagID::SC001N),
+            before.start,
+            "written before it, but declared after it; write the fields in declaration order",
+        )->child_first(before)
+        b.emit()
     }
 
     /// Operand `e`, written at position `at`, scanned into `moves`.
@@ -2435,12 +2592,37 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._scan_operand(&moves, k, n->fields[order[k]])
         }
 
-        var any = impure
+        var any          = impure
+        var binds:  [u8]
+        var pinned: [u8]
+        var free:   [u8]
         for var k: usize = 0; k < order.size(); ++k {
-            any = any || self._move_ordered(&moves, k, n->fields[order[k]])
+            var *v = n->fields[order[k]]
+            var mo = self._move_ordered(&moves, k, v)
+            any = any || mo
+            binds.push(if (impure || mo) => (1 as u8) else => (0 as u8))
+            pinned.push(
+                if (cannot_move(self.sc, v->type_)) => (1 as u8) else => (0 as u8),
+            )
+
+            free.push(if (self.plan.fixed(v)) => (1 as u8) else => (0 as u8))
         }
 
         if !any {
+            return out
+        }
+
+        var kept = self._keep_in_place(pinned, free, order, &binds)
+        if kept.size() > 0 && kept[0] != usize::MAX {
+            self._report_pinned(
+                n->fields[order[kept[0]]]->range,
+                n->fields[order[kept[1]]]->range,
+            )
+
+            // still out of order: SequenceCheck would take it for a missed
+            // binding and ICE, so it skips the node
+            n->poison()
+            out->poison()
             return out
         }
 
@@ -2454,11 +2636,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         for var k: usize = 0; k < order.size(); ++k {
             var i = order[k]
+            if binds[k] == 0 {
+                continue
+            }
+
             if impure {
                 bound[i] = self.plan.moved(
                     self.plan.bind(n->fields[i], &stmts, "ord"),
                 )
-            } else if self._move_ordered(&moves, k, n->fields[i]) {
+            } else {
                 bound[i] = self._hoist(n->fields[i], &stmts, true, false)
             }
         }

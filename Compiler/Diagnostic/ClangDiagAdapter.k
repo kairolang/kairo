@@ -17,6 +17,11 @@ ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "clang/Lex/Lexer.h"
 ffi "c++" import "vector"
 
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    builtin_for_cxx,
+    builtin_info,
+}
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagLookup::clang_diag_number
 import Diagnostic::Code::DiagCode
@@ -256,6 +261,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         var code = self._map_code(lvl, info) // C0xxx{E,W,R} / CL001x
+
+        // A float literal out of its type's range in Kairo source names the
+        // type Kairo wrote it at, never the C++ spelling it was handed over as.
+        if kloc.is_valid() && self._in_kairo_source(kloc) && self._is_float_literal_range(info) {
+            msg = ClangDiagAdapter::_kairo_type_names(msg)
+        }
 
         // An access error in Kairo's own emitted C++ is never the user's:
         // AccessCheck admitted the access, and the record's C++ access
@@ -598,6 +609,53 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             || id == (clang::diag::err_access_dtor_field as u32)
             || id == (clang::diag::err_access_dtor_var as u32)
             || id == (clang::diag::err_access_dtor_ivar as u32)
+    }
+
+    /// clang's "magnitude of floating-point constant too large / too small
+    /// for type '<T>'" (-Wliteral-range).
+    priv fn _is_float_literal_range(self, const info: clang::Diagnostic) -> bool {
+        var id = info.getID()
+        return id == (clang::diag::warn_float_overflow as u32)
+            || id == (clang::diag::warn_float_underflow as u32)
+    }
+
+    /// `msg` with every quoted C++ builtin type spelling (`'_Float16'`,
+    /// `'double'`) replaced by the Kairo type it spells (`'f16'`, `'f64'`).
+    /// Only for text about Kairo source, where each such spelling is the one
+    /// codegen wrote for that builtin (builtin_for_cxx).
+    priv static fn _kairo_type_names(const msg: string) -> string {
+        var out       = ""
+        var i:  usize = 0
+        while i < msg.size() {
+            var c = msg.data()[i]
+            out.push(c)
+            i += 1
+            if c != ('\x27' as u8) {
+                continue
+            }
+
+            var j = i
+            while j < msg.size() && msg.data()[j] != ('\x27' as u8) {
+                j += 1
+            }
+
+            if j == msg.size() {
+                continue
+            }
+
+            var name = msg[i..j].copy()
+            var k    = builtin_for_cxx(name)
+            if k == BuiltinKind::COUNT {
+                out.push_str(name)
+            } else {
+                out.push_str(builtin_info(k)->spelling)
+            }
+
+            out.push('\x27' as u8)
+            i = j + 1
+        }
+
+        return out
     }
 
     priv fn _has(self, const s: string, const sub: string) -> bool {
