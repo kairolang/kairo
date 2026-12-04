@@ -1418,12 +1418,14 @@ extend InterfaceEmitter {
     }
 
     /// The trait's specialization for a class _dm_ahead names, after a
-    /// declaration of the class.
-    priv fn _dm_spec_ahead(self, d: *Decl?) {
+    /// declaration of the class; inside macro guard `g` unless it is ""
+    /// (InterfaceEmitter::_cycle_guard).
+    priv fn _dm_spec_ahead(self, d: *Decl?, const g: string) {
         if !self._dm_ahead(unwrap!(d)) {
             return
         }
 
+        self._guard_open(g)
         self._wrapped(
             d,
             fn () {
@@ -1452,6 +1454,8 @@ extend InterfaceEmitter {
 
             self._cg->out()->brk()
         }
+
+        self._guard_close(g)
     }
 
     /// The trait's specializations for `d` and the records nested in it,

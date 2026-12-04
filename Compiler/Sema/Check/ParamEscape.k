@@ -1,0 +1,700 @@
+/// --- The Kairo Project --------------------- Sema/Check/ParamEscape.k --- ///
+///
+/// What a function does with its arguments past the call.
+///
+///   \detail
+///     A summary per function, read at its calls: for each parameter,
+///     whether the function's result holds the argument's value (`return
+///     s`, or a generator's frame, which keeps its plain parameters) or
+///     borrows the argument object itself (`self` or an `@inout` argument
+///     that a returned generator keeps), and where the argument's value is
+///     stored past the call: a static, or through the object or pointee of
+///     another parameter (a constructor's `self` is its result instead).
+///     GeneratorEscapeCheck follows a borrow through a call with it: `var t
+///     = id([1, 2])` keeps a view of an array that dies with the statement,
+///     and so does `keep([1, 2])` when `keep` stores its slice in a static.
+///
+///     Direct only, so every fact holds on every path that reaches it: a
+///     `return` or a store of the parameter, of a local initialized or
+///     assigned from it, or of a call whose own summary passes it on. A
+///     store to a by-value parameter or a part of one replaces the callee's
+///     own copy, which nothing reads after the call. Nothing else
+///     carries a parameter: a closure, a call through a function value or
+///     a virtual method, a body this compilation does not have, and a
+///     callee whose summary is still being built (recursion) pass nothing
+///     on. A value that lands in a slot of an owning type (a slice
+///     returned as `[T]`, a string) is a copy, and the flow ends there.
+///
+///   Phase: CHECK (after ExprTyper: reads resolved callees, `arg_map`,
+///          `is_generator` and expression types; before every lowering, so
+///          it sees only what the user wrote)
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+ffi "c++" import "llvm/ADT/DenseMap.h"
+
+import AST::DeclFacts::{
+    decl_is_ctor,
+    is_global_storage,
+}
+import AST::ExprFacts::{
+    CalleeOpt,
+    callee_decl,
+}
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinType,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast_if_present,
+    isa,
+}
+import AST::Node::Declarations::{
+    AbiKind,
+    FunctionDecl,
+    ParamDecl,
+    StorageClass,
+    VariableDecl,
+}
+import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    CallExpr,
+    ClosureExpr,
+}
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
+import AST::Node::Statements::ReturnStmt
+import AST::ParamMode::ParamMode
+import AST::Visitor::RecursiveASTVisitor::{
+    RecursiveASTVisitor,
+    named_call_arg_value,
+}
+import Sema::Check::ScopePlace::{
+    PlaceHome,
+    PlaceRoot,
+    PlaceRules,
+    address_operand,
+    place_home,
+    pointee_home,
+}
+import Sema::SemaContext::SemaContext
+import Sema::Type::TypeUtil::TypeUtil
+import Support::FlagSet::FlagSet
+import Token::TokenKind::TokenKind
+
+/// ParamFlow::sink: the argument's value is not stored past the call.
+pub eval SINK_NONE: i32 = -1
+/// ParamFlow::sink: stored to a static or `thread` variable.
+pub eval SINK_STATIC: i32 = -2
+
+/// What a function does with one parameter's argument.
+pub struct ParamFlow {
+    /// Where the argument's value is stored past the call: SINK_NONE,
+    /// SINK_STATIC, or the index of the parameter through whose object
+    /// (`sink_via`: whose pointee) it is stored.
+    pub var sink: i32 = SINK_NONE
+    /// The result holds the argument's value: a copy of it, or a frame
+    /// that keeps one.
+    pub var held_val: bool = false
+    /// The result borrows the argument object (`self` or `@inout`).
+    pub var held_obj: bool = false
+    pub var sink_via: bool = false
+}
+
+/// Where a store lands, as ParamFlow::sink / sink_via read it.
+struct Sink {
+    pub var at:  i32  = SINK_NONE
+    pub var via: bool = false
+}
+
+/// The parameters of the summarized function an expression carries: bit
+/// i of `vals` for parameter i's value, of `objs` for a borrow of
+/// parameter i's object. Parameters past the 64th are not followed.
+struct Carried {
+    pub var vals: u64 = 0
+    pub var objs: u64 = 0
+}
+
+/// A local of the summarized function initialized or assigned from what
+/// carries a parameter.
+struct CarryLocal {
+    pub var decl: *Decl?  = null
+    pub var held: Carried = Carried {}
+}
+
+/// The function a call runs, its constructor for a construction; null for
+/// a call through a value.
+pub fn called_fn(c: *CallExpr?) -> *FunctionDecl? {
+    return dyn_cast_if_present<FunctionDecl>(
+        callee_decl(c, FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl)),
+    )
+}
+
+/// The argument call `c` binds to parameter `i` of `f`, the value of a
+/// named one. For a method's `self`, which no argument names, the callee
+/// chain of `x.m()` with `*receiver` set: its base is the receiver. Null
+/// for a defaulted parameter and a pack.
+pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
+    *receiver = false
+    if i >= f->params.size() {
+        return &null
+    }
+
+    var *p? = f->params[i]
+    if p == &null || p->is_pack {
+        return &null
+    }
+
+    var ai: i32 = -1
+    if i < c->arg_map.size() {
+        ai = c->arg_map[i]
+    }
+
+    if ai >= 0 && (ai as usize) < c->args.size() {
+        var *arg? = c->args[ai as usize]
+        var *nv?  = named_call_arg_value(arg)
+        if nv != &null {
+            return nv
+        }
+
+        return arg
+    }
+
+    if p->is_self {
+        *receiver = true
+        return c->callee
+    }
+
+    return &null
+}
+
+/// A parameter whose argument the callee may keep a reference to:
+/// `self`, `@inout`.
+pub fn param_by_ref(p: *ParamDecl?) -> bool {
+    return p != &null && (p->is_self || p->is_inout())
+}
+
+/// A parameter a generator's frame keeps a copy of: by value, not
+/// `const`, not `self`.
+pub fn param_plain(p: *ParamDecl?) -> bool {
+    return p != &null && !param_by_ref(p) && !p->is_const && p->mode == ParamMode::Value
+}
+
+pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
+    priv var _tu: TypeUtil
+
+    /// FunctionDecl -> the index of its first ParamFlow in _flows, plus
+    /// one. Set before the walk, so a recursive call reads empty flows.
+    priv var _at:    llvm::DenseMap<u64, u64>
+    priv var _flows: [ParamFlow]
+
+    /// The walk in progress: the function, its flows, and the locals that
+    /// carry its parameters.
+    priv var _f:      *FunctionDecl? = null
+    priv var _cur:    [ParamFlow]
+    priv var _locals: [CarryLocal]
+
+    fn ParamEscapes(self) { }
+
+    pub fn bind(self, sc: *SemaContext) {
+        self._tu = TypeUtil(sc)
+    }
+
+    /// What `f` does with parameter `i`'s argument; nothing for a function
+    /// not followed.
+    pub fn flow(self, f: *FunctionDecl?, i: usize) -> ParamFlow {
+        if f == &null || i >= unwrap!(f)->params.size() {
+            return ParamFlow {}
+        }
+
+        var at = self._summary(unwrap!(f))
+        return self._flows[(at - 1) as usize + i]
+    }
+
+    /// A slot of type `t` can hold a borrow: anything but a scalar and an
+    /// owning container, which copy what lands in them.
+    pub fn may_borrow(self, t_in: *Type?) -> bool {
+        var *t? = self._canon(self._tu.strip_nullable(self._canon(t_in)))
+        if t == &null || isa<BuiltinType>(t) {
+            return false
+        }
+
+        return !self._tu.is_vector_like(t)
+            && !self._tu.is_string(t)
+            && !self._tu.is_map_like(t)
+            && !self._tu.is_set_like(t)
+    }
+
+    /// # the walk
+
+    priv fn _summary(self, f: *FunctionDecl) -> u64 {
+        var key = (f as usize) as u64
+        var it  = self._at.find(key)
+        if it != self._at.end() {
+            return it->second
+        }
+
+        var n  = f->params.size()
+        var at = (self._flows.size() + 1) as u64
+        for var i: usize = 0; i < n; ++i {
+            self._flows.push(ParamFlow {})
+        }
+
+        self._at[key] = at
+        if n == 0 || f->is_poisoned() || !self._followed(f) {
+            return at
+        }
+
+        var *s_f?    = self._f
+        var s_cur    = move(self._cur)
+        var s_locals = move(self._locals)
+        self._f      = f
+        self._cur    = []
+        self._locals = []
+        for var i: usize = 0; i < n; ++i {
+            var fl = ParamFlow {}
+            if f->is_generator {
+                // The frame keeps `self` and `@inout` arguments by
+                // reference and a copy of each plain one.
+                fl.held_obj = param_by_ref(f->params[i])
+                fl.held_val = param_plain(f->params[i])
+            }
+
+            self._cur.push(fl)
+        }
+
+        if f->body_block != &null {
+            self.dyn()->traverse_block(unwrap!(f->body_block))
+        } else if f->body_expr != &null {
+            // `= e` is `return e`.
+            self.dyn()->dispatch_expr(f->body_expr)
+            self._returned(f->body_expr)
+        }
+
+        // A constructor's `self` is the object it builds: what it stores
+        // there, the call's result holds.
+        if decl_is_ctor(f, self._tu.sc->ctx) {
+            for var i: usize = 0; i < n; ++i {
+                var k = self._cur[i].sink
+                if k >= 0 && !self._cur[i].sink_via && f->params[k as usize]->is_self {
+                    self._cur[i].held_val = true
+                    self._cur[i].sink     = SINK_NONE
+                }
+            }
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            self._flows[(at - 1) as usize + i] = self._cur[i]
+        }
+
+        self._f      = s_f
+        self._cur    = s_cur
+        self._locals = s_locals
+        return at
+    }
+
+    /// A body this compilation has, run by a direct call: not a virtual
+    /// method, whose override may run instead.
+    priv fn _followed(self, f: *FunctionDecl) -> bool {
+        if f->body_block == &null && f->body_expr == &null {
+            return false
+        }
+
+        return f->abi != AbiKind::Virtual && f->abi != AbiKind::Override && !f->overrides_virtual
+    }
+
+    /// A nested function is summarized on its own, and a closure is not
+    /// followed.
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
+        return false
+    }
+
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        return false
+    }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        if n == &null || n->init == &null {
+            return true
+        }
+
+        var held = self._carried(n->init)
+        var *to? = if (n->type_ != &null) => (n->type_) else => unwrap!(n->init)->type_
+        if (held.vals | held.objs) == 0 || !self.may_borrow(to) {
+            return true
+        }
+
+        if is_global_storage(n) || n->storage == StorageClass::Static || n->is_thread {
+            self._stored(held.vals, Sink { at: SINK_STATIC })
+            return true
+        }
+
+        var d: *Decl = n
+        self._locals.push(CarryLocal { decl: d, held: held })
+        return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        if n == &null || n->op_token.kind != TokenKind::OpEqual {
+            return true
+        }
+
+        var held = self._carried(n->rhs)
+        if (held.vals | held.objs) == 0 || !self.may_borrow(n->lhs->type_) {
+            return true
+        }
+
+        var sk = self._place_sink(n->lhs)
+        if sk.at != SINK_NONE {
+            self._stored(held.vals, sk)
+            return true
+        }
+
+        // A local assigned what carries a parameter carries it from here on.
+        var *lhs? = self._tu.strip_parens(n->lhs)
+        if lhs != &null && isa<NamedIdentExpr>(lhs) {
+            var *d? = cast<NamedIdentExpr>(lhs)->resolved_decl
+            var *v? = dyn_cast_if_present<VariableDecl>(d)
+            var i   = self._local(d)
+            if i < self._locals.size() {
+                self._locals[i].held.vals = self._locals[i].held.vals | held.vals
+                self._locals[i].held.objs = self._locals[i].held.objs | held.objs
+            } else if v != &null && !is_global_storage(v) {
+                self._locals.push(CarryLocal { decl: d, held: held })
+            }
+        }
+
+        return true
+    }
+
+    /// A call that stores its argument past the call stores what the
+    /// argument carries: to the same static, or through the place the
+    /// argument it stores through stands for here.
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        var *g? = called_fn(n)
+        if g == &null {
+            return true
+        }
+
+        for var j: usize = 0; j < g->params.size(); ++j {
+            var fl = self.flow(g, j)
+            if fl.sink == SINK_NONE || !self.may_borrow(g->params[j]->type_) {
+                continue
+            }
+
+            var recv  = false
+            var *arg? = call_param_arg(n, g, j, &recv)
+            if arg == &null || recv {
+                continue
+            }
+
+            var *v? = address_operand(arg)
+            var h   = self._carried(if (v != &null) => (v) else => arg)
+            if h.vals == 0 {
+                continue
+            }
+
+            if fl.sink == SINK_STATIC {
+                self._stored(h.vals, Sink { at: SINK_STATIC })
+                continue
+            }
+
+            var trecv = false
+            var *tgt? = call_param_arg(n, g, fl.sink as usize, &trecv)
+            var sk    = Sink {}
+            if trecv {
+                if !fl.sink_via {
+                    sk = self._receiver_sink(tgt)
+                }
+            } else if tgt != &null {
+                var *marked? = address_operand(tgt)
+                if marked != &null {
+                    sk = self._place_sink(marked)
+                } else if fl.sink_via {
+                    var none: [*Decl?] = []
+                    sk = self._root_sink(
+                        pointee_home(&self._tu, tgt, none, PlaceRules {}),
+                    )
+                } else {
+                    sk = self._place_sink(tgt)
+                }
+            }
+
+            if sk.at != SINK_NONE {
+                self._stored(h.vals, sk)
+            }
+        }
+
+        return true
+    }
+
+    /// Parameters `vals` are stored at `sk`; a static outlives every other
+    /// sink and wins.
+    priv fn _stored(self, vals: u64, const sk: Sink) {
+        for var i: usize = 0; i < self._cur.size() && i < 64; ++i {
+            if (vals & ((1 as u64) << (i as u64))) == 0 {
+                continue
+            }
+
+            if self._cur[i].sink == SINK_NONE || sk.at == SINK_STATIC {
+                self._cur[i].sink     = sk.at
+                self._cur[i].sink_via = sk.via
+            }
+        }
+    }
+
+    /// Where a store to place `target` lands past the call.
+    priv fn _place_sink(self, target: *Expr?) -> Sink {
+        var none: [*Decl?] = []
+        return self._root_sink(
+            place_home(&self._tu, target, none, PlaceRules {}),
+        )
+    }
+
+    /// The object of the receiver `chain` (the callee chain of `x.m()`):
+    /// the walked function's own `self` for a call with no chain; nothing
+    /// for a receiver converted to a temporary.
+    priv fn _receiver_sink(self, chain: *Expr?) -> Sink {
+        var *ch? = dyn_cast_if_present<ChainExpr>(chain)
+        if ch == &null || ch->steps.size() == 0 {
+            var si = self._self_index()
+            if si < 64 {
+                return Sink { at: si as i32 }
+            }
+
+            return Sink {}
+        }
+
+        var *last = ch->steps.get(ch->steps.size() - 1)
+        if last->access_kind == ChainExpr::AccessKind::ColonColon || last->hop_type != &null {
+            return Sink {}
+        }
+
+        return self._place_sink(chain)
+    }
+
+    /// A store rooted at `r` outlives the call when the root is a static,
+    /// `self` or an `@inout` parameter, or a parameter's pointee.
+    priv fn _root_sink(self, const r: PlaceRoot) -> Sink {
+        if r.home == PlaceHome::Static {
+            return Sink { at: SINK_STATIC }
+        }
+
+        if r.home != PlaceHome::Param {
+            return Sink {}
+        }
+
+        var q = self._param_index(r.decl)
+        if q >= unwrap!(self._f)->params.size() {
+            return Sink {}
+        }
+
+        if r.via_pointer {
+            return Sink { at: q as i32, via: true }
+        }
+
+        if param_by_ref(dyn_cast_if_present<ParamDecl>(r.decl)) {
+            return Sink { at: q as i32 }
+        }
+
+        return Sink {}
+    }
+
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
+        if n != &null {
+            self._returned(n->value)
+        }
+
+        return true
+    }
+
+    priv fn _returned(self, e: *Expr?) {
+        if e == &null {
+            return
+        }
+
+        var *f   = unwrap!(self._f)
+        var *to? = if (f->return_type != &null) => (f->return_type) else => unwrap!(e)->type_
+        if !self.may_borrow(to) {
+            return
+        }
+
+        var held = self._carried(e)
+        for var i: usize = 0; i < self._cur.size() && i < 64; ++i {
+            var bit = (1 as u64) << (i as u64)
+            if (held.vals & bit) != 0 {
+                self._cur[i].held_val = true
+            }
+
+            if (held.objs & bit) != 0 {
+                self._cur[i].held_obj = true
+            }
+        }
+    }
+
+    /// # queries
+
+    /// The parameters of the summarized function `e_in` carries.
+    priv fn _carried(self, e_in: *Expr?) -> Carried {
+        var *e? = self._tu.strip_parens(e_in)
+        if e == &null {
+            return Carried {}
+        }
+
+        if isa<NamedIdentExpr>(e) {
+            var *d? = cast<NamedIdentExpr>(e)->resolved_decl
+            var pi  = self._param_index(d)
+            var *p? = dyn_cast_if_present<ParamDecl>(d)
+            if p != &null && pi < unwrap!(self._f)->params.size() && pi < 64 && !p->is_self {
+                return Carried { vals: (1 as u64) << (pi as u64) }
+            }
+
+            var li = self._local(d)
+            if li < self._locals.size() {
+                return self._locals[li].held
+            }
+
+            return Carried {}
+        }
+
+        if !isa<CallExpr>(e) {
+            return Carried {}
+        }
+
+        var *c  = cast<CallExpr>(e)
+        var *g? = called_fn(c)
+        if g == &null {
+            return Carried {}
+        }
+
+        var out = Carried {}
+        for var j: usize = 0; j < g->params.size(); ++j {
+            var fl = self.flow(g, j)
+            if !fl.held_val && !fl.held_obj {
+                continue
+            }
+
+            var recv  = false
+            var *arg? = call_param_arg(c, g, j, &recv)
+            if fl.held_val && arg != &null && !recv && self.may_borrow(g->params[j]->type_) {
+                var *v? = address_operand(arg)
+                var h   = self._carried(if (v != &null) => (v) else => arg)
+                out.vals = out.vals | h.vals
+                out.objs = out.objs | h.objs
+            }
+
+            if fl.held_obj {
+                var q = self._object_param(arg, recv)
+                if q < 64 {
+                    out.objs = out.objs | ((1 as u64) << (q as u64))
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// The `self` or `@inout` parameter of the summarized function whose
+    /// object (not a pointee) `arg` is, or a part of; 64 when none.
+    /// `receiver`: `arg` is the callee chain of `x.m()`, and a call with no
+    /// chain is on the walked function's own `self`.
+    priv fn _object_param(self, arg_in: *Expr?, receiver: bool) -> usize {
+        var *a? = arg_in
+        if receiver {
+            var *ch? = dyn_cast_if_present<ChainExpr>(a)
+            if ch == &null || ch->steps.size() == 0 {
+                return self._self_index()
+            }
+
+            var *last = ch->steps.get(ch->steps.size() - 1)
+            if last->access_kind == ChainExpr::AccessKind::ColonColon || last->hop_type != &null {
+                return 64
+            }
+        } else {
+            var *marked? = address_operand(a)
+            if marked != &null {
+                a = marked
+            }
+        }
+
+        var none: [*Decl?] = []
+        var r              = place_home(&self._tu, a, none, PlaceRules {})
+        if r.home != PlaceHome::Param || r.via_pointer {
+            return 64
+        }
+
+        var *p? = dyn_cast_if_present<ParamDecl>(r.decl)
+        if !param_by_ref(p) {
+            return 64
+        }
+
+        return self._param_index(r.decl)
+    }
+
+    priv fn _self_index(self) -> usize {
+        var *f = unwrap!(self._f)
+        for var i: usize = 0; i < f->params.size() && i < 64; ++i {
+            var *p? = f->params[i]
+            if p != &null && p->is_self {
+                return i
+            }
+        }
+
+        return 64
+    }
+
+    /// The index of `d` among the summarized function's parameters, the
+    /// count when it is none of them.
+    priv fn _param_index(self, d: *Decl?) -> usize {
+        var *f  = unwrap!(self._f)
+        var *p? = dyn_cast_if_present<ParamDecl>(d)
+        if p == &null {
+            return f->params.size()
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            if f->params[i] == p {
+                return i
+            }
+        }
+
+        return f->params.size()
+    }
+
+    priv fn _local(self, d: *Decl?) -> usize {
+        for var i: usize = 0; i < self._locals.size(); ++i {
+            if self._locals[i].decl == d {
+                return i
+            }
+        }
+
+        return self._locals.size()
+    }
+
+    priv fn _canon(self, t: *Type?) -> *Type? {
+        if t == &null {
+            return &null
+        }
+
+        if unwrap!(t)->canonical != &null {
+            return canon_unqual(unwrap!(t)->canonical)
+        }
+
+        return canon_unqual(t)
+    }
+}

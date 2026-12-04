@@ -246,6 +246,16 @@ extend EmitPlan {
         return "__KAIRO_HDR_CYCLE_" + EmitPlan::_macro_part(members[0])
     }
 
+    /// Guards the definition of record `qual` (its qualified name, with a
+    /// specialization's arguments) in every header of an include cycle
+    /// that writes it, its own and each other one that defines it first
+    /// (InterfaceEmitter::defines); with `ahead`, the destructive-move
+    /// trait's specialization written ahead of the definitions instead.
+    pub static fn cycle_def_macro(const qual: string, ahead: bool) -> string {
+        var pre = if (ahead) => ("__KAIRO_DMA_") else => "__KAIRO_DEF_"
+        return pre + EmitPlan::_macro_part(qual)
+    }
+
     /// `p` as identifier characters: each other byte becomes `_xHH`, so two
     /// paths give two names.
     priv static fn _macro_part(const p: string) -> string {

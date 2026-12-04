@@ -420,7 +420,6 @@ extend InterfaceEmitter {
     /// A record this text defines (as _needs_niche_helpers asks) that gets
     /// _cxx_alloc_ops (_cxx_alloc_here).
     priv fn _needs_cxx_alloc(self) -> bool {
-        var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -430,7 +429,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if header && !e->own {
+            if !self.defines(e) {
                 continue
             }
 

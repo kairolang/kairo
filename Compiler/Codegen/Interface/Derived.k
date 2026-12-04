@@ -43,10 +43,7 @@ import AST::OperatorFacts::OperatorFacts
 import Codegen::Interface::Enums
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Interface::Records
-import Codegen::Plan::EmitPlan::{
-    PlanMode,
-    PlanTier,
-}
+import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
@@ -244,7 +241,6 @@ extend InterfaceEmitter {
     }
 
     priv fn _needs_new(self) -> bool {
-        var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -254,7 +250,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if header && !e->own {
+            if !self.defines(e) {
                 continue
             }
 

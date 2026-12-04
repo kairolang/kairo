@@ -163,6 +163,7 @@ pub class EmitCXXHeader {
         var group     = EmitPlan::header_cycle(self_path)
         ie.split_cycle = group != 0
         ie.cycle_tail  = group != 0 && ts.line_mode
+        ie.cycle_defs  = group != 0 && !ts.layout
         // kals' bridge headers keep every line where #line and the layout
         // put it, so only a plain header gets the guard
         ie.macro_guard = !ts.line_mode

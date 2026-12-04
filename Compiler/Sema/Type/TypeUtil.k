@@ -2244,6 +2244,47 @@ pub class TypeUtil {
         return self.is_lang(t, WellKnownType::Slice)
     }
 
+    /// `e` is a list literal typed as a slice: a view of a backing array
+    /// that lives for the statement unless a `var` initializer extends it.
+    fn is_slice_literal(self, e_in: *Expr?) -> bool {
+        var *e? = ExprFacts::strip_parens(e_in)
+        if e == &null || !isa<ListLiteralExpr>(e) {
+            return false
+        }
+
+        return e->type_ != &null && self.is_slice(e->type_)
+    }
+
+    /// `e` is a temporary array viewed as the slice `to`: the view points
+    /// into storage that dies at the end of the full-expression.
+    fn is_temp_array_view(self, e_in: *Expr?, to: *Type?) -> bool {
+        var *e? = ExprFacts::strip_parens(e_in)
+        if e == &null || e->is_poisoned() || !ExprFacts::is_temporary(e) {
+            return false
+        }
+
+        return self.viewable_array(e->type_) != &null && self.is_slice(self.strip_nullable(to))
+    }
+
+    /// The slice `to` made from `e` views storage that dies with the
+    /// statement: a slice literal, a temporary array, or a temporary vector
+    /// (whose buffer the view points into).
+    fn views_temporary(self, e_in: *Expr?, to: *Type?) -> bool {
+        if !self.is_slice(self.strip_nullable(to)) {
+            return false
+        }
+
+        if self.is_slice_literal(e_in) || self.is_temp_array_view(e_in, to) {
+            return true
+        }
+
+        var *e? = ExprFacts::strip_parens(e_in)
+        return e != &null
+            && !e->is_poisoned()
+            && ExprFacts::is_temporary(e)
+            && self.is_vector_like(e->type_)
+    }
+
     pub fn is_string(self, t: *Type?) -> bool {
         return self.is_lang(t, WellKnownType::String)
     }

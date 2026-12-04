@@ -15,17 +15,27 @@
 ///         the end of its statement;
 ///       over a local or a by-value parameter, and it is returned, stored
 ///         to a static, stored through a parameter, or stored to a variable
-///         declared outside the local's block.
+///         declared outside the local's block;
+///       handed to a call that stores it past the call (ParamEscapes): over
+///         a temporary, unless it is stored into a temporary that dies with
+///         it; over a local, when it is stored to a static.
 ///
 ///     "Over" is direct only: the call of a generator, a local holding one
 ///     (initialized or assigned from such a call or from another such
 ///     local), or the call of a generator handed such a value as a plain
-///     argument, which its frame then owns. Otherwise a generator handed
-///     into a call is not followed, nor one that a function which is not
-///     itself a generator returns, nor anything a closure does. A pointer
-///     ends the walk: a generator over `p->x` or `(*p).x` borrows a pointee
-///     whose life is not known here, and so does one over a `const` or
-///     reference parameter of the walked function.
+///     argument, which its frame then owns. A call's result is followed
+///     through the callee's summary (ParamEscapes): a function that returns
+///     a generator over its `self` or `@inout` argument, or returns the
+///     value of a parameter, passes the argument's borrow on, so a slice or
+///     another value kept from such a call is judged like a generator. A
+///     temporary also stands behind a slice argument made from a slice
+///     literal, a temporary array or a temporary vector, and behind the
+///     receiver of a method found through a conversion (`v.windows(2)` on
+///     a vector runs on the `[T;]` view, a temporary). Otherwise a value
+///     handed into a call is not followed, nor anything a closure does. A
+///     pointer ends the walk: a generator over `p->x` or `(*p).x` borrows a
+///     pointee whose life is not known here, and so does one over a `const`
+///     or reference parameter of the walked function.
 ///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees, `is_generator`
 ///          and `arg_map`; before every lowering, so it sees only what the
@@ -40,13 +50,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::ExprFacts::{
-    callee_decl,
-    is_temporary,
-}
+import AST::ExprFacts::is_temporary
+import AST::LangItems::WellKnownType
 import AST::Node::Base::{
     Decl,
     Expr,
+    Type,
 }
 import AST::Node::Casting::{
     cast,
@@ -74,11 +83,15 @@ import AST::Node::Statements::{
     ReturnStmt,
 }
 import AST::ParamMode::ParamMode
-import AST::Visitor::RecursiveASTVisitor::{
-    RecursiveASTVisitor,
-    named_call_arg_value,
-}
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
+import Sema::Check::ParamEscape::{
+    ParamEscapes,
+    SINK_NONE,
+    SINK_STATIC,
+    call_param_arg,
+    called_fn,
+}
 import Sema::Check::ScopePlace::{
     BlockLocal,
     PlaceHome,
@@ -99,16 +112,20 @@ import Token::TokenKind::TokenKind
 
 /// What a generator value borrows that dies first: a temporary (`temp`),
 /// or else what dies with the block at depth `origin`; nothing when
-/// neither. `at` is the borrowed expression, where the note goes.
+/// neither. `at` is the borrowed expression, where the note goes; `made`
+/// is the type a receiver converts to when the temporary is that
+/// conversion's result.
 struct GenBorrow {
     pub var temp:   bool   = false
     pub var origin: u32    = 0
     pub var at:     *Expr? = null
+    pub var made:   *Type? = null
 }
 
 pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck> {
-    pub var  sc:  *SemaContext
-    priv var _tu: TypeUtil
+    pub var  sc:   *SemaContext
+    priv var _tu:  TypeUtil
+    priv var _esc: ParamEscapes
 
     /// Block nesting inside the current function body (the body is 1; 0
     /// outside any function).
@@ -117,10 +134,13 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// origin is the depth whose end kills what the generator it holds
     /// borrows. A block's locals die with it.
     priv var _locals: [BlockLocal]
+    /// The current function's declared return type; null when inferred.
+    priv var _ret: *Type? = null
 
     fn GeneratorEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
+        self._esc.bind(sc)
     }
 
     fn run(self) {
@@ -148,8 +168,10 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         var s_depth  = self._depth
         var s_locals = move(self._locals)
+        var *s_ret?  = self._ret
         self._depth  = 0
         self._locals = []
+        self._ret    = n->return_type
 
         if n->body_block != &null {
             self.dyn()->traverse_block(unwrap!(n->body_block))
@@ -160,6 +182,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         self._depth  = s_depth
         self._locals = s_locals
+        self._ret    = s_ret
         return false
     }
 
@@ -197,7 +220,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         var d: *Decl = n
         var nm       = "'" + self._tu.decl_name(d) + "'"
-        var b        = self._borrow(n->init)
+        var b        = self._kept(n->init, n->type_)
         if self._depth == 0 || n->storage == StorageClass::Static || n->is_thread {
             if b.temp || b.origin > 0 {
                 self._report(
@@ -237,7 +260,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return true
         }
 
-        var b = self._borrow(n->rhs)
+        var b = self._kept(n->rhs, n->lhs->type_)
         if b.temp {
             self._report(n->rhs, "is assigned", b)
             return true
@@ -280,14 +303,75 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         return true
     }
 
+    /// A value the callee stores past the call (ParamEscapes): one over a
+    /// temporary dangles once the statement ends, unless the place it is
+    /// stored into is itself a temporary that dies with it; one over a
+    /// local dangles in a static once the local's block ends.
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        var *f? = called_fn(n)
+        if f == &null {
+            return true
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var fl = self._esc.flow(f, i)
+            if fl.sink == SINK_NONE {
+                continue
+            }
+
+            var b = self._param_borrow(n, f, i, false)
+            if !b.temp && (b.origin == 0 || fl.sink != SINK_STATIC) {
+                continue
+            }
+
+            if fl.sink >= 0 && !fl.sink_via {
+                var trecv = false
+                var *tgt? = call_param_arg(n, f, fl.sink as usize, &trecv)
+                if self._held(tgt, trecv).temp {
+                    continue
+                }
+            }
+
+            var recv     = false
+            var *arg?    = call_param_arg(n, f, i, &recv)
+            var *marked? = address_operand(arg)
+            if marked != &null {
+                arg = marked
+            }
+
+            // Named by the parameter's type: a vector argument is stored as
+            // the slice it converts to.
+            var fd: *Decl = f
+            self._report(
+                arg,
+                "is stored by '" + self._tu.decl_name(fd) + "' past the call",
+                b,
+                f->params[i]->type_,
+            )
+        }
+
+        return true
+    }
+
     priv fn _check_return(self, value: *Expr?) {
-        var b = self._borrow(value)
+        var b = self._kept(value, self._ret)
         if b.temp || b.origin > 0 {
             self._report(value, "is returned from the function", b)
         }
     }
 
     /// # queries
+
+    /// What `e` borrows when it lands in a slot of type `slot` (null: its
+    /// own type). An owning slot (`[T]`, a string, a scalar) takes a copy
+    /// and borrows nothing.
+    priv fn _kept(self, e: *Expr?, slot: *Type?) -> GenBorrow {
+        if slot != &null && !self._esc.may_borrow(slot) {
+            return GenBorrow {}
+        }
+
+        return self._borrow(e)
+    }
 
     /// What the generator value `e_in` borrows that dies first: through a
     /// local holding one, or each borrowed parameter of a generator call.
@@ -315,52 +399,73 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
         }
 
         var *c  = cast<CallExpr>(e)
-        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(c))
-        if f == &null || !f->is_generator {
+        var *f? = called_fn(c)
+        if f == &null {
             return GenBorrow {}
         }
 
-        // The frame keeps `self` and every `@inout` parameter as a
-        // reference. A plain parameter is moved into it, so a generator
-        // passed there brings what it borrows along.
+        // What the result keeps (ParamEscapes): a generator's frame keeps
+        // `self` and every `@inout` argument by reference and a copy of each
+        // plain one, so a generator passed there brings what it borrows
+        // along; a function passes on what its `return` holds.
         var out = GenBorrow {}
         for var i: usize = 0; i < f->params.size(); ++i {
-            var *p? = f->params[i]
-            if p == &null {
-                continue
+            var fl = self._esc.flow(f, i)
+            if fl.held_obj {
+                out = self._shorter(out, self._param_borrow(c, f, i, true))
             }
 
-            var by_ref = p->is_self || p->is_inout()
-            var plain  = !by_ref && !p->is_const && p->mode == ParamMode::Value
-            if !by_ref && !plain {
-                continue
-            }
-
-            var ai: i32 = -1
-            if i < c->arg_map.size() {
-                ai = c->arg_map[i]
-            }
-
-            var b = GenBorrow {}
-            if ai >= 0 && (ai as usize) < c->args.size() {
-                var *arg? = c->args[ai as usize]
-                var *nv?  = named_call_arg_value(arg)
-                if nv != &null {
-                    arg = nv
-                }
-
-                b = if (by_ref) => (self._held(arg, false)) else => self._borrow(arg)
-            } else if p->is_self {
-                // `x.m()`: the receiver is bound, not an argument.
-                b = self._held(c->callee, true)
-            }
-
-            if !out.temp && (b.temp || b.origin > out.origin) {
-                out = b
+            if fl.held_val {
+                out = self._shorter(out, self._param_borrow(c, f, i, false))
             }
         }
 
         return out
+    }
+
+    /// The borrow of `a` and `b` that dies first.
+    priv fn _shorter(self, const a: GenBorrow, const b: GenBorrow) -> GenBorrow {
+        if !a.temp && (b.temp || b.origin > a.origin) {
+            return b
+        }
+
+        return a
+    }
+
+    /// What call `c` hands parameter `i` of `f`: with `obj` the argument
+    /// object itself, else what the argument's value borrows. A slice made
+    /// from a slice literal, a temporary array or a temporary vector views
+    /// a temporary; a value converted into an owning slot is a copy.
+    priv fn _param_borrow(self, c: *CallExpr, f: *FunctionDecl, i: usize, obj: bool) -> GenBorrow {
+        var recv  = false
+        var *arg? = call_param_arg(c, f, i, &recv)
+        if obj {
+            return self._held(arg, recv)
+        }
+
+        if arg == &null || recv {
+            return GenBorrow {}
+        }
+
+        var *marked? = address_operand(arg)
+        if marked != &null {
+            arg = marked
+        }
+
+        var to: *Type? = f->params[i]->type_
+        if to != &null && unwrap!(to)->canonical != &null {
+            to = unwrap!(to)->canonical
+        }
+
+        if self._tu.views_temporary(arg, to) {
+            return GenBorrow { temp: true, at: self._tu.strip_parens(arg) }
+        }
+
+        if !self._esc.may_borrow(to) {
+            return GenBorrow {}
+        }
+
+        return self._borrow(arg)
     }
 
     /// What argument `arg_in` (the value of a named one) hands a reference
@@ -393,10 +498,16 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
                 return GenBorrow {}
             }
 
-            if ch->steps.get(
-                ch->steps.size() - 1,
-            )->access_kind == ChainExpr::AccessKind::ColonColon {
+            var *last = ch->steps.get(ch->steps.size() - 1)
+            if last->access_kind == ChainExpr::AccessKind::ColonColon {
                 return GenBorrow {}
+            }
+
+            // A method found through a conversion of the receiver (an
+            // `@implicit op as`, or an array's slice view) runs on the
+            // conversion's result, a temporary.
+            if last->hop_type != &null && self._tu.pointee(last->hop_type) == &null {
+                return GenBorrow { temp: true, at: ch->base, made: last->hop_type }
             }
 
             head = ch->base
@@ -455,29 +566,61 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
     /// # reporting
 
-    /// `what`: the rest of "a generator that borrows <x> <what>".
-    priv fn _report(self, at_e: *Expr?, const what: string, const b: GenBorrow) {
+    /// What the escaping value is, for the message: "slice", "generator",
+    /// a record's type in quotes, or "value". Read off `ty` when given (a
+    /// declared type), else off `e`'s type.
+    priv fn _kind(self, e: *Expr?, ty: *Type?) -> string {
+        var t: *Type? = null
+        if ty != &null {
+            t = if (unwrap!(ty)->canonical != &null) => (unwrap!(ty)->canonical) else => ty
+        } else if e != &null {
+            t = unwrap!(e)->type_
+        }
+
+        if self._tu.is_slice(t) {
+            return "slice"
+        }
+
+        if t == &null || self._tu.is_lang(t, WellKnownType::Yield) {
+            return "generator"
+        }
+
+        if self._tu.record_decl(t) == &null {
+            return "value"
+        }
+
+        return f"'{self._tu.str(t)}'"
+    }
+
+    /// `what`: the rest of "a generator that borrows <x> <what>". `ty`
+    /// names what escapes when it is not `at_e`'s own type.
+    priv fn _report(self, at_e: *Expr?, const what: string, const b: GenBorrow, ty: *Type? = null) {
         if at_e == &null {
             return
         }
 
+        var kind = self._kind(at_e, ty)
         var nm   = self._borrowed_name(b)
         var dies = "the temporary is destroyed at the end of the statement"
-        var here = "the generator borrows this temporary"
+        var here = f"the {kind} borrows this temporary"
+        if b.made != &null {
+            here = f"the {kind} borrows the temporary '{self._tu.str(b.made)}' this converts to"
+        }
+
         if !b.temp {
             dies = f"{nm} is destroyed at the end of its block"
             if isa_and_present<ParamDecl>(place_root_decl(b.at)) {
                 dies = f"{nm} is destroyed when the function returns"
             }
 
-            here = f"the generator borrows {nm} here"
+            here = f"the {kind} borrows {nm} here"
         }
 
         var at = at_e->range
         var d = self.sc->diag->report(
             DiagID::SC001E,
             at.start,
-            f"a generator that borrows {nm} {what}, but {dies}",
+            f"a {kind} that borrows {nm} {what}, but {dies}",
         )
 
         d.first(at)

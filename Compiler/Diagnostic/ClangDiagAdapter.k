@@ -458,12 +458,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         // and with every worker waiting on a build queued behind it the
         // wait below only ends at its timeout.
         // clang's offset is a Kairo offset only for the bytes clang lexed
-        // (getFileIDSize: the FileID's offset span, no disk read): a file
+        // (ClangLocMap::lexed_size, no disk read): a file
         // rewritten since then gets no fid and the diagnostic goes out
         // loc-less; HeaderIndex reports the rewrite if the set gets there.
         var kf = self.ksm->fid_of_size(
             p,
-            csm.getFileIDSize(cfid) as usize,
+            ClangLocMap::lexed_size(csm, cfid),
             true,
             true,
         ).fid

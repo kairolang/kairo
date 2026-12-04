@@ -98,10 +98,13 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "vector"
+ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::AttrFacts::AttrFacts
 import AST::Context::InstantiationRegistry::InstanceEntry
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::EnumNiche::enum_has_niche_trait
 import AST::Kind::DeclKind::DeclKind
@@ -241,6 +244,12 @@ pub class InterfaceEmitter {
     /// shape kals' bridge modes write.
     pub var split_cycle: bool = false
     pub var cycle_tail:  bool = false
+    /// split_cycle: this header defines the records of its cycle its own
+    /// definitions need (_note_cycle_defs) and guards every record of the
+    /// cycle it writes. Off in layout mode, whose prelude would take a
+    /// guard opened ahead of the first Kairo line and the whole record
+    /// with it (TextSink::finish_layout).
+    pub var cycle_defs: bool = false
     /// A plain header (no #line directives): EmitPlan::macro_guard_mark
     /// follows its includes, where EmitCXXHeader::guard_macros shields the
     /// rest from the includer's macros.
@@ -260,6 +269,11 @@ pub class InterfaceEmitter {
     /// The value-parameter templates tier 1 has forward-declared
     /// (_vp_fwd_decls), each once.
     prot var _vp_declared: [*Decl]
+    /// split_cycle: the records of the other headers of this header's
+    /// cycle that it defines itself (_note_cycle_defs), by address, and
+    /// the TUs they come from.
+    priv var _cycle_defs: llvm::DenseSet<u64>
+    priv var _cycle_tus:  llvm::DenseSet<u64>
 
     pub fn InterfaceEmitter(self, cg: *CodegenContext, plan: *EmitPlan) {
         self._cg    = cg
@@ -379,6 +393,11 @@ pub class InterfaceEmitter {
     pub fn run(self) {
         self._cg->require_phase(CodegenPhase::Planned)
         var header = self._plan->mode() == PlanMode::Header
+        // before anything asks defines(), _needs_new below included
+        if header && self.cycle_defs {
+            self._note_cycle_defs()
+        }
+
         if header {
             self._header_prologue()
         }
@@ -1058,14 +1077,14 @@ pub class InterfaceEmitter {
         var todo:   [*Decl]                       // the early items tier 1 below still defines.
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
             var *te = &self._plan->entries[j]
-            if te->eval_item != &null && (!header || te->own) {
+            if te->eval_item != &null && self.defines(te) {
                 todo.push(unwrap!(te->eval_item))
             }
         }
 
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
             var *ee = &self._plan->entries[j]
-            if ee->eval_item == &null || header && !ee->own {
+            if ee->eval_item == &null || !self.defines(ee) {
                 continue
             }
 
@@ -1110,11 +1129,11 @@ pub class InterfaceEmitter {
 
         // The functions a record's friend line names qualified
         // (EmitPlan::friend_early), declared ahead of every record. A header
-        // declares only its own module's: another's come with the header
-        // that defines the record.
+        // declares only those of the modules whose records it defines:
+        // another's come with the header that defines the record.
         for var j: usize = 0; j < self._plan->friend_early.size(); ++j {
             var *fe = self._plan->friend_early[j]
-            if header && Speller::fid_of(fe) != self._plan->home() {
+            if header && Speller::fid_of(fe) != self._plan->home() && !self._cycle_tu(fe) {
                 continue
             }
 
@@ -1131,7 +1150,7 @@ pub class InterfaceEmitter {
         // definition, ahead of them all (_dm_ahead).
         for var j: usize = i; j < n && self._plan->entries[j].tier == PlanTier::Definitions; ++j {
             var *de = &self._plan->entries[j]
-            if header && !de->own {
+            if !self.defines(de) {
                 continue
             }
 
@@ -1139,7 +1158,7 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            self._dm_spec_ahead(de->decl)
+            self._dm_spec_ahead(de->decl, self._cycle_guard(de, true))
         }
 
         self._vp_declared.clear()
@@ -1147,7 +1166,7 @@ pub class InterfaceEmitter {
             self._vp_fwd_decls(t0_end, i, header)
             var *e = &self._plan->entries[i]
             i += 1
-            if header && !e->own { // its header was included.
+            if !self.defines(e) { // its header was included.
                 continue
             }
 
@@ -1223,6 +1242,8 @@ pub class InterfaceEmitter {
             // way).
             var *tup? = dyn_cast_if_present<Declarations::StructDecl>(e->decl)
             var guard = header && (tup != &null && tup->tuple_arity > 0)
+            var cyc   = self._cycle_guard(e, false)
+            self._guard_open(cyc)
             if guard {
                 self._cg->out()->directive(
                     self._tu_at(),
@@ -1261,6 +1282,8 @@ pub class InterfaceEmitter {
             if pe != &null && enum_has_niche_trait(pe) {
                 self._enum_niche_trait(pe)
             }
+
+            self._guard_close(cyc)
         }
 
         // Any left (its class is not defined in this stream): declared
@@ -1349,6 +1372,125 @@ pub class InterfaceEmitter {
             }
 
             self._instantiation(e)
+        }
+    }
+
+    /// # Records of an include cycle
+    ///
+    /// The headers of an include cycle include each other, so whichever one
+    /// a C++ TU enters first, the others are written inside it while it is
+    /// still open, its definitions not yet there. A record of the open
+    /// header that another header's record holds by value is incomplete
+    /// there (`x::X1 { y: Y1 }` beside `y::Y2 { x: X2 }`), and no order of
+    /// whole headers defines both pairs. So each header of a cycle defines
+    /// every record of the cycle its own definitions need complete, in its
+    /// plan's order, and every header that writes such a record guards it
+    /// with one macro (EmitPlan::cycle_def_macro): the first to reach it
+    /// defines it, and only once.
+
+    /// Fills _cycle_defs and _cycle_tus from the tier-1 records of another
+    /// header of this header's cycle.
+    priv fn _note_cycle_defs(self) {
+        var group = EmitPlan::header_cycle(
+            self._spell->header_path(self._cg->tu),
+        )
+
+        if group == 0 {
+            return
+        }
+
+        // tu address -> 1 in the cycle, 2 not; header_cycle walks every
+        // cycle header, so ask it once per TU
+        var asked = llvm::DenseMap<u64, u8>()
+        for var i: usize = 0; i < self._plan->entries.size(); ++i {
+            var *e = &self._plan->entries[i]
+            if e->tier != PlanTier::Definitions || e->own || !InterfaceEmitter::_record_entry(e) {
+                continue
+            }
+
+            var *tu? = Speller::tu_of(e->decl)
+            var key  = InterfaceEmitter::_tu_key(tu)
+            var it   = asked.find(key)
+            var hit  = false
+            if it != asked.end() {
+                hit = it->second == (1 as u8)
+            } else {
+                hit = EmitPlan::header_cycle(self._spell->header_path(tu)) == group
+                asked.try_emplace(key, if (hit) => (1 as u8) else => (2 as u8))
+            }
+
+            if hit {
+                self._cycle_defs.insert((unwrap!(e->decl) as usize) as u64)
+                self._cycle_tus.insert(key)
+            }
+        }
+    }
+
+    /// `tu`'s address as a set key, 0 for none.
+    priv static fn _tu_key(tu: *TranslationUnit?) -> u64 {
+        return ((if (tu != null) => (unwrap!(tu) as usize) else => (0 as usize)) as u64)
+    }
+
+    /// `d` comes from a TU whose records of this header's cycle it defines
+    /// (_note_cycle_defs).
+    priv fn _cycle_tu(self, d: *Decl?) -> bool {
+        return self._cycle_tus.contains(
+            InterfaceEmitter::_tu_key(Speller::tu_of(d)),
+        )
+    }
+
+    /// A tier-1 entry that is a record's definition: no extension scope,
+    /// witness or early item.
+    priv static fn _record_entry(e: *PlanEntry) -> bool {
+        return e->decl != &null && e->scope == &null && e->witness == &null && e->eval_item == &null
+    }
+
+    /// This text writes tier-1 entry `e`'s definition. A header leaves
+    /// another module's to that module's header, which it includes, except
+    /// the records of its include cycle it needs (above).
+    prot fn defines(self, e: *PlanEntry) -> bool {
+        if self._plan->mode() != PlanMode::Header || e->own {
+            return true
+        }
+
+        return InterfaceEmitter::_record_entry(e)
+            && self._cycle_defs.contains((unwrap!(e->decl) as usize) as u64)
+    }
+
+    /// The macro guarding entry `e`'s definition (with `ahead`, its
+    /// destructive-move specialization ahead of the definitions), or "":
+    /// a record of an include cycle, in every header of the cycle that
+    /// writes it (above). A tuple record has its own guard.
+    priv fn _cycle_guard(self, e: *PlanEntry, ahead: bool) -> string {
+        if !self.cycle_defs || !InterfaceEmitter::_record_entry(e) || !self.defines(e) {
+            return ""
+        }
+
+        var *tup? = dyn_cast_if_present<Declarations::StructDecl>(e->decl)
+        if tup != &null && tup->tuple_arity > 0 {
+            return ""
+        }
+
+        return EmitPlan::cycle_def_macro(
+            self._spell->qual_name(e->decl) + self._spell->spec_suffix(e->decl),
+            ahead,
+        )
+    }
+
+    /// `#ifndef g` / `#define g` before a guarded definition, nothing for "".
+    prot fn _guard_open(self, const g: string) {
+        if g.is_empty() {
+            return
+        }
+
+        self._cg->out()->directive(self._tu_at(), "#ifndef " + g)
+        self._cg->out()->directive(self._tu_at(), "#define " + g)
+    }
+
+    /// `#endif` after a definition _guard_open guarded.
+    prot fn _guard_close(self, const g: string) {
+        if !g.is_empty() {
+            self._cg->out()->directive(self._tu_at(), "#endif")
         }
     }
 

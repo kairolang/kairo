@@ -3,7 +3,6 @@
 // (collections.mdx, How long a slice literal's storage lives). Tether reports
 // it at the call.
 //
-// XFAIL: *
 // Waits on a diagnostic for a slice literal passed to a function that stores
 // it. Today it
 // compiles, and the stored slice dangles (status.mdx, Not Diagnosed; waits on

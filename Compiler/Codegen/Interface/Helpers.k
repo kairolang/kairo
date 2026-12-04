@@ -1115,7 +1115,6 @@ extend InterfaceEmitter {
     /// The Panic lang item, when a plan entry defines it here: an ADT with
     /// a lang item's layout knobs (as _needs_pack_union asks).
     priv fn _panic_enum_defined(self) -> *Declarations::EnumDecl? {
-        var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -1125,7 +1124,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if header && !e->own {
+            if !self.defines(e) {
                 continue
             }
 
@@ -1199,7 +1198,6 @@ extend InterfaceEmitter {
     /// An enum is defined here: a plain one with a niche trait, or any ADT.
     /// A header skips what it includes, as run() does.
     priv fn _needs_niche_helpers(self) -> bool {
-        var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -1209,7 +1207,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if header && !e->own {
+            if !self.defines(e) {
                 continue
             }
 
@@ -1229,7 +1227,6 @@ extend InterfaceEmitter {
     /// An ADT with a pack-expanded variant is defined here (as
     /// _needs_niche_helpers asks).
     priv fn _needs_pack_union(self) -> bool {
-        var header = self._plan->mode() == PlanMode::Header
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Definitions
@@ -1239,7 +1236,7 @@ extend InterfaceEmitter {
                 continue
             }
 
-            if header && !e->own {
+            if !self.defines(e) {
                 continue
             }
 

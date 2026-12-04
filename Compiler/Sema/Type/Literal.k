@@ -36,7 +36,6 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
-import AST::ExprFacts::is_temporary
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
@@ -2502,19 +2501,10 @@ pub class <T: type> LiteralTyping {
 
     /// # list storage
 
-    fn is_slice_literal(self, e_in: *Expr) -> bool {
-        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa_and_present<ListLiteralExpr>(e) {
-            return false
-        }
-
-        return e->type_ != &null && self.dyn()->tu.is_slice(e->type_)
-    }
-
     /// A slice literal that directly initializes a `var` gets a backing array
     /// in that var's scope, and so does every slice literal nested in it.
     fn mark_list_storage(self, init: *Expr) {
-        if !self.is_slice_literal(init) {
+        if !self.dyn()->tu.is_slice_literal(init) {
             return
         }
 
@@ -2526,13 +2516,13 @@ pub class <T: type> LiteralTyping {
     }
 
     /// The positions with no scope to extend a backing array into. A callee
-    /// that RETAINS a slice argument is not decidable here; that is AMT's
-    /// escape clause.
+    /// that stores a slice argument past the call is judged at the call, by
+    /// GeneratorEscapeCheck through the callee's summary (ParamEscapes).
     /// `to` is the slice the value lands in: a temporary array (`mk().arr`,
     /// `f()` returning `[T; N]`) viewed there dangles as a literal does.
     /// Null for a position that only takes a literal.
     fn reject_slice_literal(self, e: *Expr, const what: string, to: *Type? = null) -> bool {
-        if !self.is_slice_literal(e) {
+        if !self.dyn()->tu.is_slice_literal(e) {
             return to != &null && self.reject_temp_array_view(e, to, what)
         }
 
@@ -2550,18 +2540,12 @@ pub class <T: type> LiteralTyping {
     /// argument or an operand may view one. A `var` initializer lands here
     /// directly, since a literal there is extended and an array is not.
     fn reject_temp_array_view(self, e_in: *Expr, to: *Type?, const what: string) -> bool {
-        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || e->is_poisoned() || !is_temporary(e) {
-            return false
-        }
-
-        if self.dyn()->tu.viewable_array(e->type_) == &null
-            || !self.dyn()->tu.is_slice(self.dyn()->tu.strip_nullable(to)) {
+        if !self.dyn()->tu.is_temp_array_view(e_in, to) {
             return false
         }
 
         self.dyn()->fail(
-            e,
+            self.dyn()->tu.strip_parens(e_in),
             DiagID::SC082E,
             f"a view of a temporary array {what} would outlive the array; keep the array in a 'var' that outlives the view, or use '[T]' to own the elements",
         )

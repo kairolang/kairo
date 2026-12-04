@@ -101,6 +101,7 @@ import Interop::Clang::ClangInstance::{
     setup_diagnostics,
     setup_target,
 }
+import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::HostInclude::{
     HostHeaderHit,
     HostIncludeCheck,
@@ -1793,7 +1794,7 @@ override fn HeaderSetPPCallbacks::FileChanged(self,
     hf.path      = p.copy()
     hf.cfid_hash = fid.getHashValue()
     hf.is_system = clang::SrcMgr::isSystem(kind)
-    hf.csize     = self.csm->getFileIDSize(fid) as usize
+    hf.csize     = ClangLocMap::lexed_size(*self.csm, fid)
     var hash = hf.cfid_hash
     self._set->files.push(hf)
     if self._set->header_of(p) < self._set->headers.size() {

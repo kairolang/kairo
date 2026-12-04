@@ -447,8 +447,8 @@ pub class ClangLocMap {
     /// Kairo fid. Phase B re-reads headers from disk (codegen PCH, textual
     /// fallback), so a header rewritten after index() can have other bytes
     /// here than in Kairo: no fid then, the loc goes out invalid. The size
-    /// is the FileID's offset span, which for a PCH-loaded file is the size
-    /// the PCH recorded, whatever the disk holds now (validation may be off).
+    /// is lexed_size: for a PCH-loaded file the size the PCH recorded,
+    /// whatever the disk holds now (validation may be off).
     priv fn _by_path(self, cfid: clang::FileID) -> FileID {
         if self._csm == &null {
             return u32::MAX
@@ -467,9 +467,43 @@ pub class ClangLocMap {
                     name.size(),
                 ),
             ),
-            self._csm->getFileIDSize(cfid) as usize,
+            ClangLocMap::lexed_size(*self._csm, cfid),
             false,
         ).fid
+    }
+
+    /// Bytes clang holds for `cfid`: what every clang offset into the file is
+    /// below, and what SourceManager::fid_of_size compares with Kairo's copy.
+    ///
+    /// getFileIDSize is the FileID's offset span, exact for a local FileID and
+    /// for a loaded one followed by another entry of its PCH. The last entry
+    /// of a loaded PCH spans one more: the writer records the PCH's space as
+    /// NextLocalOffset - 1 and each entry at its offset - 2 (the dummy at 0
+    /// takes two), so the span measured to the PCH's end counts the slot
+    /// after the file's own end slot; taken as is, the header a PCH ends on
+    /// never matches its Kairo fid and its diagnostics go out loc-less.
+    pub static fn lexed_size(const csm: clang::SourceManager, cfid: clang::FileID) -> usize {
+        var span = csm.getFileIDSize(cfid) as usize
+        if span == 0 || !csm.isLoadedFileID(cfid) {
+            return span
+        }
+
+        // FileID -2 is the first PCH's last entry: clang measures it to
+        // MaxLoadedOffset, a position no lookup may be asked about.
+        if (cfid.getHashValue() as i32) == -2 {
+            return span - 1
+        }
+
+        // Otherwise the span ends where the next entry starts: one in the
+        // same PCH, or the first of the PCH loaded before this one.
+        var start = csm.getLocForStartOfFile(cfid)
+        var next  = start.getLocWithOffset((span + 1) as i32)
+        var mine  = csm.getUniqueLoadedASTFileID(start).getHashValue()
+        if csm.getUniqueLoadedASTFileID(next).getHashValue() != mine {
+            return span - 1
+        }
+
+        return span
     }
 
     /// kairo fid -> clang FileID. COLD PATH: this is a binary search over
