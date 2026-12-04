@@ -521,22 +521,346 @@ pub class SeqPlan {
 
         return true
     }
+
+    /// Operand `e` bound ahead of its node in `stmts`, as a local named
+    /// `__kairo_<hint>K`; returns what reads it. The one binding rule for
+    /// every lowering that binds an operand to keep Kairo's order
+    /// (SequenceLowering::_hoist, CallLowering's named arguments). A `place`
+    /// (an assignment's target, a receiver, an `inout` or imported `T&`
+    /// argument) is bound by reference, so it is evaluated once and written
+    /// through; a value is copied, which is the snapshot a later effect must
+    /// not change, unless its type cannot be copied (then it is borrowed,
+    /// here or per instance). A record value bound for an argument or a
+    /// field (`consumed`) is moved into it.
+    pub fn hoist_value(self,
+                       e:          *Expr,
+                       stmts:      *ListBuilder<*Stmt>,
+                       consumed:   bool,
+                       place:      bool,
+                       const hint: string) -> *Expr {
+        // `&x` for an `inout` parameter: the marker stays, its place is bound.
+        var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(e)
+        if mk != &null && mk->is_mode_marker {
+            mk->operand = self.hoist_value(
+                mk->operand,
+                stmts,
+                false,
+                true,
+                hint,
+            )
+
+            return e
+        }
+
+        // No type: a generic body's duck call, typed only per instance. Its
+        // local is deduced: `auto&&` for a place, an `auto` copy (the
+        // snapshot) for a value, which is what C++ gives it in each instance.
+        if e->type_ == &null && !self.materialized(e) {
+            var *nv = self.synth.local(e->range, hint, &null, e)
+            if place {
+                nv->place_ref = true
+            } else {
+                nv->auto_copy = true
+            }
+
+            stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, nv))
+
+            return self.synth.use_of(nv, e->range, Expr::ValueCategory::LValue)
+        }
+
+        // A value of a generic parameter's type, read in place by a borrow
+        // (a `const` parameter, an operator's operand): its instance decides
+        // whether it can be copied, so the local is a snapshot where it can
+        // and a reference to const where it cannot, as a non-dependent MOVE
+        // value below is. An xvalue keeps its `auto` local and its cast.
+        if !place
+            && e->is_lvalue()
+            && !self.materialized(e)
+            && e->type_ != &null
+            && (unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent())
+            && !isa_and_present<CXXRValueRefType>(e->type_)
+            && !self.bitfield(e) {
+            var *sv = self.synth.local(e->range, hint, e->type_, e)
+            sv->snap_inst = true
+            stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, sv))
+
+            return self.synth.use_of(sv, e->range, Expr::ValueCategory::LValue)
+        }
+
+        // A value whose type cannot be copied (a MOVE record, or one with no
+        // transfer at all, such as an imported class whose copy and move
+        // constructors are deleted) is read where it is: the operand is a
+        // borrow (a `const` parameter, a receiver, an operator's operand),
+        // and a snapshot of it would be a copy the type does not have. A
+        // later operand that changes it is the program's aliasing, as it is
+        // through a reference parameter.
+        var borrow = !place
+            && e->is_lvalue()
+            && !self.materialized(e)
+            && e->type_ != &null
+            && !unwrap!(e->type_)->is_dependent()
+            && !unwrap!(e->type_)->is_instantiation_dependent()
+            && (moves_on_pass(self.synth.sc, e->type_) || cannot_copy(self.synth.sc, e->type_))
+        if (place || borrow)
+            && e->is_lvalue()
+            && !self.materialized(e)
+            && e->type_ != &null
+            && !self.bitfield(e) {
+            // `auto&& p = (e);`: the place itself, its cv and its reference
+            // type kept (an imported `T&` return, a const field), and a
+            // prvalue C++ sees (a by-value receiver) extended to the block.
+            var *vd = self.synth.local(e->range, hint, e->type_, e)
+            vd->place_ref = true
+            stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, vd))
+
+            return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
+        }
+
+        // A value that is no builtin, pointer or record (an enum, an ADT's
+        // tag, whose type may only be spelled through a generic pattern), or
+        // of a dependent type: copied as `auto`, the type C++ deduces.
+        var pv   = e->type_ != &null && !self.materialized(e)
+        var *pc? = if (pv) => (canon_unqual(e->type_)) else => &null
+        var record = pc != &null
+            && pc->kind == TypeKind::RecordType
+            && !isa_and_present<EnumDecl>(cast<RecordType>(pc)->decl)
+        var scalar = pc != &null && (isa<BuiltinType>(pc) || isa<PointerType>(pc))
+        if pv
+            && !record
+            && (!scalar || unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent()) {
+            var *dv = self.synth.local(e->range, hint, e->type_, e)
+            dv->auto_copy = true
+            stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, dv))
+
+            var *du = self.synth.use_of(
+                dv,
+                e->range,
+                Expr::ValueCategory::LValue,
+            )
+
+            // An xvalue (`cxx::std::move(x)`, an imported `T&&` return) is copied into an
+            // `auto` local, a named lvalue: handed on bare it would COPY again, which a
+            // move-only type (`unique_ptr`) forbids. It is passed on as the `T&&` it was.
+            if consumed && isa_and_present<CXXRValueRefType>(e->type_) {
+                return self.synth.cast_to(
+                    e->range,
+                    du,
+                    e->type_,
+                    Expressions::CastMode::Default,
+                )
+            }
+
+            // Consumed, the local is read once: a `fn` value or an ADT is
+            // moved on, as a record is (_moved). A `fn` value holding a
+            // closure with a MOVE capture traps when copied. A payload-free
+            // enum is an `enum class`, read as it is.
+            var *fp? = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
+            if consumed
+                && (fp != &null && !fp->is_raw || self.synth.is_class_value(pc))
+                && !isa_and_present<CXXLValueRefType>(e->type_) {
+                return self.synth.rref(e->range, du, e->type_)
+            }
+
+            return du
+        }
+
+        // never moved when materialized: `*__kairo_tmp(e)` is a non-const
+        // extension operator's receiver, its parameter `X&`, and an xvalue
+        // binds no `X&`: `mk() + mk()` would be CL001E at `__kairo_self`
+        var *use = self.bind(e, stmts, hint)
+        if consumed && !self.materialized(e) {
+            return self.moved(use)
+        }
+
+        return use
+    }
+
+    /// Whether parameter `p` takes its argument by reference: an imported
+    /// `T&` or `const T&`, or a Kairo `inout`. `borrows` widens it to every
+    /// parameter a callee can keep a reference through: a `const` one and
+    /// an imported `T&&` too.
+    pub fn lref_param(self, p: *ParamDecl, borrows: bool) -> bool {
+        // An `inout` parameter is a C++ `T&` too, marked with `&` or not:
+        // bound by value, the argument is a copy the callee writes to.
+        var lr = p->is_inout()
+        if p->type_ != &null {
+            var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical)
+                            else => p->type_
+            lr = lr || isa_and_present<CXXLValueRefType>(canon_unqual(t))
+            if borrows {
+                lr = lr || isa_and_present<CXXRValueRefType>(canon_unqual(t))
+            }
+        }
+
+        return lr || borrows && p->is_const && !p->is_self
+    }
+
+    /// Argument `a`, bound ahead of its call, is a place (hoist_value):
+    /// an lvalue for a parameter that takes it by reference (`lref`,
+    /// lref_param), so the callee binds the object (a snapshot would hand
+    /// it a copy: a deleted copy constructor at clang, or writes lost on a
+    /// copy), or a call returning an imported `T&`, so the referent is
+    /// passed on (an `auto` snapshot of `llvm::outs()` copies a
+    /// non-copyable raw_fd_ostream into a `raw_ostream&` parameter).
+    pub fn arg_place(self, a: *Expr, lref: bool) -> bool {
+        return a->is_lvalue()
+            && (lref || isa_and_present<Expressions::CallExpr>(self.tu.strip_parens(a)))
+    }
+
+    /// A call's receiver, bound ahead of it, is a place: an lvalue reached
+    /// by value, or through an imported `T&` (`info.getSM().loc(x)`), which
+    /// is the referee itself, not a pointer: copied, it would snapshot a
+    /// record that may not be copyable.
+    pub fn recv_place(self, b: *Expr) -> bool {
+        return b->is_lvalue() && (!self.pointer_typed(b) || self.lref_typed(b))
+    }
+
+    /// `e` is typed as an imported `T&` (a call returning one).
+    pub fn lref_typed(self, e: *Expr?) -> bool {
+        if e == &null || e->type_ == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(e->type_)
+        return c != &null && isa<CXXLValueRefType>(c)
+    }
+
+    /// `e` is a field step that is an imported bit-field: no reference binds
+    /// it, so it is never hoisted as a place (_plan leaves its node alone).
+    pub fn bitfield(self, e: *Expr) -> bool {
+        var *c? = dyn_cast_if_present<ChainExpr>(self.tu.strip_parens(e))
+        if c == &null || c->steps.size() == 0 {
+            return false
+        }
+
+        var *fd? = dyn_cast_if_present<FieldDecl>(
+            c->steps.get(c->steps.size() - 1)->resolved_decl,
+        )
+
+        return fd != &null && fd->is_bitfield
+    }
+
+    /// `*__kairo_tmp(p)` / `__kairo_tmp(p)`: _bind's own case, never bound by
+    /// address (the temporary would end at the declaration's `;`).
+    pub fn materialized(self, e: *Expr) -> bool {
+        var *x? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if x == &null {
+            return false
+        }
+
+        if x->materialize {
+            return true
+        }
+
+        if x->op_token.kind != TokenKind::OpStar || !x->is_prefix() {
+            return false
+        }
+
+        var *inner? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
+            self.tu.strip_parens(x->operand),
+        )
+
+        return inner != &null && inner->materialize
+    }
+
+    /// `T __kairo_<hint>K = e;` into `stmts`; returns the name that reads it.
+    pub fn bind(self, e: *Expr, stmts: *ListBuilder<*Stmt>, const hint: string) -> *Expr {
+        // `__kairo_tmp(p)` / `*__kairo_tmp(p)`: an extension call's prvalue
+        // receiver. A pointer local would end the temporary at its own `;`, so
+        // the PRVALUE is bound (elided: no copy or move asked of the type) and
+        // its address, or the object, is handed back.
+        var *x?   = self.tu.strip_parens(e)
+        var *u?   = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
+        var deref = false
+        if u != &null
+            && u->is_prefix()
+            && u->resolved_op == &null
+            && u->op_token.kind == TokenKind::OpStar {
+            var *inner? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
+                self.tu.strip_parens(u->operand),
+            )
+
+            u     = if (inner != &null && inner->materialize) => (inner) else => &null
+            deref = true
+        }
+
+        if u != &null && u->materialize {
+            if u->operand->type_ == &null {
+                kairo::std::ice_fail("SeqPlan: untyped materialized receiver")
+            }
+
+            var *vd = self.synth.local(
+                e->range,
+                hint,
+                u->operand->type_,
+                u->operand,
+            )
+
+            self.synth.mark_extended(u->operand)
+            stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, vd))
+
+            var *use = self.synth.use_of(
+                vd,
+                e->range,
+                Expr::ValueCategory::LValue,
+            )
+
+            if deref {
+                return use
+            }
+
+            var *a = Expressions::UnaryOperatorExpr::create(
+                self.synth.sc->ctx,
+                e->range,
+                use,
+                self.synth.punct(e->range, TokenKind::OpAmp),
+                Expressions::UnaryOperatorExpr::Fix::Prefix,
+            )
+
+            a->type_          = u->type_
+            a->value_category = Expr::ValueCategory::RValue
+            return a
+        }
+
+        var *t? = e->type_
+        var *vd = self.synth.local(e->range, hint, t, e)
+        self.synth.mark_extended(e) // a slice literal's backing lives in this block.
+        stmts->push(DeclStmt::create(self.synth.sc->ctx, e->range, vd))
+
+        return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
+    }
+
+    /// A record local bound for one payload field is moved into it: nothing
+    /// else reads it. A reference-typed local already names its referent.
+    pub fn moved(self, use: *Expr) -> *Expr {
+        var *t? = use->type_
+        if t == &null || isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
+            return use
+        }
+
+        if !self.synth.is_class_value(canon_unqual(t)) {
+            return use
+        }
+
+        return self.synth.rref(use->range, use, t)
+    }
 }
 
 pub class SequenceLowering derives ASTWriter<SequenceLowering> {
-    pub var  sc:    *SemaContext
-    priv var tu:    TypeUtil
-    priv var synth: LowerSynth
+    pub var  sc: *SemaContext
+    priv var tu: TypeUtil
 
     @copy fn SequenceLowering(self, const other: Self) = delete
     @move fn SequenceLowering(self, other: Self) = delete
 
     fn SequenceLowering(self, sc: *SemaContext) {
-        self.sc    = sc
-        self.ctx   = sc->ctx
-        self.tu    = TypeUtil(sc)
-        self.synth = LowerSynth(sc)
-        self.plan  = SeqPlan(sc)
+        self.sc   = sc
+        self.ctx  = sc->ctx
+        self.tu   = TypeUtil(sc)
+        self.plan = SeqPlan(sc)
     }
 
     fn run(self) {
@@ -553,6 +877,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// # the rewrite
 
     /// The hoisting rule and the state facts it reads (SeqPlan).
+    // every local this pass makes comes from plan.synth: one counter, or a
+    // `__kairo_ordK` bound by hoist_value repeats one made here (CL001E)
     pub var plan: SeqPlan
     /// The expression that is a whole statement: an assignment there needs
     /// no address of its result.
@@ -662,7 +988,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         var *t? = canon_unqual(e->type_)
-        var *vd = self.synth.local(e->range, "arm", t, &null)
+        var *vd = self.plan.synth.local(e->range, "arm", t, &null)
         if record {
             vd->dtor_mode    = LocalDtor::Flagged
             vd->starts_empty = true
@@ -674,9 +1000,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *asg = Expressions::AssignOperatorExpr::create(
             self.ctx,
             e->range,
-            self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
+            self.plan.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
             e,
-            self.synth.punct(e->range, TokenKind::OpEqual),
+            self.plan.synth.punct(e->range, TokenKind::OpEqual),
         )
 
         asg->type_          = t
@@ -688,14 +1014,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var stmts = self.list_builder<*Stmt>()
         stmts.push(ExpressionStmt::create(self.ctx, e->range, asg))
 
-        var *addr = self.synth.addr_of(
-            self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
+        var *addr = self.plan.synth.addr_of(
+            self.plan.synth.use_of(vd, e->range, Expr::ValueCategory::LValue),
         )
 
         stmts.push(ExpressionStmt::create(self.ctx, e->range, addr))
 
-        var *se = self.synth.stmt_expr(e, &stmts, addr->type_)
-        return self.synth.deref(e->range, se, t)
+        var *se = self.plan.synth.stmt_expr(e, &stmts, addr->type_)
+        return self.plan.synth.deref(e->range, se, t)
     }
 
     /// `e` under an arm of an `if`, `&&` or `||`: _lift_header with its
@@ -799,7 +1125,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                         unwrap!(ch)->base = self._bind_header(unwrap!(ch)->base, false, out)
                     }
 
-                    quiet = self.synth.pure_read(unwrap!(ch)->base)
+                    quiet = self.plan.synth.pure_read(unwrap!(ch)->base)
                 }
 
                 var borrowed = self._lref_params(n, recv, true)
@@ -817,19 +1143,19 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
                     // An extension's receiver (`__kairo_tmp(e)`) is borrowed
                     // whatever its parameter says.
-                    var held = self._materialized(a)
+                    var held = self.plan.materialized(a)
                         || !a->is_lvalue() && i < borrowed.size() && borrowed[i] != 0
                     var *mk? = dyn_cast<Expressions::UnaryOperatorExpr>(a)
                     if held
                         && (mk == &null || !mk->is_mode_marker)
-                        && (quiet || self.synth.pure_read(a))
+                        && (quiet || self.plan.synth.pure_read(a))
                         && !isa_and_present<NamedIdentExpr>(
                             self.tu.strip_parens(a),
                         ) {
                         a = unwrap!(self._bind_header(a, true, out))
                     }
 
-                    quiet = quiet && self.synth.pure_read(a)
+                    quiet = quiet && self.plan.synth.pure_read(a)
                     args.push(a)
                 }
 
@@ -877,7 +1203,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                     *slot = unwrap!(self._lift_header(*slot, out))
                     if self._hdr_arm == 0
                         && i + 1 < l->elements.size()
-                        && !self.synth.pure_read(*slot) {
+                        && !self.plan.synth.pure_read(*slot) {
                         *slot = unwrap!(self._bind_header(*slot, true, out))
                     }
                 }
@@ -1014,20 +1340,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var args = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
-            // A call that returns an imported `T&` is a place (an lvalue):
-            // bound `auto&&` so the referent is passed on, not copied. An
-            // `auto` snapshot of `llvm::outs()` copies a non-copyable
-            // raw_fd_ostream into a `raw_ostream&` parameter (SI1).
-            // An lvalue for an imported `T&` / `const T&` parameter is a
-            // place too (`FieldDecl::Create(*self.cctx, ...)`): the callee
-            // binds the object, so a snapshot would hand it a copy: a
-            // deleted copy constructor at clang, or writes lost on a copy.
-            var lref_arg = a->is_lvalue() && i < lrefs.size() && lrefs[i] != 0
-            var ref_call = a->is_lvalue()
-                && isa_and_present<Expressions::CallExpr>(
-                    self.tu.strip_parens(a),
-                )
-                || lref_arg
+            var ref_call = self.plan.arg_place(
+                a,
+                i < lrefs.size() && lrefs[i] != 0,
+            )
+
             args.push(
                 if (hoist[k + i] != 0) => (self._hoist(a, &stmts, true, ref_call)) else => a,
             )
@@ -1065,8 +1382,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                             const places: [u8]) -> bool {
         var *late    = (ops)[0]
         var *early   = (ops)[1]
-        var late_fx  = !self.synth.pure_read(late)
-        var early_fx = !self.synth.pure_read(early)
+        var late_fx  = !self.plan.synth.pure_read(late)
+        var early_fx = !self.plan.synth.pure_read(early)
         var late_st = late_fx
             || (if ((places)[0] != 0) => (self.plan.place_moves(late))
                 else => self.plan.reads_state(late))
@@ -1115,7 +1432,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         n->lhs = self._hoist(n->lhs, &stmts, false, false)
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
-        return self.synth.stmt_expr(n, &stmts, n->type_)
+        return self.plan.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// A compound assignment EmitIR orders itself: an integer `+= -= *= /=
@@ -1176,7 +1493,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         places.push(0)
         var hoist: [u8]
         if !self.plan.plan(&ops, &hoist, &places)
-            && !SequenceLowering::target_first(n, &self.synth) {
+            && !SequenceLowering::target_first(n, &self.plan.synth) {
             return out
         }
 
@@ -1279,7 +1596,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         if !n->is_lvalue() {
             stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
-            return self.synth.stmt_expr(n, &stmts, n->type_)
+            return self.plan.synth.stmt_expr(n, &stmts, n->type_)
         }
 
         return self._close_lvalue(n, &stmts, false)
@@ -1303,7 +1620,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return out
         }
 
-        if !self.synth.out_of_order(n) {
+        if !self.plan.synth.out_of_order(n) {
             return out
         }
 
@@ -1318,7 +1635,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 return out
             }
 
-            if !self.synth.pure_read(v) {
+            if !self.plan.synth.pure_read(v) {
                 impure = true
             }
         }
@@ -1334,7 +1651,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 continue
             }
 
-            if self.synth.pure_read(f->value) && !self.plan.reads_state(f->value) {
+            if self.plan.synth.pure_read(f->value) && !self.plan.reads_state(f->value) {
                 continue
             }
 
@@ -1343,20 +1660,10 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         stmts.push(ExpressionStmt::create(self.ctx, n->range, n))
 
-        return self.synth.stmt_expr(n, &stmts, n->type_)
+        return self.plan.synth.stmt_expr(n, &stmts, n->type_)
     }
 
     /// # the hoisting rule
-
-    /// `e` is typed as an imported `T&` (a call returning one).
-    priv fn _lref_typed(self, e: *Expr?) -> bool {
-        if e == &null || e->type_ == &null {
-            return false
-        }
-
-        var *c? = canon_unqual(e->type_)
-        return c != &null && isa<CXXLValueRefType>(c)
-    }
 
     /// Per positional argument of `n` (args are positional after
     /// CallLowering): whether its parameter is an imported `T&` or
@@ -1409,22 +1716,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 break
             }
 
-            // An `inout` parameter is a C++ `T&` too, marked with `&` or not:
-            // bound by value, the argument is a copy the callee writes to.
-            var lr = p->is_inout()
-            if p->type_ != &null {
-                var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical)
-                                else => p->type_
-                lr = lr || isa_and_present<CXXLValueRefType>(canon_unqual(t))
-                if borrows {
-                    lr = lr || isa_and_present<CXXRValueRefType>(canon_unqual(t))
-                }
-            }
-
-            if borrows && p->is_const && !p->is_self {
-                lr = true
-            }
-
+            var lr = self.plan.lref_param(p, borrows)
             if lr {
                 lrs.push(1)
             } else {
@@ -1436,12 +1728,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     /// Operand `e` bound ahead of its node, in `stmts`; returns what reads
-    /// it. A `place` (an assignment's target, a receiver, an array a
-    /// subscript indexes, an `inout` argument) is bound by reference, so it
-    /// is evaluated once and written through; a value is copied, which is
-    /// the snapshot a later effect must not change, unless its type cannot
-    /// be copied (then it is borrowed, here or per instance). A record
-    /// value bound for an argument or a field (`consumed`) is moved into it.
+    /// it. The temporaries it needs kept alive and a bit-field place are
+    /// this pass's; the binding itself is SeqPlan::hoist_value's.
     priv fn _hoist(self,
                    e:        *Expr,
                    stmts:    *ListBuilder<*Stmt>,
@@ -1475,7 +1763,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         // A bit-field place: no reference binds it, so its OBJECT is bound
         // (a place, or the pointer it is reached through) and the field is
         // stepped to again from that.
-        if place && self._bitfield(e) {
+        if place && self.plan.bitfield(e) {
             var *bc = cast<ChainExpr>(unwrap!(self.tu.strip_parens(e)))
             bc->base = self._hoist(
                 unwrap!(bc->base),
@@ -1487,127 +1775,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return e
         }
 
-        // No type: a generic body's duck call, typed only per instance. Its
-        // local is deduced: `auto&&` for a place, an `auto` copy (the
-        // snapshot) for a value, which is what C++ gives it in each instance.
-        if e->type_ == &null && !self._materialized(e) {
-            var *nv = self.synth.local(e->range, "ord", &null, e)
-            if place {
-                nv->place_ref = true
-            } else {
-                nv->auto_copy = true
-            }
-
-            stmts->push(DeclStmt::create(self.ctx, e->range, nv))
-
-            return self.synth.use_of(nv, e->range, Expr::ValueCategory::LValue)
-        }
-
-        // A value of a generic parameter's type, read in place by a borrow
-        // (a `const` parameter, an operator's operand): its instance decides
-        // whether it can be copied, so the local is a snapshot where it can
-        // and a reference to const where it cannot, as a non-dependent MOVE
-        // value below is. An xvalue keeps its `auto` local and its cast.
-        if !place
-            && e->is_lvalue()
-            && !self._materialized(e)
-            && e->type_ != &null
-            && (unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent())
-            && !isa_and_present<CXXRValueRefType>(e->type_)
-            && !self._bitfield(e) {
-            var *sv = self.synth.local(e->range, "ord", e->type_, e)
-            sv->snap_inst = true
-            stmts->push(DeclStmt::create(self.ctx, e->range, sv))
-
-            return self.synth.use_of(sv, e->range, Expr::ValueCategory::LValue)
-        }
-
-        // A value whose type cannot be copied (a MOVE record, or one with no
-        // transfer at all, such as an imported class whose copy and move
-        // constructors are deleted) is read where it is: the operand is a
-        // borrow (a `const` parameter, a receiver, an operator's operand),
-        // and a snapshot of it would be a copy the type does not have. A
-        // later operand that changes it is the program's aliasing, as it is
-        // through a reference parameter.
-        var borrow = !place
-            && e->is_lvalue()
-            && !self._materialized(e)
-            && e->type_ != &null
-            && !unwrap!(e->type_)->is_dependent()
-            && !unwrap!(e->type_)->is_instantiation_dependent()
-            && (moves_on_pass(self.sc, e->type_) || cannot_copy(self.sc, e->type_))
-        if (place || borrow)
-            && e->is_lvalue()
-            && !self._materialized(e)
-            && e->type_ != &null
-            && !self._bitfield(e) {
-            // `auto&& p = (e);`: the place itself, its cv and its reference
-            // type kept (an imported `T&` return, a const field), and a
-            // prvalue C++ sees (a by-value receiver) extended to the block.
-            var *vd = self.synth.local(e->range, "ord", e->type_, e)
-            vd->place_ref = true
-            stmts->push(DeclStmt::create(self.ctx, e->range, vd))
-
-            return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
-        }
-
-        // A value that is no builtin, pointer or record (an enum, an ADT's
-        // tag, whose type may only be spelled through a generic pattern), or
-        // of a dependent type: copied as `auto`, the type C++ deduces.
-        var pv   = e->type_ != &null && !self._materialized(e)
-        var *pc? = if (pv) => (canon_unqual(e->type_)) else => &null
-        var record = pc != &null
-            && pc->kind == TypeKind::RecordType
-            && !isa_and_present<EnumDecl>(cast<RecordType>(pc)->decl)
-        var scalar = pc != &null && (isa<BuiltinType>(pc) || isa<PointerType>(pc))
-        if pv
-            && !record
-            && (!scalar || unwrap!(e->type_)->is_dependent() || unwrap!(e->type_)->is_instantiation_dependent()) {
-            var *dv = self.synth.local(e->range, "ord", e->type_, e)
-            dv->auto_copy = true
-            stmts->push(DeclStmt::create(self.ctx, e->range, dv))
-
-            var *du = self.synth.use_of(
-                dv,
-                e->range,
-                Expr::ValueCategory::LValue,
-            )
-
-            // An xvalue (`cxx::std::move(x)`, an imported `T&&` return) is copied into an
-            // `auto` local, a named lvalue: handed on bare it would COPY again, which a
-            // move-only type (`unique_ptr`) forbids. It is passed on as the `T&&` it was.
-            if consumed && isa_and_present<CXXRValueRefType>(e->type_) {
-                return self.synth.cast_to(
-                    e->range,
-                    du,
-                    e->type_,
-                    Expressions::CastMode::Default,
-                )
-            }
-
-            // Consumed, the local is read once: a `fn` value or an ADT is
-            // moved on, as a record is (_moved). A `fn` value holding a
-            // closure with a MOVE capture traps when copied. A payload-free
-            // enum is an `enum class`, read as it is.
-            var *fp? = if (pc != &null) => (dyn_cast<FunctionPointerType>(pc)) else => &null
-            if consumed
-                && (fp != &null && !fp->is_raw || self.synth.is_class_value(pc))
-                && !isa_and_present<CXXLValueRefType>(e->type_) {
-                return self.synth.rref(e->range, du, e->type_)
-            }
-
-            return du
-        }
-
-        // never moved when materialized: `*__kairo_tmp(e)` is a non-const
-        // extension operator's receiver, its parameter `X&`, and an xvalue
-        // binds no `X&`: `mk() + mk()` would be CL001E at `__kairo_self`
-        var *use = self._bind(e, &*stmts)
-        if consumed && !self._materialized(e) {
-            return self._moved(use)
-        }
-
-        return use
+        return self.plan.hoist_value(e, stmts, consumed, place, "ord")
     }
 
     /// `e`'s borrowed temporaries for _hoist: a record prvalue an argument
@@ -1675,7 +1843,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             if forced[k + i] != 0 {
                 self._pin_borrowed(a, stmts)
                 if i < held.size() && held[i] != 0 && self._record_prvalue(a) {
-                    a                = self._moved(self._bind(a, &*stmts))
+                    a = self.plan.moved(self.plan.bind(a, stmts, "ord"))
                     self._bound_temp = true
                 }
             } else if hoist[k + i] != 0 {
@@ -1712,7 +1880,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         if c->type_ == &null
-            || !self.plan.pointer_typed(c) && !self.synth.is_class_value(canon_unqual(c->type_)) {
+            || !self.plan.pointer_typed(c)
+                && !self.plan.synth.is_class_value(canon_unqual(c->type_)) {
             return false
         }
 
@@ -1741,10 +1910,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                            places: *[u8]) {
         if recv != &null {
             ops->push(unwrap!(recv->base))
-            places->push(
-                (unwrap!(recv->base)->is_lvalue()
-                    && (!self.plan.pointer_typed(recv->base) || self._lref_typed(recv->base))) as u8,
-            )
+            places->push(self.plan.recv_place(unwrap!(recv->base)) as u8)
         }
 
         var lrefs = self._lref_params(n, recv != &null)
@@ -1805,12 +1971,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return
         }
 
-        var *vd = self.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
+        var *vd = self.plan.synth.local(unwrap!(b)->range, "ord", unwrap!(b)->type_, b)
         stmts->push(
             DeclStmt::create(self.ctx, unwrap!(b)->range, vd),
         )
 
-        ch->base = self.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
+        ch->base = self.plan.synth.use_of(vd, unwrap!(b)->range, Expr::ValueCategory::LValue)
         self._bound_temp = true
     }
 
@@ -1818,7 +1984,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// `e` is a prvalue of a builtin type with no lang item (one that is no
     /// class, such as `string`) or of a pointer type.
     priv fn _scalar_prvalue(self, e: *Expr?) -> bool {
-        if e == &null || e->is_lvalue() || self._materialized(e) || e->type_ == &null {
+        if e == &null || e->is_lvalue() || self.plan.materialized(e) || e->type_ == &null {
             return false
         }
 
@@ -1832,7 +1998,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     }
 
     priv fn _record_prvalue(self, e: *Expr?) -> bool {
-        if e == &null || e->is_lvalue() || self._materialized(e) || e->type_ == &null {
+        if e == &null || e->is_lvalue() || self.plan.materialized(e) || e->type_ == &null {
             return false
         }
 
@@ -1848,47 +2014,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return !isa_and_present<EnumDecl>(cast<RecordType>(c)->decl)
     }
 
-    /// `e` is a field step that is an imported bit-field: no reference binds
-    /// it, so it is never hoisted as a place (_plan leaves its node alone).
-    priv fn _bitfield(self, e: *Expr) -> bool {
-        var *c? = dyn_cast_if_present<ChainExpr>(self.tu.strip_parens(e))
-        if c == &null || c->steps.size() == 0 {
-            return false
-        }
-
-        var *fd? = dyn_cast_if_present<FieldDecl>(
-            c->steps.get(c->steps.size() - 1)->resolved_decl,
-        )
-
-        return fd != &null && fd->is_bitfield
-    }
-
-    /// `*__kairo_tmp(p)` / `__kairo_tmp(p)`: _bind's own case, never bound by
-    /// address (the temporary would end at the declaration's `;`).
-    priv fn _materialized(self, e: *Expr) -> bool {
-        var *x? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
-            self.tu.strip_parens(e),
-        )
-
-        if x == &null {
-            return false
-        }
-
-        if x->materialize {
-            return true
-        }
-
-        if x->op_token.kind != TokenKind::OpStar || !x->is_prefix() {
-            return false
-        }
-
-        var *inner? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
-            self.tu.strip_parens(x->operand),
-        )
-
-        return inner != &null && inner->materialize
-    }
-
     /// `n`, an lvalue, after the bindings in `stmts`: as a statement the
     /// node itself ends the block; used as a value or a place, the block
     /// yields its address and is dereferenced, so it stays an lvalue.
@@ -1896,7 +2021,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *vt? = canon_unqual(n->type_)
         if as_stmt && self.tu.record_decl(vt) == &null && (vt == &null || !vt->is_dependent()) {
             stmts->push(ExpressionStmt::create(self.ctx, n->range, n))
-            return self.synth.stmt_expr(n, &*stmts, n->type_)
+            return self.plan.synth.stmt_expr(n, &*stmts, n->type_)
         }
 
         // A statement expression copy-initializes its value from its last
@@ -1913,7 +2038,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             one.push(ExpressionStmt::create(self.ctx, n->range, n))
             one.freeze_into(&inner->body)
             stmts->push(inner)
-            return self.synth.stmt_expr(
+            return self.plan.synth.stmt_expr(
                 n,
                 &*stmts,
                 self.sc->builtin(BuiltinKind::Void),
@@ -1925,7 +2050,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self.ctx,
             n->range,
             n,
-            self.synth.punct(n->range, TokenKind::OpAmp),
+            self.plan.synth.punct(n->range, TokenKind::OpAmp),
             Expressions::UnaryOperatorExpr::Fix::Prefix,
         )
 
@@ -1933,12 +2058,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         addr->value_category = Expr::ValueCategory::RValue
         stmts->push(ExpressionStmt::create(self.ctx, n->range, addr))
 
-        var *blk = self.synth.stmt_expr(n, &*stmts, pt)
+        var *blk = self.plan.synth.stmt_expr(n, &*stmts, pt)
         var *d = Expressions::UnaryOperatorExpr::create(
             self.ctx,
             n->range,
             blk,
-            self.synth.punct(n->range, TokenKind::OpStar),
+            self.plan.synth.punct(n->range, TokenKind::OpStar),
             Expressions::UnaryOperatorExpr::Fix::Prefix,
         )
 
@@ -1968,7 +2093,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 in_order = false
             }
 
-            if !self.synth.pure_read(n->fields[i]) {
+            if !self.plan.synth.pure_read(n->fields[i]) {
                 impure = true
             }
         }
@@ -1991,13 +2116,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             bound.push_back(n->fields[i])
         }
 
-        var order = self.synth.written_order(n)
+        var order = self.plan.synth.written_order(n)
         for var k: usize = 0; k < order.size(); ++k {
             var i = order[k]
-            bound[i] = self._moved(self._bind(n->fields[i], &stmts))
+            bound[i] = self.plan.moved(
+                self.plan.bind(n->fields[i], &stmts, "ord"),
+            )
         }
 
-        return self.synth.variant_over(
+        return self.plan.synth.variant_over(
             n,
             Slice<const *Expr>(bound.data(), bound.size()),
             &stmts,
@@ -2063,90 +2190,6 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         return true
-    }
-
-    /// `T __kairo_ordK = e;` into `stmts`; returns the name that reads it.
-    priv fn _bind(self, e: *Expr, @inout stmts: ListBuilder<*Stmt>) -> *Expr {
-        // `__kairo_tmp(p)` / `*__kairo_tmp(p)`: an extension call's prvalue
-        // receiver. A pointer local would end the temporary at its own `;`, so
-        // the PRVALUE is bound (elided: no copy or move asked of the type) and
-        // its address, or the object, is handed back.
-        var *x?   = self.tu.strip_parens(e)
-        var *u?   = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
-        var deref = false
-        if u != &null
-            && u->is_prefix()
-            && u->resolved_op == &null
-            && u->op_token.kind == TokenKind::OpStar {
-            var *inner? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
-                self.tu.strip_parens(u->operand),
-            )
-
-            u     = if (inner != &null && inner->materialize) => (inner) else => &null
-            deref = true
-        }
-
-        if u != &null && u->materialize {
-            if u->operand->type_ == &null {
-                kairo::std::ice_fail(
-                    "SequenceLowering: untyped materialized receiver",
-                )
-            }
-
-            var *vd = self.synth.local(
-                e->range,
-                "ord",
-                u->operand->type_,
-                u->operand,
-            )
-
-            self.synth.mark_extended(u->operand)
-            stmts.push(DeclStmt::create(self.ctx, e->range, vd))
-
-            var *use = self.synth.use_of(
-                vd,
-                e->range,
-                Expr::ValueCategory::LValue,
-            )
-
-            if deref {
-                return use
-            }
-
-            var *a = Expressions::UnaryOperatorExpr::create(
-                self.ctx,
-                e->range,
-                use,
-                self.synth.punct(e->range, TokenKind::OpAmp),
-                Expressions::UnaryOperatorExpr::Fix::Prefix,
-            )
-
-            a->type_          = u->type_
-            a->value_category = Expr::ValueCategory::RValue
-            return a
-        }
-
-        var *t? = e->type_
-        var *vd = self.synth.local(e->range, "ord", t, e)
-        self.synth.mark_extended(e) // a slice literal's backing lives in this block.
-        stmts.push(DeclStmt::create(self.ctx, e->range, vd))
-
-        return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
-    }
-
-    /// A record local bound for one payload field is moved into it: nothing
-    /// else reads it. A reference-typed local already names its referent.
-    priv fn _moved(self, use: *Expr) -> *Expr {
-        var *t? = use->type_
-        if t == &null || isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
-            return use
-        }
-
-        if !self.synth.is_class_value(canon_unqual(t)) {
-            return use
-        }
-
-        return self.synth.rref(use->range, use, t)
     }
 }
 

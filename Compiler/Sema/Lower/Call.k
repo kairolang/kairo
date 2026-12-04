@@ -54,11 +54,13 @@
 ///     `g` after setg() wrote it), or either after a thunk call. Every impure
 ///     or state-reading argument is bound then; bound, they are names (pure,
 ///     state free), and what remains for SequenceLowering is the thunk calls,
-///     which are already in parameter order. "Reads state" is SeqPlan's
-///     test, the one SequenceLowering orders by. A call whose result is an
-///     lvalue or a record is not wrapped (a statement expression is a prvalue
-///     and copies a record out): those keep C++'s order, the same documented
-///     hole SequenceLowering has.
+///     which are already in parameter order. "Reads state" and the binding
+///     are SeqPlan's, the ones SequenceLowering uses (SeqPlan::reads_state,
+///     SeqPlan::hoist_value): a place or a value whose type cannot be copied
+///     is borrowed, never copied. A call whose result is an lvalue or a
+///     record is not wrapped (a statement expression is a prvalue and copies
+///     a record out): those keep C++'s order, the same documented hole
+///     SequenceLowering has.
 ///
 ///   \par Packs
 ///     A pack is a `Slice<E>` by value. Its contiguous run of arguments
@@ -196,9 +198,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     pub var  sc:          *SemaContext
     priv var tu:          TypeUtil
     priv var synth:       LowerSynth
-    priv var seq:         SeqPlan                ///< reads_state: SequenceLowering's facts.
+    priv var seq:         SeqPlan ///< SequenceLowering's state facts and binding rule.
     priv var _slots:      [ThunkSlot]
-    priv var _entered:    [*FunctionDecl]        ///< every function whose own walk has begun.
+    priv var _entered:    [*FunctionDecl] ///< every function whose own walk has begun.
     priv var _slice_ctor: *Decl?          = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
@@ -806,7 +808,30 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 && ch->steps.size() > 0
                 && !LowerSynth::pure(ch->base)
                 && unwrap!(ch->base)->type_ != &null {
-                ch->base = self._bind(unwrap!(ch->base), &stmts)
+                var *b = unwrap!(ch->base)
+                ch->base = self.seq.hoist_value(
+                    b,
+                    &stmts,
+                    false,
+                    self.seq.recv_place(b),
+                    "carg",
+                )
+            }
+
+            // Whether each argument's parameter takes it by reference; a
+            // pack element and a C `...` argument are values.
+            var lrefs: [u8]
+            for var k: usize = 0; k < vals.size(); ++k {
+                lrefs.push(0)
+            }
+
+            for var i: usize = 0; i < plan.size(); ++i {
+                var *s = &plan[i]
+                if s->kind == PlanKind::Arg
+                    && s->param != &null
+                    && self.seq.lref_param(unwrap!(s->param), false) {
+                    lrefs[s->index] = 1
+                }
             }
 
             for var k: usize = 0; k < vals.size(); ++k {
@@ -815,7 +840,13 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     continue
                 }
 
-                vals[k] = self._bind(vals[k], &stmts)
+                vals[k] = self.seq.hoist_value(
+                    vals[k],
+                    &stmts,
+                    true,
+                    self.seq.arg_place(vals[k], lrefs[k] != 0),
+                    "carg",
+                )
             }
         }
 
@@ -1047,7 +1078,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         n->pack_len = 0
     }
 
-    /// # binding (SequenceLowering's rules)
+    /// # wrapping
 
     priv fn _sequenceable(self, n: *CallExpr) -> bool {
         if n->value_category == Expr::ValueCategory::LValue {
@@ -1069,13 +1100,5 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         return true
-    }
-
-    priv fn _bind(self, e: *Expr, stmts: *ListBuilder<*Stmt>) -> *Expr {
-        var *vd = self.synth.local(e->range, "carg", e->type_, e)
-        self.synth.mark_extended(e)
-        stmts->push(DeclStmt::create(self.ctx, e->range, vd))
-
-        return self.synth.use_of(vd, e->range, Expr::ValueCategory::LValue)
     }
 }
