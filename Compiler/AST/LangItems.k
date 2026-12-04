@@ -4134,6 +4134,41 @@ pub class LowerTargets {
         return "__kairo_psites_end"
     }
 
+    /// The bounds are per link unit, so each link unit puts its table on
+    /// one process-wide chain when it is loaded and takes it off when it is
+    /// unloaded; site() and what() walk the chain, which is how a C++ host
+    /// finds the sites of a Kairo shared library. The head has default
+    /// visibility (the dynamic linker binds every link unit to one copy),
+    /// the node is hidden (one per link unit). Its layout is shared by
+    /// every link unit in the process: never reorder it.
+    pub static fn panic_site_range_type() -> string {
+        return "__kairo_panic_site_range"
+    }
+
+    pub static fn panic_site_ranges() -> string {
+        return "__kairo_panic_site_ranges"
+    }
+
+    pub static fn panic_site_own_range() -> string {
+        return "__kairo_panic_site_own"
+    }
+
+    pub static fn panic_sites_link() -> string {
+        return "__kairo_panic_sites_link"
+    }
+
+    pub static fn panic_sites_unlink() -> string {
+        return "__kairo_panic_sites_unlink"
+    }
+
+    pub static fn panic_sites_ctor() -> string {
+        return "__kairo_panic_sites_ctor"
+    }
+
+    pub static fn panic_sites_dtor() -> string {
+        return "__kairo_panic_sites_dtor"
+    }
+
     /// The C++ view of a panic result (Compiler/Spec/Panic.md#the-c-view), for C++ code calling
     /// Kairo: free templates in `::builtin`, beside `::builtin::null`. Each
     /// public name is the documented API (c-cpp-exceptions.mdx); the
@@ -4816,6 +4851,18 @@ pub class LowerTargets {
 
     pub static fn clang_atomic_sub_fetch() -> string {
         return "__atomic_sub_fetch"
+    }
+
+    pub static fn clang_atomic_load_n() -> string {
+        return "__atomic_load_n"
+    }
+
+    pub static fn clang_atomic_store_n() -> string {
+        return "__atomic_store_n"
+    }
+
+    pub static fn clang_atomic_cas_n() -> string {
+        return "__atomic_compare_exchange_n"
     }
 
     /// `__type_pack_element<K, T...>`: the K-th type of a pack, clang's

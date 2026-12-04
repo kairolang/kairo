@@ -147,9 +147,12 @@ import Sema::Check::ScopeEscape::{
     scope_guard_kind,
 }
 import Sema::Check::ScopePlace::{
+    BlockLocal,
     PlaceHome,
     PlaceRoot,
     PlaceRules,
+    address_operand,
+    end_block_locals,
     holds_pointer,
     place_home,
     pointee_home,
@@ -176,12 +179,6 @@ struct ArenaScopeOpen {
     pub var kind:   ScopeGuardKind = ScopeGuardKind::None
 }
 
-/// A local of the function being walked, and the block that declares it.
-struct ArenaScopeLocal {
-    pub var decl:  *Decl? = null
-    pub var depth: u32    = 0
-}
-
 /// A field of an arena record, reached where the record's arena is not
 /// open. `whole`: the place is the field itself, not a part of it.
 struct ArenaFieldUse {
@@ -200,7 +197,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// The open scopes and arenas, outermost first.
     priv var _scopes: [ArenaScopeOpen]
     /// The current function's live locals, in declaration order.
-    priv var _locals: [ArenaScopeLocal]
+    priv var _locals: [BlockLocal]
     /// The function whose body is walked; null outside every body.
     priv var _fn: *FunctionDecl? = null
     /// The closures being walked, innermost last. Inside one only the
@@ -291,10 +288,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             n,
         )
 
-        while self._locals.size() > 0
-            && self._locals[self._locals.size() - 1].depth >= self._depth {
-            self._locals.pop()
-        }
+        end_block_locals(&self._locals, self._depth)
 
         while self._scopes.size() > 0
             && self._scopes[self._scopes.size() - 1].depth >= self._depth {
@@ -349,7 +343,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             )
         }
 
-        self._locals.push(ArenaScopeLocal { decl: n, depth: self._depth })
+        self._locals.push(BlockLocal { decl: n, depth: self._depth })
         return out
     }
 
@@ -552,12 +546,10 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
                 how = f"the parameter '{pname}' of '{fname}', a pointer to a value that is not 'const', is given a pointer to"
             }
 
-            var *place? = arg
-            if isa<UnaryOperatorExpr>(arg)
-                && cast<UnaryOperatorExpr>(arg)->op_token.kind == TokenKind::OpAmp
-                && cast<UnaryOperatorExpr>(arg)->fix == UnaryOperatorExpr::Fix::Prefix {
-                place = cast<UnaryOperatorExpr>(arg)->operand
-            } else if !p->is_inout() {
+            var *place? = address_operand(arg)
+            if place == &null && p->is_inout() {
+                place = arg
+            } else if place == &null {
                 self._outer_changed(
                     si,
                     pointee,

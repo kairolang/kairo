@@ -1587,6 +1587,16 @@ pub class ImmediateTable {
         }
     }
 
+    /// How many macro expansion records the table holds: every record's
+    /// index is below it, so a reader can walk them all with get<T>().
+    pub fn expansion_count(self) -> u32 {
+        if self.macro_expansions == &null {
+            return 0
+        }
+
+        return self.macro_expansions->size() as u32
+    }
+
     fn <T> pop(self) -> T {
         eval if typeof T == Immediate::IntData {
             return self.int_literals->pop()

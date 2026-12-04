@@ -77,6 +77,7 @@ import Sema::Check::FfiRefReturn::FfiRefReturnCheck
 import Sema::Check::FieldOrderLint::FieldOrderLint
 import Sema::Check::FlagGates::FlagGates
 import Sema::Check::ForCopyLint::ForCopyLint
+import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
 import Sema::Check::Move::MoveCheck
@@ -910,6 +911,12 @@ pub class Sema {
         // of initializers. Before every lowering, so `@create` is the call it
         // stands for and nothing minted is mistaken for user code.
         self._pass<ScopeEscapeCheck>("ScopeEscape")
+
+        // A generator kept past the life of the object or `@inout` argument
+        // it borrows (SC001E). REQUIRES ExprTyper: resolved callees,
+        // `is_generator` and arg_map. Before every lowering, which rewrites
+        // receiver temporaries and `for` headers.
+        self._pass<GeneratorEscapeCheck>("GeneratorEscape")
 
         // Unreachable code (SC003W), on the same divergence rule as
         // ReturnPath (FallThrough). Same REQUIRES; before every lowering, so

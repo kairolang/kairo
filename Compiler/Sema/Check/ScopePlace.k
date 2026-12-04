@@ -8,9 +8,11 @@
 ///     the root is a static, a parameter, a local declared before the scope
 ///     opened (outer), or something that dies with the scope (inner). A
 ///     store to the place, or a block allocated into it, outlives the scope
-///     exactly when its root does. ScopeEscapeCheck (pointers, SC225W) and
-///     ArenaEscapeCheck (owning values, SC368E) both ask this question, and
-///     MoveSourceScan asks only for the root.
+///     exactly when its root does. ScopeEscapeCheck (pointers, SC225W),
+///     ArenaEscapeCheck (owning values, SC368E) and GeneratorEscapeCheck (a
+///     generator against what it borrows) all ask this question, and
+///     MoveSourceScan asks only for the root. The three checks keep the
+///     walked function's locals by block the same way (BlockLocal).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -47,6 +49,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::ParamMode::ParamMode
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -77,6 +80,80 @@ pub struct PlaceRules {
     /// A pointer local of the scope stands for the place its initializer
     /// points at (`var p = &x`, `var p = q`).
     pub var pointer_locals: bool = false
+}
+
+/// A local of the function being walked. `depth` is the block that
+/// declares it (the body is 1). `origin` is the depth of the block whose
+/// end what the local holds dies with, 0 when it holds nothing that does;
+/// `src` is the expression that tied it there, for a note.
+pub struct BlockLocal {
+    pub var decl:   *Decl? = null
+    pub var depth:  u32    = 0
+    pub var origin: u32    = 0
+    pub var src:    *Expr? = null
+}
+
+/// The index of `d` in `locals`, locals.size() when it is none of them.
+pub fn local_index(const locals: [BlockLocal], d: *Decl?) -> usize {
+    for var i: usize = 0; i < locals.size(); ++i {
+        if locals[i].decl == d {
+            return i
+        }
+    }
+
+    return locals.size()
+}
+
+/// The block at `depth` ends: its locals die, and so do those of every
+/// block inside it.
+pub fn end_block_locals(@inout locals: [BlockLocal], depth: u32) {
+    while locals.size() > 0 && locals[locals.size() - 1].depth >= depth {
+        locals.pop()
+    }
+}
+
+/// Where a store to `target` lands, when that outlives the block at depth
+/// `origin`: store_phrase's phrase, "" when the target dies with the block
+/// or cannot be told. Outer is every local of `locals` declared above that
+/// block. A store to a by-value parameter itself replaces the callee's own
+/// copy, which nothing reads after the call; an `@inout` or `@move` one is
+/// the caller's object.
+pub fn store_outlives(tu:                *TypeUtil,
+                      const locals:      [BlockLocal],
+                      target:            *Expr?,
+                      origin:            u32,
+                      const param_where: string,
+                      const outer_where: string) -> string {
+    var outer: [*Decl?] = []
+    for var i: usize = 0; i < locals.size(); ++i {
+        if locals[i].depth < origin {
+            outer.push(locals[i].decl)
+        }
+    }
+
+    var r    = place_home(tu, target, outer, PlaceRules {})
+    var *rp? = dyn_cast_if_present<ParamDecl>(r.decl)
+    if r.home == PlaceHome::Param && r.whole && rp != &null && rp->mode == ParamMode::Value {
+        return ""
+    }
+
+    return store_phrase(tu, r, param_where, outer_where)
+}
+
+/// The operand of a prefix `&` (an address, or the `@inout` marker of an
+/// argument); null for anything else.
+pub fn address_operand(e_in: *Expr?) -> *Expr? {
+    var *e? = strip_parens(e_in)
+    if e == &null || !isa<UnaryOperatorExpr>(e) {
+        return &null
+    }
+
+    var *u = cast<UnaryOperatorExpr>(e)
+    if u->op_token.kind != TokenKind::OpAmp || u->fix != UnaryOperatorExpr::Fix::Prefix {
+        return &null
+    }
+
+    return u->operand
 }
 
 /// The declaration place `e` is rooted at, through parentheses, member
@@ -237,11 +314,10 @@ pub fn pointer_target(tu: *TypeUtil, d: *Decl?, place: *bool) -> *Expr? {
         return null
     }
 
-    if isa<UnaryOperatorExpr>(init)
-        && cast<UnaryOperatorExpr>(init)->op_token.kind == TokenKind::OpAmp
-        && cast<UnaryOperatorExpr>(init)->fix == UnaryOperatorExpr::Fix::Prefix {
+    var *to? = address_operand(init)
+    if to != &null {
         *place = true
-        return cast<UnaryOperatorExpr>(init)->operand
+        return to
     }
 
     return init

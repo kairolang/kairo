@@ -717,6 +717,7 @@ cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_nullable_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_outputs.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_panic_cxx_view.k	cxx.view	panic.lowering,panic.sets
+cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
@@ -1981,6 +1982,7 @@ codegen/panic/todo_unreachable_default_message.k	panic.crash	pp.macros,source.lo
 codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/values.k	panic.lowering	life.destruction,flow.control
 codegen/panic/where.k	where	panic.sets,panic.lowering
+codegen/param_pass/cxx_class_header_definition.k	params.passing	cxx.headers,class.out-of-line
 codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
 codegen/param_pass/private_inferred_exported_written.k	params.passing	resolve.visibility
 codegen/partial_spec.k	generics.specialization	generics.instantiation,cxx.templates
@@ -3096,6 +3098,8 @@ sema/check/fstring_address_spec_diag.k	fmt.fstrings	diag.rendering
 sema/check/fstring_cxx_string_to_cstr_param.k	expr.overloads	cxx.calls,fmt.fstrings,strings.literals
 sema/check/fwd_decl_by_value.k	types.cycles	layout.records,resolve.types
 sema/check/fwd_decl_fixit_per_edge.k	types.cycles	class.virtual,diag.rendering
+sema/check/generator_escape.k	generators	iter.for-loops,life.destruction
+sema/check/generator_escape_ok.k	generators	iter.for-loops
 sema/check/generator_outlives.k	generators	life.destruction,iter.for-loops
 sema/check/generic_array_copy_body.k	move.copy	generics.instantiation,arrays
 sema/check/generic_array_ops_unbounded.k	iface.conformance	arrays,lib.slice,ops.overloading
@@ -3242,6 +3246,7 @@ sema/check/requires_or_bound_member_note.k	requires	resolve.members,diag.renderi
 sema/check/requires_or_bound_note.k	requires	generics.unbounded,eval.if,conv.casts,diag.rendering
 sema/check/scope_escape.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_indexed_member.k	alloc.scoped	ptr.kinds
+sema/check/scope_escape_inout_param.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_nested.k	alloc.scoped	ptr.kinds
 sema/check/scoped_allocator_class_errors.k	alloc.scoped	alloc.create,attrs
 sema/check/scoped_allocator_errors.k	alloc.scoped	alloc.create,attrs
@@ -3896,6 +3901,7 @@ sema/incremental/oracle.k	incr.sema	expr.overloads,resolve.members
 sema/incremental/plan.k	incr.sema	drv.caches,drv.pipeline,mod.import-forms
 sema/incremental/plan_fixity.k	incr.sema	ops.overloading
 sema/incremental/plan_macro_visibility.k	incr.sema	pp.macros,resolve.visibility
+sema/incremental/plan_macro_made_decl.k	incr.sema	pp.macros,expr.default-args
 sema/incremental/plan_operator_other_file.k	incr.sema	ops.overloading,panic.sets,class.out-of-line
 sema/incremental/plan_oracle.k	incr.sema	-
 sema/incremental/plan_shared_cache.k	incr.sema	drv.caches

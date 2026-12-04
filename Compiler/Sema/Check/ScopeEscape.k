@@ -93,10 +93,10 @@ import AST::Node::Statements::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::Check::ScopePlace::{
-    PlaceHome,
-    PlaceRules,
-    place_home,
-    store_phrase,
+    BlockLocal,
+    end_block_locals,
+    local_index,
+    store_outlives,
 }
 import Sema::SemaContext::{
     SemaContext,
@@ -156,15 +156,6 @@ struct OpenScope {
     pub var depth: u32            = 0
 }
 
-/// A local of the function being walked. `depth` is the block that
-/// declares it. `origin` is the depth of the scope whose pointer it holds,
-/// 0 when it holds none.
-struct ScopeLocal {
-    pub var decl:   *Decl? = null
-    pub var depth:  u32    = 0
-    pub var origin: u32    = 0
-}
-
 pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
@@ -177,9 +168,10 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// innermost when it was allocated, and an inner scope opening or
     /// closing changes nothing for a pointer of an outer one.
     priv var _scopes: [OpenScope]
-    /// The current function's locals, in declaration order. A block's
+    /// The current function's locals, in declaration order; a local's
+    /// origin is the depth of the scope whose pointer it holds. A block's
     /// locals die with it, so the taint a local carries dies there too.
-    priv var _locals: [ScopeLocal]
+    priv var _locals: [BlockLocal]
 
     fn ScopeEscapeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -250,10 +242,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
         // The block's locals die with it; so does a scope it opened. A
         // local of an outer block keeps the pointer it was given in here.
-        while self._locals.size() > 0
-            && self._locals[self._locals.size() - 1].depth >= self._depth {
-            self._locals.pop()
-        }
+        end_block_locals(&self._locals, self._depth)
 
         while self._scopes.size() > 0
             && self._scopes[self._scopes.size() - 1].depth >= self._depth {
@@ -297,7 +286,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
         if self._is_scope_guard(n) {
             self._locals.push(
-                ScopeLocal { decl: d, depth: self._depth, origin: 0 },
+                BlockLocal { decl: d, depth: self._depth, origin: 0 },
             )
 
             self._scopes.push(OpenScope { guard: n, depth: self._depth })
@@ -305,7 +294,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         self._locals.push(
-            ScopeLocal { decl: d, depth: self._depth, origin: origin },
+            BlockLocal { decl: d, depth: self._depth, origin: origin },
         )
 
         return out
@@ -351,11 +340,13 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         // pointer of, the inner one closes first.
         var *lhs? = self._tu.strip_parens(n->lhs)
         if lhs != &null && isa<NamedIdentExpr>(lhs) {
-            var *v? = cast<NamedIdentExpr>(lhs)->resolved_decl
-            for var i: usize = 0; i < self._locals.size(); ++i {
-                if self._locals[i].decl == v && self._locals[i].origin < origin {
-                    self._locals[i].origin = origin
-                }
+            var i = local_index(
+                self._locals,
+                cast<NamedIdentExpr>(lhs)->resolved_decl,
+            )
+
+            if i < self._locals.size() && self._locals[i].origin < origin {
+                self._locals[i].origin = origin
             }
         }
 
@@ -395,11 +386,13 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         if isa<NamedIdentExpr>(e) {
-            var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-            for var i: usize = 0; i < self._locals.size(); ++i {
-                if self._locals[i].decl == d {
-                    return self._locals[i].origin
-                }
+            var i = local_index(
+                self._locals,
+                cast<NamedIdentExpr>(e)->resolved_decl,
+            )
+
+            if i < self._locals.size() {
+                return self._locals[i].origin
             }
         }
 
@@ -408,22 +401,16 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
 
     /// Where a store to `target` lands, if that outlives the scope at
     /// depth `origin`: the phrase for the warning, or "" when the target
-    /// dies with the scope (or cannot be told). A store to a parameter
-    /// itself replaces the caller's copy only, which nothing reads after.
+    /// dies with the scope (or cannot be told).
     priv fn _outlives(self, target: *Expr?, origin: u32) -> string {
-        var outer: [*Decl?] = []
-        for var i: usize = 0; i < self._locals.size(); ++i {
-            if self._locals[i].depth < origin {
-                outer.push(self._locals[i].decl)
-            }
-        }
-
-        var r = place_home(&self._tu, target, outer, PlaceRules {})
-        if r.home == PlaceHome::Param && r.whole {
-            return ""
-        }
-
-        return store_phrase(&self._tu, r, "the scope", "the scope's block")
+        return store_outlives(
+            &self._tu,
+            self._locals,
+            target,
+            origin,
+            "the scope",
+            "the scope's block",
+        )
     }
 
     /// A call whose result comes from the allocator in effect.

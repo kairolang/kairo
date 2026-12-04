@@ -2,7 +2,6 @@
 // (functions-generators.mdx, Generator lifetimes: `var it =
 // make_list().gen()` reads a destroyed list); Tether reports it.
 //
-// XFAIL: *
 // Waits on a diagnostic for a generator that outlives its object or `@inout`
 // argument.
 // Today it compiles and runs against a destroyed temporary (status.mdx, Not

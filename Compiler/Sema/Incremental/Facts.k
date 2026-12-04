@@ -100,6 +100,7 @@ import AST::Node::Types
 import AST::OperatorFacts::op_decl_name
 import AST::VisibilityFacts::default_visibility_of
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Native::ObjCache::objcache_hash128
@@ -604,6 +605,14 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     priv var _refs:  [string]
     priv var _rows:  llvm::StringMap<u8>
     priv var _lines: [string]            ///< `id\tI\tbody`, what I(m) hashes.
+    /// This file's macro expansion records as `invocation start << 32 |
+    /// record`, sorted, so one invocation's records are adjacent and in the
+    /// order they were emitted. Built on first use: a file that expands no
+    /// macro pays one count.
+    priv var _exp_keys:  [u64]
+    priv var _exp_built: bool                     = false
+    priv var _exp_at:    llvm::DenseMap<u64, u32>         ///< invocation start -> _exp_hash slot
+    priv var _exp_hash:  [string]
 
     pub fn IncrFacts(self, sc: *SemaContext, psym: *PreprocessorSymbolTable?) {
         self.sc   = sc
@@ -895,6 +904,152 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
     }
 
+    /// # Text a fact hashes
+
+    /// [a, b) as written, whitespace-normalized, then what every macro
+    /// invocation in it expanded to. Every token an expansion emits reads at
+    /// its invocation, so the written text alone is `mk!()` whatever the
+    /// macro's body says, and an edit of an imported macro would leave the
+    /// facts of the declarations it makes unchanged. Identity (DeclIds) keeps
+    /// the written text: incr_range_text.
+    priv fn _text(self, a: SourceLocation, b: SourceLocation) -> string {
+        return incr_norm(incr_text(self.ctx, a, b)) + self._expansions(a, b)
+    }
+
+    priv fn _range_text(self, r: SourceRange) -> string {
+        return self._text(r.start, r.end)
+    }
+
+    /// `|x:<hash>` per macro invocation starting in [a, b), in source order.
+    /// A range that collapsed (b at or before a) is a node a macro made: all
+    /// its tokens sit at the invocation, so it takes the invocation starting
+    /// at a and every invocation inside its text. A header [start, body) of
+    /// a function a macro made is one.
+    priv fn _expansions(self, a: SourceLocation, b: SourceLocation) -> string {
+        var out: string = ""
+        if !a.is_valid() {
+            return out
+        }
+
+        self._index_expansions()
+        var n = self._exp_keys.size()
+        if n == 0 {
+            return out
+        }
+
+        var lo        = a.raw() as u64
+        var hi        = lo + 1
+        var collapsed = true
+        if b.is_valid() && b.raw() > a.raw() {
+            hi        = b.raw()
+            collapsed = false
+        }
+
+        // lower bound of lo << 32
+        var i: usize = 0
+        var j        = n
+        while i < j {
+            var mid = i + (j - i) / 2
+            if (self._exp_keys[mid] >> 32) < lo {
+                i = mid + 1
+            } else {
+                j = mid
+            }
+        }
+
+        // collapsed: the whole invocation, so an argument that is itself an
+        // invocation (`mk!(DEF!)`, expanded first and kept at its own place)
+        // comes along
+        if collapsed && i < n && (self._exp_keys[i] >> 32) == lo {
+            var unsafe *info = self._exp_record(i)
+            if info != &null
+                && info->invoke_range.end.is_valid()
+                && (info->invoke_range.end.raw() as u64) > lo {
+                hi = info->invoke_range.end.raw()
+            }
+        }
+
+        while i < n && (self._exp_keys[i] >> 32) < hi {
+            var at  = self._exp_keys[i] >> 32
+            var end = i
+            while end < n && (self._exp_keys[end] >> 32) == at {
+                end += 1
+            }
+
+            out += "|x:" + self._expansion_hash(i, end)
+            i = end
+        }
+
+        return out
+    }
+
+    priv fn _index_expansions(self) {
+        if self._exp_built {
+            return
+        }
+
+        self._exp_built = true
+        var *tbl? = self.ctx->get_imm_table()
+        if tbl == &null {
+            return
+        }
+
+        var n = tbl->expansion_count()
+        for var i: u32 = 0; i < n; ++i {
+            var unsafe *info = tbl->get<Immediate::MacroExpansionInfo>(i)
+            if info != &null && info->invoke_range.start.is_valid() {
+                self._exp_keys.push(
+                    ((info->invoke_range.start.raw() as u64) << 32) | (i as u64),
+                )
+            }
+        }
+
+        self._exp_keys.sort_unstable()
+    }
+
+    /// The record behind key k of _exp_keys.
+    priv fn _exp_record(self, k: usize) -> unsafe *Immediate::MacroExpansionInfo {
+        var *tbl? = self.ctx->get_imm_table()
+        if tbl == &null {
+            return &null
+        }
+
+        return tbl->get<Immediate::MacroExpansionInfo>(
+            (self._exp_keys[k] & 0xFFFFFFFF) as u32,
+        )
+    }
+
+    /// The hash of what one invocation emitted, keys [i, end) of
+    /// _exp_keys: each token's own text (a body token's in the macro's file,
+    /// an argument's in this one), in emission order. Once per invocation: a
+    /// macro that makes many declarations is asked for once per node.
+    priv fn _expansion_hash(self, i: usize, end: usize) -> string {
+        var at = self._exp_keys[i] >> 32
+        var it = self._exp_at.find(at)
+        if it != self._exp_at.end() {
+            return self._exp_hash[it->second as usize].copy()
+        }
+
+        var t: string = ""
+        for var k: usize = i; k < end; ++k {
+            var unsafe *info = self._exp_record(k)
+            if info != &null {
+                t += incr_text(
+                    self.ctx,
+                    info->def_range.start,
+                    info->def_range.end,
+                )
+
+                t += " "
+            }
+        }
+
+        var h = incr_hash(incr_norm(t))
+        self._exp_at[at] = self._exp_hash.size() as u32
+        self._exp_hash.push(h.copy())
+        return h
+    }
+
     /// Where a function's body starts, or its end when it has none.
     priv fn _body_start(self, f: *Declarations::FunctionDecl) -> SourceLocation {
         if f->body_kind == Declarations::FnBodyKind::Block && f->body_block != &null {
@@ -914,9 +1069,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     /// parameter's and the return's canonical type, the solved panic set,
     /// the modifiers and the generator bits.
     priv fn _fn_sig(self, f: *Declarations::FunctionDecl) -> string {
-        var s = incr_norm(
-            incr_text(self.ctx, f->range.start, self._body_start(f)),
-        )
+        var s = self._text(f->range.start, self._body_start(f))
 
         s += f"|m{f->modifiers as u16}|k{f->body_kind as u8}|t{f->transfer as u8}|c{f->call_conv}"
         s += f"|g{f->is_generator as u8}{f->has_yield as u8}{f->is_noreturn as u8}{f->is_variadic as u8}{f->no_unwind as u8}"
@@ -945,7 +1098,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
     priv fn _fn_body(self, f: *Declarations::FunctionDecl) -> string {
         var at = self._body_start(f)
-        var t  = incr_norm(incr_text(self.ctx, at, f->range.end))
+        var t  = self._text(at, f->range.end)
         if t.size() == 0 {
             return ""
         }
@@ -956,7 +1109,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     priv fn _field(self, fd: *Declarations::FieldDecl) -> string {
         return sema_dump_decl_name(self.ctx, fd) + "|" + self._vis(
             fd,
-        ) + f"|s{fd->storage as u8}|" + incr_range_text(self.ctx, fd->range) + "|" + self._tstr(
+        ) + f"|s{fd->storage as u8}|" + self._range_text(fd->range) + "|" + self._tstr(
             fd->type_,
         )
     }
@@ -988,13 +1141,13 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         var gp        = decl_generic_params(d)
         for var i: usize = 0; i < gp.size(); ++i {
             if gp[i] != &null {
-                s += "|g:" + incr_range_text(self.ctx, gp[i]->range)
+                s += "|g:" + self._range_text(gp[i]->range)
             }
         }
 
         var *rq? = decl_requires_clause(d)
         if rq != &null {
-            s += "|rq:" + incr_range_text(self.ctx, rq->range)
+            s += "|rq:" + self._range_text(rq->range)
         }
 
         var bases = decl_bases(d)
@@ -1060,8 +1213,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     priv fn _variant(self, v: *Declarations::EnumVariantDecl) -> string {
-        var s = incr_range_text(
-            self.ctx,
+        var s = self._range_text(
             v->range,
         ) + f"|{v->value.ok as u8}{v->value.neg as u8}:{v->value.mag}"
         for var i: usize = 0; i < v->payload.size(); ++i {
@@ -1092,8 +1244,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             // The initializer is in the text: an importer folds a constant
             // through it.
             var *v = cast<Declarations::VariableDecl>(d)
-            facts += f"|s{v->storage as u8}{v->const_binding as u8}|" + incr_range_text(
-                self.ctx,
+            facts += f"|s{v->storage as u8}{v->const_binding as u8}|" + self._range_text(
                 v->range,
             ) + "|" + self._tstr(v->type_)
         } else if isa<Declarations::FieldDecl>(d) {
@@ -1102,7 +1253,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             facts += "|" + self._variant(cast<Declarations::EnumVariantDecl>(d))
         } else if isa<Declarations::TypeAliasDecl>(d) {
             var *a = cast<Declarations::TypeAliasDecl>(d)
-            facts += "|" + incr_range_text(self.ctx, a->range) + "|" + self._tstr(
+            facts += "|" + self._range_text(a->range) + "|" + self._tstr(
                 a->aliased,
             )
         } else if !isa<Declarations::ModuleDecl>(d) {

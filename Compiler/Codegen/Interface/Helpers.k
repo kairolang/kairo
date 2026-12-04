@@ -667,10 +667,97 @@ extend InterfaceEmitter {
             )
         }
 
+        var at = self._tu_at()
+        var st = "::" + LowerTargets::panic_site_type()
         self._cg->out()->spell(
-            self._tu_at(),
+            at,
             "struct " + LowerTargets::panic_site_type() + " { " + u + " id; " + u + " line; " + u + " col; const char* file; };",
         )
+
+        // The link unit's table bounds. ELF: the linker's __start_/__stop_,
+        // weak so a program with no site links. Mach-O: section$start/end.
+        // Unresolved: no target read yet (a hand-built invocation), taken
+        // as ELF. Any other format has no bounds: no site is ever found,
+        // and nothing is registered.
+        var fmt = ObjectFormat::Unresolved
+        var *ci = self._cg->ctx->ci
+        if ci != &null {
+            fmt = ci->target.object_format_kind
+        }
+
+        var b0  = "nullptr"
+        var b1  = "nullptr"
+        var reg = false
+        if fmt == ObjectFormat::Elf || fmt == ObjectFormat::Unresolved {
+            reg = true
+            b0  = LowerTargets::panic_sites_start()
+            b1  = LowerTargets::panic_sites_stop()
+            self._cg->out()->spell(
+                at,
+                "extern \"C\" { [[gnu::weak]] extern const " + st + " " + b0 + "[]; [[gnu::weak]] extern const " + st + " " + b1 + "[]; }",
+            )
+        } else if fmt == ObjectFormat::MachO {
+            reg = true
+            b0  = LowerTargets::panic_sites_begin_sym()
+            b1  = LowerTargets::panic_sites_end_sym()
+            self._cg->out()->spell(
+                at,
+                "extern const " + st + " " + b0 + "[] __asm(\"" + LowerTargets::panic_sites_start_macho() + "\");",
+            )
+
+            self._cg->out()->spell(
+                at,
+                "extern const " + st + " " + b1 + "[] __asm(\"" + LowerTargets::panic_sites_stop_macho() + "\");",
+            )
+        }
+
+        // The process-wide chain of tables (LowerTargets::panic_site_range_type).
+        // link() puts this link unit's node on it once, at load (the
+        // constructor) or at the first lookup, whichever runs first: a C++
+        // static initializer may look a site up before this unit's
+        // constructor ran. Nodes are pushed at the head only, so a walk
+        // from a head it read sees a stable list; unlink() takes the node
+        // off at unload (dlclose), else the chain points into unmapped
+        // memory. state: 0 off, 1 linking, 2 on, 3 removed. Memory orders
+        // by value (acquire 2, release 3, acq_rel 4): a kcc include's tokens
+        // are past the preprocessor, so the __ATOMIC_* macros would not
+        // expand.
+        var vd  = if (reg) => ("[[gnu::visibility(\"default\")]] ") else => ""
+        var vh  = if (reg) => ("[[gnu::visibility(\"hidden\")]] ") else => ""
+        var rt  = LowerTargets::panic_site_range_type()
+        var r   = "::" + rt
+        var hd  = "::" + LowerTargets::panic_site_ranges()
+        var ld  = LowerTargets::clang_atomic_load_n()
+        var sto = LowerTargets::clang_atomic_store_n()
+        var cas = LowerTargets::clang_atomic_cas_n()
+        var s = "struct " + rt + " { const " + st + "* first; const " + st + "* last; " + r + "* next; int state; }; "
+        s += vd.copy() + "inline " + r + "* " + LowerTargets::panic_site_ranges() + " = nullptr; "
+        s += vh.copy() + "inline " + r + " " + LowerTargets::panic_site_own_range() + " = { " + b0 + ", " + b1 + ", nullptr, 0 }; "
+        s += vh.copy() + "inline const " + r + "* " + LowerTargets::panic_sites_link() + "() noexcept { " + r + "* n = &::" + LowerTargets::panic_site_own_range() + "; "
+        s += "if (n->first != n->last) { int s = 0; "
+        s += "if (" + cas + "(&n->state, &s, 1, false, 4, 2)) { " + r + "* h = " + ld + "(&" + hd + ", 2); bool on = false; "
+        // Two nodes with one table (bounds a link unit exported) are one.
+        s += "for (" + r + "* g = h; g; g = g->next) { if (g->first == n->first) { on = true; } } "
+        s += "if (!on) { do { n->next = h; } while (!" + cas + "(&" + hd + ", &h, n, true, 3, 2)); } "
+        s += sto.copy() + "(&n->state, 2, 3); } "
+        s += "else { while (" + ld + "(&n->state, 2) == 1) {} } } "
+        s += "return " + ld + "(&" + hd + ", 2); } "
+        s += vh.copy() + "inline void " + LowerTargets::panic_sites_unlink() + "() noexcept { " + r + "* n = &::" + LowerTargets::panic_site_own_range() + "; int s = 2; "
+        s += "if (!" + cas + "(&n->state, &s, 3, false, 4, 2)) { return; } "
+        s += "for (;;) { " + r + "* h = " + ld + "(&" + hd + ", 2); "
+        s += "if (h == n) { if (" + cas + "(&" + hd + ", &h, n->next, false, 4, 2)) { return; } continue; } "
+        s += r.copy() + "* p = h; while (p && (p->next != n)) { p = p->next; } "
+        s += "if (p) { " + sto + "(&p->next, n->next, 3); } return; } }"
+        self._cg->out()->spell(at, s)
+        // A freestanding image is one link unit with no loader to run a
+        // constructor (and an Armv6-M CAS is a libatomic call): the first
+        // lookup links its node.
+        if reg && !self._cg->opts.freestanding {
+            self._cg->out()->spell(
+                at,
+                "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::panic_sites_link() + "(); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::panic_sites_unlink() + "(); }",
+            )
+        }
 
         if header {
             self._cg->out()->directive(self._tu_at(), "#endif")
@@ -747,15 +834,7 @@ extend InterfaceEmitter {
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
-        var b0  = LowerTargets::panic_sites_begin_sym()
-        var b1  = LowerTargets::panic_sites_end_sym()
-        // Unresolved: no target read yet (a hand-built invocation), which
-        // this has always treated as ELF.
-        var fmt = ObjectFormat::Unresolved
-        var *ci = self._cg->ctx->ci
-        if ci != &null {
-            fmt = ci->target.object_format_kind
-        }
+        var rg  = "const ::" + LowerTargets::panic_site_range_type() + "*"
 
         if header {
             self._cg->out()->directive(
@@ -771,33 +850,8 @@ extend InterfaceEmitter {
             )
         }
 
+        // The record type, the bounds and the chain of tables.
         self._site_type(header)
-        // The table's bounds. ELF: the linker's __start_/__stop_, weak so a
-        // program with no site links. Mach-O: section$start/end. Any other
-        // format has none here yet: no site is ever found.
-        if fmt == ObjectFormat::Elf || fmt == ObjectFormat::Unresolved {
-            self._cg->out()->spell(
-                at,
-                "extern \"C\" { [[gnu::weak]] extern const " + st + " " + LowerTargets::panic_sites_start() + "[]; " + "[[gnu::weak]] extern const " + st + " " + LowerTargets::panic_sites_stop() + "[]; }",
-            )
-
-            b0 = LowerTargets::panic_sites_start()
-            b1 = LowerTargets::panic_sites_stop()
-        } else if fmt == ObjectFormat::MachO {
-            self._cg->out()->spell(
-                at,
-                "extern const " + st + " " + b0 + "[] __asm(\"" + LowerTargets::panic_sites_start_macho() + "\");",
-            )
-
-            self._cg->out()->spell(
-                at,
-                "extern const " + st + " " + b1 + "[] __asm(\"" + LowerTargets::panic_sites_stop_macho() + "\");",
-            )
-        } else {
-            b0 = "nullptr"
-            b1 = "nullptr"
-        }
-
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,
@@ -816,14 +870,19 @@ extend InterfaceEmitter {
         // The machinery: the table walk and what()'s text, sized by a first
         // pass with no buffer (o null) and written by a second.
         s += "struct " + im + " { "
-        s += "static const " + st + "* first() noexcept { return " + b0 + "; } "
-        s += "static const " + st + "* last() noexcept { return " + b1 + "; } "
-        s += "static " + ss + " site_of(" + u + " id) noexcept { if (id != 0) { for (const " + st + "* r = first(); r != last(); ++r) { if (r->id == id) { return " + ss + "{r->file, r->line, r->col}; } } } return " + ss + "{nullptr, 0, 0}; } "
+        // Every loaded link unit's table: a host's own and each Kairo
+        // shared library's.
+        s += "static " + rg + " ranges() noexcept { return ::" + LowerTargets::panic_sites_link() + "(); } "
+        s += "static " + ss + " site_of(" + u + " id) noexcept { if (id != 0) { for (" + rg + " g = ranges(); g; g = g->next) { for (const " + st + "* r = g->first; r != g->last; ++r) { if (r->id == id) { return " + ss + "{r->file, r->line, r->col}; } } } } return " + ss + "{nullptr, 0, 0}; } "
         s += "static " + sz + " put(char* o, " + sz + " n, const char* x, " + sz + " k) noexcept { if (o) { for (" + sz + " i = 0; i < k; ++i) { o[n + i] = x[i]; } } return n + k; } "
         s += "static " + sz + " putu(char* o, " + sz + " n, " + u + " v) noexcept { char b[10]; int k = 0; do { b[k++] = static_cast<char>(48 + v % 10); v /= 10; } while (v); " + "while (k) { if (o) { o[n] = b[k - 1]; } ++n; --k; } return n; } "
         s += "static " + sz + " len(const char* x) noexcept { " + sz + " n = 0; while (x[n]) { ++n; } return n; } "
         s += "static bool same(const " + st + "* a, const " + st + "* b) noexcept { if ((a->line != b->line) || (a->col != b->col)) { return false; } " + "const char* x = a->file; const char* y = b->file; while (*x && (*x == *y)) { ++x; ++y; } return *x == *y; } "
-        s += "static " + sz + " text(char* o, const unsigned char* m, " + sz + " ml, bool hm, const char* name, " + u + " site) noexcept { " + sz + " n = 0; " + "if (hm) { n = put(o, n, reinterpret_cast<const char*>(m), ml); n = put(o, n, \" [\", 2); } " + "n = put(o, n, name, len(name)); bool one = true; " + "if (site != 0) { for (const " + st + "* r = first(); r != last(); ++r) { if (r->id != site) { continue; } bool dup = false; " + "for (const " + st + "* q = first(); q != r; ++q) { if ((q->id == site) && same(q, r)) { dup = true; break; } } if (dup) { continue; } " + "n = one ? put(o, n, \" at \", 4) : put(o, n, \" | \", 3); one = false; " + "n = put(o, n, r->file, len(r->file)); n = put(o, n, \":\", 1); n = putu(o, n, r->line); n = put(o, n, \":\", 1); n = putu(o, n, r->col); } } " + "if (hm) { n = put(o, n, \"]\", 1); } return n; } "
+        // r repeats a record ahead of it on the chain from g0.
+        s += "static bool seen(" + rg + " g0, const " + st + "* r) noexcept { for (" + rg + " g = g0; g; g = g->next) { for (const " + st + "* q = g->first; q != g->last; ++q) { if (q == r) { return false; } if ((q->id == r->id) && same(q, r)) { return true; } } } return false; } "
+        // Sized and written from one head g0, so both passes see one list
+        // (a library loaded between them is pushed ahead of g0).
+        s += "static " + sz + " text(char* o, const unsigned char* m, " + sz + " ml, bool hm, const char* name, " + u + " site, " + rg + " g0) noexcept { " + sz + " n = 0; " + "if (hm) { n = put(o, n, reinterpret_cast<const char*>(m), ml); n = put(o, n, \" [\", 2); } " + "n = put(o, n, name, len(name)); bool one = true; " + "if (site != 0) { for (" + rg + " g = g0; g; g = g->next) { for (const " + st + "* r = g->first; r != g->last; ++r) { if ((r->id != site) || seen(g0, r)) { continue; } " + "n = one ? put(o, n, \" at \", 4) : put(o, n, \" | \", 3); one = false; " + "n = put(o, n, r->file, len(r->file)); n = put(o, n, \":\", 1); n = putu(o, n, r->line); n = put(o, n, \":\", 1); n = putu(o, n, r->col); } } } " + "if (hm) { n = put(o, n, \"]\", 1); } return n; } "
         s += "}; "
         s += "template <class T, class... E> bool " + LowerTargets::panic_api_ok() + "(const " + pt + "& p) noexcept { return p." + tag + " == " + pt + "::" + tt + "::" + okn + "; } "
         s += "template <class T, class... E> auto& " + LowerTargets::panic_api_value() + "(" + pt + "& p) noexcept { return p." + okv + "; } "
@@ -887,7 +946,7 @@ extend InterfaceEmitter {
             t += "protected: " + eb + "(" + u + " t, " + u + " s) noexcept : type(t), site(s) {} "
             t += cnt.copy() + "* " + w + " = nullptr; "
             t += "void " + drp + "() noexcept { if (" + w + " && (" + LowerTargets::clang_atomic_sub_fetch() + "(" + w + ", 1, 4) == 0)) { " + LowerTargets::clang_free() + "(" + w + "); } " + w + " = nullptr; } "
-            t += "void " + bld + "(const unsigned char* m, " + sz + " ml, bool hm, const char* name) noexcept { " + sz + " n = ::" + api + "::" + im + "::text(nullptr, m, ml, hm, name, site); " + w + " = static_cast<" + cnt + "*>(" + LowerTargets::clang_malloc() + "(sizeof(" + cnt + ") + n + 1)); if (!" + w + ") { return; } *" + w + " = 1; " + "char* o = reinterpret_cast<char*>(" + w + " + 1); ::" + api + "::" + im + "::text(o, m, ml, hm, name, site); o[n] = 0; } "
+            t += "void " + bld + "(const unsigned char* m, " + sz + " ml, bool hm, const char* name) noexcept { " + rg + " g0 = ::" + api + "::" + im + "::ranges(); " + sz + " n = ::" + api + "::" + im + "::text(nullptr, m, ml, hm, name, site, g0); " + w + " = static_cast<" + cnt + "*>(" + LowerTargets::clang_malloc() + "(sizeof(" + cnt + ") + n + 1)); if (!" + w + ") { return; } *" + w + " = 1; " + "char* o = reinterpret_cast<char*>(" + w + " + 1); ::" + api + "::" + im + "::text(o, m, ml, hm, name, site, g0); o[n] = 0; } "
             t += "}; "
             t += "template <class E> struct " + et + " : public ::" + api + "::" + eb + " { E " + LowerTargets::panic_api_error() + "; "
             t += "template <class A> " + et + "(A&& e, " + u + " s) noexcept : " + eb + "(" + tid + "<E>, s), " + LowerTargets::panic_api_error() + "(static_cast<A&&>(e)) { " + "const E& x = this->" + LowerTargets::panic_api_error() + "; " + "if constexpr (requires (const E& y) { y." + LowerTargets::op_panic() + "(); }) { auto m = x." + LowerTargets::op_panic() + "(); this->" + bld + "(" + sd + ", " + sl + ", true, " + nm + "); } " + "else if constexpr (requires (const E& y) { ::" + LowerTargets::panic_msg_trait() + "<E>::" + LowerTargets::panic_msg_get() + "(y); }) { " + "auto m = ::" + LowerTargets::panic_msg_trait() + "<E>::" + LowerTargets::panic_msg_get() + "(x); this->" + bld + "(" + sd + ", " + sl + ", true, " + nm + "); } " + "else { this->" + bld + "(nullptr, 0, false, " + nm + "); } } }; "
