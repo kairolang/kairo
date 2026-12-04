@@ -37,9 +37,9 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
-import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_enclosing_extension,
     decl_generic_params,
     decl_implements,
     decl_is_ctor_requirement,
@@ -1366,12 +1366,7 @@ pub class Substitution {
             return
         }
 
-        var *lex? = d->lexical_dc
-        if lex == &null || lex->dc_kind != DeclContextKind::Extension {
-            return
-        }
-
-        var *ext? = dyn_cast_if_present<ExtensionDecl>(lex->dc_owner)
+        var *ext? = decl_enclosing_extension(d)
         if ext == &null || ext->target == &null || unwrap!(ext->target)->canonical == &null {
             return
         }

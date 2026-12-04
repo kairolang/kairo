@@ -111,10 +111,7 @@ import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
 import Memory::SmallList::push_small
 import Sema::Expand::DeclaredQuery::DeclaredQuery
-import Sema::Resolve::NameLookup::{
-    NameLookup,
-    SemaLookupResult,
-}
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
@@ -864,20 +861,21 @@ pub class MemberLookup {
         return if (pat != d) => (pat) else => &null
     }
 
-    /// The scope of the first `extend` block of record `d` that declares
-    /// `name` (`extend Seq { type A = i32 }` for `Seq::A`): one of `d`
-    /// itself, then one of the primary `d` is an instance of, as
-    /// _walk_record's step 2 finds them. For a type path, whose own table
-    /// and bases missed; not found for a decl that is not a record.
-    pub fn extension_cell(self,
-                          d:              *Decl?,
-                          name:           DeclName,
-                          const spelling: string) -> SemaLookupResult {
-        var out = SemaLookupResult::not_found()
+    /// Every `extend` block of record `d` that declares `name`, appended
+    /// to `out` in the order _walk_record's step 2 reads them: `d`'s own,
+    /// then the primary's when `d` is an instance of one. A primary's
+    /// list holds every extension with a dependent target (`extend <T>
+    /// Wrap<Box<T>>` too), so the caller matches each target against the
+    /// instance. Nothing for a decl that is not a record.
+    pub fn extensions_declaring(self,
+                                d:              *Decl?,
+                                name:           DeclName,
+                                const spelling: string,
+                                out:            *[*Declarations::ExtensionDecl]) {
         if !isa_and_present<Declarations::ClassDecl>(d)
             && !isa_and_present<Declarations::StructDecl>(d)
             && !isa_and_present<Declarations::EnumDecl>(d) {
-            return out
+            return
         }
 
         for var k: usize = 0; k < 2; ++k {
@@ -895,14 +893,10 @@ pub class MemberLookup {
                 var *e     = (*exts)[i]
                 var *cell? = self.in_scope(e, name, spelling)
                 if cell != &null && unwrap!(cell)->size() > 0 {
-                    out.cell     = cell
-                    out.found_in = e
-                    return out
+                    out->push(e)
                 }
             }
         }
-
-        return out
     }
 
     /// An instance whose table is still empty. `instantiated` is the one

@@ -52,6 +52,7 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ExtensionDecl,
     FunctionDecl,
     InterfaceDecl,
 }
@@ -111,7 +112,13 @@ pub class Deduction derives Substitution {
     /// nothing: `Vec::m(v)` deduces from its `self` argument like any other
     /// parameter.
     fn bind_from_extension(self, f: *FunctionDecl?, receiver: *Type?) -> bool {
-        var *ext? = decl_extension_of(f)
+        return self.bind_extension_target(decl_extension_of(f), receiver)
+    }
+
+    /// bind_from_extension for extension `ext` itself, whatever kind of
+    /// member was reached through it (`Wrap<i32>::G` for `extend <T>
+    /// Wrap<T> { type G = T }`).
+    fn bind_extension_target(self, ext: *ExtensionDecl?, receiver: *Type?) -> bool {
         if ext == &null || self.tu.generic_params_of(ext).size() == 0 {
             return true
         }

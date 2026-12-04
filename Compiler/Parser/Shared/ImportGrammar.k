@@ -112,8 +112,54 @@ pub fn ig_finish_insert(@inout b:      DiagBuilder,
 /// keyword, and refusing it made such a file impossible to import.
 /// Only where the word would become the BOUND name does it
 /// clash with the type (_check_bound_word).
+///
+/// A path keyword (is_path_keyword) is one too: `import std::thread`
+/// names thread.k.
 pub fn is_import_path_word(k: TokenKind) -> bool {
-    return k == TokenKind::LitIdentifier || is_primitive_type_word(k)
+    return k == TokenKind::LitIdentifier || is_primitive_type_word(k) || is_path_keyword(k)
+}
+
+/// true for a keyword that is read as the name it spells when `::`
+/// follows it with no space (`thread::sleep(d)`, `a::thread::id()`;
+/// names_path_keyword) and as an
+/// import path segment or bound name (`import self::thread`,
+/// `import x as thread`). `#thread` stays its own name.
+///
+/// Only storage classes, declaration modifiers and declaration
+/// introducers, whose grammar never puts `::` right after them. A
+/// keyword that takes an expression or a type next (`return`,
+/// `await`, `spawn`, `eval`, `unsafe`, `const`, `atomic`, `extend`,
+/// `derives`, `where`, ...) is never one: `return ::m::f()` is a
+/// rooted path after it. Nor `macro`: the preprocessor reads it at
+/// a statement's start as a macro definition. `self`, `module` and
+/// `ffi` already mean something before `::`. `thread work()` is a
+/// thread expression; with a rooted operand it is written with a
+/// space, `thread ::m::work()`.
+pub fn is_path_keyword(k: TokenKind) -> bool {
+    match k {
+        case TokenKind::KwThread,   TokenKind::KwStatic,   TokenKind::KwTest,
+             TokenKind::KwType,     TokenKind::KwInline,   TokenKind::KwVirtual,
+             TokenKind::KwOverride, TokenKind::KwFinal,    TokenKind::KwMutable,
+             TokenKind::KwAsync,    TokenKind::KwVolatile, TokenKind::KwInterface,
+             TokenKind::KwClass,    TokenKind::KwStruct,   TokenKind::KwEnum,
+             TokenKind::KwUnion {
+            return true
+        } default {
+            return false
+        }
+    }
+}
+
+/// true when a token of kind `k` at `kw` is a path keyword with `::`
+/// starting right where it ends (`thread::sleep`), so it reads as the
+/// name it spells. With space between (`thread ::m::f()`) it stays
+/// the keyword. The ranges are as written: a wrapped token passes its
+/// ASTContext::written_range, not the invocation's.
+pub fn names_path_keyword(k:         TokenKind,
+                          kw:        SourceRange,
+                          next_kind: TokenKind,
+                          next:      SourceRange) -> bool {
+    return is_path_keyword(k) && next_kind == TokenKind::OpColonColon && kw.end == next.start
 }
 
 /// true for a primitive type's word (`i32`, `f8`, `bool`, `usize`,
@@ -122,6 +168,13 @@ pub fn is_import_path_word(k: TokenKind) -> bool {
 /// and is_import_path_word build on it.
 pub fn is_primitive_type_word(k: TokenKind) -> bool {
     return is_annotation(k) && k != TokenKind::AtComment
+}
+
+/// true for a token that can be the name after `as`: a name or a path
+/// keyword. A primitive type's word is not: after `as i32`, `i32::`
+/// would still name the type.
+pub fn is_alias_word(k: TokenKind) -> bool {
+    return k == TokenKind::LitIdentifier || is_path_keyword(k)
 }
 
 pub class <T: type> ImportGrammar {
@@ -136,7 +189,7 @@ pub class <T: type> ImportGrammar {
     /// segment a macro expanded is a wrapper token whose own kind says
     /// nothing about the word.
     priv fn _check_bound_word(self, word: Token, kind: TokenKind) {
-        if kind == TokenKind::LitIdentifier {
+        if !is_primitive_type_word(kind) {
             return
         }
 
@@ -274,7 +327,7 @@ pub class <T: type> ImportGrammar {
         // top-level alias: `as name` (with optional `!` for macro aliases)
         if self.igd()->ig_kind() == TokenKind::KwAs {
             self.igd()->ig_bump_nl()
-            if self.igd()->ig_kind() == TokenKind::LitIdentifier {
+            if is_alias_word(self.igd()->ig_kind()) {
                 spec.alias     = self.igd()->ig_tok()
                 spec.has_alias = true
                 last           = self.igd()->ig_tok().range
@@ -369,7 +422,7 @@ pub class <T: type> ImportGrammar {
 
             if self.igd()->ig_kind() == TokenKind::KwAs {
                 self.igd()->ig_bump_nl()
-                if self.igd()->ig_kind() == TokenKind::LitIdentifier {
+                if is_alias_word(self.igd()->ig_kind()) {
                     item.alias     = self.igd()->ig_tok()
                     item.has_alias = true
                     *last          = self.igd()->ig_tok().range

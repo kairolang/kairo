@@ -2,9 +2,9 @@
 // `Node<i32>::Next::Next` reads the second `Next` at the instance the first
 // one names (Node<*i32>), as a named intermediate alias does. A type alias
 // an `extend` block declares is a member of the extended type in a path:
-// a plain struct's (`Seq::A`), every instance's for a generic extension
-// (`Wrap<i32>::G` is i32), one instance's for an extension of that
-// instance (`Wrap<Seq>::Alias`, also through an alias to it). Each is
+// a plain struct's (`Seq::A`), each matching instance's for a generic
+// extension (`Wrap<i32>::G` is i32), one instance's for an extension of
+// that instance (`Wrap<Seq>::Alias`, also via an alias to it). Each is
 // compared with the type written out (`same` is SC300E where they differ).
 struct <T> Node {
     type Next = Node<*T>

@@ -1756,6 +1756,16 @@ pub fn decl_extension_of(d: *Decl?) -> *Declarations::ExtensionDecl? {
         return &null
     }
 
+    return decl_enclosing_extension(d)
+}
+
+/// The extension any member `d` was written in (a method, or a type alias
+/// `extend <T> Wrap<T> { type G = T }` declares), or null.
+pub fn decl_enclosing_extension(d: *Decl?) -> *Declarations::ExtensionDecl? {
+    if d == &null {
+        return &null
+    }
+
     var *lex? = d->lexical_dc
     if lex == &null || lex->dc_kind != DeclContextKind::Extension {
         return &null

@@ -64,7 +64,11 @@ import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Native::TimeReport::KTimeRecord
-import Parser::Shared::ImportGrammar::ImportSpec
+import Parser::Shared::ImportGrammar::{
+    ImportSpec,
+    is_path_keyword,
+    names_path_keyword,
+}
 import Parser::Shared::StringOperand::{
     StringOperand,
     finish_unsupported_ffi_lang,
@@ -2128,6 +2132,26 @@ pub class PPWalker {
         var has_args:     bool        = false
     }
 
+    /// true when the token at `n` can be a segment of a macro call's
+    /// path: a name, or a path keyword the parser reads as a name
+    /// (names_path_keyword), so `thread::m!()` is the macro in thread.k
+    /// and not `thread ::` before a local `m!()`. The macro's own name,
+    /// with `!` next, is only ever a name.
+    priv inline fn _is_path_segment(self, n: usize) -> bool {
+        var tok = self._src->peek(n)
+        if tok.kind == TokenKind::LitIdentifier {
+            return true
+        }
+
+        // hot: runs on every token, so most tokens leave before the peek
+        if !is_path_keyword(tok.kind) {
+            return false
+        }
+
+        var next = self._src->peek(n + 1)
+        return names_path_keyword(tok.kind, tok.range, next.kind, next.range)
+    }
+
     priv fn _detect_invocation(self) -> Self::InvocationInfo {
         // Sampled: runs on EVERY token and almost always answers no, so it is
         // both hot and a plausible bottleneck: exactly the case an unsampled
@@ -2140,7 +2164,7 @@ pub class PPWalker {
         self._src->snapshot_chain(&result.chain)
         self._src->current_chain(&result.parent_chain)
 
-        if self._src->peek(0).kind != TokenKind::LitIdentifier {
+        if !self._is_path_segment(0) {
             return result
         }
 
@@ -2154,7 +2178,7 @@ pub class PPWalker {
                 break
             }
 
-            if self._src->peek(n + 1).kind != TokenKind::LitIdentifier {
+            if !self._is_path_segment(n + 1) {
                 break
             }
 

@@ -3611,6 +3611,11 @@ sema/imports/imports_all_forms/foo.k	mod.import-forms	mod.paths
 sema/imports/imports_all_forms/main.k	mod.import-forms	resolve.visibility,mod.paths
 sema/imports/imports_all_forms/u1.k	mod.import-forms	mod.paths
 sema/imports/imports_all_forms/u2.k	mod.import-forms	mod.paths
+sema/imports/keyword_named_files/main.k	mod.paths	parse.expr,parse.decl,mod.import-forms
+sema/imports/keyword_named_files/not_a_path.k	parse.expr	mod.paths,parse.decl
+sema/imports/keyword_named_files/paths_and_macros.k	mod.paths	parse.expr,pp.macros,mod.import-forms
+sema/imports/keyword_named_files/spaced.k	parse.expr	mod.paths
+sema/imports/keyword_named_files/macro_head.k	pp.macros	mod.paths,parse.expr
 sema/imports/library_source_copy.k	mod.prelude	mod.paths
 sema/imports/library_source_copy_conflict.k	mod.prelude	mod.paths
 sema/imports/library_source_copy_sibling.k	mod.prelude	mod.paths
@@ -4087,6 +4092,7 @@ sema/types/primitive_in_scope_reject.k	resolve.members	types.primitives
 sema/types/primitive_limit_chain.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limit_chain_errors.k	types.primitives	resolve.members,resolve.types
 sema/types/primitive_limits_errors.k	types.primitives	sema.unsupported,diag.rendering
+sema/types/qualifier_extension_members.k	resolve.members	extend,iface.conformance,generics.instantiation
 sema/types/qualifier_instance_errors.k	resolve.members	iface.conformance,generics.specialization
 sema/types/qualifier_instance_members.k	resolve.members	extend,generics.instantiation,resolve.types
 sema/types/range_literal_argument.k	expr.overloads	expr.literals,iter.for-loops

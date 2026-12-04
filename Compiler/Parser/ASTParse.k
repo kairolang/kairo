@@ -150,6 +150,8 @@ import Parser::Shared::ImportGrammar::{
     ig_finish,
     ig_finish_insert,
     ig_finish_remove,
+    is_path_keyword,
+    names_path_keyword,
 }
 import Parser::Shared::MacroHeaderGrammar::MacroHeaderGrammar
 import Parser::StmtParse::StmtParse
@@ -413,6 +415,7 @@ pub class ASTParse
 
             p->span     = span
             p->nl_depth = 0
+            p->_name_path_keywords()
             p->_restore_cursor(0)
         }
 
@@ -484,6 +487,7 @@ pub class ASTParse
         self.scope.set_ctx(ctx)
         self._pending_trailing.reserve(4)
 
+        self._name_path_keywords()
         self._restore_cursor(0)
 
         // --cmax-scope-depth is the user's limit; builtin and std parse under
@@ -2363,9 +2367,9 @@ pub class ASTParse
         return k == TokenKind::KwTest
     }
 
-    /// `tok`, a keyword in a name position
-    /// (is_member_name_keyword), as the identifier it spells, at the
-    /// same range.
+    /// `tok`, a keyword in a name position, as the identifier it
+    /// spells, at the same range: a member name (is_member_name_keyword)
+    /// or a path keyword right before `::` (_name_path_keywords).
     pub fn keyword_as_name(self, tok: Token) -> Token {
         var k = self.resolve_kind_deep(&tok)
         return self.ctx->make_token(
@@ -2373,6 +2377,44 @@ pub class ASTParse
             TokenKind::LitIdentifier,
             token_kind_to_readable_string(k),
         )
+    }
+
+    /// rewrites, in the span, each path keyword that `::` follows with
+    /// no space between (names_path_keyword) into the identifier it
+    /// spells, so `thread::sleep(d)` is a path wherever a name may
+    /// stand: every statement, expression and type production then sees
+    /// a name and none of them has to look ahead for it. Idempotent: the
+    /// index pass and the full parse share one token buffer.
+    ///
+    /// a rewritten wrapper token is a plain identifier from then on, so
+    /// the analyzer's macro view (which lists wrapper tokens) skips it;
+    /// binding is unaffected, macro bodies resolve at the call site.
+    priv fn _name_path_keywords(self) {
+        var n = self.span.size()
+        for var i: usize = 0; i + 1 < n; ++i {
+            var *tok = self.span.get(i)
+            var raw  = tok->kind as u32
+            // cheap reject first: only a path keyword or a wrapper that
+            // may hide one needs resolving
+            if raw != (TokenKind::TkMacroExpand as u32) && !is_path_keyword(tok->kind) {
+                continue
+            }
+
+            var k = self.resolve_kind_deep(tok)
+            if !is_path_keyword(k) {
+                continue
+            }
+
+            var *next = self.span.get(i + 1)
+            if names_path_keyword(
+                k,
+                self.ctx->written_range(*tok),
+                self.resolve_kind_deep(next),
+                self.ctx->written_range(*next),
+            ) {
+                *tok = self.keyword_as_name(*tok)
+            }
+        }
     }
 
     pub inline fn ig_kind(self) -> TokenKind {

@@ -73,6 +73,7 @@ import AST::Context::InstantiationRegistry::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_enclosing_extension,
     decl_generic_params,
     decl_instantiated_from,
     decl_is_imported,
@@ -2954,9 +2955,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         // `extend Wrap<Seq> { type Alias = i32 }`: an
                         // extension's member types are the instance's too.
                         if !sr0.found() {
-                            sr0 = MemberLookup(self.sc).extension_cell(
-                                self._self_decl_of(kt),
-                                DeclName::ident(simm0),
+                            sr0 = self._extension_member(
+                                cur,
+                                kt,
+                                simm0,
                                 sspell0,
                             )
                         }
@@ -3013,6 +3015,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `L<i32>::Member` does, and read the instance's arguments into
             // the result afterwards; probing the empty instance reported a
             // member the class plainly declares as missing.
+            var *xinst? = prev->resolved_type
             if isa_and_present<Declarations::TypeAliasDecl>(cur) && !self._foreign(cur) {
                 var *ac? = canon_unqual(
                     self._expand_alias(
@@ -3021,11 +3024,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     ),
                 )
 
-                // `Node<i32>::next::next`: the alias is the pattern's, over
+                // `Node<i32>::Next::Next`: the alias is the pattern's, over
                 // Node's parameters, so it is read at the instance the walk
-                // came through before it is walked. That instance names the
-                // rest of the chain, and only it: kept beside it, the first
-                // binding of Node's T would win at the end.
+                // came through before it is walked. Once the walk steps into
+                // the read instance, that instance names the rest of the
+                // chain, and only it: kept beside it, the first binding of
+                // Node's T would win at the end. A walk that does not step
+                // in keeps `through` for the end of the chain to read.
                 var read = false
                 if ac != &null
                     && through.size() > 0
@@ -3037,8 +3042,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     if ra != &null && !ra->is_dependent() && !ra->is_instantiation_dependent() {
                         ac   = ra
                         read = true
-                        through.clear()
                     }
+                }
+
+                if ac != &null {
+                    xinst = ac
                 }
 
                 if ac != &null && isa<RecordType>(ac) {
@@ -3057,11 +3065,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         }
 
                         if abody != &null && abody != ad {
+                            if read {
+                                through.clear()
+                            }
+
                             through.push(ac)
                             prev->resolved_type = ac
                             cur                 = abody
                         } else if read {
                             // The alias itself would be walked unread.
+                            through.clear()
                             prev->resolved_type = ac
                             cur                 = ad
                         }
@@ -3194,14 +3207,25 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             // `Seq::A` with `extend Seq { type A = i32 }`; through an alias
             // to an instance (`W::Alias`, `type W = Wrap<Seq>`), the
-            // instance's extensions, not only the pattern's.
+            // instance's extensions, not only the pattern's, whether or not
+            // the instance is filled yet.
             if !sr.found() && mods.size() <= 1 {
-                var *xd? = self._self_decl_of(prev->resolved_type)
-                sr = MemberLookup(self.sc).extension_cell(
-                    if (xd != &null) => (xd) else => cur,
-                    DeclName::ident(simm),
-                    sspell,
-                )
+                sr = self._extension_member(cur, xinst, simm, sspell)
+                if sr.found() && xinst != &null {
+                    // The instance a generic extension's parameters are
+                    // read at (_read_through), and the one its bounds are
+                    // checked at (ConformanceChecking::visit_type).
+                    prev->resolved_type = xinst
+                    var *xe? = dyn_cast_if_present<Declarations::ExtensionDecl>(
+                        unwrap!(sr.found_in)->dc_owner,
+                    )
+
+                    if xe != &null
+                        && decl_generic_params(xe).size() > 0
+                        && (through.size() == 0 || through[through.size() - 1] != xinst) {
+                        through.push(xinst)
+                    }
+                }
             }
 
             if !sr.found() {
@@ -3285,24 +3309,67 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// `t`, the type of member `member` as its declaration spells it, read
     /// through the instances a chain walked (`through`, outermost first);
     /// null when substitution cannot say. A member an extension declares
-    /// (`extend <T> Wrap<T> { type G = T }`) is over the extension's
-    /// parameters, bound from the instance it was found in, the last one.
+    /// (`extend <T> Wrap<Box<T>> { type U = T }`) is over the extension's
+    /// parameters, bound by matching its target against the instance it
+    /// was found in, the last one; one that does not match reads nothing.
     priv fn _read_through(self, const through: [*Type], member: *Decl?, t: *Type?) -> *Type? {
         var ded = Deduction(self.sc, &null)
         for var i: usize = 0; i < through.size(); ++i {
             ded.bind_own(through[i])
         }
 
-        if through.size() > 0 {
-            ded.bind_extension_of(
-                member,
-                dyn_cast_if_present<RecordType>(
-                    canon_unqual(through[through.size() - 1]),
-                ),
-            )
+        var *ext? = decl_enclosing_extension(member)
+        if ext != &null
+            && through.size() > 0
+            && !ded.bind_extension_target(ext, through[through.size() - 1]) {
+            return &null
         }
 
         return ded.substitute(t)
+    }
+
+    /// The member types `name` (`simm`, spelled `spell`) that an `extend`
+    /// block of `d` declares, from the first block whose target matches
+    /// `inst`, the instance `d` was named as (extends.md: `extend <T>
+    /// Wrap<Box<T>>` gives `Wrap<Box<i32>>` its members and `Wrap<i32>`
+    /// none). With `inst` unknown, only a non-generic block matches. The
+    /// block's bounds are checked at the use (ConformanceChecking).
+    priv fn _extension_member(self,
+                              d:           *Decl?,
+                              inst:        *Type?,
+                              simm:        u32,
+                              const spell: string) -> SemaLookupResult {
+        var out  = SemaLookupResult::not_found()
+        var ml   = MemberLookup(self.sc)
+        var *xd? = self._self_decl_of(inst)
+
+        var exts: [*Declarations::ExtensionDecl]
+        ml.extensions_declaring(
+            if (xd != &null) => (xd) else => d,
+            DeclName::ident(simm),
+            spell,
+            &exts,
+        )
+
+        for var i: usize = 0; i < exts.size(); ++i {
+            var *e = exts[i]
+            if inst == &null {
+                if decl_generic_params(e).size() > 0 {
+                    continue
+                }
+            } else {
+                var ded = Deduction(self.sc, &null)
+                if !ded.bind_extension_target(e, inst) {
+                    continue
+                }
+            }
+
+            out.cell     = ml.in_scope(e, DeclName::ident(simm), spell)
+            out.found_in = e
+            return out
+        }
+
+        return out
     }
 
     /// The primary `seg` names, read at `kt`, may take its members from a

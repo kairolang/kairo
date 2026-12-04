@@ -72,6 +72,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_cxx_spelling,
+    decl_enclosing_extension,
     decl_extension_of,
     decl_fields,
     decl_generic_params,
@@ -1326,6 +1327,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 var *seg = ct->segments.get(i)
                 if seg != &null && seg->resolved_type != &null {
                     self._check_type(seg->resolved_type, seg->range, 0)
+                    self._check_extension_member(
+                        ct->segments.get(i + 1),
+                        seg->resolved_type,
+                    )
                 }
             }
         }
@@ -1340,6 +1345,36 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return true
+    }
+
+    /// `seg` names a member an `extend` block declares, read at instance
+    /// `x` (`Wrap<i32>::G` for `extend <T impl Named> Wrap<T> { type G =
+    /// T }`): the block's bounds hold at `x`, as at a call of one of its
+    /// methods (extends.md: checked at every use of a member). SC162E at
+    /// the member otherwise.
+    priv fn _check_extension_member(self, seg: *ChainType::ChainSegment?, x: *Type?) {
+        if seg == &null {
+            return
+        }
+
+        var *ext? = decl_enclosing_extension(seg->resolved_decl)
+        if ext == &null {
+            return
+        }
+
+        var fail = ImplBlocker{}
+        var *b? = self._extension_bound_rows(ext, canon_unqual(x), &null, &fail)
+        if b == &null || fail.x == &null || fail.iface == &null {
+            return
+        }
+
+        self._report(
+            seg->range,
+            b,
+            unwrap!(fail.x),
+            fail.iface,
+            self.conforms(fail.x, fail.iface),
+        )
     }
 
     /// A generic associated type named at concrete arguments (`T::Map<i32>`
@@ -6154,7 +6189,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 // A constructor slot's witness may be the record itself (its
                 // implicit default constructor), which has no extension.
                 var *wf? = dyn_cast_if_present<Declarations::FunctionDecl>(w)
-                if w == &null || wf != &null && !self._ext_args(wf, unwrap!(x), &ea) {
+                if w == &null || wf != &null && !self._ext_args(decl_extension_of(wf), unwrap!(x), &ea) {
                     row.ok = false
                 }
             }
@@ -6196,7 +6231,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 )
 
                 if wf != &null {
-                    self._extension_bound_rows(wf, x, unsafe &brows, &null)
+                    self._extension_bound_rows(
+                        decl_extension_of(wf),
+                        x,
+                        unsafe &brows,
+                        &null,
+                    )
                 }
             }
         }
@@ -6609,12 +6649,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
-    /// The arguments `x` binds a GENERIC extension's parameters to, when
-    /// `f` is its member (`extend <E> Wrap<E>` reached through `Wrap<i32>`:
-    /// [i32]), appended to `out`; nothing for any other `f`. False when
-    /// the target does not match `x` or leaves a parameter unbound.
-    priv fn _ext_args(self, f: *Declarations::FunctionDecl, x: *Type, @inout out: [*Type]) -> bool {
-        var *ext? = decl_extension_of(f)
+    /// The arguments `x` binds the parameters of GENERIC extension `ext`
+    /// to (`extend <E> Wrap<E>` reached through `Wrap<i32>`: [i32]),
+    /// appended to `out`; nothing for a null `ext`. False when the target
+    /// does not match `x` or leaves a parameter unbound.
+    priv fn _ext_args(self,
+                      ext:        *Declarations::ExtensionDecl?,
+                      x:          *Type,
+                      @inout out: [*Type]) -> bool {
         if ext == &null {
             return true
         }
@@ -6642,7 +6684,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             ) == ImplicitRank::None {
                 return false
             }
-        } else if !d.bind_from_extension(f, x) {
+        } else if !d.bind_extension_target(ext, x) {
             return false
         }
 
@@ -6732,26 +6774,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     pub fn unmet_extension_bound(self,
                                  f: *Declarations::FunctionDecl,
                                  x: *Type?) -> *ConstraintExpr? {
-        return self._extension_bound_rows(f, x, &null, &null)
+        return self._extension_bound_rows(decl_extension_of(f), x, &null, &null)
     }
 
     /// unmet_extension_bound, with the argument that does not meet the
     /// bound and the bound's interface, both at `x`.
     pub fn unmet_extension_blocker(self, f: *Declarations::FunctionDecl, x: *Type?) -> ImplBlocker {
         var out = ImplBlocker{}
-        out.bound = self._extension_bound_rows(f, x, &null, &out)
+        out.bound = self._extension_bound_rows(
+            decl_extension_of(f),
+            x,
+            &null,
+            &out,
+        )
+
         return out
     }
 
-    /// unmet_extension_bound, appending the row of each bound met to `out`
-    /// when it is not null, and naming the unmet bound's argument and
-    /// interface in `fail` when it is not null.
+    /// unmet_extension_bound for any member of extension `ext`, appending
+    /// the row of each bound met to `out` when it is not null, and naming
+    /// the unmet bound's argument and interface in `fail` when it is not
+    /// null.
     priv fn _extension_bound_rows(self,
-                                  f:    *Declarations::FunctionDecl,
+                                  ext:  *Declarations::ExtensionDecl?,
                                   x:    *Type?,
                                   out:  unsafe *[*ConformanceRow],
                                   fail: *ImplBlocker?) -> *ConstraintExpr? {
-        var *ext? = decl_extension_of(f)
         if ext == &null || x == &null || x->is_dependent() {
             return &null
         }
@@ -6764,7 +6812,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var args: [*Type]
-        if !self._ext_args(f, x, &args) {
+        if !self._ext_args(ext, x, &args) {
             return &null
         }
 
