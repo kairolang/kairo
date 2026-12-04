@@ -1054,26 +1054,6 @@ pub fn copy_states(const v: [MoveState]) -> [MoveState] {
     return out
 }
 
-/// An independent copy of `v`.
-pub fn copy_loops(const v: [LoopFrame]) -> [LoopFrame] {
-    var out: [LoopFrame]
-    for var i: usize = 0; i < v.size(); ++i {
-        out.push(v[i].copy())
-    }
-
-    return out
-}
-
-/// An independent copy of `v`.
-pub fn copy_tries(const v: [TryFrame]) -> [TryFrame] {
-    var out: [TryFrame]
-    for var i: usize = 0; i < v.size(); ++i {
-        out.push(v[i].copy())
-    }
-
-    return out
-}
-
 /// One enclosing loop: the states at each `break` / `continue` inside it.
 pub class LoopFrame {
     pub var breaks:    [MoveState]
@@ -1448,57 +1428,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         // Decided only now: a loop's second pass, or a read in a later
         // branch, can still demote a site recorded early, and an address
         // taken anywhere in the body demotes every pending move out of it.
-        for var i: usize = 0; i < self._for_bind.size(); ++i {
-            if self._addr.count(self._for_bind[i] as usize as u64) != 0 {
-                self._addr.insert((if (self._for_over[i] != null) => (unwrap!(self._for_over[i]) as usize) else => (0 as usize)) as u64)
-            }
-        }
-
-        for var i: usize = 0; i < self._pack_sites.size(); ++i {
-            if self._addr.count(self._pack_decl[i] as usize as u64) != 0 {
-                cast<Expressions::PackExpansionExpr>(self._pack_sites[i])->reread = true
-            }
-        }
-
-        // A binding whose address is taken anywhere keeps its storage to
-        // itself: a callee handed it would have a parameter that a pointer
-        // to the binding (another argument, a global, a field) still
-        // writes through, which no by-value parameter allows.
-        for var i: usize = 0; i < self._hand_log_e.size(); ++i {
-            if self._addr.count(self._hand_log_d[i] as usize as u64) != 0 {
-                self.sc->hand_sites.erase(self._hand_log_e[i] as usize as u64)
-            }
-        }
-
-        for var i: usize = 0; i < self._tentative.size(); ++i {
-            var key = (self._tentative[i] as usize as u64)
-            if self._addr.count(self._tentative_decl[i] as usize as u64) != 0 {
-                continue
-            }
-
-            if self._demoted.count(key) != 0 || self.sc->move_sites.count(key) != 0 {
-                continue
-            }
-
-            // An untyped name (_untyped_transfer) has no `T&&` to spell:
-            // its instance decides.
-            if self._tentative[i]->type_ == &null {
-                self.sc->instance_move_sites.insert(key)
-            } else {
-                self.sc->move_sites.insert(key)
-            }
-
-            self.n_moves += 1
-        }
-
+        // _settle_addr first: pending, hands and derived read _addr.
+        self._settle_addr()
+        self._settle_pending()
+        self._settle_hands()
         self._settle_derived()
-
-        // Written only now: every rule that ran during the walk read these
-        // binders as the borrows PatternTyping made them.
-        for var i: usize = 0; i < self._taken.size(); ++i {
-            self._taken[i]->borrows       = false
-            self._taken[i]->moves_payload = true
-        }
+        self._settle_taken()
     }
 
     /// Each derived `a + b`, and each `x ?? y`, whose left operand waited on
@@ -3781,34 +3716,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
                 return out
             } case ExprKind::PackExpansionExpr {
-                // `xs...` of a pack parameter forwards each element
-                // (EmitIR::_pack_expansion), which moves it: pending,
-                // so a later read of the pack (a second expansion, a `for`
-                // over it, the same expansion on a loop's next iteration)
-                // leaves this one a plain copy.
                 var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                     self,
                     e,
                 )
 
-                var *x? = self._tu.strip_parens(
-                    cast<Expressions::PackExpansionExpr>(e)->operand,
-                )
-
-                if x != &null && isa<NamedIdentExpr>(x) {
-                    var *d? = cast<NamedIdentExpr>(x)->resolved_decl
-                    if d != &null && isa<ParamDecl>(d) && self._tracked(d) && !self._st.dead {
-                        var pm = PendingMove()
-                        pm.d       = d
-                        pm.path    = ""
-                        pm.site    = e
-                        pm.is_pack = true
-                        self._st.add_pending(pm)
-                        self._pack_sites.push(e)
-                        self._pack_decl.push(d)
-                    }
-                }
-
+                self._pend_pack(e)
                 return out
             } case ExprKind::CallExpr {
                 var *ce = cast<Expressions::CallExpr>(e)
@@ -4305,6 +4218,17 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         return true
     }
 
+    /// The binders _take_payload moved out of their match take the payload
+    /// by move. Written only once every body is walked: every rule that ran
+    /// during the walk read these binders as the borrows PatternTyping made
+    /// them.
+    priv fn _settle_taken(self) {
+        for var i: usize = 0; i < self._taken.size(); ++i {
+            self._taken[i]->borrows       = false
+            self._taken[i]->moves_payload = true
+        }
+    }
+
     /// # statements
 
     fn dispatch_stmt(self, sn: *Stmt?) -> *Stmt? {
@@ -4362,32 +4286,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 var *vd? = dyn_cast<VariableDecl>(ds->decl)
                 if vd != &null && !vd->is_static() && !self._block_locals.is_empty() {
                     self._block_locals[self._block_locals.size() - 1].push(vd)
-                    // Before the row: a local that starts empty never
-                    // disarms (disarm_storage_refusal reads the mark).
-                    self._delays_init(vd)
-
-                    self._ends.declare(
-                        vd,
-                        if (self._for_init) => ("it is a C-style for's variable") else => "",
-                        self.sc->opts.destructive_moves
-                            && self._body_refusal.size() == 0
-                            && disarm_refusal(self.sc, vd).size() == 0,
-                        self.sc->opts.destructive_moves
-                            && self._body_refusal.size() == 0
-                            && self._fn != &null
-                            && disarm_storage_refusal(vd).size() == 0,
-                    )
-
-                    // Inside a `try` with a C++ exception arm, a C++ call
-                    // may leave this local's scope where the walk does not see.
-                    for var t: usize = 0; t < self._tries.size(); ++t {
-                        if self._tries[t].cxx_arm {
-                            self._ends.spoil_parts(vd)
-                            self._ends.alive_at_exit(vd)
-
-                            self._ends.alive_unmoved_at_exit(vd)
-                        }
-                    }
+                    self._declare_local(vd)
                 }
 
                 return RecursiveASTVisitor<MoveCheck>::dispatch_stmt(self, s)
@@ -5066,6 +4965,18 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         for var k: usize = from; k < self._hand_log_e.size(); ++k {
             if self._hand_log_d[k] == d {
                 self.sc->hand_sites.erase(self._hand_log_e[k] as usize as u64)
+            }
+        }
+    }
+
+    /// A binding whose address is taken anywhere keeps its storage to
+    /// itself: a callee handed it would have a parameter that a pointer
+    /// to the binding (another argument, a global, a field) still
+    /// writes through, which no by-value parameter allows.
+    priv fn _settle_hands(self) {
+        for var i: usize = 0; i < self._hand_log_e.size(); ++i {
+            if self._addr.count(self._hand_log_d[i] as usize as u64) != 0 {
+                self.sc->hand_sites.erase(self._hand_log_e[i] as usize as u64)
             }
         }
     }
@@ -7833,6 +7744,63 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._pend_last_use(e, unwrap!(d), pl, real)
     }
 
+    /// The pending moves once every body is walked: a pack expansion whose
+    /// pack has its address taken is read again, and each other pending
+    /// site that no read demoted, out of a binding whose address is not
+    /// taken, moves.
+    priv fn _settle_pending(self) {
+        for var i: usize = 0; i < self._pack_sites.size(); ++i {
+            if self._addr.count(self._pack_decl[i] as usize as u64) != 0 {
+                cast<Expressions::PackExpansionExpr>(self._pack_sites[i])->reread = true
+            }
+        }
+
+        for var i: usize = 0; i < self._tentative.size(); ++i {
+            var key = (self._tentative[i] as usize as u64)
+            if self._addr.count(self._tentative_decl[i] as usize as u64) != 0 {
+                continue
+            }
+
+            if self._demoted.count(key) != 0 || self.sc->move_sites.count(key) != 0 {
+                continue
+            }
+
+            // An untyped name (_untyped_transfer) has no `T&&` to spell:
+            // its instance decides.
+            if self._tentative[i]->type_ == &null {
+                self.sc->instance_move_sites.insert(key)
+            } else {
+                self.sc->move_sites.insert(key)
+            }
+
+            self.n_moves += 1
+        }
+    }
+
+    /// `e`, an expansion `xs...` of a pack parameter, forwards each element
+    /// (EmitIR::_pack_expansion), which moves it: pending, so a later read
+    /// of the pack (a second expansion, a `for` over it, the same expansion
+    /// on a loop's next iteration) leaves this one a plain copy.
+    priv fn _pend_pack(self, e: *Expr) {
+        var *x? = self._tu.strip_parens(
+            cast<Expressions::PackExpansionExpr>(e)->operand,
+        )
+
+        if x != &null && isa<NamedIdentExpr>(x) {
+            var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+            if d != &null && isa<ParamDecl>(d) && self._tracked(d) && !self._st.dead {
+                var pm = PendingMove()
+                pm.d       = d
+                pm.path    = ""
+                pm.site    = e
+                pm.is_pack = true
+                self._st.add_pending(pm)
+                self._pack_sites.push(e)
+                self._pack_decl.push(d)
+            }
+        }
+    }
+
     /// `e` waits for the end of the walk: never read again, it is the
     /// binding's last use and moves (run, `_tentative`); read again, it is
     /// demoted to a copy (_demote_pending).
@@ -8078,6 +8046,16 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
     }
 
+    /// An address taken of a `for` binding is an address into what it
+    /// iterates: that binding's address is taken too (_for_bind).
+    priv fn _settle_addr(self) {
+        for var i: usize = 0; i < self._for_bind.size(); ++i {
+            if self._addr.count(self._for_bind[i] as usize as u64) != 0 {
+                self._addr.insert((if (self._for_over[i] != null) => (unwrap!(self._for_over[i]) as usize) else => (0 as usize)) as u64)
+            }
+        }
+    }
+
     /// A const binding, or a place typed const.
     priv fn _const_place(self, x: *Expr) -> bool {
         if x->type_ != &null && canon_has_const(x->type_) {
@@ -8143,6 +8121,38 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         self._mark_part(mp)
+    }
+
+    /// The LocalEnds row of `vd`, a local the innermost open block declares:
+    /// whether its moves may disarm and whether its storage may be the
+    /// union, decided where it is declared.
+    priv fn _declare_local(self, vd: *VariableDecl) {
+        // Before the row: a local that starts empty never
+        // disarms (disarm_storage_refusal reads the mark).
+        self._delays_init(vd)
+
+        self._ends.declare(
+            vd,
+            if (self._for_init) => ("it is a C-style for's variable") else => "",
+            self.sc->opts.destructive_moves
+                && self._body_refusal.size() == 0
+                && disarm_refusal(self.sc, vd).size() == 0,
+            self.sc->opts.destructive_moves
+                && self._body_refusal.size() == 0
+                && self._fn != &null
+                && disarm_storage_refusal(vd).size() == 0,
+        )
+
+        // Inside a `try` with a C++ exception arm, a C++ call
+        // may leave this local's scope where the walk does not see.
+        for var t: usize = 0; t < self._tries.size(); ++t {
+            if self._tries[t].cxx_arm {
+                self._ends.spoil_parts(vd)
+                self._ends.alive_at_exit(vd)
+
+                self._ends.alive_unmoved_at_exit(vd)
+            }
+        }
     }
 
     /// `e`, a real transfer of the whole local `d` (a `return d` when `ret`),
