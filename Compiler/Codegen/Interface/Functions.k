@@ -921,10 +921,12 @@ extend InterfaceEmitter {
     }
 
     /// The tag of record `d`'s body when its template has a partial
-    /// specialization selected by `requires` (LowerTargets::spec_tag): 0 for
-    /// the primary, 1 + the partial's registration index; -1 when no tag is
-    /// written. Only such templates carry one: a pattern-only partial is
-    /// selected by the same structural match on both sides.
+    /// specialization selected by `requires`, or one whose pattern binds a
+    /// type pack (LowerTargets::spec_tag): 0 for the primary, 1 + the
+    /// partial's registration index; -1 when no tag is written. Only such
+    /// templates carry one: any other pattern-only partial is selected by
+    /// the same one-to-one structural match on both sides, while a pack
+    /// pattern is ordered against the others, so the pin checks the order.
     prot fn _spec_tag(self, d: *Decl?) -> i64 {
         if !(isa_and_present<Declarations::ClassDecl>(d)
             || isa_and_present<Declarations::StructDecl>(d)
@@ -957,6 +959,13 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < ps->size(); ++i {
             if DeclFacts::decl_requires_clause((*ps)[i]) != &null {
                 any = true
+            }
+
+            var pgs = DeclFacts::decl_generic_params((*ps)[i])
+            for var j: usize = 0; j < pgs.size(); ++j {
+                if pgs[j] != &null && pgs[j]->is_pack {
+                    any = true
+                }
             }
 
             if Speller::rep((*ps)[i]) == Speller::rep(d) {

@@ -51,6 +51,7 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast,
     isa,
 }
 import AST::Node::Declarations
@@ -311,10 +312,11 @@ extend IndexWalker {
         // Another FILE, bound here as the module it is (`pub import io` in
         // a module.k): the row names the file.
         var *mctx? = NameLookup::ctx_of(d)
-        if isa<Declarations::ModuleDecl>(d)
+        var *md?   = dyn_cast<Declarations::ModuleDecl>(d)
+        if md != &null
             && (mctx != &null)
             && (mctx->tu != &null)
-            && (unwrap!(mctx->tu)->module_self == d) {
+            && (unwrap!(mctx->tu)->module_self == md) {
             if mctx->fid == self.fid {
                 return -1
             }

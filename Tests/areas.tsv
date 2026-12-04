@@ -1894,7 +1894,10 @@ codegen/panic/where.k	where	panic.sets,panic.lowering
 codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
 codegen/param_pass/private_inferred_exported_written.k	params.passing	resolve.visibility
 codegen/partial_spec.k	generics.specialization	generics.instantiation,cxx.templates
+codegen/partial_spec_bound_run.k	generics.specialization	requires,cxx.templates
 codegen/partial_spec_header/app.k	generics.specialization	cxx.view,mod.import-forms
+codegen/partial_spec_pack_bound_run.k	generics.specialization	packs,requires,cxx.templates
+codegen/partial_spec_pack_run.k	generics.specialization	packs,cxx.templates
 codegen/partial_spec_qualified.k	generics.specialization	parse.types
 codegen/partial_spec_requires.k	generics.specialization	requires,cxx.templates
 codegen/pointer_arith.k	ptr.kinds	arrays,ops.semantics
@@ -4043,8 +4046,14 @@ sema/types/open_forward_adt.k	enum.adt	attrs,enum.plain
 sema/types/panic_set_resolution.k	resolve.types	panic.sets
 sema/types/partial_ambiguity_once/main.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_stop/main.k	generics.specialization	generics.instantiation,diag.rendering
+sema/types/partial_spec_bound_errors.k	generics.specialization	requires,sema.unsupported
+sema/types/partial_spec_bound_in_type.k	generics.specialization	requires,generics.instantiation
+sema/types/partial_spec_bound_select.k	generics.specialization	requires,generics.instantiation
 sema/types/partial_spec_errors.k	generics.specialization	generics.instantiation
 sema/types/partial_spec_pack.k	sema.unsupported	generics.specialization,packs
+sema/types/partial_spec_pack_bound.k	generics.specialization	packs,requires
+sema/types/partial_spec_pack_errors.k	generics.specialization	packs,sema.unsupported
+sema/types/partial_spec_pack_select.k	generics.specialization	packs,generics.instantiation
 sema/types/partial_spec_qualified_members.k	resolve.members	generics.specialization
 sema/types/partial_spec_requires.k	generics.specialization	requires,generics.instantiation
 sema/types/partial_spec_select.k	generics.specialization	generics.instantiation,resolve.members

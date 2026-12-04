@@ -64,7 +64,9 @@ import AST::Context::InstantiationRegistry::{
     ConformanceRow,
     InstanceEntry,
     InstanceLatch,
+    PartialOracle,
     PartialPredValue,
+    PartialQuestions,
 }
 import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
@@ -342,6 +344,29 @@ pub fn extension_bounds_fail(sc:       *SemaContext,
     return cc.extension_clause_false(f, &ded).known
 }
 
+/// Sema's PartialOracle: a conformance conjunct of a partial
+/// specialization's clause, decided by the table the bounds are decided
+/// by (ConformanceChecking::partial_conjunct). One per Sema, bound to its
+/// SemaContext, which holds it as `partial_oracle`.
+pub class PartialConformance derives PartialOracle {
+    priv var _sc: *SemaContext? = null
+
+    pub fn PartialConformance(self) { }
+
+    pub fn bind(self, sc: *SemaContext) {
+        self._sc = sc
+    }
+
+    pub override fn conformance(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i32 {
+        var *sc? = self._sc
+        if sc == &null {
+            return -1
+        }
+
+        return ConformanceChecking(sc).partial_conjunct(spec, at, *binds)
+    }
+}
+
 pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     pub var  sc: *SemaContext
     priv var tu: TypeUtil
@@ -366,6 +391,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < self._rangeless.size(); ++i {
             self._check_instance(self._rangeless[i], self._rangeless_at[i])
+        }
+
+        // The selections T read on an assumed conformance, asked for real.
+        for var i: usize = 0; i < self.sc->early_partials.size(); ++i {
+            self._settle_selection(
+                self.sc->early_partials[i],
+                self.sc->early_partials_at[i],
+            )
         }
 
         // What the instances this TU uses reach, to the fixpoint: their
@@ -3480,19 +3513,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     continue
                 }
 
-                var *row? = self.conforms(x, iface)
-                if row == &null || !row->ok {
-                    self._report(at, b, x, iface, row, chain)
-                    ok = false
-                    continue
-                }
-
-                if !self._push_closure(row, x, &*rows, at, b) {
+                if !self._take_bound_row(x, iface, b, at, chain, rows) {
                     ok = false
                 }
             }
 
             if !self._extension_rows(e, prim, at, chain, rows) {
+                ok = false
+            }
+
+            if !self._partial_rows(e, prim, at, chain, rows) {
                 ok = false
             }
 
@@ -3656,14 +3686,75 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var *row? = self.conforms(x, iface)
-            if row == &null || !row->ok {
-                self._report(at, b, x, iface, row, chain)
+            if !self._take_bound_row(x, iface, b, at, chain, rows) {
                 ok = false
+            }
+        }
+
+        return ok
+    }
+
+    /// The row of bound `b` (`x impl iface`) appended to `rows`; a bound
+    /// `x` does not meet is reported at `at`, false then.
+    priv fn _take_bound_row(self,
+                            x:     *Type,
+                            iface: *Type,
+                            b:     *ConstraintExpr,
+                            at:    SourceRange,
+                            chain: *InstanceEntry?,
+                            rows:  *[*ConformanceRow]) -> bool {
+        var *row? = self.conforms(x, iface)
+        if row == &null || !row->ok {
+            self._report(at, b, x, iface, row, chain)
+            return false
+        }
+
+        return self._push_closure(row, x, &*rows, at, b)
+    }
+
+    /// The rows of the `impl` bounds of the partial specialization record
+    /// instance `e` takes its body from, appended to `rows` as _bound_rows
+    /// does for the primary's: the partial's body reaches members through
+    /// those bounds' witnesses, and a witness is emitted only where an
+    /// instance carries its row. The partial was selected because they
+    /// hold; one this file cannot use is reported at `at`, false then.
+    priv fn _partial_rows(self,
+                          e:     *InstanceEntry,
+                          prim:  *Decl,
+                          at:    SourceRange,
+                          chain: *InstanceEntry?,
+                          rows:  *[*ConformanceRow]) -> bool {
+        if isa<Declarations::FunctionDecl>(prim) || e->decl == &null {
+            return true
+        }
+
+        var pargs: [*Type?]
+        var *part? = NameLookup::representative(
+            self.sc->selected_partial(e->decl, &pargs),
+        )
+
+        if part == &null {
+            return true
+        }
+
+        var bounds: [*ConstraintExpr]
+        self._impl_bounds(decl_requires_clause(part), &bounds)
+        if bounds.size() == 0 {
+            return true
+        }
+
+        var ok = true
+        var d  = Deduction(self.sc, &null)
+        d.bind_partial(part, pargs)
+        for var i: usize = 0; i < bounds.size(); ++i {
+            var *b      = bounds[i]
+            var *x?     = self._constraint_arg(b, &d)
+            var *iface? = self._subst(b->rhs, &d)
+            if x == &null || iface == &null || self._iface_decl(iface) == &null {
                 continue
             }
 
-            if !self._push_closure(row, x, &*rows, at, b) {
+            if !self._take_bound_row(x, iface, b, at, chain, rows) {
                 ok = false
             }
         }
@@ -5148,6 +5239,88 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
     }
 
+    /// Conjunct `at` (`P impl I`) of partial specialization `spec`'s
+    /// clause, `spec`'s parameters at `binds` (InstanceEntry::pattern_args
+    /// layout): 1 holds, 0 does not, -1 undecided (an argument that is
+    /// still dependent, a witness this file cannot see). The answer the
+    /// registry selects by (PartialOracle).
+    pub fn partial_conjunct(self, spec: *Decl, at: *Expr, const binds: [*Type?]) -> i32 {
+        var *c? = dyn_cast_if_present<ConstraintExpr>(self.tu.strip_parens(at))
+        if c == &null {
+            return -1
+        }
+
+        var d = Deduction(self.sc, &null)
+        d.bind_partial(spec, binds)
+        var v = self._constraint_vp(c, &d)
+        if !v.known {
+            return -1
+        }
+
+        return if (v.v != 0) => (1) else => 0
+    }
+
+    /// Instance `e`'s partial selection, final: the conformance conjuncts
+    /// it waits on answered, and each one that was assumed while types
+    /// were still being resolved (PartialQuestions::early) asked for real.
+    /// An assumed answer that was wrong changed which body a type already
+    /// read (`X<A>::Member` in a declaration): SC158E at the use, with the
+    /// conjunct. The selection is corrected either way.
+    priv fn _settle_selection(self, e: *InstanceEntry, use_at: SourceRange) {
+        self.sc->settle_entry(e)
+        if !e->provisional {
+            return
+        }
+
+        var qs = PartialQuestions()
+        self.sc->instances->answered(e, &qs)
+        var wrong: usize = usize::MAX
+        for var i: usize = 0; i < qs.at.size(); ++i {
+            if !qs.early[i] {
+                continue
+            }
+
+            var binds: [*Type?]
+            qs.binds_of(i, &binds)
+            var v = self.partial_conjunct(qs.spec[i], qs.at[i], binds)
+            // Assumed to hold and it does not: the report below. One that
+            // cannot be decided is _check_selection's, for a concrete
+            // instance only.
+            if v == 0 && wrong == usize::MAX {
+                wrong = i
+            }
+
+            qs.v[i]     = v
+            qs.early[i] = false
+        }
+
+        self.sc->instances->settle(e, &qs, true)
+        if wrong == usize::MAX {
+            return
+        }
+
+        var at = use_at
+        if !at.start.is_valid() {
+            at = qs.at[wrong]->range
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC158E,
+            at.start,
+            f"a type names a member of '{self._inst_name(e)}' where the conformance that selects its partial specialization cannot be tested yet, and the conformance does not hold",
+        )
+
+        b.first(at)
+        b.note(
+            DiagCode(DiagID::SC158N),
+            qs.at[wrong]->range.start,
+            "this conformance; while types are being resolved it is taken to hold, so name the member where the argument conforms, or select the specialization by the argument's pattern",
+        )->child_first(qs.at[wrong]->range)
+
+        self.chain_notes(&b, e)
+        b.emit()
+    }
+
     /// Live record instance `e`'s lifecycle (Compiler/Spec/Ownership.md#instances-of-generic-records): a rule its
     /// generic class's declaration could not decide (an Unknown fact) that
     /// the instance's own facts fail, reported at its use with its chain
@@ -5159,7 +5332,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// decide at these arguments (Compiler/Spec/Generics.md#where-groups-on-generic-functions). An expression head
     /// (`Fit<Big> { ... }`) mints its instance where T never sees it.
     priv fn _check_selection(self, e: *InstanceEntry?) {
-        if e == &null || !e->use_at.start.is_valid() {
+        if e == &null {
+            return
+        }
+
+        self._settle_selection(e, e->use_at)
+        if !e->use_at.start.is_valid() {
             return
         }
 
@@ -5198,7 +5376,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             b.note(
                 DiagCode(DiagID::SC158N),
                 unwrap!(e->undecided)->range.start,
-                "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them",
+                self.sc->undecided_partial_note(e),
             )
 
             self.chain_notes(&b, e)
@@ -5379,7 +5557,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var *body?                 = prim
         var pattern_args: [*Type?]
         if !isa<Declarations::FunctionDecl>(prim) && e->decl != &null {
-            var *pat? = self.sc->instances->pattern_of(e->decl, &pattern_args)
+            var *pat? = self.sc->selected_partial(e->decl, &pattern_args)
 
             if pat != &null {
                 body = pat
@@ -5432,12 +5610,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         } else {
             // The partial's own parameters, at what its pattern bound them
             // to: `T` of `Slice<const T>` is `X` for `Slice<const X>`.
-            var gps  = decl_generic_params(body)
             var *br? = NameLookup::representative(body)
-            for var i: usize = 0; i < gps.size() && i < pattern_args.size(); ++i {
-                if gps[i] != &null {
-                    d.bind(br, gps[i]->index, pattern_args[i])
-                }
+            if br != &null {
+                d.bind_partial(br, pattern_args)
             }
         }
 
@@ -6330,7 +6505,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *bi? = self._canon(base)
-        if bi == &null || self._iface_decl(bi) != row->iface_decl {
+        if bi == &null {
+            return &null
+        }
+
+        // both sides *Decl?: == of a *D? and a *B? fails in the backend
+        var idecl: *Decl? = self._iface_decl(bi)
+        if idecl != row->iface_decl {
             return &null
         }
 

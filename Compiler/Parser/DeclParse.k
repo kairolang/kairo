@@ -1209,7 +1209,9 @@ pub class <T: type> DeclParse {
     /// Anything else, such as a name the head does not bind (`<X> Pair<X,
     /// i32>`) or a repeat or reordering (`<A> Pair<A, A>`), is a pattern
     /// over the head's variables: Partial. Left as Primary it was a second
-    /// primary to N, a redefinition of the first.
+    /// primary to N, a redefinition of the first. A type pack named
+    /// without `...` (`<T, ...R> Seq<T, R>`) is Partial too: a pack is a
+    /// parameter list's entry only expanded, and T reports the bare one.
     /// Functions keep _classify_spec: a partial function spec is an
     /// error, and widening what lands there would change which
     /// function forms are rejected.
@@ -1242,7 +1244,7 @@ pub class <T: type> DeclParse {
                 return k
             }
 
-            if arg != self.dyn()->ctx->get_spelling(gp->name) {
+            if gp->is_pack || arg != self.dyn()->ctx->get_spelling(gp->name) {
                 return Declarations::SpecKind::Partial
             }
         }

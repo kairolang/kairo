@@ -195,6 +195,14 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return false
     }
 
+    /// A bare pack in a written pattern argument of specialization `owner`
+    /// (`X<A, Rest>` where `Rest...` is meant): reported and `owner`
+    /// poisoned, false then. T asks before it registers the pattern,
+    /// where a bare pack and its expansion have one canonical.
+    pub fn pattern_arg(self, t: *Type?, owner: *Decl?) -> bool {
+        return self._check_type(t, "a specialization's pattern argument", owner)
+    }
+
     fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
         if n != &null && !self._in_variant && n->type_ != &null {
             self._check_type(n->type_, "a field", n)

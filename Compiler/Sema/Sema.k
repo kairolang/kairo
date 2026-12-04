@@ -60,7 +60,10 @@ import Sema::Check::ClassAllocator::ClassAllocatorCheck
 import Sema::Check::ClassLifecycle::ClassLifecycle
 import Sema::Check::ClosureCaptures::ClosureCaptures
 import Sema::Check::ConditionalExtension::ConditionalExtensionCheck
-import Sema::Check::Conformance::ConformanceChecking
+import Sema::Check::Conformance::{
+    ConformanceChecking,
+    PartialConformance,
+}
 import Sema::Check::ConstraintExtraction::ConstraintExtraction
 import Sema::Check::ControlFlowAnalysis::ControlFlowAnalysis
 import Sema::Check::CtorInit::CtorInitCheck
@@ -257,6 +260,9 @@ pub class Sema {
     /// Sema only runs it; readers reach it through sc.lifecycle
     /// (lifecycle_of), never through this field.
     priv var lifecycle: ClassLifecycle
+    /// Answers the conformance conjuncts a partial specialization is
+    /// selected by; readers reach it through sc.partial_oracle.
+    priv var partial_oracle: PartialConformance
 
     /// Mirrors ASTParse's ctor: wire handles, no work. ctx->tu must be a
     /// fully parsed TranslationUnit (dc_symbols frozen, out_of_line
@@ -274,6 +280,8 @@ pub class Sema {
         // to be the members' final addresses.
         self.lifecycle.bind(&self.sc)
         self.sc.lifecycle = unsafe &self.lifecycle
+        self.partial_oracle.bind(&self.sc)
+        self.sc.partial_oracle = &self.partial_oracle
     }
 
     /// # Entry points
@@ -739,6 +747,9 @@ pub class Sema {
         // to is exactly what T's declaration promised, so the table has to
         // exist before it walks.
         self._pass<ConstraintExtraction>("Constraints")
+        // Requirement lists and bounds are final from here: a conformance
+        // that selects a partial specialization is tested, not assumed.
+        self.sc.conformance_ready = true
     }
 
     /// Signature/shape checks: operator signatures, conformance

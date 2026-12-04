@@ -739,16 +739,46 @@ pub class EmitWitness {
         self._spell->assoc_self_qual = saved_q.copy()
         // Each associated type first: a type with no specialization has none,
         // and fails here rather than at a member that names it.
-        var tn = ""
+        var tn    = ""
+        var probe = ""
         if idecl->compose_state == (ComposeState::Done as u8) {
             for var i: usize = 0; i < idecl->requirements.size(); ++i {
                 var *ta? = dyn_cast<TypeAliasDecl>(
                     idecl->requirements.get(i)->decl,
                 )
 
-                // A generic associated type has no argument to probe it
-                // with, as a generic requirement has none to call it with.
-                if ta == &null || ta->generic_params.size() > 0 {
+                if ta == &null {
+                    continue
+                }
+
+                // A generic associated type has no argument to name it at,
+                // so the member template itself is probed, as a template
+                // template argument: a type with no specialization has none.
+                // Without it the concept of an interface that requires only
+                // such types holds of every type, and a partial
+                // specialization the interface selects would take arguments
+                // Kairo gave to another body. One with a value parameter
+                // matches no `template <class...> class` and stays unprobed.
+                if ta->generic_params.size() > 0 {
+                    var types_only = true
+                    for var g: usize = 0; g < ta->generic_params.size(); ++g {
+                        var *gp = ta->generic_params[g]
+                        if gp == &null || gp->is_const_param {
+                            types_only = false
+                        }
+                    }
+
+                    if !types_only {
+                        continue
+                    }
+
+                    probe = self._leaf_witness(p->iface) + LowerTargets::witness_probe_suffix()
+                    tn += " typename " + self._spell->witness_name(
+                        p->iface,
+                    ) + LowerTargets::witness_probe_suffix() + "<" + self._spell->witness_name(
+                        p->iface,
+                    ) + self_args + "::template " + self._spell->leaf(ta) + ">;"
+
                     continue
                 }
 
@@ -777,6 +807,15 @@ pub class EmitWitness {
 
         if conj.size() == 0 {
             conj = "true"
+        }
+
+        // The probe's template, declared with the concept that names it
+        // (a declaration may repeat; the concept is guarded in a header).
+        if probe.size() > 0 {
+            self._cg->out()->spell(
+                self._at(p),
+                "template <template <class...> class> struct " + probe + ";",
+            )
         }
 
         self._cg->out()->spell(self._at(p), s + conj + ";")

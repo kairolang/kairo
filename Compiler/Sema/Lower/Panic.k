@@ -510,7 +510,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 }
 
                 var *q? = dyn_cast<FunctionDecl>(row->reqs[i])
-                if q != &null && q != me {
+                if q != &null && row->reqs[i] != me {
                     *out_row = row
                     return q
                 }

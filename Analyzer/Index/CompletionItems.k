@@ -53,6 +53,7 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast,
     isa,
     isa_and_present,
 }
@@ -655,9 +656,10 @@ extend IndexWalker {
             // A file IS a module: `import std::io` binds `io` to io.k's
             // module_self, and what the file declares lives in its TU.
             var *mctx? = NameLookup::ctx_of(d)
+            var *md?   = dyn_cast<Declarations::ModuleDecl>(d)
             if (mctx != &null)
                 && (mctx->tu != &null)
-                && (unwrap!(mctx->tu)->module_self == d) {
+                && (unwrap!(mctx->tu)->module_self == md) {
                 self.items_of_tu_(mctx->tu, depth)
             }
         }

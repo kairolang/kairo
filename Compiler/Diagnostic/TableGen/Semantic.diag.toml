@@ -3669,11 +3669,20 @@ group = "generics"
     explain = """
     # partial specialization cannot be decided
 
-    whether a partial specialization applies depends on something not known for these arguments.
+    whether a partial specialization applies depends on something not known for these arguments,
+    or not known where the instantiation is named.
+
+    a `requires` clause that selects a partial is decided from literals, the `sizeof` and
+    `alignof` of builtins, pointers and arrays of them, and `P impl I` on the partial's own type
+    parameters. a conformance is tested after types are resolved, so a type that names a member
+    of the instantiation (`X<A>::Member` in a declaration) reads the partial's body before the
+    test. it is an error when `A` does not conform.
 
     ## how to fix
 
-    make the arguments concrete.
+    make the arguments concrete. where a type names a member through a partial selected by a
+    conformance, name it only for arguments that conform, or select the partial by the
+    argument's pattern.
     """
 
     [SC158.N]

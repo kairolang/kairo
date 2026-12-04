@@ -38,6 +38,8 @@ import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::InstantiationRegistry::{
     InstanceEntry,
     InstantiationRegistry,
+    PartialOracle,
+    PartialQuestions,
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
@@ -372,6 +374,28 @@ pub class SemaContext {
     /// after construction; null when nothing imports C++; every reader
     /// treats null as "cannot fill", which leaves lookup on the pattern.
     pub var foreign: *ForeignInstantiate? = null
+    /// Answers the conformance conjuncts a partial specialization is
+    /// selected by (settle_entry). Sema's own, wired by it; null leaves
+    /// such a conjunct undecided.
+    pub var partial_oracle: *PartialOracle? = null
+    /// A conformance can be tested in this TU: its types are resolved and
+    /// its interfaces composed (set by Sema after ConstraintExtraction).
+    /// Before that the requirement lists are not final, so a conjunct a
+    /// type needs answered while T runs (`X<A>::Member`) is assumed to
+    /// hold and marked (PartialQuestions::early); ConformanceChecking asks
+    /// again and reports a selection the real answer changes.
+    pub var conformance_ready: bool = false
+    /// The instances whose selection took an assumed answer in this TU,
+    /// and where each was first named (invalid when no written mention is
+    /// known): ConformanceChecking asks each again (run). A type's
+    /// qualifier (`X<A>::Member`) is never a live instance, so the
+    /// instance checks alone would miss it.
+    pub var early_partials:    [*InstanceEntry]
+    pub var early_partials_at: [SourceRange]
+    /// The instances settle_entry is answering for, innermost last: a
+    /// conformance test that reads the same instance's body again
+    /// takes the selection as it stands instead of asking in a loop.
+    priv var _settling: [*InstanceEntry]
     /// The clang builtins, as the fourth source of unqualified names (N(b),
     /// on a total miss only). Build-wide, owned by CompilerInstance and wired
     /// like `foreign`; null or unready means every builtin misses into R020E.
@@ -1236,15 +1260,112 @@ pub class SemaContext {
             return d
         }
 
-        if self.instances != &null {
-            var *pat? = self.instances->pattern_of(d, &null)
-            if pat != &null {
-                return pat
-            }
+        var *pat? = self.selected_partial(d, &null)
+        if pat != &null {
+            return pat
         }
 
         var *p? = decl_instantiated_from(d)
         return if (p != &null) => (p) else => d
+    }
+
+    /// The partial instance node `d`'s body comes from, or null
+    /// (InstantiationRegistry::pattern_of), its parameters' bindings
+    /// appended to `out`. A selection that waits on a conformance is
+    /// settled first, so every reader in Sema sees a final one.
+    fn selected_partial(self, d: *Decl?, out: *[*Type?]?) -> *Decl? {
+        if self.instances == &null {
+            return &null
+        }
+
+        var waits = false
+        var *pat? = self.instances->pattern_of(d, out, &waits)
+        if !waits {
+            return pat
+        }
+
+        self.settle_entry(self.instances->entry_of(d))
+        return self.instances->pattern_of(d, out)
+    }
+
+    /// Answer the conformance conjuncts instance `e`'s selection waits on
+    /// (InstanceEntry::pending) and select again. Outside the registry's
+    /// lock: the oracle's test reads and writes the row table. A round
+    /// answers the conjuncts the clauses reach; one behind an unanswered
+    /// conjunct is reached in the next round.
+    fn settle_entry(self, e: *InstanceEntry?) {
+        if e == &null || self.instances == &null {
+            return
+        }
+
+        for var i: usize = 0; i < self._settling.size(); ++i {
+            if self._settling[i] == e {
+                return
+            }
+        }
+
+        self._settling.push(e)
+        self._settle_rounds(e)
+        self._settling.pop()
+    }
+
+    priv fn _settle_rounds(self, e: *InstanceEntry) {
+        for var round: u32 = 0; round < 16; ++round {
+            if !self.instances->selection_pending(e) {
+                return
+            }
+
+            var qs = PartialQuestions()
+            self.instances->questions(e, &qs)
+            var *oracle? = self.partial_oracle
+            // A context made for a TU already past T has no flag to set.
+            var ready = self.conformance_ready
+                || (self.phase as u8) >= (SemaPhase::TypesResolved as u8)
+            for var i: usize = 0; i < qs.at.size(); ++i {
+                if oracle == &null {
+                    continue
+                }
+
+                if !ready {
+                    qs.v[i]     = 1
+                    qs.early[i] = true
+                    self.note_early_partial(e, SourceRange::invalid())
+                    continue
+                }
+
+                var binds: [*Type?]
+                qs.binds_of(i, &binds)
+                qs.v[i] = oracle->conformance(qs.spec[i], qs.at[i], &binds)
+            }
+
+            self.instances->settle(e, &qs, false)
+        }
+    }
+
+    /// `e`'s selection may take an assumed answer here; `at` is where it
+    /// is named, when the caller knows. The first range given is kept.
+    fn note_early_partial(self, e: *InstanceEntry, at: SourceRange) {
+        for var i: usize = 0; i < self.early_partials.size(); ++i {
+            if self.early_partials[i] == e {
+                if !self.early_partials_at[i].start.is_valid() {
+                    self.early_partials_at[i] = at
+                }
+
+                return
+            }
+        }
+
+        self.early_partials.push(e)
+        self.early_partials_at.push(at)
+    }
+
+    /// The SC158N text for instance `e`'s undecided partial selection.
+    fn undecided_partial_note(self, e: *InstanceEntry) -> string {
+        if e->undecided_conformance {
+            return "its 'requires' clause names a conformance that cannot be decided for these arguments here; a member that would meet the interface may not be visible in this file"
+        }
+
+        return "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them"
     }
 
     /// The decl whose table holds the members of record type `t`, or null
@@ -1288,7 +1409,7 @@ pub class SemaContext {
         }
 
         if decl_is_instance(d) {
-            return self.instances->pattern_of(d, out)
+            return self.selected_partial(d, out)
         }
 
         if r->args.size() == 0

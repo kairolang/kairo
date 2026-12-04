@@ -126,6 +126,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AlignOfExpr,
     BinaryOperatorExpr,
+    ConstraintExpr,
     ParenExpr,
     SizeOfExpr,
     UnaryOperatorExpr,
@@ -260,6 +261,96 @@ pub struct PartialPredValue {
     pub var v:     i64  = 0
 }
 
+/// Answers the conformance conjuncts (`P impl I`) of a partial
+/// specialization's `requires` clause. The registry cannot: a conformance
+/// is Sema's to test, and the test reads and writes the row table, which
+/// selection's lock guards. So selection leaves the instance waiting
+/// (InstanceEntry::pending), and Sema asks its oracle with no lock held
+/// and hands the answers back (SemaContext::settle_entry).
+pub class PartialOracle {
+    pub fn PartialOracle(self) { }
+
+    /// Conjunct `at` of `spec`'s clause, `spec`'s parameters at `binds`
+    /// (InstanceEntry::pattern_args layout): 1 holds, 0 does not, -1
+    /// cannot be decided.
+    pub virtual fn conformance(self, spec: *Decl, at: *Expr, binds: *[*Type?]) -> i32 {
+        return -1
+    }
+}
+
+/// The conformance conjuncts an instance's selection waits on, or was
+/// answered with: question i is conjunct `at[i]` of partial `spec[i]`'s
+/// clause, its parameters at the run of `binds` that starts at
+/// `bind_at[i]`. `early[i]` says the answer was assumed, before a
+/// conformance could be tested (SemaContext::conformance_ready).
+pub class PartialQuestions {
+    pub var spec:    [*Decl]
+    pub var at:      [*Expr]
+    pub var v:       [i32]
+    pub var early:   [bool]
+    pub var binds:   [*Type?]
+    pub var bind_at: [usize]
+
+    pub fn PartialQuestions(self) { }
+
+    pub fn add(self, spec: *Decl, at: *Expr, const binds: [*Type?]) {
+        self.spec.push(spec)
+        self.at.push(at)
+        self.v.push(-1)
+        self.early.push(false)
+        self.bind_at.push(self.binds.size())
+        for var i: usize = 0; i < binds.size(); ++i {
+            self.binds.push(binds[i])
+        }
+    }
+
+    /// Question `i`'s bindings, appended to `out`.
+    pub fn binds_of(self, i: usize, @inout out: [*Type?]) {
+        var end = if (i + 1 < self.bind_at.size()) => (self.bind_at[i + 1])
+                  else => self.binds.size()
+        for var k = self.bind_at[i]; k < end; ++k {
+            out.push(self.binds[k])
+        }
+    }
+}
+
+/// What one evaluation of a partial's clause met (_pred): `entry` holds
+/// the conformance answers so far, `open` collects the conformance
+/// conjuncts nobody answered yet, and `conformance` says an answered one
+/// was undecidable.
+class PartialPredCtx {
+    pub var entry:       *InstanceEntry? = null
+    pub var open:        [*Expr]
+    pub var conformance: bool            = false
+
+    fn PartialPredCtx(self) { }
+}
+
+/// One pattern match in progress (_match): a type per parameter that is
+/// not a pack, and the pack's elements once an expansion bound them.
+class PartialMatch {
+    pub var one:        [*Type?]
+    pub var pack:       [*Type]
+    pub var pack_bound: bool     = false
+
+    fn PartialMatch(self) { }
+}
+
+/// What _select reports beside the partial it picks. `entry` and `ask`
+/// are inputs: the instance whose conformance answers apply (none for a
+/// dependent use), and where to list the conjuncts it still waits on.
+class PartialSelection {
+    pub var entry:       *InstanceEntry?    = null
+    pub var ask:         *PartialQuestions? = null
+    pub var amb_a:       *Decl?             = null
+    pub var amb_b:       *Decl?             = null
+    pub var undecided:   *Decl?             = null
+    pub var conformance: bool               = false ///< `undecided`'s clause holds an undecidable conformance.
+    pub var pending:     bool               = false
+
+    fn PartialSelection(self) { }
+}
+
 /// An InstanceEntry's one-shot facts: each goes true once per build,
 /// for the first claimant only (InstantiationRegistry::claim). T and
 /// the driver's Conformance meet the same build-wide entry, so a plain
@@ -357,6 +448,26 @@ pub class InstanceEntry {
     /// than let C++ pick a body Kairo did not type against.
     pub var undecided:          *Decl? = null
     pub var undecided_reported: bool   = false
+    /// `undecided`'s clause could not be decided because of a conformance
+    /// (a witness this file cannot see), not a value predicate: the note
+    /// says so.
+    pub var undecided_conformance: bool = false
+    /// The selection waits on a conformance conjunct Sema has not answered
+    /// (PartialOracle): `pattern` is not final, and no reader takes it
+    /// before SemaContext::settle_entry has run.
+    pub var pending: bool = false
+    /// The conformance conjuncts answered for this instance: conjunct
+    /// `verdict_at[i]` of partial `verdict_spec[i]`'s clause is
+    /// `verdict_v[i]` (1 holds, 0 does not, -1 undecidable), assumed
+    /// rather than tested when `verdict_early[i]`. Kept across a
+    /// re-selection (register_partial), which reads them again.
+    pub var verdict_spec:  [*Decl]
+    pub var verdict_at:    [*Expr]
+    pub var verdict_v:     [i32]
+    pub var verdict_early: [bool]
+    /// Some answer is still an assumed one: the selection may change when
+    /// ConformanceChecking asks again, so it is not reported before.
+    pub var provisional: bool = false
     /// A generic ADT's instance: the layout Sema's niche engine predicts C++
     /// picks (an AdtShape as u8: 0 unknown, 1 tagged, 2 niche-filled) and its size in bytes (0
     /// unknown). One writer, EnumLayoutQuery::sweep; InterfaceEmitter pins
@@ -570,9 +681,19 @@ pub class InstantiationRegistry {
     /// bindings are appended to `out` when it is non-null. Read under the
     /// lock: register_partial re-selects an entry (clears and refills both)
     /// under the write lock while kals workers read them.
-    pub fn pattern_of(self, node: *Decl?, out: *[*Type?]?) -> *Decl? {
+    ///
+    /// `waits`, when given, is told whether the selection still waits on
+    /// Sema (InstanceEntry::pending); a waiting one answers null here.
+    pub fn pattern_of(self, node: *Decl?, out: *[*Type?]?, waits: *bool? = null) -> *Decl? {
         var rlock = kairo::std::SharedLock(self._mu)
         var *e?   = self._entry_of_locked(node)
+        if waits != &null {
+            *waits = e != &null && e->pending
+            if *waits {
+                return &null
+            }
+        }
+
         if e == &null || e->pattern == &null {
             return &null
         }
@@ -811,10 +932,115 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var rlock        = kairo::std::SharedLock(self._mu)
-        var a:    *Decl? = null
-        var b:    *Decl? = null
-        return self._select(primary, args, out_args, &a, &b)
+        var rlock = kairo::std::SharedLock(self._mu)
+        var sel   = PartialSelection()
+        return self._select(primary, args, out_args, &sel)
+    }
+
+    /// # Conformance conjuncts (PartialOracle)
+
+    /// `e`'s selection waits on a conformance conjunct.
+    pub fn selection_pending(self, e: *InstanceEntry?) -> bool {
+        if e == &null {
+            return false
+        }
+
+        var rlock = kairo::std::SharedLock(self._mu)
+        return e->pending
+    }
+
+    /// The conformance conjuncts `e`'s selection waits on, appended to
+    /// `out`: those the clauses of the partials whose pattern matches
+    /// reach with what is answered so far. A conjunct behind an
+    /// unanswered one (`A impl I && B impl J`) is reached, and listed,
+    /// once that one is answered.
+    pub fn questions(self, e: *InstanceEntry?, out: *PartialQuestions) {
+        if e == &null {
+            return
+        }
+
+        var rlock = kairo::std::SharedLock(self._mu)
+        if !e->pending {
+            return
+        }
+
+        var sel = PartialSelection()
+        sel.entry = e
+        sel.ask   = out
+        var binds: [*Type?]
+        self._select(e->primary, &e->args, &binds, &sel)
+    }
+
+    /// Every conjunct answered for `e` so far, each with the bindings it
+    /// was asked at, appended to `out`. One whose partial is gone (a
+    /// retracted file's) or does not match is left out.
+    pub fn answered(self, e: *InstanceEntry?, out: *PartialQuestions) {
+        if e == &null {
+            return
+        }
+
+        var rlock = kairo::std::SharedLock(self._mu)
+        var it = self._partials.find((if (e->primary != null) => (unwrap!(e->primary) as usize) else => (0 as usize)) as u64)
+        if it == self._partials.end() {
+            return
+        }
+
+        var unsafe *ps = it->second
+        for var i: usize = 0; i < e->verdict_at.size(); ++i {
+            var known = false
+            for var k: usize = 0; k < ps->size(); ++k {
+                if (*ps)[k] == e->verdict_spec[i] {
+                    known = true
+                    break
+                }
+            }
+
+            var binds: [*Type?]
+            if !known || !self._matches(e->verdict_spec[i], e->args, &binds) {
+                continue
+            }
+
+            out->add(e->verdict_spec[i], e->verdict_at[i], binds)
+            out->v[out->v.size() - 1]         = e->verdict_v[i]
+            out->early[out->early.size() - 1] = e->verdict_early[i]
+        }
+    }
+
+    /// Sema's answers `qs` for `e`, then its selection again with them. An
+    /// answer the entry already holds stays (another file's got there
+    /// first, and one instance has one body) unless `replace`:
+    /// ConformanceChecking's second ask of an assumed answer.
+    pub fn settle(self, e_in: *InstanceEntry?, qs: *PartialQuestions, replace: bool) {
+        if e_in == &null {
+            return
+        }
+
+        var *e   = unwrap!(e_in)
+        var lock = kairo::std::LockGuard(self._mu)
+        for var i: usize = 0; i < qs->at.size(); ++i {
+            var at: usize = usize::MAX
+            for var k: usize = 0; k < e->verdict_at.size(); ++k {
+                if e->verdict_at[k] == qs->at[i] {
+                    at = k
+                    break
+                }
+            }
+
+            if at == usize::MAX {
+                e->verdict_spec.push(qs->spec[i])
+                e->verdict_at.push(qs->at[i])
+                e->verdict_v.push(qs->v[i])
+                e->verdict_early.push(qs->early[i])
+                continue
+            }
+
+            if replace {
+                e->verdict_v[at]     = qs->v[i]
+                e->verdict_early[at] = qs->early[i]
+            }
+        }
+
+        self._select_into(e)
     }
 
     /// ## matching (under the lock; pure: reads canonical types only)
@@ -822,16 +1048,14 @@ pub class InstantiationRegistry {
     /// C++ partial-specialization selection, simplified: every partial whose
     /// pattern matches `args`, then the one strictly more specialized than
     /// each other match ([temp.class.order]); two with no order between them
-    /// are ambiguous, reported through `amb_a` / `amb_b`. An IMPORTED
+    /// are ambiguous, reported through `sel` with the rest. An IMPORTED
     /// primary's instances are clang's to fill, partial included
     /// (ForeignInstantiate), so it never selects here.
     priv fn _select(self,
-                    primary:   *Decl?,
-                    args:      *[*Type],
-                    out_args:  *[*Type?],
-                    amb_a:     *(*Decl?),
-                    amb_b:     *(*Decl?),
-                    undecided: unsafe *(*Decl?) = &null) -> *Decl? {
+                    primary:  *Decl?,
+                    args:     *[*Type],
+                    out_args: *[*Type?],
+                    sel:      *PartialSelection) -> *Decl? {
         if decl_is_imported(primary) {
             return &null
         }
@@ -841,8 +1065,28 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var unsafe *ps           = it->second
-        var        hits: [*Decl]
+        var unsafe *ps = it->second
+
+        // A partial's own Self, named inside its body: that partial. Its
+        // clause is the body's premise, so it is not asked, and no other
+        // partial's clause is asked of its parameters (two bounded
+        // partials with one pattern must not make each other's Self
+        // ambiguous).
+        if self._any_dependent(*args) {
+            for var i: usize = 0; i < ps->size(); ++i {
+                var own: [*Type?]
+                if self._matches((*ps)[i], *args, &own) && self._own_binds((*ps)[i], own) {
+                    if out_args != &null {
+                        out_args->clear()
+                        self._matches((*ps)[i], *args, out_args)
+                    }
+
+                    return (*ps)[i]
+                }
+            }
+        }
+
+        var hits: [*Decl]
         for var i: usize = 0; i < ps->size(); ++i {
             var binds: [*Type?]
             if !self._matches((*ps)[i], *args, &binds) {
@@ -852,14 +1096,30 @@ pub class InstantiationRegistry {
             // A `requires`-selected partial (Compiler/Spec/Generics.md#where-groups-on-generic-functions) also needs its
             // clause to hold at the bindings: C++ evaluates the same clause,
             // which the emitted partial carries, so both pick alike.
-            var h = self.requires_holds((*ps)[i], &binds)
+            var cx = PartialPredCtx()
+            cx.entry = sel->entry
+            var h = self.requires_holds((*ps)[i], &binds, &cx)
+            if h < 0 && cx.open.size() > 0 {
+                // Sema's to answer: neither selected nor undecided yet.
+                sel->pending = true
+                var *ask? = sel->ask
+                if ask != &null {
+                    for var k: usize = 0; k < cx.open.size(); ++k {
+                        ask->add((*ps)[i], cx.open[k], binds)
+                    }
+                }
+
+                continue
+            }
+
             if h == 0 {
                 continue
             }
 
             if h < 0 {
-                if undecided != &null && *undecided == &null {
-                    *undecided = (*ps)[i]
+                if sel->undecided == &null {
+                    sel->undecided   = (*ps)[i]
+                    sel->conformance = cx.conformance
                 }
 
                 continue
@@ -893,8 +1153,8 @@ pub class InstantiationRegistry {
         }
 
         if best == &null {
-            *amb_a = hits[0]
-            *amb_b = hits[1]
+            sel->amb_a = hits[0]
+            sel->amb_b = hits[1]
             return &null
         }
 
@@ -906,64 +1166,178 @@ pub class InstantiationRegistry {
         return best
     }
 
-    /// Under the write lock. Idempotent: a re-selection (register_partial)
-    /// overwrites every field it owns.
+    /// Under the write lock. Idempotent: a re-selection (register_partial,
+    /// settle) overwrites every field it owns. The conformance answers are
+    /// not among them: they are read here.
     priv fn _select_into(self, e: *InstanceEntry) {
         e->pattern = &null
         e->pattern_args.clear()
-        e->ambiguous_a = &null
-        e->ambiguous_b = &null
-        e->undecided   = &null
-        var a: *Decl? = null
-        var b: *Decl? = null
-        var u: *Decl? = null
-        e->pattern = self._select(
-            e->primary,
-            &e->args,
-            &e->pattern_args,
-            &a,
-            &b,
-            unsafe &u,
-        )
+        e->ambiguous_a           = &null
+        e->ambiguous_b           = &null
+        e->undecided             = &null
+        e->undecided_conformance = false
+        var sel = PartialSelection()
+        sel.entry  = e
+        e->pattern = self._select(e->primary, &e->args, &e->pattern_args, &sel)
 
-        e->ambiguous_a = a
-        e->ambiguous_b = b
+        e->ambiguous_a = sel.amb_a
+        e->ambiguous_b = sel.amb_b
+        e->pending     = sel.pending
+        e->provisional = false
+        for var i: usize = 0; i < e->verdict_early.size(); ++i {
+            if e->verdict_early[i] {
+                e->provisional = true
+            }
+        }
+
         // A dependent instance decides nothing; only a concrete one is
         // reported.
         if !self._any_dependent(e->args) {
-            e->undecided = u
+            e->undecided             = sel.undecided
+            e->undecided_conformance = sel.conformance
         }
     }
 
-    /// `spec`'s pattern against `args`; `binds` gets one type per
-    /// generic param of `spec`, all of them bound or the match fails (a
-    /// parameter the pattern never names cannot be deduced, which C++
-    /// rejects at the declaration).
+    /// `spec`'s pattern against `args`. `binds` gets `spec`'s parameters'
+    /// bindings, laid out as an instance's arguments are for its primary
+    /// (InstanceEntry::args): one type per parameter, and a type pack, the
+    /// last parameter (TypeResolve refuses a partial whose pack is not),
+    /// as its elements, none for an empty pack. Every parameter is bound
+    /// or the match fails (one the pattern never names cannot be deduced,
+    /// which C++ rejects at the declaration).
     priv fn _matches(self, spec: *Decl, const args: [*Type], binds: *[*Type?]) -> bool {
-        var pat = decl_spec_args(spec)
-        if pat.size() != args.size() {
-            return false
-        }
-
-        var gps = decl_generic_params(spec)
-        binds->clear()
-        for var i: usize = 0; i < gps.size(); ++i {
-            binds->push(&null)
-        }
-
+        var pat           = decl_spec_args(spec)
+        var pats: [*Type]
         for var i: usize = 0; i < pat.size(); ++i {
             var *p = pat[i]
             if p == &null || p->canonical == &null {
                 return false
             }
 
-            if !self._match(p->canonical, (args)[i], spec, binds) {
+            pats.push(unwrap!(p->canonical))
+        }
+
+        var gps = decl_generic_params(spec)
+        var m   = PartialMatch()
+        for var i: usize = 0; i < gps.size(); ++i {
+            m.one.push(&null)
+        }
+
+        if !self._match_seq(pats, args, spec, &m) {
+            return false
+        }
+
+        binds->clear()
+        for var i: usize = 0; i < gps.size(); ++i {
+            if gps[i] != &null && gps[i]->is_pack {
+                if i + 1 != gps.size() || !m.pack_bound {
+                    return false
+                }
+
+                for var k: usize = 0; k < m.pack.size(); ++k {
+                    binds->push(m.pack[k])
+                }
+
+                break
+            }
+
+            if m.one[i] == &null {
+                return false
+            }
+
+            binds->push(m.one[i])
+        }
+
+        return true
+    }
+
+    /// The argument list `args` against the pattern list `pats` (a
+    /// partial's own, or a record's inside it). A list that ends in an
+    /// expansion of `spec`'s pack (`X<A, Rest...>`) matches its leading
+    /// patterns one to one and gives the pack every argument left, none
+    /// included; a second expansion of the pack must meet the same
+    /// elements. Any other list matches one to one.
+    priv fn _match_seq(self,
+                       const pats: [*Type],
+                       const args: [*Type],
+                       spec:       *Decl,
+                       m:          *PartialMatch) -> bool {
+        var n = pats.size()
+        if n == 0 || !self._own_pack(pats[n - 1], spec) {
+            if n != args.size() {
+                return false
+            }
+
+            for var i: usize = 0; i < n; ++i {
+                if !self._match(pats[i], args[i], spec, m) {
+                    return false
+                }
+            }
+
+            return true
+        }
+
+        var lead = n - 1
+        if args.size() < lead {
+            return false
+        }
+
+        for var i: usize = 0; i < lead; ++i {
+            if !self._match(pats[i], args[i], spec, m) {
                 return false
             }
         }
 
-        for var i: usize = 0; i < binds->size(); ++i {
-            if (*binds)[i] == &null {
+        if !m->pack_bound {
+            m->pack_bound = true
+            for var i = lead; i < args.size(); ++i {
+                m->pack.push(args[i])
+            }
+
+            return true
+        }
+
+        if m->pack.size() != args.size() - lead {
+            return false
+        }
+
+        for var i = lead; i < args.size(); ++i {
+            if m->pack[i - lead] != args[i] {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `t` is `spec`'s own type pack, as its expansion `P...` reads in a
+    /// canonical argument list.
+    priv fn _own_pack(self, t: *Type?, spec: *Decl) -> bool {
+        if t == &null || !isa<GenericParamType>(t) {
+            return false
+        }
+
+        var *g = cast<GenericParamType>(t)
+        return g->is_pack && g->owner == spec
+    }
+
+    /// `binds` (a successful _matches of `spec`) are `spec`'s own
+    /// parameters, each bound to itself: the arguments are the partial's
+    /// own Self, named inside its body (_select takes that partial).
+    priv fn _own_binds(self, spec: *Decl, const binds: [*Type?]) -> bool {
+        var gps = decl_generic_params(spec)
+        if gps.size() == 0 || binds.size() != gps.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < binds.size(); ++i {
+            var *b? = binds[i]
+            if b == &null || !isa<GenericParamType>(b) {
+                return false
+            }
+
+            var *g = cast<GenericParamType>(unwrap!(b))
+            if g->owner != spec || (g->param_index as usize) != i {
                 return false
             }
         }
@@ -1009,15 +1383,17 @@ pub class InstantiationRegistry {
     /// pointer, a fixed array of those, or a parameter bound to one;
     /// arithmetic, comparisons, `!`, `&&` / `||` (short-circuit, so a
     /// decided left side settles an undecidable right one). Anything else
-    /// (a record's size, an `eval` call or constant, a conformance) is
-    /// -1, and the partial is not selected.
-    fn requires_holds(self, spec: *Decl, binds: *[*Type?]) -> i32 {
+    /// (a record's size, an `eval` call or constant) is -1, and the partial
+    /// is not selected. A conformance (`P impl I`) reads the answer Sema
+    /// gave for this instance (`cx->entry`); one not answered yet is -1
+    /// too and is listed in `cx->open`.
+    fn requires_holds(self, spec: *Decl, binds: *[*Type?], cx: *PartialPredCtx) -> i32 {
         var *rc? = decl_requires_clause(spec)
         if rc == &null {
             return 1
         }
 
-        var v = self._pred(rc, spec, binds)
+        var v = self._pred(rc, spec, binds, cx)
         if !v.known {
             return -1
         }
@@ -1025,14 +1401,41 @@ pub class InstantiationRegistry {
         return if (v.v != 0) => (1) else => 0
     }
 
-    priv fn _pred(self, e: *Expr?, spec: *Decl, binds: *[*Type?]) -> PartialPredValue {
+    priv fn _pred(self,
+                  e:     *Expr?,
+                  spec:  *Decl,
+                  binds: *[*Type?],
+                  cx:    *PartialPredCtx) -> PartialPredValue {
         var out = PartialPredValue{}
         if e == &null {
             return out
         }
 
         if isa<ParenExpr>(e) {
-            return self._pred(cast<ParenExpr>(e)->inner, spec, binds)
+            return self._pred(cast<ParenExpr>(e)->inner, spec, binds, cx)
+        }
+
+        if isa<ConstraintExpr>(e) {
+            var *en? = cx->entry
+            if en != &null {
+                for var i: usize = 0; i < en->verdict_at.size(); ++i {
+                    if en->verdict_at[i] != e {
+                        continue
+                    }
+
+                    if en->verdict_v[i] < 0 {
+                        cx->conformance = true
+                        return out
+                    }
+
+                    out.known = true
+                    out.v     = en->verdict_v[i]
+                    return out
+                }
+            }
+
+            cx->open.push(unwrap!(e))
+            return out
         }
 
         if isa<BooleanLiteralExpr>(e) {
@@ -1072,7 +1475,7 @@ pub class InstantiationRegistry {
 
         if isa<UnaryOperatorExpr>(e) {
             var *u = cast<UnaryOperatorExpr>(e)
-            var x  = self._pred(u->operand, spec, binds)
+            var x  = self._pred(u->operand, spec, binds, cx)
             if !x.known {
                 return out
             }
@@ -1100,7 +1503,7 @@ pub class InstantiationRegistry {
         if isa<BinaryOperatorExpr>(e) {
             var *bn = cast<BinaryOperatorExpr>(e)
             var k   = bn->op_token.kind
-            var l   = self._pred(bn->lhs, spec, binds)
+            var l   = self._pred(bn->lhs, spec, binds, cx)
             if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
                 if l.known && l.v == 0 {
                     out.known = true
@@ -1108,7 +1511,7 @@ pub class InstantiationRegistry {
                     return out
                 }
 
-                var r = self._pred(bn->rhs, spec, binds)
+                var r = self._pred(bn->rhs, spec, binds, cx)
                 if r.known && r.v == 0 {
                     out.known = true
                     out.v     = 0
@@ -1130,7 +1533,7 @@ pub class InstantiationRegistry {
                     return out
                 }
 
-                var r = self._pred(bn->rhs, spec, binds)
+                var r = self._pred(bn->rhs, spec, binds, cx)
                 if r.known && r.v != 0 {
                     out.known = true
                     out.v     = 1
@@ -1145,7 +1548,7 @@ pub class InstantiationRegistry {
                 return out
             }
 
-            var r = self._pred(bn->rhs, spec, binds)
+            var r = self._pred(bn->rhs, spec, binds, cx)
             if !l.known || !r.known {
                 return out
             }
@@ -1301,9 +1704,11 @@ pub class InstantiationRegistry {
     /// exactly: `const P` against `const volatile i32` (C++ would bind
     /// P := volatile i32) needs the type store to build the remainder,
     /// which this layer does not hold, so it is a non-match, never a wrong
-    /// binding. A pack parameter never matches: pack patterns are not
-    /// selected yet.
-    priv fn _match(self, p: *Type?, a: *Type?, spec: *Decl, binds: *[*Type?]) -> bool {
+    /// binding. A parameter binds one type: never an argument that is
+    /// itself a pack's expansion (`X<A, Rest...>` named in a generic
+    /// body), which only the pattern's pack takes (_match_seq). The pack
+    /// is bound there, so one met here does not end its list: no match.
+    priv fn _match(self, p: *Type?, a: *Type?, spec: *Decl, m: *PartialMatch) -> bool {
         if p == &null || a == &null {
             return false
         }
@@ -1316,14 +1721,22 @@ pub class InstantiationRegistry {
 
         if isa<GenericParamType>(p) {
             var *g = cast<GenericParamType>(p)
-            if g->owner == spec && !g->is_pack && (g->param_index as usize) < binds->size() {
+            if g->owner == spec {
                 var idx = (g->param_index as usize)
-                if (*binds)[idx] == &null {
-                    (*binds)[idx] = a
+                if g->is_pack || idx >= m->one.size() {
+                    return false
+                }
+
+                if isa<GenericParamType>(a) && cast<GenericParamType>(a)->is_pack {
+                    return false
+                }
+
+                if m->one[idx] == &null {
+                    m->one[idx] = a
                     return true
                 }
 
-                return (*binds)[idx] == a
+                return m->one[idx] == a
             }
 
             return p == a // another template's parameter: only itself.
@@ -1345,7 +1758,7 @@ pub class InstantiationRegistry {
                     return false
                 }
 
-                return self._match(pp->pointee, ap->pointee, spec, binds)
+                return self._match(pp->pointee, ap->pointee, spec, m)
             } case TypeKind::QualifiedType {
                 var *pq = cast<QualifiedType>(p)
                 var *aq = cast<QualifiedType>(a)
@@ -1353,13 +1766,13 @@ pub class InstantiationRegistry {
                     return false
                 }
 
-                return self._match(pq->inner, aq->inner, spec, binds)
+                return self._match(pq->inner, aq->inner, spec, m)
             } case TypeKind::NullableType {
                 return self._match(
                     cast<NullableType>(p)->inner,
                     cast<NullableType>(a)->inner,
                     spec,
-                    binds,
+                    m,
                 )
             } case TypeKind::FixedArrayType {
                 if p->size_bits != a->size_bits {
@@ -1377,7 +1790,7 @@ pub class InstantiationRegistry {
                     cast<FixedArrayType>(p)->element,
                     cast<FixedArrayType>(a)->element,
                     spec,
-                    binds,
+                    m,
                 )
             } case TypeKind::FunctionPointerType {
                 var *pf = cast<FunctionPointerType>(p)
@@ -1391,7 +1804,7 @@ pub class InstantiationRegistry {
                         return false
                     }
 
-                    if !self._match(pf->params[i], af->params[i], spec, binds) {
+                    if !self._match(pf->params[i], af->params[i], spec, m) {
                         return false
                     }
                 }
@@ -1400,12 +1813,7 @@ pub class InstantiationRegistry {
                     return pf->return_type == af->return_type
                 }
 
-                return self._match(
-                    pf->return_type,
-                    af->return_type,
-                    spec,
-                    binds,
-                )
+                return self._match(pf->return_type, af->return_type, spec, m)
             } case TypeKind::RecordType {
                 // `Box<P>` against `Box<i32>`: the same template (an instance
                 // node and an explicit spec both lead back to the primary),
@@ -1416,17 +1824,17 @@ pub class InstantiationRegistry {
                     return false
                 }
 
-                if pr->args.size() != ar->args.size() {
-                    return false
-                }
-
+                var pl: [*Type]
+                var al: [*Type]
                 for var i: usize = 0; i < pr->args.size(); ++i {
-                    if !self._match(pr->args[i], ar->args[i], spec, binds) {
-                        return false
-                    }
+                    pl.push(pr->args[i])
                 }
 
-                return true
+                for var i: usize = 0; i < ar->args.size(); ++i {
+                    al.push(ar->args[i])
+                }
+
+                return self._match_seq(pl, al, spec, m)
             } default {
                 return false
             }

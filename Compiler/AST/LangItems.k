@@ -2658,6 +2658,15 @@ pub class LowerTargets {
         return "_c"
     }
 
+    /// `<Interface>_witness` + this: the class template an interface's
+    /// concept probes a generic associated type through, `template
+    /// <template <class...> class> struct Appendable_witness_tt;`. Naming
+    /// `Appendable_witness_tt<Appendable_witness<S>::template append>` is
+    /// valid exactly when the witness of `S` declares the member template.
+    pub static fn witness_probe_suffix() -> string {
+        return "_tt"
+    }
+
     /// The primary's and the concept's Self parameter: where a requirement's
     /// bare `Self` is spelled inside the witness (Compiler/Spec/Witnesses.md#the-c-shape).
     pub static fn witness_self() -> string {

@@ -484,9 +484,7 @@ pub class Substitution {
         var pargs: [*Type?]
         var *part?          = self.sc->record_partial(rec, &pargs)
         if part != &null {
-            for var i: usize = 0; i < pargs.size(); ++i {
-                self.bind(part, i as u32, pargs[i])
-            }
+            self.bind_partial(part, pargs)
         }
 
         // `L<i32>::P`: P's own members are typed over L's parameters, which
@@ -534,6 +532,24 @@ pub class Substitution {
         }
 
         return true
+    }
+
+    /// Partial specialization `part`'s parameters bound to `pargs`, what
+    /// its pattern gave them at an instance (InstanceEntry::pattern_args:
+    /// one type per parameter, a trailing pack as its elements). Nothing
+    /// when one is missing.
+    pub fn bind_partial(self, part: *Decl, const pargs: [*Type?]) {
+        var args: [*Type]
+        for var i: usize = 0; i < pargs.size(); ++i {
+            var *a? = pargs[i]
+            if a == &null {
+                return
+            }
+
+            args.push(a)
+        }
+
+        self.bind_params(part, decl_generic_params(part), args)
     }
 
     /// Every generic base of record `rec`, read through `rec`'s arguments

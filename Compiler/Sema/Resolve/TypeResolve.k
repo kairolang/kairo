@@ -195,6 +195,7 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::canonical_set
+import Sema::Check::Pack::PackChecking
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
@@ -211,7 +212,10 @@ import Sema::SemaContext::{
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    conjuncts,
+}
 import Support::FlagSet::FlagSet
 import Token::Token::Token
 import Token::TokenKind::{
@@ -239,25 +243,42 @@ pub class SavedDeclScope {
     fn SavedDeclScope(self) { }
 }
 
-/// The first pack expansion anywhere under a partial's written pattern
-/// argument: top level (`Traits<Box<T>, Args...>`) or nested in a record's
-/// arguments (`Traits<Tup<T...>>`). Either way the registry cannot select
-/// the partial (InstantiationRegistry::_match binds one type per parameter
-/// and refuses a pack parameter), so _register_type_spec refuses it.
-pub class PatternPackFinder derives RecursiveASTVisitor<PatternPackFinder> {
-    pub var found: *Type? = null
+/// The pack expansions under a partial's written pattern argument: every
+/// one (`all`), and those that end a generic argument list (`last`:
+/// `Tup<A, Rest...>`), nested lists included. The registry binds a pack
+/// from an expansion that ends its list (InstantiationRegistry::
+/// _match_seq), so _register_type_spec registers a pattern only when the
+/// two agree. An expansion's own pattern is not looked into.
+pub class PatternPacks derives RecursiveASTVisitor<PatternPacks> {
+    pub var all:  [*Type]
+    pub var last: [*Type]
 
-    fn PatternPackFinder(self) { }
+    fn PatternPacks(self) { }
 
     fn visit_type(self, n: *Type) -> bool {
-        if n == &null || self.found != &null {
+        if n == &null {
             return false
         }
 
         if isa<PackExpansionType>(n) {
-            self.found = n
-            self.stop  = true
+            self.all.push(n)
             return false
+        }
+
+        if isa<ChainType>(n) {
+            var *c = cast<ChainType>(n)
+            for var i: usize = 0; i < c->segments.size(); ++i {
+                var *seg = c->segments.get(i)
+                var k    = seg->generic_args.size()
+                if k == 0 {
+                    continue
+                }
+
+                var *t? = seg->generic_args.get(k - 1)->ty
+                if t != &null && isa<PackExpansionType>(t) {
+                    self.last.push(t)
+                }
+            }
         }
 
         return true
@@ -4791,6 +4812,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if e != &null && (e->ambiguous_a != &null || e->undecided != &null) {
                 self.report_selection(e, seg->range)
             }
+
+            // One that waits on a conformance may be read below on an
+            // assumed answer: where it is named, for the report when the
+            // real answer differs.
+            if e != &null && e->pending {
+                self.sc->note_early_partial(e, seg->range)
+            }
         }
 
         var *rt? = self.sc->types->record(inst, unsafe &args)
@@ -6551,11 +6579,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var saved = self._enter_decl_scope(d)
 
-        var sargs                 = decl_spec_args(d)
-        var args:         [*Type]
-        var ok                    = true
-        var dep                   = false
-        var pack_reported         = false
+        var sargs         = decl_spec_args(d)
+        var args: [*Type]
+        var ok            = true
+        var dep           = false
+        var packs         = PatternPacks()
         for var i: usize = 0; i < sargs.size(); ++i {
             var *a = sargs[i]
             if a == &null {
@@ -6569,39 +6597,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            // `Traits<Box<T>, Args...>`, or nested, `Traits<Tup<T...>>`: the
-            // registry never matches a pack pattern (InstantiationRegistry::
-            // _match), so the partial could never be selected here while C++
-            // would select it per instance. Refused rather than dropped:
-            // dropped, Sema typed every instance through the
-            // primary's body while clang picked the partial's, so a member
-            // the two disagree on was a false error in Kairo or a different
-            // type in C++. A nested pack is refused the same way, since the walk looks
-            // below the top level. Once per specialization (instantiated_from above is the
-            // cross-call mark).
-            var pf = PatternPackFinder()
-            pf.dispatch_type(a)
-            var *pk? = pf.found
-            if pk != &null {
-                if !pack_reported {
-                    pack_reported = true
-                    var pb = self.sc->diag->report(
-                        DiagID::SC116E,
-                        pk->range.start,
-                        "a partial specialization whose pattern holds a pack expansion is not yet supported",
-                    )
-
-                    pb.first(pk->range, "pack expansion in the pattern")
-                    pb.note(
-                        DiagCode(DiagID::SC116N),
-                        d->range.start,
-                        "this partial specialization is never selected; write one without the pack, or an explicit specialization per argument list",
-                    )->child_first(d->range)
-                    pb.emit()
-                }
-
+            // `X<A, Rest>` for `X<A, Rest...>`: a pack named bare. Its
+            // canonical is the expansion's, so it is refused here, before
+            // the registry could match it as one.
+            if !PackChecking(self.sc).pattern_arg(a, d) {
                 ok = false
                 continue
+            }
+
+            packs.dispatch_type(a)
+            if isa<PackExpansionType>(a) && i + 1 == sargs.size() {
+                packs.last.push(a)
             }
 
             if a->is_dependent() || a->is_instantiation_dependent() {
@@ -6609,6 +6615,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             args.push(unwrap!(a->canonical))
+        }
+
+        // The pack shapes the registry matches (InstantiationRegistry::
+        // _match_seq). Any other is refused rather than registered: the
+        // registry would never select it while clang selected it per
+        // instance, so a member the two bodies disagree on would be a
+        // false error in Kairo or a different type in C++.
+        if ok && !self._pattern_packs_ok(d, &packs) {
+            ok = false
         }
 
         // A `requires`-selected partial's clause is read by the registry's
@@ -6628,11 +6643,33 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // A `requires`-selected partial (Compiler/Spec/Generics.md#where-groups-on-generic-functions): the registry
             // selects it where its pattern matches AND its clause holds at
             // the instance's arguments (InstantiationRegistry::
-            // requires_holds). A conformance conjunct is not decided
-            // there: refused at the partial instead.
-            var *rc? = decl_requires_clause(d)
-            if rc != &null && self._has_conformance_conjunct(rc) {
-                self._requires_partial_unsupported(d)
+            // requires_holds). A conjunct `P impl I` on one of its own
+            // type parameters is Sema's to answer (SemaContext::
+            // settle_entry); any other conformance is refused at the
+            // partial.
+            var *bad? = self._unselectable_conformance(d)
+            if bad != &null {
+                self._requires_partial_unsupported(d, bad)
+                d->poison()
+                return
+            }
+
+            // `<T, ...R> Seq<T, R...>` beside `<T, ...R> Seq` with no
+            // clause to select it: the primary written again. The parser
+            // files an expansion as a pattern (it cannot count the
+            // primary's parameters), so the redefinition N reports for
+            // `<T> Box<T>` is reported here.
+            if self._is_primary_form(d, primary) {
+                var nm = decl_name(d, self.sc->ctx)
+                self.sc->diag->report(
+                    DiagID::R029E,
+                    d->range.start,
+                    f"redefinition of '{nm}'",
+                ).first(d->range)->note(
+                    DiagCode(DiagID::R029N),
+                    primary->range.start,
+                    f"previous definition of '{nm}' is here",
+                )->child_first(primary->range)->emit()
                 d->poison()
                 return
             }
@@ -6748,8 +6785,152 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )->emit()
     }
 
-    /// A conjunct of `rc` that is a conformance (`P impl I`, `P derives B`):
-    /// selection decides value predicates only (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
+    /// Partial `d` has no `requires` clause and its pattern is `primary`'s
+    /// parameter list over its own parameters: each in order, a pack
+    /// where the primary has one. It specializes nothing.
+    priv fn _is_primary_form(self, d: *Decl, primary: *Decl) -> bool {
+        if decl_requires_clause(d) != &null {
+            return false
+        }
+
+        var sargs = decl_spec_args(d)
+        var gps   = decl_generic_params(d)
+        var pgs   = decl_generic_params(primary)
+        if sargs.size() != gps.size() || gps.size() != pgs.size() {
+            return false
+        }
+
+        var *rep? = NameLookup::representative(d)
+        for var i: usize = 0; i < sargs.size(); ++i {
+            if sargs[i] == &null || pgs[i] == &null {
+                return false
+            }
+
+            var *g? = dyn_cast_if_present<GenericParamType>(sargs[i]->canonical)
+            if g == &null
+                || NameLookup::representative(g->owner) != rep
+                || (g->param_index as usize) != i
+                || g->is_pack != pgs[i]->is_pack {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Whether partial `d`'s pack expansions are ones the registry binds a
+    /// pack from: each expands `d`'s own type pack, bare, and ends its
+    /// argument list, and the pack is `d`'s last generic parameter (its
+    /// bindings are laid out as an instance's arguments are, a pack's
+    /// elements last). One SC116E at the first that is not, false then.
+    priv fn _pattern_packs_ok(self, d: *Decl, packs: *PatternPacks) -> bool {
+        var *rep? = NameLookup::representative(d)
+        var gps   = decl_generic_params(d)
+        for var i: usize = 0; i < gps.size(); ++i {
+            if gps[i] != &null && gps[i]->is_pack && i + 1 != gps.size() {
+                self._pattern_pack_unsupported(
+                    d,
+                    gps[i]->range,
+                    "a partial specialization whose type pack is not its last generic parameter is not yet supported",
+                    "this partial specialization is never selected; declare the pack last",
+                )
+
+                return false
+            }
+        }
+
+        for var i: usize = 0; i < packs->all.size(); ++i {
+            var *pk  = packs->all[i]
+            var ends = false
+            for var k: usize = 0; k < packs->last.size(); ++k {
+                if packs->last[k] == pk {
+                    ends = true
+                    break
+                }
+            }
+
+            var *g? = dyn_cast_if_present<GenericParamType>(
+                canon_unqual(pk->canonical),
+            )
+
+            var own = g != &null && g->is_pack && NameLookup::representative(g->owner) == rep
+            if ends && own {
+                continue
+            }
+
+            self._pattern_pack_unsupported(
+                d,
+                pk->range,
+                if (own) => ("a partial specialization whose pattern expands its pack before the end of an argument list is not yet supported")
+                else => "a partial specialization whose pattern expands a pack that is not its own type pack is not yet supported",
+                "this partial specialization is never selected; end the argument list with the pack (`X<A, Rest...>`), or write an explicit specialization per argument list",
+            )
+
+            return false
+        }
+
+        return true
+    }
+
+    priv fn _pattern_pack_unsupported(self,
+                                      d:          *Decl,
+                                      at:         SourceRange,
+                                      const what: string,
+                                      const help: string) {
+        var b = self.sc->diag->report(DiagID::SC116E, at.start, what.copy())
+        b.first(at)
+        b.note(DiagCode(DiagID::SC116N), d->range.start, help.copy())->child_first(
+            d->range,
+        )
+
+        b.emit()
+    }
+
+    /// The first conjunct of partial `d`'s clause that holds a conformance
+    /// selection does not decide, or null. Decided: a top-level conjunct
+    /// `P impl I`, P one of `d`'s own type parameters and not its pack,
+    /// which Sema answers per instance and the emitted clause repeats as
+    /// I's concept. Not decided: `derives`, a conformance of anything
+    /// else (`P::Item impl I`), and one inside `!`, `||` or parentheses.
+    priv fn _unselectable_conformance(self, d: *Decl) -> *Expr? {
+        var leaves: [*Expr]
+        conjuncts(decl_requires_clause(d), &leaves)
+        var gps = decl_generic_params(d)
+        for var i: usize = 0; i < leaves.size(); ++i {
+            var *c? = dyn_cast<ConstraintExpr>(leaves[i])
+            if c == &null {
+                if self._has_conformance_conjunct(leaves[i]) {
+                    return leaves[i]
+                }
+
+                continue
+            }
+
+            if c->is_derives() {
+                return leaves[i]
+            }
+
+            var *id? = dyn_cast_if_present<NamedIdentExpr>(c->lhs)
+            var *gp? = if (id != &null) => (dyn_cast_if_present<Declarations::GenericParamDecl>(
+                           id->resolved_decl,
+                       ))
+                       else => &null
+            var mine = false
+            for var k: usize = 0; k < gps.size(); ++k {
+                if gp != &null && gps[k] == gp && !gp->is_pack {
+                    mine = true
+                }
+            }
+
+            if !mine {
+                return leaves[i]
+            }
+        }
+
+        return &null
+    }
+
+    /// A conformance (`P impl I`, `P derives B`) anywhere under `rc`.
     priv fn _has_conformance_conjunct(self, rc: *Expr?) -> bool {
         if rc == &null {
             return false
@@ -6777,21 +6958,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return false
     }
 
-    /// `struct <P> X<*P> requires P impl I`: a partial selected by a
-    /// conformance, which the registry does not decide (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
-    priv fn _requires_partial_unsupported(self, d: *Decl) {
-        var *rc? = decl_requires_clause(d)
+    /// `struct <P> X<*P> requires P derives B`: a partial selected by a
+    /// conformance selection does not decide (_unselectable_conformance),
+    /// `at` the conjunct.
+    priv fn _requires_partial_unsupported(self, d: *Decl, at: *Expr) {
+        var *c?     = dyn_cast<ConstraintExpr>(at)
+        var by_base = c != &null && c->is_derives()
         var b = self.sc->diag->report(
             DiagID::SC116E,
             d->range.start,
-            "a partial specialization selected by a conformance ('impl' / 'derives') in its 'requires' clause is not yet supported",
+            if (by_base) => ("a partial specialization selected by a 'derives' bound is not yet supported")
+            else => "a partial specialization selected by a conformance other than 'P impl I' on one of its own type parameters is not yet supported",
         )
 
-        b.first(unwrap!(rc)->range)
+        b.first(at->range)
         b.note(
             DiagCode(DiagID::SC116N),
             d->range.start,
-            "a 'requires' clause that selects a partial may test sizes, alignments and constants (`requires sizeof P <= 8`); the primary is used for every instance",
+            "a 'requires' clause that selects a partial may hold `P impl I` on its own type parameters and tests of sizes, alignments and constants (`requires sizeof P <= 8`); the primary is used for every instance",
         )
 
         b.emit()
@@ -6806,6 +6990,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// the driver claims it at the group's turn (FrontendAction::
     /// _settle_once, which calls back with the log unset).
     pub fn report_selection(self, e: *InstanceEntry, at: SourceRange) {
+        // A selection that waits on a conformance, or rests on one assumed
+        // while types are being resolved, is not final: ConformanceChecking
+        // settles it and reports it at the instance's use.
+        if e->pending || e->provisional {
+            return
+        }
+
         if self.sc->once_log != &null {
             var amb = e->ambiguous_a != &null
                 && !self.sc->instances->taken(e, InstanceLatch::Ambiguity)
@@ -6847,7 +7038,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         b.note(
             DiagCode(DiagID::SC158N),
             unwrap!(e->undecided)->range.start,
-            "its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them",
+            self.sc->undecided_partial_note(e),
         )
 
         b.emit()
