@@ -3894,6 +3894,7 @@ sema/operators/op_panic.k	panic.sets	ops.overloading,parse.decl
 sema/operators/op_panic_signature.k	panic.sets	ops.overloading
 sema/operators/pointer_arith_rules.k	ptr.kinds	ops.builtin,ops.semantics
 sema/operators/pointer_incdec.k	ptr.kinds	ops.builtin,ops.semantics
+sema/operators/range_argument_writable_view_hint.k	ops.subscript	expr.overloads,arrays
 sema/operators/rules.k	ops.overloading	ops.builtin,ops.subscript
 sema/operators/spaceship_derived.k	ops.overloading	ops.semantics,ops.builtin
 sema/operators/subscript_deprecated.k	attrs	ops.subscript,conv.user

@@ -1221,7 +1221,7 @@ pub class TypeExport {
                    d:          *Decl?,
                    tk:         *clang::TagTypeKind,
                    tag:        *clang::QualType,
-                   @inout out: [*Type],
+                   @inout out: [*Type?],
                    bases:      *[*Type]? = &null) -> bool {
         *tk = clang::TagTypeKind::Struct
         var fields: unsafe *FrozenList<*FieldDecl> = &null
@@ -1274,7 +1274,7 @@ pub class TypeExport {
                 }
 
                 for var j: usize = 0; j < v->payload.size(); ++j {
-                    out.push(unwrap!(TypeExport::_canon_of(v->payload[j])))
+                    out.push(TypeExport::_canon_of(v->payload[j]))
                 }
             }
 
@@ -1291,7 +1291,7 @@ pub class TypeExport {
                 continue
             }
 
-            out.push(unwrap!(TypeExport::_canon_of(fd)))
+            out.push(TypeExport::_canon_of(fd))
         }
 
         return true
@@ -1410,7 +1410,7 @@ pub class TypeExport {
     priv fn _define(self,
                     rd:           unsafe *clang::CXXRecordDecl,
                     tag:          clang::QualType,
-                    const fields: [*Type],
+                    const fields: [*Type?],
                     bases:        *[clang::QualType]? = &null,
                     vptr:         bool = false,
                     owner:        *Decl? = null) -> bool {
@@ -1472,7 +1472,7 @@ pub class TypeExport {
         for var i: usize = 0; i < fields.size(); ++i {
             var ft: clang::QualType
             if (fields)[i] != &null {
-                ft = self._layout_spelling((fields)[i])
+                ft = self._layout_spelling(unwrap!((fields)[i]))
             }
 
             // A pointer field only needs a pointer's layout, and a stand-in
@@ -1498,7 +1498,7 @@ pub class TypeExport {
             // alignment, measured in the set that owns the type. Layout is
             // all a stand-in carries.
             if ft.isNull() && (fields)[i] != &null {
-                ft = self._opaque_like((fields)[i])
+                ft = self._opaque_like(unwrap!((fields)[i]))
             }
 
             if ft.isNull() {
@@ -1523,7 +1523,7 @@ pub class TypeExport {
             var bt = self.cctx->getBaseElementType(ft)
             if !bt.isNull() && bt->isRecordType() {
                 if self.sema == &null || !self.sema->isCompleteType(clang::SourceLocation(), bt) {
-                    var ol = self._opaque_like((fields)[i])
+                    var ol = self._opaque_like(unwrap!((fields)[i]))
                     ft = if (!ol.isNull()) => (ol)
                          else => clang::QualType::getFromOpaquePtr(
                              (self.cctx->CharTy).getAsOpaquePtr(),
@@ -1976,9 +1976,9 @@ pub class TypeExport {
             return self._standin_enum(en)
         }
 
-        var tk              = clang::TagTypeKind::Struct
-        var tag             = clang::QualType()
-        var fields: [*Type]
+        var tk               = clang::TagTypeKind::Struct
+        var tag              = clang::QualType()
+        var fields: [*Type?]
         var kbases: [*Type]
         if !self._shape(d, &tk, &tag, &fields, &kbases) {
             return clang::QualType()
@@ -2040,7 +2040,7 @@ pub class TypeExport {
                           rd:              unsafe *clang::CXXRecordDecl,
                           dc:              unsafe *clang::DeclContext,
                           tag:             clang::QualType,
-                          const fields_in: [*Type],
+                          const fields_in: [*Type?],
                           const kbases_in: [*Type]) -> clang::QualType {
         var fields = fields_in.copy()
         var kbases = kbases_in.copy()
@@ -2262,9 +2262,9 @@ pub class TypeExport {
             }
         }
 
-        var tk             = clang::TagTypeKind::Struct
-        var tag0           = clang::QualType()
-        var probe: [*Type]
+        var tk              = clang::TagTypeKind::Struct
+        var tag0            = clang::QualType()
+        var probe: [*Type?]
         if !self._shape(prim, &tk, &tag0, &probe) {
             return &null
         }
@@ -2478,9 +2478,9 @@ pub class TypeExport {
             )
         }
 
-        var tk              = clang::TagTypeKind::Struct
-        var tag             = clang::QualType()
-        var fields: [*Type]
+        var tk               = clang::TagTypeKind::Struct
+        var tag              = clang::QualType()
+        var fields: [*Type?]
         if !self._shape(prim, &tk, &tag, &fields) {
             return clang::QualType()
         }

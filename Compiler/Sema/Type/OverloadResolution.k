@@ -124,6 +124,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     ClosureExpr,
+    PlaceCtx,
     RangeExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
@@ -3703,6 +3704,15 @@ pub class OverloadResolution {
                     } else {
                         c->reason += "; a 'fn' value may hold a capturing closure, which has no function pointer: only a named function or a closure that captures nothing is a raw 'unsafe fn'"
                     }
+                } else if self._read_range_of_mutable(a, pt) {
+                    // An argument is a read, so `v[a..b]` took `op []`; only a
+                    // `var` binding takes the place form (ExprTyping.md#the-split-subscript).
+                    var src = string("v[a..b]")
+                    if self.tu.sc->ctx != &null && self.tu.sc->ctx->sm != &null {
+                        src = self.tu.sc->ctx->sm->get_text(unwrap!(a->expr)->range)
+                    }
+
+                    c->reason += f"; a range subscript passed as an argument is read through 'op []'; bind a writable view first: 'var s: {self.tu.str(shown)} = {src}'"
                 } else if unwrap!(f)->is_imported()
                     && a->ty != &null
                     && self.tu.is_string(a->ty)
@@ -4949,6 +4959,38 @@ pub class OverloadResolution {
 
         var fk = self.tu.kind_of(canon_unqual(fp))
         return fk == BuiltinKind::U8 || fk == BuiltinKind::I8 || fk == BuiltinKind::Byte
+    }
+
+    /// `a` is a range subscript of a mutable vector, slice or array that
+    /// was read as `[const T;]` where the slice `to` wants `[T;]` of the same T: its
+    /// place form would have given the `[T;]`. A const container, or one
+    /// whose elements are const, has no writable view to suggest.
+    priv fn _read_range_of_mutable(self, a: *ArgInfo, to: *Type?) -> bool {
+        var *s? = if (a->expr != &null) => (dyn_cast_if_present<SubscriptExpr>(
+                      self.tu.strip_parens(unwrap!(a->expr)),
+                  ))
+                  else => null
+        if s == &null
+            || s->place_ctx != PlaceCtx::Read as u8
+            || !isa_and_present<RangeExpr>(self.tu.strip_parens(s->index))
+            || s->base->type_ == &null
+            || canon_has_const(s->base->type_) {
+            return false
+        }
+
+        var *bt? = canon_unqual(s->base->type_)
+        var *be? = self.tu.element_of(bt)
+        if self.tu.is_vector_like(bt) || self.tu.is_slice(bt) {
+            var ba = self.tu.record_args(bt)
+            be = if (ba.size() == 1) => (ba[0]) else => null
+        }
+
+        // `[T;]` views as the argument's `[const T;]`: the argument is the
+        // parameter's type with only the element's const added.
+        return be != &null
+            && !canon_has_const(be)
+            && self.conv != &null
+            && unwrap!(self.conv)->views_as_const_slice(to, a->ty)
     }
 
     /// The borrowing binder (BinderBorrow) a failed call changes: the
