@@ -1305,18 +1305,23 @@ pub class TypeExport {
         return unwrap!(fd->type_)->canonical
     }
 
-    /// The clang integer for builtin integer kind `k`, as _builtin spells it.
+    /// The clang integer for builtin integer kind `k`. The one Kairo integer
+    /// to clang mapping: _builtin, enum tags and niche words all come here.
+    /// usize / isize by _size_type, the rest by (width, sign) through the
+    /// target, exactly as TypeImport took them in.
     priv fn _int_type(self, k: BuiltinKind) -> clang::QualType {
         if k == BuiltinKind::USize || k == BuiltinKind::ISize {
             return self._size_type(k)
         }
 
-        var bits = builtin_info(k)->bits
-        if bits == 0 {
-            bits = (self.cctx->getTypeSize(self.cctx->getSizeType()) as usize)
+        var bits     = builtin_info(k)->bits
+        var sgn: u32 = if (builtin_info(k)->is_signed()) => (1) else => 0
+        // past 128 there's no fundamental type to find; i256/u512 are
+        // _BitInt, exactly as BuiltinTable spells them
+        if bits > 128 {
+            return self.cctx->getBitIntType(sgn == 0, bits as u32)
         }
 
-        var sgn: u32 = if (builtin_info(k)->is_signed()) => (1) else => 0
         return self._int_of(bits as u32, sgn)
     }
 
@@ -2983,24 +2988,11 @@ pub class TypeExport {
     // builtins
 
     /// Mirrors TypeImport::_builtin, so a round trip is the identity on every
-    /// canonical import can produce. Integers go by (width, sign) through the
-    /// target, exactly as they came in; usize / isize by _size_type.
+    /// canonical import can produce. Integers by _int_type.
     priv fn _builtin(self, bt: *BuiltinType) -> clang::QualType {
         var k = bt->builtin
-        if k == BuiltinKind::USize || k == BuiltinKind::ISize {
-            return self._size_type(k)
-        }
-
         if builtin_info(k)->is_integer() {
-            var bits     = builtin_info(k)->bits
-            var sgn: u32 = if (builtin_info(k)->is_signed()) => (1) else => 0
-            // Past 128 there is no fundamental type to find; i256/u512 are
-            // _BitInt, exactly as BuiltinTable spells them.
-            if bits > 128 {
-                return self.cctx->getBitIntType(sgn == 0, bits as u32)
-            }
-
-            return self._int_of(bits as u32, sgn)
+            return self._int_type(k)
         }
 
         match k {

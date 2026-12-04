@@ -3595,6 +3595,7 @@ sema/ffi/unscoped_enum_in_record.k	resolve.members	cxx.types,expr.calls
 sema/ffi/using.k	cxx.types	resolve.types,cxx.headers
 sema/ffi/using_decl.k	resolve.names	cxx.headers,cxx.calls
 sema/ffi/usize_template_arg_darwin.k	cxx.types	cxx.templates,cxx.calls,drv.target
+sema/ffi/usize_template_arg_wasm.k	cxx.types	cxx.templates,cxx.calls,drv.target
 sema/ffi/value_param_generic_standin.k	cxx.templates	generics.instantiation,cxx.types
 sema/ffi/vector_of_generic_member.k	cxx.templates	cxx.std-containers,generics.instantiation
 sema/ffi/vector_type.k	cxx.types	intrinsics,cxx.args
