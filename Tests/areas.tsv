@@ -2119,6 +2119,7 @@ codegen/witness/bound_call_chain.k	iface.witnesses	expr.overloads,resolve.member
 codegen/witness/bound_call_member.k	iface.witnesses	resolve.members,iface.conformance
 codegen/witness/bound_derived_sum.k	iface.witnesses	ops.overloading
 codegen/witness/bound_ops.k	iface.witnesses	ops.overloading,iface.conformance
+codegen/witness/bound_through_static_member.k	iface.witnesses	iface.conformance,generics.instantiation
 codegen/witness/builtin.k	iface.witnesses	iface.conformance
 codegen/witness/composed.k	iface.composition	iface.witnesses
 codegen/witness/composed_dependent_leaf.k	iface.composition	iface.witnesses,generics.instantiation

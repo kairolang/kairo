@@ -3321,6 +3321,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return &null
         }
 
+        // The member read next may take an assumed conformance (a
+        // selection that waits, or one another mention already read that
+        // way): this segment is where the report goes if it does not hold.
+        if e->pending || e->provisional {
+            self.sc->note_early_partial(e, seg->range)
+        }
+
         return self.sc->types->record(e->decl, unsafe &args)
     }
 

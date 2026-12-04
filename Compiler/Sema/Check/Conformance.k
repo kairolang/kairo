@@ -561,6 +561,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self._check_type(e->type_, e->range, 0)
         }
 
+        // `Box<i32>::count`: the instance a `::` step's member is named
+        // through is used here. The expression's type is the member's, so
+        // nothing above names the instance; unchecked, its bounds are not
+        // tested and the witness specializations they bind are not
+        // emitted, which the backend's check of the bound then rejects.
+        if e->kind == ExprKind::ChainExpr {
+            var *ch = cast<ChainExpr>(e)
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                var *through? = ch->steps.get(i)->through
+                if through != &null {
+                    self._check_type(through, e->range, 0)
+                }
+            }
+        }
+
         // A generic operator's instance (`s |= o` through an extension's
         // `op |=`, a member template's `op []`) is an instantiation site,
         // as a call's is: its bounds are checked and their rows go with it.

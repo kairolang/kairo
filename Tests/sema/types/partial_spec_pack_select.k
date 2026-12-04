@@ -3,10 +3,10 @@
 // included, at the top level (`Traits<Box<T>, Args...>`) and nested in a
 // record's arguments (`Nest<Tup<T...>>`, `Deep<*Tup<Box<T>, Args...>>`).
 // Between two that match, the one whose pattern the other also matches is
-// the more specialized (`Order<A, B, Rest...>` over `Order<A, Rest...>`);
-// two with no order between them are ambiguous. Each body below has a member
-// only it declares, so the body Kairo picked is the one whose member a use
-// can name.
+// the more specialized (`Order<*A, B, Rest...>` over `Order<*A, Rest...>`);
+// two with no order between them are ambiguous. Each body below has a field
+// only it declares, so the body Kairo picked is the one whose field a
+// literal can name.
 class <T> Box {
     var v: T
 }
@@ -14,87 +14,96 @@ class <T> Box {
 struct <...T> Tup { }
 
 struct <R, ...Args> Traits {
-    pub type Primary = R
+    var prim: i32
 }
 
 struct <T, ...Args> Traits<Box<T>, Args...> {
-    pub type Element = T
+    var part: i32
 }
 
 struct <R> Nest {
-    pub type Primary = R
+    var prim: i32
 }
 
 struct <...T> Nest<Tup<T...>> {
-    pub type Packed = i32
+    var packed: i32
 }
 
 struct <R> Deep {
-    pub type Primary = R
+    var prim: i32
 }
 
 struct <T, ...Args> Deep<*Tup<Box<T>, Args...>> {
-    pub type Element = T
+    var deep: i32
 }
 
 struct <A, ...Rest> Order {
-    pub type Primary = A
+    var prim: i32
 }
 
 struct <A, ...Rest> Order<*A, Rest...> {
-    pub type One = A
+    var one: i32
 }
 
 struct <A, B, ...Rest> Order<*A, B, Rest...> {
-    pub type Two = B
+    var two: i32
 }
 
 struct <A, ...Rest> Amb {
-    pub type Primary = A
+    var prim: i32
 }
 
 struct <A, ...Rest> Amb<*A, Rest...> {
-    pub type Left = A
+    var left: i32
 }
 
 struct <A, B, ...Rest> Amb<A, *B, Rest...> {
-    pub type Right = B
+    var right: i32
 }
 
 fn main() -> i32 {
-    var a: Traits<Box<i32>>::Element          = 1   // the pack is empty
-    var b: Traits<Box<i32>, i8, i16>::Element = 2
-    var c: Traits<i32, i8>::Primary           = 3   // no Box: the primary
-    var d: Nest<Tup<i8, i16>>::Packed         = 4
-    var e: Nest<i8>::Primary                  = 5
-    var f: Deep<*Tup<Box<i32>, i8>>::Element  = 6
-    var g: Deep<*Tup<Box<i32>>>::Element      = 7   // empty, nested
-    var h: Order<*i32>::One                   = 8   // only the first matches
-    var i: Order<*i32, i8, i16>::Two          = 9   // both match: the second
-    var j: Order<i32, i8>::Primary            = 10
-    var k: Amb<*i32>::Left                    = 11
-    var l: Amb<i32, *i8>::Right               = 12
-    return a + b + c + d + e + f + g + h + i + j + k + l - 78
+    var a = Traits<Box<i32>> { part: 1 }             // the pack is empty
+    var b = Traits<Box<i32>, i8, i16> { part: 2 }
+    var c = Traits<i32, i8> { prim: 3 }              // no Box: the primary
+    var d = Nest<Tup<i8, i16>> { packed: 4 }
+    var e = Nest<i8> { prim: 5 }
+    var f = Deep<*Tup<Box<i32>, i8>> { deep: 6 }
+    var g = Deep<*Tup<Box<i32>>> { deep: 7 }         // empty, nested
+    var h = Order<*i32> { one: 8 }                   // only the first matches
+    var i = Order<*i32, i8, i16> { two: 9 }          // both match: the second
+    var j = Order<i32, i8> { prim: 10 }
+    var k = Amb<*i32> { left: 11 }
+    var l = Amb<i32, *i8> { right: 12 }
+    return a.part + b.part + c.prim + d.packed + e.prim + f.deep + g.deep + h.one + i.two + j.prim + k.left + l.right - 78
 }
 
-// The body that was not picked has no such member.
-fn wrong() {
-    var a: Traits<i32, i8>::Element
-    var b: Traits<Box<i32>, i8>::Primary
-    var c: Order<*i32, i8>::One
-    var d: Nest<Tup<i8>>::Primary
-}
+// The body that was not picked has no such field.
+fn wrong() {                                            // [wrong]
+    var a = Traits<i32, i8> { part: 1 }                 // [wrong]
+    var b = Traits<Box<i32>, i8> { prim: 1 }            // [wrong]
+    var c = Order<*i32, i8> { one: 1 }                  // [wrong]
+    var d = Nest<Tup<i8>> { prim: 1 }                   // [wrong]
+    var e = Deep<*Tup<i32>> { deep: 1 }                 // [wrong]
+}                                                       // [wrong]
 
-fn ambiguous() {
-    var a: Amb<*i32, *i8>::Left
-}
+// Both partials match and neither is the more specialized. The literal
+// names the primary's field, which is the body an ambiguous instance keeps.
+fn ambiguous() {                                        // [amb]
+    var a = Amb<*i32, *i8> { prim: 1 }                  // [amb]
+}                                                       // [amb]
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: partial_spec_pack_select.k:82:{{[0-9]+}}: error [R025E]: no type named 'Element' in 'Traits'
-// CHECK: partial_spec_pack_select.k:83:{{[0-9]+}}: error [R025E]: no type named 'Primary' in 'Traits'
-// CHECK: partial_spec_pack_select.k:84:{{[0-9]+}}: error [R025E]: no type named 'One' in 'Order'
-// CHECK: partial_spec_pack_select.k:85:{{[0-9]+}}: error [R025E]: no type named 'Primary' in 'Nest'
-// CHECK: partial_spec_pack_select.k:89:12: error [SC157E]: ambiguous partial specializations of 'Amb' for these arguments
-// CHECK-NEXT: partial_spec_pack_select.k:56:1: note [SC157N]: matches this partial specialization
-// CHECK-NEXT: partial_spec_pack_select.k:60:1: note [SC157N]: and this one, and neither is more specialized than the other
+// The ambiguity is reported after the bodies are typed, which the wrong
+// fields stop, so each is asked of its own copy.
+// RUN: sed 's|.*// \[amb\]$||' %s > %t.k
+// RUN: { %kairo %t.k --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// CHECK: :82:{{[0-9]+}}: error [SC040E]: 'Traits' has no field named 'part'
+// CHECK: :83:{{[0-9]+}}: error [SC040E]: 'Traits' has no field named 'prim'
+// CHECK: :84:{{[0-9]+}}: error [SC040E]: 'Order' has no field named 'one'
+// CHECK: :85:{{[0-9]+}}: error [SC040E]: 'Nest' has no field named 'prim'
+// CHECK: :86:{{[0-9]+}}: error [SC040E]: 'Deep' has no field named 'deep'
+// RUN: sed 's|.*// \[wrong\]$||' %s > %t.amb.k
+// RUN: { %kairo %t.amb.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=AMB --implicit-check-not="error ["
+// AMB: :92:13: error [SC157E]: ambiguous partial specializations of 'Amb' for these arguments
+// AMB-NEXT: :56:1: note [SC157N]: matches this partial specialization
+// AMB-NEXT: :60:1: note [SC157N]: and this one, and neither is more specialized than the other
