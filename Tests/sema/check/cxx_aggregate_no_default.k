@@ -26,10 +26,6 @@ fn locals() {
 // CHECK-DAG: cxx_aggregate_no_default.k:13:8: error [SC173E]: constructor of 'Holder' does not initialize field 'r', and 'RefAgg' has no default constructor
 // CHECK-DAG: cxx_aggregate_no_default.k:13:8: error [SC173E]: constructor of 'Holder' does not initialize field 'n', and 'NoDefAgg' has no default constructor
 // CHECK-DAG: cxx_aggregate_no_default.k:13:8: error [SC173E]: constructor of 'Holder' does not initialize field 't', and '{{.*}}' has no default constructor
-// CHECK-DAG: cxx_aggregate_no_default.k:17:5: error [SC179E]: 'c' is declared without an initializer, and 'ConstAgg' has no default constructor
-// CHECK-DAG: cxx_aggregate_no_default.k:18:5: error [SC179E]: 'r' is declared without an initializer, and 'RefAgg' has no default constructor
-// CHECK-DAG: cxx_aggregate_no_default.k:19:5: error [SC179E]: 'n' is declared without an initializer, and 'NoDefAgg' has no default constructor
-// CHECK-DAG: cxx_aggregate_no_default.k:20:5: error [SC179E]: 't' is declared without an initializer, and '{{.*}}' has no default constructor
 // CHECK-NOT: CL001E
 
 // RUN: { %kairo %s -c -o %t.o 2>&1 || true; } | %FileCheck %s --check-prefix=BACKEND

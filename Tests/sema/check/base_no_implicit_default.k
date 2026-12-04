@@ -43,4 +43,3 @@ fn main() -> i32 {
 // CHECK: base_no_implicit_default.k:17:17: note [SC181N]: 'Arg' is a base here; declare a constructor whose first statement calls one of its own: 'Arg::Arg(self, ...)'
 // CHECK: base_no_implicit_default.k:18:7: error [SC181E]: 'E' has no constructor, so nothing initializes its base 'Konst', and 'Konst' has no default constructor: the implicit one cannot give const field 'k' a value, and it has no initializer
 // CHECK: base_no_implicit_default.k:18:17: note [SC181N]: 'Konst' is a base here and declares no constructor to call; give it one, or make its implicit one possible
-// CHECK: base_no_implicit_default.k:35:5: error [SC179E]: 'k' is declared without an initializer, and 'Konst' has no default constructor: the implicit one cannot give const field 'k' a value, and it has no initializer; Kairo has no uninitialized variables

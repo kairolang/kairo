@@ -3179,6 +3179,14 @@ pub class LowerTargets {
         return "__kairo_fmt_put"
     }
 
+    /// `template <class C, class R, class P, class Q> P
+    /// __kairo_fmt_arg(R (C::*)(P, Q))`, declared only: fmt_dyn's rows for
+    /// a type the target may lack read a FmtBuf put's value type through it
+    /// (`decltype(__kairo_fmt_arg(&B::put_f16))`) instead of spelling it.
+    pub static fn fmt_dyn_arg() -> string {
+        return "__kairo_fmt_arg"
+    }
+
     /// Its include guard in a header (one C++ TU may include several).
     pub static fn fmt_dyn_guard() -> string {
         return "__KAIRO_FMT_DYN"

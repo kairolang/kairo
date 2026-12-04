@@ -159,7 +159,6 @@ fn stray(o: *Ok) {
 // A local of an enum with payloads has no default either.
 fn local() {
     var f: Frame
-// DIAG-DAG: ctor_field_init.k:[[@LINE-1]]:{{[0-9]+}}: error [SC179E]: 'f' is declared without an initializer, and 'Frame' is an enum with payloads, so no variant is its default; Kairo has no uninitialized variables
 }
 
 // --- lit wiring -----------------------------------------------------------

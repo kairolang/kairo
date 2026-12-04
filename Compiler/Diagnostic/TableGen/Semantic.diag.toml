@@ -4038,14 +4038,15 @@ group = "initialization"
     if n > 0 { late = true }
     use(late)                      // error: 'late' is used before it is initialized on every path
 
-    var never: bool                // error: nothing assigns it
+    var never: bool                // fine on its own: nothing assigns it
+    use(never)                     // error: 'never' is used before it is initialized
     ```
 
-    A local that nothing in its scope assigns is the error at its declaration. So is a static,
-    a global, a `const`, a fixed-size array, the variable of a C-style `for`, a local of a
-    constructor, of an `eval`, `async` or `finally` body or of a script's top-level
-    statements, and one assigned inside a `finally` body: none of these can be built by a
-    later assignment.
+    The error is at the declaration for a static, a global, a `const`, the variable of a
+    C-style `for`, a local of a constructor, of an `eval`, `async` or `finally` body or of a
+    script's top-level statements, and one assigned inside a `finally` body: none of these
+    can be built by a later assignment. So is a fixed-size array, or a record that is only
+    forward-declared, that something assigns.
 
     ## how to fix
 

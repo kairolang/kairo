@@ -8535,17 +8535,21 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// in its scope builds (`x = e`). Its storage is then flagged union
     /// storage that starts empty, the assignment a construction (_remake),
     /// and a use on a path that has not assigned it an error at the use
-    /// (_unbuilt_use). A local no statement of its scope assigns stays
-    /// InitCheck's error at the declaration, as does one whose storage
-    /// cannot be the union: a `const`, a fixed-size array, a C-style
-    /// `for`'s variable, a type that is only forward-declared, a local of a
-    /// `finally` body, of a script's top-level statements, or of a
-    /// constructor, an `eval`, constexpr or `async` body, whose locals keep
-    /// plain storage (_fn_refusal, _bodies). So does one
+    /// (_unbuilt_use). A local no statement of its scope assigns starts
+    /// empty and is never built (VariableDecl::never_built): EmitIR gives
+    /// it no storage, so the union's limits don't apply to it. InitCheck
+    /// keeps the error at the declaration, assigned or not, for a `const`,
+    /// a C-style `for`'s variable, a local of a `finally` body, of a
+    /// script's top-level statements, or of a constructor, an `eval`,
+    /// constexpr or `async` body, whose locals keep plain storage
+    /// (_fn_refusal, _bodies); and for an assigned one whose storage
+    /// cannot be the union (disarm_storage_refusal: a fixed-size array,
+    /// among others) or whose type is only forward-declared. So does one
     /// WholeAssignScan refuses: assigned in a `finally` body or through
     /// parentheses.
     priv fn _delays_init(self, vd: *VariableDecl) -> bool {
         vd->starts_empty = false
+        vd->never_built  = false
         if vd->init != &null
             || vd->is_poisoned()
             || vd->is_const()
@@ -8563,20 +8567,31 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         var *t? = unwrap!(vd->type_)->canonical
-        if Substitution(self.sc).why_no_default(t).is_empty()
-            || disarm_storage_refusal(vd).size() > 0 {
-            return false
-        }
-
-        var *rd? = self._tu.record_decl(canon_unqual(t))
-        if rd != &null && self.sc->only_forward(rd) {
+        if Substitution(self.sc).why_no_default(t).is_empty() {
             return false
         }
 
         var scan = WholeAssignScan()
         scan.d = vd
         scan.dyn()->dispatch_stmt(self._open[self._open.size() - 1])
-        if !scan.found || scan.refused {
+        if scan.refused {
+            return false
+        }
+
+        // nothing builds it: no storage is emitted, so the union's limits
+        // below don't apply, and every use is _unbuilt_use's error
+        if !scan.found {
+            vd->starts_empty = true
+            vd->never_built  = true
+            return true
+        }
+
+        if disarm_storage_refusal(vd).size() > 0 {
+            return false
+        }
+
+        var *rd? = self._tu.record_decl(canon_unqual(t))
+        if rd != &null && self.sc->only_forward(rd) {
             return false
         }
 

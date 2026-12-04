@@ -286,14 +286,15 @@ pub class InterfaceEmitter {
     /// builtin_info, so the rows are the types EmitIR writes), a string, a
     /// pointer's address, a plain enum's discriminant, a record's `repr()`,
     /// its `op as` string, its address, and a static_assert for anything
-    /// else, which is that instance's error. Only the types every target
-    /// names are rows: a type clang refuses on the target (`__int128`,
-    /// `_Float16`, `__bf16`, `__float128`, a wide `_BitInt`) is an error
-    /// even in a discarded `if constexpr`, and byte and the soft floats are
-    /// Kairo records a TU may not declare. Those values fall through to the
-    /// enum / class rows or the assert. FIXME(FMT-DYN-WIDE): rows for them
-    /// gated on the target. Its two-argument overload holds a value at its
-    /// hole's turn (FStringLowering::_deferred_hold).
+    /// else, which is that instance's error. Rows in `kinds` name their C++
+    /// type, so only types every target has go there. The rest (`wide`:
+    /// byte, the wide ints, f16, bf16, f80, f128) never spell their type,
+    /// since clang rejects `_Float16` & co on a target without it even in a
+    /// discarded `if constexpr`: each row asks B for its put and matches U
+    /// against that put's parameter (LowerTargets::fmt_dyn_arg), so a row is
+    /// live exactly where FmtBuf declares the put, the same fact a concrete
+    /// hole binds (LiteralTyping). Its two-argument overload holds a value
+    /// at its hole's turn (FStringLowering::_deferred_hold).
     priv fn _fmt_dyn_helper(self) -> string {
         var kinds = llvm::SmallVector<BuiltinKind, 16>()
         kinds.push_back(BuiltinKind::Bool)
@@ -311,15 +312,37 @@ pub class InterfaceEmitter {
         kinds.push_back(BuiltinKind::F32)
         kinds.push_back(BuiltinKind::F64)
 
+        var wide = llvm::SmallVector<BuiltinKind, 16>()
+        wide.push_back(BuiltinKind::Byte)
+        wide.push_back(BuiltinKind::I128)
+        wide.push_back(BuiltinKind::U128)
+        wide.push_back(BuiltinKind::I256)
+        wide.push_back(BuiltinKind::U256)
+        wide.push_back(BuiltinKind::I512)
+        wide.push_back(BuiltinKind::U512)
+        wide.push_back(BuiltinKind::F16)
+        wide.push_back(BuiltinKind::BF16)
+        wide.push_back(BuiltinKind::F80)
+        wide.push_back(BuiltinKind::F128)
+
         var sz  = builtin_info(BuiltinKind::USize)->cxx.copy()
         var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
-        var out = "template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s) {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
+        var arg = LowerTargets::fmt_dyn_arg()
+        var out = "template <class C, class R, class P, class Q> P " + arg + "(R (C::*)(P, Q));"
+        out += " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s) {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
             var k = kinds[i]
             out += " else if constexpr (__is_same(U, " + builtin_info(
                 k,
             )->cxx + ")) b." + fmt_put_name(format_kind_of(k)) + "(v, s);"
+        }
+
+        // a nested requirement whose `&B::put_*` is ill-formed is false,
+        // never a hard error: B is dependent
+        for var i: usize = 0; i < wide.size(); ++i {
+            var put = fmt_put_name(format_kind_of(wide[i]))
+            out += " else if constexpr (requires { requires __is_same(U, __remove_cvref(decltype(" + arg + "(&B::" + put + ")))); }) b." + put + "(v, s);"
         }
 
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"

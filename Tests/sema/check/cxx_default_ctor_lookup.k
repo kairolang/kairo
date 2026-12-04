@@ -31,8 +31,4 @@ fn locals() {
 // CHECK-DAG: cxx_default_ctor_lookup.k:17:8: error [SC173E]: constructor of 'Holder' does not initialize field 'r', and 'RefPriv' has no default constructor
 // CHECK-DAG: cxx_default_ctor_lookup.k:17:8: error [SC173E]: constructor of 'Holder' does not initialize field 'm', and 'NoDefPriv' has no default constructor
 // CHECK-DAG: cxx_default_ctor_lookup.k:17:8: error [SC173E]: constructor of 'Holder' does not initialize field 'p', and 'PrivDef' has no default constructor
-// CHECK-DAG: cxx_default_ctor_lookup.k:21:5: error [SC179E]: 'w' is declared without an initializer, and '{{.*}}' has no default constructor
-// CHECK-DAG: cxx_default_ctor_lookup.k:22:5: error [SC179E]: 't' is declared without an initializer, and 'TmplOnly' has no default constructor
-// CHECK-DAG: cxx_default_ctor_lookup.k:23:5: error [SC179E]: 'r' is declared without an initializer, and 'RefPriv' has no default constructor
-// CHECK-DAG: cxx_default_ctor_lookup.k:24:5: error [SC179E]: 'm' is declared without an initializer, and 'NoDefPriv' has no default constructor
 // CHECK-NOT: CL001E

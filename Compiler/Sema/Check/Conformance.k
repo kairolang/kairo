@@ -2085,6 +2085,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self.sc->instances->declare_row(by, row)
+        // `impl Sub<E>` declares every interface Sub derives too, at the same
+        // arguments (row->sources: `Container<E>`): a C++ host bounded on
+        // Container finds no specialization for this conformer otherwise.
+        // An interface with no requirement of its own is in no source, and
+        // its primary serves every conformer.
+        for var i: usize = 0; i < row->sources.size(); ++i {
+            var *s? = self._canon(row->sources[i])
+            if s == &null || s == iface {
+                continue
+            }
+
+            var *base? = self.conforms(c, s, by)
+            if base != &null && base->ok {
+                self.sc->instances->declare_row(by, base)
+            }
+        }
     }
 
     /// Declared conformance `row` of `x` to `iface`, written as `edge` on

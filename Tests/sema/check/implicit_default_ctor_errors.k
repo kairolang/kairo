@@ -58,8 +58,4 @@ fn main() -> i32 {
 // DIAG: {{.*}}:23:11: error [SC371E]: 'GenBool' declares no constructor, so field 'flag' needs a default, and 'bool' has no zero state: a default would have to guess true or false
 // DIAG-NEXT: fix-it:"{{.*}}":{23:53-23:53}:" = false"
 // DIAG-NEXT: {{.*}}:23:39: note [SC371N]: 'flag' is declared here without an initializer; give it an initializer, or declare a constructor of 'GenBool' that sets it
-// DIAG: {{.*}}:33:5: error [SC179E]: 'b' is declared without an initializer, and 'HasConst' has no default constructor: the implicit one cannot give const field 'k' a value, and it has no initializer; Kairo has no uninitialized variables
-// DIAG-NEXT: fix-it:"{{.*}}":{33:20-33:20}:" = ..."
-// DIAG: {{.*}}:37:5: error [SC179E]: 'f' is declared without an initializer, and 'CopyOnly' has no default constructor (declare 'fn CopyOnly(self)'); Kairo has no uninitialized variables
-// DIAG-NEXT: fix-it:"{{.*}}":{37:20-37:20}:" = ..."
 // END-GENERATED-CHECKS(DIAG)

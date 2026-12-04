@@ -2,17 +2,6 @@
 // I`) and again by the extension that supplies its member (`extend <E>
 // Box<E> impl I`), is one conformance: the program builds, and a bounded
 // call on a Box<i32> goes through its one witness.
-//
-// XFAIL: *
-// Declared-witness edges:
-// the two
-// declarations give two equivalent partial specializations of the witness
-// keyed by different parameter names (`Box<T>` vs `Box<E>`), EmitPlan's key
-// dedupe misses, and clang reports CL001E "redefinition of
-// 'I_witness< ::declared_twice::Box<E>>'". (If redeclaring a
-// conformance is ruled an error instead, this becomes a diagnostic test.)
-// When it XPASSes, delete the XFAIL -- the run below is already the real
-// assertion.
 
 pub interface I {
     fn id(const self) -> i32

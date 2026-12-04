@@ -38,8 +38,9 @@
 ///     Kairo has no uninitialized variable: a local of such a type that
 ///     its scope assigns (`x = e`) starts with no object, is built by that
 ///     assignment, and cannot be used on a path that has not assigned it
-///     (MoveCheck, VariableDecl::starts_empty); one nothing assigns is the
-///     error here, at its declaration. Imported C++ types and
+///     (MoveCheck, VariableDecl::starts_empty). One nothing assigns starts
+///     empty too and is never built (VariableDecl::never_built): only a use
+///     of it is an error. Imported C++ types and
 ///     dependent ones are left to clang and to instantiation. A default
 ///     reached only through defaulted arguments is legal but not compiled
 ///     yet (SC116E, fix-it `= T()`): the defaults are CallLowering's.

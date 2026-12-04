@@ -50,8 +50,5 @@ fn bodiless_partial() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: :28:5: error [SC227E]: 'Unserved' holds 'Fwd' by value, but 'Fwd' is only forward-declared, so its size is unknown
 // CHECK-DAG: :7:1: note [SC227N]: 'Fwd' is forward-declared here and never defined
-// CHECK-DAG: :32:5: error [SC179E]: 'y' is declared without an initializer, and 'Fwd' is only forward-declared
 // CHECK-DAG: :7:1: note [I900N]: 'Fwd<{{.*}}>' takes its body from this declaration of 'Fwd', which has none
 // CHECK-DAG: :33:{{[0-9]+}}: error [R025E]: no member named 'WHICH' in 'Fwd'
-// CHECK-DAG: :45:5: error [SC179E]: 'h' is declared without an initializer, and 'Held' is only forward-declared
-// CHECK-DAG: :42:1: note [I900N]: 'Held<{{.*}}>' takes its body from this declaration of 'Held', which has none

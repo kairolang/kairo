@@ -48,8 +48,6 @@ fn main() -> i32 {
 // DIAG-NEXT: {{.*}}:13:1: note [SC227N]: 'NeverC' is forward-declared here and never defined
 // DIAG: {{.*}}:22:23: error [SC227E]: 'Derived' holds 'NeverC' by value, but 'NeverC' is only forward-declared, so its size is unknown
 // DIAG-NEXT: {{.*}}:13:1: note [SC227N]: 'NeverC' is forward-declared here and never defined
-// DIAG: {{.*}}:31:5: error [SC179E]: 'x' is declared without an initializer, and 'Never' is only forward-declared, so there is nothing to build; Kairo has no uninitialized variables
-// DIAG-NEXT: fix-it:"{{.*}}":{31:17-31:17}:" = ..."
 // DIAG: {{.*}}:32:13: error [SC250E]: 'NeverC()' cannot be called: 'NeverC' is only forward-declared, so there is nothing to build
 // DIAG-NEXT: {{.*}}:13:1: note [SC250N]: 'NeverC' declared here
 // END-GENERATED-CHECKS(DIAG)

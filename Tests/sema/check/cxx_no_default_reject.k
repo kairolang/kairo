@@ -19,6 +19,4 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK:      cxx_no_default_reject.k:9:8: error [SC173E]: constructor of 'Skips' does not initialize field 'd', and 'DelDef' has no default constructor
 // CHECK-NEXT: cxx_no_default_reject.k:8:9: note [I900N]: 'd' is declared here without an initializer
-// CHECK:      cxx_no_default_reject.k:13:5: error [SC179E]: 'x' is declared without an initializer, and 'NoDef' has no default constructor
-// CHECK:      cxx_no_default_reject.k:14:5: error [SC179E]: 'y' is declared without an initializer, and 'DelDef' has no default constructor
 // CHECK-NOT:  CL001E

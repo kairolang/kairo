@@ -1491,6 +1491,8 @@ codegen/generics/fn_spec_xfile.k	generics.specialization	mod.import-forms,cxx.vi
 codegen/generics/fn_value_xfile/main.k	generics.instantiation	closures,iface.conformance
 codegen/generics/fstring_deferred_bounded.k	fmt.fstrings	generics.unbounded,iface.conformance
 codegen/generics/fstring_deferred_duck.k	fmt.fstrings	generics.unbounded,lib.fmt
+codegen/generics/fstring_deferred_wide.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
+codegen/generics/fstring_deferred_wide_targets.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/generic_class_member_mul_overflow.k	intrinsics	generics.instantiation
 codegen/generics/generic_construct_at_binding_typed.k	generics.instantiation	intrinsics,sema.core
 codegen/generics/generic_fn_value.k	generics.instantiation	closures,expr.overloads
@@ -1583,6 +1585,7 @@ codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
+codegen/lifecycle/delayed_init_never_assigned.k	life.init	life.destruction,move.check,stmt.bindings
 codegen/lifecycle/destructive_moves_async.k	life.destruction	generators,move.check
 codegen/lifecycle/destructive_moves_closure_uses.k	closures	life.destruction,move.check
 codegen/lifecycle/destructive_moves_closures.k	life.destruction	closures,move.check
@@ -2246,6 +2249,7 @@ codegen/witness/compound.k	iface.witnesses	ops.overloading
 codegen/witness/ctor_lifecycle.k	iface.witnesses	life.special-members
 codegen/witness/ctor_requirement.k	iface.witnesses	life.special-members,iface.conformance
 codegen/witness/declared_twice.k	iface.conformance	iface.witnesses
+codegen/witness/declared_twice_two_params.k	iface.conformance	iface.witnesses
 codegen/witness/deep_chain.k	generics.instantiation	iface.witnesses
 codegen/witness/derives.k	iface.composition	iface.witnesses
 codegen/witness/diamond/main.k	iface.witnesses	cg.plan,generics.instantiation
@@ -2257,6 +2261,7 @@ codegen/witness/generic_record.k	iface.witnesses	iface.conformance,generics.inst
 codegen/witness/generic_requirement.k	iface.witnesses	generics.instantiation
 codegen/witness/header/main.k	cxx.view	iface.witnesses,interop.include-k
 codegen/witness/header_declared/main.k	cxx.view	iface.witnesses,interop.include-k
+codegen/witness/header_declared_derives/main.k	cxx.view	iface.witnesses,iface.conformance,iface.composition
 codegen/witness/inherited.k	iface.witnesses	iface.conformance
 codegen/witness/lone_literal/main.k	iface.witnesses	extend
 codegen/witness/native_eq.k	iface.witnesses	ops.overloading,cxx.calls
@@ -3025,6 +3030,7 @@ sema/check/default_init.k	life.init	life.special-members,arrays
 sema/check/defaulted_move_releases_address.k	life.special-members	life.destruction,ptr.kinds
 sema/check/defaulted_transfer.k	life.special-members	move.copy,life.destruction
 sema/check/delayed_init.k	life.init	move.check,finally,stmt.bindings
+sema/check/delayed_init_never_assigned.k	life.init	move.check,finally,stmt.bindings
 sema/check/delayed_init_script.k	life.init	move.check,stmt.bindings
 sema/check/deleted_transfer.k	move.copy	life.special-members
 sema/check/dependent_nullable_unproven.k	null.narrowing	iface.assoc-types,generics.unbounded
@@ -3247,6 +3253,7 @@ sema/check/shorthand_lint_cast_nullable.k	ptr.kinds	conv.casts,null.operators
 sema/check/slice_literal_stored.k	lib.slice	expr.literals,arrays
 sema/check/spawn_thread_not_supported.k	sema.unsupported	generators,lang.gates
 sema/check/spawn_thread_not_supported_accept.k	storage.globals	sema.unsupported
+sema/check/spawn_thread_not_supported_contexts.k	sema.unsupported	generators,lang.gates
 sema/check/static_init.k	life.init	storage.globals,stmt.bindings
 sema/check/std_file_through_symlink.k	mod.prelude	lang.gates,params.passing
 sema/check/subscript_value_err.k	ops.overloading	ops.subscript,sema.const

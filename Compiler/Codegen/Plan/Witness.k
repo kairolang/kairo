@@ -170,13 +170,28 @@ extend EmitPlan {
         // `Hash_witness<u64>` are one C++ class, and a second definition is a
         // clang redefinition. The first row in wins; two conformances of one C++
         // type must agree (base/hash.k's do: both hash the 64-bit value).
+        // A generic row is keyed with its declaring decl's parameters spelled
+        // by position, head and requires-clause included: `class <T> Box impl
+        // I` and `extend <E> Box<E> impl I` are one conformance, and C++
+        // takes their two partials over `Box<T>` / `Box<E>` as one
+        // specialization defined twice. A differently constrained head is a
+        // different partial, so it keys apart.
+        var generic = EmitWitness::is_generic_row(row)
+        var *was?   = self._spell.rename_tparams
+        var key     = ""
         self._spell.fold_sizes = true
-        var key = self._spell.witness_name(iface) + self._spell.witness_args(
+        if generic {
+            self._spell.rename_tparams = Speller::rep(row->declared)
+            key = self._spell.template_head(Speller::rep(row->declared))
+        }
+
+        key += self._spell.witness_name(iface) + self._spell.witness_args(
             self._spell._type(row->conformer),
             row->iface,
         )
 
-        self._spell.fold_sizes = false
+        self._spell.rename_tparams = was
+        self._spell.fold_sizes     = false
         for var i: usize = 0; i < self._witnesses.size(); ++i {
             if self._witnesses[i].row == row
                 || self._witnesses[i].row != &null && self._witnesses[i].key == key {

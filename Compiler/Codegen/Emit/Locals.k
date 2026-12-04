@@ -618,6 +618,10 @@ extend EmitIR {
                     }
 
                     self._slot_local_init(cast<VariableDecl>(n->decl))
+                } else if cast<VariableDecl>(n->decl)->never_built {
+                    // nothing builds it and nothing may name it: no storage,
+                    // so no default construction and no destructor run
+                    return
                 } else {
                     self._var_decl(cast<VariableDecl>(n->decl))
                 }

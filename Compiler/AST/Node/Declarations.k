@@ -1190,6 +1190,10 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     /// (REMAKE_DEAD). Either way the end of its block destroys it only if
     /// one was built.
     pub var starts_empty: bool = false
+    /// starts_empty, and nothing in its scope assigns it (MoveCheck): no
+    /// object is ever built, every use is an error, so EmitIR writes no
+    /// storage for it, no construction and no destruction.
+    pub var never_built: bool = false
     /// `static const x` / `const static x` (or `thread const`): the binding
     /// of a Static-storage variable is const. `storage` stays the storage
     /// keyword so every is_static() reader is unchanged; is_const() folds
