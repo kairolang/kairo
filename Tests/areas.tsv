@@ -1895,6 +1895,8 @@ codegen/param_pass/exported_decl_only_link_run.k	params.passing	drv.link,cg.plan
 codegen/param_pass/private_inferred_exported_written.k	params.passing	resolve.visibility
 codegen/partial_spec.k	generics.specialization	generics.instantiation,cxx.templates
 codegen/partial_spec_bound_run.k	generics.specialization	requires,cxx.templates
+codegen/partial_spec_forward_primary_chain_run.k	generics.specialization	packs,requires,types.cycles,cxx.templates
+codegen/partial_spec_forward_primary_run.k	generics.specialization	types.cycles,cxx.templates
 codegen/partial_spec_header/app.k	generics.specialization	cxx.view,mod.import-forms
 codegen/partial_spec_pack_bound_run.k	generics.specialization	packs,requires,cxx.templates
 codegen/partial_spec_pack_run.k	generics.specialization	packs,cxx.templates
@@ -4051,6 +4053,7 @@ sema/types/partial_spec_bound_errors.k	generics.specialization	requires,sema.uns
 sema/types/partial_spec_bound_in_type.k	generics.specialization	requires,generics.instantiation
 sema/types/partial_spec_bound_select.k	generics.specialization	requires,generics.instantiation
 sema/types/partial_spec_errors.k	generics.specialization	generics.instantiation
+sema/types/partial_spec_forward_primary.k	generics.specialization	types.cycles,generics.instantiation
 sema/types/partial_spec_pack.k	sema.unsupported	generics.specialization,packs
 sema/types/partial_spec_pack_bound.k	generics.specialization	packs,requires
 sema/types/partial_spec_pack_errors.k	generics.specialization	packs,sema.unsupported

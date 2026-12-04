@@ -81,7 +81,6 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_methods,
     decl_name_tok,
-    decl_only_forward,
     decl_pattern,
     decl_requires_clause,
     visibility_decl,
@@ -1768,7 +1767,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 why = f"'{an}' is not a class"
             } else if ac->is_final || ac->ffi_is_final {
                 why = f"'{an}' is final"
-            } else if decl_only_forward(ac) {
+            } else if self.sc->only_forward(rd) {
                 why = f"'{an}' is only forward-declared, so it is not complete here"
             } else if !decl_is_imported(ac) {
                 var nd = self.tu.why_no_default(a)

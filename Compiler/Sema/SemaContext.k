@@ -48,6 +48,7 @@ import AST::DeclFacts::{
     decl_instantiated_from,
     decl_is_instance,
     decl_name_tok,
+    decl_only_forward,
     decl_spec_kind,
 }
 import AST::LangItems::{
@@ -1267,6 +1268,14 @@ pub class SemaContext {
 
         var *p? = decl_instantiated_from(d)
         return if (p != &null) => (p) else => d
+    }
+
+    /// Whether the body that serves `d` was only ever declared, so `d` is
+    /// usable through a pointer only: an instance asks the partial selected
+    /// for it, else its primary (`struct <T, V> F` beside a defined
+    /// `F<*T, V>`: `F<*i32, i8>` is complete, `F<i32, i8>` is not).
+    fn only_forward(self, d: *Decl?) -> bool {
+        return decl_only_forward(self.body_of(d))
     }
 
     /// The partial instance node `d`'s body comes from, or null

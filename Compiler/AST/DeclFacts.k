@@ -1807,12 +1807,18 @@ pub fn decl_is_requirement(d: *Decl?) -> bool {
 /// unknown and it can be used through a pointer only. False for a header's
 /// record (clang owns completeness) and for an `ffi` forward declaration
 /// that names a header tag, which IS that tag.
+///
+/// A written specialization answers from its own chain: its link to the
+/// primary names the template it belongs to, not its body, and a partial
+/// is defined while the primary beside it is only declared. An instance
+/// answers from its primary here; SemaContext::only_forward answers from
+/// the partial selected for it.
 pub fn decl_only_forward(d: *Decl?) -> bool {
     if d == &null {
         return false
     }
 
-    var *p? = decl_pattern(d)
+    var *p? = if (decl_is_instance(d)) => (decl_pattern(d)) else => d
     if decl_is_imported(p) || decl_ffi_tag_target(p) != &null {
         return false
     }

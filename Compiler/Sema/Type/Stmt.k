@@ -44,7 +44,6 @@ import AST::DeclFacts::{
     decl_is_ctor,
     decl_is_imported,
     decl_is_instance,
-    decl_only_forward,
     param_is_type_pack,
     place_has_const_root,
 }
@@ -945,7 +944,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var dn = self.dyn()->tu.str(c)
-        if decl_only_forward(d) {
+        if self.dyn()->sc->only_forward(d) {
             if !forward {
                 return
             }

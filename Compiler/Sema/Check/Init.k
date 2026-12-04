@@ -373,6 +373,18 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         )
 
         b.first(v->name.range)
+        // An instance is written nowhere: point at the declaration it takes its
+        // body from (the selected partial, else the primary), which has none.
+        var *fwd? = self._user_record(t)
+        if fwd != &null && decl_is_instance(self._tu.record_decl(t)) && self.sc->only_forward(fwd) {
+            var rn = self._record_name(unwrap!(fwd))
+            var tn = self._tu.str(t)
+            b.note(
+                fwd->range.start,
+                f"'{tn}' takes its body from this declaration of '{rn}', which has none",
+            )->child_first(self._record_name_range(unwrap!(fwd)))
+        }
+
         b.insert(v->range.end, " = ...", "initialize it")
         b.emit()
         v->poison()

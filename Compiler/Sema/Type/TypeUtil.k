@@ -33,7 +33,6 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_layout,
     decl_methods,
-    decl_only_forward,
     decl_pattern,
     decl_requires_clause,
     decl_type_owner,
@@ -2576,7 +2575,7 @@ pub class TypeUtil {
         }
 
         var nm = self.decl_name(rd)
-        if decl_only_forward(rd) {
+        if self.sc->only_forward(rd) {
             if edge {
                 return ""
             }
@@ -2675,7 +2674,10 @@ pub class TypeUtil {
     /// _why_no_implicit stays quiet by, so a record never gets the error at
     /// both or at neither.
     fn fields_checked_at_decl(self, rd: *Decl?) -> bool {
-        if rd == &null || decl_is_instance(rd) || decl_is_imported(rd) || decl_only_forward(rd) {
+        if rd == &null
+            || decl_is_instance(rd)
+            || decl_is_imported(rd)
+            || self.sc->only_forward(rd) {
             return false
         }
 
@@ -2786,8 +2788,9 @@ pub class TypeUtil {
         return if (en->is_adt) => (en) else => &null
     }
 
-    /// A Kairo class or struct, pattern side, as the default-value question
-    /// sees it. Null for an imported C++ record (clang decides), an enum, a
+    /// A Kairo class or struct, pattern side (an instance's selected partial,
+    /// else its primary), as the default-value question sees it. Null for
+    /// an imported C++ record (clang decides), an enum, a
     /// dependent type.
     fn default_record(self, t: *Type?) -> *Decl? {
         var *rd? = self.record_decl(t)
@@ -2795,8 +2798,14 @@ pub class TypeUtil {
             return &null
         }
 
+        // An instance is built by the body that serves it: a selected
+        // partial's constructors and fields, else the primary's.
         if decl_is_instance(rd) {
-            rd = decl_pattern(rd)
+            if decl_is_imported(decl_pattern(rd)) {
+                return &null
+            }
+
+            rd = self.sc->body_of(rd)
         }
 
         if rd == &null || decl_is_imported(rd) {

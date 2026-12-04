@@ -382,6 +382,18 @@ extend EmitPlan {
             }
         }
 
+        // No partial serves it and the primary is only declared: an incomplete
+        // type, named or pointed to (Sema refused every by-value use). An
+        // explicit instantiation of it, home or extern, is ill-formed C++.
+        if e->pattern == &null && DeclFacts::decl_only_forward(prim) {
+            for var i: usize = 0; i < e->args.size(); ++i {
+                self._admit_type(e->args[i], PlanNeed::Fwd)
+            }
+
+            self._admit(prim, PlanNeed::Fwd)
+            return
+        }
+
         if self._inst_seen.insert(e as usize as u64).second {
             self._insts.push(e)
             self._admit_reached(e)

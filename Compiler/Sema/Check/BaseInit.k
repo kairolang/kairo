@@ -52,7 +52,6 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     decl_name_tok,
-    decl_only_forward,
     decl_pattern,
 }
 import AST::Node::Base::{
@@ -334,7 +333,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         }
 
         var *rd? = self._tu.default_record(c)
-        if rd == &null || !isa<ClassDecl>(rd) || decl_only_forward(rd) {
+        if rd == &null || !isa<ClassDecl>(rd) || self.sc->only_forward(rd) {
             return ""
         }
 

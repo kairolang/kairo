@@ -43,7 +43,6 @@ import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     dc_of,
     decl_name_tok,
-    decl_only_forward,
     decl_pattern,
 }
 import AST::Kind::DeclKind::DeclKind
@@ -286,7 +285,7 @@ pub class TypeCycleCheck {
                 // The same by-value edge that would close a cycle needs the
                 // held record's layout: a forward declaration never defined
                 // has none to give (C++ "field has incomplete type").
-                if decl_only_forward(r->decl) {
+                if self.sc->only_forward(r->decl) {
                     self._report_incomplete(unwrap!(r->decl), site, fix_at)
                     return
                 }
