@@ -271,7 +271,7 @@ extend EmitIR {
             return ""
         }
 
-        return self._spell._type(b) + "::"
+        return self._spell.qualifier(b) + "::"
     }
 
     /// `self` as C++ has it: `this` in a method, the receiver parameter in an
@@ -375,7 +375,7 @@ extend EmitIR {
                          else => ""
                 self._cg->out()->spell(
                     st->range,
-                    self._spell._type(st->through, &null) + "::" + tk + self._spell.leaf(
+                    self._spell.qualifier(st->through, &null) + "::" + tk + self._spell.leaf(
                         st->resolved_decl,
                     ) + wa,
                 )
@@ -383,7 +383,7 @@ extend EmitIR {
                 var tk = if (wa.size() > 0 && unwrap!(pt)->is_dependent()) => ("template ") else => ""
                 self._cg->out()->spell(
                     st->range,
-                    self._spell._type(pt, &null) + "::" + tk + self._spell.leaf(
+                    self._spell.qualifier(pt, &null) + "::" + tk + self._spell.leaf(
                         st->resolved_decl,
                     ) + wa,
                 )

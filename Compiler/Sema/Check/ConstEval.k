@@ -137,6 +137,11 @@ pub class ConstEval {
     /// (Compiler/Spec/Eval.md#generic-value-parameters), and reports it with a fix-it to `eval`.
     pub var const_decl: *VariableDecl? = null
     pub var const_at:   *Expr?         = null
+    /// The `::` paths the last evaluation folded (outside an initializer it
+    /// read) with a generic argument list on a name before the member
+    /// (`Plain<i32>::K`). The fold reads the pattern's member and never
+    /// the list: a caller whose value is a computed one checks it.
+    pub var listed_paths: [*ChainExpr]
 
     /// The enum whose discriminant is being evaluated, and the defining
     /// variant's position in it; null outside a discriminant.
@@ -506,6 +511,7 @@ pub class ConstEval {
         self._failure   = EvalFailure::None
         self.const_decl = &null
         self.const_at   = &null
+        self.listed_paths.clear()
     }
 
     /// # values
@@ -939,6 +945,10 @@ pub class ConstEval {
                 last = self.scope_path(ch)
             }
 
+            if depth == 0 && ConstEval::path_has_list(ch) {
+                self.listed_paths.push(ch)
+            }
+
             return self._ref(e, last, depth)
         }
 
@@ -952,6 +962,23 @@ pub class ConstEval {
         }
 
         return self._fail(e, "this does not evaluate at compile time")
+    }
+
+    /// A generic argument list is written on a name of `ch` before its
+    /// last (`Box<i64>::K`, `Outer<i32>::Inner::sz`).
+    static fn path_has_list(ch: *ChainExpr) -> bool {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(ch->base)
+        if id != &null && id->generic_args.size() > 0 {
+            return true
+        }
+
+        for var i: usize = 0; i + 1 < ch->steps.size(); ++i {
+            if ch->steps.get(i)->generic_args.size() > 0 {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `m::K` / `C::K` before ChainBinding has bound it: TypeResolve

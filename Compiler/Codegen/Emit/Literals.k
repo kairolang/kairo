@@ -581,7 +581,7 @@ extend EmitIR {
     /// rounds them once from the decimal (or hex) text, exactly as clang
     /// rounds a `1.5Q`. A call at run time, not a constant.
     priv fn _wide_float_lit(self, at: SourceRange, ty: *Type?, digits: *string) {
-        var text = self._spell._type(ty) + "::lit_(\"" + *digits + "\", "
+        var text = self._spell.qualifier(ty) + "::lit_(\"" + *digits + "\", "
         text += f"{digits->size()})"
         self._cg->out()->spell(at, text)
     }
@@ -905,10 +905,10 @@ extend EmitIR {
                 // Compiler/Spec/Panic.md#generic-bodies): its place in the set is the one C++ ordered
                 // at the instance, `__kairo_pidx<E>`, never Sema's.
                 tag += ", ::" + LowerTargets::adt_variant_tag() + "<::" + LowerTargets::panic_elem_index() + "<" + el + ">(static_cast<" + t + "*>(nullptr))>{}"
-                pt = "typename " + t + "::template " + leaf + "<" + el + ">"
+                pt = Speller::_member_type(t, true, leaf, "<" + el + ">")
             } else {
                 tag += ", ::" + LowerTargets::adt_variant_tag() + "<" + f"{n->pack_index}" + ">{}"
-                pt = t.copy() + "::" + leaf + "<" + el + ">"
+                pt = Speller::_member_type(t, false, leaf, "<" + el + ">")
             }
 
             // A site slot's pack constructor takes the site id (Compiler/Spec/Panic.md

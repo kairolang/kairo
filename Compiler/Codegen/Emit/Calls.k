@@ -489,7 +489,7 @@ extend EmitIR {
                 // Through a generic record's instance, `Box<int>::get`: the
                 // arguments are on the qualifier (CallExpr::qualifier), or on
                 // the object's base list (`IntBox derives Box<i32>`).
-                var s = self._spell._type(qt) + "::"
+                var s = self._spell.qualifier(qt) + "::"
                 if inst != &null && f->generic_params.size() > 0 {
                     s += "template " + self._spell.leaf(callee) + self._spell.args_str(
                         inst->args,
@@ -563,7 +563,7 @@ extend EmitIR {
             // A default thunk of a generic type's method: a static member of a
             // class template, named through the receiver's record so the
             // owner's arguments are spelled.
-            var s = self._spell._type(n->qualifier) + "::"
+            var s = self._spell.qualifier(n->qualifier) + "::"
             var wq = if (inst != &null) => ("")
                      else => self._written_args_str(
                          callee,

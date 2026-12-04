@@ -199,6 +199,18 @@ extend CompilerInstance {
             return false
         }
 
+        // A sanitizer runtime defines malloc, free and operator new itself, so
+        // the runtime's heap leaves them to it (_rt_heap_keeps_libc) whatever
+        // --heaplib says; an explicit kairo is told it has no effect.
+        if lk->heaplib == "kairo" && lk->sanitizers.size() > 0 {
+            var which = if "address" in lk->sanitizers => ("-fsanitize-address")
+                        else => ("-fsanitize-thread")
+            self._diag->report(
+                DiagID::U001W,
+                f"--heaplib=kairo has no effect with {which}: the sanitizer's runtime provides malloc, free and operator new, and Kairo's own allocations stay on mimalloc",
+            ).emit()
+        }
+
         // --emit: an item that is no kind at all is an error naming the set;
         // one the flag accepts but codegen does not produce yet is an error
         // too, rather than a run that silently writes nothing for it.
@@ -457,13 +469,29 @@ extend CompilerInstance {
             && self._link_has_kairo()
     }
 
+    /// True when the runtime's heap leaves malloc, free and operator new to
+    /// the C and C++ libraries: --heaplib=libc, or a sanitizer. A sanitizer
+    /// runtime defines them itself; mimalloc's definitions beside it are a
+    /// duplicate operator new at the ThreadSanitizer link, and an
+    /// AddressSanitizer program that crashes in the runtime's start-up
+    /// before main.
+    prot fn _rt_heap_keeps_libc(self) -> bool {
+        return self.invocation()->linker.heaplib == "libc"
+            || self.invocation()->linker.sanitizers.size() > 0
+    }
+
     /// The --heaplib a link of no Kairo code asked for: true for kairo,
     /// which gives the program the runtime's heap alone (_link_heap_only).
     /// A link that holds Kairo code takes the runtime whole whatever the
     /// flag says; under libc its mimalloc is built without the override
-    /// (_start_runtime), so C and C++ keep the C library's heap.
+    /// (_start_runtime), so C and C++ keep the C library's heap. Under a
+    /// sanitizer C and C++ take the sanitizer's heap whatever the flag says
+    /// (_rt_heap_keeps_libc; _plan_outputs warns about an explicit kairo), so
+    /// the heap object alone would add nothing.
     prot fn _wants_heap_only(self) -> bool {
-        return self.invocation()->linker.heaplib == "kairo" && !self._link_has_kairo()
+        return self.invocation()->linker.heaplib == "kairo"
+            && !self._rt_heap_keeps_libc()
+            && !self._link_has_kairo()
     }
 
     /// Decides, before any file is walked, whether this program's Kairo

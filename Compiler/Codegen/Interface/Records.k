@@ -703,7 +703,7 @@ extend InterfaceEmitter {
                 cur = self._access(cur, want, false, at)
                 self._cg->out()->spell(
                     at,
-                    "using " + self._spell->_type(e->base) + "::" + nm + ";",
+                    "using " + self._spell->qualifier(e->base) + "::" + nm + ";",
                 )
             }
         }

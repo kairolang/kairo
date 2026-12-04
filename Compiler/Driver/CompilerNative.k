@@ -166,6 +166,81 @@ extend CompilerInstance {
         self._pool->wait_group(NATIVE_GROUP)
     }
 
+    /// Words for the runtime's cc1 lines under -fsanitize-address: mimalloc's
+    /// AddressSanitizer tracking (MI_TRACK_ASAN), which unpoisons a block's
+    /// usable size when it is allocated and poisons it when freed, so a read
+    /// by Kairo code past a block or after its free is reported. Only
+    /// mimalloc's blocks: rt/heap.h's large blocks are mappings of their own
+    /// and stay unchecked. The tracking includes <sanitizer/asan_interface.h>,
+    /// which a compiler-rt install keeps in its resource directory's include/
+    /// and the bundled resource directory lacks: it is looked for there, then
+    /// in the resource directory holding --sanitizer-runtime-dir
+    /// (<rd>/lib/<triple>, two levels down). With the header nowhere there
+    /// are no words: the program still runs and C's malloc is still checked,
+    /// Kairo's heap blocks are not.
+    priv fn _asan_heap_words(self) -> [string] {
+        var out: [string]
+        if !("address" in self.invocation()->linker.sanitizers) {
+            return out
+        }
+
+        var header = "sanitizer/asan_interface.h"
+        var rd     = self.invocation()->target.resource_dir.copy()
+        if !rd.is_empty()
+            && LinkFS::is_file(
+                LinkText::join(
+                    LinkText::join(rd.copy(), "include"),
+                    header.copy(),
+                ),
+            ) {
+            out.push("-DMI_TRACK_ASAN=1")
+            return out
+        }
+
+        var given = self.invocation()->linker.sanitizer_runtime_dir.copy()
+        if given.is_empty() {
+            return out
+        }
+
+        var inc = LinkText::join(
+            Path::parent_of(
+                Path::parent_of(LinkText::strip_slash(given.copy())),
+            ),
+            "include",
+        )
+
+        if !LinkFS::is_file(LinkText::join(inc.copy(), header.copy())) {
+            return out
+        }
+
+        // Only that include/'s sanitizer/ goes on the line, through a link
+        // in a directory of its own: the rest is another clang's builtin
+        // headers, and the bundled stdatomic.h's #include_next would land on
+        // that one's copy, which shares its guard and so declares nothing.
+        // The cache's directory when there is one, so the cc1 line, and with
+        // it the runtime cache slot, is the same every run.
+        var base = self._rt_cache_dir()
+        if base.is_empty() {
+            base = self.object_dir() + "/kairo"
+        }
+
+        var own  = LinkText::join(base, "asan-include")
+        var at   = LinkText::join(own.copy(), "sanitizer")
+        var want = LinkText::join(inc, "sanitizer")
+        if LinkFS::read_link(at) != want {
+            LinkFS::make_dirs(own)
+            // A run beside this one may have made the same link first.
+            if !LinkFS::symlink(want, at) && LinkFS::read_link(at) != want {
+                return out
+            }
+        }
+
+        out.push("-idirafter")
+        out.push(own.copy())
+        out.push("-DMI_TRACK_ASAN=1")
+        return out
+    }
+
     priv fn _start_runtime(self) -> bool {
         self._rt_invs.clear()
         self._rt_objs.clear()
@@ -212,12 +287,16 @@ extend CompilerInstance {
         extra.push("-Wno-unknown-warning-option")
         extra.push("-Wno-attribute-alias")
 
-        // --heaplib=libc: Kairo allocations still go to mimalloc (System
+        // _rt_heap_keeps_libc: Kairo allocations still go to mimalloc (System
         // calls its mi_* entry points), but malloc and operator new stay the
         // C and C++ libraries'. On every runtime source's line, not only the
         // heap's: one line keeps the cache slots of a run in step.
-        if self.invocation()->linker.heaplib == "libc" {
+        if self._rt_heap_keeps_libc() {
             extra.push("-D" + ResourceLayout::rt_libc_heap_macro())
+        }
+
+        for *w in self._asan_heap_words() {
+            extra.push(w->copy())
         }
 
         // Side by side on the pool: each file is its own CompilerInstance

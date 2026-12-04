@@ -6068,9 +6068,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         }
 
         // array viewed as a slice: the view transfers nothing, the array stays
-        // live. element_of first so the common case never builds a Conversion
-        if self._tu.element_of(e->type_) != &null
-            && Conversion(self.sc).array_views_as(unwrap!(e->type_), dest) {
+        // live. element_of first so the common case never builds a Conversion.
+        // canonical both sides: a binding's dest is its WRITTEN type, which
+        // array_views_as never sees through
+        var *src? = self._canon(e->type_)
+        if self._tu.element_of(src) != &null
+            && Conversion(self.sc).array_views_as(unwrap!(src), self._canon(dest)) {
             return
         }
 
@@ -7320,6 +7323,11 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
                 self._move_elem(el, "vector literal")
             } else if !vec && el != &null && moves_on_pass(self.sc, el->type_) {
                 self._move_elem(el, "array")
+            } else if !vec && el != &null {
+                // a generic element is the array's own copy: handed over at
+                // its last use like any transfer, or a move-only instance
+                // gets a deleted copy in the backend
+                self._dependent_transfer(el)
             }
         }
 

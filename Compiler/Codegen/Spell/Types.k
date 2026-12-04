@@ -546,7 +546,7 @@ extend Speller {
                 // A static member named through a generic record's
                 // instance (`Box<i64>::K`): the decl alone is the pattern's.
                 if v->vty != &null {
-                    return self._type(v->vty, subst, scope) + "::" + self.leaf(
+                    return self.qualifier(v->vty, subst, scope) + "::" + self.leaf(
                         v->vdecl,
                     )
                 }
@@ -567,7 +567,7 @@ extend Speller {
                 } else if isrec {
                     s = self._type(v->vty, subst, scope)
                 } else {
-                    s = self._type(v->vty, subst, scope) + "::"
+                    s = self.qualifier(v->vty, subst, scope) + "::"
                     if nexp > 0 && unwrap!(v->vty)->is_dependent() {
                         s += "template "
                     }
@@ -1655,19 +1655,39 @@ extend Speller {
     }
 
     /// The text of dependent_member_type from an already-spelled qualifier.
+    /// `q` may itself be a dependent member (`Outer<T>::Inner::Deep`): its
+    /// own `typename` goes, only the whole name takes one.
     static fn _member_type(const q:     string,
                            dependent:   bool,
                            const leaf:  string,
                            const targs: string) -> string {
+        var nq = Speller::_as_qualifier(q)
         if !dependent {
-            return q.copy() + "::" + leaf + targs
+            return nq + "::" + leaf + targs
         }
 
         if targs.size() == 0 {
-            return "typename " + q + "::" + leaf
+            return "typename " + nq + "::" + leaf
         }
 
-        return "typename " + q + "::template " + leaf + targs
+        return "typename " + nq + "::template " + leaf + targs
+    }
+
+    /// `t` spelled to stand before `::` (a nested-name-specifier). A
+    /// dependent member type's leading `typename` is dropped there: C++
+    /// takes it only on a whole type name, and `typename Q::Inner::sz()`
+    /// names `sz` as a type. A `template` inside it stays.
+    fn qualifier(self, t: *Type?, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
+        return Speller::_as_qualifier(self._type(t, subst, scope))
+    }
+
+    /// Already-spelled type `q` with a leading `typename ` dropped.
+    static fn _as_qualifier(const q: string) -> string {
+        if q.starts_with("typename ") {
+            return q[9..q.size()].copy()
+        }
+
+        return q.copy()
     }
 
     /// `d`'s C++ template parameters: an extension member's extension's,

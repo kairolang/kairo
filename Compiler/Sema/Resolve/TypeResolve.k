@@ -886,6 +886,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var ce = ConstEval(self.sc)
             var c  = ce.eval_int(n->size_expr)
             if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
+                self._vx_check_folded(&ce)
                 n->canonical = self.sc->types->array(elem, c.mag)
                 return
             }
@@ -1057,6 +1058,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var ce = ConstEval(self.sc)
         var c  = ce.eval_int(n->expr)
         if c.ok && !c.overflow && ce.const_decl == &null {
+            self._vx_check_folded(&ce)
             n->canonical = self.sc->types->value_arg(c.neg, c.mag)
             return
         }
@@ -1867,6 +1869,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *recv? = self._vx_path_type(unwrap!(ch), n, true, bad)
         return GenericArgs::instance_qualifier(m, recv, true)
+    }
+
+    /// The paths a folded computed value read with a generic argument list
+    /// written on them (ConstEval::listed_paths, `[i32; Plain<i32>::K]`):
+    /// the fold takes the pattern's member and drops the list, so each
+    /// list is checked as the walk checks it (_vx_qualifier), R032E on a
+    /// record that takes none or a wrong count. The value stays the fold's.
+    priv fn _vx_check_folded(self, ce: *ConstEval) {
+        for var i: usize = 0; i < ce->listed_paths.size(); ++i {
+            var *ch = ce->listed_paths[i]
+            var *d? = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+            if d == &null {
+                d = ConstEval(self.sc).scope_path(ch, usize::MAX, true)
+            }
+
+            var bad = false
+            self._vx_qualifier(ch, d, &bad)
+        }
     }
 
     /// The type the first `names` names of path `ch` name in a computed

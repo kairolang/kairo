@@ -33,6 +33,7 @@ import Command::FlagTranslator::{
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerLink
 import Driver::CompilerNative
 import Driver::FrontendAction::FrontendAction
 import Driver::ObjectCache::{
@@ -407,7 +408,7 @@ extend CompilerInstance {
         }
 
         // The runtime's heap object is built two ways (_start_runtime).
-        if self.invocation()->linker.heaplib == "libc" {
+        if self._rt_heap_keeps_libc() {
             key += "\nheaplib=libc"
         }
 
