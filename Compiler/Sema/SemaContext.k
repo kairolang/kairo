@@ -1015,6 +1015,24 @@ pub class SemaContext {
         return (!self.in_library()) && self.opts.unwind_all
     }
 
+    /// ## Implicit conversions
+
+    /// The `@implicit op as` that converts `e` (implicit_convs), null when
+    /// `e` is not converted. The one lookup of that table by expression:
+    /// the call has no node, so every pass that judges a call asks here.
+    pub fn implicit_conv_of(self, e: *Expr?) -> *FunctionDecl? {
+        if e == &null || self.implicit_convs.empty() {
+            return &null
+        }
+
+        var it = self.implicit_convs.find(e as usize as u64)
+        if it == self.implicit_convs.end() {
+            return &null
+        }
+
+        return it->second
+    }
+
     /// ## Declarations a macro made
 
     /// Adds "in expansion of macro 'm!'" at the body text that wrote `d`'s

@@ -473,16 +473,16 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// (SemaContext::implicit_convs) calls it as `x as T` would, so a
     /// `priv` one is refused outside its reach here too.
     fn visit_expr(self, n: *Expr) -> bool {
-        if n->is_poisoned() || self.sc->implicit_convs.empty() {
+        if n->is_poisoned() {
             return true
         }
 
-        var it = self.sc->implicit_convs.find(n as usize as u64)
-        if it == self.sc->implicit_convs.end() || it->second == &null {
+        var conv: *FunctionDecl? = self.sc->implicit_conv_of(n)
+        if conv == &null {
             return true
         }
 
-        self._check(it->second, n->range, n->type_)
+        self._check(conv, n->range, n->type_)
         return true
     }
 

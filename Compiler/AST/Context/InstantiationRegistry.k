@@ -363,6 +363,7 @@ pub enum InstanceLatch derives u8 {
     Undecided,     ///< undecided_reported: SC158E at a naming site.
     PanicChecked,  ///< panic_checked: PanicEffectChecking asked its `try` arms.
     PanicDone,     ///< panic_done: PanicLowering computed its panic facts.
+    ExtentChecked, ///< extent_checked: ArrayIndexCheck sized its list literals.
 }
 
 /// Where an InstanceEntry is in M1's discovery (Compiler/Spec/Generics.md#m1-enumeration):
@@ -389,6 +390,20 @@ pub enum AdtShape derives u8 {
     Unknown = 0,
     Tagged,
     NicheFilled,
+}
+
+/// A list literal in a generic body that is a fixed array whose extent
+/// is a value parameter's (`var a: [i32; N] = [1, 2, 3]`): its length is
+/// known only at an instance. Recorded by ArrayIndexCheck where the body
+/// is typed, read at each instance (ExtentInstanceCheck), which may be in
+/// a later TU, after the body was lowered.
+pub class ExtentLiteral {
+    pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
+    pub var type_: *Type?      = null ///< the literal's canonical type at the pattern.
+    pub var count: usize       = 0
+    pub var at:    SourceRange
+
+    pub fn ExtentLiteral(self) { }
 }
 
 /// One concrete instance of a generic type. Both halves of "an
@@ -506,6 +521,9 @@ pub class InstanceEntry {
     pub var panic_types:   FrozenList<*Type>
     pub var panic_done:    bool              = false
     pub var panic_checked: bool              = false
+    /// Its pattern's list literals over a value-parameter extent were
+    /// counted against the extent at its arguments (ArrayIndexCheck).
+    pub var extent_checked: bool = false
     /// Its index in the registry's worklist when it was minted. Not kept up
     /// to date (a later mint can sort before it) and read by nothing; the
     /// order itself is `ord_rank` / `ord_seq`.
@@ -631,6 +649,9 @@ pub class InstantiationRegistry {
     priv var _dropped: [*InstanceEntry]
     /// The rows sweep_dead took out of the tables and has not cleared yet.
     priv var _dead_rows: [*ConformanceRow]
+    /// Every ExtentLiteral, in record order. Few: only literals over a
+    /// value-parameter extent.
+    priv var _extent_lits: [ExtentLiteral]
     /// When set (FrontendAction::refresh), every mark_live of an entry
     /// that is already live is recorded here with the use that asked: in a
     /// fresh run the FIRST use in the one-thread order owns the entry's
@@ -880,6 +901,25 @@ pub class InstantiationRegistry {
 
         for var i: usize = 0; i < it->second->size(); ++i {
             out->push((*it->second)[i])
+        }
+    }
+
+    /// # List literals over a value-parameter extent
+
+    pub fn add_extent_literal(self, x: ExtentLiteral) {
+        if x.owner == &null || x.type_ == &null {
+            return
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._extent_lits.push(x)
+    }
+
+    /// Every ExtentLiteral, in record order, appended to `out`.
+    pub fn extent_literals(self, out: *[ExtentLiteral]) {
+        var rlock = kairo::std::SharedLock(self._mu)
+        for var i: usize = 0; i < self._extent_lits.size(); ++i {
+            out->push(self._extent_lits[i])
         }
     }
 
@@ -2093,7 +2133,7 @@ pub class InstantiationRegistry {
 
     /// Take `l` for `e`: true to the first caller only, which then
     /// does the work the latch guards (reports, computes). The only
-    /// writer of the four latches, bar Retract's live-check re-arm,
+    /// writer of the latches, bar Retract's live-check re-arm,
     /// which runs with the pool quiescent.
     ///
     /// A shared probe first: after the first TU every caller finds
@@ -2140,6 +2180,8 @@ pub class InstantiationRegistry {
                 return unsafe &e->panic_checked
             } case InstanceLatch::PanicDone {
                 return unsafe &e->panic_done
+            } case InstanceLatch::ExtentChecked {
+                return unsafe &e->extent_checked
             }
         }
 
@@ -2288,6 +2330,21 @@ pub class InstantiationRegistry {
             for var i: usize = 0; i < keep.size(); ++i {
                 v->push_back(keep[i])
             }
+        }
+
+        // A retracted generic's literals go with its tree: a new
+        // declaration may take the freed address.
+        var lits: [ExtentLiteral]
+        for var i: usize = 0; i < self._extent_lits.size(); ++i {
+            var *o = unwrap!(self._extent_lits[i].owner)
+            if !dead->has(unsafe (o as unsafe *const void)) {
+                lits.push(self._extent_lits[i])
+            }
+        }
+
+        self._extent_lits.clear()
+        for var i: usize = 0; i < lits.size(); ++i {
+            self._extent_lits.push(lits[i])
         }
 
         var shells = llvm::DenseSet<u64>()

@@ -83,10 +83,19 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations
+import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
+    CallExpr,
+    SubscriptExpr,
+    TypeCastExpr,
+    UnaryOperatorExpr,
+}
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::RangedForStmt
 import AST::Node::Types
 import AST::OperatorFacts::op_decl_name
 import AST::VisibilityFacts::default_visibility_of
@@ -1202,9 +1211,12 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        if n != &null {
-            self._note_type(n->type_)
+        if n == &null {
+            return true
         }
+
+        self._note_type(n->type_)
+        self._note_decl(self.sc->implicit_conv_of(n))
 
         return true
     }
@@ -1233,6 +1245,52 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         return true
     }
 
+    /// operators, `op ()` and a `for` over `op in` call a fn no name node is
+    /// bound to (same for an `@implicit op as`, in visit_expr, and a chain
+    /// hop's conversion), and each call reads the callee's signature. the
+    /// operator nodes and the `for` read its solved panic set too
+    /// (EffectPropagation), which lives on the definition. needs its own sig
+    /// row: the lookup's name row only reads the entries the scope's own
+    /// file lists, and a definition out of line in another file is listed
+    /// under that file, so without this row a change to its panic set
+    /// re-checks no caller. constructions need none: a ctor never panics,
+    /// and the rest of its signature is the in-class one, which the `<ctor>`
+    /// name row reads.
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        self._note_decl(n->resolved_op)
+        return true
+    }
+
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        self._note_decl(n->resolved_op)
+        return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        self._note_decl(n->resolved_op)
+        return true
+    }
+
+    fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
+        self._note_decl(n->resolved_op)
+        return true
+    }
+
+    fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
+        self._note_decl(n->resolved_op)
+        return true
+    }
+
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        self._note_decl(n->functor_op)
+        return true
+    }
+
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
+        self._note_decl(n->iter_op)
+        return true
+    }
+
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if n == &null {
             return n
@@ -1247,6 +1305,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             }
 
             self._note_decl(st->resolved_decl)
+            self._note_decl(st->hop_conv)
             self._note_type(st->resolved_type)
         }
 

@@ -40,6 +40,7 @@ import Resolution::ModulePath::*
 import Server::ClangdBridge::*
 import Server::CodeActions::*
 import Server::CompletionWords::language_words
+import Server::DeclTables::DeclTables
 import Server::Diagnostics::*
 import Server::DocComments::*
 import Server::Features::*
@@ -257,12 +258,37 @@ extend Server {
         // file's re-check in a copy of it, where a process is a whole
         // compile of the graph. A process only when there is no worker to
         // ask (LiveIndex.k).
-        var pre = text->subslice(start, at - start)
-        if self.live_complete_(ei, id, path, member, ew.out, pre, mpath, t0) {
+        var pre          = text->subslice(start, at - start)
+        var bang: string = ""
+        if !member {
+            bang = self.bang_edit_(i, start, end)
+        }
+
+        if self.live_complete_(
+            ei,
+            id,
+            path,
+            member,
+            ew.out,
+            bang,
+            pre,
+            mpath,
+            t0,
+        ) {
             return
         }
 
-        self.complete_by_run_(ei, id, path, member, ew.out, pre, mpath, t0)
+        self.complete_by_run_(
+            ei,
+            id,
+            path,
+            member,
+            ew.out,
+            bang,
+            pre,
+            mpath,
+            t0,
+        )
     }
 
     /// `$/kals/completed` (Protocol.k).
@@ -285,6 +311,7 @@ extend Server {
                         const path:  string,
                         member:      bool,
                         const edit:  string,
+                        const bang:  string,
                         const pre:   string,
                         const mpath: string,
                         t0_us:       i64) {
@@ -298,6 +325,7 @@ extend Server {
         j.path     = path.copy()
         j.member   = member
         j.edit     = edit.copy()
+        j.bang     = bang.copy()
         j.prefix   = pre.copy()
         j.marked   = mpath.copy()
         j.t0_us    = t0_us
@@ -610,7 +638,8 @@ extend Server {
         var got:     usize = 0
         var t_read         = now_us()
         var t_order: i64   = 0
-        if LinkFS::read(j->out, &text) && doc.parse(text) {
+        var parsed         = LinkFS::read(j->out, &text) && doc.parse(text)
+        if parsed {
             t_read = now_us() - t_read
             var f = doc.first(doc.get(doc.root, SK_FILES))
             while f != JSON_NONE() {
@@ -703,6 +732,46 @@ extend Server {
         }
 
         if !j->member {
+            // The macros, by the index path's walk (macro_candidates_). The
+            // entry's tables when they hold the file, as the index path
+            // reads them; else the run's, made before the first analysis.
+            // Neither holds it with a top-level syntax error in the buffer
+            // or an import before any analysis: the builtin library's and
+            // the compiler's only, from whichever tables there are.
+            var run_tb = DeclTables()
+            var e_has = (cei != usize::MAX) && (self.entries[cei].tb.find(j->path) != usize::MAX)
+            if (!e_has) && parsed {
+                run_tb.merge(const &doc)
+            }
+
+            var use_e = e_has
+                || ((cei != usize::MAX)
+                    && (run_tb.find(j->path) == usize::MAX)
+                    && (!self.entries[cei].tb.t.is_empty()))
+            var req = CompReq()
+            if use_e {
+                var *etb = &self.entries[cei].tb
+                self.macro_candidates_(&req, etb, etb->find(j->path))
+            } else {
+                self.macro_candidates_(&req, &run_tb, run_tb.find(j->path))
+            }
+
+            for var k: usize = 0; k < req.out.size(); ++k {
+                var *c = &req.out[k]
+                w.begin_object()
+                self.cand_fields_(
+                    &w,
+                    c,
+                    f"{c->sort}{c->label}",
+                    j->edit,
+                    j->bang,
+                    false,
+                )
+
+                w.end_object()
+                nitems += 1
+            }
+
             // Every word of the language: this path does not know where the
             // name stands (the index path does, CompletionSite.k).
             if self.words.is_empty() {

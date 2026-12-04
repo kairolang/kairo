@@ -642,6 +642,7 @@ cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
 cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
+cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
 cli/kals/multibyte_text.k	kals.features	kals.server,lex.utf8
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/progress_create.k	kals.server	-
@@ -3758,6 +3759,7 @@ sema/incremental/manifest_tab_name.k	incr.sema	drv.caches
 sema/incremental/oracle.k	incr.sema	expr.overloads,resolve.members
 sema/incremental/plan.k	incr.sema	drv.caches,drv.pipeline,mod.import-forms
 sema/incremental/plan_fixity.k	incr.sema	ops.overloading
+sema/incremental/plan_operator_other_file.k	incr.sema	ops.overloading,panic.sets,class.out-of-line
 sema/incremental/plan_oracle.k	incr.sema	-
 sema/incremental/plan_shared_cache.k	incr.sema	drv.caches
 sema/incremental/records.k	incr.sema	drv.caches,cxx.headers,conv.casts
@@ -4220,3 +4222,9 @@ sema/check/cxx_same_size_fold_r052.k	resolve.redecl	ptr.kinds,cxx.types
 sema/check/cxx_same_size_fold_near_miss.k	resolve.redecl	expr.overloads,ptr.kinds
 codegen/eval/array_field_initializer_generic.k	life.init	arrays,generics.instantiation
 sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation
+sema/check/array_literal_value_extent_errors.k	expr.literals	arrays,generics.instantiation
+codegen/eval/array_literal_value_extent.k	expr.literals	arrays,generics.instantiation,eval.constants
+sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,generics.instantiation
+codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants
+cli/driver/build_stale_llvm_pipeline.k	build.infra	drv.target
+codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings

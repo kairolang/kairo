@@ -91,8 +91,6 @@ import AST::Context::InstantiationRegistry::{
     InstanceLatch,
 }
 import AST::DeclFacts::{
-    decl_extension_of,
-    decl_generic_params,
     decl_is_ctor,
     decl_is_imported,
 }
@@ -166,6 +164,7 @@ import Sema::Check::EffectPropagation::{
     canonical_set,
     effects_of,
     panic_dep,
+    panic_dep_args,
     panic_home,
     panic_in_duck,
     panic_in_generic,
@@ -320,16 +319,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 continue
             }
 
-            var dep = false
-            for var k: usize = 0; k < e->args.size(); ++k {
-                if panic_dep(e->args[k]) {
-                    dep = true
-                }
-            }
-
             // Claimed after the dependence test: a dependent entry is never
             // checked, and must stay unclaimed for no one.
-            if dep || !self.sc->instances->claim(e, InstanceLatch::PanicChecked) {
+            if panic_dep_args(e->args)
+                || !self.sc->instances->claim(e, InstanceLatch::PanicChecked) {
                 continue
             }
 
@@ -345,7 +338,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 }
 
                 var d = Deduction(self.sc, &null)
-                self._bind_instance(&d, e, prim)
+                d.bind_instance_args(prim, e->args, true)
                 self._instance_arms(e, unwrap!(h), &d)
                 continue
             }
@@ -445,7 +438,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
                 bld.first(
                     at,
-                    f"'{self._inst_name(e)}' needs '{xs}' to implement '{is}'",
+                    f"'{ConformanceChecking(self.sc).inst_name(e)}' needs '{xs}' to implement '{is}'",
                 )
 
                 var wat = if (w->panic_range.is_valid()) => (w->panic_range)
@@ -465,47 +458,6 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 ConformanceChecking(self.sc).chain_notes(&bld, e)
                 bld.emit()
             }
-        }
-    }
-
-    /// `e`'s arguments bound to `prim`'s parameters (an extension
-    /// member's extension's first), ConformanceChecking's order.
-    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: *Decl?) {
-        var k:  usize = 0
-        var *x?       = decl_extension_of(prim)
-        if x != &null {
-            var eps  = decl_generic_params(x)
-            var *xr? = NameLookup::representative(x)
-            for var i: usize = 0; i < eps.size() && k < e->args.size(); ++i {
-                if eps[i] != &null {
-                    d->bind(xr, eps[i]->index, e->args[k])
-                }
-
-                k += 1
-            }
-        }
-
-        var gps  = decl_generic_params(prim)
-        var *pr? = NameLookup::representative(prim)
-        for var i: usize = 0; i < gps.size() && k < e->args.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null {
-                k += 1
-                continue
-            }
-
-            if gp->is_pack {
-                d->open_pack(pr, gp->index)
-                while k < e->args.size() {
-                    d->push_pack(pr, gp->index, e->args[k])
-                    k += 1
-                }
-
-                break
-            }
-
-            d->bind(pr, gp->index, e->args[k])
-            k += 1
         }
     }
 
@@ -582,7 +534,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                           first:  SourceRange,
                           second: SourceRange) {
         var nm   = self._tu.str(t)
-        var inst = self._inst_name(e)
+        var inst = ConformanceChecking(self.sc).inst_name(e)
         var at   = if (e->use_at.start.is_valid()) => (e->use_at) else => second
         var b = self.sc->diag->report(
             DiagID::SC209E,
@@ -602,26 +554,6 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         ConformanceChecking(self.sc).chain_notes(&b, e)
         b.emit()
-    }
-
-    priv fn _inst_name(self, e: *InstanceEntry) -> string {
-        if e->decl != &null && !isa_and_present<Declarations::FunctionDecl>(e->primary) {
-            var *t? = self.sc->types->record(e->decl, unsafe &e->args)
-            if t != &null {
-                return self._tu.str(t)
-            }
-        }
-
-        var s = self._tu.decl_name(e->primary) + "<"
-        for var i: usize = 0; i < e->args.size(); ++i {
-            if i > 0 {
-                s += ", "
-            }
-
-            s += self._tu.str(e->args[i])
-        }
-
-        return s + ">"
     }
 
     /// # bodies

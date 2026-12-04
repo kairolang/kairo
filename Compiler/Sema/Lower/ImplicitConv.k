@@ -263,12 +263,12 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
             return out
         }
 
-        var ft = self.sc->implicit_convs.find(key)
-        if ft == self.sc->implicit_convs.end() {
+        var conv: *FunctionDecl? = self.sc->implicit_conv_of(e)
+        if conv == &null {
             return out
         }
 
-        if decl_extension_of(ft->second) == &null && self.sc->hop_operands.count(key) == 0 {
+        if decl_extension_of(conv) == &null && self.sc->hop_operands.count(key) == 0 {
             return out
         }
 
@@ -284,7 +284,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
 
         c->type_          = to
         c->value_category = Expr::ValueCategory::RValue
-        c->resolved_op    = ft->second
+        c->resolved_op    = conv
         var it = self.sc->implicit_conv_instances.find(key)
         if it != self.sc->implicit_conv_instances.end() {
             c->op_instance = it->second

@@ -1308,12 +1308,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         // An implicit conversion is a call of the source's `@implicit op
         // as` that no node shows, on either tree (SemaContext::
         // implicit_convs); it is judged at the converted expression.
-        if !self.sc->implicit_convs.empty() {
-            var it = self.sc->implicit_convs.find(n as usize as u64)
-            if it != self.sc->implicit_convs.end() {
-                self._callee(n->range, it->second)
-                self._hands(n)
-            }
+        var conv: *FunctionDecl? = self.sc->implicit_conv_of(n)
+        if conv != &null {
+            self._callee(n->range, conv)
+            self._hands(n)
         }
 
         if self._walk == PurityWalk::Prove && n->kind == ExprKind::UnsafeExpr {

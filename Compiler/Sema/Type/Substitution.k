@@ -40,6 +40,7 @@ import AST::ASTSupport::{
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_enclosing_extension,
+    decl_extension_of,
     decl_generic_params,
     decl_implements,
     decl_is_ctor_requirement,
@@ -551,6 +552,50 @@ pub class Substitution {
         }
 
         return true
+    }
+
+    /// An instance's arguments (InstanceEntry::args) bound to its pattern
+    /// `prim`: an extension member's extension's parameters first, then
+    /// `prim`'s own, each keyed by its representative. With `packs`, a pack
+    /// parameter takes every argument left; without, it is bound to one
+    /// argument like any other, for a caller that adds the pack row itself.
+    pub fn bind_instance_args(self, prim: *Decl?, const args: [*Type], packs: bool) {
+        var k:  usize = 0
+        var *x?       = decl_extension_of(prim)
+        if x != &null {
+            var eps  = decl_generic_params(x)
+            var *xr? = NameLookup::representative(x)
+            for var i: usize = 0; i < eps.size() && k < args.size(); ++i {
+                if eps[i] != &null {
+                    self.bind(xr, eps[i]->index, args[k])
+                }
+
+                k += 1
+            }
+        }
+
+        var gps  = decl_generic_params(prim)
+        var *pr? = NameLookup::representative(prim)
+        for var i: usize = 0; i < gps.size() && k < args.size(); ++i {
+            var *gp = gps[i]
+            if gp == &null {
+                k += 1
+                continue
+            }
+
+            if packs && gp->is_pack {
+                self.open_pack(pr, gp->index)
+                while k < args.size() {
+                    self.push_pack(pr, gp->index, args[k])
+                    k += 1
+                }
+
+                break
+            }
+
+            self.bind(pr, gp->index, args[k])
+            k += 1
+        }
     }
 
     /// Partial specialization `part`'s parameters bound to `pargs`, what

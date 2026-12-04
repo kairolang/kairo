@@ -2984,6 +2984,23 @@ pub class TypeUtil {
         return &null
     }
 
+    /// SC079E's message for a list literal of `count` elements that is the
+    /// fixed array `at`, or "" when it fits: at least one element, and
+    /// exactly the extent once it is known. An extent over a value
+    /// parameter is known only at an instance, where `at` is the
+    /// substituted type.
+    pub fn list_extent_error(self, at: *Types::FixedArrayType, count: usize) -> string {
+        if count == 0 {
+            return "an array literal needs at least one element"
+        }
+
+        if at->extent_param == &null && at->size_bits != count {
+            return f"array literal has {count} element(s), but '{self.str(at)}' needs {at->size_bits}"
+        }
+
+        return ""
+    }
+
     /// The list literal an array field is initialized with, when
     /// FieldInitLowering lowers it one leaf element at a time (a thunk
     /// each): an instance or static field, its element an array again

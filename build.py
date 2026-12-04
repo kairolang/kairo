@@ -1397,13 +1397,19 @@ def _cross_llvm_prebuilt(target: str) -> bool:
     return r.returncode == 0 and built == r.stdout.strip()
 
 
-def _cross_llvm_stale(target: str) -> bool:
+def _cross_llvm_staleness(target: str) -> str:
+    """Why `target`'s cross LLVM is out of date with its sources, as the rest of a warning
+    line; "" when it is current. A tree with no ninja files is current only as an unpacked
+    CI archive of the checked-out fork commit."""
     bld = cross_dir(target) / "llvm"
     if not (bld / "build.ninja").exists():
-        return not _cross_llvm_prebuilt(target)
-    r = subprocess.run(["ninja", "-C", str(bld), "-n", "all", "clang", "llvm-nm", "llvm-objdump", "llvm-ar"],
+        return "" if _cross_llvm_prebuilt(target) else "is not built"
+    r = subprocess.run(["ninja", "-C", str(bld), "-n", *cross_llvm.NINJA_TARGETS],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    return r.returncode != 0 or "no work to do" not in r.stdout
+    if r.returncode != 0:
+        err = next((l for l in r.stdout.splitlines() if l.startswith("ninja: error:")), "ninja -n failed")
+        return f"cannot be checked against its sources ({err[:140]})"
+    return "" if "no work to do" in r.stdout else "is out of date with its sources (ninja has work to do)"
 
 
 def cross_llvm_built_commit(target: str, root: Path = None) -> str:
@@ -1416,7 +1422,11 @@ def cross_llvm_built_commit(target: str, root: Path = None) -> str:
         for line in vcs.read_text(errors="replace").splitlines():
             parts = line.split()
             if len(parts) == 3 and parts[:2] == ["#define", "LLVM_REVISION"]:
-                return parts[2].strip('"')
+                # LLVM 23 writes the revision as a raw string literal, R"(<sha>)"
+                v = parts[2]
+                if v.startswith('R"(') and v.endswith(')"'):
+                    v = v[3:-2]
+                return v.strip('"')
     pre = d / "PREBUILT"
     if pre.is_file():
         return next((l.split()[1] for l in pre.read_text().splitlines()
@@ -1446,12 +1456,19 @@ def stale_llvm_choice(target: str, built: str, pinned: str, mode: str, interacti
     link with the built one) and a run without a terminal goes on with the built one."""
     if not built or not pinned or built == pinned:
         return "use"
-    say(f"warning: the cross LLVM for {target} was built at commit {built[:12]}, "
-        f"the tree pins {pinned[:12]} (build/cross-llvm/{target})")
+    return stale_llvm_decide(target, f"was built at commit {built[:12]}, the tree pins {pinned[:12]}",
+                             mode, interactive, "use", ask)
+
+
+def stale_llvm_decide(target: str, why: str, mode: str, interactive: bool, unattended: str, ask=input) -> str:
+    """"use" or "rebuild" for a cross LLVM that is out of date (`why` finishes the warning
+    line). --stale-llvm (`mode`) decides without asking; else a terminal is asked (Enter
+    links with the built one) and a run without one gets `unattended`."""
+    say(f"warning: the cross LLVM for {target} {why} (build/cross-llvm/{target})")
     if mode in ("use", "rebuild"):
         return mode
     if not interactive:
-        return "use"
+        return unattended
     try:
         reply = ask(f"rebuild LLVM for {target}, or link with the built one? [r/L] ")
     except EOFError:
@@ -1474,12 +1491,19 @@ def _rebuild_cross_llvm(target: str, kairo: Path) -> bool:
     return True
 
 
-def _cross_llvm_ready(a, host: str, target: str) -> bool:
-    """A target's LLVM, rebuilt when the fork changed or it was never built, by the seed's
-    kcc. A seed with no kcc (a bare `kairo` on PATH, a staging tree) gets one first:
-    built by the seed's kairo into build/<host>/staging."""
-    if not _cross_llvm_stale(target):
+def _cross_llvm_ready(a, host: str, target: str, interactive: bool = None, ask=input) -> bool:
+    """A target's LLVM, built by the seed's kcc when it never was. One out of date with its
+    sources is rebuilt only as stale_llvm_decide says (--stale-llvm=use links with it); a
+    run with no terminal and no flag rebuilds, as release chains expect. A seed with no kcc
+    (a bare `kairo` on PATH, a staging tree) gets one first: built by the seed's kairo into
+    build/<host>/staging."""
+    why = _cross_llvm_staleness(target)
+    if not why:
         return True
+    if (cross_dir(target) / "llvm" / "lib" / "libLLVMCore.a").exists():
+        tty = sys.stdin.isatty() if interactive is None else interactive
+        if stale_llvm_decide(target, why, a.stale_llvm, tty, "rebuild", ask) == "use":
+            return True
     seed = find_kairo(None, host)
     kcc = seed.parent / f"kcc{EXE}"
     if not kcc.exists():
@@ -1618,8 +1642,9 @@ def main() -> int:
                          "--compiler-flag=--type-check-only --compiler-flag=--error-format=basic")
     ap.add_argument("--stale-llvm", choices=("rebuild", "use"), default=None,
                     help="with --target: when the cross LLVM was built from another fork commit than the tree "
-                         "pins, rebuild it (Scripts/cross_llvm.py) or link with the built one, without asking "
-                         "(default: ask on a terminal, else warn and link with the built one)")
+                         "pins, or (without --single) is out of date with its sources, rebuild it "
+                         "(Scripts/cross_llvm.py) or link with the built one, without asking (default: ask on a "
+                         "terminal; with no terminal --single links with the built one and the pipeline rebuilds)")
     ap.add_argument("--single", action="store_true", help=argparse.SUPPRESS)   # one tree; the pipeline's step
     a = ap.parse_args()
 

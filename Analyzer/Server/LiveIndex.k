@@ -239,6 +239,7 @@ extend Server {
             a->path,
             a->member,
             a->edit,
+            a->bang,
             a->prefix,
             a->marked,
             a->t0_us,
@@ -261,6 +262,7 @@ extend Server {
                       const path:  string,
                       member:      bool,
                       const edit:  string,
+                      const bang:  string,
                       const pre:   string,
                       const mpath: string,
                       t0_us:       i64) -> bool {
@@ -286,6 +288,7 @@ extend Server {
         a.marked   = mpath.copy()
         a.out      = self.scratch(".json")
         a.edit     = edit.copy()
+        a.bang     = bang.copy()
         a.prefix   = pre.copy()
         a.member   = member
         a.ms       = now_ms()
@@ -637,6 +640,7 @@ extend Server {
             cj.path     = mine.path.copy()
             cj.member   = mine.member
             cj.edit     = mine.edit.copy()
+            cj.bang     = mine.bang.copy()
             cj.prefix   = mine.prefix.copy()
             cj.how      = HOW_LIVE.copy()
             cj.t0_us    = mine.t0_us

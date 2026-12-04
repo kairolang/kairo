@@ -51,7 +51,10 @@ import Optimize::FnPurity::FnPurityCheck
 import Optimize::ParamPassInference::ParamPassInference
 import Optimize::PatternCompilation::PatternCompilation
 import Sema::Check::ArenaEscape::ArenaEscapeCheck
-import Sema::Check::ArrayIndex::ArrayIndexCheck
+import Sema::Check::ArrayIndex::{
+    ArrayIndexCheck,
+    ExtentInstanceCheck,
+}
 import Sema::Check::Attribute::AttributeCheck
 import Sema::Check::BaseInit::BaseInitCheck
 import Sema::Check::CRTPHook::CRTPHookCheck
@@ -1005,6 +1008,11 @@ pub class Sema {
         // sets (EffectPropagation, at the barrier) and X's callee bindings.
         // Before FeatureGate, which stays last.
         self._pass<PanicEffectChecking>("PanicEffect")
+
+        // A list literal over a value-parameter extent, counted at each live
+        // instance (SC079E). REQUIRES ArrayIndexCheck's records of every TU
+        // this one imports and Conformance's live instances.
+        self._pass<ExtentInstanceCheck>("ExtentInstances")
 
         // Last: well-typed constructs the lowerings cannot render yet. An
         // error here keeps the schedule out of the lowerings, which ICE on

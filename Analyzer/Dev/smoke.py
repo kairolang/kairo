@@ -1068,9 +1068,9 @@ def macros(exe, root):
         open(os.path.join(root, U), "w").write(text)
         start = len(c.notes)
         c.open(U, text)
-        # completion answers from the file's tables once its first check is
-        # in; before that a compiler run answers, which offers no macro of
-        # an import
+        # waits for the first check: the "index" answer below reads the
+        # file's tables, before that a compiler run answers (with the same
+        # macros, Tests/cli/kals/macro_completion_compiler_path.k)
         check(label + " (the file is analysed)", wait_for(lambda: any(n["method"] == "$/kals/analysed" and n["params"]["entry"].endswith(U[4:])
                                                                       for n in c.notes[start:]), 120, c), U)
         if i == 0:

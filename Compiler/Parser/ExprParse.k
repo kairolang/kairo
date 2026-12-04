@@ -4245,7 +4245,7 @@ pub class <T: type> ExprParse {
             return &null
         }
 
-        var *imms? = self.dyn()->ctx->get_imm_table()
+        var imms: *ImmediateTable? = self.dyn()->ctx->get_imm_table()
         if imms == &null {
             return &null
         }

@@ -108,11 +108,7 @@ import AST::Context::InstantiationRegistry::{
     InstanceEntry,
     InstanceLatch,
 }
-import AST::DeclFacts::{
-    decl_extension_of,
-    decl_generic_params,
-    is_global_storage,
-}
+import AST::DeclFacts::is_global_storage
 import AST::ExprFacts::{
     setter_store_target,
     stmt_expr_value,
@@ -192,6 +188,7 @@ import Sema::Check::EffectPropagation::{
     panic_call_set,
     panic_call_type,
     panic_dep,
+    panic_dep_args,
     panic_home,
     panic_in_duck,
     panic_overridden_at,
@@ -2738,16 +2735,9 @@ pub class PanicInstances {
                 continue
             }
 
-            var dep = false
-            for var k: usize = 0; k < e->args.size(); ++k {
-                if panic_dep(e->args[k]) {
-                    dep = true
-                }
-            }
-
             // Claimed after the dependence test, as PanicEffectChecking: a
             // dependent entry computes nothing here.
-            if dep || !self.sc->instances->claim(e, InstanceLatch::PanicDone) {
+            if panic_dep_args(e->args) || !self.sc->instances->claim(e, InstanceLatch::PanicDone) {
                 continue
             }
 
@@ -2760,7 +2750,7 @@ pub class PanicInstances {
                 }
 
                 var d = Deduction(self.sc, &null)
-                self._bind_instance(&d, e, prim)
+                d.bind_instance_args(prim, e->args, true)
                 self._facts(e, f, &d, true, &pts)
                 self.sc->instances->set_panic_types(e, &pts)
                 continue
@@ -2803,47 +2793,6 @@ pub class PanicInstances {
         }
 
         return unwrap!(h)->panic_deps.size() > 0
-    }
-
-    /// `e`'s arguments bound to `prim`'s parameters (an extension
-    /// member's extension's first), ConformanceChecking's order.
-    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: *Decl?) {
-        var k:  usize = 0
-        var *x?       = decl_extension_of(prim)
-        if x != &null {
-            var eps  = decl_generic_params(x)
-            var *xr? = NameLookup::representative(x)
-            for var i: usize = 0; i < eps.size() && k < e->args.size(); ++i {
-                if eps[i] != &null {
-                    d->bind(xr, eps[i]->index, e->args[k])
-                }
-
-                k += 1
-            }
-        }
-
-        var gps  = decl_generic_params(prim)
-        var *pr? = NameLookup::representative(prim)
-        for var i: usize = 0; i < gps.size() && k < e->args.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null {
-                k += 1
-                continue
-            }
-
-            if gp->is_pack {
-                d->open_pack(pr, gp->index)
-                while k < e->args.size() {
-                    d->push_pack(pr, gp->index, e->args[k])
-                    k += 1
-                }
-
-                break
-            }
-
-            d->bind(pr, gp->index, e->args[k])
-            k += 1
-        }
     }
 
     priv fn _methods_of(self, d: *Decl?) -> FrozenList<*FunctionDecl> {

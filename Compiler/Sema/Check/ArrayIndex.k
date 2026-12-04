@@ -33,7 +33,15 @@
 ///     past its end. Uses of a local are judged at the end of the pass,
 ///     once every write to it in the TU has been seen.
 ///
-///   Phase: CHECK (after ExprTyper and CtorInitCheck).
+///     SC079E at an instance: a list literal that is `[T; N]` with N a
+///     value parameter's extent is counted only once N is known. This pass
+///     records each such literal under its generic (ExtentLiteral);
+///     ExtentInstanceCheck, past Conformance, which makes instances live,
+///     counts it at every live instance, with TypeUtil::list_extent_error,
+///     the check ExprTyper makes against a known extent.
+///
+///   Phase: CHECK (after ExprTyper and CtorInitCheck); ExtentInstanceCheck
+///   in the late checks.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -46,12 +54,22 @@
 
 ffi "c++" import "vector"
 
-import AST::DeclFacts::is_global_storage
+import AST::Context::InstantiationRegistry::{
+    ExtentLiteral,
+    InstanceEntry,
+    InstanceLatch,
+}
+import AST::DeclFacts::{
+    decl_is_generic,
+    decl_type_owner,
+    is_global_storage,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
     Expr,
     Stmt,
+    Type,
 }
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
@@ -59,14 +77,20 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
+    FunctionDecl,
     IntConst,
+    StructDecl,
+    UnionDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
+    ListLiteralExpr,
     RangeExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
@@ -82,9 +106,13 @@ import AST::Node::Types::{
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::EffectPropagation::panic_dep_args
 import Sema::Check::Move::BinderWriteScan
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -101,6 +129,9 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// write: the locals assigned, stepped or taken `&` of (_ptr_written).
     priv var _ptr_site:    [*BinaryOperatorExpr]
     priv var _ptr_written: [*Decl]
+    /// The functions and records being walked, innermost last: the
+    /// generic a list literal belongs to (_generic_owner).
+    priv var _owners: [*Decl]
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -429,5 +460,214 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         b.first(n->index->range)
         b.emit()
         return true
+    }
+
+    /// # list literals over a value-parameter extent
+
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        self._owners.push(n)
+        var *r = RecursiveASTVisitor<ArrayIndexCheck>::traverse_function_decl(
+            self,
+            n,
+        )
+
+        self._owners.pop()
+        return r
+    }
+
+    fn traverse_class_decl(self, n: *ClassDecl) -> *ClassDecl {
+        self._owners.push(n)
+        var *r = RecursiveASTVisitor<ArrayIndexCheck>::traverse_class_decl(
+            self,
+            n,
+        )
+
+        self._owners.pop()
+        return r
+    }
+
+    fn traverse_struct_decl(self, n: *StructDecl) -> *StructDecl {
+        self._owners.push(n)
+        var *r = RecursiveASTVisitor<ArrayIndexCheck>::traverse_struct_decl(
+            self,
+            n,
+        )
+
+        self._owners.pop()
+        return r
+    }
+
+    fn traverse_union_decl(self, n: *UnionDecl) -> *UnionDecl {
+        self._owners.push(n)
+        var *r = RecursiveASTVisitor<ArrayIndexCheck>::traverse_union_decl(
+            self,
+            n,
+        )
+
+        self._owners.pop()
+        return r
+    }
+
+    /// The innermost generic around the walk, as an instance entry names
+    /// it (its representative): a generic function, or the generic record
+    /// a field or method belongs to, an out-of-line method's included. A
+    /// local function's body is instantiated with its enclosing generic.
+    priv fn _generic_owner(self) -> *Decl? {
+        var i = self._owners.size()
+        while i > 0 {
+            i -= 1
+            var *d = self._owners[i]
+            if decl_is_generic(d) {
+                return NameLookup::representative(d)
+            }
+
+            // A plain record inside a generic has instances of its own,
+            // only where it is used: not the enclosing generic's.
+            if !isa<FunctionDecl>(d) {
+                return &null
+            }
+
+            var *o? = decl_type_owner(d)
+            if o != &null && decl_is_generic(o) {
+                return NameLookup::representative(o)
+            }
+        }
+
+        return &null
+    }
+
+    /// `[1, 2, 3]` as `[i32; N]`: ExprTyper could not count it against N,
+    /// so it is recorded for ExtentInstanceCheck.
+    fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
+        if n->type_ == &null || self.sc->instances == &null {
+            return true
+        }
+
+        var *t? = unwrap!(n->type_)->canonical
+        if t == &null {
+            t = n->type_
+        }
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        if a == &null || a->is_incomplete || a->extent_param == &null {
+            return true
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return true
+        }
+
+        var x = ExtentLiteral()
+        x.owner = o
+        x.type_ = a
+        x.count = n->elements.size()
+        x.at    = n->range
+        self.sc->instances->add_extent_literal(x)
+        return true
+    }
+}
+
+/// SC079E at each live instance: a list literal ArrayIndexCheck recorded
+/// (`[i32; N] = [1, 2, 3]`) whose type, at the instance's arguments, is a
+/// fixed array of known extent the literal does not fill exactly. Reported
+/// at the use that made the instance live, with a note at the literal and
+/// one per instantiation hop (Compiler/Spec/Generics.md#instance-diagnostics),
+/// once per instance for the build (InstanceLatch::ExtentChecked).
+///
+///   Phase: CHECKED, after PanicEffectChecking: Conformance, which makes
+///   this TU's instances live, has run.
+pub class ExtentInstanceCheck {
+    pub var  sc:  *SemaContext
+    priv var _tu: TypeUtil
+
+    fn ExtentInstanceCheck(self, sc: *SemaContext) {
+        self.sc  = sc
+        self._tu = TypeUtil(sc)
+    }
+
+    fn run(self) {
+        var *reg? = self.sc->instances
+        if reg == &null {
+            return
+        }
+
+        var all_lits: [ExtentLiteral]
+        reg->extent_literals(&all_lits)
+        if all_lits.size() == 0 {
+            return
+        }
+
+        var cc = ConformanceChecking(self.sc)
+
+        var all: [*InstanceEntry]
+        reg->collect(&all)
+        for var i: usize = 0; i < all.size(); ++i {
+            var *e = all[i]
+            // An explicit specialization's body is its own, with no literal
+            // of the primary's; a dependent entry is a use inside a generic
+            // body, at no instance of the program.
+            if e == &null
+                || e->depth == 0
+                || e->primary == &null
+                || e->failed
+                || e->is_explicit
+                || panic_dep_args(e->args) {
+                continue
+            }
+
+            // Only the body the instance takes: a partial's literals at an
+            // instance it serves, never the primary's.
+            var pattern_args: [*Type?]
+            var *body?                 = cc.instance_body(e, &pattern_args)
+            var *owner?                = NameLookup::representative(body)
+            var lits:         [usize]
+            for var j: usize = 0; j < all_lits.size(); ++j {
+                if owner != &null && all_lits[j].owner == owner {
+                    lits.push(j)
+                }
+            }
+
+            // Asked before the claim: a generic whose TU has not recorded
+            // its literals yet (a later member of an import cycle) leaves
+            // the entry for that TU.
+            if lits.size() == 0 || !reg->claim(e, InstanceLatch::ExtentChecked) {
+                continue
+            }
+
+            var d = Deduction(self.sc, &null)
+            cc.bind_body(&d, e, body, pattern_args, true)
+            for var k: usize = 0; k < lits.size(); ++k {
+                var *lit = &all_lits[lits[k]]
+                var *x?  = d.substitute(lit->type_)
+                var *a?  = dyn_cast_if_present<FixedArrayType>(canon_unqual(x))
+                if a == &null || a->is_incomplete || a->extent_param != &null {
+                    continue
+                }
+
+                var msg = self._tu.list_extent_error(a, lit->count)
+                if msg != "" {
+                    self._report(&cc, e, lit, a, msg)
+                }
+            }
+        }
+    }
+
+    priv fn _report(self,
+                    cc:        *ConformanceChecking,
+                    e:         *InstanceEntry,
+                    lit:       *ExtentLiteral,
+                    a:         *FixedArrayType,
+                    const msg: string) {
+        var inst = cc->inst_name(e)
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
+        var b  = self.sc->diag->report(DiagID::SC079E, at.start, msg.copy())
+        b.first(at, f"'{inst}' is instantiated here")
+        b.note(
+            lit->at.start,
+            f"this literal is '{self._tu.str(lit->type_)}', which is '{self._tu.str(a)}' in '{inst}'",
+        )->child_first(lit->at)
+        cc->chain_notes(&b, e)
+        b.emit()
     }
 }

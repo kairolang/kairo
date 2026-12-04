@@ -268,6 +268,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             e->ambiguity_reported = false
             e->undecided_reported = false
             e->panic_checked      = false
+            e->extent_checked     = false
             st.rearmed += 1
             st.rearmed_list.push(e)
         }

@@ -112,11 +112,9 @@ pub class ConditionalExtensionCheck derives RecursiveASTVisitor<ConditionalExten
     }
 
     pub fn dispatch_expr(self, e: *Expr?) -> *Expr? {
-        if e != &null && !self.sc->implicit_convs.empty() {
-            var it = self.sc->implicit_convs.find(e as usize as u64)
-            if it != self.sc->implicit_convs.end() {
-                self._use(it->second, e->range)
-            }
+        var conv: *Declarations::FunctionDecl? = self.sc->implicit_conv_of(e)
+        if conv != &null && e != &null {
+            self._use(conv, e->range)
         }
 
         return RecursiveASTVisitor<ConditionalExtensionCheck>::dispatch_expr(

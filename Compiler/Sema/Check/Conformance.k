@@ -731,7 +731,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var d = Deduction(self.sc, &null)
         d.bind_from_record(rec)
         if inst != &null {
-            self._bind_instance(&d, inst, f)
+            d.bind_instance_args(f, inst->args, false)
         }
 
         var vps: [*Expr]
@@ -1825,7 +1825,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             } else if !decl_is_imported(ac) {
                 var nd = self.tu.why_no_default(a)
                 if nd.size() > 0 {
-                    why = f"the base of '{self._inst_name(e)}' is built by its default constructor, and {nd}"
+                    why = f"the base of '{self.inst_name(e)}' is built by its default constructor, and {nd}"
                 }
             }
 
@@ -1861,10 +1861,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var b = self.sc->diag->report(
                 DiagID::SC352E,
                 e->use_at.start,
-                f"'{self._inst_name(e)}' cannot derive '{an}': {why}",
+                f"'{self.inst_name(e)}' cannot derive '{an}': {why}",
             )
 
-            b.first(e->use_at, f"'{self._inst_name(e)}' is instantiated here")
+            b.first(e->use_at, f"'{self.inst_name(e)}' is instantiated here")
             b.note(
                 DiagCode(DiagID::SC352N),
                 edge->range.start,
@@ -2935,7 +2935,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             var d = Deduction(self.sc, &null)
-            self._bind_instance(&d, e, prim)
+            d.bind_instance_args(prim, e->args, false)
             self._bind_pack(&d, e, prim)
             self._reuse_in(e, h, &d, prim)
             return
@@ -3298,7 +3298,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             if read == site {
                 var cn  = self.sc->ctx->get_spelling(site->range)
                 var cts = self.tu.str(bad)
-                var cin = self._inst_name(e)
+                var cin = self.inst_name(e)
                 var why = if (elem) => (f"'{cn}' is an element of a pack, which a transfer copies")
                           else => (f"'{cn}' is const, so the transfer cannot move it")
 
@@ -3326,7 +3326,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
 
             var ts   = self.tu.str(bad)
-            var inst = self._inst_name(e)
+            var inst = self.inst_name(e)
             var b = self.sc->diag->report(
                 DiagID::SC052E,
                 e->use_at.start,
@@ -3378,7 +3378,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var nm   = self.sc->ctx->get_spelling(vd->name)
             var ts   = self.tu.str(canon_unqual(t))
-            var inst = self._inst_name(e)
+            var inst = self.inst_name(e)
             var b = self.sc->diag->report(
                 DiagID::SC071E,
                 e->use_at.start,
@@ -3454,7 +3454,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// `prim`'s type pack bound in `d` to its elements at instance `e`, so
     /// a type that expands it (`Outcome<i32, E...>`) substitutes.
-    /// _bind_instance binds the pack's parameter as one type, which is
+    /// bind_instance_args without packs binds the pack's parameter as one type, which is
     /// left as it is: this adds the pack row beside it.
     priv fn _bind_pack(self, d: *Deduction, e: *InstanceEntry, prim: *Decl?) {
         var k = self._pack_arg_start(prim)
@@ -3845,7 +3845,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var d = Deduction(self.sc, &null)
-        self._bind_instance(&d, e, prim)
+        d.bind_instance_args(prim, e->args, false)
         var vps: [*Expr]
         self._value_preds(req, &vps)
         for var i: usize = 0; i < vps.size(); ++i {
@@ -3856,7 +3856,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var b = self.sc->diag->report(
                 DiagID::SC300E,
                 at.start,
-                f"'{self._inst_name(e)}' cannot be used: its 'requires' clause does not hold",
+                f"'{self.inst_name(e)}' cannot be used: its 'requires' clause does not hold",
             )
 
             b.first(at)
@@ -5401,7 +5401,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var b = self.sc->diag->report(
             DiagID::SC158E,
             at.start,
-            f"a type names a member of '{self._inst_name(e)}' where the conformance that selects its partial specialization cannot be tested yet, and the conformance does not hold",
+            f"a type names a member of '{self.inst_name(e)}' where the conformance that selects its partial specialization cannot be tested yet, and the conformance does not hold",
         )
 
         b.first(at)
@@ -5522,7 +5522,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var b = self.sc->diag->report(
             DiagID::SC159E,
             e->use_at.start,
-            f"'{self._inst_name(e)}' needs the layout of what a '*{ts}' points at, but '{ts}' is polymorphic and has no virtual destructor",
+            f"'{self.inst_name(e)}' needs the layout of what a '*{ts}' points at, but '{ts}' is polymorphic and has no virtual destructor",
         )
 
         b.first(e->use_at)
@@ -5555,7 +5555,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < fails.size(); ++i {
             var *x = &fails[i]
             var b = self.sc->diag->report(x->id, e->use_at.start, x->msg.copy())
-            b.first(e->use_at, f"'{self._inst_name(e)}' is instantiated here")
+            b.first(e->use_at, f"'{self.inst_name(e)}' is instantiated here")
             for var k: usize = 0; k < x->note_ids.size(); ++k {
                 b.note(
                     DiagCode(x->note_ids[k]),
@@ -5626,6 +5626,54 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return if (k < e->args.size()) => (canon_unqual(e->args[k])) else => &null
     }
 
+    /// The declaration whose body instance `e` takes: for a record laid out
+    /// by a partial specialization, that partial, with `pattern_args` what
+    /// its pattern bound its parameters to; else `e`'s primary. The
+    /// partial has the instance's members and no others: the primary's are
+    /// never instantiated for it, and what they name at these arguments
+    /// (`[T]` of the primary at `T = const X`) is no instance of the
+    /// program. The partial and its bindings come from one locked read: a
+    /// front's register_partial re-selects the entry under the write lock.
+    /// Only a record's own node maps to its entry (a function instance
+    /// shares its primary's decl), and a null decl has no selection. An
+    /// explicit specialization's own body is not this: callers that read
+    /// the pattern's tree test InstanceEntry::is_explicit themselves.
+    pub fn instance_body(self, e: *InstanceEntry, pattern_args: *[*Type?]) -> *Decl? {
+        var *prim? = e->primary
+        if prim == &null || isa<Declarations::FunctionDecl>(prim) || e->decl == &null {
+            return prim
+        }
+
+        var *pat? = self.sc->selected_partial(e->decl, pattern_args)
+        return if (pat != &null) => (pat) else => prim
+    }
+
+    /// `d` bound to instance `e`'s arguments at `body`, what instance_body
+    /// gave with `pattern_args`: at the primary, `e`'s own arguments
+    /// (`packs` as Substitution::bind_instance_args); at a partial, its own
+    /// parameters at what its pattern bound them to (`T` of
+    /// `Slice<const T>` is `X` for `Slice<const X>`).
+    pub fn bind_body(self,
+                     d:                  *Deduction,
+                     e:                  *InstanceEntry,
+                     body:               *Decl?,
+                     const pattern_args: [*Type?],
+                     packs:              bool) {
+        if body == &null {
+            return
+        }
+
+        if body == e->primary {
+            d->bind_instance_args(body, e->args, packs)
+            return
+        }
+
+        var *br? = NameLookup::representative(body)
+        if br != &null {
+            d->bind_partial(br, pattern_args)
+        }
+    }
+
     /// Walk live `e`'s primary's body (a record's: its methods, and its
     /// fields' types) for the dependent uses that become instances
     /// under `e`'s arguments. Each is minted, linked (InstanceEntry::reached:
@@ -5640,23 +5688,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        // A record instance laid out by a partial specialization has that
-        // partial's members and no others: the primary's are never
-        // instantiated for it, and what they name at these arguments
-        // (`[T]` of the primary at `T = const X`) is no instance of the
-        // program. The partial and its bindings come from one locked read: a
-        // front's register_partial re-selects the entry under the write lock.
-        // Only a record's own node maps to its entry (a function instance
-        // shares its primary's decl), and a null decl has no selection.
-        var *body?                 = prim
         var pattern_args: [*Type?]
-        if !isa<Declarations::FunctionDecl>(prim) && e->decl != &null {
-            var *pat? = self.sc->selected_partial(e->decl, &pattern_args)
-
-            if pat != &null {
-                body = pat
-            }
-        }
+        var *body?                 = self.instance_body(e, &pattern_args)
 
         var uses = _NestedUses()
         if isa<Declarations::FunctionDecl>(prim) {
@@ -5699,17 +5732,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var d = Deduction(self.sc, &null)
-        if body == prim {
-            self._bind_instance(&d, e, prim)
-        } else {
-            // The partial's own parameters, at what its pattern bound them
-            // to: `T` of `Slice<const T>` is `X` for `Slice<const X>`.
-            var *br? = NameLookup::representative(body)
-            if br != &null {
-                d.bind_partial(br, pattern_args)
-            }
-        }
-
+        self.bind_body(&d, e, body, pattern_args, false)
         for var i: usize = 0; i < uses.calls.size(); ++i {
             var *c       = uses.calls[i]
             var *callee? = callee_decl(c)
@@ -5905,7 +5928,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self._too_deep.push(root)
         var names: [string]
         for var i: usize = chain.size(); i > 0; --i {
-            names.push(self._inst_name(chain[i - 1]))
+            names.push(self.inst_name(chain[i - 1]))
         }
 
         names.push(next.copy())
@@ -6000,13 +6023,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             b->note(
                 hp->via_at.start,
-                f"in instantiation of '{self._inst_name(hp)}' required here",
+                f"in instantiation of '{self.inst_name(hp)}' required here",
             )->child_first(hp->via_at)
         }
     }
 
     /// `e` as the user reads it: `Wrap<Metric>`, `inner<Wrap<Metric>>`.
-    priv fn _inst_name(self, e: *InstanceEntry) -> string {
+    pub fn inst_name(self, e: *InstanceEntry) -> string {
         if e->decl != &null && !isa_and_present<Declarations::FunctionDecl>(e->primary) {
             var *t? = self.sc->types->record(e->decl, unsafe &e->args)
             if t != &null {
@@ -6030,34 +6053,6 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         s += ">"
         return s
-    }
-
-    /// `e`'s arguments bound to `prim`'s parameters (an extension
-    /// member's extension's first; a record method's body sees its record's).
-    priv fn _bind_instance(self, d: *Deduction, e: *InstanceEntry, prim: *Decl?) {
-        var k:  usize = 0
-        var *x?       = decl_extension_of(prim)
-        if x != &null {
-            var eps  = decl_generic_params(x)
-            var *xr? = NameLookup::representative(x)
-            for var i: usize = 0; i < eps.size() && k < e->args.size(); ++i {
-                if eps[i] != &null {
-                    d->bind(xr, eps[i]->index, e->args[k])
-                }
-
-                k += 1
-            }
-        }
-
-        var gps  = decl_generic_params(prim)
-        var *pr? = NameLookup::representative(prim)
-        for var i: usize = 0; i < gps.size() && k < e->args.size(); ++i {
-            if gps[i] != &null {
-                d->bind(pr, gps[i]->index, e->args[k])
-            }
-
-            k += 1
-        }
     }
 
     priv fn _fields_of(self, d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {

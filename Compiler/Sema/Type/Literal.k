@@ -1411,25 +1411,15 @@ pub class <T: type> LiteralTyping {
 
         // `[T; N]`: the literal IS the array, element for element.
         if ex != &null && isa<FixedArrayType>(ex) && !cast<FixedArrayType>(ex)->is_incomplete {
-            var *at = cast<FixedArrayType>(ex)
-            if count == 0 {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC079E,
-                    "an array literal needs at least one element",
-                )
+            // `[T; N]` over a value parameter: its length is checked per
+            // instance (ExtentInstanceCheck).
+            var msg = self.dyn()->tu.list_extent_error(
+                cast<FixedArrayType>(ex),
+                count,
+            )
 
-                return &null
-            }
-
-            // `[T; N]` over a value parameter: C++ checks it per instance.
-            if at->extent_param == &null && at->size_bits != count {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC079E,
-                    f"array literal has {count} element(s), but '{self.dyn()->tu.str(ex)}' needs {at->size_bits}",
-                )
-
+            if msg != "" {
+                self.dyn()->fail(n, DiagID::SC079E, msg)
                 return &null
             }
 

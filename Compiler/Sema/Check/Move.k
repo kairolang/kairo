@@ -6301,16 +6301,12 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// ExprTyper accepted an implicit conversion of `e` through a
     /// conversion operator of its own type (SemaContext::implicit_convs).
     priv fn _converted_by_op_as(self, e: *Expr) -> bool {
-        if self.sc->implicit_convs.empty() {
+        var conv: *FunctionDecl? = self.sc->implicit_conv_of(e)
+        if conv == &null {
             return false
         }
 
-        var it = self.sc->implicit_convs.find(e as usize as u64)
-        if it == self.sc->implicit_convs.end() || it->second == &null {
-            return false
-        }
-
-        return it->second->is_operator && it->second->is_method()
+        return conv->is_operator && conv->is_method()
     }
 
     /// A transfer of an lvalue of a record whose copy constructor is

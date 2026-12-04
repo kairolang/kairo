@@ -455,6 +455,19 @@ pub fn panic_dep(t: *Type?) -> bool {
     return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
 }
 
+/// An instance's arguments (InstanceEntry::args) with one that is
+/// panic_dep: the entry is a use inside a generic body, at no instance of
+/// the program, and a check at instances skips it.
+pub fn panic_dep_args(const args: [*Type]) -> bool {
+    for var k: usize = 0; k < args.size(); ++k {
+        if panic_dep(args[k]) {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// `t`'s value type: a pointer, a reference and a nullable stripped (a
 /// receiver read through `->`, `?.`).
 pub fn panic_recv_value(tu: *TypeUtil, t_in: *Type?) -> *Type? {
@@ -636,8 +649,7 @@ pub fn panic_bind_self(tu: *TypeUtil, d: *Deduction, owner_in: *Decl?) {
 
 /// `f`'s own (and its extension's) type parameters from what the call
 /// chose: the instance's arguments, or the dependent arguments a call in a
-/// generic body records: ConformanceChecking::_bind_instance's order (an
-/// extension's parameters first).
+/// generic body records (Substitution::bind_instance_args).
 pub fn panic_bind_args(tu: *TypeUtil,
                        d:  *Deduction,
                        f:  *Declarations::FunctionDecl,
@@ -646,58 +658,19 @@ pub fn panic_bind_args(tu: *TypeUtil,
         return
     }
 
-    var args = llvm::SmallVector<*Type, 2>()
-    var *ie? = c->instance
+    var args: [*Type]
+    var *ie?          = c->instance
     if ie != &null {
         for var i: usize = 0; i < ie->args.size(); ++i {
-            args.push_back(ie->args[i])
+            args.push(ie->args[i])
         }
     } else {
         for var i: usize = 0; i < c->dep_args.size(); ++i {
-            args.push_back(c->dep_args[i])
+            args.push(c->dep_args[i])
         }
     }
 
-    if args.size() == 0 {
-        return
-    }
-
-    var k:  usize = 0
-    var *x?       = decl_extension_of(f)
-    if x != &null {
-        var eps  = decl_generic_params(x)
-        var *xr? = NameLookup::representative(x)
-        for var i: usize = 0; i < eps.size() && k < args.size(); ++i {
-            if eps[i] != &null {
-                d->bind(xr, eps[i]->index, args[k])
-            }
-
-            k += 1
-        }
-    }
-
-    var gps  = decl_generic_params(f)
-    var *pr? = NameLookup::representative(f)
-    for var i: usize = 0; i < gps.size() && k < args.size(); ++i {
-        var *gp = gps[i]
-        if gp == &null {
-            k += 1
-            continue
-        }
-
-        if gp->is_pack {
-            d->open_pack(pr, gp->index)
-            while k < args.size() {
-                d->push_pack(pr, gp->index, args[k])
-                k += 1
-            }
-
-            break
-        }
-
-        d->bind(pr, gp->index, args[k])
-        k += 1
-    }
+    d->bind_instance_args(f, args, true)
 }
 
 /// Bind what `f`'s set may name, for the call `c` through receiver `recv`

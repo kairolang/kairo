@@ -685,26 +685,9 @@ extend Server {
             w.end_object()
         }
 
-        // A macro's name typed before an invocation that is already there
-        // (`tw|!(a)`, the `!` after the name): a macro item replaces the
-        // name AND that `!`, with its name and `!` alone, or the edit
-        // leaves `twice!!(a)`. Its own range, on the item.
-        var *txt              = &self.docs.docs[req->di].text
         var bang_edit: string = ""
-        if (req->site.what == SITE_NAME)
-            && (req->site.end < txt->size())
-            && (txt->data()[req->site.end] == ('!' as u8))
-            && (!(((req->site.end + 1) < txt->size())
-                && (txt->data()[req->site.end + 1] == ('=' as u8)))) { // not `a!=b`
-            var bw = JsonWriter()
-            self.write_buf_range(
-                &bw,
-                req->di,
-                req->site.start,
-                req->site.end + 1,
-            )
-
-            bang_edit = bw.out.copy()
+        if req->site.what == SITE_NAME {
+            bang_edit = self.bang_edit_(req->di, req->site.start, req->site.end)
         }
 
         w.key(K_ITEMS)
@@ -712,47 +695,25 @@ extend Server {
         for var i: usize = 0; i < req->out.size(); ++i {
             var *c = &req->out[i]
             w.begin_object()
-            w.field(K_LABEL, c->label)
-            w.field_int(K_KIND, c->kind)
-            if !c->detail.is_empty() {
-                w.field(K_DETAIL, c->detail)
-            }
-
             // sortText orders groups; within one the editor sorts by label.
             // A cut list's order is its rank.
+            var sort = f"{c->sort}{c->label}"
             if capped {
-                w.field(K_SORT_TEXT, rank_sort_text(i))
-            } else {
-                w.field(K_SORT_TEXT, f"{c->sort}{c->label}")
+                sort = rank_sort_text(i)
             }
 
-            var text: string = c->label.copy()
-            var snip         = c->snippet && self.snippet_ok
-            var over_bang = (!bang_edit.is_empty()) && c->label.ends_with("!")
-            if over_bang {
-                snip = false
-            } else if (!c->insert.is_empty()) && (snip || (!c->snippet)) {
-                text = c->insert.copy()
-            }
+            self.cand_fields_(
+                &w,
+                c,
+                sort,
+                edit,
+                bang_edit,
+                self.edit_default_ok,
+            )
 
-            if snip {
-                w.field_int(K_INSERT_TEXT_FORMAT, ITF_SNIPPET)
-            }
-
-            if over_bang {
-                w.key(K_TEXT_EDIT)
-                write_lsp_text_edit_raw(&w, bang_edit, text)
-            } else if !self.edit_default_ok {
-                w.key(K_TEXT_EDIT)
-                write_lsp_text_edit_raw(&w, edit, text)
-            } else if text != c->label {
-                w.field(K_TEXT_EDIT_TEXT, text)
-            }
-
-            if !c->doc.is_empty() {
-                w.key(K_DOCUMENTATION)
-                self.write_markup_(&w, self.item_doc_md, c->doc)
-            } else if with_data && (c->doff >= 0) {
+            // an item whose documentation went with it needs no resolve
+            var data = with_data && c->doc.is_empty()
+            if data && (c->doff >= 0) {
                 // A C or C++ declaration: its header and the offset of its
                 // name, the line found on resolve.
                 w.key(K_DATA)
@@ -761,24 +722,12 @@ extend Server {
                 w.integer(-1)
                 w.integer(c->doff)
                 w.end_array()
-            } else if with_data && (c->t != usize::MAX) && (c->r >= 0) {
+            } else if data && (c->t != usize::MAX) && (c->r >= 0) {
                 var *tb = &self.entries[req->ei].tb.t[c->t]
                 if tb->off[c->r as usize] >= 0 {
-                    var pi = usize::MAX
-                    for var k: usize = 0; k < self.comp_paths.size(); ++k {
-                        if self.comp_paths[k] == tb->path {
-                            pi = k
-                        }
-                    }
-
-                    if pi == usize::MAX {
-                        self.comp_paths.push(tb->path.copy())
-                        pi = self.comp_paths.size() - 1
-                    }
-
                     w.key(K_DATA)
                     w.begin_array()
-                    w.uint(pi)
+                    w.uint(self.comp_path_(tb->path))
                     w.integer(tb->line[c->r as usize])
                     w.end_array()
                 }
@@ -790,6 +739,75 @@ extend Server {
         w.end_array()
         w.end_object()
         self.respond(id, w.out)
+    }
+
+    /// The range a macro item replaces when the name `start..end` of
+    /// buffer `di` is typed before an invocation that is already there
+    /// (`tw|!(a)`, the `!` after the name): the name AND that `!`, with
+    /// the macro's name and `!` alone (cand_fields_), or accepting it
+    /// leaves `twice!!(a)` or `twice!(x)!(a)`. "" when no `!` follows the
+    /// name (`a!=b` is no invocation).
+    fn bang_edit_(self, di: usize, start: usize, end: usize) -> string {
+        var *txt = &self.docs.docs[di].text
+        if (end >= txt->size()) || (txt->data()[end] != ('!' as u8)) {
+            return ""
+        }
+
+        if ((end + 1) < txt->size()) && (txt->data()[end + 1] == ('=' as u8)) {
+            return ""
+        }
+
+        var bw = JsonWriter()
+        self.write_buf_range(&bw, di, start, end + 1)
+        return bw.out.copy()
+    }
+
+    /// Candidate `c`'s fields inside its item's object, from its label to
+    /// its documentation, `sort` its sortText. `edit` is the range it
+    /// replaces, written on the item unless `in_defaults` (the list's
+    /// itemDefaults holds it); `bang_edit`, when not "", is the range of a
+    /// macro name typed before an existing `!` (bang_edit_).
+    fn cand_fields_(self,
+                    w:               *JsonWriter,
+                    c:               *const Cand,
+                    const sort:      string,
+                    const edit:      string,
+                    const bang_edit: string,
+                    in_defaults:     bool) {
+        w->field(K_LABEL, c->label)
+        w->field_int(K_KIND, c->kind)
+        if !c->detail.is_empty() {
+            w->field(K_DETAIL, c->detail)
+        }
+
+        w->field(K_SORT_TEXT, sort)
+        var text: string = c->label.copy()
+        var snip         = c->snippet && self.snippet_ok
+        var over_bang = (!bang_edit.is_empty()) && c->label.ends_with("!")
+        if over_bang {
+            snip = false
+        } else if (!c->insert.is_empty()) && (snip || (!c->snippet)) {
+            text = c->insert.copy()
+        }
+
+        if snip {
+            w->field_int(K_INSERT_TEXT_FORMAT, ITF_SNIPPET)
+        }
+
+        if over_bang {
+            w->key(K_TEXT_EDIT)
+            write_lsp_text_edit_raw(w, bang_edit, text)
+        } else if !in_defaults {
+            w->key(K_TEXT_EDIT)
+            write_lsp_text_edit_raw(w, edit, text)
+        } else if text != c->label {
+            w->field(K_TEXT_EDIT_TEXT, text)
+        }
+
+        if !c->doc.is_empty() {
+            w->key(K_DOCUMENTATION)
+            self.write_markup_(w, self.item_doc_md, c->doc)
+        }
     }
 
     /// Index of `path` among the files the sent items' `data` names.
@@ -2249,9 +2267,11 @@ extend Server {
     /// The macros a `name!` can be here: the file's own, the `pub` ones its
     /// macro imports bring in and what those files re-export (SK_MIMP: all
     /// of a file's, or the one a named import carries), those of the
-    /// builtin library, and the compiler's.
-    fn macro_candidates_(self, req: *CompReq) {
-        var *e             = &self.entries[req->ei]
+    /// builtin library, and the compiler's. `tb` holds the tables and `ti`
+    /// is the file's own among them (usize::MAX: none): the entry's for
+    /// the index path, a run's for the compiler's path (finish_complete),
+    /// so both offer one list. A candidate's `t` indexes `tb`.
+    fn macro_candidates_(self, req: *CompReq, tb: *DeclTables, ti: usize) {
         var from: [usize]
         var only: [string] ///< beside each table: the one macro it is reached for, "" for all
         // `from` grows while it is walked, and a (table, macro) already
@@ -2259,24 +2279,24 @@ extend Server {
         // file's own table passes on every macro import it writes, any
         // other only what it re-exports; a table reached for one macro
         // passes on that one only.
-        if req->ti != usize::MAX {
-            from.push(req->ti)
+        if ti != usize::MAX {
+            from.push(ti)
             only.push("")
         }
 
         for var k: usize = 0; k < from.size(); ++k {
-            var own = (k == 0) && (from[k] == req->ti)
-            if !own && (from[k] == req->ti) {
+            var own = (k == 0) && (from[k] == ti)
+            if !own && (from[k] == ti) {
                 continue // reached back through a cycle: walked at k == 0
             }
 
-            var *t = &e->tb.t[from[k]]
+            var *t = &tb->t[from[k]]
             for var j: usize = 0; j < t->mimp.size(); ++j {
                 if !own && !t->mimp_re[j] {
                     continue
                 }
 
-                var tt = e->tb.find(t->mimp[j])
+                var tt = tb->find(t->mimp[j])
                 if tt == usize::MAX {
                     continue
                 }
@@ -2297,21 +2317,21 @@ extend Server {
             }
         }
 
-        for var k: usize = 0; k < e->tb.t.size(); ++k {
-            if e->tb.t[k].builtin {
+        for var k: usize = 0; k < tb->t.size(); ++k {
+            if tb->t[k].builtin {
                 from.push(k)
                 only.push("")
             }
         }
 
         for var k: usize = 0; k < from.size(); ++k {
-            var *t = &e->tb.t[from[k]]
+            var *t = &tb->t[from[k]]
             for var r: usize = 0; r < t->rows(); ++r {
                 if (t->flags[r] & DF_MACRO) == 0 {
                     continue
                 }
 
-                if (from[k] != req->ti) && (t->vis[r] != VIS_PUB) {
+                if (from[k] != ti) && (t->vis[r] != VIS_PUB) {
                     continue
                 }
 
@@ -2401,7 +2421,7 @@ extend Server {
 
             self.scope_candidates_(req, types_only)
             if !types_only {
-                self.macro_candidates_(req)
+                self.macro_candidates_(req, &self.entries[req->ei].tb, req->ti)
             }
         }
 
