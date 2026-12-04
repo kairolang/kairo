@@ -22,8 +22,8 @@ class <T> Box {
 
 struct <R, A> Traits { }
 
-// Over a pack (`<T, ...Args> Traits<Box<T>, Args...>`) the partial is SC116E,
-// Tests/sema/types/partial_spec_pack.k.
+// Over a pack (`<T, ...Args> Traits<Box<T>, Args...>`):
+// Tests/sema/types/partial_spec_pack_select.k.
 struct <T, A> Traits<Box<T>, A> {
     pub type P = Box<T>::Elem
 }

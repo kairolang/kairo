@@ -1644,14 +1644,14 @@ pub class <T: type> ExprParse {
             )
         }
 
-        /// # prefix ... (pack expansion)
-        /// `...args` is the same expansion as the postfix `args...`; both
-        /// spellings build a PackExpansionExpr so downstream sees one node.
-        /// The prefix form mirrors how a pack is *introduced* in a parameter
-        /// list (`fn <...U> f(...args: U)`), which is why call sites reach
-        /// for it.
+        /// # prefix ... (a pack expansion spelled before its operand)
+        /// A pack is expanded with a postfix `...` (`args...`); `...args` is
+        /// that expansion with its `...` on the wrong side: S107E with the
+        /// fix-it, and the same PackExpansionExpr, so nothing downstream
+        /// cascades.
         if self.dyn()->check(TokenKind::OpEllipsis) {
             var dots_range = cur_range
+            var dots       = self.dyn()->current()
             self.dyn()->advance(T::SkipNL::After)
             var operand: *Expr? = self._parse_unary_expr(stop)
             if operand == &null {
@@ -1662,6 +1662,13 @@ pub class <T: type> ExprParse {
                 ).first(dots_range)->emit()
                 return self._error_expr(dots_range)
             }
+
+            self.dyn()->report_pack_slip(
+                dots,
+                operand->range.end,
+                operand->range,
+                false,
+            )
 
             return Expressions::PackExpansionExpr::create(
                 self.dyn()->ctx,

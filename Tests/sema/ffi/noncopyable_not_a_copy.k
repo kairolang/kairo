@@ -11,7 +11,7 @@ fn use_const(const s: Stream) -> i32 { return s.w }
 fn use_inout(@inout s: Stream) -> i32 { return s.w }
 fn use_move(@move h: NCH) -> i32 { return h.n }
 
-fn <T, ...U> make(...args: U) -> T { return T(...args) }
+fn <T, ...U> make(...args: U) -> T { return T(args...) }
 
 fn main() -> i32 {
     var k = Sink(&getstream())              // C++ ctor taking Stream&

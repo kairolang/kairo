@@ -6,9 +6,9 @@
 // <P> X<*P> requires pred`. The registry selects a partial whose pattern
 // matches AND whose clause holds at the instance's arguments; the clause is
 // decided from literals and the `sizeof` / `alignof` of builtins, pointers
-// and arrays of them. What it cannot decide is an error at the instance's
-// first written mention, and a conformance in a selecting clause is not
-// supported. Two constrained partials with one pattern are unordered (C++
+// and arrays of them, and a conformance of one of its own parameters
+// (partial_spec_bound_select.k). What it cannot decide is an error at the
+// instance's first written mention. Two constrained partials with one pattern are unordered (C++
 // orders them by subsumption, which Kairo does not compute): ambiguous. A
 // genuine second primary is still a redefinition.
 pub struct <T> Store { pub var value: T }
@@ -17,7 +17,7 @@ pub struct <Q> Store<Q> { pub var q: Q }           // [redef]
 
 pub interface Named { fn name(const self) -> i32 }
 pub struct <T> Conf { pub var v: T }
-pub struct <P> Conf<*P> requires P impl Named { pub var p: *P }   // [conf]
+pub struct <P> Conf<*P> requires P impl Named { pub var p: *P }
 
 pub struct Big { pub var a: i64  pub var b: i64 }
 pub struct <T> Fit { pub var v: T }
@@ -35,16 +35,11 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// A redefinition (N) stops Sema after T, so T's conformance refusal is
-// still reported beside it; the refusal stops it before the rest, so each
-// remaining case is asked of its own copy.
+// A redefinition (N) stops Sema after T, so the remaining cases are asked
+// of a copy without it.
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=REDEF --implicit-check-not=error
 // REDEF: partial_spec_requires.k:16:5: error [R029E]: redefinition of 'Store'
-// REDEF: partial_spec_requires.k:20:5: error [SC116E]: a partial specialization selected by a conformance
-// RUN: sed 's|.*// \[redef\]$||' %s > %t.conf.k
-// RUN: { %kairo %t.conf.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=CONF --implicit-check-not=error
-// CONF: :20:5: error [SC116E]: a partial specialization selected by a conformance ('impl' / 'derives') in its 'requires' clause is not yet supported
-// RUN: sed -e 's|.*// \[redef\]$||' -e 's|.*// \[conf\]$||' %s > %t.k
+// RUN: sed -e 's|.*// \[redef\]$||' %s > %t.k
 // RUN: { %kairo %t.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not=error
 // DIAG: :32:13: error [SC158E]: cannot decide whether a partial specialization of 'Fit' applies to these arguments
 // DIAG-NEXT: :24:5: note [SC158N]: its 'requires' clause is decided at compile time only from literals and the 'sizeof' / 'alignof' of builtins, pointers and arrays of them
