@@ -55,7 +55,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::ASTSupport::FrozenList
+import AST::ASTSupport::{
+    FrozenList,
+    create_empty_frozen_list,
+}
 import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
@@ -1475,6 +1478,28 @@ pub class <T: type> CallTyping {
             decl_requires_clause(pat),
             &ded,
         )
+    }
+
+    /// A dependent call's deduced arguments (OvlResult::dep_args, filled by
+    /// call_result_type), frozen for its node, for EmitIR to spell: the
+    /// call has no instance, and the backend must not deduce what Sema
+    /// bound. Empty when `r` has an instance or nothing was deduced. A
+    /// return, not an @inout: OperatorTyping reaches this through dyn(),
+    /// which the backend binds, and an @inout argument there is an address.
+    fn frozen_dep_args(self, r: *OvlResult) -> FrozenList<*Type> {
+        var out = create_empty_frozen_list<*Type>()
+        if r->instance != &null || r->dep_args.size() == 0 {
+            return out
+        }
+
+        var n   = r->dep_args.size()
+        var arr = self.dyn()->sc->ctx->alloc_array<*Type>(n)
+        for var i: usize = 0; i < n; ++i {
+            arr[i] = r->dep_args[i]
+        }
+
+        out.from_raw(arr, n)
+        return out
     }
 
     /// The bounds of the extension declaring `f`, a member found on a
@@ -3229,16 +3254,9 @@ pub class <T: type> CallTyping {
         n->instance     = r.instance
         n->cxx_spec     = r.cxx_spec
         n->cxx_spec_set = r.cxx_spec_set
-        if r.instance == &null {
-            var dargs: *[*Type] = &r.dep_args
-            if dargs->size() > 0 {
-                var arr = self.dyn()->sc->ctx->alloc_array<*Type>(dargs->size())
-                for var i: usize = 0; i < dargs->size(); ++i {
-                    arr[i] = (*dargs)[i]
-                }
-
-                n->dep_args.from_raw(arr, dargs->size())
-            }
+        var dargs = self.frozen_dep_args(&r)
+        if dargs.size() > 0 {
+            n->dep_args = dargs
         }
 
         // a callee whose inferred return failed leaves the call errored, a

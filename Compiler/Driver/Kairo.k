@@ -221,16 +221,16 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         return unwrap!(ci)->failure_status()
     }
 
-    /// # --init: copy the project template and exit (Driver/CompilerInit.k)
-    if unwrap!(ci)->wants_init() {
-        return unwrap!(ci)->run_init()
-    }
-
-    // Before anything reads the current directory: initialize() takes
-    // Path::cwd() and every relative input path resolves against it.
+    // Before anything reads the current directory: --init, initialize()
+    // (Path::cwd()) and every relative input path resolve against it.
     if !unwrap!(ci)->apply_input_options() {
         unwrap!(ci)->flush_errors()
         return EXIT_FAILURE
+    }
+
+    /// # --init: copy the project template and exit (Driver/CompilerInit.k)
+    if unwrap!(ci)->wants_init() {
+        return unwrap!(ci)->run_init()
     }
 
     // --incr-replay: the entry is checked by a live session of its own

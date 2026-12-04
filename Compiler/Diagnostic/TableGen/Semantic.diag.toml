@@ -1730,8 +1730,13 @@ group = "literals"
     an integer literal's value does not fit the type given by its suffix or by the expected type,
     or, unsuffixed, it is too large for every integer type.
 
+    at a float type, an integer or float literal does not fit when its value, rounded to the
+    type, is an infinity. `f8e4m3` and `f8e5m2` are the exception: a literal too large for them
+    saturates to 448 or is an infinity.
+
     ```kairo
     let b: u8 = 300;   // error
+    var h: f16 = 70000 // error: the largest f16 is 65504
     ```
 
     ## how to fix

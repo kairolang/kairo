@@ -189,11 +189,13 @@ import Token::TokenKind::TokenKind
 
 /// The dependent uses in a generic body that name instances of their own
 /// once the body's parameters are known: calls whose callee's arguments are
-/// still dependent (CallExpr::dep_args), and dependent record types.
+/// still dependent (CallExpr::dep_args), operators the same
+/// (BinaryOperatorExpr::op_dep_args), and dependent record types.
 /// Collected, not checked: ConformanceChecking substitutes and checks them
 /// per instance of the enclosing generic.
 pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     pub var calls: [*CallExpr]
+    pub var ops:   [*BinaryOperatorExpr]
     pub var types: [*Type]
     /// Parallel to `types`: where each was found, the hop note's place.
     pub var type_at: [SourceRange]
@@ -207,6 +209,15 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
         if e->type_ != &null && unwrap!(e->type_)->is_dependent() {
             self.types.push(unwrap!(e->type_))
             self.type_at.push(e->range)
+        }
+
+        if e->kind == ExprKind::BinaryOperatorExpr {
+            var *b = cast<BinaryOperatorExpr>(e)
+            if b->op_dep_args.size() > 0 {
+                self.ops.push(b)
+            }
+
+            return true
         }
 
         if e->kind != ExprKind::CallExpr {
@@ -5727,61 +5738,35 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        if uses.calls.size() == 0 && uses.types.size() == 0 {
+        if uses.calls.size() == 0 && uses.ops.size() == 0 && uses.types.size() == 0 {
             return
         }
 
         var d = Deduction(self.sc, &null)
         self.bind_body(&d, e, body, pattern_args, false)
         for var i: usize = 0; i < uses.calls.size(); ++i {
-            var *c       = uses.calls[i]
-            var *callee? = callee_decl(c)
-            if callee == &null || self._owned_by_interface(callee) {
-                continue
-            }
-
-            var args: [*Type]
-            var whole         = true
-            for var k: usize = 0; k < c->dep_args.size(); ++k {
-                var *s? = d.substitute(c->dep_args[k])
-                if s == &null || s->is_dependent() || s->is_instantiation_dependent() {
-                    whole = false
-                    break
-                }
-
-                args.push(unwrap!(canon_unqual(s)))
-            }
-
-            if !whole { // a parameter of an inner generic: that one's instances reach it.
-                continue
-            }
-
-            var *rep? = NameLookup::representative(callee)
-            if e->depth >= self._depth_limit() {
-                var *have? = self.sc->instances->find(rep, unsafe &args)
-                if have == &null || have->depth == 0 {
-                    self._too_deep_at(e, self._spell(rep, &args), c->range)
-
-                    return
-                }
-            }
-
-            var *ne? = GenericArgs::instance(self.sc, rep, unsafe &args)
-
-            if ne == &null {
-                continue
-            }
-
-            self.sc->instances->add_reach(e, ne)
-            // Its failure is reported at the root use, the hop notes saying
-            // which body asked for it (chain_notes).
-            if self.sc->instances->mark_live(
-                ne,
-                SourceRange::invalid(),
+            var *c = uses.calls[i]
+            if !self._reach_dependent(
                 e,
+                &d,
+                callee_decl(c),
+                c->dep_args,
                 c->range,
             ) {
-                self._check_bounds(ne)
+                return
+            }
+        }
+
+        for var i: usize = 0; i < uses.ops.size(); ++i {
+            var *b = uses.ops[i]
+            if !self._reach_dependent(
+                e,
+                &d,
+                b->resolved_op,
+                b->op_dep_args,
+                b->range,
+            ) {
+                return
             }
         }
 
@@ -5800,6 +5785,58 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return
             }
         }
+    }
+
+    /// One dependent use in `e`'s body: the instance of `callee` its
+    /// arguments `dep` name once `d` binds the body's parameters, reached
+    /// from `e` and made live (its bounds checked) at `at`. A use whose
+    /// arguments stay dependent belongs to an inner generic, whose own
+    /// instances reach it. False when `e` is too deep to reach a new
+    /// instance (reported): the walk of `e` stops there.
+    priv fn _reach_dependent(self,
+                             e:         *InstanceEntry,
+                             d:         *Deduction,
+                             callee:    *Decl?,
+                             const dep: FrozenList<*Type>,
+                             at:        SourceRange) -> bool {
+        if callee == &null || self._owned_by_interface(callee) {
+            return true
+        }
+
+        var args: [*Type]
+        for var k: usize = 0; k < dep.size(); ++k {
+            var *s? = d->substitute(dep[k])
+            if s == &null || s->is_dependent() || s->is_instantiation_dependent() {
+                return true
+            }
+
+            args.push(unwrap!(canon_unqual(s)))
+        }
+
+        var *rep? = NameLookup::representative(callee)
+        if e->depth >= self._depth_limit() {
+            var *have? = self.sc->instances->find(rep, unsafe &args)
+            if have == &null || have->depth == 0 {
+                self._too_deep_at(e, self._spell(rep, &args), at)
+
+                return false
+            }
+        }
+
+        var *ne? = GenericArgs::instance(self.sc, rep, unsafe &args)
+
+        if ne == &null {
+            return true
+        }
+
+        self.sc->instances->add_reach(e, ne)
+        // Its failure is reported at the root use, the hop notes saying
+        // which body asked for it (chain_notes).
+        if self.sc->instances->mark_live(ne, SourceRange::invalid(), e, at) {
+            self._check_bounds(ne)
+        }
+
+        return true
     }
 
     /// Every record instance in substituted type `t`, as _check_type finds

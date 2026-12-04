@@ -1042,14 +1042,22 @@ pub class CompilerInstance {
         }
 
         var wd = self.invocation()->working_dir.copy()
-        if wd.is_empty() {
-            return true
-        }
-
-        if !Path::set_cwd(wd) {
+        if !wd.is_empty() && !Path::set_cwd(wd) {
             self._diag->report(
                 DiagID::U010E,
                 f"--working-dir: cannot change to '{wd}': no such directory",
+            ).emit()
+            return false
+        }
+
+        // initialize() and every relative path need the cwd; a removed one
+        // made Path::cwd() ICE. getcwd cannot name it, the shell's PWD can.
+        if Path::cwd_str().is_empty() {
+            var shown = if wd.is_empty() => (LinkFS::env(EnvNames::pwd())) else => wd.copy()
+            var named = if shown.is_empty() => ("") else => (f" '{shown}'")
+            self._diag->report(
+                DiagID::U001E,
+                f"cannot read the current directory{named}: it was removed or is not accessible",
             ).emit()
             return false
         }

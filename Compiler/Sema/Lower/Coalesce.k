@@ -254,6 +254,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         eq->resolved_op    = n->resolved_op
         eq->op_via_free    = n->op_via_free
         eq->op_instance    = n->op_instance
+        eq->op_dep_args    = n->op_dep_args
         eq->op_rewrite     = n->op_rewrite
         eq->tag_eq         = n->tag_eq
         eq->type_          = n->type_

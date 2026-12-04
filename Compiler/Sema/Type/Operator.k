@@ -870,14 +870,19 @@ pub class <T: type> OperatorTyping {
 
     /// Record the winner on the operator node. OperatorLowering reads these
     /// and never looks an operator up again.
-    priv fn _record(self, n: *Expr, d: *Decl?, via_free: bool, inst: *InstanceEntry?) {
-        var iv: *InstanceEntry? = inst
+    priv fn _record(self, n: *Expr, r: *OvlResult, via_free: bool) {
+        var *d?                 = r->decl
+        var iv: *InstanceEntry? = r->instance
         match n->kind {
             case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(n)
                 b->resolved_op = d
                 b->op_via_free = via_free
                 b->op_instance = iv
+                var dargs = self.dyn()->frozen_dep_args(r)
+                if dargs.size() > 0 {
+                    b->op_dep_args = dargs
+                }
             } case ExprKind::UnaryOperatorExpr {
                 var *u = cast<UnaryOperatorExpr>(n)
                 u->resolved_op = d
@@ -1066,7 +1071,7 @@ pub class <T: type> OperatorTyping {
         )
 
         var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
-        self._record(unsafe (n as *Expr), r.decl, r.via_free, r.instance)
+        self._record(unsafe (n as *Expr), &r, r.via_free)
         if view != &null {
             // The view of the operand, for ImplicitConvLowering to write.
             self.dyn()->sc->array_view_operands[recv as usize as u64] = unwrap!(view)
@@ -2373,7 +2378,7 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         var rt_out: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
-        self._record(n, r.decl, false, r.instance)
+        self._record(n, &r, false)
 
         return rt_out
     }
@@ -2956,7 +2961,7 @@ pub class <T: type> OperatorTyping {
         }
 
         var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
-        self._record(n, r.decl, r.via_free, r.instance)
+        self._record(n, &r, r.via_free)
         return rt
     }
 
@@ -3145,7 +3150,7 @@ pub class <T: type> OperatorTyping {
 
         self.dyn()->finish_call_args(unwrap!(r.decl), &fargs, &r)
         self.dyn()->call_result_type(unwrap!(r.decl), &r) // registers the instance; B := lt.
-        self._record(n, r.decl, true, r.instance)
+        self._record(n, &r, true)
 
         return canon_unqual(lt)
     }

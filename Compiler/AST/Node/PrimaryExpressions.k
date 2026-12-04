@@ -778,6 +778,11 @@ pub class FloatingLiteralExpr derives Expr {
         return self.ctx->get_spelling(self.token)
     }
 
+    /// the literal's text for a diagnostic, as written (IntegerLiteralExpr's).
+    pub fn get_source_text(self) -> string {
+        return self.ctx->get_spelling(self.token.range)
+    }
+
     fn get_body_range(self) -> SourceRange {
         eval if defined!(DEBUG) {
             if !(self.imm != &null) {

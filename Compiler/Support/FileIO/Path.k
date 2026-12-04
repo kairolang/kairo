@@ -105,10 +105,21 @@ pub class Path {
         return p
     }
 
+    /// ICEs when the cwd cannot be read; a driver checks cwd_str() first
+    /// (CompilerInstance::apply_input_options).
     pub static fn cwd() -> Path {
+        return Path(Path::cwd_str())
+    }
+
+    /// the process cwd, or "" when getcwd fails: the directory was removed
+    /// while the process stood in it, or a parent is not searchable.
+    pub static fn cwd_str() -> string {
         var buf: llvm::SmallString<256>
-        llvm::sys::fs::current_path(&buf)
-        return Path(string_from_ref(buf.str()))
+        if llvm::sys::fs::current_path(&buf).value() != 0 {
+            return ""
+        }
+
+        return string_from_ref(buf.str())
     }
 
     static fn home() -> Path {

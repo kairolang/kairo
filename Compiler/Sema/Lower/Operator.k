@@ -1200,6 +1200,14 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         call->adopt_sema(orig) // type, value category, dependence, poison.
         call->instance = inst
         call->via_adl  = via_free
+        // no instance in a generic body: the arguments Sema deduced go on
+        // the call, or the backend deduces them again from the operands
+        // (`Slice<const T>` and `T` give the view's `Slice<T>` two T's)
+        var *bo? = dyn_cast<BinaryOperatorExpr>(orig)
+        if inst == &null && bo != &null {
+            call->dep_args = unwrap!(bo)->op_dep_args
+        }
+
         if self._record {
             self.made.push(call)
         }

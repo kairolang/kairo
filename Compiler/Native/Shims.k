@@ -1,9 +1,10 @@
 /// --- The Kairo Project ------------------------------ Native/Shims.k --- ///
 ///
-///   The build-wide counters, the exact-bytes file write, the f8 literal
-///   encoder and the tool's version: the parts of the Native shims that
-///   are ordinary code. Native/Shims.hh keeps the spellings Kairo has no syntax for
-///   (macros, `volatile`, `struct stat`, the weakly linked heap census).
+///   The build-wide counters, the exact-bytes file write, the float literal
+///   reader, the f8 literal encoder and the tool's version: the parts of the
+///   Native shims that are ordinary code. Native/Shims.hh keeps the
+///   spellings Kairo has no syntax for (macros, `volatile`, `struct stat`,
+///   the weakly linked heap census).
 ///
 ///   The counters are function-local statics of inline functions: one
 ///   instance program-wide however many modules inline them.
@@ -100,21 +101,53 @@ pub fn f8_literal_bits(s: unsafe *const u8, n: usize, e5m2: bool) -> i32 {
         if e5m2 => llvm::APFloat::Float8E5M2() else => llvm::APFloat::Float8E4M3FN(),
     )
 
-    var st = v.convertFromString(
+    var st = read_float_text(
+        &v,
         llvm::StringRef(unsafe (s as unsafe *const c_char), n),
-        llvm::RoundingMode::NearestTiesToEven,
     )
+
+    if st < 0 {
+        return -1
+    }
+
+    if !e5m2 && ((st as u32) & (llvm::APFloat::opOverflow as u32)) != 0 {
+        return if v.isNegative() => 0xFE else => 0x7E
+    }
+
+    return v.bitcastToAPInt().getZExtValue() as i32
+}
+
+/// The bf16 encoding of a float literal's digits `s[0..n)` (as
+/// f8_literal_bits takes them), rounded once to nearest even. -1 when APFloat
+/// does not read the digits.
+pub fn bf16_literal_bits(s: unsafe *const u8, n: usize) -> i32 {
+    var v = llvm::APFloat(llvm::APFloat::BFloat())
+    var st = read_float_text(
+        &v,
+        llvm::StringRef(unsafe (s as unsafe *const c_char), n),
+    )
+
+    if st < 0 {
+        return -1
+    }
+
+    return v.bitcastToAPInt().getZExtValue() as i32
+}
+
+/// Reads the number text `text` (FloatData::number_text's form: no
+/// separators, no suffix) into `v` at its format, rounded once to nearest
+/// even. APFloat's opStatus bits (opOverflow: the value rounded to an
+/// infinity, or saturated where the format has none), or -1 when APFloat
+/// does not read the text.
+pub fn read_float_text(v: *llvm::APFloat, text: llvm::StringRef) -> i32 {
+    var st = v->convertFromString(text, llvm::RoundingMode::NearestTiesToEven)
 
     if !(st as bool) {
         llvm::consumeError(st.takeError())
         return -1
     }
 
-    if !e5m2 && ((st.get() as u32) & (llvm::APFloat::opOverflow as u32)) != 0 {
-        return if v.isNegative() => 0xFE else => 0x7E
-    }
-
-    return v.bitcastToAPInt().getZExtValue() as i32
+    return (st.get() as u32) as i32
 }
 
 /// This tool's version as --version prints it (`kairo-0.3.2`,

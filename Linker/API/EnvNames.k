@@ -158,6 +158,14 @@ pub class EnvNames {
     pub static fn kairo_incr_test_exe() -> string {
         return "KAIRO_INCR_TEST_EXE"
     }
+
+    /// # Driver
+
+    /// The shell's cwd, named in the error when getcwd fails because the
+    /// directory was removed (CompilerInstance::apply_input_options).
+    pub static fn pwd() -> string {
+        return "PWD"
+    }
 }
 
 /// the toolchain's cache root, shared by the Kairo library, the

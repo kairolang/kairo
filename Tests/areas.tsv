@@ -529,6 +529,7 @@ cli/driver/cache_dir.k	drv.caches	link.core
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_output.k	drv.pipeline	drv.caches
+cli/driver/cwd_removed.k	drv.pipeline	drv.cli
 cli/driver/cxx_template_ref_marker.k	cxx.calls	cxx.templates,cxx.args
 cli/driver/debug_macros_macho.k	tools.kcc	cg.options
 cli/driver/default_opt_flags.k	cg.options	opt.devirt,drv.target
@@ -667,6 +668,7 @@ cli/kcc/kcc_compiler_probes.k	tools.kcc	drv.info
 cli/kcc/kcc_concept_bound.k	cxx.view	iface.conformance,interop.include-k
 cli/kcc/kcc_const_ref_params.k	cxx.view	params.passing,cxx.args,interop.include-k
 cli/kcc/kcc_ctor_field_init.k	life.init	cxx.view,enum.adt,life.special-members,tools.kcc
+cli/kcc/kcc_cwd_removed.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
 cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
@@ -4125,6 +4127,8 @@ sema/types/f80_target_msvc.k	types.primitives	target.windows
 sema/types/f8_not_a_type.k	resolve.types	types.primitives
 sema/types/f8_not_a_type_accept.k	types.primitives	resolve.types
 sema/types/f8_unsupported.k	sema.unsupported	types.primitives,conv.primitive
+sema/types/float_literal_range_reject.k	expr.literals	types.primitives,conv.primitive
+sema/types/float_literal_range_run.k	expr.literals	types.primitives,conv.primitive
 sema/types/float_widening_table.k	conv.primitive	types.primitives
 sema/types/forward_body_notes.k	resolve.members	types.cycles,generics.specialization
 sema/types/generic_alias_application.k	resolve.types	generics.instantiation,resolve.members

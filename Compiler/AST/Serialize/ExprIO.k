@@ -618,6 +618,11 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
                 "BinaryOperatorExpr::op_instance",
             )
 
+            ar->sema_zero(
+                n->op_dep_args.size() as u64,
+                "BinaryOperatorExpr::op_dep_args",
+            )
+
             ar->sema_none<Type>(
                 n->type_cmp_lhs,
                 "BinaryOperatorExpr::type_cmp_lhs",

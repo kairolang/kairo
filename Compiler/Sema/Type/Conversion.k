@@ -36,6 +36,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Types.hh" // sref
+ffi "c++" import "llvm/ADT/APFloat.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
@@ -84,6 +86,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import Native::Shims::read_float_text
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -117,6 +120,42 @@ pub enum RefRel derives u8 {
     Same,     ///< the referee itself.
     Derived,  ///< a class derived from the referee: binds the base subobject.
     Converts, ///< converts implicitly: binding goes through a temporary.
+}
+
+/// Can a literal whose number text is `text` (FloatData::number_text, or
+/// IntData::float_text for an integer) take the float `bk`: is it finite once
+/// rounded to it? Only IEEE overflow fails. The f8 formats are not checked,
+/// as their literal overflow is defined (E4M3 saturates to 448, E5M2 is
+/// inf), and f256 / f512 have no APFloat format. Text APFloat does not read
+/// is left to the code that spells it.
+pub fn literal_fits_float(const text: string, bk: BuiltinKind) -> bool {
+    var st: i32 = 0
+    var s       = kairo::sref(text)
+    match bk {
+        case BuiltinKind::F16 {
+            var v = llvm::APFloat(llvm::APFloat::IEEEhalf())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::BF16 {
+            var v = llvm::APFloat(llvm::APFloat::BFloat())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F32 {
+            var v = llvm::APFloat(llvm::APFloat::IEEEsingle())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F64 {
+            var v = llvm::APFloat(llvm::APFloat::IEEEdouble())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F80 {
+            var v = llvm::APFloat(llvm::APFloat::x87DoubleExtended())
+            st = read_float_text(&v, s)
+        } case BuiltinKind::F128 {
+            var v = llvm::APFloat(llvm::APFloat::IEEEquad())
+            st = read_float_text(&v, s)
+        } default {
+            return true
+        }
+    }
+
+    return st < 0 || ((st as u32) & (llvm::APFloat::opOverflow as u32)) == 0
 }
 
 /// Can an untyped integer literal of the given magnitude take builtin `bk`?

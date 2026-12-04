@@ -1005,6 +1005,13 @@ pub class BinaryOperatorExpr derives Expr {
     /// with resolved_op. OperatorLowering copies it onto the
     /// call it mints, and EmitIR spells the instance's arguments from it.
     pub var op_instance: *InstanceEntry? = null
+    /// A generic operator selected in a generic body, its arguments still
+    /// naming the body's parameters: no instance, so what deduction bound
+    /// (CallExpr::dep_args), in instance order. `[T; 4] == [T; 4]` through
+    /// the view's `extend <T impl Eq> Slice<T>` binds the extension's T to
+    /// `const T`, which the backend would deduce twice and differently.
+    /// Written by X with resolved_op; OperatorLowering copies it onto the call.
+    pub var op_dep_args: FrozenList<*Type>
     /// `typeof T == U` / `!=` (Compiler/Spec/Eval.md "Type-based branching"): the two
     /// canonical types compared, both set or both null. One writer: X
     /// (OperatorTyping). StmtTyping folds an `eval if` over them and EmitIR
@@ -1042,6 +1049,7 @@ pub class BinaryOperatorExpr derives Expr {
         node->tag_eq       = false
         node->no_wrap      = false
         node->op_instance  = &null
+        node->op_dep_args  = create_empty_frozen_list<*Type>()
         node->type_cmp_lhs = &null
         node->type_cmp_rhs = &null
         node->cmp_type     = &null
@@ -1061,6 +1069,7 @@ pub class BinaryOperatorExpr derives Expr {
         node->tag_eq        = false
         node->no_wrap       = false
         node->op_instance   = &null
+        node->op_dep_args   = create_empty_frozen_list<*Type>()
         node->type_cmp_lhs  = &null
         node->type_cmp_rhs  = &null
         node->cmp_type      = &null

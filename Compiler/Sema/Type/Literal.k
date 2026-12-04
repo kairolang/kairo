@@ -116,6 +116,7 @@ import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
     ImplicitRank,
+    literal_fits_float,
     literal_fits_int,
 }
 import Sema::Type::OverloadResolution::{
@@ -520,6 +521,15 @@ pub class <T: type> LiteralTyping {
                 // A float suffix on an integer body: `5f32` is the f32 5.
                 var fk = self._float_suffix_kind(sfx)
                 if fk != BuiltinKind::COUNT {
+                    if !self._float_fits(
+                        n,
+                        n->imm->float_text(),
+                        n->get_source_text(),
+                        fk,
+                    ) {
+                        return &null
+                    }
+
                     return self.dyn()->tu.builtin(fk)
                 }
             }
@@ -582,6 +592,15 @@ pub class <T: type> LiteralTyping {
             }
 
             if builtin_info(tk)->is_float() {
+                if !self._float_fits(
+                    n,
+                    n->imm->float_text(),
+                    n->get_source_text(),
+                    tk,
+                ) {
+                    return &null
+                }
+
                 return target
             }
 
@@ -757,15 +776,65 @@ pub class <T: type> LiteralTyping {
                 return &null
             }
 
+            if !self._float_fits(
+                n,
+                self._float_number_text(n),
+                n->get_source_text(),
+                k,
+            ) {
+                return &null
+            }
+
             return self.dyn()->tu.builtin(k)
         }
 
         var target: *Type? = self.dyn()->tu.strip_nullable(expected)
         if target != &null && self.dyn()->tu.is_float(unwrap!(target)) {
+            var tk = self.dyn()->tu.kind_of(target)
+            if !self._float_fits(
+                n,
+                self._float_number_text(n),
+                n->get_source_text(),
+                tk,
+            ) {
+                return &null
+            }
+
             return target
         }
 
         return self.dyn()->tu.builtin(BuiltinKind::F64)
+    }
+
+    /// `n`'s number text (FloatData::number_text), or "" when it has no
+    /// body to read, which literal_fits_float leaves unchecked.
+    priv fn _float_number_text(self, n: *FloatingLiteralExpr) -> string {
+        if !n->imm->body.is_valid() {
+            return ""
+        }
+
+        var sep = false
+        return n->imm->number_text(self.dyn()->sc->ctx->sm, &sep)
+    }
+
+    /// A literal must fit the float it takes (primitives.mdx, Floating-Point):
+    /// SC075E at `n` (written `src`) when `text` rounds to an infinity at `k`.
+    priv fn _float_fits(self,
+                        n:          *Expr,
+                        const text: string,
+                        const src:  string,
+                        k:          BuiltinKind) -> bool {
+        if literal_fits_float(text, k) {
+            return true
+        }
+
+        self.dyn()->fail(
+            n,
+            DiagID::SC075E,
+            f"literal '{src}' does not fit in '{builtin_info(k)->spelling}': it rounds to infinity",
+        )
+
+        return false
     }
 
     /// The N of a suffix spelled `<lead>N` (`lead` or `up`, then N, all

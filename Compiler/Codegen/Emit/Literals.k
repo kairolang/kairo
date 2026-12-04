@@ -78,7 +78,10 @@ import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
-import Native::Shims::f8_literal_bits
+import Native::Shims::{
+    bf16_literal_bits,
+    f8_literal_bits,
+}
 import Support::Escape::c_string_literal
 import Token::TokenKind::TokenKind
 
@@ -412,7 +415,7 @@ extend EmitIR {
     /// `var q: f128 = 0.1` is the double 0.1 widened, 0.10000000000000000555.
     ///
     ///   f16 `f16`, f32 `f`, f64 none, f80 `L`, f128 `Q`
-    ///   bf16 has no literal suffix: `static_cast<__bf16>(<digits>f)`.
+    ///   bf16 has no literal suffix: its value, rounded here (_bf16_lit).
     ///   f256 / f512 are library classes: their parser (_wide_float_lit).
     ///   f8* are library classes too: their encoding, rounded here (_f8_lit).
     ///
@@ -479,54 +482,13 @@ extend EmitIR {
             k = cast<BuiltinType>(c)->builtin
         }
 
-        var *sm    = self._cg->ctx->sm
-        var body   = sm->get_text(d->body)
-        var hex    = d->has_flag(Immediate::FloatFlags::IsHex)
-        var digits = ""
         var sep    = false
-        var point  = false
-        for var i: usize = 0; i < body.size(); ++i {
-            var ch = body.data()[i]
-            if ch == ('_' as u8) {
-                sep = true
-                continue
-            }
-
-            if ch == ('.' as u8) {
-                point = true
-            }
-
-            if !hex && (ch == ('e' as u8) || ch == ('E' as u8)) {
-                point = true
-            }
-
-            if hex && (ch == ('p' as u8) || ch == ('P' as u8)) {
-                point = true
-            }
-
-            digits.push(ch)
-        }
+        var digits = d->number_text(self._cg->ctx->sm, &sep)
 
         var suffixed = d->has_flag(Immediate::FloatFlags::HasSuffix)
         if !wrapped && !suffixed && !sep && (k == BuiltinKind::F64 || k == BuiltinKind::COUNT) {
             self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
-        }
-
-        // `5f32` is a float in Kairo; `5f` is not a C++ floating literal,
-        // and a hex one needs its binary exponent.
-        if hex {
-            var pre = "0x"
-            if d->prefix.is_valid() {
-                pre = sm->get_text(d->prefix)
-            }
-
-            digits = pre + digits
-            if !point {
-                digits += "p0"
-            }
-        } else if !point {
-            digits += ".0"
         }
 
         match k {
@@ -539,14 +501,7 @@ extend EmitIR {
             } case BuiltinKind::F128 {
                 digits += "Q"
             } case BuiltinKind::BF16 {
-                digits += "f"
-                self._cg->out()->spell(
-                    t.range,
-                    f"static_cast<{self._spell._type(n->type_)}>(",
-                )
-
-                self._cg->out()->create_int(t.range, &digits)
-                self._cg->out()->spell(t.range, ")")
+                self._bf16_lit(t.range, n->type_, &digits)
                 return
             } case BuiltinKind::F256 {
                 self._wide_float_lit(t.range, n->type_, &digits)
@@ -574,6 +529,45 @@ extend EmitIR {
         var text = self._spell._type(ty) + "::lit_(\"" + *digits + "\", "
         text += f"{digits->size()})"
         self._cg->out()->spell(at, text)
+    }
+
+    /// A bf16 literal: the digits rounded once to bf16 at compile time
+    /// (bf16_literal_bits, APFloat), spelled as the f32 hex float of that
+    /// value, `static_cast<__bf16>(0x1.fep127f)`. bf16 widens to f32
+    /// exactly, so the cast does not round. `<digits>f` would round twice,
+    /// to f32 then to bf16: a value just past a bf16 tie lands on the tie
+    /// in f32 and goes to even, so 3.396177529e38 would be inf, not MAX.
+    priv fn _bf16_lit(self, at: SourceRange, ty: *Type?, digits: *string) {
+        var b: i32 = 0
+        unsafe {
+            b = bf16_literal_bits(
+                unsafe (digits->data() as unsafe *const u8),
+                digits->size(),
+            )
+        }
+
+        // Sema rejects a literal that rounds to inf at bf16 (SC075E).
+        var e = (b >> 7) & 0xFF
+        if b < 0 || e == 0xFF {
+            self._ice(
+                at,
+                "EmitIR: a bf16 literal whose digits APFloat does not read or round to inf",
+            )
+        }
+
+        // e == 0: subnormal or zero, 0x0.<m>p-126.
+        var hex          = "0123456789abcdef"
+        var m            = (b & 0x7F) << 1
+        var text: string = if (b & 0x8000) != 0 => "-0x" else => "0x"
+        text += if e == 0 => "0." else => "1."
+        text.push(hex.data()[(m >> 4) as usize])
+        text.push(hex.data()[(m & 15) as usize])
+        var p = if e == 0 => -126 else => e - 127
+        text += f"p{p}f"
+
+        self._cg->out()->spell(at, f"static_cast<{self._spell._type(ty)}>(")
+        self._cg->out()->create_int(at, &text)
+        self._cg->out()->spell(at, ")")
     }
 
     /// An f8e4m3 / f8e5m2 literal: its class's `from_bits(b)`, the

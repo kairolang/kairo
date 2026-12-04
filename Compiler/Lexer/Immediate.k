@@ -273,6 +273,38 @@ pub module Immediate {
             self.flags = s.bits
         }
 
+        /// The magnitude as a hex float number text, `0x<limbs>p0`: the form
+        /// read_float_text takes, exact at any width (wider than 128 bits
+        /// from `big`'s limbs).
+        pub fn float_text(self) -> string {
+            var limbs: [u64]
+            if self.big != &null {
+                var *b = unwrap!(self.big)
+                for var i: usize = 0; i < b->limbs.size(); ++i {
+                    limbs.push(b->limbs[i])
+                }
+            } else {
+                limbs.push(self.value_lo)
+                limbs.push(self.value_hi)
+            }
+
+            var text = "0x"
+            for var i = limbs.size(); i > 0; --i {
+                var limb: u64 = limbs[i - 1]
+                for var k: u64 = 0; k < 16; ++k {
+                    var nib = ((limb >> (60 - 4 * k)) & 0xF) as u8
+                    if nib < 10 {
+                        text.push(('0' as u8) + nib)
+                    } else {
+                        text.push(('a' as u8) + (nib - 10))
+                    }
+                }
+            }
+
+            text.push_str("p0")
+            return text
+        }
+
         /// decodes the literal text into value_lo/value_hi/big.
         ///
         /// ### Parameters
@@ -539,6 +571,55 @@ pub module Immediate {
         /// Replaces every flag with `s`.
         pub inline fn assign_flags(self, s: FlagSet<FloatFlags, u8>) {
             self.flags = s.bits
+        }
+
+        /// The literal as one number, the form both C++ (a suffix appended)
+        /// and read_float_text take: separators dropped, a hex one with its
+        /// prefix (`0x` when it has none) and a `p` exponent (`p0` added), a
+        /// decimal one with a `.` or an exponent (`.0` added). `sep` is set
+        /// when the body had a separator.
+        pub fn number_text(self, sm: *SourceManager, sep: *bool) -> string {
+            var body   = sm->get_text(self.body)
+            var hex    = self.has_flag(FloatFlags::IsHex)
+            var digits = ""
+            var point  = false
+            for var i: usize = 0; i < body.size(); ++i {
+                var ch = body.data()[i]
+                if ch == ('_' as u8) {
+                    *sep = true
+                    continue
+                }
+
+                if ch == ('.' as u8) {
+                    point = true
+                }
+
+                if !hex && (ch == ('e' as u8) || ch == ('E' as u8)) {
+                    point = true
+                }
+
+                if hex && (ch == ('p' as u8) || ch == ('P' as u8)) {
+                    point = true
+                }
+
+                digits.push(ch)
+            }
+
+            if hex {
+                var pre = "0x"
+                if self.prefix.is_valid() {
+                    pre = sm->get_text(self.prefix)
+                }
+
+                digits = pre + digits
+                if !point {
+                    digits += "p0"
+                }
+            } else if !point {
+                digits += ".0"
+            }
+
+            return digits
         }
 
         /// decodes the literal text into value_ieee / big_float.
