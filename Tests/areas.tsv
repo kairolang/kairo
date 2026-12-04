@@ -1582,6 +1582,7 @@ codegen/kairo_op_subscript_dependent_index.k	ops.subscript	generics.instantiatio
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
+codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
 codegen/lifecycle/destructive_moves_async.k	life.destruction	generators,move.check
 codegen/lifecycle/destructive_moves_closure_uses.k	closures	life.destruction,move.check
 codegen/lifecycle/destructive_moves_closures.k	life.destruction	closures,move.check
@@ -3098,6 +3099,7 @@ sema/check/generic_deref_of_pointer_has_type.k	sema.core	ptr.kinds,generics.inst
 sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,generics.unbounded
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads
 sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
+sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
 sema/check/generic_record_bounds_forwarded.k	resolve.members	iface.conformance,generics.instantiation
@@ -4418,3 +4420,5 @@ codegen/generic_nested_static_self_run.k	generics.instantiation	resolve.members,
 codegen/generic_nested_static_listed_run.k	generics.instantiation	resolve.members,cg.core
 codegen/generic_nested_generic_ctor_run.k	generics.instantiation	cg.plan,cg.core,resolve.types
 codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve.members
+sema/operators/finally_visibility.k	ops.overloading	life.destruction,resolve.visibility,parse.decl
+sema/operators/finally_visibility_pub.k	life.finally-call	ops.overloading,life.destruction,resolve.visibility

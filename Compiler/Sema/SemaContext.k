@@ -685,8 +685,9 @@ pub class SemaContext {
     /// node or name they concern is poisoned at every use, so resolving the
     /// rest of the TU yields information rather than cascade. The stage
     /// gates (Sema::_hard_stop) do not count them; errored() still does, so
-    /// the TU still fails. Writers: I's eager R016E, N's R020E for an
-    /// undeclared expression head, ChainBinding's member misses (R025E).
+    /// the TU still fails. Writers: I's eager R016E, the use-site R016E
+    /// (MemberLookup::report_lazy_ambiguity), N's R020E for an undeclared
+    /// expression head, ChainBinding's member misses (R025E).
     pub var contained_errors: u32 = 0
 
     /// This TU's unchecked assumptions, in the order the checks made them,

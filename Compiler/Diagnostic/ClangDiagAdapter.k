@@ -17,6 +17,7 @@ ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "clang/Lex/Lexer.h"
 ffi "c++" import "vector"
 
+import AST::LangItems::LowerTargets
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     builtin_for_cxx,
@@ -1488,7 +1489,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         self._g.nocopy_name = name.copy()
         self._g.nocopy_by   = c.deleted_by
         self._g.nocopy_at   = at
-        self._g.nocopy_self = clang_record_copies_itself(c.rec)
+        self._g.nocopy_self = clang_record_copies_itself(
+            c.rec,
+            f"{LowerTargets::ext_scope_prefix()}{name}",
+        )
     }
 
     /// The function the frame just added names: where it is declared and,

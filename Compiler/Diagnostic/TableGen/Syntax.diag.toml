@@ -2304,9 +2304,16 @@ group = "ast"
     a visibility modifier applies to declarations only. on the target of a
     global-allocator attribute, on an expression, on a statement or on a type it is rejected.
 
+    a destructor, `op finally`, is always public: any code that holds a value destroys it.
+    `pub` may be written on it; `priv` and `prot` are rejected.
+
     ```kairo
     fn f() {
         var x = pub 1    // error: 'pub' on an expression
+    }
+
+    class File {
+        priv fn op finally(self) {}    // error: a destructor cannot be 'priv'
     }
     ```
 

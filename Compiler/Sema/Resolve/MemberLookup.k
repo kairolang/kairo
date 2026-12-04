@@ -1488,10 +1488,11 @@ pub class MemberLookup {
         b.emit()
     }
 
-    /// The R016E C++ defers to the use: `imm`, found through the overlay of
+    /// The R016E deferred to the use: `imm`, found through the overlay of
     /// `found_in`'s TU, names an entry I marked `lazy` (every colliding
-    /// entity came from a header, ImportResolution::_add). Reports at `at`
-    /// with one note per candidate and returns true. An entry I already
+    /// entity came from a header or a wildcard import,
+    /// ImportResolution::_add). Reports at `at` with one note per candidate
+    /// and returns true. An entry I already
     /// reported at a Kairo import returns true without a second report (the
     /// caller poisons the use); false, silently, for every other entry. N
     /// calls it for expression heads, T for type names.
@@ -1510,8 +1511,8 @@ pub class MemberLookup {
             return false
         }
 
-        // A collision a Kairo import took part in was reported once, at that
-        // import (ImportResolution::_add), and I let the TU go on because
+        // A collision a named Kairo import took part in was reported once, at
+        // that import (ImportResolution::_add), and I let the TU go on because
         // every use lands here: poison it, quietly. Binding the merged
         // cell's stand-in would type the use as a guess.
         if !entry->lazy {
@@ -1558,6 +1559,8 @@ pub class MemberLookup {
         }
 
         b.emit()
+        // the caller poisons the use, so resolving goes on past it
+        sc->contained_errors += 1
         return true
     }
 

@@ -188,6 +188,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::visibility_word
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
@@ -5716,20 +5717,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
     }
 
-    priv fn _vis_word(self, v: VisibilityKind) -> string {
-        match v {
-            case VisibilityKind::Private {
-                return "priv"
-            } case VisibilityKind::Protected {
-                return "prot"
-            } case VisibilityKind::Internal {
-                return "internal"
-            } default {
-                return "pub"
-            }
-        }
-    }
-
     /// An alias introduces a second NAME, not a second entity, so it must not
     /// publish what its target did not. `pub type B = A` over a `priv A` hands
     /// every importer a usable name for A: they can declare values of it, name
@@ -5766,8 +5753,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var anm = self.sc->ctx->get_spelling(td->name)
         var tnm = decl_name(worst, self.sc->ctx)
-        var aw  = self._vis_word(td->visibility)
-        var tw  = self._vis_word(unwrap!(worst)->visibility)
+        var aw  = visibility_word(td->visibility)
+        var tw  = visibility_word(unwrap!(worst)->visibility)
 
         var b = self.sc->diag->report(
             DiagID::R050E,

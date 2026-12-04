@@ -13,10 +13,12 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/Decl.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
 ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
+ffi "c++" import "Native/Types.hh"
 
 /// Why a record can be copied only from a non-const lvalue: `rec` is the
 /// record a diagnostic named, `ctor` the user-declared copy constructor
@@ -400,8 +402,10 @@ pub fn clang_diag_copy_fault(const info: clang::Diagnostic, kind: CopyFault) -> 
 
 /// `rd` has a `copy` method a const object can call with no arguments
 /// (Kairo's `fn copy(const self) -> Self`), so `.copy()` makes the copy
-/// its copy constructor cannot.
-pub fn clang_record_copies_itself(rd: unsafe *const clang::CXXRecordDecl) -> bool {
+/// its copy constructor cannot. `ext_scope` names the companion struct
+/// beside `rd` that holds the members of `rd`'s `extend` blocks.
+pub fn clang_record_copies_itself(rd:              unsafe *const clang::CXXRecordDecl,
+                                  const ext_scope: string) -> bool {
     var def: unsafe *const clang::CXXRecordDecl = &null
     if rd != &null {
         def = rd->getDefinition()
@@ -418,6 +422,42 @@ pub fn clang_record_copies_itself(rd: unsafe *const clang::CXXRecordDecl) -> boo
 
         if m->getIdentifier() != &null && m->getName() == llvm::StringRef("copy") {
             return true
+        }
+    }
+
+    // a copy from an `extend` block (string's is one) is a static member of
+    // the companion struct, receiver first as `const X*`
+    var unsafe *dc   = def->getDeclContext()->getRedeclContext()
+    var        *a    = &def->getASTContext()
+    var unsafe *want = def->getCanonicalDecl()
+    var res = dc->lookup(
+        clang::DeclarationName(unsafe &a->Idents.get(kairo::sref(ext_scope))),
+    )
+
+    for r in res {
+        var unsafe *ext = llvm::dyn_cast<clang::CXXRecordDecl>(r)
+        if ext == &null || ext->getDefinition() == &null {
+            continue
+        }
+
+        for m in ext->getDefinition()->methods() {
+            if !m->isStatic() || m->isDeleted() || m->getMinRequiredArguments() != 1 {
+                continue
+            }
+
+            if m->getIdentifier() == &null || m->getName() != llvm::StringRef("copy") {
+                continue
+            }
+
+            var self_t = m->getParamDecl(0)->getType().getCanonicalType()->getPointeeType()
+            if self_t.isNull() || !self_t.isConstQualified() {
+                continue
+            }
+
+            var unsafe *srd = self_t->getAsCXXRecordDecl()
+            if srd != &null && srd->getCanonicalDecl() == want {
+                return true
+            }
         }
     }
 

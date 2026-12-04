@@ -2471,7 +2471,9 @@ pub class Substitution {
     /// already says has no usable default constructor. An instance of a
     /// record that declares no constructor is judged by its own fields and
     /// bases, its pattern's read through its arguments (`Box<bool>` of
-    /// `class <T> Box { var v: T }` has none, for `v`). One answer for every
+    /// `class <T> Box { var v: T }` has none, for `v`), and so is a tuple,
+    /// an instance like any other: it has a default only when every element
+    /// has one (`(bool, i32)` has none, for element 0). One answer for every
     /// binding that has no initializer: a local, a static (InitCheck), a
     /// field a constructor must build (CtorInitCheck) and a base
     /// (BaseInitCheck).
@@ -2610,6 +2612,12 @@ pub class Substitution {
             }
 
             var fw = self._why_field_through(of, rd, f, depth + 1)
+            if !fw.is_empty() && self.tu.is_tuple_decl(rd) {
+                // a tuple's fields are its elements, in order; `_0` is a name
+                // nobody wrote
+                return f"element {i} of '{nm}' has no default ({fw})"
+            }
+
             if !fw.is_empty() {
                 return f"'{nm}' has no default constructor: the implicit one cannot build field '{fnm}', which has no initializer ({fw})"
             }
@@ -2625,19 +2633,14 @@ pub class Substitution {
     /// (TypeUtil::fields_checked_at_decl): a field whose declared type has
     /// no default is InitCheck's error at the record, and one no argument
     /// changes is the same at every instance. So of such a record only a
-    /// field a generic parameter decides is judged here, at an instance. A
-    /// tuple is not held to this: its elements are read as declared, which
-    /// answers empty.
+    /// field a generic parameter decides is judged here, at an instance.
     priv fn _why_field_through(self, of: *Type?, rd: *Decl, f: *FieldDecl, depth: u32) -> string {
         if !self._built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return ""
         }
 
         var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
-        var *st? = ft
-        if !self.tu.is_tuple_decl(rd) {
-            st = canon_unqual(Substitution(self.sc).member_through(of, ft))
-        }
+        var *st? = canon_unqual(Substitution(self.sc).member_through(of, ft))
 
         if self.tu.fields_checked_at_decl(rd)
             && (st == ft || !self._why_no_default(ft, depth, true).is_empty()) {

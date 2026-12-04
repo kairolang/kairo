@@ -385,6 +385,22 @@ pub fn is_operator_fn(d: *Decl) -> bool {
     return f != &null && f->is_operator
 }
 
+/// The keyword that spells `v`; None (nothing written) reads as `pub`, the
+/// widest, since callers word a written keyword or a widest-case result.
+pub fn visibility_word(v: VisibilityKind) -> string {
+    match v {
+        case VisibilityKind::Private {
+            return "priv"
+        } case VisibilityKind::Protected {
+            return "prot"
+        } case VisibilityKind::Internal {
+            return "internal"
+        } default {
+            return "pub"
+        }
+    }
+}
+
 /// Why an imported name is out of reach (R047E), from "is" on: `written`
 /// is its keyword as written (None for the file's default), `is_prot` the
 /// visibility it ended with is `prot`, `in_module` its file has a module.k

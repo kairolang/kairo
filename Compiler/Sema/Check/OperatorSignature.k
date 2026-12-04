@@ -63,6 +63,7 @@ import AST::LangItems::{
     LangAttrs,
     WellKnownType,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Type,
@@ -91,6 +92,7 @@ import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::IterYield
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::visibility_word
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -250,6 +252,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             )
 
             return true
+        }
+
+        if k == TokenKind::KwFinally {
+            self._check_finally_visibility(f)
         }
 
         if (k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus)
@@ -1185,6 +1191,34 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
                 "'op <=>' is declared here; it already derives '<', '<=', '>', '>=', '==' and '!='",
             )->child_first(g->range)->emit()
         }
+    }
+
+    /// The destructor is always public: any code that holds a value
+    /// destroys it, and C++ includers see it `public:` too. `pub` says that
+    /// and stays legal; `priv` / `prot` would claim a restriction nothing
+    /// enforces. Cleared once reported so no later reader sees the keyword.
+    priv fn _check_finally_visibility(self, f: *FunctionDecl) {
+        if f->visibility == VisibilityKind::None || f->visibility == VisibilityKind::Public {
+            return
+        }
+
+        var vr = f->visibility_range()
+        var kw = visibility_word(f->visibility)
+        var b = self.sc->diag->report(
+            DiagID::S099E,
+            if (vr.is_valid()) => (vr.start) else => f->range.start,
+            f"a destructor cannot be '{kw}'; 'op finally' is always public",
+        )
+
+        if vr.is_valid() {
+            b.first(vr)
+            b.remove(vr, f"remove '{kw}'")
+        } else {
+            b.first(f->range)
+        }
+
+        b.emit()
+        f->set_visibility(VisibilityKind::None, SourceRange::invalid())
     }
 
     priv fn _err(self, f: *FunctionDecl, const msg: string) {
