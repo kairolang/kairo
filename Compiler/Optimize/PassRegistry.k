@@ -29,6 +29,7 @@ ffi "c++" import "vector"
 import Optimize::AllocModel::AllocModel
 import Optimize::AllocSplit::AllocSplit
 import Optimize::DebugNames::DebugNames
+import Optimize::GuardHoist::GuardHoist
 import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
@@ -68,6 +69,7 @@ pub fn kairo_passes() -> [KairoPassInfo] {
         info_of<SpecDevirt>(),
         info_of<AllocModel>(),
         info_of<AllocSplit>(),
+        info_of<GuardHoist>(),
         info_of<DebugNames>(),
     ]
 }

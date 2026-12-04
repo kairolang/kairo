@@ -1831,6 +1831,19 @@ docs = []
 spec = ["Compiler/Spec/Codegen.md"]
 
 [[area]]
+id = "opt.guard"
+title = "Shared guard hoisting"
+summary = "The pass that tests once, ahead of a branch, a guard both arms open with (a bounds check of the same access), so the arms can merge and the branch can become a select."
+pick_when = "Pick when a test checks that a check both arms of an if share is tested once, or that a failure in either arm still reports its index and length (guard_hoist tests)."
+sources = ["Compiler/Optimize/GuardHoist.k"]
+tests = ["codegen/guard_hoist*"]
+codes = []
+neighbours = ["lib.bounds", "opt.pipeline"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
 id = "dbg.info"
 title = "Debug information for Kairo programs"
 summary = "The debug-info pass that makes a Kairo TU's debug info describe the Kairo program: the compile unit's language, file and producer, compiler temporaries left out, helpers marked artificial, self in methods and Kairo names; and what stock debuggers show for it."

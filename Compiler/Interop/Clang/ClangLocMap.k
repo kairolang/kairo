@@ -93,9 +93,15 @@
 ///   not copy.
 ///
 /// \par Threading
-///   rebind() runs on the driver thread inside ExecuteAction.
-///   clang::SourceManager::createFileID is not thread-safe, and nothing preloads off
-///   the driver thread, so there is nothing to race with.
+///   One map per codegen TU, used only by the worker compiling it: rebind()
+///   runs inside that TU's ExecuteAction, on its own clang SourceManager.
+///   The Kairo SourceManager is shared with every other worker, and a load
+///   on any thread grows tables that resolve() reads without a lock, so a
+///   reader beside it can index a reallocated table and get no fid back for
+///   a loc that has one. So the map reads the Kairo side only under the load
+///   lock: rebind() copies every fid's base and size (loaded_files), and
+///   to_clang() checks a loc against that copy and resolves under the lock
+///   only when the loc is outside the last file it hit.
 
 ffi "c++" import "llvm/Support/Allocator.h"
 ffi "c++" import "llvm/Support/StringSaver.h"
@@ -111,6 +117,7 @@ ffi "c++" import "vector"
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::{
     FileID,
+    LoadedFile,
     SourceManager,
 }
 import Location::SourceRange::SourceRange
@@ -131,6 +138,17 @@ pub class ClangLocMap {
 
     /// Number of kairo fids in the contiguous block (== _sloc.size()).
     priv var _n: usize = 0
+
+    /// index == kairo fid; that file's raw Kairo loc of byte 0 and its byte
+    /// size, as rebind copied them under the load lock (0, 0 for a fid with
+    /// no bytes). Kairo -> clang reads these, not the shared tables.
+    priv var _kbase: [u32]
+    priv var _ksize: [usize]
+
+    /// The fid to_clang last resolved: the next loc is in it nearly always
+    /// (a TU's tokens run through one file at a time), and a hit there takes
+    /// no lock. usize::MAX: none yet.
+    priv var _last: usize = usize::MAX
 
     /// Buffer names the clang SM keeps as StringRefs (it does not copy).
     /// Bump-allocated so they never move; Reset() with the SM's tables in
@@ -185,30 +203,38 @@ pub class ClangLocMap {
 
         self._ready = false
         self._sloc.clear()
+        self._kbase.clear()
+        self._ksize.clear()
         self._names.Reset()
         self._cfid0 = clang::FileID()
         self._n     = 0
+        self._last  = usize::MAX
 
         self._csm = unsafe &ci->getSourceManager()
         var unsafe *fm = unsafe &ci->getFileManager()
 
-        var n = self._ksm->file_count()
+        // One copy under the load lock: another worker may load a file while
+        // this TU registers, and the unlocked accessors index tables that
+        // load can reallocate.
+        var files = self._ksm->loaded_files()
+        var n     = files.size()
         if n == 0 {
             return false
         }
 
         for var i: usize = 0; i < n; ++i {
-            var kfid = (i as FileID)
-            var cfid = self._register_one(fm, kfid)
+            var cfid = self._register_one(fm, files[i])
 
             if !cfid.isValid() {
                 kairo::Logger::error(
                     kairo::Logger::Stage::Driver,
-                    f"ClangLocMap::rebind: fid {i} ('{self._ksm->get_filename(kfid)}') "
+                    f"ClangLocMap::rebind: fid {i} ('{files[i].path}') "
                     "could not be registered; loc translation disabled for this TU",
                 )
 
                 self._sloc.clear()
+                self._kbase.clear()
+                self._ksize.clear()
                 self._n = 0
                 return false
             }
@@ -231,6 +257,9 @@ pub class ClangLocMap {
             self._sloc.push(
                 self._csm->getLocForStartOfFile(cfid).getRawEncoding(),
             )
+
+            self._kbase.push(files[i].base)
+            self._ksize.push(files[i].view.size)
         }
 
         self._n     = n
@@ -247,9 +276,9 @@ pub class ClangLocMap {
     /// Real path -> FileEntryRef (ContentCache survives clearIDTables).
     /// Virtual fid -> MemoryBufferRef over the VFM mapping. Either way the
     /// SLoc block stays contiguous, which is the only thing the math needs.
-    priv fn _register_one(self, fm: unsafe *clang::FileManager, kfid: FileID) -> clang::FileID {
-        var path = self.clang_path(kfid)
-
+    priv fn _register_one(self,
+                          fm:      unsafe *clang::FileManager,
+                          const f: LoadedFile) -> clang::FileID {
         // Stat only, not open (OpenFile=false): rebind registers EVERY fid,
         // the C++ headers Kairo indexed included (hundreds of them) and an open
         // FileEntry holds its descriptor until its bytes are read, which for
@@ -258,8 +287,8 @@ pub class ClangLocMap {
         // to 37 ms a TU at 12 workers (the per-process fd table, growing
         // under threads, is the likely contention). A file clang does read
         // is opened then.
-        var fref  = fm->getFileRef(kairo::sref(path), false)
-        var hview = self._ksm->get_file_view(kfid)
+        var fref  = fm->getFileRef(kairo::sref(f.path), false)
+        var hview = f.view
         if fref as bool {
             // A Kairo source is handed to clang as the bytes Kairo lexed
             // instead of being read again: a file written since Kairo read
@@ -270,7 +299,7 @@ pub class ClangLocMap {
             // actions rebind. A C or C++ header is left to clang: a
             // precompiled header that included it recorded it as read from
             // disk, and clang rejects that PCH once the file is overridden.
-            if hview.data != &null && Path(path.copy()).extension() == ".k" {
+            if hview.data != &null && Path(f.path.copy()).extension() == ".k" {
                 self._csm->overrideFileContents(
                     *fref,
                     llvm::MemoryBufferRef(
@@ -278,7 +307,7 @@ pub class ClangLocMap {
                             unsafe (hview.data as kairo::std::ConstPtr<c_char>),
                             hview.size,
                         ),
-                        kairo::sref(path),
+                        kairo::sref(f.path),
                     ),
                 )
             }
@@ -296,7 +325,7 @@ pub class ClangLocMap {
             return clang::FileID()
         }
 
-        var name = llvm::StringSaver(&self._names).save(kairo::sref(path))
+        var name = llvm::StringSaver(&self._names).save(kairo::sref(f.path))
 
         var bref = llvm::MemoryBufferRef(
             llvm::StringRef(
@@ -311,8 +340,15 @@ pub class ClangLocMap {
 
     /// # Kairo -> clang
 
-    /// One resolve, one table index, one add. No getComposedLoc: a file loc's
-    /// raw encoding IS its file's SLoc base plus the byte offset.
+    /// The loc's file and offset, then one table index and one add. No
+    /// getComposedLoc: a file loc's raw encoding IS its file's SLoc base plus
+    /// the byte offset.
+    ///
+    /// The file is the last one this map resolved when the loc lies in that
+    /// file's copied span (offset 0 up to the size, one past the end
+    /// included, as resolve() accepts), else resolve_locked's answer. Invalid
+    /// for a fid past the block: a file loaded after this action's rebind,
+    /// which no token of this TU can name (its tree predates the fan-out).
     pub fn to_clang(self, loc: SourceLocation) -> clang::SourceLocation {
         if !self._ready {
             kairo::std::ice_fail("ClangLocMap::to_clang before rebind()")
@@ -322,14 +358,24 @@ pub class ClangLocMap {
             return clang::SourceLocation()
         }
 
-        var res = self._ksm->resolve(loc)
+        var raw = loc.raw()
+        var f   = self._last
+        if f < self._n
+            && raw >= self._kbase[f]
+            && ((raw - self._kbase[f]) as usize) <= self._ksize[f] {
+            return clang::SourceLocation::getFromRawEncoding(
+                self._sloc[f] + (raw - self._kbase[f]),
+            )
+        }
+
+        var res = self._ksm->resolve_locked(loc)
         if res.fid >= self._n {
-            // fid loaded after this action's rebind; the next action maps it.
             return clang::SourceLocation()
         }
 
+        self._last = res.fid
         return clang::SourceLocation::getFromRawEncoding(
-            self._sloc[res.fid as usize] + (res.offset as u32),
+            self._sloc[res.fid] + (res.offset as u32),
         )
     }
 
@@ -543,8 +589,13 @@ pub class ClangLocMap {
         return self._sloc[kfid as usize]
     }
 
-    /// Kairo's raw SourceLocation for byte 0 of `kfid`.
+    /// Kairo's raw SourceLocation for byte 0 of `kfid`: rebind's copy for a
+    /// mapped fid with bytes.
     pub fn kairo_base(self, kfid: FileID) -> u32 {
+        if (kfid as usize) < self._n && self._kbase[kfid as usize] != 0 {
+            return self._kbase[kfid as usize]
+        }
+
         return self._ksm->get_loc(kfid, 0).raw()
     }
 
@@ -568,6 +619,14 @@ pub class ClangLocMap {
     /// Kairo loc for byte `off` of `kfid`. eof() needs a loc for the last
     /// byte of the file it is closing and has no token to borrow it from.
     pub fn ksm_loc(self, kfid: FileID, off: usize) -> SourceLocation {
+        if (kfid as usize) < self._n
+            && self._kbase[kfid as usize] != 0
+            && off <= self._ksize[kfid as usize] {
+            return SourceLocation::from_raw(
+                self._kbase[kfid as usize] + (off as u32),
+            )
+        }
+
         return self._ksm->get_loc(kfid, off)
     }
 

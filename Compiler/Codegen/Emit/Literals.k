@@ -353,20 +353,27 @@ extend EmitIR {
     }
 
     /// A C macro use (`NAME!`), always exactly typed: its value at the type
-    /// Sema gave it. Where that is the macro's own Kairo kind and its C type
-    /// is an integer alias (`long long` on LP64, `long` on LLP64: is_int_alias),
-    /// the cast is spelled from its C rank, not from the kind: a C `1LL` is
-    /// `static_cast<signed long long>(1)`, so clang binds the `f(long long)`
-    /// overload Sema picked for it and not `f(long)`.
+    /// Sema gave it (_c_macro_text).
     priv fn _c_macro_int_lit(self, n: *IntegerLiteralExpr) {
-        var t = n->token
         if n->type_ == &null || n->imm == &null || n->is_big() {
             self._ice(
-                t.range,
+                n->token.range,
                 "EmitIR: a C macro literal reached codegen untyped or without a value",
             )
         }
 
+        self._cg->out()->spell(n->token.range, self._c_macro_text(n, false))
+    }
+
+    /// The text of a C macro use, negated when `neg` (a negative value is
+    /// `(-L)` around its magnitude, which _negated_int_lit hands here whole:
+    /// INT_MIN's magnitude cast to int first is INT_MIN again, and its
+    /// negation overflows). Where the type is the macro's own Kairo kind and
+    /// its C type is an integer alias (`long long` on LP64, `long` on LLP64:
+    /// is_int_alias), the cast is spelled from its C rank, not from the kind:
+    /// a C `1LL` is `static_cast<signed long long>(1)`, so clang binds the
+    /// `f(long long)` overload Sema picked for it and not `f(long)`.
+    priv fn _c_macro_text(self, n: *IntegerLiteralExpr, neg: bool) -> string {
         var hi  = n->get_value_hi()
         var lo  = n->get_value_lo()
         var *c? = canon_unqual(n->type_)
@@ -377,17 +384,12 @@ extend EmitIR {
                 ct.bits      = info->bits as u32
                 ct.is_signed = info->is_signed()
                 ct.rank      = n->c_rank as CRank
-                var v = self._int_text(&null, hi, lo, false)
-                self._cg->out()->spell(
-                    t.range,
-                    f"(static_cast<{ct.keywords(true)}>({v}))",
-                )
-
-                return
+                var v = self._int_text(&null, hi, lo, neg)
+                return f"(static_cast<{ct.keywords(true)}>({v}))"
             }
         }
 
-        self._cg->out()->spell(t.range, self._int_text(n->type_, hi, lo, false))
+        return self._int_text(n->type_, hi, lo, neg)
     }
 
     /// Whether a literal's own bytes are a C++ integer literal: no `_`
@@ -418,6 +420,10 @@ extend EmitIR {
     /// value, and `i512::MIN`'s magnitude has no positive signed form to
     /// negate.
     prot fn _lit_text(self, n: *IntegerLiteralExpr, neg: bool) -> string {
+        if n->foreign != u32::MAX {
+            return self._c_macro_text(n, neg)
+        }
+
         if !n->is_big() {
             return self._int_text(
                 n->type_,
@@ -554,7 +560,10 @@ extend EmitIR {
             return &null
         }
 
+        // a C macro use is exactly typed with no suffix flag, and a negative
+        // one is `(-L)` around its magnitude: INT_MIN's is 2^31 at int
         if lit->has_suffix()
+            || lit->foreign != u32::MAX
             || lit->is_big()
             || lit->get_value_hi() != 0
             || lit->get_value_lo() >> 63 != 0 {

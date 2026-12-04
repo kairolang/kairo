@@ -884,6 +884,7 @@ cli/sysroot/cache.k	ksys.core	drv.caches,drv.target
 cli/sysroot/glibc_mips_link.k	link.elf	ksys.providers,drv.target
 cli/sysroot/glibc_own_start_files.k	ksys.providers	ksys.core,build.infra
 cli/sysroot/glibc_rt_dir_clang_lookup.k	ksys.providers	drv.target,tools.kcc
+cli/sysroot/glibc_static_ld_script.k	ksys.providers	link.elf,ksys.core
 cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
 cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core
 cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
@@ -903,6 +904,7 @@ cli/sysroot/share_relative_path.k	ksys.core	drv.target
 cli/sysroot/stage_refusal.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/template.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/validate.k	ksys.core	drv.target
+cli/sysroot/validate_ld_scripts.k	ksys.core	ksys.providers
 cli/sysroot/validate_share.k	ksys.core	drv.target
 cli/sysroot/x32_kairo_link.k	ksys.providers	link.elf,lib.root
 cli/windows_compiler/header_rewrite_while_held.k	incr.sema	cxx.headers,target.windows
@@ -1532,6 +1534,8 @@ codegen/globals/thread_constinit/main.k	storage.globals	cxx.view
 codegen/globals/thread_constinit_kinds.k	storage.globals	cxx.view
 codegen/globals/thread_local.k	storage.globals	class.out-of-line
 codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
+codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
+codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args
 codegen/hash_map/keys.k	lib.map-set	iface.conformance,types.primitives
@@ -4456,6 +4460,7 @@ sema/ffi/macro_const/typing_context.k	cxx.macro-const	conv.primitive,expr.litera
 sema/ffi/macro_const/typing_context_errors.k	cxx.macro-const	conv.primitive,expr.literals,expr.overloads
 sema/ffi/macro_const/typing_overload_rank.k	cxx.macro-const	cxx.calls,expr.overloads,expr.literals
 sema/ffi/macro_const/typing_spelling.k	cxx.macro-const	cxx.types,expr.literals,types.primitives
+sema/ffi/macro_const/cast_min.k	cxx.macro-const	expr.literals,conv.casts,eval.constants
 sema/ffi/macro_const/values.k	cxx.macro-const	expr.literals,conv.casts,fmt.fstrings
 sema/ffi/macro_const/values_msvc.k	cxx.macro-const	target.windows,expr.literals,types.primitives
 sema/ffi/macro_const/use_shapes.k	cxx.macro-const	eval.constants,eval.if,arrays,generics.instantiation,match.patterns,fmt.fstrings,pp.macros

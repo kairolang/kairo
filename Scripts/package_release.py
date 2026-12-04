@@ -448,7 +448,54 @@ def copy_root(src: Path, dst: Path) -> int:
                 dropped.append(p)
     for p in dropped:
         p.unlink()
+    fix_ld_scripts(dst)
     return len(dropped)
+
+
+# A file operand of a GNU ld script's GROUP / INPUT / AS_NEEDED list that is an absolute
+# path; comments are matched first so a "/*" is never taken for one.
+_LD_SCRIPT_ABS = re.compile(r"/\*.*?\*/|(?<=[\s(,])(/[^\s(),]+)", re.S)
+
+
+def fix_ld_scripts(root: Path) -> list[Path]:
+    """Rewrites every GNU ld script in `root` (a small text lib*.so / lib*.a) so each file it
+    names resolves inside the root. lld reads an absolute operand of a script under --sysroot
+    as <sysroot><path>: one that exists there stays, one that names a host path for a file
+    sitting beside the script (Ubuntu glibc's libm.a: GROUP ( /usr/lib/<multiarch>/libm-2.31.a
+    ... )) becomes that file's bare name, which lld finds beside the script first. An operand
+    that resolves neither way stops the package: the root would fail every link reading it.
+    Returns the scripts rewritten."""
+    fixed, bad = [], []
+    for d, _, files in os.walk(root):
+        for n in files:
+            p = Path(d) / n
+            if p.is_symlink() or not (n.endswith(".so") or n.endswith(".a")) or p.stat().st_size > 4096:
+                continue
+            try:
+                text = p.read_bytes().decode("ascii")
+            except UnicodeDecodeError:
+                continue
+            if not re.search(r"\b(GROUP|INPUT)\s*\(", text):
+                continue
+
+            def bare(m: re.Match) -> str:
+                op = m.group(1)
+                if op is None or (root / op.lstrip("/")).exists():
+                    return m.group(0)
+                if (p.parent / Path(op).name).is_file():
+                    return Path(op).name
+                bad.append(f"{p.relative_to(root)}: {op}")
+                return op
+
+            new = _LD_SCRIPT_ABS.sub(bare, text)
+            if new != text:
+                write_new(p, new)
+                fixed.append(p)
+    for p in fixed:
+        log(f"  linker script {p.relative_to(root)}: host paths made bare names")
+    if bad:
+        die(f"{root.name}: linker scripts name files that are not in the root: {', '.join(bad)}")
+    return fixed
 
 
 # The prebuilt roots a host archive keeps (the rest come from ksys, share/kairo/sysroot).

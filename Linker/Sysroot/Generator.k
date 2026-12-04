@@ -453,6 +453,16 @@ pub class SysGen {
             }
         }
 
+        for *d in m.lib_dirs {
+            var bad = SysGen::_ld_script_escape(base, d->copy(), m.lib_dirs)
+            if !bad.is_empty() {
+                return out.fail(
+                    f"validation failed at linker scripts: {bad}",
+                    "a link reads an absolute path in a script as a path inside the root; name a file beside the script by its bare name",
+                )
+            }
+        }
+
         rep += "structure:    ok" + "\n"
         if share.is_empty() {
             return out.refuse(
@@ -1622,6 +1632,160 @@ pub class SysGen {
         }
 
         return "0"
+    }
+
+    /// The first GNU ld script in <base>/<dir> that names a file a link
+    /// cannot find inside the root, as "<dir>/<script> names <operand>, which
+    /// is not inside the root"; "" when every operand resolves. Operands are
+    /// looked up as lld looks them up in a script under --sysroot: an
+    /// absolute one at <base><operand>, a bare one beside the script and then
+    /// in `lib_dirs` (the -L path a root gives). A -l operand is searched
+    /// like -l on the command line, so it is not checked here.
+    priv static fn _ld_script_escape(const base:     string,
+                                     const dir:      string,
+                                     const lib_dirs: [string]) -> string {
+        var abs   = LinkText::join(base.copy(), dir.copy())
+        var names = SysUtil::list_dir(abs)
+        SysUtil::sort(&names)
+        for *n in names {
+            var path = LinkText::join(abs.copy(), n->copy())
+            // a script is a few hundred bytes of text; a library is
+            // neither and is never read whole
+            if !LinkFS::is_file(path) || SysUtil::file_size(path) > 4096 {
+                continue
+            }
+
+            var bytes: [u8]
+            if !LinkFS::read_bytes(path, &bytes) || !SysGen::_is_text(bytes) {
+                continue
+            }
+
+            var text = ""
+            if !LinkFS::read(path, &text) {
+                continue
+            }
+
+            var ops = SysGen::_ld_script_operands(text)
+            for *arg in ops {
+                if LinkText::starts_with(arg->copy(), "-l") {
+                    continue
+                }
+
+                var found = false
+                if LinkText::starts_with(arg->copy(), "/") {
+                    found = LinkFS::exists(base.copy() + *arg)
+                } else {
+                    found = LinkFS::exists(
+                        LinkText::join(abs.copy(), arg->copy()),
+                    )
+
+                    for const *l in lib_dirs {
+                        if !found {
+                            var ldir = LinkText::join(base.copy(), l->copy())
+                            found = LinkFS::exists(
+                                LinkText::join(ldir, arg->copy()),
+                            )
+                        }
+                    }
+                }
+
+                if !found {
+                    return f"{dir}/{*n} names {*arg}, which is not inside the root"
+                }
+            }
+        }
+
+        return ""
+    }
+
+    /// Whether `bytes` are printable ASCII and line breaks only, as a GNU ld
+    /// script is; an ELF object or an ar archive is not.
+    priv static fn _is_text(const bytes: [u8]) -> bool {
+        if bytes.is_empty() {
+            return false
+        }
+
+        for var i: usize = 0; i < bytes.size(); ++i {
+            var c = bytes[i]
+            if c >= (0x7f as u8) {
+                return false
+            }
+
+            if c < (' ' as u8) && c != ('\n' as u8) && c != ('\t' as u8) && c != ('\r' as u8) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Whether `c` ends a word of a GNU ld script.
+    priv static fn _ld_script_sep(c: u8) -> bool {
+        return c == (' ' as u8)
+            || c == ('\t' as u8)
+            || c == ('\n' as u8)
+            || c == ('\r' as u8)
+            || c == (',' as u8)
+            || c == ('(' as u8)
+            || c == (')' as u8)
+    }
+
+    /// The file operands of the GROUP and INPUT commands of a GNU ld script,
+    /// those of an AS_NEEDED list inside them included; /* */ comments are
+    /// skipped.
+    priv static fn _ld_script_operands(const text: string) -> [string] {
+        var toks: [string]
+        var n              = text.size()
+        var i:    usize    = 0
+        while i < n {
+            var c = text.data()[i]
+            if c == ('/' as u8) && i + 1 < n && text.data()[i + 1] == ('*' as u8) {
+                var e = LinkText::find(text.copy(), "*/", i + 2)
+                i = if (e >= n) => (n) else => (e + 2)
+                continue
+            }
+
+            if SysGen::_ld_script_sep(c) {
+                if c == ('(' as u8) || c == (')' as u8) {
+                    toks.push(LinkText::slice(text, i, i + 1))
+                }
+
+                i += 1
+                continue
+            }
+
+            var b = i
+            while i < n && !SysGen::_ld_script_sep(text.data()[i]) {
+                i += 1
+            }
+
+            toks.push(LinkText::slice(text, b, i))
+        }
+
+        // operands sit between the "(" after GROUP or INPUT and its ")"
+        var out:   [string]
+        var depth: usize    = 0
+        var k:     usize    = 0
+        while k < toks.size() {
+            if depth == 0 {
+                if (toks[k] == "GROUP" || toks[k] == "INPUT")
+                    && k + 1 < toks.size()
+                    && toks[k + 1] == "(" {
+                    depth = 1
+                    k += 1
+                }
+            } else if toks[k] == "(" {
+                depth += 1
+            } else if toks[k] == ")" {
+                depth -= 1
+            } else if toks[k] != "AS_NEEDED" {
+                out.push(toks[k].copy())
+            }
+
+            k += 1
+        }
+
+        return out
     }
 
     /// Every --sysroot=<dir> in a driver's -### output.

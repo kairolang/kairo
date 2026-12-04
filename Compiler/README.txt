@@ -94,10 +94,13 @@ Compiler/
 │   │               entry points as allocation functions), AllocSplit (a path
 │   │               of its own for the global heap through a function that
 │   │               allocates and frees with the allocator in effect),
-│   │               DebugNames (the debug-info pass: last in the pipeline at
-│   │               every -O level, so a stock debugger shows Kairo frames,
-│   │               names and types; its parts are DebugRename, DebugHide,
-│   │               DebugInfo, DebugContext and DebugInfoEdit.hh); and
+│   │               GuardHoist (a guard both arms of a branch open with,
+│   │               such as one access's bounds check, tested once ahead of
+│   │               the branch), DebugNames (the debug-info pass: last in
+│   │               the pipeline at every -O level, so a stock debugger
+│   │               shows Kairo frames, names and types; its parts are
+│   │               DebugRename, DebugHide, DebugInfo, DebugContext and
+│   │               DebugInfoEdit.hh); and
 │   │               PassBridge.hh, the C++ that registers a pass at its point
 │   │               with clang's PassBuilder. Passes over the Kairo tree:
 │   │               FnPurity (const fn / @pure rules and purity inference),
@@ -570,7 +573,7 @@ Per-Action pipeline (parallelism shown explicitly):
                   |  Kairo's own passes at their |   Optimize/PassRegistry.k,
                   |  points (SpecDevirt,         |   Optimize/PassBridge.hh
                   |  AllocModel, AllocSplit,     |   Optimize/DebugNames.k
-                  |  DebugNames)                 |
+                  |  GuardHoist, DebugNames)     |
                   |  -> object                   |
                   *-------------*----------------*
                                 v

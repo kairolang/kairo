@@ -45,6 +45,13 @@ pub struct SizedFid {
     pub var changed: bool   = false    ///< a fid exists but holds another size.
 }
 
+/// One loaded fid as SourceManager::loaded_files copies it.
+pub struct LoadedFile {
+    pub var path: string                             ///< get_filename's answer
+    pub var view: VirtualFileManager::FileHandle     ///< the bytes; null data when it has none
+    pub var base: u32                            = 0 ///< raw loc of byte 0; 0 when view is null
+}
+
 /// FIXME: change the use of string paths in get_line_col to Path objects.
 
 /// central coordinator for file loading, buffer access, and location
@@ -603,6 +610,37 @@ pub class SourceManager {
     /// segment info `{fid, offset}` or invalid if not found.
     pub fn resolve(self, loc: SourceLocation) -> VirtualFileManager::SegmentResolve {
         return self._vfile_mgr->resolve_loc(loc)
+    }
+
+    /// resolve() under the load lock. resolve() indexes tables a load
+    /// grows, and a grow may reallocate them under an unlocked reader: a
+    /// thread that runs beside loads (a codegen worker) resolves here.
+    pub fn resolve_locked(self, loc: SourceLocation) -> VirtualFileManager::SegmentResolve {
+        var lock = kairo::std::LockGuard(self._load_mu)
+        return self.resolve(loc)
+    }
+
+    /// every loaded fid in fid order, copied under the load lock, for a
+    /// reader beside loads that keeps its own table (ClangLocMap::rebind).
+    /// A fid loaded after this call is not in the copy.
+    pub fn loaded_files(self) -> [LoadedFile] {
+        var lock              = kairo::std::LockGuard(self._load_mu)
+        var out: [LoadedFile]
+        out.reserve(self._files.size())
+        for var i: usize = 0; i < self._files.size(); ++i {
+            var fid       = (i as FileID)
+            var view      = self._vfile_mgr->get_file_view(fid)
+            var base: u32 = 0
+            if view.data != &null {
+                base = self._vfile_mgr->get_loc(fid, 0).raw()
+            }
+
+            out.push(
+                LoadedFile { path: self.get_filename(fid), view: view, base: base },
+            )
+        }
+
+        return out
     }
 
     /// blocks until line index for file is ready.
