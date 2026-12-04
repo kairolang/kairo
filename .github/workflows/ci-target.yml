@@ -4,11 +4,12 @@
 # and no other; a failed shard stops nothing.
 #
 # The build reads three things from the private kairolang/ci-deps repo:
-#   - the 0.3.0 seed compiler (the 0.3 series is in lock step: every 0.3.N
-#     compiler is built by the packaged 0.3.0 release),
+#   - the host seed compiler (HOST_SEED_*): the toolchain source uses only
+#     what it accepts, and only it builds the toolchain here,
 #   - this target's prebuilt cross LLVM (built from the Lib/llvm-runtimes pin),
-#   - this target's own sysroot: inside the target's seed archive, except
-#     Darwin's, which holds Apple's SDK and is kept in its own release.
+#   - this target's own sysroot: inside the target's 0.3.0 release archive
+#     (SEED_*), except Darwin's, which holds Apple's SDK and is kept in its own
+#     release.
 
 name: ci-target
 
@@ -30,6 +31,9 @@ permissions:
 
 env:
   DEPS_REPO: kairolang/ci-deps
+  HOST_SEED_TAG: seed-0.3.1-dev.20261204
+  HOST_SEED_ARCHIVE: kairo-0.3.1-dev.20261204-x86_64-linux-musl.tar.xz
+  HOST_SEED_SUMS: .github/ci/seed-0.3.1-dev.20261204.sha256
   SEED_TAG: seed-0.3.0
   SEED_SUMS: .github/ci/seed-0.3.0.sha256
   LLVM_TAG: llvm-23.1.6-f71528dff6e1
@@ -82,14 +86,14 @@ jobs:
           path: |
             build/objcache
             build/.native-objs
-          key: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-${{ github.sha }}
-          restore-keys: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-
+          key: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.HOST_SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-${{ github.sha }}
+          restore-keys: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.HOST_SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-
 
       - name: Fetch the seed compilers, the cross LLVM and the sysroot
         run: |
           set -euo pipefail
           fetch() { python3 Scripts/ci/fetch_seed.py --repo "$DEPS_REPO" "$@"; }
-          host=$(fetch --tag "$SEED_TAG" --archive kairo-0.3.0-x86_64-linux-musl.tar.xz --sums "$SEED_SUMS" --out "$RUNNER_TEMP/seed-host")
+          host=$(fetch --tag "$HOST_SEED_TAG" --archive "$HOST_SEED_ARCHIVE" --sums "$HOST_SEED_SUMS" --out "$RUNNER_TEMP/seed-host")
           echo "HOST_SEED=$host" >> "$GITHUB_ENV"
           llvm=$(fetch --tag "$LLVM_TAG" --archive "kairo-cross-llvm-${{ inputs.triple }}.tar.zst" --sums "$LLVM_SUMS" --out "$RUNNER_TEMP/llvm" --raw)
           python3 Scripts/ci_deps.py unpack "$llvm" --root "$PWD"
