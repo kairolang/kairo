@@ -459,6 +459,16 @@ extend CompilerInstance {
         return false
     }
 
+    /// True when a link's undefined symbols are most likely the ones
+    /// --kairo-lib supplies: Kairo objects in the link, no Kairo source (its
+    /// compile brings the runtime itself) and no --kairo-lib. kcc always
+    /// passes the flag, so only a kairo link of objects reaches this.
+    priv fn _misses_kairo_lib(self) -> bool {
+        return !self.invocation()->linker.kairo_lib
+            && self._kairo_inputs == 0
+            && self._link_has_kairo()
+    }
+
     /// True when the link takes the Kairo library: --kairo-lib, a link that
     /// runs (a --print-ir subset scope stops before it), and Kairo code in it.
     /// execute builds the library on this and kcc -### lists it on this, so
@@ -929,14 +939,26 @@ extend CompilerInstance {
     }
 
     /// LinkMessage -> the L002 codes. Verbose and Debug only
-    /// under -v.
+    /// under -v. The first undefined symbol of a link that misses
+    /// --kairo-lib (_misses_kairo_lib) names the flag, once per link.
     prot fn _report_link(self, const msgs: [LinkMessage]) {
         var verbose = self.invocation()->frontend.verbose
+        var hinted  = false
         for const *m in msgs {
             if m->severity == LinkSeverity::Fatal {
                 self._diag->report(DiagID::L002F, m->text.copy()).emit()
             } else if m->severity == LinkSeverity::Error {
-                self._diag->report(DiagID::L002E, m->text.copy()).emit()
+                var b = self._diag->report(DiagID::L002E, m->text.copy())
+                if !hinted && m->text.starts_with("undefined symbol") {
+                    hinted = true
+                    if self._misses_kairo_lib() {
+                        b.note(
+                            "objects built from Kairo need builtin, std and the runtime: pass --kairo-lib",
+                        )
+                    }
+                }
+
+                b.emit()
             } else if m->severity == LinkSeverity::Warning {
                 self._diag->report(DiagID::L002W, m->text.copy()).emit()
             } else if m->severity == LinkSeverity::Note {

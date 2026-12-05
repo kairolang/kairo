@@ -394,7 +394,8 @@ extend EmitIR {
     }
 
     /// `var n = e` in S_pre, for a local S_post reads: its slot, built.
-    /// `var n: T` alone is `T{}`, the default every local gets (_var_init).
+    /// `var n: T` alone is `T{}`, the default every local gets, or
+    /// default_init's `T()` where `{}` cannot build it (_var_init).
     prot fn _slot_local_init(self, v: *VariableDecl) {
         var si = self._slot_of(v, false)
         self._cg->out()->spell(
@@ -405,9 +406,10 @@ extend EmitIR {
         )
 
         if v->init == &null {
+            var vi = self._spell.default_init(v->type_)
             self._cg->out()->spell(
                 v->name.range,
-                self._spell._type(v->type_) + "{}",
+                if (vi.size() > 0) => (vi) else => (self._spell._type(v->type_) + "{}"),
             )
         } else {
             self._slot_value(v->init, v->type_, v->name.range)

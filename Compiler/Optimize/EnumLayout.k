@@ -155,6 +155,7 @@ import AST::DeclFacts::{
     decl_layout,
     decl_pattern,
     decl_requires_clause,
+    field_list_init_refused,
     field_zero_by_default,
     visibility_decl,
 }
@@ -1877,8 +1878,8 @@ pub class EnumLayoutQuery {
 
     /// The emitted field has a default member initializer: a folded one
     /// (InterfaceEmitter::_field_default), else `{}`: a union's first
-    /// member, or a field field_zero_by_default names. Never in an ADT's
-    /// payload struct.
+    /// member, or a field field_zero_by_default names, else `= T()` for one
+    /// field_list_init_refused names. Never in an ADT's payload struct.
     priv fn _twin_nsdmi(self,
                         f:        *Declarations::FieldDecl,
                         is_union: bool,
@@ -1896,7 +1897,7 @@ pub class EnumLayoutQuery {
             return first
         }
 
-        return field_zero_by_default(f)
+        return field_zero_by_default(f) || field_list_init_refused(f)
     }
 
     /// The emitted field is public: 1, 0, or -1 when that is not certain

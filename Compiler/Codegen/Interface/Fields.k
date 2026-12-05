@@ -762,7 +762,9 @@ extend InterfaceEmitter {
                 )
             }
 
-            s += "{}"
+            // `{}` value-initializes, as a local's does (EmitIR::_var_init).
+            var vi = self._spell->default_init(f->type_, &null, owner)
+            s += if (vi.size() > 0) => (" = " + vi) else => ("{}")
         } else {
             s += self._field_default(f)
         }

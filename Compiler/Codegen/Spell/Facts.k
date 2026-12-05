@@ -1142,6 +1142,30 @@ extend Speller {
         return ""
     }
 
+    /// The hidden-visibility attribute of a builtin / std `priv` global, or
+    /// "". Under PIC a default-visibility global is preemptible, so every
+    /// access loads its address from the GOT and adds the offset at run
+    /// time (`&EMPTY.b[0]` is a GOT load and an `add $8`); hidden makes it
+    /// local to its image and the address one `lea sym+off(%rip)`. Safe
+    /// only for the toolchain's: its objects are never a shared object of
+    /// their own, each image links its own copy, and `priv` means no other
+    /// module names the symbol. A user's `priv` global can be reached from
+    /// a generic instantiated in another image, so it keeps the default.
+    /// Follows the decl alone, never the TU writing it: the definition and
+    /// every extern declaration must agree. `thread` globals are left to
+    /// tls_model. ELF only, as tls_model.
+    fn data_visibility(self, v: *Declarations::VariableDecl) -> string {
+        if v->is_thread || self._cg == &null || !self._cg->opts.elf {
+            return ""
+        }
+
+        if Speller::vis_of(v) != VIS_PRIV() || !self._toolchain_tu(Speller::tu_of(v)) {
+            return ""
+        }
+
+        return LowerTargets::attr_hidden()
+    }
+
     fn global_var(self, v: *Declarations::VariableDecl) -> string {
         var nm  = self.leaf(v)
         var *c? = if (v->type_ != &null) => (unwrap!(v->type_)->canonical) else => &null
@@ -1163,6 +1187,7 @@ extend Speller {
         // The TLS model goes after the declarator, so it binds to the
         // variable whatever the type's shape (pointer, array), before an
         // `= init` either way.
-        return s + self.decl(v->type_, nm) + self.tls_model(v)
+        var attrs = self.tls_model(v) + self.data_visibility(v)
+        return s + self.decl(v->type_, nm) + attrs
     }
 }

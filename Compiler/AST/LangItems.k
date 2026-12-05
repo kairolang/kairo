@@ -4543,6 +4543,12 @@ pub class LowerTargets {
         return " __attribute__((tls_model(\"" + m + "\")))"
     }
 
+    /// A global's hidden visibility (Speller::data_visibility), trailing its
+    /// declarator with a leading space.
+    pub static fn attr_hidden() -> string {
+        return " __attribute__((visibility(\"hidden\")))"
+    }
+
     /// The object ABI note (EmitIR::_abi_note, read back by Linker::API::
     /// LinkABI): a used, internal byte array in its own section. The ELF and
     /// COFF name is a C identifier, so no `.note` prefix makes ELF give it

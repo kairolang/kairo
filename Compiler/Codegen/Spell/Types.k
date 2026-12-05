@@ -105,6 +105,48 @@ extend Speller {
         return self.decl(t, "", subst, scope)
     }
 
+    /// What a declaration of `t` with no initializer is built from when
+    /// `{}` cannot build it (DeclFacts::list_init_refused): value_init's
+    /// spelling. "" when `{}` builds it. Every no-initializer declaration
+    /// site asks this one: a local, a global, a static field, a ctor slot.
+    fn default_init(self,
+                    t:     *Type?,
+                    subst: *InstanceEntry? = null,
+                    scope: *Decl? = null) -> string {
+        if !DeclFacts::list_init_refused(t) {
+            return ""
+        }
+
+        return self.value_init(t, subst, scope)
+    }
+
+    /// The value-initializer of a `t` that DeclFacts::list_init_refused
+    /// names: `T()` for the record, an array's every element listed
+    /// (`{T(), T()}`), as C++ copy-initializes each element from its
+    /// entry. `{}` would aggregate-initialize the record, and that
+    /// copy-list-initializes a member whose default constructor is explicit.
+    /// costs one `T()` per element: `[T; 100000]` spells 100000 of them.
+    fn value_init(self, t: *Type?, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
+        var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+        c = canon_unqual(c)
+        if !isa_and_present<FixedArrayType>(c) {
+            return self._type(c, subst, scope) + "()"
+        }
+
+        var *a = cast<FixedArrayType>(unwrap!(c))
+        var e  = self.value_init(a->element, subst, scope)
+        var s  = "{"
+        for var i: usize = 0; i < a->size_bits; ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            s += e
+        }
+
+        return s + "}"
+    }
+
     /// `t` as ONE type-specifier that text may follow: `_type`, except that
     /// a C array (`signed int[2]`), whose declarator wraps whatever follows
     /// it (`int (*p)[2]`), is `__typeof__(signed int[2])`. Every spelling

@@ -504,6 +504,16 @@ extend InterfaceEmitter {
                     dflt = "{}"
                 }
 
+                // `{}` would copy-list-initialize an explicit-default
+                // member of an imported aggregate: value-initialized by
+                // `= T()` instead, as a local of it is (EmitIR::_var_init).
+                if dflt.size() == 0
+                    && !payload
+                    && !is_union
+                    && DeclFacts::field_list_init_refused(f) {
+                    dflt = " = " + self._spell->value_init(f->type_, &null, d)
+                }
+
                 union_first = false
                 fs += dflt
             }

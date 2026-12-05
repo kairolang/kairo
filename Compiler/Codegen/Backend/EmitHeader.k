@@ -273,8 +273,9 @@ pub class EmitCXXHeader {
 
     /// `text` with its EmitPlan::macro_guard_mark line replaced by
     /// `#pragma push_macro("N")` and `#undef N` for every name N spelled
-    /// after it, and `#pragma pop_macro("N")` for each at the end; text with
-    /// no mark comes back as is. A C++ file may include the header with a
+    /// after it, `#undef N` again after each later `#include`, and
+    /// `#pragma pop_macro("N")` for each at the end; text with no mark comes
+    /// back as is. A C++ file may include the header with a
     /// macro of a name the header declares or uses defined (windows.h's
     /// `Yield`, Darwin's <signal.h> `SIGINT`), or get one from the header's
     /// own includes. Kairo never expands a macro, so the header must not
@@ -291,11 +292,32 @@ pub class EmitCXXHeader {
         var body  = at + mark.size()
         var names = EmitCXXHeader::_spelled_names(text, body)
         var out   = text.subslice(0, at)
+        var undef = ""
         for *n in names {
-            out += "#pragma push_macro(\"" + *n + "\")\n#undef " + *n + "\n"
+            out += "#pragma push_macro(\"" + *n + "\")\n"
+            undef += "#undef " + *n + "\n"
         }
 
-        out += text.subslice(body, text.size() - body)
+        out += undef
+        // an include after the mark (<exception> in the panic helpers) may
+        // define a name again: undefined again after it
+        var i = body
+        while i < text.size() {
+            var e    = find(text, "\n", i)
+            var end  = if (e == usize::MAX) => text.size() else => e + 1
+            var line = text.subslice(i, end - i)
+            out += line
+            if line.starts_with("#include") {
+                if e == usize::MAX {
+                    out.push('\n' as u8)
+                }
+
+                out += undef
+            }
+
+            i = end
+        }
+
         if !out.empty() && out.data()[out.size() - 1] != ('\n' as u8) {
             out.push('\n' as u8)
         }

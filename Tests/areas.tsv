@@ -581,6 +581,7 @@ cli/driver/library_cache_cap.k	drv.caches	-
 cli/driver/library_cache_copy_leftover.k	drv.caches	-
 cli/driver/library_cache_lock.k	drv.caches	-
 cli/driver/library_cache_relative.k	drv.caches	drv.cli
+cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
 cli/driver/march_unknown_cpu.k	drv.target	cg.target-cpu
 cli/driver/mcpu_native.k	drv.target	cg.target-cpu
 cli/driver/mcpu_tunes.k	cg.target-cpu	cg.options
@@ -1105,6 +1106,7 @@ codegen/ctor_field_init_dependent.k	life.init	generics.instantiation,iface.assoc
 codegen/ctor_field_no_default_type.k	life.init	generics.instantiation
 codegen/ctor_field_no_default_unwritten.k	life.init	generics.instantiation,diag.registry
 codegen/ctor_inherited_field_run.k	life.init	class.virtual,generics.instantiation,life.destruction
+codegen/cxx_aggregate_explicit_member_local.k	life.init	cxx.types,life.special-members
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
@@ -1498,6 +1500,7 @@ codegen/globals/storage.k	storage.globals	cxx.view,sema.const
 codegen/globals/thread_constinit/main.k	storage.globals	cxx.view
 codegen/globals/thread_constinit_kinds.k	storage.globals	cxx.view
 codegen/globals/thread_local.k	storage.globals	class.out-of-line
+codegen/globals/toolchain_priv_hidden.k	storage.globals	cg.core
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args
 codegen/hash_map/keys.k	lib.map-set	iface.conformance,types.primitives

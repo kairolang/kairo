@@ -1291,26 +1291,21 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
 /// on an array every element: a member whose chosen default constructor is
 /// explicit makes that ill-formed though `T t;` is fine, so the record's
 /// own `T t = {};` (ForeignLayout::empty_list_init) decides, and the field
-/// of such a record gets nothing, as a record with no default does.
+/// of such a record gets `= T()` instead (field_list_init_refused).
 /// Left alone: a const field (every constructor builds it; CtorInitCheck),
 /// a Kairo class or struct (its own constructor builds it, and one with no
 /// default would make `{}` ill-formed though every constructor builds it),
-/// an imported record with no default, no known layout or no `T t = {};`
-/// (same reason), an enum with payloads (likewise), anything else not
-/// listed, and a union's members (C++ allows at most one initializer
-/// there). The interface emitter writes the `{}`; EnumLayout's twin records
-/// must agree with it.
+/// an imported record with no default or no known layout (same reason),
+/// one with no `T t = {};` (above), an enum with payloads (likewise),
+/// anything else not listed, and a union's members (C++ allows at most one
+/// initializer there). The interface emitter writes the `{}`; EnumLayout's
+/// twin records must agree with it.
 pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
-    if f->is_const() || f->init != &null || f->type_ == &null {
+    if !_field_takes_default(f) {
         return false
     }
 
-    var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
-    c = canon_unqual(c)
-    while c != &null && isa<FixedArrayType>(c) {
-        c = canon_unqual(cast<FixedArrayType>(c)->element)
-    }
-
+    var *c? = _element_canon(f->type_, false)
     if c == &null {
         return false
     }
@@ -1340,13 +1335,7 @@ pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
         }
     }
 
-    var *inst? = cast<RecordType>(c)->decl
-    var *rd?   = inst
-    if rd != &null && decl_is_instance(rd) {
-        rd = decl_pattern(rd)
-    }
-
-    rd = representative(rd)
+    var *rd? = _named_record(c)
     if rd == &null {
         return false
     }
@@ -1361,14 +1350,82 @@ pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
         return !cast<Declarations::EnumDecl>(rd)->is_adt
     }
 
-    if !decl_is_imported(rd) {
-        return false
+    var *xl? = _imported_layout(c)
+    return xl != &null && xl->known && !xl->no_default_ctor && xl->empty_list_init
+}
+
+/// `t` is an imported C++ record with a default whose `T t = {};` clang
+/// refuses (ForeignLayout::empty_list_init), or an array of one: an
+/// aggregate with a member whose chosen default constructor is explicit.
+/// `T t;` builds it, `{}` does not, so a binding of it is value-initialized
+/// as `T()` (members zeroed, then their own constructors run), an array of
+/// it element by element (Speller::value_init), hence only an array whose
+/// every extent is a number. A field gets the same (InterfaceEmitter's
+/// records) as a local does (EmitIR::_var_init).
+pub fn list_init_refused(t: *Type?) -> bool {
+    var *xl? = _imported_layout(_element_canon(t, true))
+    return xl != &null && xl->known && !xl->no_default_ctor && !xl->empty_list_init
+}
+
+/// The field `f`, with no initializer and not const, is value-initialized
+/// by a `= T()` default member initializer (list_init_refused): what
+/// InterfaceEmitter's records write and EnumLayout's twins mirror.
+pub fn field_list_init_refused(f: *Declarations::FieldDecl) -> bool {
+    return _field_takes_default(f) && list_init_refused(f->type_)
+}
+
+/// `f` has no initializer of its own and is not const: a constructor that
+/// leaves it out gives it its type's default.
+fn _field_takes_default(f: *Declarations::FieldDecl) -> bool {
+    return !f->is_const() && f->init == &null && f->type_ != &null
+}
+
+/// `t`'s unqualified canonical, through every array dimension to the
+/// element; null for no type, and with `concrete` for an array of no
+/// extent or of a generic parameter's.
+fn _element_canon(t: *Type?, concrete: bool) -> *Type? {
+    if t == &null {
+        return &null
     }
 
-    // clang's layout is on the record it completed: an instance's own, a
-    // pattern has none.
-    var *xl? = decl_layout(representative(inst))
-    return xl != &null && xl->known && !xl->no_default_ctor && xl->empty_list_init
+    var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+    c = canon_unqual(c)
+    while c != &null && isa<FixedArrayType>(c) {
+        var *a = cast<FixedArrayType>(unwrap!(c))
+        if concrete && (a->is_incomplete || a->extent_param != &null) {
+            return &null
+        }
+
+        c = canon_unqual(a->element)
+    }
+
+    return c
+}
+
+/// clang's layout of the imported record the record type `c` names; null
+/// for a Kairo record and any other type. The layout is on the record clang
+/// completed: an instance's own, a pattern has none.
+fn _imported_layout(c: *Type?) -> *ForeignLayout? {
+    if !decl_is_imported(_named_record(c)) {
+        return &null
+    }
+
+    return decl_layout(representative(cast<RecordType>(unwrap!(c))->decl))
+}
+
+/// The declaration the record type `c` names, an instance's pattern for an
+/// instance, as representative() gives it; null for any other type.
+fn _named_record(c: *Type?) -> *Decl? {
+    if c == &null || !isa<RecordType>(c) {
+        return &null
+    }
+
+    var *rd? = cast<RecordType>(unwrap!(c))->decl
+    if rd != &null && decl_is_instance(rd) {
+        rd = decl_pattern(rd)
+    }
+
+    return representative(rd)
 }
 
 /// The methods of a class, struct or union; empty for every other kind.

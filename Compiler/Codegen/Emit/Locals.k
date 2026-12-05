@@ -171,8 +171,9 @@ extend EmitIR {
     /// (VariableDecl::moved_parts) has a hook of its own instead, which
     /// destroys what is left (_residual).
     /// `{}` for `var x: T` value-initializes as `T x{}`
-    /// does. False when this declaration cannot take the storage: only a
-    /// Cleanup local, which is then the plain `T x` it is equivalent to.
+    /// does (`T()` where `{}` cannot, _var_init). False when this
+    /// declaration cannot take the storage: only a Cleanup local, which is
+    /// then the plain `T x` it is equivalent to.
     priv fn _union_local_decl(self, n: *VariableDecl, in_for_init: bool) -> bool {
         var m   = n->dtor_mode
         var why = ""
@@ -232,7 +233,11 @@ extend EmitIR {
             }
 
             if n->init == &null {
-                self._cg->out()->spell(at, "{}")
+                var vi = self._spell.default_init(n->type_)
+                self._cg->out()->spell(
+                    at,
+                    if (vi.size() > 0) => (vi) else => ("{}"),
+                )
             } else {
                 self._value(n->init, n->type_)
             }
@@ -841,8 +846,16 @@ extend EmitIR {
         // `var x: T` is default-constructed (InitCheck proved T has one):
         // `T x{}` value-initializes: a number or pointer to zero, an array
         // element-wise, a record through its default constructor. A bare
-        // `T x;` would leave a local scalar indeterminate.
+        // `T x;` would leave a local scalar indeterminate. A record `{}`
+        // cannot build (an aggregate with an explicit-default member) takes
+        // `= T()`, the same value-initialization.
         if n->init == &null {
+            var vi = self._spell.default_init(n->type_)
+            if vi.size() > 0 {
+                self._cg->out()->spell(n->name.range, " = " + vi)
+                return
+            }
+
             self._cg->out()->synth_at_end(n->name.range, clang::tok::l_brace)
             self._cg->out()->synth_at_end(n->name.range, clang::tok::r_brace)
             return
