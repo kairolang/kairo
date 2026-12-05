@@ -270,6 +270,10 @@ pub class InterfaceEmitter {
     /// The value-parameter templates tier 1 has forward-declared
     /// (_vp_fwd_decls), each once.
     prot var _vp_declared: [*Decl]
+    /// The `__kairo_fmt_conv` rows this TU has written (_scope_traits), by
+    /// `T, R, K` as spelled: one record reached through two scopes, or two
+    /// spellings of one type, must not be specialized twice.
+    prot var _fmt_conv_seen: [string]
     /// split_cycle: the records of the other headers of this header's
     /// cycle that it defines itself (_note_cycle_defs), by address, and
     /// the TUs they come from.

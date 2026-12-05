@@ -3554,21 +3554,31 @@ group = "memory"
     """
 
 [SC150]
-brief = "'override' overrides nothing: a parameter or the receiver is passed differently"
+brief = "'override' overrides nothing: a parameter's type or passing, or the receiver, differs"
 group = "calling-convention"
 
     [SC150.E]
     explain = """
-    # 'override' overrides nothing: a parameter or the receiver is passed differently
+    # 'override' overrides nothing: a parameter's type or passing, or the receiver, differs
 
-    the method is marked 'override', but one of its parameters, or its receiver, is passed
-    differently from the base method's, so it overrides nothing. `const s: string` is passed by
-    reference and `s: string` by value; `const self` and plain `self` are different receivers. an
-    override keeps the base's parameter passing and receiver.
+    the method is marked 'override', and a base has a 'virtual' method of that name and parameter
+    count, but the two differ, so this one overrides nothing: it is a second overload, and a call
+    through the base still runs the base's method. a parameter type differs (`*T?` and `*T` are two
+    types; `*T` and `unsafe *T` are one), a parameter is passed differently (`const s: string` is
+    passed by reference and `s: string` by value), or the receiver differs (`const self` and plain
+    `self`).
+
+    ```kairo
+    class Base { virtual fn on(self, c: *Ctx) { } }
+    class D derives Base {
+        override fn on(self, c: *Ctx?) { }   // error: '*Ctx?' is not '*Ctx'
+    }
+    ```
 
     ## how to fix
 
-    write each parameter, and `self`, the way the base method does.
+    write each parameter, and `self`, the way the base method does. when only a pointer's safety,
+    nullability or `const` differ, the fix-it rewrites the type.
     """
 
 [SC151]

@@ -1119,7 +1119,18 @@ extend InterfaceEmitter {
                         sc,
                     ) + "::" + LowerTargets::op_panic() + "(e); } };",
                 )
-            } else {
+            } else if sc->target_ty == &null {
+                // A record target only: a builtin's own put row comes first
+                // in fmt_dyn, and several builtins share one C++ type (i64
+                // and isize are both `long`), so their rows would collide.
+                var key = ty + ", " + self._spell->declared_return(
+                    m,
+                ) + ", " + (if (fk == 1) => ("0") else => "1")
+                if key in self._fmt_conv_seen {
+                    continue
+                }
+
+                self._fmt_conv_seen.push(key.copy())
                 // The receiver as an extension member takes it (Speller::
                 // ext_receiver): a method's `self` by pointer, an operator's
                 // by reference. The call is the return type, so a const
@@ -1127,12 +1138,9 @@ extend InterfaceEmitter {
                 var recv = if (fk == 1) => (LowerTargets::clang_addressof() + "(v)") else => "v"
                 var call = self._scope_qual(sc) + "::" + self._spell->leaf(m) + "(" + recv + ")"
                 var fc = LowerTargets::fmt_conv_trait()
-                var k  = if (fk == 1) => ("0") else => "1"
                 self._cg->out()->spell(
                     at,
-                    "template <class T, class R, int K> struct " + fc + "; template <> struct " + fc + "<" + ty + ", " + self._spell->declared_return(
-                        m,
-                    ) + ", " + k + "> { template <class V> static auto " + LowerTargets::fmt_conv_get() + "(V& v) -> decltype(" + call + ") { return " + call + "; } };",
+                    "template <class T, class R, int K> struct " + fc + "; template <> struct " + fc + "<" + key + "> { template <class V> static auto " + LowerTargets::fmt_conv_get() + "(V& v) -> decltype(" + call + ") { return " + call + "; } };",
                 )
             }
 

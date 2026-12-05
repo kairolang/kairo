@@ -11,6 +11,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import Token::TokenKind::TokenKind
+
 pub enum MacroSentinel derives u32 {
     NoParent    = ((-1) as i32 as u32),
     Todo        = ((-2) as i32 as u32),
@@ -24,4 +26,12 @@ pub enum MacroSentinel derives u32 {
 
     /// any imm >= Threshold is a sentinel, not an imm table index
     Threshold   = ((-16) as i32 as u32),
+}
+
+/// a poisoned macro use (`kind`/`imm` of a resolved token): the preprocessor
+/// already reported why the use has no expansion, so a parse that fails on it
+/// must stay silent or the one mistake reports twice
+pub fn is_poison_sentinel(kind: TokenKind, imm: u32) -> bool {
+    return (kind as u32) == (TokenKind::TkMacroExpand as u32)
+        && imm == (MacroSentinel::Poison as u32)
 }

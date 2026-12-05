@@ -919,8 +919,11 @@ pub fn override_param_core(t: *Type?) -> *Type? {
 }
 
 /// `x` (the override's) and `y` (the base's, typed `yt` after the base's
-/// arguments) are the same C++ parameter type.
-pub fn override_param_same(x:  *Declarations::ParamDecl,
+/// arguments) are the same C++ parameter type: one C++ function on this
+/// target (TypeUtil::cxx_same, as R052E asks), so `*T` over an `unsafe *T`
+/// virtual overrides it, as clang will make it do, and `*T?` does not.
+pub fn override_param_same(tu: *TypeUtil,
+                           x:  *Declarations::ParamDecl,
                            y:  *Declarations::ParamDecl,
                            yt: *Type?) -> bool {
     var xc = false
@@ -933,7 +936,7 @@ pub fn override_param_same(x:  *Declarations::ParamDecl,
 
     var *a? = override_param_core(unwrap!(x->type_)->canonical)
     var *b? = override_param_core(yt)
-    return a != &null && a == b
+    return a != &null && b != &null && tu->cxx_same(a, b, true)
 }
 
 /// `loose`: name and arity only, the parameter types unread: the base
@@ -1067,7 +1070,7 @@ pub fn overridden_at(tu:       *TypeUtil,
                     }
                 }
 
-                if !override_param_same(x, y, yt) {
+                if !override_param_same(tu, x, y, yt) {
                     same = false
                     break
                 }

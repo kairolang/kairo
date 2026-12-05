@@ -76,8 +76,10 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::EffectPropagation::{
     overridden_at,
+    override_param_shape,
     panic_overridden,
 }
+import Sema::Check::ParamNearMiss::ParamNearMiss
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -105,10 +107,12 @@ pub fn call_conv_of_attr(const name: string) -> u8 {
 pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
+    priv var _nm: ParamNearMiss
 
     fn CallConvCheck(self, sc: *SemaContext) {
         self.sc  = sc
         self._tu = TypeUtil(sc)
+        self._nm = ParamNearMiss(sc)
     }
 
     fn run(self) {
@@ -352,6 +356,14 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             return
         }
 
+        // Every parameter is passed the way the base's is, so a type
+        // differs (`*T?` for `*T`, `*const T` for `*T`): name it, and with
+        // only safety, nullability or `const` apart, rewrite it.
+        if self._passed_alike(m, meant) {
+            self._param_type_differs(m, meant, nm)
+            return
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC150E,
             m->range.start,
@@ -362,6 +374,110 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
         b.note(
             meant->range.start,
             "the base method of that name; a 'const x: T' parameter is passed by reference and 'x: T' by value",
+        )
+
+        b.child_first(meant->range)
+        b.emit()
+    }
+
+    /// Every parameter of `m` reaches C++ the way `meant`'s does (by value,
+    /// `T&`, `T&&`: override_param_shape). A base parameter naming a type
+    /// parameter counts as alike: the instance decides.
+    priv fn _passed_alike(self, m: *FunctionDecl, meant: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < m->params.size() && i < meant->params.size(); ++i {
+            var *x? = m->params[i]
+            var *y? = meant->params[i]
+            if x == &null || y == &null || x->is_self || y->is_self {
+                continue
+            }
+
+            if x->type_ == &null || y->type_ == &null {
+                continue
+            }
+
+            var *yt? = unwrap!(y->type_)->canonical
+            if yt == &null || unwrap!(yt)->is_dependent() {
+                continue
+            }
+
+            var xc = false
+            var yc = false
+            if override_param_shape(x, unwrap!(x->type_)->canonical, &xc) != override_param_shape(y, yt, &yc)
+                || xc != yc {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// SC150E for an `override` passed like `meant` but with another
+    /// parameter type: it is a second overload, and a call through the
+    /// base never reaches it. The fix-it takes the base's type when only
+    /// pointer safety, nullability or `const` differ (ParamNearMiss).
+    priv fn _param_type_differs(self, m: *FunctionDecl, meant: *FunctionDecl, const nm: string) {
+        var first: usize = 0
+        for var i: usize = 0; i < m->params.size(); ++i {
+            var *x? = m->params[i]
+            var *y? = meant->params[i]
+            if x == &null || y == &null || x->is_self || x->type_ == &null || y->type_ == &null {
+                continue
+            }
+
+            var *yt? = unwrap!(y->type_)->canonical
+            if yt == &null || unwrap!(yt)->is_dependent() {
+                continue
+            }
+
+            if !self._nm.cxx_same(unwrap!(x->type_)->canonical, unwrap!(y->type_)->canonical) {
+                first = i
+                break
+            }
+        }
+
+        if first == 0 {
+            var b = self.sc->diag->report(
+                DiagID::SC150E,
+                m->range.start,
+                f"'{nm}' is marked 'override' but overrides nothing: its parameter types differ from the base method's",
+            )
+
+            b.first(m->range)
+            b.note(
+                meant->range.start,
+                "the base method of that name; an override takes exactly its parameter types",
+            )
+
+            b.child_first(meant->range)
+            b.emit()
+            return
+        }
+
+        var *mp    = m->params[first]
+        var *bp    = meant->params[first]
+        var mine   = self._tu.str(unwrap!(mp->type_)->canonical)
+        var theirs = self._tu.str(unwrap!(bp->type_)->canonical)
+        var pn     = self._tu.decl_name(mp)
+        var b = self.sc->diag->report(
+            DiagID::SC150E,
+            m->range.start,
+            f"'{nm}' is marked 'override' but overrides nothing: parameter '{pn}' is '{mine}' and the base method's is '{theirs}'",
+        )
+
+        b.first(unwrap!(mp->type_)->range, f"'{theirs}' in the base")
+        if (!self._nm.dependent_sig(meant, 1)) && self._nm.qual_only(m, meant, 1) {
+            self._nm.fix_params(
+                &b,
+                m,
+                meant,
+                1,
+                "take the base method's parameter type",
+            )
+        }
+
+        b.note(
+            meant->range.start,
+            "the base method of that name; an override takes exactly its parameter types",
         )
 
         b.child_first(meant->range)

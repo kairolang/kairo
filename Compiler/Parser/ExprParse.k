@@ -97,7 +97,10 @@ import Lexer::Immediate::{
 }
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
-import Macro::Sentinel::MacroSentinel
+import Macro::Sentinel::{
+    MacroSentinel,
+    is_poison_sentinel,
+}
 import Parser::LexicalScope::{
     LocalBinding,
     ScopeKind,
@@ -3541,8 +3544,7 @@ pub class <T: type> ExprParse {
         // poisoned macro expansion: the PP already reported the real error at
         // the invocation site. A second "expected expression" here is pure
         // noise consume the sentinel and recover silently.
-        if (resolved.kind as u32) == (TokenKind::TkMacroExpand as u32)
-            && resolved.imm == (MacroSentinel::Poison as u32) {
+        if is_poison_sentinel(resolved.kind, resolved.imm) {
             self.dyn()->advance()
             return self._error_expr(cur_range)
         }
@@ -4411,6 +4413,7 @@ pub class <T: type> ExprParse {
 
             var count       = hole_buf->size()
             var flat_tokens = self.dyn()->ctx->alloc_array<Token>(count)
+            var poisoned    = false
 
             for var k: usize = 0; k < count; ++k {
                 var t_ptr = hole_buf->get(k)
@@ -4420,6 +4423,12 @@ pub class <T: type> ExprParse {
                         *t_ptr,
                         tok,
                     )
+                }
+
+                var t        = flat_tokens[k]
+                var resolved = self.dyn()->resolve_deep(&t)
+                if is_poison_sentinel(resolved.kind, resolved.imm) {
+                    poisoned = true
                 }
             }
 
@@ -4432,6 +4441,14 @@ pub class <T: type> ExprParse {
                 var g = _StreamGuard(self.dyn(), hole_span)
                 hole_expr = self.dyn()->parse_expr()
             } // g.op finally restores the main stream here
+
+            // a poisoned macro use in the hole already has its error from the
+            // preprocessor; the recovery node it left is that error, not a
+            // second one (`f"{NOPE!}"`, `f"{(NOPE!)}"`)
+            if poisoned && (hole_expr == &null || is_recovery(hole_expr)) {
+                parts.push_back(self._error_expr(hole_range))
+                continue
+            }
 
             if hole_expr == &null || is_recovery(hole_expr) {
                 self.dyn()->diag->report(

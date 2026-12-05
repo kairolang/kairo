@@ -132,7 +132,10 @@ import Lexer::Immediate::{
 }
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
-import Macro::Sentinel::MacroSentinel
+import Macro::Sentinel::{
+    MacroSentinel,
+    is_poison_sentinel,
+}
 import Parser::DeclParse::DeclParse
 import Parser::ExprParse::ExprParse
 import Parser::LexicalScope::{
@@ -2903,7 +2906,7 @@ pub class ASTParse
         while (kind as u32) == (TokenKind::TkMacroExpand as u32) {
             // PP already reported the real error at the invocation site; adding a
             // chain here would double-report. Stay silent.
-            if imm == (MacroSentinel::Poison as u32) {
+            if is_poison_sentinel(kind, imm) {
                 return
             }
 

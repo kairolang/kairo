@@ -1891,6 +1891,7 @@ codegen/oop/op_as_overloads.k	conv.user	resolve.redecl,ops.overloading
 codegen/oop/op_as_targets_run.k	conv.user	ops.overloading,generics.instantiation
 codegen/oop/override_direct_call.k	class.virtual	expr.overloads,resolve.members
 codegen/oop/override_overloads.k	expr.overloads	class.virtual,resolve.members
+codegen/oop/override_safe_over_unsafe_param.k	class.virtual	ptr.kinds
 codegen/oop/override_string_param_run.k	class.virtual	lib.string,strings.literals
 codegen/oop/param_base_bound_member.k	class.crtp	cxx.calls,class.virtual
 codegen/oop/param_base_cxx.k	class.crtp	cxx.calls,cxx.args
@@ -2597,6 +2598,7 @@ parser/expr/eof_missing_arrow_else.k	parse.expr.control	parse.recovery
 parser/expr/eof_missing_arrow_then.k	parse.expr.control	parse.recovery
 parser/expr/exponentiation_basic.k	parse.expr	ops.builtin
 parser/expr/exponentiation_right_assoc.k	parse.expr	ops.builtin
+parser/expr/fstring_hole_poison_no_cascade.k	parse.recovery	fmt.fstrings,pp.macros
 parser/expr/fstring_interpolation.k	parse.expr	fmt.fstrings
 parser/expr/generics_multiline_comma_nl.k	parse.disambiguation	parse.expr
 parser/expr/generics_multiline_comma_tight.k	parse.disambiguation	parse.expr
@@ -3172,6 +3174,7 @@ sema/check/generic_deref_of_pointer_has_type_reject.k	ops.builtin	ptr.kinds,gene
 sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,ops.overloading
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads
 sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
+sema/check/override_param_type_mismatch.k	class.virtual	callconv,ptr.kinds
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization

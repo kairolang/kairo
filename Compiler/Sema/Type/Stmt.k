@@ -322,6 +322,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         return &(*frames)[frames->size() - 1]
     }
 
+    /// The current frame's inferring `return e` had a reported value
+    /// (TyperFrame.return_reported); false with no frame.
+    fn frame_return_reported(self) -> bool {
+        var fr: *TyperFrame? = self.cur_frame()
+        if fr == &null {
+            return false
+        }
+
+        return fr->return_reported
+    }
+
     fn frame_inferred_return(self) -> *Type? {
         var fr: *TyperFrame? = self.cur_frame()
         if fr == &null {
