@@ -4835,7 +4835,8 @@ pub class FrontendAction {
             return
         }
 
-        var *tcm                 = self._ci->tcm()
+        var *tcm = self._ci->tcm()
+        var *ctx? = self._global_scope->get_context(self._file_id)
         var out:          string = ""
         var at_line_start        = true
         for var i: usize = 0; i < tokens->size(); ++i {
@@ -4867,6 +4868,12 @@ pub class FrontendAction {
             }
 
             at_line_start = false
+            // a C macro marker's name is in its TU entry, not in the token
+            if tok->kind == TokenKind::TkForeignMacro && ctx != &null && unwrap!(ctx)->tu != &null {
+                out += unwrap!(unwrap!(ctx)->tu)->foreign_macro_text(tok->imm)
+                continue
+            }
+
             var text = TokenText::resolve(*tok, tcm)
             out += *text.get_text()
         }

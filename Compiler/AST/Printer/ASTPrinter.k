@@ -615,11 +615,20 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<IntegerLiteralExpr>(e) {
-            self.p.paint(
-                Color::Literal,
-                cast<IntegerLiteralExpr>(e)->get_spelling(),
-            )
+            // a C macro use reads as written: its slot holds 0 until Sema's
+            // resolve stage, and the name says where the value comes from
+            // (the entry is in the TU of the file the literal was parsed in)
+            var *lit = cast<IntegerLiteralExpr>(e)
+            if lit->foreign != u32::MAX && lit->ctx->tu != &null {
+                self.p.paint(
+                    Color::Literal,
+                    unwrap!(lit->ctx->tu)->foreign_macro_text(lit->foreign),
+                )
 
+                return
+            }
+
+            self.p.paint(Color::Literal, lit->get_spelling())
             return
         }
 

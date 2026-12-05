@@ -32,6 +32,10 @@ import AST::Context::DisambigTable::{
     LookupResult,
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
+import AST::Context::TranslationUnit::{
+    ForeignMacroState,
+    TranslationUnit,
+}
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
@@ -3530,6 +3534,10 @@ pub class <T: type> ExprParse {
         /// # no production matched
         var resolved = self.dyn()->resolve_deep(cur_ptr)
 
+        if resolved.kind == TokenKind::TkForeignMacro {
+            return self._parse_foreign_macro(resolved.imm, cur_range)
+        }
+
         // poisoned macro expansion: the PP already reported the real error at
         // the invocation site. A second "expected expression" here is pure
         // noise consume the sentinel and recover silently.
@@ -4264,6 +4272,41 @@ pub class <T: type> ExprParse {
         var *id = NamedIdentExpr::create(self.dyn()->ctx, range, tok)
         id->lang_head = callee
         return id
+    }
+
+    /// The literal a C macro use (`NAME!`, a TkForeignMacro at `range`)
+    /// stands for: an integer literal over a fresh zero slot, bound to entry
+    /// `idx` of the TU's foreign_macro_uses. Sema's resolve stage writes the
+    /// value through the slot, so every copy of one use is its own node
+    /// sharing the entry. A Poisoned entry is an unknown macro the
+    /// preprocessor already reported: consumed, and recovered silently.
+    priv fn _parse_foreign_macro(self, idx: u32, range: SourceRange) -> *Expr {
+        self.dyn()->advance() // the marker
+        // typed: read through dyn() they are dependent, and unwrap! on a
+        // dependent value is never lowered
+        var tu:   *TranslationUnit? = self.dyn()->ctx->tu
+        var imms: *ImmediateTable?  = self.dyn()->ctx->get_imm_table()
+        if tu == &null || imms == &null {
+            return self._error_expr(range)
+        }
+
+        var *uses = &unwrap!(tu)->foreign_macro_uses
+        if (idx as usize) >= uses->size()
+            || uses->get(idx as usize)->state == ForeignMacroState::Poisoned {
+            return self._error_expr(range)
+        }
+
+        var tok = unwrap!(imms)->int_token(
+            range,
+            0,
+            0,
+            0,
+            FlagSet<Immediate::IntFlags, u8>(),
+        )
+
+        var *lit = IntegerLiteralExpr::create(self.dyn()->ctx, range, tok)
+        lit->foreign = idx
+        return lit
     }
 
     /// SC116E for builtin macro `name!` at `range`, which has no expansion yet.

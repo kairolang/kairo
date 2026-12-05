@@ -42,9 +42,11 @@ import AST::Node::Program::Program
 import Driver::TUStage::TUStage // standalone enum, no imports of its own; no cycle
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Macro::Sentinel::MacroSentinel
 import Memory::ArenaList::ArenaList
 import Resolution::ModulePath::ModulePath
 import Token::Token::Token
+import Token::TokenText::sentinel_text
 
 /// One panic site of a TU (TranslationUnit::panic_sites): its id, the
 /// 64-bit hash of its (path, byte offset) that names its table record, and
@@ -451,6 +453,7 @@ pub class TranslationUnit derives DeclContext {
         self.import_overlay = &null
         self.import_edges.set_allocator(&ctx->pp_alloc, 16)
         self.deferred_macro_errors.set_allocator(&ctx->pp_alloc, 4)
+        self.foreign_macro_uses.set_allocator(&ctx->pp_alloc, 4)
         self.pin_segments.set_allocator(&ctx->pp_alloc, 4)
         self.global_alloc    = &null
         self.global_alloc_at = SourceRange::invalid()
@@ -492,6 +495,22 @@ pub class TranslationUnit derives DeclContext {
     /// deferred_macro_errors) and the file's own facts (is_foreign,
     /// header_set, the visibility stamp) stay. A slot added to this class
     /// that a parse or a later stage writes is reset here too.
+    /// How a dump spells C macro use `idx`: `NAME!`, or the poison
+    /// sentinel's text when the preprocessor found the file has no ffi
+    /// import and reported the name as an unknown macro.
+    pub fn foreign_macro_text(self, idx: u32) -> string {
+        if (idx as usize) >= self.foreign_macro_uses.size() {
+            return sentinel_text(MacroSentinel::Poison as u32)
+        }
+
+        var *u = self.foreign_macro_uses.get(idx as usize)
+        if u->state == ForeignMacroState::Poisoned {
+            return sentinel_text(MacroSentinel::Poison as u32)
+        }
+
+        return f"{u->name}!"
+    }
+
     pub fn rewind_to_preprocessed(self) {
         self._stage = TUStage::Preprocessing
 

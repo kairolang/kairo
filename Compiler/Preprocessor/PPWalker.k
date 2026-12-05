@@ -24,6 +24,8 @@ ffi "c++" import "algorithm"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::TranslationUnit::{
     DeferredMacroError,
+    ForeignMacroState,
+    ForeignMacroUse,
     ImportEdge,
     TranslationUnit,
 }
@@ -123,6 +125,7 @@ import Token::TokenBuffer::TokenBuffer
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
+import std
 import std::io
 
 /// A PPWalker's one read of its file (PPWalker::_phase).
@@ -367,6 +370,16 @@ pub class PPWalker {
     /// Null in tooling runs with no clang: ffi imports then resolve to nothing.
     priv var _headers: *HeaderSetCache? = null
 
+    /// # C macro uses (_foreign_use, decided by _finalize)
+
+    /// The index of this walk's first entry in the TU's foreign_macro_uses.
+    priv var _foreign_base: usize = 0
+    /// Parallel to this walk's entries: the use is in an OPEN branch, so
+    /// its R013E, if the file has no ffi import, is already filed for Sema.
+    priv var _foreign_open: [bool]
+    /// The deferred_macro_errors index of each of those filed R013Es.
+    priv var _foreign_deferred: [usize]
+
     /// # Pass timing (--time-passes)
     ///
     ///   Handles resolved once in run(), null when timing is off, which is
@@ -439,6 +452,10 @@ pub class PPWalker {
             opts.max_token_count,
             diag,
         )
+
+        // entries already listed are an earlier walk's: _finalize decides
+        // only this walk's
+        self._foreign_base = tu->foreign_macro_uses.size()
 
         self._src->set_preserve_comments(opts.preserve_comments)
         self._src->set_file_name(sm->get_filename(fid))
@@ -948,7 +965,9 @@ pub class PPWalker {
     ///        the two would need per-token provenance threaded out of
     ///        _substitute_body, which isn't worth the complexity here.
     priv fn _wrap_origin(self, t: *Token, const chain: [InvokeHop]) {
-        if t->kind == TokenKind::TkMacroExpand {
+        // a C macro marker keeps its kind: the parser finds its entry by the
+        // kind and imm, and its range is already the site this file wrote
+        if t->kind == TokenKind::TkMacroExpand || t->kind == TokenKind::TkForeignMacro {
             return
         }
 
@@ -2588,6 +2607,14 @@ pub class PPWalker {
                 return
             }
 
+            // A bare `NAME!` is a C macro use if the file imports a C or C++
+            // header, else an unknown macro; an `ffi import` may follow the
+            // use, so only _finalize can tell which.
+            if !inv->has_args && !inv->is_qualified && self._tu != &null {
+                self._foreign_use(inv)
+                return
+            }
+
             // In a branch only Sema can decide, the name is unknown only if
             // the branch is kept: Sema reports it then.
             if self._open_depth > 0 && self._tu != &null {
@@ -3615,6 +3642,32 @@ pub class PPWalker {
         self._tu->deferred_macro_errors.push(late)
     }
 
+    /// `NAME!` no Kairo macro table knows, bare: one entry in the TU's
+    /// foreign_macro_uses per miss, and a TkForeignMacro marker whose imm is
+    /// the entry's index. A Kairo macro's substitution copies the marker, so
+    /// every copy is the same use. _finalize decides the entry's state.
+    priv fn _foreign_use(self, inv: *Self::InvocationInfo) {
+        var site  = self._inv_site(inv)
+        var idx   = self._tu->foreign_macro_uses.size()
+        var entry = ForeignMacroUse{}
+        entry.name    = self._sym_name(inv->name_sym)
+        entry.site    = site
+        entry.written = inv->range
+        self._tu->foreign_macro_uses.push(entry)
+
+        // Filed now, not at _finalize: deferred_macro_errors stays in source
+        // order with the compile_* diagnostics the rest of the walk files.
+        var open = self._open_depth > 0
+        self._foreign_open.push(open)
+        if open {
+            self._foreign_deferred.push(self._tu->deferred_macro_errors.size())
+            self._defer_to_sema(inv, DiagID::R013E, "")
+        }
+
+        // no chain: the marker is never origin-wrapped (_wrap_origin)
+        self._emit(Token(site, TokenKind::TkForeignMacro, idx as u32))
+    }
+
     priv fn _inv_site(self, inv: *Self::InvocationInfo) -> SourceRange {
         if inv->origin_site.is_valid() {
             return inv->origin_site
@@ -4597,7 +4650,72 @@ pub class PPWalker {
 
     //  Finalize
 
+    /// Each C macro use this walk made, once the walk knows whether the file
+    /// imports a C or C++ header. With one, every entry stays Pending for
+    /// Sema's resolve stage, and an OPEN branch's R013E filed for it is
+    /// withdrawn. With none, the name is an unknown macro: Poisoned (the
+    /// parser recovers silently at the marker) and R013E, in source order,
+    /// unless its OPEN branch already filed the R013E for Sema.
+    priv fn _decide_foreign_uses(self) {
+        if self._ffi_headers.size() > 0 {
+            self._withdraw_foreign_deferred()
+            return
+        }
+
+        var *uses = &self._tu->foreign_macro_uses
+        for var i: usize = self._foreign_base; i < uses->size(); ++i {
+            var *u = uses->get(i)
+            u->state = ForeignMacroState::Poisoned
+            if self._foreign_open[i - self._foreign_base] {
+                continue
+            }
+
+            var b = self._diag->report(
+                DiagID::R013E,
+                u->site.start,
+                unknown_macro_message(u->name),
+            )
+
+            label_unknown_macro(&b, u->site, u->written)
+            b.emit()
+        }
+    }
+
+    /// Removes the R013Es _foreign_use filed for Sema (their indices in
+    /// deferred_macro_errors, ascending, are _foreign_deferred) and keeps
+    /// every other entry in its order, which is the order EvalIfFolding
+    /// reports them in.
+    priv fn _withdraw_foreign_deferred(self) {
+        if self._foreign_deferred.size() == 0 {
+            return
+        }
+
+        var *late       = &self._tu->deferred_macro_errors
+        var w:    usize = self._foreign_deferred[0]
+        var k:    usize = 0
+        for var r: usize = w; r < late->size(); ++r {
+            if k < self._foreign_deferred.size() && self._foreign_deferred[k] == r {
+                ++k
+                continue
+            }
+
+            if w != r {
+                *late->get(w) = std::move(*late->get(r))
+            }
+
+            ++w
+        }
+
+        while late->size() > w {
+            late->pop()
+        }
+    }
+
     priv fn _finalize(self) {
+        // Before close_stream: the parser reads each marker's entry state,
+        // and the stream is the parser's from the moment it is closed.
+        self._decide_foreign_uses()
+
         // hand the produced buffer to the TCM as this fid's tokens.
         self._tcm->close_stream(self._fid, unwrap!(self._out))
         self._out = &null // ownership transferred to the slot

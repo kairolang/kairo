@@ -188,6 +188,7 @@ pub class <T: type> PatternParse {
 
     priv fn _starts_literal(self, k: TokenKind) -> bool {
         return k == TokenKind::LitInt
+            || k == TokenKind::TkForeignMacro // `NAME!`, a C macro's integer
             || k == TokenKind::LitFloat
             || k == TokenKind::LitString
             || k == TokenKind::LitChar
@@ -196,13 +197,14 @@ pub class <T: type> PatternParse {
             || k == TokenKind::LitNull
     }
 
-    /// `-` immediately followed by an integer or float literal.
+    /// `-` immediately followed by an integer or float literal or a C macro use.
     priv fn _starts_negated_literal(self, k: TokenKind) -> bool {
         if k != TokenKind::OpMinus {
             return false
         }
 
         return self.dyn()->check_peek(TokenKind::LitInt)
+            || self.dyn()->check_peek(TokenKind::TkForeignMacro)
             || self.dyn()->check_peek(TokenKind::LitFloat)
     }
 

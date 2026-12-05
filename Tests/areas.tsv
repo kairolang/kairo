@@ -2788,6 +2788,13 @@ preprocessor/errors/parameterless_with_args.k	pp.macros	parse.expr
 preprocessor/errors/poison_recovery_no_cascade.k	pp.macros	parse.recovery
 preprocessor/errors/redefines_builtin.k	pp.macros	-
 preprocessor/errors/self_recursion.k	pp.macros	pp.options
+preprocessor/errors/unknown_bare_macro_ffi_syntax_only.k	cxx.macro-const	pp.macros
+preprocessor/errors/unknown_bare_macro_nested.k	pp.macros	-
+preprocessor/errors/unknown_bare_macro_no_ffi.k	pp.macros	-
+preprocessor/errors/unknown_bare_macro_open_branch.k	pp.macros	eval.if
+preprocessor/errors/unknown_bare_macro_open_branch_ffi.k	pp.macros	cxx.macro-const,eval.if
+preprocessor/errors/unknown_bare_macro_order.k	pp.macros	-
+preprocessor/errors/unknown_bare_macro_pattern.k	pp.macros	parse.stmt,parse.recovery
 preprocessor/errors/unknown_macro.k	pp.macros	-
 preprocessor/errors/unknown_qualified_macro.k	pp.macros	mod.import-forms
 preprocessor/eval_if_dead_branch.k	pp.macros	eval.if,pp.options
@@ -3583,6 +3590,7 @@ sema/ffi/long_double_i686.k	cxx.types	cxx.headers
 sema/ffi/long_double_i686_errors.k	cxx.types	expr.overloads
 sema/ffi/long_ident.k	cxx.headers	lex.tokens
 sema/ffi/lref_place_args.k	cxx.args	cxx.ref-returns,lower.sequencing
+sema/ffi/macro_const/marker/shapes.k	cxx.macro-const	pp.macros,parse.expr,parse.stmt,ast.printer
 sema/ffi/make_shared_other_set/main.k	cxx.templates	expr.overloads,cxx.headers
 sema/ffi/make_unique_incomplete_arg/main.k	cxx.templates	expr.overloads,cxx.headers
 sema/ffi/make_unique_kairo_class/main.k	cxx.templates	expr.overloads,cxx.args
