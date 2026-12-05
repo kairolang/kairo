@@ -1665,6 +1665,16 @@ pub class FrontendAction {
                     continue
                 }
 
+                // codegen's gate, per TU: an errored TU or an importer of one
+                // has decls no lowering reached and the emitters ICE on them.
+                // Its errors still print and fail the run; the TUs it does not
+                // reach (the builtin library's) still dump.
+                var one: [u32]
+                one.push(fid)
+                if self._errored_import(one) != u32::MAX {
+                    continue
+                }
+
                 // An empty TU prints nothing, not even its banner: a module that
                 // only re-exports must not change a golden.
                 if !self._tu_is_empty(fid) {
@@ -3431,6 +3441,59 @@ pub class FrontendAction {
         return fe->prints_ir_of(name, abs)
     }
 
+    // The first TU reachable from `roots` through the import edges that Sema
+    // reported errors against, or u32::MAX. Every emitter's gate: an errored
+    // TU's decls are poisoned or never lowered, and so is what it exports to
+    // an importer. Walked through the import edges, not _fids: that holds
+    // only the fids THIS action claimed, and a TU an earlier input already
+    // analysed (and reported) is one this graph imports but does not own.
+    priv fn _errored_import(self, const roots: [u32]) -> u32 {
+        var seen         = llvm::DenseSet<u64>()
+        var stack: [u32]
+        for var fid: u32 in roots {
+            stack.push(fid)
+            seen.insert(fid as u64)
+        }
+
+        while stack.size() > 0 {
+            var fid    = stack.remove(stack.size() - 1)
+            var *ectx? = self._global_scope->get_context(fid)
+            if ectx == &null {
+                continue
+            }
+
+            if ectx->sema_errored {
+                return fid
+            }
+
+            var *etu? = ectx->tu
+            if etu == &null {
+                continue
+            }
+
+            for var j: usize = 0; j < etu->import_edges.size(); ++j {
+                var *e = etu->import_edges.get(j)
+                if e == &null {
+                    continue
+                }
+
+                var t = e->target_fid
+                if t == u32::MAX {
+                    continue
+                }
+
+                if seen.contains(t) {
+                    continue
+                }
+
+                seen.insert(t as u64)
+                stack.push(t)
+            }
+        }
+
+        return u32::MAX
+    }
+
     priv fn _codegen(self) -> bool {
         var _t = TimeRegion("Codegen")
 
@@ -3446,58 +3509,15 @@ pub class FrontendAction {
         // (a field initializer FieldInitLowering skipped), and the emitters'
         // guards would ICE and abort the batch, hiding every other diagnostic.
         // Its errors are already in the engine, so the batch fails on those.
-        // Walked through the import edges, not _fids: that holds only the fids
-        // THIS action claimed, and a TU an earlier input already analysed (and
-        // reported) is one this graph imports but does not own.
-        {
-            var seen         = llvm::DenseSet<u64>()
-            var stack: [u32]
-            for var fid: u32 in self._fids {
-                stack.push(fid)
-                seen.insert(fid as u64)
-            }
+        var bad = self._errored_import(self._fids)
+        if bad != u32::MAX {
+            kairo::Logger::info(
+                kairo::Logger::Stage::Driver,
+                f"codegen: skipped, {self._ci->sm()->get_filename(bad)} had errors",
+            )
 
-            while stack.size() > 0 {
-                var fid    = stack.remove(stack.size() - 1)
-                var *ectx? = self._global_scope->get_context(fid)
-                if ectx == &null {
-                    continue
-                }
-
-                if ectx->sema_errored {
-                    kairo::Logger::info(
-                        kairo::Logger::Stage::Driver,
-                        f"codegen: skipped, {self._ci->sm()->get_filename(fid)} had errors",
-                    )
-
-                    self._stage = TUStage::Failed
-                    return false
-                }
-
-                var *etu? = ectx->tu
-                if etu == &null {
-                    continue
-                }
-
-                for var j: usize = 0; j < etu->import_edges.size(); ++j {
-                    var *e = etu->import_edges.get(j)
-                    if e == &null {
-                        continue
-                    }
-
-                    var t = e->target_fid
-                    if t == u32::MAX {
-                        continue
-                    }
-
-                    if seen.contains(t) {
-                        continue
-                    }
-
-                    seen.insert(t as u64)
-                    stack.push(t)
-                }
-            }
+            self._stage = TUStage::Failed
+            return false
         }
 
         var *be? = self._ci->backend()

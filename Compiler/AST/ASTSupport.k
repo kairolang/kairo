@@ -25,6 +25,7 @@ ffi "c++" import "vector"
 
 import AST::Context::ASTContext::ASTContext
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Memory::ArenaList::ArenaList
 
 /// Non-owning, immutable view over a contiguous arena-allocated array.
@@ -70,6 +71,17 @@ pub class <T: type> FrozenList {
         for var i: usize = 0; i < self.count; ++i {
             self.items[i] = (*v)[i]
         }
+    }
+
+    /// The freeze for an owning T (string, [U]): from_vec and from_buf
+    /// assign into raw storage or copy bits, which leaves two owners of one
+    /// buffer. `v`'s elements are moved into `arena` and built there,
+    /// `cleanups` runs their destructors before the arena resets, and `v` is
+    /// left empty. `cleanups` belongs to `arena`, and the list must not
+    /// outlive the arena's reset.
+    pub fn from_vec_owned(self, @inout v: [T], arena: *ArenaAllocator, cleanups: *ArenaCleanups) {
+        self.count = v.size()
+        self.items = cleanups->move_into<T>(arena, &v)
     }
 
     pub fn from_buf(self, data: unsafe *T, count: usize, ctx: *ASTContext) {

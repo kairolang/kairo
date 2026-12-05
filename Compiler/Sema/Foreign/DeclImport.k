@@ -2081,7 +2081,7 @@ pub class DeclImport {
             c->ffi_is_final = def->hasAttr<clang::FinalAttr>()
             // `using B::g;`: g's lookup in this class continues into B
             // (MemberLookup hides a base's name otherwise, as C++ does).
-            c->ffi_usings.clear()
+            var usings: [string]
             for ud in def->decls() {
                 var unsafe *u = llvm::dyn_cast<clang::UsingDecl>(ud)
                 if u == &null {
@@ -2093,7 +2093,7 @@ pub class DeclImport {
                 // operator: any `using B::operator@;` keeps every operator
                 // merged ("operator" marks it; no identifier spells so).
                 if u->getDeclName().getNameKind() == clang::DeclarationName::CXXOperatorName {
-                    c->ffi_usings.push("operator")
+                    usings.push("operator")
                     continue
                 }
 
@@ -2101,12 +2101,18 @@ pub class DeclImport {
                     continue
                 }
 
-                c->ffi_usings.push(
+                usings.push(
                     string(
                         unsafe ((u->getNameAsString().c_str() as unsafe *const u8) as *const u8),
                     ),
                 )
             }
+
+            c->ffi_usings.from_vec_owned(
+                &usings,
+                &t->ctx->ast_alloc,
+                t->ctx->ast_cleanups(),
+            )
         } else if isa<Declarations::StructDecl>(kd) {
             var *s = cast<Declarations::StructDecl>(kd)
             s->fields.from_vec(const &fields, t->ctx)
@@ -2648,6 +2654,7 @@ pub class DeclImport {
         }
 
         var params: [*Declarations::ParamDecl]
+        var spells: [string]
         var idx:    u32                        = 0
 
         // Receiver. A non-static method gets Kairo's `self`, typed as the
@@ -2721,12 +2728,18 @@ pub class DeclImport {
             kp->cxx_int_alias   = ti->is_int_alias(p->getType())
             kp->cxx_float_alias = ti->is_float_alias(p->getType())
             kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())
-            kf->cxx_param_spellings.push(ti->spelling(p->getType()))
+            spells.push(ti->spelling(p->getType()))
             params.push(kp)
             idx += 1
         }
 
         kf->params.from_vec(const &params, t->ctx)
+        kf->cxx_param_spellings.from_vec_owned(
+            &spells,
+            &t->ctx->ast_alloc,
+            t->ctx->ast_cleanups(),
+        )
+
         kf->is_variadic    = false            // Kairo packs are generic; C `...` is its own flag:
         kf->ffi_c_variadic = fd->isVariadic()
 

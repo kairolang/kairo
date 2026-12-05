@@ -15,7 +15,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/MapVector.h"
-ffi "c++" import "Native/Placement.hh" // construct_at, destroy_in_place
+ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -33,6 +33,7 @@ import Lexer::Immediate::{
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::EvalHash::compute_hash
@@ -104,15 +105,10 @@ pub class ASTContext {
     // release_from() will run the destructor (placement dtor only: the
     // storage itself still belongs to the arena) before resetting.
 
-    struct ArenaCleanup {
-        var obj: unsafe *void
-        var run: fn(unsafe *void)
-    }
-
-    priv var _cleanup_pp:    [Self::ArenaCleanup]
-    priv var _cleanup_index: [Self::ArenaCleanup]
-    priv var _cleanup_ast:   [Self::ArenaCleanup]
-    priv var _cleanup_sema:  [Self::ArenaCleanup]
+    priv var _cleanup_pp:    ArenaCleanups
+    priv var _cleanup_index: ArenaCleanups
+    priv var _cleanup_ast:   ArenaCleanups
+    priv var _cleanup_sema:  ArenaCleanups
 
 
     pub fn ASTContext(self,
@@ -202,12 +198,14 @@ pub class ASTContext {
     /// lvalue was. Every argument passed today is a pointer, enum or integer.
 
     /// Registers `p`'s destructor on `list` and returns `p`.
-    priv fn <T> _with_cleanup(self, @inout list: [Self::ArenaCleanup], p: unsafe *T) -> unsafe *T {
-        var c: Self::ArenaCleanup
-        c.obj = unsafe (p as unsafe *void)
-        c.run = kairo::destroy_in_place<T>
-        list.push(c)
-        return p
+    priv fn <T> _with_cleanup(self, list: *ArenaCleanups, p: unsafe *T) -> unsafe *T {
+        return list->add<T>(p, 1)
+    }
+
+    /// ast_alloc's cleanup list: what an owning FrozenList of a parse-stage
+    /// node freezes against (FrozenList::from_vec_owned).
+    pub fn ast_cleanups(self) -> *ArenaCleanups {
+        return &self._cleanup_ast
     }
 
     pub fn <T, A0, A1> alloc_init(self, a0: A0, a1: A1) -> unsafe *T {
@@ -234,19 +232,6 @@ pub class ASTContext {
 
         var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T) * n, alignof(T))
         return unsafe (mem as unsafe *T)
-    }
-
-    priv fn _run_cleanups(self, @inout list: [Self::ArenaCleanup]) {
-        // reverse order: later allocations may reference earlier ones.
-        var n = list.size()
-        for var i: usize = 0; i < n; ++i {
-            var c = (list)[n - 1 - i]
-            if c.obj != &null {
-                c.run(c.obj)
-            }
-        }
-
-        list.clear()
     }
 
     pub fn <T> alloc_init_cleanup(self) -> unsafe *T {
@@ -427,7 +412,7 @@ pub class ASTContext {
         }
 
         if (from as u8) <= (TUStage::Sema as u8) {
-            self._run_cleanups(&self._cleanup_sema)
+            self._cleanup_sema.run()
             self.sema_alloc.reset_fast()
             // facts about the Sema run that just died; a stale sema_errored
             // makes codegen refuse the file after a clean re-check
@@ -442,8 +427,8 @@ pub class ASTContext {
                 self.tu->rewind_to_preprocessed()
             }
 
-            self._run_cleanups(&self._cleanup_ast)
-            self._run_cleanups(&self._cleanup_index)
+            self._cleanup_ast.run()
+            self._cleanup_index.run()
             self.ast_alloc.reset_fast()
             self.index_alloc.reset_fast()
             self.scratch_alloc.reset_fast()
@@ -451,7 +436,7 @@ pub class ASTContext {
         }
 
         if (from as u8) <= (TUStage::Preprocessing as u8) {
-            self._run_cleanups(&self._cleanup_pp)
+            self._cleanup_pp.run()
             self.pp_alloc.reset_fast()
             self.tu = &null
         }
@@ -461,10 +446,10 @@ pub class ASTContext {
     /// registered destructors are not; run them here or every context
     /// teardown leaks the heap members of its non-trivial allocations.
     fn op finally (self) {
-        self._run_cleanups(&self._cleanup_sema)
-        self._run_cleanups(&self._cleanup_ast)
-        self._run_cleanups(&self._cleanup_index)
-        self._run_cleanups(&self._cleanup_pp)
+        self._cleanup_sema.run()
+        self._cleanup_ast.run()
+        self._cleanup_index.run()
+        self._cleanup_pp.run()
     }
 
     pub fn make_token(self, range: SourceRange, kind: TokenKind, const s: string) -> Token {

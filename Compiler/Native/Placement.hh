@@ -6,8 +6,8 @@
 ///   constructed into it (placement new) and, for the cleanup lists, later
 ///   destroyed without freeing (an explicit destructor call). Kairo has no
 ///   spelling for either, so the C++ lives here and ASTContext,
-///   ArenaAllocator, ArenaList, TupleRecords and InstantiationRegistry call
-///   it.
+///   ArenaAllocator, ArenaCleanups, ArenaList, TupleRecords and
+///   InstantiationRegistry call it.
 ///
 ///   Both are templates, so every TU that includes this sees the same
 ///   definition and there is nothing to collide at link time.
@@ -24,6 +24,7 @@
 #ifndef __KAIRO_NATIVE_KPLACEMENT_HH__
 #define __KAIRO_NATIVE_KPLACEMENT_HH__
 
+#include <cstddef>
 #include <new>
 #include <utility>
 
@@ -37,12 +38,17 @@ inline T *construct_at(void *mem, Args &&...args) {
     return ::new (mem) T(::std::forward<Args>(args)...);
 }
 
-/// Runs T's destructor on the object at \p obj and leaves the storage alone
-/// (the arena owns it). Shaped `void(void*)` so the cleanup lists can hold
-/// one per allocated type: `c.run = kairo::destroy_in_place::<T>;`.
+/// Runs T's destructor on the \p n objects of the array at \p obj, last
+/// first, and leaves the storage alone (the arena owns it). Shaped
+/// `void(void*, size_t)` so ArenaCleanups holds one entry per array of any
+/// type: `e.run = kairo::destroy_n_in_place<T>`.
 template <typename T>
-inline void destroy_in_place(void *obj) {
-    static_cast<T *>(obj)->~T();
+inline void destroy_n_in_place(void *obj, ::std::size_t n) {
+    T *p = static_cast<T *>(obj);
+    while (n > 0) {
+        --n;
+        p[n].~T();
+    }
 }
 
 }  // namespace kairo

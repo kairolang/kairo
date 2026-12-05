@@ -1883,7 +1883,14 @@ pub class <T: type> LiteralTyping {
                 } else if conv != &null && !debug {
                     h.conv = conv
                     h.kind = FormatKind::String
-                } else {
+                }
+
+                if h.conv != &null && !self._conv_takes(e, unwrap!(t), unwrap!(h.conv)) {
+                    ok = false
+                    continue
+                }
+
+                if h.conv == &null {
                     h.kind    = FormatKind::Ptr
                     h.by_addr = true
                     h.cast_to = self.dyn()->tu.builtin(BuiltinKind::USize)
@@ -2172,6 +2179,45 @@ pub class <T: type> LiteralTyping {
             *conv = cands[i]
             break
         }
+    }
+
+    /// Whether the conversion `f` a hole picked takes the value of type `t`:
+    /// the hole calls it as `x.repr()` would, so on a const value a method
+    /// whose `self` is not const is SC063E at the hole, noted at `f`, and the
+    /// hole never falls back to the address form. A bound's requirement is
+    /// the witness's to call.
+    priv fn _conv_takes(self, e: *Expr, t: *Type, f: *Decl) -> bool {
+        var v: *Type? = self.dyn()->tu.as_value(t)
+        if !self.dyn()->tu.const_object(t)
+            || v == &null
+            || self.dyn()->tu.checked_head(v) != &null {
+            return true
+        }
+
+        var one: [*Decl]
+        one.push(f)
+        var none: [ArgInfo]
+        var name            = LangMembers::repr()
+        var *fd?            = dyn_cast<FunctionDecl>(f)
+        if fd != &null && fd->is_operator {
+            name = "op as"
+        }
+
+        var r = OvlResult()
+        {
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
+            _ctx.own_call()
+            r = self.dyn()->ovl.resolve(
+                &one,
+                &none,
+                true,
+                e->range,
+                name.copy(),
+                self.dyn()->sc->types->qualified(v, QUAL_CONST),
+            )
+        }
+
+        return r.outcome != OvlOutcome::NoViable
     }
 
     priv fn _returns(self, f: *FunctionDecl, t: *Type?) -> bool {

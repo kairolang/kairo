@@ -1633,7 +1633,7 @@ pub class ClassDecl
     /// definition brings in. C++ lookup stops at a class that declares a
     /// name unless such a declaration merges the base's in; MemberLookup
     /// hides by this. One writer: DeclImport.
-    pub var ffi_usings: [string]
+    pub var ffi_usings: FrozenList<string>
     /// This class is the lang item a builtin number kind is spelled as and
     /// formats itself (self_formatting_class: F256, F512, F8E4M3, F8E5M2):
     /// InterfaceEmitter writes LowerTargets::fmt_self_mark in it, which a

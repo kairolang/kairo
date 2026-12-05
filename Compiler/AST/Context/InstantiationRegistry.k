@@ -147,6 +147,7 @@ import AST::Node::Types::{
 }
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Memory::SmallList::push_small
 import Native::Thread::{
     sema_fill_record,
@@ -502,11 +503,12 @@ pub class InstanceEntry {
     /// its C++ spelling that keys its `__kairo_tid` specialization's guard,
     /// in element order. Empty for every other instance. One writer,
     /// EnumLayoutQuery::sweep; InterfaceEmitter writes the specializations.
-    pub var type_ids:  [u32]
-    pub var type_keys: [u64]
+    /// Set once, by InstantiationRegistry::set_type_ids.
+    pub var type_ids:  FrozenList<u32>
+    pub var type_keys: FrozenList<u64>
     /// Each element's Kairo name (`ConfigError`, `i64`), the one the C++
     /// view's `what()` prints (Compiler/Spec/Panic.md#the-c-view): its specialization carries it.
-    pub var type_names: [string]
+    pub var type_names: FrozenList<string>
     /// Where its payloads start (the union's alignment), 0 unknown.
     pub var payload_offset: u64 = 0
     /// Where such an instance's set was first formed, and in which TU: the
@@ -622,9 +624,12 @@ class RegistryRead {
 pub class InstantiationRegistry {
     /// The build's type store, whose key_args keys an entry as it keys the
     /// record type, so the two agree. Set once, by the table owning both.
-    pub var  types:     *CanonicalTypeStore?    = null
-    priv var _arena:    ArenaAllocator          = ArenaAllocator(256 * 1024)
+    pub var  types:     *CanonicalTypeStore? = null
+    priv var _arena:    ArenaAllocator       = ArenaAllocator(256 * 1024)
     priv var _arena_mu: kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
+    /// The destructors of the owning lists built in _arena (an entry's
+    /// type_names), run before the arena goes. Written under `_mu`.
+    priv var _cleanups: ArenaCleanups
     priv var _mu:       kairo::std::SharedMutex
     /// Set by freeze, cleared by thaw: codegen's span, when every mint is
     /// done. Readers skip `_mu` then (a shared lock takes libc++'s inner
@@ -742,6 +747,12 @@ pub class InstantiationRegistry {
         kairo::std::ice_fail(
             "InstantiationRegistry::" + writer + " called while the registry is frozen for codegen",
         )
+    }
+
+    /// Entries are never destroyed (drop_entries leaves them allocated), so
+    /// the strings their lists own die here or never.
+    fn op finally (self) {
+        self._cleanups.run()
     }
 
     /// # Lookup / create
@@ -2119,6 +2130,19 @@ pub class InstantiationRegistry {
         return out
     }
 
+    /// _freeze of a vector's elements. Trivially copyable T only: an owning
+    /// T goes through FrozenList::from_vec_owned with `_cleanups`. Caller
+    /// holds the lock.
+    priv fn <T> _freeze_vec(self, v: *[T]) -> FrozenList<T> {
+        if v->is_empty() {
+            return FrozenList<T>::empty()
+        }
+
+        var view = FrozenList<T>::empty()
+        view.from_raw(unsafe (unwrap!(v->data_mut()) as unsafe *T), v->size())
+        return self._freeze(view)
+    }
+
     /// Caller holds the lock.
     priv fn _row_copy(self, r: *ConformanceRow) -> *ConformanceRow {
         var mem: unsafe *void = self._arena.alloc(
@@ -3219,9 +3243,31 @@ pub class InstantiationRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        var view = FrozenList<*Type>::empty()
-        view.from_raw(unsafe (unwrap!(types->data_mut()) as unsafe *(*Type)), types->size())
-        e->panic_types = self._freeze(view)
+        e->panic_types = self._freeze_vec<*Type>(types)
+    }
+
+    /// `e`'s type-id facts (EnumLayoutQuery::sweep), set once: every TU's
+    /// sweep reaches every instance, two of them at once on pool workers,
+    /// and the first one's are kept. The lists are moved from; returns
+    /// whether they were the ones kept.
+    pub fn set_type_ids(self,
+                        e:            *InstanceEntry,
+                        @inout ids:   [u32],
+                        @inout keys:  [u64],
+                        @inout names: [string]) -> bool {
+        if self._frozen_now() {
+            self._frozen_write("set_type_ids")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        if e->type_ids.size() != 0 || ids.is_empty() {
+            return false
+        }
+
+        e->type_ids  = self._freeze_vec<u32>(&ids)
+        e->type_keys = self._freeze_vec<u64>(&keys)
+        e->type_names.from_vec_owned(&names, &self._arena, &self._cleanups)
+        return true
     }
 
     /// The calling thread is about to fill `shell`'s entry `e`: start

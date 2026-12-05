@@ -2375,7 +2375,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var none:   [ArgInfo]
         var recv:   *Type?    = canon_unqual(self.dyn()->tu.strip_nullable(t))
         var *qrecv?           = recv
-        if self._const_iterable(t) || self._binders_take_const(rf, &forms) {
+        // const to its `op in`: a const binding, a `const` parameter, a field
+        // reached through `const self`, a `const T&`
+        if self.dyn()->tu.const_object(t) || self._binders_take_const(rf, &forms) {
             qrecv = self.dyn()->sc->types->qualified(recv, QUAL_CONST)
         }
 
@@ -2452,19 +2454,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         return false
-    }
-
-    /// The iterable is const to its `op in`: a const binding, a `const`
-    /// parameter, a field reached through `const self`, a `const T&`.
-    priv fn _const_iterable(self, t: *Type) -> bool {
-        var *o = t
-        if o != &null && isa<CXXLValueRefType>(o) {
-            o = cast<CXXLValueRefType>(o)->referee
-        } else if o != &null && isa<CXXRValueRefType>(o) {
-            o = cast<CXXRValueRefType>(o)->referee
-        }
-
-        return o != &null && self.dyn()->tu.has_const(o)
     }
 
     priv fn _iter_classify(self,

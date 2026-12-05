@@ -14,7 +14,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/MapVector.h"
-ffi "c++" import "Native/Placement.hh" // construct_at, destroy_in_place
+ffi "c++" import "Native/Placement.hh" // construct_at
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "cstring"
 ffi "c++" import "utility"

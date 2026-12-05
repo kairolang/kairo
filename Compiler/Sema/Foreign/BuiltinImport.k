@@ -446,6 +446,7 @@ pub class BuiltinImport {
         fd->set_visibility(VisibilityKind::Public, at)
 
         var params: [*ParamDecl]
+        var spells: [string]
         for var i: usize = 0; i < ptys.size(); ++i {
             var pt = self._arg_tok[i]
             var *kp = ParamDecl::create(
@@ -467,14 +468,18 @@ pub class BuiltinImport {
                 fpt->getParamType(i as u32),
             )
 
-            fd->cxx_param_spellings.push(
-                ti->spelling(fpt->getParamType(i as u32)),
-            )
+            spells.push(ti->spelling(fpt->getParamType(i as u32)))
 
             params.push(kp)
         }
 
         fd->params.from_vec(const &params, ctx)
+        fd->cxx_param_spellings.from_vec_owned(
+            &spells,
+            &ctx->ast_alloc,
+            ctx->ast_cleanups(),
+        )
+
         fd->is_variadic         = false
         fd->ffi_c_variadic      = fpt->isVariadic()
         fd->return_type         = rt // null: void.

@@ -330,8 +330,8 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         ar->sema_zero(n->cxx_spelling.size() as u64, "FFILinkage::cxx_spelling")
         ar->sema_null<void>(n->origin_set, "FFILinkage::origin_set")
         ar->sema_zero(n->origin_fid as u64, "FFILinkage::origin_fid")
-        ar->sema_empty(
-            n->cxx_param_spellings,
+        ar->sema_zero(
+            n->cxx_param_spellings.size() as u64,
             "FFILinkage::cxx_param_spellings",
         )
 

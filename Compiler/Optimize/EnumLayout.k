@@ -2153,9 +2153,7 @@ pub class EnumLayoutQuery {
                 names.push(self.tu.str(e->args[i]))
             }
 
-            e->type_ids   = std::move(ids)
-            e->type_keys  = std::move(keys)
-            e->type_names = std::move(names)
+            self.sc->instances->set_type_ids(e, &ids, &keys, &names)
         }
 
         if size <= 16 || e->formed_fid != self.sc->ctx->fid || !e->formed_at.is_valid() {

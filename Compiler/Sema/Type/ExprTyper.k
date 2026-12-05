@@ -2161,6 +2161,18 @@ pub class ExprTyper
         return picked
     }
 
+    /// callable_for_targets with the one target `to`: what a value
+    /// converted to `to` (check_convertible, an assignment) is typed as.
+    fn callable_for_target(self, e: *Expr?, to: *Type?) -> *Type? {
+        if to == &null {
+            return &null
+        }
+
+        var targets: [*Type]
+        targets.push(unwrap!(to))
+        return self.callable_for_targets(e, &targets)
+    }
+
     /// callable_for_targets for one target: the member of `e`'s set a
     /// value of type `target` takes, a generic one's arguments deduced from
     /// it (`iargs`, empty for a non-generic member). A raw `unsafe fn`
@@ -2901,9 +2913,7 @@ pub class ExprTyper
             // A generic function or an overload set takes the member `to`
             // picks (callable_for_targets); else unknown: nothing to check
             // here, and a type, a module or a callable is no value.
-            var targets: [*Type]
-            targets.push(unwrap!(to))
-            from = self.callable_for_targets(e, &targets)
+            from = self.callable_for_target(e, to)
             if from == &null {
                 return !self.reject_non_value(unwrap!(e), to)
             }

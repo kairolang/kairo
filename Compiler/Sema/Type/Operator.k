@@ -4494,6 +4494,9 @@ pub class <T: type> OperatorTyping {
             self.dyn()->push_null_target(n->rhs, decl_written_type(ad), ad)
             self.dyn()->type_of(n->rhs, lt)
             self.dyn()->pop_null_target()
+            // `h = second`: the place's fn type picks the instance before
+            // propagate refuses an untyped callable.
+            self.dyn()->callable_for_target(n->rhs, lt)
             if self.dyn()->propagate(n, n->rhs) {
                 return &null
             }

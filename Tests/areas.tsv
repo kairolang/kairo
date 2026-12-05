@@ -541,6 +541,7 @@ cli/driver/cxx_define_redefined_once.k	diag.clang	drv.caches,drv.link
 cli/driver/cxx_template_ref_marker.k	cxx.calls	cxx.templates,cxx.args
 cli/driver/debug_macros_macho.k	tools.kcc	cg.options
 cli/driver/default_opt_flags.k	cg.options	opt.devirt,drv.target
+cli/driver/dump_after_sema_error.k	drv.pipeline	cg.plan,cg.core
 cli/driver/dump_write_failure_code.k	drv.pipeline	diag.registry
 cli/driver/emit.k	drv.cli	drv.pipeline,cg.backend
 cli/driver/emit_headers.k	cxx.view	drv.pipeline
@@ -3501,6 +3502,7 @@ sema/expr_typer/errored_local_uses_poisoned.k	sema.core	resolve.members,iter.for
 sema/expr_typer/expr_body_infer.k	class.out-of-line	conv.primitive
 sema/expr_typer/expr_body_typed.k	class.out-of-line	stmt.bindings
 sema/expr_typer/fn_value_cast_errors.k	conv.casts	closures
+sema/expr_typer/fstring_const_repr.k	fmt.fstrings	sema.const,extend,conv.user
 sema/expr_typer/fstring_f80.k	fmt.fstrings	drv.target
 sema/expr_typer/generic_fn_initializer.k	sema.core	generics.instantiation,expr.overloads
 sema/expr_typer/generic_fn_value.k	generics.instantiation	ops.builtin,conv.casts
@@ -4619,3 +4621,4 @@ sema/check/finally_block_remake_errors.k	life.finally-call	finally,move.check
 codegen/script/finally_in_block.k	script	life.finally-call,move.check
 sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,generics.instantiation
 sema/expr_typer/generic_fn_target_deduce.k	generics.instantiation	expr.overloads,closures,expr.calls
+unit/arena_cleanups.k	compiler.base	tooling.api

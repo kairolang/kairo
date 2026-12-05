@@ -2915,6 +2915,12 @@ pub class TypeUtil {
         return canon_has_const(t)
     }
 
+    /// Whether the object a value of type `t` names is const, through a C++
+    /// reference: what a method's receiver is judged on.
+    fn const_object(self, t: *Type?) -> bool {
+        return canon_has_const(peel_ref(t))
+    }
+
     fn has_volatile(self, t: *Type) -> bool {
         return canon_has_volatile(t)
     }

@@ -5862,7 +5862,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        n->cxx_param_spellings = spells
+        // n is this TU's own decl, in its ast_alloc
+        var *ctx = self.sc->ctx
+        n->cxx_param_spellings.from_vec_owned(
+            &spells,
+            &ctx->ast_alloc,
+            ctx->ast_cleanups(),
+        )
+
         n->cxx_return_spelling = rsp.copy()
     }
 

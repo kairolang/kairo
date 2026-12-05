@@ -912,7 +912,7 @@ pub class MemberLookup {
             var *us    = &cast<Declarations::ClassDecl>(d)->ffi_usings
             var want = if (!name.is_op()) => (spelling.copy()) else => "operator"
             for var i: usize = 0; i < us->size(); ++i {
-                if (*us)[i] == want {
+                if *us->get(i) == want {
                     merged = true
                     break
                 }

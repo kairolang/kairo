@@ -650,7 +650,7 @@ extend Speller {
             return ""
         }
 
-        return f->cxx_param_spellings[k].copy()
+        return f->cxx_param_spellings.get(k)->copy()
     }
 
     /// `f` is a definition written out of line, whose own file (lexical_dc)
