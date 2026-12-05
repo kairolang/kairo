@@ -1,7 +1,7 @@
 // The first entry of Tests/cli/driver/incremental_iface_pch_relocatable.k:
-// its graph holds Aaa.k, which sorts before Base.k and Callee.k.
+// its graph holds Aaa.k, which sorts before Bridge.k and Callee.k.
 import Aaa::aaa_len
-import Base::base_n
+import Bridge::base_n
 import Callee::{
     Meta,
     take,

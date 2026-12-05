@@ -92,6 +92,7 @@ import AST::DeclFacts::{
     decl_spec_args,
     decl_spec_kind,
     for_each_unwrapped_decl,
+    misplaced_pack,
     param_is_type_pack,
 }
 import AST::ExprFacts::{
@@ -6258,6 +6259,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         self._pack_param_patterns(n)
+        // an imported C++ template keeps its own parameter order
+        // (`template <class... A, class = enable_if_t<...>>`): clang deduces it
+        if !n->is_imported() {
+            self._pack_is_last(n, n->generic_params, false)
+        }
+
         self._ffi_c_raw_fns(n)
         self._ffi_c_type_spellings(n)
 
@@ -7803,42 +7810,38 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return true
     }
 
-    /// Whether a type pack of generic type `d` is its last generic
-    /// parameter. An instance's arguments are laid out one per parameter
-    /// with the pack's elements at the end, so a pack anywhere else gets no
-    /// arguments of its own (`struct <...A, B>`). One SC116E at the first
-    /// pack that is not last, false then. `partial`: `d` is a partial
+    /// Whether `d`'s type pack, if any, is its last generic parameter (a
+    /// misplaced_pack gets no arguments of its own). One SC116E at the
+    /// first pack that is not last, false then. `partial`: `d` is a partial
     /// specialization, which is then never selected.
     priv fn _pack_is_last(self,
                           d:       *Decl,
                           gps:     FrozenList<*Declarations::GenericParamDecl>,
                           partial: bool) -> bool {
-        for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] == &null || !gps[i]->is_pack || i + 1 == gps.size() {
-                continue
-            }
-
-            if partial {
-                self._pattern_pack_unsupported(
-                    d,
-                    gps[i]->range,
-                    "a partial specialization whose type pack is not its last generic parameter is not yet supported",
-                    "this partial specialization is never selected; declare the pack last",
-                )
-            } else {
-                var nm = decl_name(d, self.sc->ctx)
-                self._pattern_pack_unsupported(
-                    d,
-                    gps[i]->range,
-                    "a generic type whose type pack is not its last generic parameter is not yet supported",
-                    f"'{nm}' has no instance; declare the pack last",
-                )
-            }
-
-            return false
+        var *pk? = misplaced_pack(gps)
+        if pk == &null {
+            return true
         }
 
-        return true
+        var nm = decl_name(d, self.sc->ctx)
+        if partial {
+            self._pattern_pack_unsupported(
+                d,
+                pk->range,
+                "a partial specialization whose type pack is not its last generic parameter is not yet supported",
+                "this partial specialization is never selected; declare the pack last",
+            )
+        } else {
+            var what = if (isa<Declarations::FunctionDecl>(d)) => ("function") else => "type"
+            self._pattern_pack_unsupported(
+                d,
+                pk->range,
+                f"a generic {what} whose type pack is not its last generic parameter is not yet supported",
+                f"'{nm}' has no instance; declare the pack last",
+            )
+        }
+
+        return false
     }
 
     priv fn _pattern_pack_unsupported(self,

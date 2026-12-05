@@ -84,6 +84,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_pattern,
     decl_requires_clause,
+    misplaced_pack,
     visibility_decl,
 }
 import AST::ExprFacts::callee_decl
@@ -3465,19 +3466,18 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// The position in an instance's arguments of generic function
     /// `prim`'s type pack (after an extension's own parameters), or
-    /// usize(-1) when it has none.
+    /// usize(-1) when it has none. The pack's elements run from there to
+    /// the end of the arguments, which holds only for a pack that is the
+    /// last generic parameter: a misplaced_pack is SC116E at the
+    /// declaration and gets usize(-1) here.
     priv fn _pack_arg_start(self, prim: *Decl?) -> usize {
         var gps = decl_generic_params(prim)
-        var k   = usize::MAX
-        for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null && gps[i]->is_pack {
-                k = i
-            }
+        var n   = gps.size()
+        if n == 0 || gps[n - 1] == &null || !gps[n - 1]->is_pack || misplaced_pack(gps) != &null {
+            return usize::MAX
         }
 
-        if k == usize::MAX {
-            return k
-        }
+        var k = n - 1
 
         var *xd? = decl_extension_of(prim)
         if xd != &null {

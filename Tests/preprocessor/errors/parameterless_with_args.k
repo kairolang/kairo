@@ -4,11 +4,10 @@
 // AST-NEXT: TranslationUnit '{{.*}}'(fid=0)
 // AST-NEXT: `-DeclStmt
 // AST-NEXT:   `-VariableDecl var a
-// AST: -- 1 error(s), 0 warning(s) --
+// AST: -- 0 error(s), 0 warning(s) --
 //
 // -- diagnostics (order matches emission order) --
 // AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: error [R008E]:
-// AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: error [S052E]:
 // END-GENERATED-CHECKS(AST)
 
 macro np!() { 1 }

@@ -4221,6 +4221,8 @@ sema/move_check/non_transfer_by_value_ok.k	move.check	life.special-members,move.
 sema/move_check/non_transfer_by_value_reject.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs
+sema/move_check/pack_last_blame.k	packs	move.copy,enum.adt,sema.unsupported
+sema/move_check/pack_not_last_blame.k	packs	move.copy,generics.instantiation,sema.unsupported
 sema/move_check/part_use_after_whole_move.k	move.check	life.finally-call,ptr.kinds,finally
 sema/move_check/pointer_move_note_names_std_move.k	move.copy	move.check,ptr.kinds,lib.std
 sema/move_check/ported/branches.k	move.check	flow.control,match.patterns
@@ -4701,3 +4703,4 @@ codegen/sequence/global_raw_order_ir.k	lower.sequencing	storage.globals,cg.core
 codegen/sequence/global_raw_order_header.k	lower.sequencing	storage.globals,cxx.view
 codegen/sequence/global_raw_order_kcc.k	lower.sequencing	storage.globals,interop.include-k,tools.kcc
 codegen/sequence/global_raw_order_reject.k	lower.sequencing	storage.globals,move.copy,life.init
+codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init

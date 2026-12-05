@@ -306,7 +306,7 @@ def write_if_changed(path, text):
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")  # unique per process, concurrent builds share the path
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
     return True

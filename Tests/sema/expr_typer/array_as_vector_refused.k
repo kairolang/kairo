@@ -23,13 +23,13 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only -w 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: array_as_vector_refused.k:14:13: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
-// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{14:14-14:23}:".to_vec()"
-// CHECK: array_as_vector_refused.k:15:13: error [SC027E]: no conversion from '[i32; 3]' to '[i64]': an array does not convert to a vector
+// CHECK: array_as_vector_refused.k:15:13: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
+// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{15:14-15:23}:".to_vec()"
+// CHECK: array_as_vector_refused.k:16:13: error [SC027E]: no conversion from '[i32; 3]' to '[i64]': an array does not convert to a vector
 // CHECK-NOT: fix-it
-// CHECK: array_as_vector_refused.k:16:13: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
+// CHECK: array_as_vector_refused.k:17:13: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
 // CHECK-NOT: fix-it
-// CHECK: array_as_vector_refused.k:17:13: error [SC027E]: no conversion from '[i32; 2]' to '[i32]': an array does not convert to a vector
-// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{17:20-17:29}:".to_vec()"
-// CHECK: array_as_vector_refused.k:18:14: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
-// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{18:16-18:25}:".to_vec()"
+// CHECK: array_as_vector_refused.k:18:13: error [SC027E]: no conversion from '[i32; 2]' to '[i32]': an array does not convert to a vector
+// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{18:20-18:29}:".to_vec()"
+// CHECK: array_as_vector_refused.k:19:14: error [SC027E]: no conversion from '[i32; 3]' to '[i32]': an array does not convert to a vector
+// CHECK-NEXT: fix-it:"{{.*}}array_as_vector_refused.k":{19:16-19:25}:".to_vec()"

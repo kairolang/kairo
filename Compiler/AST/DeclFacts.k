@@ -224,6 +224,20 @@ pub fn decl_generic_params(d: *Decl?) -> FrozenList<*Declarations::GenericParamD
     return create_empty_frozen_list<*Declarations::GenericParamDecl>()
 }
 
+/// The first type pack in `gps` that is not the last parameter, or null.
+/// An instance's arguments are one per parameter with the pack's elements
+/// at the end, so such a pack gets no arguments of its own and the
+/// parameters after it would be read as its elements.
+pub fn misplaced_pack(gps: FrozenList<*Declarations::GenericParamDecl>) -> *Declarations::GenericParamDecl? {
+    for var i: usize = 0; i + 1 < gps.size(); ++i {
+        if gps[i] != &null && gps[i]->is_pack {
+            return gps[i]
+        }
+    }
+
+    return &null
+}
+
 /// The decl's `requires` clause (RequiresDesugar hoisted every inline
 /// bound into it), or null.
 pub fn decl_requires_clause(d: *Decl?) -> *Expr? {
