@@ -248,7 +248,7 @@ pub class ParamNearMiss {
 
         var *pt? = dyn_cast_if_present<PointerType>(u)
         if pt != &null {
-            var pre = if (pt->is_unsafe) => ("unsafe *") else => "*"
+            var pre = if (pt->is_unsafe_ptr) => ("unsafe *") else => "*"
             if canon_has_const(pt->pointee) {
                 pre = pre + "const "
             }

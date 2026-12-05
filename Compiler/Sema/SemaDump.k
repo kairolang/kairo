@@ -473,7 +473,6 @@ pub fn sema_dump_phase_str(p: SemaPhase) -> string {
 ///        to: the single most useful column when chasing a wrong shadow.
 pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     pub var sc:   *SemaContext
-    pub var ctx:  *ASTContext
     pub var opts: PrintOptions
     pub var fid:  u32          = 0
 

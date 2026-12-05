@@ -110,7 +110,7 @@ fn io_literal_pattern(ar: *ASTArchive, n: *Patterns::LiteralPattern) {
 fn io_binding_pattern(ar: *ASTArchive, n: *Patterns::BindingPattern) {
     ar->tok(&n->name)
     ar->flag(&n->is_const)
-    ar->type_<Type>(&n->type_)
+    ar->type_<Type>(&n->ascription)
     // The parser's: the variable the name declares (Binding::decl).
     ar->decl<Decl>(&n->decl)
 }

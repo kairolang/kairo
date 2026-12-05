@@ -1156,7 +1156,7 @@ pub class OperatorFacts {
         }
 
         var *c? = canon_unqual(unwrap!(f->return_type)->canonical)
-        return c != &null && isa<PointerType>(c) && !cast<PointerType>(c)->is_unsafe
+        return c != &null && isa<PointerType>(c) && !cast<PointerType>(c)->is_unsafe_ptr
     }
 
     /// `@implicit fn op as (self) -> T`: a conversion the compiler may apply

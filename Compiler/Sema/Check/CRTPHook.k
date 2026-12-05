@@ -132,8 +132,11 @@ extend CRTPCall {
 
 /// Every `R()->name(args)` call shape in the bodies it walks.
 pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
-    pub var ctx:   *ASTContext? = null
     pub var calls: [CRTPCall]
+
+    fn CRTPCallScan(self, ctx: *ASTContext) {
+        self.ctx = ctx
+    }
 
     pub fn scan(self, m: *FunctionDecl) {
         if m->body_block != &null {
@@ -145,7 +148,7 @@ pub class CRTPCallScan derives RecursiveASTVisitor<CRTPCallScan> {
 
     fn visit_call_expr(self, n: *CallExpr) -> bool {
         var *ch? = dyn_cast<ChainExpr>(n->callee)
-        if ch == &null || ch->steps.size() != 1 || self.ctx == &null {
+        if ch == &null || ch->steps.size() != 1 {
             return true
         }
 
@@ -432,19 +435,26 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             }
         }
 
-        var s = CRTPCallScan()
-        s.ctx = NameLookup::ctx_of(cd)
-        for var i: usize = 0; i < cd->methods.size(); ++i {
-            var *m = cd->methods[i]
-            if m == &null {
-                continue
+        self._scanned.push(cd)
+        var *cctx? = NameLookup::ctx_of(cd)
+        if cctx == &null {
+            // no context: no call shape can be spelled, so `cd` has none
+            var none: [CRTPCall]
+            self._calls.push(none)
+        } else {
+            var s = CRTPCallScan(unwrap!(cctx))
+            for var i: usize = 0; i < cd->methods.size(); ++i {
+                var *m = cd->methods[i]
+                if m == &null {
+                    continue
+                }
+
+                s.scan(m)
             }
 
-            s.scan(m)
+            self._calls.push(s.calls)
         }
 
-        self._scanned.push(cd)
-        self._calls.push(s.calls)
         return unsafe &self._calls[self._calls.size() - 1]
     }
 

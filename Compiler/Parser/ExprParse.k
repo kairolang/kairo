@@ -6063,12 +6063,6 @@ pub class <T: type> ExprParse {
                     r.start,
                     "no catch arm may follow a default 'catch' (the default is terminal)",
                 ).first(r)->emit()
-                self._sync_to_brace_or_catch()
-                self.dyn()->exit_expr_depth()
-                return (Expressions::TryCatchExpr::create_error(
-                    self.dyn()->ctx,
-                    start_range | self.dyn()->prev().range,
-                ))
             }
 
             var arm = self._parse_catch_arm_expr(stop)
@@ -6079,6 +6073,12 @@ pub class <T: type> ExprParse {
                     self.dyn()->ctx,
                     start_range | self.dyn()->prev().range,
                 ))
+            }
+
+            // the misplaced arm was parsed so the loop resumes at the next
+            // arm or the closing token; it is not kept.
+            if seen_default && !nested_bare {
+                continue
             }
 
             if arm.filter == &null {

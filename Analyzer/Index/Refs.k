@@ -710,7 +710,7 @@ extend IndexWalker {
 
         var *pt     = cast<Types::PointerType>(t)
         var m:  u32 = tm_pointer()
-        if pt->is_unsafe {
+        if pt->is_unsafe_ptr {
             m = m | tm_unsafe()
         }
 

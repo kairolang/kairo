@@ -366,14 +366,14 @@ pub class <T: type> PatternTyping {
         }
 
         var *t? = st
-        if b->type_ != &null && unwrap!(b->type_)->canonical != &null {
-            t = canon_unqual(unwrap!(b->type_)->canonical)
-            var b_canon: *Type? = unwrap!(b->type_)->canonical
+        if b->ascription != &null && unwrap!(b->ascription)->canonical != &null {
+            t = canon_unqual(unwrap!(b->ascription)->canonical)
+            var b_canon: *Type? = unwrap!(b->ascription)->canonical
             if st != &null && !self.dyn()->conv.convertible(st, unwrap!(b_canon)) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC041E,
                     b->range.start,
-                    f"pattern type '{self.dyn()->tu.str(unwrap!(b->type_)->canonical)}' does not match the scrutinee type '{self.dyn()->tu.str(st)}'",
+                    f"pattern type '{self.dyn()->tu.str(unwrap!(b->ascription)->canonical)}' does not match the scrutinee type '{self.dyn()->tu.str(st)}'",
                 ).first(b->range)->emit()
                 b->poison()
                 return
@@ -396,7 +396,7 @@ pub class <T: type> PatternTyping {
             // move instead: whether the arm moves it is known only once
             // the body is walked, so MoveCheck decides that and lifts the
             // borrow (VariableDecl::moves_payload).
-            if !b->is_const && b->type_ == &null {
+            if !b->is_const && b->ascription == &null {
                 if cannot_copy(self.dyn()->sc, t) {
                     vd->borrows = true
                 } else if binder_mode_by_instance(t) {
@@ -957,20 +957,20 @@ pub class <T: type> PatternTyping {
                 named = bp
             }
 
-            if bp->type_ == &null || unwrap!(bp->type_)->canonical == &null {
+            if bp->ascription == &null || unwrap!(bp->ascription)->canonical == &null {
                 continue
             }
 
-            var k = ve->exact(st, unwrap!(bp->type_)->canonical)
+            var k = ve->exact(st, unwrap!(bp->ascription)->canonical)
             if k < 0 {
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC256E,
-                    unwrap!(bp->type_)->range.start,
-                    f"no '{owner}' of '{stn}' holds a '{self.dyn()->tu.str(unwrap!(bp->type_)->canonical)}'",
+                    unwrap!(bp->ascription)->range.start,
+                    f"no '{owner}' of '{stn}' holds a '{self.dyn()->tu.str(unwrap!(bp->ascription)->canonical)}'",
                 )
 
                 b.first(
-                    unwrap!(bp->type_)->range,
+                    unwrap!(bp->ascription)->range,
                     "the payload's type picks the variant",
                 )
 
@@ -985,9 +985,9 @@ pub class <T: type> PatternTyping {
             if pick >= 0 && k != pick {
                 self.dyn()->sc->diag->report(
                     DiagID::SC256E,
-                    unwrap!(bp->type_)->range.start,
+                    unwrap!(bp->ascription)->range.start,
                     f"these binders name two different '{owner}' variants of '{stn}'",
-                ).first(unwrap!(bp->type_)->range)->emit()
+                ).first(unwrap!(bp->ascription)->range)->emit()
                 return -1
             }
 

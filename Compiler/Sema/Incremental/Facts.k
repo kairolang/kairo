@@ -347,7 +347,7 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
             // it is the one written token the text misses, and `f(p: *T)`
             // and `f(p: unsafe *T)` are two overloads.
             if isa_and_present<Types::PointerType>(p->type_)
-                && cast<Types::PointerType>(unwrap!(p->type_))->is_unsafe
+                && cast<Types::PointerType>(unwrap!(p->type_))->is_unsafe_ptr
                 && !has_at(t, 0, "unsafe") {
                 t = "unsafe " + t
             }
@@ -593,7 +593,6 @@ pub class FileFacts {
 /// before access is checked, so both are facts an importer reads.
 pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     pub var  sc:   *SemaContext
-    pub var  ctx:  *ASTContext
     pub var  psym: *PreprocessorSymbolTable?
     priv var _tu:  TypeUtil
     priv var _out: *FileFacts?               = null

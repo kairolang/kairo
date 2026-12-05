@@ -541,14 +541,14 @@ pub class TypeUtil {
         )
     }
 
-    /// Requires PointerType::is_unsafe on canonical nodes (see spec).
+    /// Requires PointerType::is_unsafe_ptr on canonical nodes (see spec).
     pub fn is_unsafe_ptr(self, t: *Type?) -> bool {
         var *u? = canon_unqual(t)
         if u == &null || !isa<Types::PointerType>(u) {
             return false
         }
 
-        return cast<Types::PointerType>(u)->is_unsafe
+        return cast<Types::PointerType>(u)->is_unsafe_ptr
     }
 
     /// # C++ type identity
@@ -940,7 +940,7 @@ pub class TypeUtil {
         var *p? = t
         while p != &null && isa<Types::PointerType>(p) {
             if out.depth == 0 {
-                out.outer_unsafe = cast<Types::PointerType>(p)->is_unsafe
+                out.outer_unsafe = cast<Types::PointerType>(p)->is_unsafe_ptr
             }
 
             out.depth += 1
@@ -3643,7 +3643,7 @@ pub class TypeUtil {
                 return s
             } case TypeKind::PointerType {
                 var *p  = cast<Types::PointerType>(t)
-                var pre = if (p->is_unsafe) => ("unsafe *") else => "*"
+                var pre = if (p->is_unsafe_ptr) => ("unsafe *") else => "*"
                 // `*T?` reads as a nullable pointer, so a pointer TO a
                 // nullable is written the only way that parses back to it.
                 if isa<Types::NullableType>(p->pointee) {

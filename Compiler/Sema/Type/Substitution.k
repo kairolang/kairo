@@ -668,7 +668,7 @@ pub class Substitution {
 
                 return self.sc->types->pointer(
                     p,
-                    cast<PointerType>(t)->is_unsafe,
+                    cast<PointerType>(t)->is_unsafe_ptr,
                 )
             } case TypeKind::CXXLValueRefType {
                 // An imported template's `const T&` / `T&` (std::max,
@@ -1106,7 +1106,8 @@ pub class Substitution {
             } case TypeKind::PointerType {
                 var *p  = cast<PointerType>(t)
                 var *i? = self.replace_self(p->pointee, iface, with, own)
-                return if (i == p->pointee) => (t) else => self.sc->types->pointer(i, p->is_unsafe)
+                return if (i == p->pointee) => (t)
+                       else => self.sc->types->pointer(i, p->is_unsafe_ptr)
             } case TypeKind::NullableType {
                 var *nt = cast<NullableType>(t)
                 var *i? = self.replace_self(nt->inner, iface, with, own)

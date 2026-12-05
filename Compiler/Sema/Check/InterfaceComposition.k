@@ -105,13 +105,14 @@ struct SelfAssocUse {
 
 /// Every `Self::N` a declaration's written types name, in source order.
 pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
-    pub var ctx:  *ASTContext?   = null
     pub var uses: [SelfAssocUse]
-    fn _SelfAssocUses(self) { }
+    fn _SelfAssocUses(self, ctx: *ASTContext) {
+        self.ctx = ctx
+    }
 
     fn visit_type(self, t: *Type) -> bool {
         var *ct? = dyn_cast<ChainType>(t)
-        if ct == &null || ct->segments.size() < 2 || self.ctx == &null {
+        if ct == &null || ct->segments.size() < 2 {
             return true
         }
 
@@ -826,8 +827,13 @@ pub class InterfaceComposition {
                 continue
             }
 
-            var uses = _SelfAssocUses()
-            uses.ctx = NameLookup::ctx_of(m)
+            // no context: nothing to spell a `Self::N` with, so no uses
+            var *mctx? = NameLookup::ctx_of(m)
+            if mctx == &null {
+                continue
+            }
+
+            var uses = _SelfAssocUses(unwrap!(mctx))
             uses.dispatch_decl(m)
             for var k: usize = 0; k < uses.uses.size(); ++k {
                 var *su     = &uses.uses[k]

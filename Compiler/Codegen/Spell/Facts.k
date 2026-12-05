@@ -907,7 +907,7 @@ extend Speller {
     /// depends on a parameter keeps plain `T*` (a dependent one would stop
     /// C++ deducing T from the argument).
     static fn may_alias_pointee(p: *PointerType?) -> *Type? {
-        if p == &null || !p->is_unsafe || p->pointee == &null {
+        if p == &null || !p->is_unsafe_ptr || p->pointee == &null {
             return &null
         }
 

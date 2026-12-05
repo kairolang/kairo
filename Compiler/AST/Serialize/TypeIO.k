@@ -223,7 +223,7 @@ fn io_pack_expansion_type(ar: *ASTArchive, n: *Types::PackExpansionType) {
 
 fn io_pointer_type(ar: *ASTArchive, n: *Types::PointerType) {
     ar->type_<Type>(&n->pointee)
-    ar->flag(&n->is_unsafe)
+    ar->flag(&n->is_unsafe_ptr)
     eval if defined!(DEBUG) {
         ar->sema_zero(n->length as u64, "PointerType::length")
     }

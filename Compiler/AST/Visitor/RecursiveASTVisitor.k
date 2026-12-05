@@ -105,8 +105,8 @@ pub class <D: type> RecursiveASTVisitor {
     @move
     fn RecursiveASTVisitor(self, other: Self) = default
     fn RecursiveASTVisitor(self) = default
-    var     ctx:  *ASTContext
-    pub var stop: bool        = false
+    prot var ctx:  *ASTContext
+    pub var  stop: bool        = false
 
     pub fn dyn(self) -> unsafe *D {
         return unsafe ((&self) as *D)
@@ -4605,8 +4605,8 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         // n->name is the bound identifier token skip.
-        if n->type_ != &null {
-            self.dyn()->dispatch_type(n->type_)
+        if n->ascription != &null {
+            self.dyn()->dispatch_type(n->ascription)
         }
 
         return n

@@ -136,8 +136,7 @@ pub fn expr_kind_name(k: ExprKind) -> string {
 }
 
 pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
-    pub var p:   Painter
-    pub var ctx: *ASTContext
+    pub var p: Painter
 
     /// Stashed is_last for the next dispatch_* call. The traverse/dispatch
     /// signature has no is_last slot, so the dumper sets this immediately
@@ -1486,9 +1485,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     priv fn _p_binding(self, pat: *BindingPattern) {
         self.p.paint(Color::Keyword, (if (pat->is_const) => ("const ") else => "var "))
         self.p.paint(Color::Ident, self.tok(pat->name))
-        if pat->type_ != &null {
+        if pat->ascription != &null {
             self.p.paint(Color::Punct, ": ")
-            self.src_type(pat->type_)
+            self.src_type(pat->ascription)
         }
     }
 

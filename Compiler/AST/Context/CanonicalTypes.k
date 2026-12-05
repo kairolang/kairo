@@ -34,7 +34,7 @@
 ///     (CanonicalNodes.k); that question is asked by shape queries and by
 ///     signature identity at parameter top level, and nowhere else.
 ///
-///     PointerType::is_unsafe is NOT a qualifier here. `unsafe *T` chooses the
+///     PointerType::is_unsafe_ptr is NOT a qualifier here. `unsafe *T` chooses the
 ///     pointer's representation; it says nothing about the pointee. It stays
 ///     a field on the pointer and in the pointer's key.
 ///
@@ -1471,7 +1471,7 @@ pub class CanonicalTypeStore {
                 // they disagree on safety; the hash separates them, this is
                 // what keeps a bucket collision from merging them anyway.
                 if k == TypeKind::PointerType {
-                    if cast<PointerType>(c)->is_unsafe != is_unsafe {
+                    if cast<PointerType>(c)->is_unsafe_ptr != is_unsafe {
                         continue
                     }
                 }
@@ -1488,10 +1488,10 @@ pub class CanonicalTypeStore {
         match k {
             case TypeKind::PointerType {
                 var unsafe *n = self._alloc<PointerType>()
-                n->pointee   = child
-                n->length    = 0
-                n->is_unsafe = is_unsafe
-                ty           = unsafe (n as *PointerType?)
+                n->pointee       = child
+                n->length        = 0
+                n->is_unsafe_ptr = is_unsafe
+                ty               = unsafe (n as *PointerType?)
                 unwrap!(ty)->size_bits  = self._ptr_bits
                 unwrap!(ty)->align_bits = self._ptr_bits
             } case TypeKind::NullableType {

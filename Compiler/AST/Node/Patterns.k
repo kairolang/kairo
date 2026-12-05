@@ -92,12 +92,13 @@ pub class LiteralPattern derives AstPattern {
 }
 
 ///  BindingPattern :  var x | const x | var x: i32
-///  Type-ascribed binding folds in here: type_ non-null when `: T` was written.
+///  Type-ascribed binding folds in here: `ascription` non-null when `: T` was
+///  written. The type the pattern matches is the base's `type_`.
 ///  `is_const` is the resolved mutability. `name` is the bound identifier.
 pub class BindingPattern derives AstPattern {
-    pub var name:     Token
-    pub var is_const: bool   = false
-    pub var type_:    *Type? = null  ///< explicit `: T` ascription; null if none.
+    pub var name:       Token
+    pub var is_const:   bool   = false
+    pub var ascription: *Type? = null  ///< explicit `: T` ascription; null if none.
 
     /// The DECLARATION this pattern introduces (`case var n` declares `n`).
     /// Filled by PatternParse so the binder always has a Decl for uses in the
@@ -105,17 +106,17 @@ pub class BindingPattern derives AstPattern {
     /// Not in any symbol table (locals are excluded by design).
     pub var decl: *Decl? = null ///< always a VariableDecl; see Binding::decl.
 
-    pub static fn create(ctx:      *ASTContext,
-                         range:    SourceRange,
-                         name:     Token,
-                         is_const: bool,
-                         type_:    *Type?) -> *BindingPattern {
+    pub static fn create(ctx:        *ASTContext,
+                         range:      SourceRange,
+                         name:       Token,
+                         is_const:   bool,
+                         ascription: *Type?) -> *BindingPattern {
         var unsafe *node = ctx->alloc<BindingPattern>()
-        node->kind     = PatternKind::BindingPattern
-        node->range    = range
-        node->name     = name
-        node->is_const = is_const
-        node->type_    = type_
+        node->kind       = PatternKind::BindingPattern
+        node->range      = range
+        node->name       = name
+        node->is_const   = is_const
+        node->ascription = ascription
         node->init_annotations(&ctx->ast_alloc)
         // `decl` is filled by PatternParse (which can see Declarations.k);
         // this file must not import it.
@@ -127,7 +128,7 @@ pub class BindingPattern derives AstPattern {
         node->kind          = PatternKind::RecoveryPattern
         node->recovery_kind = PatternKind::BindingPattern
         node->range         = range
-        node->type_         = &null
+        node->ascription    = &null
         node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *BindingPattern)
     }

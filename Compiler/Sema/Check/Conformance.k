@@ -7515,8 +7515,20 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               x:           *Type,
                               iface:       *Type?,
                               @inout rows: [*ConformanceRow]) -> bool {
+        return self._unmet_assoc_bound(t, ta, x, iface, &rows) == &null
+    }
+
+    /// The row of the first bound of `ta` that `t` does not meet, or null
+    /// when it meets every one (_assoc_bounds_met). SC161E reads its
+    /// `hidden` to say why.
+    priv fn _unmet_assoc_bound(self,
+                               t:           *Type,
+                               ta:          *Declarations::TypeAliasDecl,
+                               x:           *Type,
+                               iface:       *Type?,
+                               @inout rows: [*ConformanceRow]) -> *ConformanceRow? {
         if t->is_dependent() && ta->generic_params.size() > 0 {
-            return true
+            return &null
         }
 
         var ready         = true
@@ -7537,7 +7549,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             var *r? = self.conforms(canon_unqual(t), bt)
             if r != &null && !r->ok {
-                return false
+                return r
             }
 
             // A generic row's dependent supply (`Item = Wrap<N>`) is no row of
@@ -7547,7 +7559,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        return true
+        return &null
     }
 
     /// The constructor of `x` that meets constructor requirement `m`, or
@@ -8128,6 +8140,24 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return s + ")"
     }
 
+    /// The note at `hr`, the private or protected member that would
+    /// implement a requirement but may not, and the fix-it making it `pub`
+    /// where a visibility is written.
+    priv fn _hidden_member_notes(self, b: *DiagBuilder, hr: *Decl) {
+        var *hf = cast<Declarations::FunctionDecl>(hr)
+        var hn  = self._req_name(hf)
+        var hat = if (hf->is_operator && hf->op_token.size() > 0) => (hf->op_token[0].range)
+                  else => decl_name_tok(hr).range
+        b->note(
+            hat.start,
+            f"'{hn}' is declared here: a private or protected member implements a requirement only for an 'impl' declared in its own file",
+        )->child_first(hat)
+        var written = hr->visibility_range()
+        if written.is_valid() {
+            b->fix(written, "pub", f"make '{hn}' public")
+        }
+    }
+
     /// `e`, when given, is the instance whose bound failed: a reached one
     /// gets its instantiation chain (chain_notes).
     priv fn _report(self,
@@ -8142,6 +8172,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var missing                               = ""
         var req:    *Declarations::FunctionDecl?  = null
         var areq:   *Declarations::TypeAliasDecl? = null
+        var asrc:   *Type?                        = null
         if row != &null {
             var decls: [*Decl]
             var srcs:  [*Type]
@@ -8162,6 +8193,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 var *ta? = dyn_cast<Declarations::TypeAliasDecl>(decls[i])
                 if ta != &null {
                     areq = ta
+                    asrc = srcs[i]
                     break
                 }
             }
@@ -8211,6 +8243,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     areq->range.start,
                     f"'{an}' and its bounds are declared here",
                 )->child_first(areq->range)
+
+                // Why it misses: a bound met only through a private member
+                // gets the note and the `pub` fix-it SC162E gives.
+                var brows: [*ConformanceRow]
+                var *ub? = self._unmet_assoc_bound(
+                    unwrap!(sup),
+                    unwrap!(areq),
+                    x,
+                    if (asrc != &null) => (asrc) else => unwrap!(row)->iface,
+                    &brows,
+                )
+
+                if ub != &null && ub->hidden != &null && self._sees(ub->hidden) {
+                    self._hidden_member_notes(&bd, unwrap!(ub->hidden))
+                }
 
                 if e != &null {
                     self.chain_notes(&bd, e)
@@ -8373,8 +8420,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         } else if missing.size() > 0 && unwrap!(row)->hidden != &null && self._sees(unwrap!(row)->hidden) {
             // Hidden by its visibility, not by an import (_witness_access_ok).
             var *hr? = unwrap!(row)->hidden
-            var *hf  = cast<Declarations::FunctionDecl>(unwrap!(hr))
-            var hn   = self._req_name(hf)
+            var hn   = self._req_name(cast<Declarations::FunctionDecl>(unwrap!(hr)))
             var b2 = self.sc->diag->report(
                 DiagID::SC162E,
                 at.start,
@@ -8392,16 +8438,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 b2.note(req->range.start, req_note)->child_first(req->range)
             }
 
-            var hat = if (hf->is_operator && hf->op_token.size() > 0) => (hf->op_token[0].range)
-                      else => decl_name_tok(hr).range
-            b2.note(
-                hat.start,
-                f"'{hn}' is declared here: a private or protected member implements a requirement only for an 'impl' declared in its own file",
-            )->child_first(hat)
-            var written = unwrap!(hr)->visibility_range()
-            if written.is_valid() {
-                b2.fix(written, "pub", f"make '{hn}' public")
-            }
+            self._hidden_member_notes(&b2, unwrap!(hr))
 
             if e != &null {
                 self.chain_notes(&b2, e)

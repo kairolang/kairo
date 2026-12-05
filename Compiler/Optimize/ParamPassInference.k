@@ -2024,7 +2024,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         var *t?  = canon_unqual(unwrap!(c.written)->canonical)
         for var lv: u32 = 1; lv <= c.depth; ++lv {
             var *pt = cast<PointerType>(unwrap!(t))
-            want += if (pt->is_unsafe) => ("unsafe *") else => "*"
+            want += if (pt->is_unsafe_ptr) => ("unsafe *") else => "*"
             if lv <= upto || canon_has_const(pt->pointee) {
                 want += "const "
             }

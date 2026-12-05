@@ -2653,8 +2653,8 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_binding_pattern(self, n: *BindingPattern) -> *AstPattern {
-        if n->type_ != &null {
-            n->type_ = self.dyn()->transform_type(n->type_)
+        if n->ascription != &null {
+            n->ascription = self.dyn()->transform_type(n->ascription)
         }
 
         return n

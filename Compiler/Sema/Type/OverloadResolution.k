@@ -2057,7 +2057,7 @@ pub class OverloadResolution {
             return if (vy) => (1) else => -1
         }
 
-        if px->is_unsafe != py->is_unsafe {
+        if px->is_unsafe_ptr != py->is_unsafe_ptr {
             return 0
         }
 

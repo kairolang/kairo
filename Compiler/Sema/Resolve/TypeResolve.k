@@ -694,7 +694,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         n->canonical = self.sc->types->pointer(
             n->pointee->canonical,
-            n->is_unsafe,
+            n->is_unsafe_ptr,
         )
     }
 

@@ -1522,8 +1522,13 @@ pub class <T: type> CallTyping {
     /// False on the first bound the caller's parameter does not grant,
     /// reported at `n` unless `n` is null (a conversion's constructor rung
     /// reports the conversion's own bound error instead).
+    ///
+    /// A member's clause on its record's parameters (`fn get(self) requires
+    /// T impl Loud` in `class <T> Box`) is held the same way: `b->get()`
+    /// with `b: *Box<U>` needs U's bounds to grant Loud. The receiver binds
+    /// T := U (Deduction::bind_from_record) before this runs.
     fn check_forwarded_bounds(self, n: *CallExpr, f: *FunctionDecl?, r: *OvlResult) -> bool {
-        if f == &null || f->generic_params.size() == 0 {
+        if f == &null {
             return true
         }
 
@@ -1531,6 +1536,10 @@ pub class <T: type> CallTyping {
         var req: *Expr? = f->requires_clause
         if req == &null {
             req = decl_requires_clause(NameLookup::representative(fd))
+        }
+
+        if f->generic_params.size() == 0 && (req == &null || !f->is_method()) {
+            return true
         }
 
         return self._forwarded_clause_ok(n, fd, req, &r->ded)
@@ -1654,13 +1663,14 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            var xs: [*Type]
+            var key: *Decl?  = self._clause_param_key(ded, owner, unwrap!(gp))
+            var xs:  [*Type]
             if gp->is_pack {
-                if !ded->pack_elems(owner, gp->index, &xs) {
+                if !ded->pack_elems(key, gp->index, &xs) {
                     continue
                 }
             } else {
-                var *b? = ded->lookup(owner, gp->index)
+                var *b? = ded->lookup(key, gp->index)
                 if b != &null {
                     xs.push(b)
                 }
@@ -1736,6 +1746,51 @@ pub class <T: type> CallTyping {
         }
 
         return false
+    }
+
+    /// The declaration `ded` binds `gp`, a parameter named in a clause of
+    /// `owner`, under: `gp`'s own owner or its representative (a record's
+    /// or an extension's for a member's clause on `T`), else `owner` when
+    /// it is the same declaration. `owner` alone is the wrong key for a
+    /// member's clause: the member's own parameter at T's index would
+    /// stand in for T.
+    priv fn _clause_param_key(self,
+                              ded:   *Deduction,
+                              owner: *Decl,
+                              gp:    *GenericParamDecl) -> *Decl? {
+        var gpo: *Decl? = gp->owner
+        if gpo == &null {
+            return owner
+        }
+
+        var rep: *Decl? = NameLookup::representative(gpo)
+        if self._binds_param(ded, gpo, gp) {
+            return gpo
+        }
+
+        if self._binds_param(ded, rep, gp) {
+            return rep
+        }
+
+        if rep == NameLookup::representative(owner) {
+            return owner
+        }
+
+        return gpo
+    }
+
+    /// `ded` has a binding for `gp` under `key`.
+    priv fn _binds_param(self, ded: *Deduction, key: *Decl?, gp: *GenericParamDecl) -> bool {
+        if key == &null {
+            return false
+        }
+
+        if gp->is_pack {
+            var xs: [*Type]
+            return ded->pack_elems(key, gp->index, &xs)
+        }
+
+        return ded->lookup(key, gp->index) != &null
     }
 
     /// True when `fd`, a representative, is alloc.k's function `k`.

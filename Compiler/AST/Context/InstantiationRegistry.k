@@ -1958,7 +1958,7 @@ pub class InstantiationRegistry {
             case TypeKind::PointerType {
                 var *pp = cast<PointerType>(p)
                 var *ap = cast<PointerType>(a)
-                if pp->is_unsafe != ap->is_unsafe {
+                if pp->is_unsafe_ptr != ap->is_unsafe_ptr {
                     return false
                 }
 

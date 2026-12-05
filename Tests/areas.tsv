@@ -2104,6 +2104,7 @@ codegen/requires/generic_body_bound_selects_run.k	requires	generics.instantiatio
 codegen/requires/is_same_unifies_run.k	requires	intrinsics,generics.instantiation
 codegen/requires/member_impl_bound_ops_run.k	requires	iface.conformance,ops.overloading,iface.assoc-types
 codegen/requires/member_impl_bound_run.k	requires	iface.conformance,extend
+codegen/requires/member_requires_generic_caller_run.k	requires	resolve.members,iface.conformance
 codegen/requires/overload_constrained_run.k	expr.overloads	requires,cxx.templates
 codegen/requires/overload_constrained_value_run.k	requires	expr.overloads,cxx.templates
 codegen/requires/overload_derives_reject.k	requires	class.virtual
@@ -3267,6 +3268,7 @@ sema/check/local_fn_captures.k	closures	class.out-of-line
 sema/check/loop_exit_in_expr_arm.k	flow.control	expr.control
 sema/check/match_const_pattern_no_op_eq.k	match.patterns	ops.builtin,ops.overloading
 sema/check/member_requires_call.k	requires	resolve.members,generics.instantiation
+sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.conformance
 sema/check/member_requires_impl_bound.k	requires	iface.conformance,generics.instantiation
 sema/check/member_requires_not_met_call.k	requires	iface.conformance
 sema/check/member_spec_refused.k	generics.specialization	sema.unsupported,class.virtual
@@ -4667,3 +4669,6 @@ sema/ffi/subst_cv_on_reference.k	cxx.templates	cxx.calls,expr.overloads
 sema/expr_typer/float_remainder_reject.k	ops.builtin	iface.conformance,ops.semantics
 codegen/nullable/safe_call_args_chain_run.k	null.operators	null.narrowing,expr.calls
 sema/nullable/safe_call_args_narrowing.k	null.narrowing	null.operators,expr.calls
+parser/expr/try_arm_order_recovery.k	parse.expr.control	panic.try-catch
+sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
+sema/ffi/cxx_template_errors/priv_ctor_make_unique.k	cxx.templates	resolve.visibility,cxx.calls

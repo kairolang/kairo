@@ -399,7 +399,7 @@ pub class <T: type> TypeParse {
         // distinct canonical from `*T`, and the store keys on the field rather
         // than on flags. The bit stays in `flags` for the printer.
         if unwrap!(ty)->kind == TypeKind::PointerType && unwrap!(ty)->is_unsafe() {
-            cast<Types::PointerType>(unwrap!(ty))->is_unsafe = true
+            cast<Types::PointerType>(unwrap!(ty))->is_unsafe_ptr = true
         }
 
         // Likewise `unsafe fn(A) -> R`: the raw function pointer, a canonical

@@ -319,9 +319,10 @@ pub class PointerType derives Type {
     /// qualifier: the conversion lattice refuses to cross between them and the
     /// `as unsafe *` ladder exists precisely to cross it deliberately. That
     /// makes safety part of the canonical identity, so it lives in a field the
-    /// store can key on. The IsUnsafe bit in `flags` stays too, but only the
-    /// printer reads it.
-    pub var is_unsafe: bool = false
+    /// store can key on. The IsUnsafe bit in `flags` (`is_unsafe()`) is the
+    /// written qualifier: the parser copies it here, the printer reads it, and
+    /// a pointer the canonical store makes has this field without the bit.
+    pub var is_unsafe_ptr: bool = false
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -332,9 +333,9 @@ pub class PointerType derives Type {
         node->range = range
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
-        node->pointee   = pointee
-        node->length    = 0
-        node->is_unsafe = is_unsafe
+        node->pointee       = pointee
+        node->length        = 0
+        node->is_unsafe_ptr = is_unsafe
         propagate_flags(node, pointee)
         return node
     }

@@ -2861,7 +2861,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         var ft_or: *Type? = if (fd->type_ != &null) => (canon_unqual(unwrap!(fd->type_)->canonical)) else => null
         var ptr: *PointerType? = dyn_cast_if_present<PointerType>(ft_or)
-        if ptr != &null && !unwrap!(ptr)->is_unsafe {
+        if ptr != &null && !unwrap!(ptr)->is_unsafe_ptr {
             var ft: *Type = unwrap!(ft_or)
             b.note(
                 fd->range.start,

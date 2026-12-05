@@ -252,7 +252,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var *p? = dyn_cast_if_present<PointerType>(canon_unqual(unwrap!(e->type_)->canonical))
-        return p != &null && !p->is_unsafe
+        return p != &null && !p->is_unsafe_ptr
     }
 
     /// Reports `n` when its constant offset leaves the array its pointer is
