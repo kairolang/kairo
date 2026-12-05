@@ -1094,13 +1094,19 @@ extend InterfaceEmitter {
                 continue
             }
 
+            // The block's own target type, as the receiver is spelled: an
+            // ADT enum's layout decl (sc->target) is not the enum, and
+            // qual_name spells it `E::E`, which names a constructor. A
+            // template's parameters are only counted, never spelled: an
+            // imported C++ template's names are not in this file's table.
+            // m is no template (above), so its block names one type, an
+            // instance of a template target included: a fmt row takes it.
+            // op panic keeps to targets that are no template.
             var ty = ""
             if sc->target_ty != &null {
                 ty = self._spell->_type(sc->target_ty)
-            } else if sc->target != &null && self._spell->template_head(sc->target).size() == 0 {
-                // The block's own target type, as the receiver is spelled:
-                // an ADT enum's layout decl (sc->target) is not the enum,
-                // and qual_name spells it `E::E`, which names a constructor.
+            } else if sc->target != &null
+                && (!pmsg || Spell::Speller::template_params(sc->target).size() == 0) {
                 ty = self._spell->_type(sc->exts[i]->target)
             }
 
