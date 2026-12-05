@@ -22,6 +22,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::DeclFacts::peel_ref
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -203,9 +204,11 @@ extend MoveCheck {
         return false
     }
 
-    /// A const binding, or a place typed const.
+    /// A const binding, or a place typed const: `const T`, or a C++
+    /// `const T&` (an element through a const container's `operator[]`).
     prot fn _const_place(self, x: *Expr) -> bool {
-        if x->type_ != &null && canon_has_const(x->type_) {
+        if x->type_ != &null
+            && (canon_has_const(x->type_) || canon_has_const(peel_ref(canon_unqual(x->type_)))) {
             return true
         }
 

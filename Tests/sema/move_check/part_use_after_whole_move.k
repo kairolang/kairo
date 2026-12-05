@@ -2,8 +2,8 @@
 // other than storing a new value is a use after the move (SC052E): a
 // method call on a field, a compound assignment to a field, a field passed
 // `@inout`, a pointer to a field, and `finally()` on the local. `finally()`
-// on a field is SC305E, as anywhere. A plain store into a field is
-// accepted (destructive_moves_part_store.k shows the object is destroyed).
+// on a field is SC305E, as anywhere. A plain store into a field is one too
+// (part_store_after_whole_move.k).
 
 class R {
     var id: i32 = 0

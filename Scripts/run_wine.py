@@ -70,18 +70,14 @@ def main(argv):
     os.makedirs(env["WINEPREFIX"], exist_ok=True)
     sys.stdout.flush()
     try:
-        # Proton's wineserver prints a banner on stderr; it is not the
-        # program's output, so it is dropped.
+        # Proton's wineserver prints a one-line banner on stderr when it
+        # starts; it is not the program's output, so it is dropped. Only that
+        # line: a blank line after it is the program's, and a test of a
+        # program's stderr must see it.
         p = subprocess.Popen([wine] + argv, env=env, stderr=subprocess.PIPE)
-        banner = False
         for line in p.stderr:
             if line.startswith(b"wineserver: using "):
-                banner = True
                 continue
-            if banner and not line.strip():
-                banner = False
-                continue
-            banner = False
             sys.stderr.buffer.write(line)
             sys.stderr.buffer.flush()
         return p.wait()

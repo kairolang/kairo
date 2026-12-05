@@ -532,6 +532,7 @@ cli/driver/build_stale_llvm.k	build.infra	drv.target
 cli/driver/cache_dir.k	drv.caches	link.core
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
+cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_output.k	drv.pipeline	drv.caches
 cli/driver/cwd_removed.k	drv.pipeline	drv.cli
@@ -2313,6 +2314,7 @@ codegen/windows_run/ffi_stdio.k	target.windows	ffi.declarations,cxx.headers
 codegen/windows_run/hello.k	target.windows	lib.std
 codegen/windows_run/panic_exit.k	target.windows	panic.crash
 codegen/windows_run/source_rewrite_while_held.k	target.windows	source.locations
+codegen/windows_run/stderr_empty.k	target.windows	alloc.heap
 codegen/witness/assoc_extension_alias_param.k	iface.assoc-types	iface.witnesses,extend
 codegen/witness/assoc_generic.k	iface.assoc-types	iface.witnesses,generics.instantiation
 codegen/witness/assoc_generic_base_default.k	iface.assoc-types	iface.witnesses,iface.composition
@@ -4194,6 +4196,7 @@ sema/move_check/conversion_keeps_source.k	move.check	conv.user
 sema/move_check/create_value_transfer.k	move.check	alloc.create,move.copy,enum.adt
 sema/move_check/cxx_forwarding_ref_lvalue.k	move.check	cxx.args
 sema/move_check/cxx_forwarding_ref_stream_run.k	move.check	cxx.args
+sema/move_check/cxx_container_const_move.k	move.check	params.modes,cxx.move-walk,lib.vector
 sema/move_check/cxx_move_const.k	move.check	params.modes,cxx.move-walk,lib.vector,lib.map-set
 sema/move_check/cxx_move_const_copy_run.k	move.check	lib.vector
 sema/move_check/cxx_move_element.k	move.check	lib.vector,cxx.move-walk
@@ -4228,6 +4231,7 @@ sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs
 sema/move_check/pack_last_blame.k	packs	move.copy,enum.adt,sema.unsupported
 sema/move_check/pack_not_last_blame.k	packs	move.copy,generics.instantiation,sema.unsupported
+sema/move_check/part_store_after_whole_move.k	move.check	life.destruction
 sema/move_check/part_use_after_whole_move.k	move.check	life.finally-call,ptr.kinds,finally
 sema/move_check/pointer_move_note_names_std_move.k	move.copy	move.check,ptr.kinds,lib.std
 sema/move_check/ported/branches.k	move.check	flow.control,match.patterns

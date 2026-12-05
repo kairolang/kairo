@@ -3131,8 +3131,14 @@ def bridge_through(exe, base):
     while time.time() < end:
         lost |= before - listed()
         c.pump(0.1)
+    # The overlay maps a .k only once its header job has run; under load that
+    # can be after the 25 s, and clangd would read c.k as C++. Stop kals only
+    # when the overlay maps it.
+    ovf = os.path.join(root, ".kairo", "clangd", "overlay.yaml")
+    mapped = wait_for(lambda: any(os.path.basename(k) == "c.k" for k in overlay_entries(read(ovf))), 180, c)
     c.stop()
     check("bridge through: a restart never drops an includer from the .clangd", not lost and listed() == before, (lost, listed()))
+    check("bridge through: the overlay maps c.k after the restart (clangd reads it through the overlay)", mapped, read(ovf))
     cdx = find_clangd()
     if not cdx:
         print("note: no clangd on PATH; the clangd checks of bridge through were skipped")

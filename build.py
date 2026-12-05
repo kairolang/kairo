@@ -118,14 +118,18 @@ def host_triple() -> str:
 # --- version / metadata ------------------------------------------------------
 
 # The toolchain's version, one number for every binary (Stage 1.5 is
-# v0.2.0). Builds carry +dev.<date>; a release build drops it.
+# v0.2.0). Builds carry +dev.<date>; --version-kind rc gives +rc.<date>, and
+# release drops the suffix, so a shipped compiler reports the bare version.
 KAIRO_VERSION = "0.3.1"
 DEV = f"-{KAIRO_VERSION}+dev"
+VERSION_KINDS = {"dev": "+dev", "rc": "+rc", "release": ""}
 
 
-def version(target: str, suffix: str, epoch=None) -> str:
+def version(target: str, suffix: str, epoch=None, kind: str = "dev") -> str:
     """A +dev / +rc suffix gets the build date. Under --reproducible
-    the date comes from the source epoch, never from today."""
+    the date comes from the source epoch, never from today. `kind` swaps
+    the +dev a target is declared with (VERSION_KINDS)."""
+    suffix = suffix.replace("+dev", VERSION_KINDS[kind])
     date = ""
     if "+rc" in suffix or "+dev" in suffix:
         day = datetime.date.today() if epoch is None else \
@@ -1625,6 +1629,9 @@ def main() -> int:
                     help="output depends only on (source tree, compiler, flags): fixed epoch and version date, "
                          "path prefix maps, no build-id/timestamps, per-out generated files. OFF unless asked for: a plain release "
                          "build keeps real paths and the real build date")
+    ap.add_argument("--version-kind", choices=sorted(VERSION_KINDS), default="dev",
+                    help="what --version reports after the number: dev (+dev.<date>, the default), "
+                         "rc (+rc.<date>) or release (the bare version, for a build that ships)")
     ap.add_argument("--source-date-epoch", type=int, default=None,
                     help="--reproducible: the epoch to embed (default $SOURCE_DATE_EPOCH, else the source tree's HEAD commit time)")
     ap.add_argument("--explain-gaps", action="store_true", help="list the clang flags the compiler cannot pass to its own codegen yet, and exit")
@@ -1834,7 +1841,7 @@ def main() -> int:
         # The TARGET's object format picks the section syntax: Mach-O wants
         # "segment,section"; MinGW takes the GNU form like ELF does.
         meta_os = os_ if not a.target else ("macos" if CROSS[a.target][0] == "macos" else "linux")
-        meta = write_meta(gen_dir, t, meta_os, epoch, version(vname, vsuffix, epoch))
+        meta = write_meta(gen_dir, t, meta_os, epoch, version(vname, vsuffix, epoch, a.version_kind))
         # clang's integrated assembler (clang/tools/driver/cc1as_main.cpp) is in no
         # clang library: compiled in from the fork so ClangJobs can run -cc1as jobs
         # in-process (Native/Cc1As.hh). Every target links the clang libs it needs.

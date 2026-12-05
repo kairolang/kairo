@@ -123,8 +123,12 @@ extend MoveCheck {
         var rref = p != &null && self._rref_param(p)
         // the hand-off leaves its argument moved-from as a `@move` parameter
         // does. a const MOVE place can't be: C++ would copy it out of the
-        // const xvalue through a deleted copy ctor. a COPY one is copied
-        if rref && self._handoff && moves_on_pass(self.sc, e->type_) && self._const_move_arg(e) {
+        // const xvalue through a deleted copy ctor. a COPY one is copied.
+        // as_value: a C++ container's element is typed `const T&`
+        if rref
+            && self._handoff
+            && moves_on_pass(self.sc, self._tu.as_value(e->type_))
+            && self._const_move_arg(e) {
             return
         }
 
