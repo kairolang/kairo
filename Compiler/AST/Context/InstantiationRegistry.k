@@ -380,7 +380,7 @@ pub enum InstanceLatch derives u8 {
     Ambiguity = 0, ///< ambiguity_reported: SC157E at a naming site.
     Undecided,     ///< undecided_reported: SC158E at a naming site.
     PanicChecked,  ///< panic_checked: PanicEffectChecking asked its `try` arms.
-    PanicDone,     ///< panic_done: PanicLowering computed its panic facts.
+    PanicDone,     ///< panic_done: PanicInstances computed its panic facts and fmt names.
     ExtentChecked, ///< extent_checked: ArrayIndexCheck sized its list literals.
 }
 
@@ -540,6 +540,13 @@ pub class InstanceEntry derives HeapOwner {
     pub var panic_types:   FrozenList<*Type>
     pub var panic_done:    bool              = false
     pub var panic_checked: bool              = false
+    /// Its body's deferred f-string holes at THIS instance (FunctionDecl::
+    /// fmt_deps substituted, canonical, each once) and, parallel, the name
+    /// an address print of each shows (TypeUtil::addr_name): InterfaceEmitter
+    /// declares them for the hole's put to read. Computed with the panic
+    /// facts, under the same latch.
+    pub var fmt_types: FrozenList<*Type>
+    pub var fmt_names: FrozenList<string>
     /// Its pattern's list literals over a value-parameter extent were
     /// counted against the extent at its arguments (ArrayIndexCheck).
     pub var extent_checked: bool = false
@@ -637,8 +644,8 @@ pub class InstantiationRegistry {
     priv var _arena:    ArenaAllocator       = ArenaAllocator(256 * 1024)
     priv var _arena_mu: kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
     /// The destructors of what _arena holds that owns heap memory (every
-    /// entry, row and shell, an entry's type_names), run before the arena
-    /// goes. shared() under `_arena_mu`, as the arena is.
+    /// entry, row and shell, an entry's type_names and fmt_names), run before
+    /// the arena goes. shared() under `_arena_mu`, as the arena is.
     priv var _cleanups: ArenaCleanups
     priv var _mu:       kairo::std::SharedMutex
     /// Set by freeze, cleared by thaw: codegen's span, when every mint is
@@ -3247,6 +3254,23 @@ pub class InstantiationRegistry {
 
         var lock = kairo::std::LockGuard(self._mu)
         e->panic_types = self._freeze_vec<*Type>(types)
+    }
+
+    /// `e`'s deferred holes' types and names (InstanceEntry::fmt_types),
+    /// assigned once, by the thread that claimed InstanceLatch::PanicDone.
+    /// The lists are moved from.
+    pub fn set_fmt_names(self, e: *InstanceEntry?, @inout types: [*Type], @inout names: [string]) {
+        if self._frozen_now() {
+            self._frozen_write("set_fmt_names")
+        }
+
+        if e == &null || types.is_empty() {
+            return
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        e->fmt_types = self._freeze_vec<*Type>(&types)
+        e->fmt_names.from_vec_owned(&names, &self._arena, &self._cleanups)
     }
 
     /// `e`'s type-id facts (EnumLayoutQuery::sweep), set once: every TU's

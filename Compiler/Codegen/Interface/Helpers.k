@@ -1140,7 +1140,9 @@ extend InterfaceEmitter {
                 // The receiver as an extension member takes it (Speller::
                 // ext_receiver): a method's `self` by pointer, an operator's
                 // by reference. The call is the return type, so a const
-                // value meets a mutable `self` as no row, not a hard error.
+                // value meets a mutable `self` as no row, not a hard error
+                // here: fmt_dyn asks again on a mutable value and fails the
+                // instance.
                 var recv = if (fk == 1) => (LowerTargets::clang_addressof() + "(v)") else => "v"
                 var call = self._scope_qual(sc) + "::" + self._spell->leaf(m) + "(" + recv + ")"
                 var fc = LowerTargets::fmt_conv_trait()

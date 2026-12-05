@@ -732,6 +732,12 @@ pub class FunctionDecl
     /// panic_types) so their elements get their type ids in C++. Written in
     /// the function's own TU; empty everywhere else.
     pub var panic_deps: FrozenList<*Type>
+    /// The value types of this body's deferred f-string holes (FormatHole::
+    /// deferred), canonical and still DEPENDENT. Each instance spells them
+    /// at its arguments (InstanceEntry::fmt_types) for the name an address
+    /// print shows. Written in the function's own TU by FStringLowering;
+    /// empty everywhere else.
+    pub var fmt_deps: FrozenList<*Type>
     /// A generic body's `try`s whose typed arms could name ONE type at an
     /// instance (`catch e: T` beside `catch e: A`): each such `try`'s arm
     /// types, then a null, flat; `panic_arm_at` the arms' ranges, parallel

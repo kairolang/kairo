@@ -1147,6 +1147,41 @@ extend InterfaceEmitter {
         }
     }
 
+    /// An instance's deferred f-string holes' names (InstanceEntry::
+    /// fmt_types, LowerTargets::fmt_name), at global scope before any body
+    /// could instantiate the put that reads them. Declarations only, so
+    /// another instance or header repeating one is harmless. The text is
+    /// Kairo's (TypeUtil::addr_name); C++ only keys it on the type.
+    priv fn _fmt_name_decls(self, d: *Decl?, ie: *InstanceEntry?) {
+        if ie == &null || ie->fmt_types.size() == 0 {
+            return
+        }
+
+        var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
+        var tag = LowerTargets::fmt_name_tag()
+        var nst = LowerTargets::fmt_name_str()
+        var out = "template <class T> struct " + tag + "; template <" + byt + "... C> struct " + nst + ";"
+        for var i: usize = 0; i < ie->fmt_types.size(); ++i {
+            var *nm = ie->fmt_names.get(i)
+            var txt = nst.copy() + "<"
+            for var j: usize = 0; j < nm->size(); ++j {
+                if j > 0 {
+                    txt += ","
+                }
+
+                txt += f"{nm->data()[j] as u32}"
+            }
+
+            txt += ">"
+            out += " " + txt + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->_type(
+                ie->fmt_types[i],
+            ) + ">*, " + txt + "*);"
+        }
+
+        self._cg->out()->spell(self._at(d), out)
+        self._cg->out()->brk()
+    }
+
     /// The layout Sema predicted for a generic ADT's instance
     /// (InstanceEntry::adt_shape / adt_size; EnumLayoutQuery::sweep), pinned
     /// where the instance is named: C++ picks the layout itself (the

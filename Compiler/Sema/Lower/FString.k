@@ -123,6 +123,7 @@ import AST::Visitor::ASTWriter::{
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Sema::Check::EffectPropagation::panic_home
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Lower::Sequence::SeqPlan
@@ -138,6 +139,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
     priv var plan:  SeqPlan
+    /// The deferred holes' value types of the function being lowered, so
+    /// far: its FunctionDecl::fmt_deps. A closure's count as its function's.
+    priv var _deps: [*Type]
 
     fn FStringLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -149,7 +153,18 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
         var saved = self.plan.enter_fn(n)
-        var out   = ASTWriter<FStringLowering>::transform_function_decl(self, n)
+        var sd    = self._deps.copy()
+        self._deps.clear()
+        var out = ASTWriter<FStringLowering>::transform_function_decl(self, n)
+        if self._deps.size() > 0 {
+            unwrap!(panic_home(n))->fmt_deps.from_buf(
+                unsafe (unwrap!(self._deps.data_mut()) as unsafe *(*Type)),
+                self._deps.size(),
+                self.ctx,
+            )
+        }
+
+        self._deps = sd
         self.plan.leave_fn(saved)
         return out
     }
@@ -532,7 +547,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             pargs.push((*args)[i])
             if h->kind == FormatKind::Ptr {
                 var name: [u8]
-                LowerSynth::push_string(self._ptr_name(h, e), &name)
+                LowerSynth::push_string(self._ptr_name(e), &name)
 
                 pargs.push(self._bytes_arg(e->range, &name))
                 pargs.push(
@@ -628,14 +643,16 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// `::__kairo_fmt_put(buf, arg, name, len, 0)` for a deferred hole
     /// (FormatHole::deferred): C++ picks the put at each instance
-    /// (LowerTargets::fmt_dyn). The name is what an address print shows: the
-    /// type as the body spells it, when it has one.
+    /// (LowerTargets::fmt_dyn). The name is what an address print shows
+    /// when the instance has none of its own (InstanceEntry::fmt_types):
+    /// the body's spelling, by the concrete rule. The value type is kept
+    /// for the instances (FunctionDecl::fmt_deps).
     priv fn _deferred_put(self, buf: *VariableDecl, arg: *Expr, h: *FormatHole, e: *Expr) -> *Expr {
         var at         = e->range
         var name: [u8]
-        var spelled = if (e->type_ == &null) => ("value")
-                      else => self.tu.str(self.tu.as_value(e->type_))
+        var spelled = if (e->type_ == &null) => ("value") else => self._ptr_name(e)
         LowerSynth::push_string(spelled, &name)
+        self._note_dep(e->type_)
         var cargs = self.list_builder<*Expr>()
         cargs.push(self.synth.use_of(buf, at, Expr::ValueCategory::LValue))
         cargs.push(arg)
@@ -650,6 +667,22 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             &cargs,
             self.sc->builtin(BuiltinKind::Void),
         )
+    }
+
+    /// A deferred hole's dependent value type, canonical, once.
+    priv fn _note_dep(self, t: *Type?) {
+        var *v? = self.tu.object_of(t)
+        if v == &null || !unwrap!(v)->is_dependent() {
+            return
+        }
+
+        for var i: usize = 0; i < self._deps.size(); ++i {
+            if self._deps[i] == v {
+                return
+            }
+        }
+
+        self._deps.push(unwrap!(v))
     }
 
     /// `::__kairo_fmt_put(cargs...)` typed `t` (CallExpr::fmt_dyn): the
@@ -905,13 +938,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// # the bound
 
     /// The pointee's spelling for `{p}`, the value's for the address form.
-    priv fn _ptr_name(self, h: *FormatHole, e: *Expr) -> string {
-        var *v? = self.tu.as_value(e->type_)
-        if h->by_addr {
-            return self.tu.str(v)
-        }
-
-        return self.tu.str(self.tu.pointee(v))
+    priv fn _ptr_name(self, e: *Expr) -> string {
+        return self.tu.addr_name(self.tu.as_value(e->type_))
     }
 
     /// The most bytes this hole can print. Wider than any output, never
@@ -937,7 +965,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             } case FormatKind::String { // the quotes of `?`; bytes are runtime.
                 m = 2
             } case FormatKind::Ptr {
-                m = (self._ptr_name(h, e).size() as u64) + 22
+                m = (self._ptr_name(e).size() as u64) + 22
             } case FormatKind::I8, FormatKind::U8 {
                 m = self._int_max(8, base)
             } case FormatKind::I16, FormatKind::U16 {

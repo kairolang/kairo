@@ -2813,13 +2813,14 @@ pub class <T: type> ExprParse {
     /// only `::` when `path_only` (the `Box<T>::` of an out-of-line
     /// definition's name, where `fn <> f<i32>(` must stay a specialization).
     /// Anything else rolls the cursor back to the `<` and empties `out`.
+    /// A `(`-led argument must be a type here (parse_generic_arg).
     fn try_generic_args(self,
                         out:       *llvm::SmallVector<ChainType::GenericArg, 4>,
                         path_only: bool) -> bool {
         type ASTTentativeGuard = T::TentativeGuard
 
         var t  = ASTTentativeGuard(self.dyn())
-        var ok = self.dyn()->_parse_generic_args(out)
+        var ok = self.dyn()->_parse_generic_args(out, false)
         self.dyn()->forgive_close()
 
         if ok && !out->empty() {
@@ -2880,7 +2881,7 @@ pub class <T: type> ExprParse {
 
         var t = ASTTentativeGuard(self.dyn())
         var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-        var ok = self.dyn()->_parse_generic_args(&generic_args)
+        var ok = self.dyn()->_parse_generic_args(&generic_args, false)
         self.dyn()->forgive_close()
 
         if ok && !generic_args.empty() {

@@ -1648,6 +1648,13 @@ pub class <T: type> StmtParse {
     /// reports the header in its own terms. A header that does not bind is
     /// left to _parse_for, which reports it as a binder.
     priv fn _for_header_binds_without_in(self, start_range: SourceRange) -> bool {
+        // `for ` at the end of the file binds nothing, and a rewind there
+        // rebuilds prev() from the span, which moves the EOF location the
+        // binder's S058E reports from the cursor back onto `for`.
+        if self.dyn()->off_end() {
+            return false
+        }
+
         type ASTTentativeGuard = T::TentativeGuard
 
         var probe = ASTTentativeGuard(self.dyn())

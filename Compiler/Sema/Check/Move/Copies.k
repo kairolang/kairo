@@ -558,7 +558,10 @@ extend MoveCheck {
     priv fn _unmovable_field_in(self, fields: *FrozenList<*FieldDecl>) -> *FieldDecl? {
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = (*fields)[i]
-            if f != &null && f->storage != StorageClass::Static && cannot_move(self.sc, f->type_) {
+            // A field's written type is its spelling; the record is its canonical.
+            if f != &null
+                && f->storage != StorageClass::Static
+                && cannot_move(self.sc, self._canon(f->type_)) {
                 return f
             }
         }

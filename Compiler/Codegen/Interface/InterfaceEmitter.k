@@ -308,7 +308,10 @@ pub class InterfaceEmitter {
     /// pointer's address, a plain enum's discriminant, a record's `repr()`,
     /// its `op as` string (each its own member or an extension's), its
     /// address, and a static_assert for anything
-    /// else, which is that instance's error. Rows in `kinds` name their C++
+    /// else, which is that instance's error. A conversion that answers only
+    /// on a mutable value is that error too on a const one: the concrete
+    /// hole is SC063E there, never the address form. An address print
+    /// names the instance's type through LowerTargets::fmt_addr. Rows in `kinds` name their C++
     /// type, so only types every target has go there. The rest (`wide`:
     /// byte, the wide ints, f16, bf16, f80, f128) never spell their type,
     /// since clang rejects `_Float16` & co on a target without it even in a
@@ -355,8 +358,24 @@ pub class InterfaceEmitter {
         // them (OperatorFacts::fmt_conv): repr from either place, then op as.
         var fc  = "::" + LowerTargets::fmt_conv_trait()
         var get = LowerTargets::fmt_conv_get()
+        var tag = LowerTargets::fmt_name_tag()
+        var nst = LowerTargets::fmt_name_str()
+        var nam = LowerTargets::fmt_name()
+        var adr = "::" + LowerTargets::fmt_addr() + "<U>"
         var out = "template <class C, class R, class P, class Q> P " + arg + "(R (C::*)(P, Q));"
         out += " template <class T, class R, int K> struct " + LowerTargets::fmt_conv_trait() + ";"
+        // the instance's name for an address print (_fmt_name_decls): an
+        // unqualified call, so ADL at the instance finds the declarations
+        // written after this; none or two leave the body's name
+        var ask = nam + "(static_cast<" + tag + "<U>*>(nullptr), nullptr)"
+        out += " template <class T> struct " + tag + " {};"
+        out += " template <" + byt + "... C> struct " + nst + " { static constexpr " + byt + " s[sizeof...(C) + 1] = {C..., 0}; };"
+        out += " template <class U, class B> inline void " + LowerTargets::fmt_addr() + "(B& b, " + sz + " a, const " + byt + "* n, " + sz + " nl, unsigned long long s) {"
+        out += " if constexpr (requires { " + ask + "; }) { using N = decltype(" + ask + "); b.put_ptr(a, N::s, sizeof(N::s) - 1, s); }"
+        out += " else b.put_ptr(a, n, nl, s); }"
+        // a conversion only a mutable value has, asked on a const one
+        var mut = " else if constexpr (requires (U& w) { "
+        var bad = "; }) static_assert(sizeof(U) == 0, \"an f-string hole in a generic body calls a repr() or op as that is not const on a const value of this instance's type\");"
         out += " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s) {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
@@ -380,13 +399,17 @@ pub class InterfaceEmitter {
         out += self_mark
         out += " v." + LangMembers::fmt_put_self() + "(" + LowerTargets::clang_addressof() + "(b), s);"
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"
-        out += " else if constexpr (__is_pointer(U)) b.put_ptr(reinterpret_cast<" + sz + ">(v), n, nl, s);"
+        out += " else if constexpr (__is_pointer(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(v), n, nl, s);"
         out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
         out += " else if constexpr (requires { v.repr(); }) b.put_str(v.repr(), s);"
+        out += mut.copy() + "w.repr()" + bad
         out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 0>::" + get + "(v), s);"
+        out += mut.copy() + fc + "<U, S, 0>::" + get + "(w)" + bad
         out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) b.put_str(static_cast<S>(v), s);"
+        out += " else if constexpr (__is_class(U) && requires (U& w) { static_cast<S>(w)" + bad
         out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 1>::" + get + "(v), s);"
-        out += " else if constexpr (__is_class(U)) b.put_ptr(reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
+        out += mut.copy() + fc + "<U, S, 1>::" + get + "(w)" + bad
+        out += " else if constexpr (__is_class(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
 
         // The hold (FStringLowering::_deferred_hold), always on an lvalue,
@@ -1090,6 +1113,13 @@ pub class InterfaceEmitter {
         for var j: usize = 0; j < self.pruned_insts.size(); ++j {
             var *pe = self.pruned_insts[j]
             self._type_id_specs(pe->primary, pe)
+        }
+
+        // Each instance's f-string address names (_fmt_name_decls), there
+        // too, a member template's included (EmitPlan::fmt_insts).
+        for var j: usize = 0; j < self._plan->fmt_insts.size(); ++j {
+            var *fe = self._plan->fmt_insts[j]
+            self._fmt_name_decls(fe->primary, fe)
         }
 
         // The early items (EmitPlan::early, Compiler/Spec/Eval.md#value-nodes) are defined among

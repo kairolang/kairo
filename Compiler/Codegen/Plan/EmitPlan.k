@@ -458,6 +458,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// preamble must define `::__kairo_fmt_put` (LowerTargets::fmt_dyn).
     /// Only then, so other TUs keep their text.
     pub var needs_fmt_dyn: bool = false
+    /// The admitted instances whose deferred f-string holes have names
+    /// (InstanceEntry::fmt_types), tier 3's and member templates' alike:
+    /// InterfaceEmitter declares the names, and each named type is admitted.
+    pub var fmt_insts: [*InstanceEntry]
     /// A body holds a move its generic instance decides (TypeCastExpr::
     /// instance_move): the preamble must define LowerTargets::instance_move.
     /// Only then, so other TUs keep their text.

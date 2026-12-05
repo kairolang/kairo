@@ -975,7 +975,7 @@ pub class TypeUtil {
 
     /// The object a value of type `t` is: canonical, through a C++
     /// reference, unqualified.
-    priv fn _object_of(self, t: *Type?) -> *Type? {
+    pub fn object_of(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
@@ -1042,9 +1042,9 @@ pub class TypeUtil {
             return &null
         }
 
-        var *x? = self._object_of(rt)
+        var *x? = self.object_of(rt)
         if x != &null && st->access_kind == ChainExpr::AccessKind::Arrow {
-            x = self._object_of(self.pointee(x))
+            x = self.object_of(self.pointee(x))
         }
 
         if x == &null
@@ -3546,6 +3546,15 @@ pub class TypeUtil {
         var s = self.str(t)
         self.paths = saved
         return s
+    }
+
+    /// The name an f-string address print shows for a value of type `v`
+    /// (`i32 @ 0x...`, `Plain @ 0x...`): a pointer's pointee, any other
+    /// value's own type. A concrete hole and each generic instance's both
+    /// spell it here, so they agree.
+    pub fn addr_name(self, v: *Type?) -> string {
+        var *p? = self.pointee(v)
+        return self.str(if (p != &null) => (p) else => v)
     }
 
     pub fn str(self, t: *Type?) -> string {

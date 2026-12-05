@@ -1534,7 +1534,9 @@ codegen/generics/fn_spec_other_module.k	generics.specialization	mod.import-forms
 codegen/generics/fn_spec_run.k	generics.specialization	generics.instantiation
 codegen/generics/fn_spec_xfile.k	generics.specialization	mod.import-forms,cxx.view
 codegen/generics/fn_value_xfile/main.k	generics.instantiation	closures,iface.conformance
+codegen/generics/fstring_deferred_addr_names.k	fmt.fstrings	generics.unbounded,generics.instantiation,ptr.kinds,lib.fmt
 codegen/generics/fstring_deferred_bounded.k	fmt.fstrings	generics.unbounded,iface.conformance
+codegen/generics/fstring_deferred_const_conv.k	fmt.fstrings	generics.unbounded,sema.const,extend,conv.user
 codegen/generics/fstring_deferred_duck.k	fmt.fstrings	generics.unbounded,lib.fmt
 codegen/generics/fstring_deferred_number_classes.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/fstring_deferred_short_floats.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
@@ -2527,6 +2529,7 @@ parser/disambiguation/dependent_static_path_baseline.k	parse.disambiguation	reso
 parser/disambiguation/eval_if_hoisted_generic/main.k	parse.disambiguation	eval.if,mod.import-forms
 parser/disambiguation/generic_args_deep_nesting_valid.k	parse.disambiguation	parse.types
 parser/disambiguation/generic_close_run.k	parse.disambiguation	lex.tokens,parse.types
+parser/disambiguation/generic_paren_compare_member.k	parse.disambiguation	parse.expr,parse.types
 parser/disambiguation/generic_paren_type_arg_missing_rparen.k	parse.disambiguation	parse.types,parse.recovery
 parser/disambiguation/generic_paren_value_arg.k	parse.disambiguation	parse.types,generics.instantiation,generics.specialization,eval.constants
 parser/disambiguation/generic_paren_value_arg_reject.k	parse.disambiguation	parse.types,generics.instantiation,eval.constants

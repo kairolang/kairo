@@ -2721,6 +2721,10 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 ///     panic_deps), formed (InstanceEntry::panic_types): EmitPlan admits
 ///     them so each element's `__kairo_tid` is written where C++ may form
 ///     the result; a collision is reported where it forms;
+///   - not a panic fact, but the same substitution over the same bodies:
+///     each deferred f-string hole's type (FunctionDecl::fmt_deps) and the
+///     name its address print shows (InstanceEntry::fmt_types), so an
+///     instance prints the name its concrete hole would;
 /// Run per TU after the lowerings (Sema's M2 stage), over every live entry
 /// not done yet: a generic's own TU lowered first (imports go first), so
 /// its facts are recorded by then. An entry made live later is done by the
@@ -2738,6 +2742,8 @@ pub class PanicInstances {
     /// True when it formed a panic result type the layout sweep has not
     /// seen (EnumLayoutQuery::sweep must run again for its ids).
     fn run(self) -> bool {
+        // Before the Panic lang item is known (an early builtin TU) nothing
+        // is claimed: a later TU computes every fact of the entry.
         if self.sc->instances == &null || PanicSets(self.sc).panic_enum() == &null {
             return false
         }
@@ -2757,17 +2763,25 @@ pub class PanicInstances {
             }
 
             var pts:   [*Type]
-            var *prim?         = e->primary
+            var fts:   [*Type]
+            var fns:   [string]
+            var *prim?          = e->primary
             if isa_and_present<FunctionDecl>(prim) {
                 var *f = cast<FunctionDecl>(unwrap!(prim))
-                if !self._has_facts(f) {
+                var pf = self._has_facts(f)
+                if !pf && unwrap!(panic_home(f))->fmt_deps.size() == 0 {
                     continue
                 }
 
                 var d = Deduction(self.sc, &null)
                 d.bind_instance_args(prim, e->args, true)
-                self._facts(e, f, &d, true, &pts)
-                self.sc->instances->set_panic_types(e, &pts)
+                if pf {
+                    self._facts(e, f, &d, true, &pts)
+                    self.sc->instances->set_panic_types(e, &pts)
+                }
+
+                self._fmt_names(f, &d, &fts, &fns)
+                self.sc->instances->set_fmt_names(e, &fts, &fns)
                 continue
             }
 
@@ -2783,7 +2797,12 @@ pub class PanicInstances {
                        else => &null
             for var k: usize = 0; k < ms.size(); ++k {
                 var *m = ms[k]
-                if m == &null || !self._has_facts(m) {
+                if m == &null {
+                    continue
+                }
+
+                var pf = self._has_facts(m)
+                if !pf && unwrap!(panic_home(m))->fmt_deps.size() == 0 {
                     continue
                 }
 
@@ -2792,10 +2811,15 @@ pub class PanicInstances {
                     d.bind_from_record(rt)
                 }
 
-                self._facts(e, m, &d, false, &pts)
+                if pf {
+                    self._facts(e, m, &d, false, &pts)
+                }
+
+                self._fmt_names(m, &d, &fts, &fns)
             }
 
             self.sc->instances->set_panic_types(e, &pts)
+            self.sc->instances->set_fmt_names(e, &fts, &fns)
         }
 
         return self._formed_any
@@ -2843,6 +2867,37 @@ pub class PanicInstances {
 
         for var i: usize = 0; i < unwrap!(h)->panic_deps.size(); ++i {
             self._at(at, unwrap!(h)->panic_deps[i], d, pts)
+        }
+    }
+
+    /// `f`'s deferred holes' types at the instance deduced by `d`, each once
+    /// in `fts`, and in `fns` the name an address print of it shows. A type
+    /// that does not substitute keeps the body's name.
+    priv fn _fmt_names(self, f: *FunctionDecl, d: *Deduction, fts: *[*Type], fns: *[string]) {
+        var *h? = panic_home(f)
+        for var i: usize = 0; i < unwrap!(h)->fmt_deps.size(); ++i {
+            var *x? = self.tu.object_of(d->substitute(unwrap!(h)->fmt_deps[i]))
+            // only a pointer or a record prints an address; nothing else is
+            // spelled where the names are declared
+            if x == &null
+                || (self.tu.pointee(x) == &null && self.tu.record_decl(x) == &null)
+                || unwrap!(x)->is_dependent()
+                || unwrap!(x)->is_instantiation_dependent() {
+                continue
+            }
+
+            var seen = false
+            for var j: usize = 0; j < fts->size(); ++j {
+                if (*fts)[j] == x {
+                    seen = true
+                    break
+                }
+            }
+
+            if !seen {
+                fts->push(unwrap!(x))
+                fns->push(self.tu.addr_name(x))
+            }
         }
     }
 

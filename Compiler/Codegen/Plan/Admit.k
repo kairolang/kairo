@@ -376,6 +376,8 @@ extend EmitPlan {
                 for var i: usize = 0; i < e->panic_types.size(); ++i {
                     self._admit_type(e->panic_types[i], PlanNeed::Complete)
                 }
+
+                self._admit_fmt_names(e)
             }
 
             return
@@ -414,6 +416,8 @@ extend EmitPlan {
             for var i: usize = 0; i < e->panic_types.size(); ++i {
                 self._admit_type(e->panic_types[i], PlanNeed::Complete)
             }
+
+            self._admit_fmt_names(e)
         }
 
         self._admit(prim, PlanNeed::Complete)
@@ -1010,6 +1014,19 @@ extend EmitPlan {
     /// Fwd. A record instance as a type naming it does (_admit: an interface's
     /// is its witness, an imported one clang's), Complete: its explicit
     /// instantiation lays it out.
+    /// `e`'s deferred f-string holes' names (InstanceEntry::fmt_types),
+    /// declared wherever its body may be compiled: each type is named there.
+    priv fn _admit_fmt_names(self, e: *InstanceEntry) {
+        if e->fmt_types.size() == 0 {
+            return
+        }
+
+        self.fmt_insts.push(e)
+        for var i: usize = 0; i < e->fmt_types.size(); ++i {
+            self._admit_type(e->fmt_types[i], PlanNeed::Fwd)
+        }
+    }
+
     priv fn _admit_reached(self, e: *InstanceEntry) {
         var rs: [*InstanceEntry]
         unwrap!(self._cg->instances)->reached_of(e, &rs)

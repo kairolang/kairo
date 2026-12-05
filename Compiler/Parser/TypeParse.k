@@ -2194,11 +2194,14 @@ pub class <T: type> TypeParse {
     ///
     /// ### Parameters
     /// - `out`: buffer to collect parsed generic arguments.
+    /// - `paren_value`: see parse_generic_arg; false for a list parsed
+    ///   on speculation, where `<` may still be a comparison.
     ///
     /// ### Returns
     /// true if the argument list closed successfully.
     inline fn _parse_generic_args(self,
-                                  out: *llvm::SmallVector<Types::ChainType::GenericArg, 4>) -> bool {
+                                  out:         *llvm::SmallVector<Types::ChainType::GenericArg, 4>,
+                                  paren_value: bool = true) -> bool {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `<`
         self.dyn()->nl_push()                 // suppress newlines inside `< >`
@@ -2265,7 +2268,7 @@ pub class <T: type> TypeParse {
             }
 
             var saved        = self.dyn()->tentative_begin()
-            var ty:   *Type? = self.parse_generic_arg(true)
+            var ty:   *Type? = self.parse_generic_arg(true, paren_value)
             if ty == &null {
                 self.dyn()->diag->report(
                     DiagID::S049E,
@@ -2383,13 +2386,21 @@ pub class <T: type> TypeParse {
         return false // EOF inside the list
     }
 
-    /// one generic argument, a type or a value (`Array<i32, 12>`). A
-    /// `(`-led argument is a grouped or tuple type only when its contents
-    /// parse as a type, else a value expression (`Arr<(2 + 1)>`). Every
+    /// one generic argument, a type or a value (`Array<i32, 12>`). Every
     /// generic argument list (type and expression position, a
     /// specialization's pattern) reads its arguments here.
-    fn parse_generic_arg(self, skip_newline: bool) -> *Type? {
-        if self.dyn()->check(TokenKind::OpLParen) && !self._paren_arg_is_type(skip_newline) {
+    ///
+    /// With `paren_value`, a `(`-led argument is a grouped or tuple type
+    /// only when its contents parse as a type, else a value expression
+    /// (`Arr<(2 + 1)>`). Without it a `(`-led argument must be a type.
+    /// A list parsed on speculation (a member's `<`, a name with no
+    /// verdict) passes false: there `x.f < (1) || y > (2)` must fail as
+    /// generic arguments and stay a comparison, and a `(`-led value would
+    /// let `(1) || y` stand as the argument.
+    fn parse_generic_arg(self, skip_newline: bool, paren_value: bool = true) -> *Type? {
+        if paren_value
+            && self.dyn()->check(TokenKind::OpLParen)
+            && !self._paren_arg_is_type(skip_newline) {
             return self._parse_generic_value_arg()
         }
 

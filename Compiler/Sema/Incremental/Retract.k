@@ -255,7 +255,8 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             //    stands, the set's is added again by its re-check (the
             //    same rows, by identity), and a row that named the set is
             //    out already (retract_rows).
-            //  - `panic_done`, `panic_result`, `panic_types` are computed
+            //  - `panic_done`, `panic_result`, `panic_types`, `fmt_types`,
+            //    `fmt_names` are computed
             //    from the primary and the arguments alone (PanicInstances,
             //    by substitution, no report): both are kept declarations,
             //    or the entry would have been dropped.

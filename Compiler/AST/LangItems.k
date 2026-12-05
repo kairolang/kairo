@@ -3224,7 +3224,10 @@ pub class LowerTargets {
     /// a number class's own put (fmt_self_mark), a string, a pointer's
     /// address, a plain enum's discriminant, then a record's `repr()`, its
     /// `op as` string, its address. An instance whose value is none of these
-    /// fails there (static_assert). Its two-argument overload,
+    /// fails there (static_assert), and so does one whose `repr()` or `op as`
+    /// wants a mutable `self` on a const value, as the concrete hole is
+    /// SC063E. An address print names the instance's type (fmt_addr), else
+    /// `name`. Its two-argument overload,
     /// `decltype(auto) __kairo_fmt_put(T&&, S*)`, holds such a value at its
     /// hole's turn: a copy of a non-record or a number class, a string by
     /// reference, a record's `repr()` or `op as` string (`S` names the
@@ -3266,9 +3269,41 @@ pub class LowerTargets {
 
     /// fmt_conv_trait's one member: `template <class V> static auto get(V& v)`,
     /// SFINAE on the call, so a const value whose member wants a mutable
-    /// `self` reads as no row (the address form), as a body member does.
+    /// `self` reads as no row, as a body member does; fmt_dyn asks again on
+    /// a mutable value and fails the instance.
     pub static fn fmt_conv_get() -> string {
         return "get"
+    }
+
+    /// `template <class U, class B> void __kairo_fmt_addr(B&, addr, name,
+    /// len, spec)`: fmt_dyn's address print of a value of C++ type U, named
+    /// by the one fmt_name declaration for U when there is exactly one,
+    /// else by the body's `name`. Two Kairo types that are one C++ type
+    /// (`usize` and `u64` where the target folds them) make two, and then
+    /// the body's name prints.
+    pub static fn fmt_addr() -> string {
+        return "__kairo_fmt_addr"
+    }
+
+    /// `__kairo_fmt_str<C...> __kairo_fmt_name(__kairo_fmt_tag<X>*,
+    /// __kairo_fmt_str<C...>*);`, declared only, never defined: the name an
+    /// address print of a value of C++ type X shows, its bytes C as the
+    /// return type (TypeUtil::addr_name of an instance's InstanceEntry::
+    /// fmt_types). A declaration, so every header and TU may repeat it;
+    /// fmt_addr finds it by ADL through the tag.
+    pub static fn fmt_name() -> string {
+        return "__kairo_fmt_name"
+    }
+
+    /// fmt_name's key: `template <class T> struct __kairo_fmt_tag`.
+    pub static fn fmt_name_tag() -> string {
+        return "__kairo_fmt_tag"
+    }
+
+    /// fmt_name's text: `template <unsigned char... C> struct
+    /// __kairo_fmt_str`, whose `s` is the bytes and a NUL.
+    pub static fn fmt_name_str() -> string {
+        return "__kairo_fmt_str"
     }
 
     /// Its include guard in a header (one C++ TU may include several).
